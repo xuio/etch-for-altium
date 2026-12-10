@@ -217,14 +217,16 @@ internal static class PcbCopperApplyActions
         (long X, long Y) Q(string name) => (native[name]![0]!.GetValue<long>(), native[name]![1]!.GetValue<long>());
         string? S(JsonElement owner, string name) => owner.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         var tolerance = grid;
+        // Sizes are grid-rounded in the canonical member (B23): a native 399999 nm width is the member's 400000.
+        bool Size(string name) => Math.Abs(L(member, name) - N(name)) <= tolerance / 2;
         if (kind == "via")
         {
             var (ax, ay) = P(member, "at_nm"); var (bx, by) = Q("at_nm");
-            return Math.Abs(ax - bx) <= tolerance && Math.Abs(ay - by) <= tolerance && L(member, "diameter_nm") == N("diameter_nm")
-                && L(member, "hole_diameter_nm") == N("hole_diameter_nm") && S(member, "start_layer") == native["start_layer"]?.GetValue<string>()
+            return Math.Abs(ax - bx) <= tolerance && Math.Abs(ay - by) <= tolerance && Size("diameter_nm")
+                && Size("hole_diameter_nm") && S(member, "start_layer") == native["start_layer"]?.GetValue<string>()
                 && S(member, "stop_layer") == native["stop_layer"]?.GetValue<string>();
         }
-        if (S(member, "layer") != native["layer"]?.GetValue<string>() || L(member, "width_nm") != N("width_nm"))
+        if (S(member, "layer") != native["layer"]?.GetValue<string>() || !Size("width_nm"))
             return false;
         if (kind == "track")
             return OnSegment(P(member, "start_nm"), P(member, "end_nm"), Q("start_nm"), tolerance)

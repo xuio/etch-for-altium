@@ -32,8 +32,9 @@ def covers(member, native, grid):
         return False
     if member["kind"] == "via":
         return all(abs(m - n) <= grid for m, n in zip(member["at_nm"], native["at_nm"])) and all(
-            member[k] == native[k] for k in ("diameter_nm", "hole_diameter_nm", "start_layer", "stop_layer"))
-    return (member["layer"] == native["layer"] and member["width_nm"] == native["width_nm"]
+            abs(member[k] - native[k]) <= grid // 2 for k in ("diameter_nm", "hole_diameter_nm")) and all(
+            member[k] == native[k] for k in ("start_layer", "stop_layer"))
+    return (member["layer"] == native["layer"] and abs(member["width_nm"] - native["width_nm"]) <= grid // 2
             and _on(member["start_nm"], member["end_nm"], native["start_nm"], grid)
             and _on(member["start_nm"], member["end_nm"], native["end_nm"], grid))
 
@@ -298,3 +299,126 @@ def test_added_net_with_copper_since_planning_is_stale(tmp_path):
     with pytest.raises(copper_apply.CopperApplyError) as error:
         copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, work_dir=str(tmp_path / "w"))
     assert error.value.code == "PLAN_STALE" and native_writes(bridge) == []
+
+
+# ---- B23: verify detail + native unit round trip ----------------------------------------------------------------
+
+def _coord_nm(nm):
+    """AD26 nm -> coord (1 coord = 2.54 nm, nearest) -> nm (AwayFromZero), as NativeUnits does."""
+    sign = -1 if nm < 0 else 1
+    coord = (abs(nm) * 100 + 127) // 254
+    return sign * ((coord * 254 + 50) // 100)
+
+
+def _native(member):
+    """A canonical member as the native action reads it back: every length through the coord grid."""
+    out = copy.deepcopy(member)
+    for key in ("width_nm", "diameter_nm", "hole_diameter_nm", "radius_nm"):
+        if key in out:
+            out[key] = _coord_nm(out[key])
+    for key in ("start_nm", "end_nm", "at_nm", "center_nm"):
+        if key in out:
+            out[key] = [_coord_nm(v) for v in out[key]]
+    return out
+
+
+class CoordBridge(FakeBridge):
+    """FakeBridge whose written members come back through AD26's coord grid (the Bench1 B23 readback)."""
+
+    def call(self, action, params):
+        value = super().call(action, params)
+        if action == copper_apply.NATIVE_ACTION and "nets" in params and value.get("status") == "written":
+            for row in value["nets"]:
+                row["segments"] = [_native(m) for m in row["segments"]]
+            for spec in params["nets"]:
+                self.board[spec["net"]] = [_native(m) for m in self.board[spec["net"]]]
+            value["output_sha256"] = self.sha()
+        return value
+
+
+# Bench1 plan5j sizes: 0.4/0.25 mm tracks, 0.6/0.3 mm vias; none is a whole number of 2.54 nm coords.
+BENCH = {"GND": [track(10_250_000, 20_000_000, 10_250_000, 24_750_000, width=400_000),
+                 track(27_000_000, 13_750_000, 27_250_000, 13_750_000, width=250_000),
+                 {**via(10_250_000, 20_000_000), "diameter_nm": 600_000, "hole_diameter_nm": 300_000}],
+         "VBUS": [track(11_600_000, 8_500_000, 11_600_000, 1_200_000, layer="Bottom Layer", width=400_000)]}
+
+
+def test_native_round_trip_of_bench_sizes_is_identity():
+    """plan members -> native coords -> route rows -> from_route_rows hashes like the plan (B23 cause: raw sizes)."""
+    for net, members in BENCH.items():
+        want = net_resource(net, members)
+        rows = [{"net": net, "segments": [_native(m) for m in want["members"]]}]
+        got = copper_ir.from_route_rows(rows, [address(net)])["resources"][0]
+        assert got["members"] == want["members"], net
+        assert _native({"width_nm": 400_000})["width_nm"] == 399_999   # the readback the old hash compared raw
+
+
+def test_apply_verifies_through_the_native_coord_grid(tmp_path):
+    bridge = CoordBridge({})                      # plan5j: all three nets were "add" on an unrouted board
+    desired = resources(BENCH); actual = {"resources": []}
+    p = plan(desired, actual, None)
+    receipt = copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, work_dir=str(tmp_path))
+    assert receipt["status"] == "applied"
+    # and a later update removes those 399999 nm natives with the grid-rounded 400000 nm plan members
+    again = resources({n: m[:1] for n, m in BENCH.items()})
+    p2 = plan(again, resources(bridge.board), desired)
+    assert copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p2, p2["plan_hash"], again, last_applied=desired,
+                              work_dir=str(tmp_path))["status"] == "applied"
+
+
+class SkewBridge(FakeBridge):
+    """Reads back one member wider, one moved and one extra via (the verify-detail fixture)."""
+
+    def call(self, action, params):
+        value = super().call(action, params)
+        if action == copper_apply.NATIVE_ACTION and "nets" in params and value.get("status") == "written":
+            for row in value["nets"]:
+                if row["net"] == "B":
+                    segs = row["segments"]
+                    t = next(i for i, m in enumerate(segs) if m["kind"] == "track")
+                    v = next(i for i, m in enumerate(segs) if m["kind"] == "via")
+                    segs[t] = {**segs[t], "width_nm": segs[t]["width_nm"] + NM}
+                    segs[v] = {**segs[v], "at_nm": [segs[v]["at_nm"][0] + 5 * NM, segs[v]["at_nm"][1]]}
+                    segs.append(via(300 * NM, 300 * NM))
+        return value
+
+
+def test_verify_failure_names_missing_extra_and_changed_members(tmp_path):
+    bridge = SkewBridge(BOARD)
+    desired = resources(DESIRED); last = resources(BOARD)
+    p = plan(desired, resources(BOARD), last)
+    with pytest.raises(copper_apply.CopperApplyError) as error:
+        copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, last_applied=last, work_dir=str(tmp_path))
+    details = error.value.details
+    assert error.value.code == "COPPER_APPLY_VERIFY_FAILED" and details["rollback"]["status"] == "rolled_back"
+    (row,) = details["mismatches"]
+    assert row["address"] == address("B")
+    assert (row["missing_count"], row["extra_count"], row["changed_count"]) == (0, 1, 2)
+    fields = sorted(tuple(c["fields"]) for c in row["changed"])
+    assert fields == [("at_nm",), ("width_nm",)]
+    width = next(c for c in row["changed"] if "width_nm" in c["fields"])
+    assert width["fields"]["width_nm"] == [10 * NM, 11 * NM] and width["kind"] == "track"
+    assert row["extra"] == [copper_ir.normalize([via(300 * NM, 300 * NM)])[0][0]]
+    artifact = json.loads((tmp_path / details["verify_path"].rsplit("/", 1)[-1]).read_text())
+    assert artifact["schema"] == copper_apply.VERIFY_SCHEMA and artifact["status"] == "mismatch"
+    net = artifact["nets"][address("B")]
+    assert len(net["desired"]) == 2 and len(net["readback"]) == 3 and net["desired_hash"] != net["readback_hash"]
+
+
+def test_verify_readback_offline_matches_and_caps():
+    desired = copper_ir._index(resources({"N": [track(i * 100 * NM, 0, i * 100 * NM, 50 * NM) for i in range(12)]}))
+    after, mismatches, artifact = copper_apply.verify_readback(desired, [{"net": "N", "segments": []}], [address("N")], 10)
+    assert artifact["status"] == "mismatch" and mismatches[0]["missing_count"] == 12 and len(mismatches[0]["missing"]) == 10
+    rows = [{"net": "N", "segments": desired[address("N")]["members"]}]
+    assert copper_apply.verify_readback(desired, rows, [address("N")], 10)[1] == []
+
+
+def test_grid_finer_than_the_native_round_trip_is_refused(tmp_path):
+    board = {"A": []}
+    desired = {"resources": [net_resource("A", [track(0, 0, 100 * NM, 0)], grid_nm=2)]}
+    actual = {"resources": []}
+    p = plan(desired, actual, None)
+    bridge = FakeBridge(board)
+    with pytest.raises(copper_apply.CopperApplyError) as error:
+        copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, work_dir=str(tmp_path))
+    assert error.value.code == "GRID_TOO_FINE" and native_writes(bridge) == []

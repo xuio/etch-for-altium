@@ -111,20 +111,22 @@ def _arc_point(center: tuple[int, int], radius: int, angle_udeg: int, grid: int)
 
 
 def _canonical(member: dict[str, Any], grid: int) -> dict[str, Any] | None:
+    # Every length is grid-rounded, sizes too (B23): AD26 stores coords of 2.54 nm, so a written 400000 nm width
+    # reads back as 399999 nm; a raw size made every native readback differ from its desired member.
     kind = member.get("kind")
     if kind == "track":
         a, b = sorted((_point(member["start_nm"], grid), _point(member["end_nm"], grid)))
-        return {"kind": "track", "layer": member["layer"], "width_nm": int(member["width_nm"]),
+        return {"kind": "track", "layer": member["layer"], "width_nm": _round(member["width_nm"], grid),
                 "start_nm": list(a), "end_nm": list(b)}
     if kind == "arc":
         start = _angle(member["start_angle_udeg"]); end = _angle(member["end_angle_udeg"])
         full = start == end and member["start_angle_udeg"] != member["end_angle_udeg"]
-        return {"kind": "arc", "layer": member["layer"], "width_nm": int(member["width_nm"]),
+        return {"kind": "arc", "layer": member["layer"], "width_nm": _round(member["width_nm"], grid),
                 "center_nm": list(_point(member["center_nm"], grid)), "radius_nm": _round(member["radius_nm"], grid),
                 "start_angle_udeg": 0 if full else start, "end_angle_udeg": FULL_TURN_UDEG if full else end}
     if kind == "via":
-        return {"kind": "via", "at_nm": list(_point(member["at_nm"], grid)), "diameter_nm": int(member["diameter_nm"]),
-                "hole_diameter_nm": int(member["hole_diameter_nm"]),
+        return {"kind": "via", "at_nm": list(_point(member["at_nm"], grid)), "diameter_nm": _round(member["diameter_nm"], grid),
+                "hole_diameter_nm": _round(member["hole_diameter_nm"], grid),
                 "start_layer": member.get("start_layer"), "stop_layer": member.get("stop_layer")}
     return None
 

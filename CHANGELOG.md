@@ -6,6 +6,13 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Copper apply verify (B23): `design.pcb.copper.apply` no longer fails `COPPER_APPLY_VERIFY_FAILED` on every
+  net whose sizes are not whole AD26 coords (0.4 mm reads back as 399999 nm). Canonical copper members now
+  grid-round `width_nm`, `diameter_nm` and `hole_diameter_nm` like coordinates; the native remove match accepts a
+  size within half a grid. A verify failure now names, per net, the `missing`, `extra` and `changed` members
+  (first 10, `changed` with `{field: [desired, actual]}`) and writes the full desired + readback member lists to
+  `verify-<plan>.json` in the work dir (`verify_path`); `copper_apply.verify_readback` is the same check offline.
+  Apply refuses `grid_nm` below 5 (`GRID_TOO_FINE`): a finer grid cannot read a native write back exactly.
 - Board setup lengths (U3, H170): `etch board apply` refuses a bare number in every length of
   `<PcbDoc>.board-setup.json` (35 rule properties, `trace_width`/`trace_gap`, `copper_thickness`, dielectric
   `thickness`) with `BARE_LENGTH` naming the field (`rules[0].properties.gap (rule 'C')`) instead of reading it

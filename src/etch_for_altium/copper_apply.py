@@ -16,6 +16,7 @@ import json
 import ntpath
 import os
 from pathlib import Path
+from collections import Counter
 from typing import Any, Protocol
 
 from . import copper_ir
@@ -25,6 +26,11 @@ RECEIPT_SCHEMA = "org.etch.pcb-copper-apply-receipt"
 STATE_SCHEMA = "org.etch.pcb-copper-state"
 NATIVE_ACTION = "design.pcb.copper.apply"
 WRITE_OPS = ("add", "update", "remove")
+VERIFY_SCHEMA = "org.etch.pcb-copper-apply-verify"
+DIFF_LIMIT = 10
+# AD26 coords are 2.54 nm and the native write refuses a round trip off by more than 2 nm, so a grid-rounded
+# length reads back to itself only when grid/2 > 2 nm: a finer grid cannot verify exactly and is refused (B23).
+MIN_APPLY_GRID_NM = 5
 
 
 class CopperApplyError(copper_ir.CopperInputError):
@@ -85,6 +91,50 @@ def _pull(bridge: Bridge, path: str, bundle: str, scope: list[str], grid: int) -
     return copper_ir._index(reply["copper"]), str(value.get("native_sha256", "")).removeprefix("sha256:")
 
 
+def member_diff(want: list[dict[str, Any]], got: list[dict[str, Any]], limit: int = DIFF_LIMIT) -> dict[str, Any]:
+    """Members of a desired net missing from / extra in a readback, plus ``changed`` pairs: a missing and an extra
+    member of one kind that differ in at most two fields (``{field: [desired, actual]}``). Lists are capped at
+    ``limit``; the counts are not."""
+    have = Counter(copper_ir._sort_key(m) for m in got)
+    need = Counter(copper_ir._sort_key(m) for m in want)
+    missing = [json.loads(k) for k in sorted((need - have).elements())]
+    extra = [json.loads(k) for k in sorted((have - need).elements())]
+    changed: list[dict[str, Any]] = []
+    for member in list(missing):
+        best = None
+        for other in extra:
+            if other["kind"] != member["kind"]:
+                continue
+            fields = {k: [member.get(k), other.get(k)] for k in sorted(set(member) | set(other)) if member.get(k) != other.get(k)}
+            if len(fields) <= 2 and (best is None or len(fields) < len(best[1])):
+                best = (other, fields)
+        if best is not None:
+            missing.remove(member); extra.remove(best[0])
+            changed.append({"kind": member["kind"], "desired": member, "fields": best[1]})
+    return {"missing_count": len(missing), "extra_count": len(extra), "changed_count": len(changed),
+            "missing": missing[:limit], "extra": extra[:limit], "changed": changed[:limit]}
+
+
+def verify_readback(desired: dict[str, dict[str, Any]], rows: list[dict[str, Any]], touched: list[str],
+                    grid: int) -> tuple[dict[str, str], list[dict[str, Any]], dict[str, Any]]:
+    """Compare the native readback rows of ``touched`` net addresses with ``desired`` (an index). Returns
+    (address -> readback hash, mismatches with per-net member diffs, the full artifact). Offline: no bridge."""
+    readback = copper_ir._index(copper_ir.from_route_rows(rows, touched, grid))
+    after: dict[str, str] = {}; mismatches: list[dict[str, Any]] = []; nets: dict[str, Any] = {}
+    for addr in touched:
+        want, got = desired.get(addr), readback.get(addr)
+        want_members = want["members"] if want else []; got_members = got["members"] if got else []
+        want_hash = qualified_hash(want_members); got_hash = qualified_hash(got_members)
+        after[addr] = got_hash
+        nets[addr] = {"desired_hash": want_hash, "readback_hash": got_hash, "desired": want_members, "readback": got_members}
+        if want_hash != got_hash:
+            mismatches.append({"address": addr, "desired": want_hash, "actual": got_hash,
+                               **member_diff(want_members, got_members)})
+    artifact = {"schema": VERIFY_SCHEMA, "version": copper_ir.VERSION, "grid_nm": grid,
+                "status": "mismatch" if mismatches else "verified", "nets": nets}
+    return after, mismatches, artifact
+
+
 def _write_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
@@ -106,6 +156,9 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
     # Every net the write touches is re-pulled, also from a plan written before actual_scope listed added nets (B16).
     scope = sorted(set(plan["actual_scope"]) | {row["address"] for row in nets})
     grid = _grid(d, last)
+    if nets and grid < MIN_APPLY_GRID_NM:
+        raise CopperApplyError("GRID_TOO_FINE", f"grid_nm {grid} cannot verify a native write exactly; use >= {MIN_APPLY_GRID_NM}",
+                               {"grid_nm": grid, "minimum_grid_nm": MIN_APPLY_GRID_NM})
     work = Path(work_dir)
     # The pull bundle is written by the host, so it is a host path beside the PcbDoc; ``work`` is local (receipt only).
     bundle = ntpath.join(ntpath.dirname(path), ".etch-copper-apply", "pull-" + plan_hash.removeprefix("sha256:")[:16])
@@ -127,23 +180,17 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
             "drc_allowed_new": drc_allowed_new,
             "nets": [{k: row[k] for k in ("net", "remove_members", "add_members")} for row in nets]})
         touched = [row["address"] for row in nets]
-        readback = copper_ir._index(copper_ir.from_route_rows(native.get("nets") or [], touched, grid))
-        mismatches = []
-        for row in nets:
-            want = d.get(row["address"])
-            got = readback.get(row["address"])
-            want_hash = copper_ir._hash(want) if want else qualified_hash([])
-            got_hash = copper_ir._hash(got) if got else qualified_hash([])
-            after[row["address"]] = got_hash
-            if want_hash != got_hash:
-                mismatches.append({"address": row["address"], "desired": want_hash, "actual": got_hash})
+        after, mismatches, artifact = verify_readback(d, native.get("nets") or [], touched, grid)
         if mismatches:
             rollback = bridge.call(NATIVE_ACTION, {
                 "path": path, "rollback_backup": native["backup"], "expected_sha256": native["output_sha256"],
                 "restore_sha256": native["input_sha256"]})
+            # The full desired + readback member lists go to a file in the work dir (next to the plan by default).
+            verify_path = work / f"verify-{plan_hash.removeprefix('sha256:')[:16]}.json"
+            _write_json(verify_path, {**artifact, "plan_hash": plan_hash, "path": path})
             raise CopperApplyError("COPPER_APPLY_VERIFY_FAILED",
                                    "re-pulled copper does not equal desired; the original file was restored",
-                                   {"mismatches": mismatches, "rollback": rollback})
+                                   {"mismatches": mismatches, "rollback": rollback, "verify_path": str(verify_path)})
     state = dict(last)
     for row in nets:
         if row["address"] in d:
