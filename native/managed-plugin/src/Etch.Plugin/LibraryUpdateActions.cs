@@ -86,7 +86,7 @@ internal static class LibraryUpdateActions
             schematic.GraphicallyInvalidate();
             var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "SCHDOC_NOT_OPEN", path);
             document.SetModified(true);
-            if (!document.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
             phase = "close";
             Close(client, path);
@@ -499,7 +499,7 @@ internal static class LibraryUpdateActions
         phase = "close-created";
         if (IClientHelper.GetDocumentByPath(client, output) is { } created)
         {
-            if (!File.Exists(output) && !created.DoSafeFileSave(""))
+            if (!File.Exists(output) && !Etch.ProviderData.RestartRollbackCore.Sealed(created.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHLIB_SAVE_REJECTED", output);
             Close(client, output);
         }
@@ -619,7 +619,7 @@ internal static class LibraryUpdateActions
             phase = "save";
             var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN", path);
             document.SetModified(true);
-            if (!document.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "PCBDOC_SAVE_REJECTED", path);
             phase = "close";
             Close(client, path);
@@ -941,7 +941,7 @@ internal static class LibraryUpdateActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static string Hash(string path)

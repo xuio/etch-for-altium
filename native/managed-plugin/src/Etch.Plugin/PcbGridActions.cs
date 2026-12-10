@@ -82,7 +82,7 @@ internal static class PcbGridActions
             phase = "save";
             context.Board.SetState_DocumentHasChanged();
             context.Document.SetModified(true);
-            context.Document.DoSafeFileSave("");
+            { context.Document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "readback";
             var readback = Snapshot(context.Path, context.Board);
             return new
@@ -272,7 +272,7 @@ internal static class PcbGridActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var result = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, result, false);
+        { File.Copy(path, result, false); Etch.ProviderData.RestartRollbackCore.Track(path, result); }
         return result;
     }
 }

@@ -35,7 +35,7 @@ def _capture(call, *, secret=SECRET, instance=None):
 
     bridge = ManagedBridge("http://127.0.0.1:8766", "x" * 32, hmac_secret=secret, instance_id=instance)
     with patch("etch_for_altium.managed_bridge.urlopen", side_effect=fake), \
-            patch.object(ManagedBridge, "health", lambda self: {"instance_id": instance}):
+            patch.object(ManagedBridge, "health", lambda self, **_: {"instance_id": instance}):
         with pytest.raises(_Captured):
             call(bridge)
     return seen["request"]

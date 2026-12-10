@@ -148,7 +148,7 @@ internal static class SchematicComponentLinkActions
             }
             phase = "save";
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "close";
             Close(client, path);
             phase = "reopen";
@@ -374,7 +374,7 @@ internal static class SchematicComponentLinkActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static string Hash(string path)

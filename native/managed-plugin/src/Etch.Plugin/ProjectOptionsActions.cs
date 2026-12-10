@@ -85,7 +85,7 @@ internal static class ProjectOptionsActions
         var beforeHash = Hash(projectPath);
         var backup = journalPath + ".PrjPcb.bak";
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(backup)!);
-        File.Copy(projectPath, backup, true);
+        { File.Copy(projectPath, backup, true); Etch.ProviderData.RestartRollbackCore.Track(projectPath, backup); }
         var journal = new JsonObject { { "schema", "org.etch.project-options-transaction-journal" }, { "version", Version }, { "status", "prepared" }, { "project_path", projectPath }, { "plan_hash", expected }, { "native_sha256_before", "sha256:" + beforeHash }, { "backup_path", backup }, { "boundary_crossings", new JsonArray("candidate native project-option mutation", "TOP-tier standing candidate approval attributed to goal:standing-autonomy-2026-08-26") } };
         Stamp(journalPath, journal);
         var phase = "prepared";

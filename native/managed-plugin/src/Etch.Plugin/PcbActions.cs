@@ -372,7 +372,7 @@ internal static class PcbActions
             var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
             Directory.CreateDirectory(backupRoot);
             backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-            File.Copy(path, backup, false);
+            { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         }
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp.PcbDoc";
         try
@@ -421,7 +421,7 @@ internal static class PcbActions
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             ClosePcbPath(client, path);
             var clearedDocument = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", path);
             var clearedBoard = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_READBACK_FAILED", path);
@@ -569,7 +569,7 @@ internal static class PcbActions
         var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         var applied = new List<object>();
         var preprocessed = false;
         try
@@ -581,7 +581,7 @@ internal static class PcbActions
             server.PostProcess();
             preprocessed = false;
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             // Discard the live object graph and require persistence to survive
             // an actual Altium close/reopen before accepting the mutation.
             ClosePcbPath(client, path);
@@ -762,7 +762,7 @@ internal static class PcbActions
         var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         try
         {
             var outline = PCB.IPCB_BoardHelper.GetState_BoardOutline(board) ?? throw new ApiException(422, "BOARD_OUTLINE_UNAVAILABLE", path);
@@ -792,7 +792,7 @@ internal static class PcbActions
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             ClosePcbPath(client, path);
             var reopened = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(500, "PCBDOC_REOPEN_FAILED", path);
             var reopenedBoard = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(500, "PCBDOC_READBACK_FAILED", path);

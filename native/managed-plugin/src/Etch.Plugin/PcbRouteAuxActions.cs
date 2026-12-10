@@ -302,7 +302,8 @@ internal static partial class PcbRoutingPathActions
     sealed record FenceSpec(string Id, string Kind, string Net, long DiameterNm, long HoleNm, long PitchNm, long OffsetNm, string? AlongNet, string? AlongLayer,
         string Sides, (double X, double Y)[]? Region, string StartLayer, string StopLayer, string ParametersSha256);
 
-    sealed record FencePlan(FenceSpec Spec, int Ownership, (long X, long Y)[] Sites, Dictionary<string, int> Skipped, string[] SkippedSample, PCB.IPCB_Primitive[] Owned, string Op, string[] Differences);
+    sealed record FencePlan(FenceSpec Spec, int Ownership, (long X, long Y)[] Sites, Dictionary<string, int> Skipped, string[] SkippedSample, PCB.IPCB_Primitive[] Owned, string Op, string[] Differences,
+        Dictionary<string, int> Moved, string[] MovedSample);
 
     static FenceSpec[] FenceSpecs(JsonElement parameters, Dictionary<string, PCB.IPCB_Net> nets)
     {
@@ -386,10 +387,13 @@ internal static partial class PcbRoutingPathActions
     }
 
     /// <summary>Deterministic candidate sites: fence = both/one side of the along-net copper at offset, pitch-spaced per segment;
-    /// shield = evenly spaced on the region outline grown by offset. Sites closer than 0.75 pitch to an earlier site merge.</summary>
-    static List<(double X, double Y)> FenceCandidates(PCB.IPCB_Board board, Copper[] copper, FenceSpec spec)
+    /// shield = evenly spaced on the region outline grown by offset. Sites closer than 0.75 pitch to an earlier site merge.
+    /// Each site carries the unit tangent of its path (segment or outline edge) and onPath tells whether a point moved along it
+    /// is still a valid site (fence: at full offset from every along segment, as the inside-corner filter).</summary>
+    static List<(double X, double Y, double Tx, double Ty)> FenceCandidates(PCB.IPCB_Board board, Copper[] copper, FenceSpec spec, out Func<(double X, double Y), bool> onPath)
     {
-        var points = new List<(double X, double Y)>();
+        var points = new List<(double X, double Y, double Tx, double Ty)>();
+        onPath = _ => true;
         if (spec.Kind == "fence")
         {
             var segments = copper.Where(c => c.Kind is "track" or "arc" && !c.Primitive.GetState_InPolygon() && Eq(c.Net, spec.AlongNet) && (spec.AlongLayer is null || Eq(c.Layer, spec.AlongLayer)))
@@ -406,14 +410,17 @@ internal static partial class PcbRoutingPathActions
                 var count = Math.Max(1, (int)Math.Round(len / spec.PitchNm));
                 foreach (var side in sides)
                     for (var k = 0; k <= count; k++)
-                        points.Add((s.Ax + dx * k / count + side * nx * spec.OffsetNm, s.Ay + dy * k / count + side * ny * spec.OffsetNm));
+                        points.Add((s.Ax + dx * k / count + side * nx * spec.OffsetNm, s.Ay + dy * k / count + side * ny * spec.OffsetNm, dx / len, dy / len));
             }
             // Inside corners: an offset site of one segment can land on a neighbour segment; keep only sites at full offset.
-            points = points.Where(p => segments.All(s => RoutingGeometry.PointSegment(p.X, p.Y, s.Ax, s.Ay, s.Bx, s.By) >= spec.OffsetNm - TouchNm)).ToList();
+            onPath = p => segments.All(s => RoutingGeometry.PointSegment(p.X, p.Y, s.Ax, s.Ay, s.Bx, s.By) >= spec.OffsetNm - TouchNm);
+            var full = onPath;
+            points = points.Where(p => full((p.X, p.Y))).ToList();
         }
         else
         {
             var ring = OffsetRing(spec.Region!, spec.OffsetNm);
+            onPath = p => Enumerable.Range(0, ring.Length).Any(i => RoutingGeometry.PointSegment(p.X, p.Y, ring[i].X, ring[i].Y, ring[(i + 1) % ring.Length].X, ring[(i + 1) % ring.Length].Y) <= TouchNm);
             var lengths = Enumerable.Range(0, ring.Length).Select(i => Math.Sqrt(Math.Pow(ring[(i + 1) % ring.Length].X - ring[i].X, 2) + Math.Pow(ring[(i + 1) % ring.Length].Y - ring[i].Y, 2))).ToArray();
             var total = lengths.Sum();
             var count = Math.Max(3, (int)Math.Round(total / spec.PitchNm));
@@ -426,10 +433,11 @@ internal static partial class PcbRoutingPathActions
                 var t = lengths[i] <= 0 ? 0 : Math.Min(1, at / lengths[i]);
                 var a = ring[i];
                 var b = ring[(i + 1) % ring.Length];
-                points.Add((a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t));
+                var edge = Math.Max(1, lengths[i]);
+                points.Add((a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, (b.X - a.X) / edge, (b.Y - a.Y) / edge));
             }
         }
-        var kept = new List<(double X, double Y)>();
+        var kept = new List<(double X, double Y, double Tx, double Ty)>();
         foreach (var p in points)
             if (kept.All(k => Math.Sqrt(Math.Pow(k.X - p.X, 2) + Math.Pow(k.Y - p.Y, 2)) >= 0.75 * spec.PitchNm))
                 kept.Add(p);
@@ -442,11 +450,55 @@ internal static partial class PcbRoutingPathActions
         start_layer = spec.StartLayer, stop_layer = spec.StopLayer
     }, JsonOptions.Default);
 
+    /// <summary>STITCH-MOVE: a hole-to-hole or mask-sliver conflict with an accepted site of the same generator (a segment joint).</summary>
+    static bool JointConflict(string why, FenceSpec spec) => why == "hole_to_hole site " + spec.Id || why == "mask_sliver site " + spec.Id || why == "copper_gap site " + spec.Id;
+
+    /// <summary>STITCH-MOVE3: two round via copper discs closer than the required gap (edge to edge = centre distance - both
+    /// radii). Live par6 (STITCH-MOVE2): two moved sites of one fence at 0.600 mm centre distance with 0.6 mm vias touched, their
+    /// mask openings merged (no sliver) and holes passed, and Altium flagged the same-net pair (DRC +2). Touching (gap 0) is
+    /// always a violation, even when the required gap is 0.</summary>
+    internal static bool CopperGapViolates(double centreDistance, double diameterA, double diameterB, double requiredGap) =>
+        centreDistance - (diameterA + diameterB) / 2.0 < Math.Max(requiredGap, 1);
+
+    /// <summary>STITCH-MOVE3 (ruling main 20:39): the copper gap a fence site needs to another via, ANY net (same net included):
+    /// the gap of the dominant DRC-enabled clearance rule for the pair; when no rule resolves, the board's minimum clearance.</summary>
+    static double PairClearance(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, PCB.IPCB_Primitive other, PCB.TRuleKind clearance, double boardMinimum) =>
+        board.Internal_FindDominantRuleForObjectPair(probe, other, (int)clearance) is { } found
+        && AltiumCast.Rule<PCB.IPCB_ClearanceConstraint>((PCB.IPCB_Rule)found, clearance) is { } rule && ((PCB.IPCB_Rule)found).GetState_DRCEnabled()
+            ? Nm(rule.GetState_Gap()) : boardMinimum;
+
+    /// <summary>The smallest gap of the board's DRC-enabled clearance rules (0 when there is none).</summary>
+    static double BoardMinimumClearance(PCB.IPCB_Board board, PCB.TRuleKind clearance) =>
+        PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eRuleObject")).Cast<PCB.IPCB_Rule>()
+            .Where(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == clearance && rule.GetState_DRCEnabled())
+            .Select(rule => Nm(((PCB.IPCB_ClearanceConstraint)rule).GetState_Gap())).DefaultIfEmpty(0).Min();
+
+    /// <summary>STITCH-MOVE: shifts (nm along the site's path tangent) tried for a joint site, smallest first, within the pitch
+    /// tolerance of 0.25 pitch (sites closer than 0.75 pitch merge, so a site may move up to a quarter pitch); steps of 1/40
+    /// pitch; at equal size the direction away from the conflicting site (away = +1 or -1 along the tangent) comes first.</summary>
+    internal static IEnumerable<double> JointShifts(double pitchNm, int away)
+    {
+        const int Steps = 10;
+        for (var k = 1; k <= Steps; k++)
+        {
+            var shift = k * 0.25 * pitchNm / Steps;
+            yield return away * shift;
+            yield return -away * shift;
+        }
+    }
+
+    /// <summary>+1 when moving along the tangent leads away from the nearest accepted site of the same generator, else -1.</summary>
+    static int AwayFromSameGenerator((double X, double Y) at, (double X, double Y) tangent, FenceSpec spec, List<(double X, double Y, FenceSpec Spec, PCB.IPCB_Primitive Probe)> accepted)
+    {
+        var near = accepted.Where(other => ReferenceEquals(other.Spec, spec)).OrderBy(other => Math.Pow(other.X - at.X, 2) + Math.Pow(other.Y - at.Y, 2)).Select(other => ((double X, double Y)?)(other.X, other.Y)).FirstOrDefault();
+        return near is { } n && (at.X - n.X) * tangent.X + (at.Y - n.Y) * tangent.Y < 0 ? -1 : 1;
+    }
+
     /// <summary>Conflict of a candidate with a site already accepted (earlier generator, or earlier site of the same generator): same-net sites of other generators
     /// closer than 0.75 of the smaller pitch merge (the earlier one serves both), otherwise Altium hole-to-hole, other-net
     /// clearance and solder-mask-sliver rules between the two via probes; hole-to-hole also geometrically (rule gap).</summary>
     static string? SiteConflict(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, FenceSpec spec, (double X, double Y) at,
-        List<(double X, double Y, FenceSpec Spec, PCB.IPCB_Primitive Probe)> accepted, PCB.TRuleKind clearance, PCB.TRuleKind holeToHole, PCB.TRuleKind sliver)
+        List<(double X, double Y, FenceSpec Spec, PCB.IPCB_Primitive Probe)> accepted, PCB.TRuleKind clearance, PCB.TRuleKind holeToHole, PCB.TRuleKind sliver, double boardMinimum)
     {
         foreach (var other in accepted)
         {
@@ -462,6 +514,9 @@ internal static partial class PcbRoutingPathActions
                 ? Nm(((PCB.IPCB_HoleToHoleClearanceRule)rule).GetState_Gap()) : 0;
             if (d - (spec.HoleNm + other.Spec.HoleNm) / 2.0 < holeGap)
                 return "hole_to_hole site " + other.Spec.Id;
+            // STITCH-MOVE3: copper edge-to-edge gap to every accepted site, any net and any generator (same net included).
+            if (CopperGapViolates(d, spec.DiameterNm, other.Spec.DiameterNm, PairClearance(board, probe, other.Probe, clearance, boardMinimum)))
+                return "copper_gap site " + other.Spec.Id;
             if (!Eq(other.Spec.Net, spec.Net) && GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, clearance, "PCB_VIA_FENCE_MUTATED").Violation is not null)
                 return "clearance site " + other.Spec.Id;
             if (GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null
@@ -537,6 +592,7 @@ internal static partial class PcbRoutingPathActions
         var holeToHole = AltiumEnum.Value<PCB.TRuleKind>("eRule_HoleToHoleClearance");
         var sliver = AltiumEnum.Value<PCB.TRuleKind>("eRule_MinimumSolderMaskSliver");
         var planeNets = PlaneNets(board);
+        var boardMinimum = BoardMinimumClearance(board, clearance);
         // Every via this prefix owns is regenerated or deleted by this plan: it is no obstacle (re-plan stays a no-op);
         // the sites accepted for earlier generators of the same plan are checked instead.
         var foreign = objects.Where(value => !(PcbBoardFinishActions.IsVia(value) && PcbTopologyActions.IsOwnedBy(value, prefix))).ToArray();
@@ -548,7 +604,7 @@ internal static partial class PcbRoutingPathActions
             var owned = objects.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
             if (owned.Any(value => !PcbBoardFinishActions.IsVia(value)))
                 throw new ApiException(409, "FENCE_OWNERSHIP_COLLISION", spec.Id);
-            var candidates = FenceCandidates(board, copper, spec);
+            var candidates = FenceCandidates(board, copper, spec, out var onPath);
             var skipped = new Dictionary<string, int>(StringComparer.Ordinal);
             var sample = new List<string>();
             void Skip(string why, (double X, double Y) at)
@@ -557,6 +613,8 @@ internal static partial class PcbRoutingPathActions
                 if (sample.Count < 8)
                     sample.Add($"{why} at [{Math.Round(at.X)}, {Math.Round(at.Y)}]");
             }
+            var moved = new Dictionary<string, int>(StringComparer.Ordinal);
+            var movedSample = new List<string>();
             var sites = new List<(long X, long Y)>();
             if (candidates.Count > 0)
             {
@@ -565,18 +623,22 @@ internal static partial class PcbRoutingPathActions
                 var solids = all.Where(s => s.Copper.Net is null || !Eq(s.Copper.Net, spec.Net)).ToArray();
                 // Drilled / mask-opened neighbours of any net: Altium hole-to-hole and solder-mask-sliver rules.
                 var drilled = all.Where(s => s.Copper.Kind is "via" or "pad").ToArray();
+                var vias = all.Where(s => s.Copper.Kind == "via").ToArray();
                 var through = Eq(RoomActions.StackLayerName(board, spec.StartLayer), RoomActions.StackLayerName(board, "Top Layer")) && Eq(RoomActions.StackLayerName(board, spec.StopLayer), RoomActions.StackLayerName(board, "Bottom Layer"));
                 var mates = all.Where(s => s.Copper.Kind != "keepout" && Eq(s.Copper.Net, spec.Net)
                     && (through || s.AllLayers || Eq(s.Copper.Layer, spec.StartLayer) || Eq(s.Copper.Layer, spec.StopLayer))).ToArray();
                 var plane = through && planeNets.Any(net => Eq(net, spec.Net));
                 var used = new Dictionary<string, double>(StringComparer.Ordinal);
-                foreach (var at in candidates)
+                // Every check of one site; null = the site is clear. probe = the detached probe via at the site.
+                string? Check((double X, double Y) at, out PCB.IPCB_Primitive? probe)
                 {
-                    if (contours.Length > 0 && !InsideBoard(contours, at)) { Skip("outside_board", at); continue; }
-                    var probe = Detached(server, board, "via", "PRBFENCE", FenceViaProps(spec, at.X, at.Y), nets);
-                    var outlineGap = OutlineGap(board, probe, used);
-                    if (edges.Any(edge => RoutingGeometry.Distance(edge, at.X, at.Y, at.X, at.Y) < outlineGap + spec.DiameterNm / 2.0)) { Skip("board_outline", at); continue; }
-                    var box = Box(probe);
+                    probe = null;
+                    if (contours.Length > 0 && !InsideBoard(contours, at)) return "outside_board";
+                    var p = Detached(server, board, "via", "PRBFENCE", FenceViaProps(spec, at.X, at.Y), nets);
+                    probe = p;
+                    var outlineGap = OutlineGap(board, p, used);
+                    if (edges.Any(edge => RoutingGeometry.Distance(edge, at.X, at.Y, at.X, at.Y) < outlineGap + spec.DiameterNm / 2.0)) return "board_outline";
+                    var box = Box(p);
                     // Net Antennae: a via must not dead-end on one track/pad. It needs same-net pour copper (polygon pour, region,
                     // fill) or an internal plane, or same-net copper on at least two of its layers (a multi-layer pad counts as all).
                     var piece = new RoutingGeometry.Piece(at.X, at.Y, at.X, at.Y, spec.DiameterNm / 2.0);
@@ -584,20 +646,44 @@ internal static partial class PcbRoutingPathActions
                     var touched = touching.Select(m => m.AllLayers ? "*" : m.Copper.Layer ?? "*").Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                     var poured = touching.Any(m => m.Copper.Primitive.GetState_InPolygon() || m.Copper.Kind is "region" or "fill");
                     if (!plane && !poured && !touched.Contains("*") && touched.Length < 2)
-                    {
-                        Skip(touched.Length == 0 ? "no_net_contact" : "dead_end " + string.Join("+", touching.Select(m => m.Copper.Kind).Distinct().Order(StringComparer.Ordinal)), at);
-                        continue;
-                    }
-                    var hit = solids.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && Hits(board, probe, solid, clearance, "PCB_VIA_FENCE_MUTATED"));
-                    if (hit is not null) { Skip("clearance " + hit.Copper.Label, at); continue; }
-                    var drill = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, holeToHole, "PCB_VIA_FENCE_MUTATED").Violation is not null);
-                    if (drill is not null) { Skip("hole_to_hole " + drill.Copper.Label, at); continue; }
-                    var mask = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && (GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null
-                        || SliverByGeometry(board, probe, at, spec.DiameterNm, solid.Copper.Primitive)));
-                    if (mask is not null) { Skip("mask_sliver " + mask.Copper.Label, at); continue; }
-                    if (SiteConflict(board, probe, spec, at, accepted, clearance, holeToHole, sliver) is { } conflict) { Skip(conflict, at); continue; }
+                        return touched.Length == 0 ? "no_net_contact" : "dead_end " + string.Join("+", touching.Select(m => m.Copper.Kind).Distinct().Order(StringComparer.Ordinal));
+                    var hit = solids.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && Hits(board, p, solid, clearance, "PCB_VIA_FENCE_MUTATED"));
+                    if (hit is not null) return "clearance " + hit.Copper.Label;
+                    var drill = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && GeometryDistanceActions.GatedActualCheck(board, p, solid.Copper.Primitive, holeToHole, "PCB_VIA_FENCE_MUTATED").Violation is not null);
+                    if (drill is not null) return "hole_to_hole " + drill.Copper.Label;
+                    var mask = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && (GeometryDistanceActions.GatedActualCheck(board, p, solid.Copper.Primitive, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null
+                        || SliverByGeometry(board, p, at, spec.DiameterNm, solid.Copper.Primitive)));
+                    if (mask is not null) return "mask_sliver " + mask.Copper.Label;
+                    // STITCH-MOVE3: copper gap to every board via (grid vias included), any net, same net included.
+                    var via = vias.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && AltiumCast.Pcb<PCB.IPCB_Via>(solid.Copper.Primitive, "eViaObject") is { } v
+                        && CopperGapViolates(Math.Sqrt(Math.Pow(Nm(v.GetState_XLocation()) - at.X, 2) + Math.Pow(Nm(v.GetState_YLocation()) - at.Y, 2)), spec.DiameterNm, Nm(v.GetState_Size()),
+                            PairClearance(board, p, solid.Copper.Primitive, clearance, boardMinimum)));
+                    if (via is not null) return "copper_gap " + via.Copper.Label;
+                    return SiteConflict(board, p, spec, at, accepted, clearance, holeToHole, sliver, boardMinimum);
+                }
+                foreach (var candidate in candidates)
+                {
+                    var at = (candidate.X, candidate.Y);
+                    var why = Check(at, out var probe);
+                    // STITCH-MOVE: a joint site that fails hole-to-hole or the mask sliver against an accepted site of the SAME
+                    // generator is moved along its path instead of dropped (the earlier joint site stays): the smallest shift that
+                    // passes every check, within the pitch tolerance; dropped only if no shifted position passes.
+                    if (why is not null && JointConflict(why, spec))
+                        foreach (var shift in JointShifts(spec.PitchNm, AwayFromSameGenerator(at, (candidate.Tx, candidate.Ty), spec, accepted)))
+                        {
+                            var to = (X: at.X + candidate.Tx * shift, Y: at.Y + candidate.Ty * shift);
+                            if (!onPath(to) || Check(to, out var shifted) is not null)
+                                continue;
+                            var reason = why[..why.IndexOf(' ')];
+                            moved[reason] = moved.GetValueOrDefault(reason) + 1;
+                            if (movedSample.Count < 8)
+                                movedSample.Add($"{reason} [{Math.Round(at.X)}, {Math.Round(at.Y)}] -> [{Math.Round(to.X)}, {Math.Round(to.Y)}] ({Math.Round(shift)} nm)");
+                            (at, probe, why) = (to, shifted, null);
+                            break;
+                        }
+                    if (why is not null) { Skip(why, at); continue; }
                     // A via with no same-net copper (pour, track, pad, plane) on its layers is a Net Antennae violation.
-                    accepted.Add((at.X, at.Y, spec, probe));
+                    accepted.Add((at.X, at.Y, spec, probe!));
                     sites.Add(((long)Math.Round(at.X), (long)Math.Round(at.Y)));
                 }
             }
@@ -615,7 +701,7 @@ internal static partial class PcbRoutingPathActions
                     differences.Add("net");
             }
             var op = differences.Count == 0 ? "noop" : owned.Length == 0 ? "create" : "replace";
-            plans.Add(new(spec, ownership, sites.ToArray(), skipped, sample.ToArray(), owned, op, differences.ToArray()));
+            plans.Add(new(spec, ownership, sites.ToArray(), skipped, sample.ToArray(), owned, op, differences.ToArray(), moved, movedSample.ToArray()));
         }
         var desired = plans.Select(plan => plan.Ownership).ToHashSet();
         foreach (var group in objects.Where(value => PcbBoardFinishActions.IsVia(value) && PcbTopologyActions.IsOwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex()))
@@ -631,6 +717,7 @@ internal static partial class PcbRoutingPathActions
     {
         id = plan.Spec.Id, kind = plan.Spec.Kind, op = plan.Op, net = plan.Spec.Net, ownership_index = plan.Ownership, via_count = plan.Sites.Length,
         owned_now = plan.Owned.Length, differences = plan.Differences, skipped = plan.Skipped, skipped_sample = plan.SkippedSample,
+        moved = plan.Moved, moved_count = plan.Moved.Values.Sum(), moved_sample = plan.MovedSample,
         generator = new { kind = plan.Spec.Kind, parameters_sha256 = plan.Spec.ParametersSha256 },
         sites_nm = plan.Sites.Select(site => new[] { site.X, site.Y }).ToArray()
     };
@@ -639,6 +726,7 @@ internal static partial class PcbRoutingPathActions
     {
         id = plan.Spec.Id, kind = plan.Spec.Kind, op = plan.Op, net = plan.Spec.Net, ownership_index = plan.Ownership, via_count = plan.Sites.Length,
         owned_now = plan.Owned.Length, differences = plan.Differences, skipped = plan.Skipped, skipped_sample = plan.SkippedSample,
+        moved = plan.Moved, moved_count = plan.Moved.Values.Sum(), moved_sample = plan.MovedSample,
         generator = new { kind = plan.Spec.Kind, parameters_sha256 = plan.Spec.ParametersSha256 }
     };
 

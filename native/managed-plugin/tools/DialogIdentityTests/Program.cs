@@ -127,6 +127,25 @@ Check("wpf_button_caption_is_structure", !DialogStructuralIdentity.Matches(wpfPr
 Check("wpf_rows_only_for_wpf_hosts", !DialogStructuralIdentity.Matches(wpfProfile, Wpf("x", winForm: true)) && DialogStructuralIdentity.FromContent(Wpf("x", winForm: true)).Skeleton.All(row => !row.Contains("wpf-")));
 Check("wpf_list_rows_are_content", wpfProfile.Skeleton.Any(row => row.Contains("DocumentList")) && wpfProfile.Skeleton.All(row => !row.Contains("ListBoxItem")));
 Check("wpf_deny_before_match", !DialogStructuralIdentity.Matches(wpfProfile, JsonSerializer.SerializeToElement(new { className = "HwndWrapper[DefaultDomain;;0f0e0d0c-0b0a-0908-0706-050403020100]", title = "Sign in", controls = Array.Empty<object>(), automationElements = Array.Empty<object>() })));
+// DISMISS-WPF-CLASS: recovery accepts the raw WPF host class exactly as GetClassName reports it, and nothing looser.
+var rawWpf = "HwndWrapper[DefaultDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]";
+Check("recovery_class_wpf_raw_accepted", DialogStructuralIdentity.IsRecoveryWindowClass(rawWpf));
+Check("recovery_class_wpf_upper_guid_accepted", DialogStructuralIdentity.IsRecoveryWindowClass("HwndWrapper[DefaultDomain;;EF15F2F7-3C1A-4B8E-9D2F-0A1B2C3D4E5F]"));
+Check("recovery_class_wpf_named_domain_accepted", DialogStructuralIdentity.IsRecoveryWindowClass("HwndWrapper[X2.exe;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"));
+Check("recovery_class_win32_still_accepted", new[] { "#32770", "TForm", "TMessageForm", "WindowsForms10.Window.8.app.0.1320344_r3_ad1" }.All(DialogStructuralIdentity.IsRecoveryWindowClass));
+foreach (var (name, value) in new[]
+{
+    ("empty", ""), ("canonical_star", "HwndWrapper[DefaultDomain;;*]"), ("trailing_newline", rawWpf + "\n"), ("win32_trailing_newline", "TForm\n"),
+    ("embedded_newline", "HwndWrapper[Default\nDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"), ("control_char", "HwndWrapper[DefaultDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]\u0001"),
+    ("nul", "TForm\0"), ("short_guid", "HwndWrapper[DefaultDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5]"), ("guid_no_dashes", "HwndWrapper[DefaultDomain;;ef15f2f73c1a4b8e9d2f0a1b2c3d4e5f0000]"),
+    ("guid_braces", "HwndWrapper[DefaultDomain;;{ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f}]"), ("single_separator", "HwndWrapper[DefaultDomain;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"),
+    ("extra_field", "HwndWrapper[DefaultDomain;;x;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"), ("nested_bracket", "HwndWrapper[Default]Domain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"),
+    ("space_in_domain", "HwndWrapper[Default Domain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"), ("other_prefix", "Hwnd[DefaultDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"),
+    ("suffix_after_bracket", rawWpf + "x"), ("prefix_before", "x" + rawWpf), ("quote", "HwndWrapper[Default\"Domain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"),
+    ("empty_domain", "HwndWrapper[;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"), ("domain_over_64", "HwndWrapper[" + new string('a', 65) + ";;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"),
+    ("win32_over_128", new string('a', 129)), ("bracket_set_win32", "TForm[1]"), ("semicolon_win32", "TForm;TApplication"),
+})
+    Check("recovery_class_rejects_" + name, !DialogStructuralIdentity.IsRecoveryWindowClass(value));
 Check("wpf_profile_encode_decode", DialogStructuralIdentity.Decode(DialogStructuralIdentity.Encode(wpfProfile)).Sha256 == wpfProfile.Sha256);
 JsonElement Menu(string[] items, string kind = "TdxBarSubMenuControl", string title = "") => JsonSerializer.SerializeToElement(new
 {
@@ -150,6 +169,12 @@ Check("menu_shadow_without_menu_fails_closed", !DialogStructuralIdentity.MenuSha
 Check("menu_shadow_with_children_or_title_fails_closed", !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "", true, 1, true) &&
     !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "Shadow", true, 0, true) && !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "", false, 0, true));
 Check("menu_shadow_class_is_exact", !DialogStructuralIdentity.MenuShadow("TdxBarShadowPartX", "", true, 0, true));
+Check("heads_up_overlay_without_controls_is_passive", DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Form4", 0, 0));
+Check("heads_up_overlay_with_controls_fails_closed", !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Form4", 1, 0) &&
+    !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Form4", 0, 1));
+Check("heads_up_overlay_class_is_exact", !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfo", "Form4", 0, 0) &&
+    !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucentX", "Form4", 0, 0));
+Check("heads_up_overlay_deny_first", !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Sign in", 0, 0));
 var importFile = DialogStructuralIdentity.Require("sha256:c00576757ae2c8181188d227ea19fb7a49db4741a0d0e5fb39358bb52993b169");
 var importFileLate = DialogStructuralIdentity.Require("sha256:1c31c9d8f806cd63988a6c7e1b1dc757064cfb4756081b17f384a9871d90d735");
 Check("import_file_variant_is_the_audited_late_structure", importFileLate.Sha256 == "sha256:1b53f2f741e702a9ffdcfcc4b9d9e7b0cd515bb06ba2031b17980d0cede18bac" &&
@@ -413,6 +438,23 @@ Check("winforms_settle_after_two_equal_captures", SettleKiCad([partial, full, fu
     Check("dialog_denied_oversize_title_fails_closed", DialogStructuralIdentity.Denied("TFanoutOptionsForm", oversize));
     Check("dialog_denied_plain_title_passes", !DialogStructuralIdentity.Denied("TFanoutOptionsForm", "Fanout Options"));
     Check("dialog_sign_in_still_denied", DialogStructuralIdentity.SignIn("TForm", "Sign in to Altium 365"));
+}
+{
+    // DIALOG-NAME-RECORD: the invoked control is recorded by its own declared label only.
+    var uia = DialogInvokedControl.Uia("OK", "TXPBitBtn", "ControlType.Button", "", "OK", "TXPBitBtn", "UiaInvoke");
+    Check("invoked_control_uia_records_label", uia is { Name: "OK", MatchedBy: "uia-name", ControlType: "ControlType.Button", AutomationId: null, Activation: "UiaInvoke" });
+    Check("invoked_control_uia_mismatch_is_null", DialogInvokedControl.Uia("Cancel", "TXPBitBtn", "ControlType.Button", "7", "OK", "TXPBitBtn", "UiaInvoke") is null);
+    var win32 = DialogInvokedControl.Win32("&Yes", "TButton", 6, "&Yes", "TButton", "ButtonMessage");
+    Check("invoked_control_win32_records_label_and_id", win32 is { Name: "&Yes", MatchedBy: "window-text", AutomationId: "6", ControlType: null });
+    Check("invoked_control_win32_mismatch_is_null", DialogInvokedControl.Win32("Secret row text", "TButton", 6, "&Yes", "TButton", "ButtonMessage") is null);
+    var json = uia!.ToJson().ToJsonString();
+    Check("invoked_control_json_snake_case", json.Contains("\"automation_id\":null") && json.Contains("\"matched_by\":\"uia-name\"") && json.Contains("\"control_class\":\"TXPBitBtn\""));
+    Check("invoked_control_serializer_snake_case", JsonSerializer.Serialize(uia, new JsonSerializerOptions(JsonSerializerDefaults.Web)).Contains("\"control_type\":\"ControlType.Button\""));
+    var one = new { allowed_controls = new[] { new { control_class = "TXPBitBtn", control_text = "OK" } } };
+    Check("invoked_control_delegation_single", DialogInvokedControl.FromDelegationEvidence(one) is { Name: "OK", ControlClass: "TXPBitBtn", MatchedBy: "declared-allow-list", Activation: null });
+    var two = new { allowed_controls = new[] { new { control_class = "TXPBitBtn", control_text = "OK" }, new { control_class = "TXPBitBtn", control_text = "Cancel" } } };
+    Check("invoked_control_delegation_ambiguous_is_null", DialogInvokedControl.FromDelegationEvidence(two) is null);
+    Check("invoked_control_delegation_missing_is_null", DialogInvokedControl.FromDelegationEvidence(null) is null && DialogInvokedControl.FromDelegationEvidence(new { other = 1 }) is null);
 }
 Console.WriteLine(JsonSerializer.Serialize(new { passed = passed.Count, failed = 0, cases = passed }));
 

@@ -2,8 +2,8 @@
 
 variant_edit copies only the component's IPart properties into a new variation row; the post-apply pull
 fills the row with the owning component's full identity (footprint, library reference, designators,
-source library and document). The second plan after apply must still be empty, while a requested
-alternate part must read back as the component's library reference.
+source library and document). The second plan after apply must still be empty. The alternate readback check (the alternate link's library
+reference) lives in test_variant_alternate_link.py.
 """
 
 from __future__ import annotations
@@ -59,28 +59,3 @@ def test_new_variation_converges_although_the_pull_fills_component_identity(tmp_
     assert all(r["altium"]["properties"]["component"]["library_reference"] == "RES_0402" for r in rows)
     second = _plan(tmp_path / "desired", applied)
     assert second["operations"] == [] and second["blockers"] == []
-
-
-def _alternate(resources: list[dict], library_reference: str | None) -> list[dict]:
-    resources = json.loads(json.dumps(resources))
-    for row in resources:
-        if row["resource_type"] == "component-variation" and row["altium"]["properties"]["physical_designator"] == "R2":
-            row["ownership"] = "managed"
-            row["spec"]["alternate_part"] = "RES_0603"
-            if library_reference is None:
-                row["altium"]["properties"]["component"] = {"unique_id": "\\BBBBBBBB"}
-            else:
-                row["altium"]["properties"]["component"]["library_reference"] = library_reference
-    return resources
-
-
-@pytest.mark.skipif(not CLI.exists(), reason="ProviderDataCli not built")
-@pytest.mark.parametrize(("library_reference", "blocked"), [("RES_0603", False), ("RES_0402", True)])
-def test_requested_alternate_must_read_back_as_the_library_reference(tmp_path, library_reference, blocked):
-    applied = _bundle(tmp_path, "applied", _snapshot("22k"))
-    resources = read_collections(applied / "manifest.json", applied)["resources"]
-    desired = _rebuild(applied, tmp_path / "desired", _alternate(resources, None))
-    observed = _rebuild(applied, tmp_path / "observed", _alternate(resources, library_reference))
-    plan = _plan(desired, observed)
-    assert plan["operations"] == []
-    assert [b["reason"].startswith("alternate part not linked") for b in plan["blockers"]] == ([True] if blocked else [])

@@ -103,6 +103,20 @@ function Get-AceSid($Rule){
 # Lists a tree WITHOUT following links. Any junction, symbolic link or other reparse point at or below $Root is
 # refused, so no recursive icacls can be steered onto a folder outside the tree (icacls /T follows child links).
 # Every recursive icacls also gets /L (act on a link itself, never its target), in case a link appears after this walk.
+# Other instances keep writing runtime files (instances\<id>\document-locks\*.json) while this runs: an entry that
+# vanishes between its listing and its read is skipped (a file that no longer exists cannot carry trust). Only "not
+# found" is skipped (also when the same name is created again right after); every other error (access denied, sharing
+# violation) stays fatal. PS 5.1 reports a folder that vanished between its listing and its read as ItemNotFound, as a
+# plain IOException with the generic COR_E_IO code ("Could not find item ...") or as Win32 error 2/3.
+function Test-EtchVanished($ErrorRecord){
+    $e=$ErrorRecord.Exception
+    while($e){
+        if($e -is [Management.Automation.ItemNotFoundException] -or $e -is [IO.FileNotFoundException] -or $e -is [IO.DirectoryNotFoundException]){return $true}
+        if(($e.GetType() -eq [IO.IOException] -and $e.HResult -eq -2146232800) -or ($e -is [ComponentModel.Win32Exception] -and @(2,3) -contains $e.NativeErrorCode)){return $true}
+        $e=$e.InnerException
+    }
+    $false
+}
 function Get-EtchTreeEntries([string]$Root){
     $top=Get-Item -LiteralPath $Root -Force
     if($top.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Refusing ${Root}: it is a junction or symbolic link."}
@@ -110,7 +124,9 @@ function Get-EtchTreeEntries([string]$Root){
     $pending=New-Object System.Collections.Generic.Stack[string]
     $pending.Push($top.FullName)
     while($pending.Count -gt 0){
-        foreach($item in @(Get-ChildItem -LiteralPath $pending.Pop() -Force -ErrorAction Stop)){
+        $folder=$pending.Pop()
+        try{$items=@(Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop)}catch{if(Test-EtchVanished $_){continue};throw}
+        foreach($item in $items){
             if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Refusing ${Root}: $($item.FullName) is a junction, symbolic link or other reparse point. Remove it, then re-run."}
             $entries.Add($item)
             if($item.PSIsContainer){$pending.Push($item.FullName)}
@@ -122,9 +138,10 @@ function Get-EtchConfigAclState([string]$Root,[string[]]$Allowed){
     $paths=@($Root)
     $instances=Join-Path $Root 'instances'
     if(Test-Path -LiteralPath $instances){$paths+=@($instances)+@(Get-ChildItem -LiteralPath $instances -Directory -Force|ForEach-Object FullName)}
-    $paths+=@(Get-ChildItem -LiteralPath $Root -Recurse -Force -Filter server.json -File -ErrorAction Stop|ForEach-Object FullName)
+    $paths+=@((Get-EtchTreeEntries $Root)|Where-Object{-not $_.PSIsContainer -and $_.Name -eq 'server.json'}|ForEach-Object FullName)
     @($paths|Select-Object -Unique|ForEach-Object{
-        $path=$_;$acl=Get-Acl -LiteralPath $path
+        $path=$_
+        try{$acl=Get-Acl -LiteralPath $path -ErrorAction Stop}catch{if(Test-EtchVanished $_){return};throw}
         $other=@($acl.Access|Where-Object{$Allowed -notcontains (Get-AceSid $_)}|ForEach-Object{"$($_.IdentityReference):$($_.AccessControlType):$($_.FileSystemRights)$(if($_.IsInherited){' (inherited)'})"})
         $owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
         $isRoot=$path -eq $Root
@@ -137,7 +154,8 @@ function Get-EtchConfigAclState([string]$Root,[string[]]$Allowed){
 # worker\current\Etch.Worker.dll): refused, never re-owned into trust. Links are refused by Get-EtchTreeEntries.
 function Assert-EtchConfigOwners([string]$Root,[string[]]$Allowed){
     $bad=@(foreach($path in @($Root)+@((Get-EtchTreeEntries $Root)|ForEach-Object FullName)){
-        $owner=(Get-Acl -LiteralPath $path).GetOwner([Security.Principal.SecurityIdentifier]).Value
+        try{$acl=Get-Acl -LiteralPath $path -ErrorAction Stop}catch{if(Test-EtchVanished $_){continue};throw}
+        $owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
         if($Allowed -notcontains $owner){"$path (owner $owner)"}
     })
     if($bad.Count -gt 0){throw "Refusing ${Root}: entries are not owned by SYSTEM, Administrators or the runtime user, so someone else may have planted them: $(($bad|Select-Object -First 10) -join '; '). Inspect the folder, move it away, then re-run."}

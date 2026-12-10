@@ -386,3 +386,161 @@ def test_fabrication_view_starts_on_the_top_layer():
     defaults = ACTIONS[ACTIONS.index("private static void Defaults("):ACTIONS.index("private static System.Windows.Size? Frame(")]
     assert "if (fabrication.LayerV7Id == 0)" in defaults
     assert 'AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer")' in defaults and "fabrication.LayerV7Id = new PCB.V7_Layer(top).ID;" in defaults
+
+
+def test_transmission_line_wiring_connection_and_generic_tables_are_planned_and_constructed():
+    # DR3 census (26.12.2.9 PcbDrawing.dll): TransmissionLineTable, WiringList and ConnectionTable have a public
+    # (DrawingDocument, IPcbBoardReference) constructor; the generic TableItem a public (DrawingDocument) one.
+    for kind, extra in (("transmission-line-table", {}), ("table", {"rows": [["x"]]})):
+        result = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind, **extra}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+        assert "error" not in result, result
+        assert {"op": "add_item", "page": 1, "kind": kind, "occurrence": 1, **extra} in result["operations"], result
+        refused = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind, "side": "top", **extra}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+        assert "error" in refused, refused
+    for ctor in ('"transmission-line-table" => new TransmissionLineTable(document, board!)', '"wiring-list" => new WiringList(document, board!)',
+                 '"connection-table" => new ConnectionTable(document, board!)', '"table" => new TableItem(document)'):
+        assert ctor in ACTIONS, ctor
+    for pair in ('("transmission-line-table", "TransmissionLineTable")', '("wiring-list", "WiringList")', '("connection-table", "ConnectionTable")', '("table", "Table")'):
+        assert pair in ACTIONS, pair
+
+
+def test_wiring_list_and_connection_table_are_refused_by_name():
+    # DR3C live (par8, Altium 26.12): applying either item raises a blocking WPF 'Error' dialog at UpdateBoard
+    # (jobs aeccf500, 7fe9ff14), so the planner refuses them like realistic-view instead of placing them.
+    for kind in ("wiring-list", "connection-table"):
+        result = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+        assert result.get("code") == "DRAFTSMAN_VIEW_KIND_UNSUPPORTED", result
+        assert kind in result.get("error", "") and "Error dialog" in result.get("error", ""), result
+
+
+ROWS = [["REV", "DATE", "CHANGE"], ["A", "2026-12-09", "First release"]]
+
+
+def test_generic_table_places_its_rows_and_converges():
+    # DRAFT-TABLE-EMPTY (DR3D live): a table without content placed an empty one-cell box. A table now carries its
+    # rows (TableItem.Rows of TableItemCell.Text) and the readback reports them, so a re-plan is a no-op.
+    spec = {**SPEC, "pages": [{"items": [{"kind": "table", "at_mm": [20, 180], "rows": ROWS}]}]}
+    added = _plan(desired=spec, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    assert {"op": "add_item", "page": 1, "kind": "table", "occurrence": 1, "at_mm": [20.0, 180.0], "rows": ROWS} in added["operations"], added
+    observed = {"pages": [{"index": 1, "items": [{"id": 9, "kind": "table", "at_mm": [20.0, 180.0], "size_mm": [79.375, 12.1], "rows": ROWS}]}]}
+    same = _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)
+    assert same["operations"] == [], same
+    changed = [ROWS[0], ["B", "2026-12-10", "Fix"]]
+    update = _plan(desired={**SPEC, "pages": [{"items": [{"kind": "table", "rows": changed}]}]}, observed=observed, native_sha256="sha256:" + "0" * 64)
+    assert update["operations"] == [{"op": "update_item", "page": 1, "kind": "table", "occurrence": 1, "id": 9, "set": {"rows": changed}}], update
+
+
+@pytest.mark.parametrize("item", [
+    {"kind": "table"},
+    {"kind": "table", "rows": []},
+    {"kind": "table", "rows": [[]]},
+    {"kind": "table", "rows": [["a", "b"], ["c"]]},
+    {"kind": "table", "rows": [["a", 1]]},
+    {"kind": "table", "rows": "a"},
+    {"kind": "table", "rows": [["x"]] * 65},
+    {"kind": "table", "rows": [["x"] * 33]},
+    {"kind": "table", "rows": [["x" * 257]]},
+    {"kind": "table", "rows": [["x"]], "size_mm": [40, 10]},
+    {"kind": "note", "rows": [["x"]]},
+    {"kind": "transmission-line-table", "rows": [["x"]]},
+])
+def test_table_rows_spec_errors(item):
+    result = _plan(desired={**SPEC, "pages": [{"items": [item]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    assert result.get("code") == "DRAFTSMAN_DRAWING_SPEC_INVALID" or "error" in result, result
+
+
+def test_table_rows_are_set_through_typed_cells_and_read_back():
+    setter = ACTIONS[ACTIONS.index("private static void Set(DrawingDocumentItem item, JsonObject values)"):]
+    assert 'values["rows"] is JsonArray rows' in setter and "new TableItemCell(table)" in setter and "table.Rows = " in setter
+    read = ACTIONS[ACTIONS.index("private static JsonObject Read(IClient client, string path)"):]
+    assert 'row["rows"] = ' in read and "item is TableItem table" in read
+
+
+def test_transmission_line_table_without_impedance_profiles_is_refused_by_name():
+    # DRAFT-TABLE-EMPTY (DR3D live): on a board without impedance profiles the transmission-line table placed a
+    # 0 x 0 item. Its rows are the layer stack's transmission lines; apply refuses (and rolls back) when there are none.
+    assert '"DRAFTSMAN_TRANSMISSION_LINES_NONE"' in ACTIONS
+    # Not-loaded board data (null LayerStack) must never be reported as "no profiles": separate code, checked first.
+    unavailable = ACTIONS.index('"DRAFTSMAN_BOARD_DATA_UNAVAILABLE"')
+    none = ACTIONS.index('"DRAFTSMAN_TRANSMISSION_LINES_NONE"')
+    assert "BoardData?.LayerStack is not { } stack" in ACTIONS and unavailable < none
+    assert "stack.TransmissionLines?.Lines?.Length" in ACTIONS
+    # The check runs after UpdateBoard (which loads the layer stack synchronously).
+    assert ACTIONS.index("try { model.Actions.UpdateBoard(); }", ACTIONS.index('Step("update_board"')) < unavailable
+
+
+def test_create_rollback_restores_project_file_and_verifies_every_touched_hash():
+    # DRAFT-ROLLBACK-PRJ: project.documents.add loads the project hidden, so the .PrjPcb has no client document;
+    # a GetDocumentByPath gate skipped the native removal and rollback_verified covered only the drawing.
+    remove = ACTIONS[ACTIONS.index("private static string RemoveCreated("):ACTIONS.index("private static System.Windows.Point? OriginPoint(")]
+    assert "GetDocumentByPath(client, input.ProjectPath)" not in remove
+    assert "DM_RemoveSourceDocument(input.Path)" in remove
+    assert "File.Copy(projectBackup!, input.ProjectPath, true)" in remove
+    assert "Restored project hash mismatch." in remove
+    rollback = ACTIONS[ACTIONS.index("catch (Exception error)\n        {\n            var rollbackPath"):ACTIONS.index('journal["rollback_verified"] = true;')]
+    assert "RemoveCreated(client, input, projectBefore, projectBackup);" in rollback
+    assert "Board hash changed during the apply." in rollback
+    assert '{ "project_sha256_before", projectBefore }' in ACTIONS
+
+
+def test_rollback_records_its_path_and_removes_only_files_it_created():
+    # DRAFT-ROLLBACK-LEFTOVERS: a rolled-back create left NODEMCU.PrjPCB.<ts>.bak (project.documents.add), the journal
+    # .project.bak and a new .PrjPCBStructure next to the project, and the journal did not say which rollback ran.
+    snapshot = ACTIONS.index("var listingBefore = FolderListing(watched);")
+    assert snapshot < ACTIONS.index("File.Copy(input.ProjectPath!, projectBackup, true);")
+    assert snapshot < ACTIONS.index("Stamp(journalPath, journal);")
+    remove = ACTIONS[ACTIONS.index("private static string RemoveCreated("):ACTIONS.index("private static System.Windows.Point? OriginPoint(")]
+    assert 'var path = "native_remove";' in remove
+    assert 'path = "backup_restore";' in remove
+    assert "return path;" in remove
+    sweep = ACTIONS[ACTIONS.index("private static JsonArray RemoveNewEntries("):ACTIONS.index("private static HashSet<string> FolderListing(")]
+    # Only names absent from the pre-apply listing are deleted; the journal stays; leftovers fail the rollback.
+    assert "!before.Contains(entry) && !kept.Contains(entry)" in sweep
+    assert "Rollback left new files next to the project" in sweep
+    rollback = ACTIONS[ACTIONS.index("catch (Exception error)\n        {\n            var rollbackPath"):ACTIONS.index('journal["rollback_verified"] = true;')]
+    assert 'var rollbackPath = "backup_restore";' in rollback
+    assert "removed = new JsonArray();" in rollback
+    assert "rollbackPath = RemoveCreated(client, input, projectBefore, projectBackup);" in rollback
+    assert rollback.index("Board hash changed during the apply.") < rollback.index("RemoveNewEntries(watched, listingBefore")
+    assert "foreach (var spent in new[] { backup, projectBackup })" in rollback
+    assert "new[] { input.ProjectPath, input.Path }" in ACTIONS
+    assert 'journal["rollback_path"] = rollbackPath;' in rollback
+    assert 'journal["rollback_removed"] = removed.DeepClone();' in rollback
+    assert "rollback_path = rollbackPath, rollback_removed = removed" in ACTIONS
+
+
+def test_rollback_closes_the_project_it_loaded_before_the_side_file_sweep():
+    # DRAFT-ROLLBACK-CLOSE: the create loads the project hidden; closing it after the sweep let Altium write a new
+    # .PrjPcbStructure next to the project. Record whether it was loaded before; close it (0 modified documents only)
+    # BEFORE the sweep, then sweep and re-list after a short settle.
+    loaded = ACTIONS.index("var projectLoadedBefore = ")
+    assert loaded < ACTIONS.index("journal[\"status\"] = \"mutating\";")
+    rollback = ACTIONS[ACTIONS.index("catch (Exception error)\n        {\n            var rollbackPath"):ACTIONS.index('journal["rollback_verified"] = true;')]
+    close = rollback.index("projectClose = CloseProjectLoadedHere(client, input.ProjectPath")
+    assert rollback.index("Board hash changed during the apply.") < close < rollback.index("RemoveNewEntries(watched, listingBefore")
+    assert "!projectLoadedBefore" in rollback
+    assert 'journal["rollback_project_close"] = projectClose;' in rollback
+    helper = ACTIONS[ACTIONS.index("private static string CloseProjectLoadedHere("):]
+    # The client overload refuses (409 UNSAVED_DOCUMENT_CHANGES) on a modified member: then the project stays open.
+    assert "WorkspaceActions.CloseProject(client, " in helper[:1500]
+    assert '"left-open: "' in helper[:1500]
+    sweep = ACTIONS[ACTIONS.index("private static JsonArray RemoveNewEntries("):ACTIONS.index("private static HashSet<string> FolderListing(")]
+    settle = sweep.index("SettleMs")
+    assert settle < sweep.index("var left = FolderListing(folders)")
+    assert "rollback_project_close = projectClose" in ACTIONS
+
+
+def test_project_backup_and_rollback_save_stay_in_restart_rollback():
+    # DR3-MERGE: main's restart rollback (Track/SealSaved, JRNROLL3) and draftsman-9's project backup/restore
+    # (DRAFT-ROLLBACK-PRJ) must both survive in the create path.
+    prepare = ACTIONS[ACTIONS.index("var backup = creating ? null"):ACTIONS.index("Stamp(journalPath, journal);")]
+    assert "{ File.Copy(input.Path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.Path, backup); }" in prepare
+    assert ("{ File.Copy(input.ProjectPath!, projectBackup, true); "
+            "Etch.ProviderData.RestartRollbackCore.Track(input.ProjectPath!, projectBackup); }") in prepare
+    remove = ACTIONS[ACTIONS.index("private static string RemoveCreated("):ACTIONS.index("private static System.Windows.Point? OriginPoint(")]
+    removal = remove.index("project.DM_RemoveSourceDocument(input.Path);")
+    unavailable = remove.index('throw new IOException("Project server document unavailable for the rollback.")')
+    save = remove.index('{ server.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }')
+    restore = remove.index("File.Copy(projectBackup!, input.ProjectPath, true);")
+    assert removal < unavailable < save < restore
+    assert "workspace.DM_RemoveSourceDocument" not in remove

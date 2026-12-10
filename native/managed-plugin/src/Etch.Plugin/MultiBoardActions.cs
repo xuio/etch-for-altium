@@ -14,6 +14,8 @@ internal static partial class MultiBoardActions
     {
         JsonFields.Only(parameters, "multiboard.inspect params", "path", "artifact_path", "include_native_contract");
         var path = PathValue(parameters, "path", mustExist: true);
+        // The inspected document (an MbsDoc or the PrjMbd itself) is this job's own open, not an unexpected one.
+        AutomationModule.LeaseDocumentPaths([path]);
         var openBefore = new HashSet<string>(WorkActions.OpenDocumentPaths(client), StringComparer.OrdinalIgnoreCase);
         JsonObject? dependencies = null;
         try
@@ -104,7 +106,7 @@ internal static partial class MultiBoardActions
         var model = UnwrapAdapter(CallRequired(context.ServerDocument, "GetCurrentDocument"));
         SetProperty(model, "IsModified", true);
         context.ClientDocument.SetModified(true);
-        if (!context.ClientDocument.DoSafeFileSave("") || context.ClientDocument.GetModified())
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(context.ClientDocument.DoSafeFileSave("")) || context.ClientDocument.GetModified())
             throw new ApiException(422, "MULTIBOARD_NATIVE_SAVE_REJECTED", "SystemDesigner document-owned FileSave rejected the MbsDoc.");
         Close(client, path);
     }
@@ -134,7 +136,7 @@ internal static partial class MultiBoardActions
         var backup = existed ? path + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak" : null;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         if (backup is not null)
-            File.Copy(path, backup, false);
+            { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         try
         {
             Close(client, path);
@@ -150,7 +152,7 @@ internal static partial class MultiBoardActions
                 File.Copy(template, path, true);
                 var document = Open(client, path).ClientDocument;
                 document.SetModified(true);
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             Close(client, path);
             var readback = JsonSerializer.SerializeToElement(Inspect(client, JsonSerializer.SerializeToElement(new

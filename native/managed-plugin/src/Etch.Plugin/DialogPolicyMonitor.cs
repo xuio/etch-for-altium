@@ -424,7 +424,8 @@ internal static class DialogPolicyMonitor
         // selector) that walk kept this single monitor thread busy while the driver's next dialog waited for
         // its own acknowledgement.
         var delegatedReceipt = WriteIncident("delegated-active-action", "DIALOG_POLICY_DELEGATED", fingerprint, fingerprintHash, null, observedUtc, null,
-            "The exact action-owned dialog fingerprint and declared control pair matched the active per-action allow-list; the action driver owns the declared control and closure.");
+            "The exact action-owned dialog fingerprint and declared control pair matched the active per-action allow-list; the action driver owns the declared control and closure.",
+            invokedControl: DialogInvokedControl.FromDelegationEvidence(evidence));
         lock (Gate)
             _lastIncident = delegatedReceipt;
         _dispatcher?.PublishHealthEvent("health.dialog.delegated", new
@@ -918,7 +919,7 @@ internal static class DialogPolicyMonitor
     }
 
     private static DialogIncidentSummary WriteIncident(string classification, string code, DialogWindowFingerprint fingerprint, string fingerprintHash,
-        DialogPolicy? policy, DateTimeOffset observedUtc, DialogActionResult? action, string reason, DialogPolicyContextResult? policyContext = null, DialogNativeTextEvidence? nativeText = null)
+        DialogPolicy? policy, DateTimeOffset observedUtc, DialogActionResult? action, string reason, DialogPolicyContextResult? policyContext = null, DialogNativeTextEvidence? nativeText = null, DialogInvokedControl? invokedControl = null)
     {
         var incidentId = Guid.NewGuid().ToString("N");
         var root = IncidentRoot();
@@ -963,6 +964,8 @@ internal static class DialogPolicyMonitor
                 }
             },
             action,
+            // Delegated action dialogs: the single declared control the action driver owns (its own label only).
+            invoked_control = invokedControl,
             policy_context = policyContext,
             task_context = _dispatcher?.DialogTaskContext(),
             reason,

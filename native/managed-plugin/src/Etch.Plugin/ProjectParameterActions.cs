@@ -110,7 +110,7 @@ internal static class ProjectParameterActions
     {
         var document = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
         document.SetModified(true);
-        document.DoSafeFileSave("");
+        { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
     }
     private static string Hash(string path)
     {
@@ -122,7 +122,7 @@ internal static class ProjectParameterActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var result = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, result, false);
+        { File.Copy(path, result, false); Etch.ProviderData.RestartRollbackCore.Track(path, result); }
         return result;
     }
 }

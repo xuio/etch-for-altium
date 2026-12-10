@@ -71,7 +71,7 @@ internal static class EnclosureActions
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             PcbRuleActions.Close(client, path);
             IClientHelper.OpenDocument(client, "PCB", path);
             var output = McadActions.Sha256(path);

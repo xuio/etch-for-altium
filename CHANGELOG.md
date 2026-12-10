@@ -13,10 +13,38 @@ which always share one version number.
   collection is forced. A lifecycle report that fails verification (for example over the memory ceiling) now stays
   on the job and shows in the compact `etch job` view once the job ends and in the archived job view.
 
+- Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
+  `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
+  control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
+  (`matched_by` `declared-allow-list`); `design.swap_optimizer.run` journal and receipt list `governed_dialogs` with
+  each dialog's `invoked_control`, so the Results "OK" answer is quotable.
+- `design.pin_swap_option.set` sets native PCB pad swap IDs per pad (PADSWAP-SET): `pad_swap_ids` =
+  `[{designator, pad, swap_id_pad?, swap_id_part?}]` through `IPCB_Pad.SetState_SwapID_Pad/SwapID_Part` in the same
+  native transaction as `EnablePinSwapping`; `plan_only` returns the per-pad from/to plan with no write; a missing
+  pad refuses with `PCB_PAD_SWAP_PAD_NOT_FOUND` (also `_PAD_AMBIGUOUS`, `_IDS_INVALID`) before any write; after save
+  the pads are read back (`PCB_PAD_SWAP_READBACK_FAILED`) and the receipt lists `pad_swap_changes`.
+- `design.swap_optimizer.run` answers Altium's "Confirm Iterative Optimizer?" modal (SWAPOPT-ITERATIVE): new
+  parameter `iterative` (bool, default `false` = No, a single pass; `true` = Yes); the audited dialog identity
+  `sha256:02dce137...bac45` is declared in the action's dialog policy; journal, receipt and result record
+  `iterative_confirm` (`requested`, `asked`, `answer`). Any other modal stays refused.
+
+- Action dialog policy: Altium's control-less heads-up info overlay (`TForm_HeadsUpInfoTranslucent`, zero
+  child windows and UI Automation elements) is recorded as a passive window (grant H88-B14C) instead of failing
+  the action as ACTION_DIALOG_UNKNOWN (seen at save-board in `pcb.constraints.rule.apply`); variants with controls fail closed.
+- `pcb.constraints.rule.plan` / `.apply` take `op` `delete`, which is refused on Constraint Manager boards with
+  `CONSTRAINT_DELETE_CM_UNSUPPORTED` (422): the rule stays in the board's constraint data and comes back on the next
+  open, and no public API removes it (`values` refused with `CONSTRAINT_DELETE_VALUES_FORBIDDEN`).
 - `python -m etch_for_altium.variant_edit`: builds the desired `project-variants` bundle for `design.variant.plan`
   from a pulled bundle and a declarative edit (variant name, variant parameters, not-fitted/fitted designators,
   parameter variations). New variants get a unique ID derived from the name. Before, a real variant edit needed a
   hand-built Merkle bundle.
+
+- `variant_edit` `alternates` (designator -> library reference): a library alternate whose alternate link (library,
+  library reference, footprint) is copied from a component in the pull that uses that library reference; unknown or
+  ambiguous references are refused. The repeat plan after `design.variant.apply` checks that the alternate link reads
+  back valid with that library reference (before, it compared the component's own library reference, which stays the
+  base part); the link's display and validity are Altium-derived. Docs name `if_hash` (not the deprecated
+  `expected_plan_hash`) and `project` for `design.variant.apply` / `design.variant.delete`.
 
 - `design.variant.pull` and the post-apply check of `design.variant.apply`: a fitted or not-fitted variation whose varied
   Comment Altium also reports as its alternate part is no longer a COMPONENT_VARIATION_ALTERNATE_INCONSISTENT loss
@@ -28,6 +56,18 @@ which always share one version number.
   convergence (before, applying a new variation from `variant_edit` rolled back with VARIANT_CONVERGENCE_FAILED). A
   converged variation that requests an alternate part is blocked when its component's library reference differs
   from that alternate.
+
+- `design.draftsman.drawing.plan/apply` place the remaining Draftsman tables:
+  `transmission-line-table` (bound to the source board through its public
+  constructor) and the generic `table`. `wiring-list` and `connection-table` are
+  refused by name with `DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: placing either makes
+  Altium 26.12 raise a blocking Error dialog when the drawing updates from the board.
+- `pcb.via_fence.plan` / `apply`: a fence or shield site that fails hole-to-hole or the
+  solder-mask sliver against an earlier site of the same generator (a segment joint) is now
+  moved along its path by the smallest shift (at most a quarter pitch, steps of 1/40 pitch)
+  that passes every site check; it is dropped only when no shifted position passes
+  (STITCH-D4 dropped it). Fence rows report `moved` (count per reason), `moved_count` and
+  `moved_sample`; a re-plan computes the same positions.
 
 - `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that
   `etch mcp install --client claude-desktop` and the `etch doctor` `mcp roots`
@@ -61,6 +101,14 @@ which always share one version number.
 
 ### Changed
 
+- `pcb.constraints.inspect` with `open_schematic_manager` also returns `manager_probe` (CSTRSCH2 diagnostic, read-only):
+  a 10 s poll of `IDocument.DM_GetSchConstraintsManager` on every logical document while the CstrSCH view is open
+  (`polled_ms`, `first_non_null_ms`), and for each opened view the manager lookup through its server document, its
+  views and the workspace document for its file name, with the public interop interfaces each object answers to.
+  `manager_probe.flattened` compiles the project and reads the manager from the flattened document
+  (`IProject.DM_DocumentFlattened`), where Altium's own schematic constraint export takes it: `compiled`,
+  `flattened_present`, `has_constraints_manager`, `constraint_manager_data_count` and the constraint sets (read-only,
+  folder hashed before and after).
 - Bundles: sparse design bundle uploads and downloads move objects in batches through the new `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read` and `/v1/artifacts/batch/write` routes (one signed request per batch of up to 512 objects, 8 MiB read limit, SHA-256 checked per object on host and client, a write batch is checked in full before any object is written). A pull + plan + pull of a ~1250-object board now stays far below the host's 4096-requests-per-60-s replay cap. Older workers without the routes keep working through the single-object routes.
 - Code mode: a cut-off reply (`truncated`) now also says how many bytes were cut, how many etch calls ran and what
   to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
@@ -82,6 +130,123 @@ which always share one version number.
 
 ### Fixed
 
+- `design.annotation_swap.apply` no longer rolls back a large swap as `ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS`
+  when the final compile runs across a clock change that alters the width of the time text
+  (SWAP-COMPILE-FALSE-CHANGE): a changed object whose only difference is its bounds is reported under
+  `sheets[].clock_bounds_only` and not counted, only when it is a parameter or text string, the guarded compile
+  permitted that unique id on that sheet as a clock-text change, and its fingerprint without bounds is equal.
+
+- `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
+  The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
+  from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes
+  match their pre-apply values (else `DRAFTSMAN_ROLLBACK_FAILED`).
+- `draftsman.drawing.apply`: a rollback now records which path restored the project (`rollback_path`: `native_remove`
+  or `backup_restore`) in the journal and the 422 details, and removes the files the apply created next to the project
+  or the drawing (for example a `.PrjPcb.<timestamp>.bak` or a new `.PrjPcbStructure`) plus its own backups, listed in
+  `rollback_removed`. Only names absent from the pre-apply folder listing are deleted; a leftover fails the rollback
+  with `DRAFTSMAN_ROLLBACK_FAILED`.
+- `draftsman.drawing.apply`: a rollback now closes a project the apply loaded (only with 0 modified documents, else it
+  stays open and the reason is recorded) before it removes the side files, so the `.PrjPcbStructure` Altium writes when
+  the project unloads no longer reappears after the sweep; the folders are listed again after a 2 s settle. The journal
+  and the 422 details record `rollback_project_close` (`closed`, `was-open`, `not-loaded` or `left-open: <reason>`).
+- `etch dev install` / `etch dev reload` no longer fail with `JSONDECODEERROR 'Extra data: line 4 column 20'` and drop
+  the install summary (INSTALL-CLIENT-MULTIJSON): the client parsed the host script's stdout from its last `{`, which
+  is the nested `host_build.instance_pins` object of the pretty-printed summary as soon as any instance has a host pin.
+  The client now reads every top-level JSON value (`etch_platform.json_values`) and returns the last object as the
+  summary, with earlier JSON values in `remote_events` and non-JSON lines (icacls/robocopy chatter) in
+  `remote_diagnostics`; stdout with no JSON object keeps the output tail and names `summary_error`
+  `DEV_DEPLOY_NO_SUMMARY` (exit code unchanged).
+- Library form: pad-stack offsets (`offset_x/y`, `mid_offset_x/y`, `bottom_offset_x/y`) and
+  `solder_mask_bottom_expansion` now take the short length form (`"0.12mm"`) like every other length, and pull
+  writes them that way. Before, plan accepted the short name and converge rolled back with `UNKNOWN_FIELD` (F05-PADS).
+- `pcb.rules.import` no longer refuses an unchanged board with `NATIVE_STATE_STALE` when `expected_sha256` or
+  `expected_rules_file_sha256` is upper case or `sha256:`-prefixed (RULES-STALE1): both checks, and the
+  `pcb.rules.export` check, now use the one hash normalization (`FileSha256.Matches`) like every other hash-bound check.
+- PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
+  ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
+  places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
+  ownership is declared by the desired state, never stored (the pull reads every component as `observe`); both
+  planner twins agree. Other families that cannot store ownership still plan the blocker.
+- PCB plans: polygons and the polygon manager declared `managed` with no other change are converged too
+  (POLYGON-ADOPT-NOT-STORABLE). `scripts/build_demo_board.py` marks its ground pours and the polygon manager
+  `managed`; the pull reads them back as `observe`, so the second plan blocked on three `ADOPT_NOT_STORABLE`
+  ownership flips and the supply apply rolled back. Their ownership is declared like a component's; both planner
+  twins agree. A real polygon edit is still an `update`.
+- The health pre-check before a job submit on a named instance no longer fails a busy host after a fixed 5 s: it
+  now waits min(client timeout, 15 s). When it does time out, the `CONNECTION_ERROR` message says "health
+  pre-check timed out after N s; no job was submitted" instead of the bare socket text. The server identity
+  (server-proof) health check follows the same rule: it waits min(client timeout, 15 s) instead of a fixed 5 s, and
+  a timeout there says "server-proof health check timed out after N s; no job was submitted".
+- `design.swap_optimizer.run` never opens Altium's pin-swap configuration dialog (SWAPOPT-MODAL): `discovery_only`
+  now runs the leased compile and a native swap-information readback with no PinSwapper command; a real run refuses
+  with `SWAP_OPTIMIZER_NO_SWAP_INFO` (no native call) when no component has pin swapping enabled and pad swap IDs;
+  the configuration modal is declared Cancel-then-fail (`SWAP_OPTIMIZER_CONFIGURATION_DIALOG`) as a safety net.
+
+- examples/audio4 system driver: reopens both board projects after every multi-board create and reuses an existing wiring diagram; `multiboard.inspect` leases the document it opens (no UNEXPECTED_DOCUMENT_OPENED on a PrjMbd).
+- examples/audio4 system driver: creates the wiring diagram before the multi-board project (after a PrjMbd create, Altium reported the new SupplyCable.WirDoc twice).
+
+- Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
+
+
+- Install: the config tree checks no longer fail when another instance's runtime file (instances\<id>\document-locks\*.json) vanishes mid-walk (INSTALL-LOCKS-RACE: `dev install --previous` stopped with "Cannot find path ..." after the instance had already been stopped). Only "not found" is skipped; access denied and every other error stay fatal. The server.json ACL check walks the tree without `-Recurse` (which follows junctions in PowerShell 5.1).
+- Generated action schemas now mark a param required when the action hands it to a core in a request object that
+  refuses its absence (`vcs.refs.plan` operation), and list the fields an object param must carry when the action
+  validates it (the `plan` of `pcb.room.verify`, `pcb.room.apply` and `pcb.cutouts.apply`: `plan_hash`, `operations`
+  and the `instance_id`, `family`, `address` and `properties` of each operation). Other keys in such an object stay
+  allowed. The action schema examples carry these fields.
+- Generated action schemas also follow a core that hands the request object on to another core (up to three
+  hops, cycles stop), so `vcs.refs.apply` now requires `operation` like `vcs.refs.plan`.
+- Generated action schemas now list the canonical name of a renamed param (for example `project.snapshot`
+  project) with the type, required-ness and conditions the old name had; the old name stays listed as a
+  deprecated alias that is never required, and giving both names is refused in the schema as it is in the call.
+  The MCP param guard accepts the canonical name; the action schema examples use it.
+- Generated action schemas now express either-of params: when a handler refuses a call that gives none of two or
+  more params (`if (a.Length == 0 && b is null) throw ...`), each of them is required unless another is given
+  (`pcb.diff_pairs.plan/apply` patterns/pairs, `pcb.rules.apply` and `pcb.routing.constraints.apply`
+  rules/remove/batch_check, `pcb.routing.corridors` net/width_mm, `schematic.block.plan` instances/delete_stable_ids).
+  Old param names that still work with a PARAM_DEPRECATED warning (the param rename table) are marked
+  `"deprecated": true` with the new name in the description (for example `project.snapshot` project_path).
+- Generated action schemas (`etch describe`, action-schemas.json) now mark fields required that the handler always
+  requires through a helper two or more unconditional calls deep (`design.snippet.create.plan/apply` snippet_dir), in an
+  initializer argument of a base-level statement (`project.compile.explain` project_path, previous_snapshot_path), or
+  through a getter that hands its field name to a throwing read (`project.options.plan/apply/pull` paths). 66 marks
+  in 41 actions (`required`, a few `required_unless`); generic generator rules, no per-action cases. 35 examples updated.
+- `etch dialog dismiss` (`system.dialog.dismiss`) can close a latched WPF dialog: the class check rejected every WPF host class (`HwndWrapper[<app-domain>;;<guid>]`) with `DIALOG_RECOVERY_CLASS_INVALID`. It now accepts exactly that shape (an 8-4-4-4-12 GUID, app-domain of letters, digits, `_ . -`) next to plain Win32 class names, and no longer accepts a class with a trailing newline. Main-window and account/license targets stay denied.
+- Model staging re-uploads models whose host folder was deleted. The client's slot manifest used to skip every
+  model it had staged before without asking the host, so after a scratch folder was removed nothing was sent and
+  the next library apply failed `MODEL_NOT_FOUND`. Models the manifest trusts are now checked with one batch hash
+  request (one probe per folder on hosts without batch routes); if any is missing, all are staged again.
+- `etch dev install` / `etch dev reload`: a private overlay paired with an etch commit the tree does not contain now fails before anything is packed or sent (`OVERLAY_PAIR_MISMATCH`, naming both commits). The pair is the overlay checkout's latest `Pair etch <sha>` commit, which must be the tree's HEAD or an ancestor of it; before, a stale pair surfaced only as a host compiler error (CS0535). `ETCH_OVERLAY_PAIR_CHECK=0` skips the check.
+- `etch dev install` / `etch dev reload`: a failed plugin build on the host now names its first compiler errors (up to 20 lines) and the path of the kept build log (`last-build.log` in the host's receipts folder) instead of only "Managed plugin build failed with exit code 1". `windows/build-plugin.ps1` keeps the full dotnet output (`-BuildLog` / `ETCH_BUILD_LOG`, default `obj\build-plugin.log`).
+- Watchdog planned recycle closes Altium first: `run-managed-altium-watchdog.ps1` sends WM_CLOSE to X2 and
+  waits up to `-GracefulExitSeconds` (default 30) before the force-kill fallback, and logs `planned-recycle-stop`
+  (`close_sent`, `graceful`). After a force-kill the next X2 reopened a project closed before the recycle (Altium's
+  per-user `LastWorkspace` still listed it); a normal exit gives Altium the chance to update that state.
+
+- `etch dev install --instance <id>` refuses before stopping anything when the instance's registered shared build predates the host pin load-context fix and Altium loads it outside the default load context: that build never loads a host pin (health showed `source: instance-pin`, no registered build, the new pin `loaded: false` with no error), so the install used to restart Altium and then time out. The message asks for one shared install of a current build first.
+- Restart rollback: the 31 native saves that sit inside an `if` or expression (save-result checks such as `if (!document.DoSafeFileSave(""))`) now seal their file in the rollback ledger right after a successful save, like the plain save statements, instead of only at action end (JRNROLL3). A host restart between such a save and the end of the action now restores the file to its backup bytes; before, it was only flagged `needs_attention` (`save_unconfirmed`). A failed save is still not sealed. A source-scan test fails on any new `DoSafeFileSave("")` call that is neither sealed on its line nor wrapped in `RestartRollbackCore.Sealed(...)`.
+- A writing job interrupted by an Altium host restart no longer leaves its changed files behind silently (JOURNAL-NO-RESTART-ROLLBACK). Each native save a job records (today: project membership adds, e.g. a Draftsman drawing apply that adds the drawing to the PrjPCB) goes into the job's rollback ledger; at host start an interrupted job restores each file from its backup only while the file still has the hash the job wrote and the backup the hash before. A file changed since, or with a missing or different backup, is left as found and the job gets JOB_RESTART_ROLLBACK_NEEDS_ATTENTION; the result is in the job's `restart_rollback` and in `recovery.completed`.
+- Restart rollback now covers every action that takes a byte backup before a native save (JRNROLL2), not only project membership adds: 67 backup sites in 55 action files track their backup in the job's rollback ledger (pending, with the pre-write hash), and each save seals it with the post-write hash (58 save call sites in 44 files, plus one seal when the action returns). At host start a sealed file is restored as before; a file that still has the backup's bytes is `unchanged`; a pending file that changed without a sealed save is never restored but flagged needs-attention (`save_unconfirmed`). Only the newest record per backup counts, so several saves after one backup restore to that backup.
+- `variant_edit` alternates: the alternate's name is also written as the variation's varied `Comment` parameter.
+  Every alternate in the research corpus (66/66) stores `ParamVariation Comment=<AlternatePart>`; an alternate
+  written with no parameter variations read back with an empty AlternatePart after save and reopen
+  (`COMPONENT_VARIATION_ALTERNATE_INVALID alternate_part=empty link=valid`).
+- `variant_edit` alternates: the alternate is named by the linked part's Comment and linked by full library path
+  (`identifier_kind` 3), both read from a `library.inspect` (`include_primitives`) result given as `--library`; Altium
+  stores an alternate that way and read a by-name link back with an empty name (`COMPONENT_VARIATION_ALTERNATE_INVALID
+  alternate_part=empty link=valid`). Without a matching inspect, or with no literal Comment, the edit is refused. The
+  plan's alternate check compares the readback link with the desired link's symbol reference, not with the name.
+- `design.variant.pull`: the compiled multipart identity check folds a `<uid>@<variant>` row onto `<uid>` when the
+  suffix names a project variant (Altium lists an alternate's compiled copy that way; it is the same component). Two
+  different base uids or sheets still raise COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT; the base row is kept.
+- COMPONENT_VARIATION_ALTERNATE_INVALID detail names the failed condition (`alternate_part=empty|set
+  link=missing|invalid|valid`), since a rolled-back apply keeps only the loss report.
+- `design.variant.apply` writes an alternate variation's part name again after its library link (ALT-PART-NULL-READBACK).
+  Writing the link left Altium's AlternatePart empty, so the reopened variation read back `alternate_part` null and
+  the apply rolled back with COMPONENT_VARIATION_ALTERNATE_INVALID. The codec still fails closed on an empty part.
+- `design.variant.pull`: the COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT blocker detail lists every
+  (source path | source unique id | unique id) identity of the designator, not only the designator. The check itself
+  is unchanged.
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`
@@ -120,7 +285,13 @@ which always share one version number.
   regions converge and re-plan to no change (live). An integral number such as `60.0` in a desired bundle hashes
   like `60` on the host, so the plan is no longer `LIBRARY_BUNDLE_HASH_STALE`. `paste_mask_percent` on a fill,
   region or other non-pad primitive is refused with `LIBRARY_PASTE_PERCENT_PAD_ONLY` (Altium does not keep it).
-- Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
+- `pcb.via_fence.plan` / `apply`: a fence or shield site (new or moved) is now accepted only
+  if its copper edge-to-edge gap to every accepted site and every board via (grid vias
+  included), of ANY net, is at least the pair's dominant clearance rule gap, or the board's
+  minimum clearance when no rule resolves; touching copper always fails (`copper_gap`
+  reason). Before, two moved joint sites could end up touching (live: 0.600 mm apart with
+  0.6 mm vias; merged mask openings hid the sliver) and the fence write was rolled back with
+  `VIA_FENCE_DRC_REGRESSION` (+2 same-net via pairs).
 - Install: a per-instance install that cannot read the running instance's health names the real restart (the instance's scheduled task `EtchInstance-<id>`) instead of a non-existent `etch instance-ctl`.
 - Install: when the instance's health probe fails, `etch dev install` now quotes what it got (for example `HTTP 403 {"error":{"code":"CLIENT_ADDRESS_NOT_ALLOWED",...}}` or the timeout) instead of saying the health "does not answer"; the post-install readiness timeout quotes the last probe error too.
 - Etch pause: `POST /v1/artifacts/batch/write` is refused while agent changes are paused, like the single-object `POST /v1/artifacts/content`; the batch reads still work.
@@ -128,6 +299,12 @@ which always share one version number.
   (not only the param-declared ones), and its `next_step` names the journal restore instead of a rollback
   action that does not exist.
 
+- Draftsman (`design.draftsman.drawing.plan/apply`): a generic `table` placed an empty one-cell box. It now
+  requires `rows` (1..64 rows of the same 1..32 string cells), apply writes them as Altium table cells, readback
+  reports them, and Altium sizes the table from its cells (`size_mm` is refused for a table). A
+  `transmission-line-table` on a board without layer-stack impedance profiles placed an empty 0 x 0 item; apply
+  now refuses it and rolls back (422 `DRAFTSMAN_TRANSMISSION_LINES_NONE`, or 422
+  `DRAFTSMAN_BOARD_DATA_UNAVAILABLE` when the board update left no layer-stack data).
 - Draftsman (`design.draftsman.drawing.apply`): a new fabrication-view starts on the top layer, as Altium's own
   placement does; before, it had no active layer and drew the board outline only. The planner refuses section-view,
   detail-view and region-view by name with `DRAFTSMAN_VIEW_KIND_UNSUPPORTED` (no public constructor binds them to the

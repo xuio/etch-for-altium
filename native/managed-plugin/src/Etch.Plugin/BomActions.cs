@@ -284,7 +284,7 @@ internal static class BomActions
                 phase = "mark-modified";
                 document.SetModified(true);
                 phase = "safe-save";
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
                 phase = "close";
                 Close(client, group.Key);
                 phase = "reopen";
@@ -661,7 +661,7 @@ internal static class BomActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var target = Path.Combine(root, Path.GetFileName(path) + $".{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, target, false);
+        { File.Copy(path, target, false); Etch.ProviderData.RestartRollbackCore.Track(path, target); }
         return target;
     }
     private static void Close(IClient client, string path)

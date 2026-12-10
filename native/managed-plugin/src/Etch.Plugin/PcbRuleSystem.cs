@@ -190,6 +190,7 @@ internal static class PcbRuleSystem
         var phase = "open";
         string? kindAfterOpen = null;
         object? readback = null;
+        object? probe = null;
         var opened = new List<object>();
         var left = new List<string>();
         try
@@ -206,6 +207,8 @@ internal static class PcbRuleSystem
             var views = SchematicConstraintViews(client).Where(view => !viewsBefore.Contains(ViewKey(view))).ToList();
             foreach (var view in views)
                 opened.Add(new { kind = view.GetKind(), file_name = view.GetFileName(), modified = view.GetModified() });
+            phase = "probe";
+            probe = SchematicManagerProbe(client, project, views, policy);
             phase = "read";
             readback = ProjectReadback(project);
             phase = "close";
@@ -235,11 +238,172 @@ internal static class PcbRuleSystem
             kind_after_open = kindAfterOpen,
             opened_views = opened,
             views_left_open = left,
+            manager_probe = probe,
             readback,
             files_hashed = filesBefore.Count,
             files_changed = Array.Empty<string>(),
             authority = "ConstraintsManager2:OpenSchConstraintsManager (registered command) then IDocument.DM_GetSchConstraintsManager; read-only, no dialog admitted"
         };
+    }
+
+    internal const int SchematicManagerPollMilliseconds = 10000;
+    internal const int SchematicManagerPollStepMilliseconds = 250;
+
+    /// <summary>CSTRSCH2 diagnostic (read-only, only on the open_schematic_manager path): with the CstrSCH view open,
+    /// (a) polls IDocument.DM_GetSchConstraintsManager on every logical document for up to 10 s, (b) asks each opened
+    /// view (its IServerDocument, its views, and the workspace IDocument for the view's file name) for the manager, and
+    /// (c) reports which public interop interfaces each of those objects answers to (QueryInterface by managed cast;
+    /// reported as data only, never used to pick a kind: whether ISchConstraintsManager answers is in the lists).</summary>
+    internal static object SchematicManagerProbe(IClient client, IProject project, IReadOnlyList<IServerDocument> views, ActionDialogPolicy.Driver policy)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        long? firstNonNullMs = null;
+        string? firstNonNullDocument = null;
+        var polls = 0;
+        while (true)
+        {
+            polls++;
+            for (var index = 0; index < project.DM_LogicalDocumentCount() && firstNonNullMs is null; index++)
+            {
+                if (IProjectHelper.DM_LogicalDocuments(project, index) is not { } document)
+                    continue;
+                if (TryManager(() => ((RT_Workspace.IDocument)(object)document).DM_GetSchConstraintsManager()).Manager is not null)
+                {
+                    firstNonNullMs = watch.ElapsedMilliseconds;
+                    firstNonNullDocument = document.DM_FullPath();
+                }
+            }
+            if (firstNonNullMs is not null || watch.ElapsedMilliseconds >= SchematicManagerPollMilliseconds)
+                break;
+            PcbBoardConstraintMigration.Pump(SchematicManagerPollStepMilliseconds, policy);
+        }
+        var poll = new { polled_ms = watch.ElapsedMilliseconds, polls, first_non_null_ms = firstNonNullMs, first_non_null_document = firstNonNullDocument };
+        RT_Workspace.IWorkspace? workspace = null;
+        try { workspace = DXP.GlobalVars.DXPWorkSpace is { } dxp ? (RT_Workspace.IWorkspace)(object)dxp : null; } catch (Exception) { }
+        var viewReports = new List<object>();
+        foreach (var view in views)
+        {
+            var fileName = view.GetFileName();
+            var subViews = new List<object>();
+            var count = SafeCount(view.GetCount) ?? 0;
+            for (var index = 0; index < count; index++)
+            {
+                object? subView = null;
+                try { subView = IServerDocumentHelper.GetView(view, index); } catch (Exception) { }
+                subViews.Add(new { index, present = subView is not null, interfaces = InterfaceNames(subView) });
+            }
+            RT_Workspace.IDocument? workspaceDocument = null;
+            string? workspaceDocumentError = null;
+            if (workspace is not null && !string.IsNullOrEmpty(fileName))
+            {
+                try { workspaceDocument = workspace.DM_GetDocumentFromPath(fileName); }
+                catch (Exception ex) { workspaceDocumentError = ex.GetType().Name; }
+            }
+            var fromWorkspace = workspaceDocument is not null ? TryManager(workspaceDocument.DM_GetSchConstraintsManager) : (null, null);
+            viewReports.Add(new
+            {
+                kind = view.GetKind(),
+                file_name = fileName,
+                server_document_interfaces = InterfaceNames(view),
+                views = subViews,
+                workspace_document = new
+                {
+                    present = workspaceDocument is not null,
+                    error = workspaceDocumentError,
+                    kind = workspaceDocument is not null ? SafeString(workspaceDocument.DM_DocumentKind) : null,
+                    has_constraints_manager = fromWorkspace.Manager is not null,
+                    manager_error = fromWorkspace.Error,
+                    interfaces = InterfaceNames(workspaceDocument)
+                }
+            });
+        }
+        return new
+        {
+            poll,
+            views = viewReports,
+            flattened = FlattenedManager(client, project),
+            interface_candidates = ProbeInterfaces.Value.Length,
+            authority = "IDocument.DM_GetSchConstraintsManager polled; IServerDocument/IServerDocumentHelper.GetView/IWorkspace.DM_GetDocumentFromPath; managed casts to public interop interfaces (QueryInterface), read-only"
+        };
+    }
+
+    /// <summary>CSTRSCH4 (read-only): the host's schematic constraint exporter takes ISchConstraintsManager from the
+    /// project's FLATTENED document (IProject.DM_DocumentFlattened), which exists only after a compile; the logical
+    /// documents never carry it. Compiles the project (leased, as bom.inspect does), then reads the flattened document's
+    /// manager and its constraint sets. Nothing is written; the caller hashes the project folder before and after.</summary>
+    internal static object FlattenedManager(IClient client, IProject project)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        bool? compiled = null;
+        string? compileError = null;
+        try { compiled = WorkspaceActions.CompileLeased(project, client); }
+        catch (ApiException ex) { compileError = ex.Code; }
+        catch (Exception ex) { compileError = ex.GetType().Name; }
+        var compileMs = watch.ElapsedMilliseconds;
+        IDocument? flattened = null;
+        string? flattenedError = null;
+        try { flattened = IProjectHelper.DM_DocumentFlattened(project); }
+        catch (Exception ex) { flattenedError = ex.GetType().Name; }
+        RT_Workspace.IDocument? native = flattened is not null ? (RT_Workspace.IDocument)(object)flattened : null;
+        var read = native is not null ? TryManager(() => native.DM_GetSchConstraintsManager()) : (null, null);
+        var manager = read.Manager;
+        object? constraints = null;
+        string? constraintsError = null;
+        if (manager is not null)
+        {
+            try { constraints = Manager(manager, "flattened"); }
+            catch (Exception ex) { constraintsError = ex.GetType().Name; }
+        }
+        return new
+        {
+            compiled,
+            compile_error = compileError,
+            compile_ms = compileMs,
+            violation_count = SafeCount(project.DM_ViolationCount),
+            flattened_present = flattened is not null,
+            flattened_error = flattenedError,
+            kind = flattened is not null ? SafeString(flattened.DM_DocumentKind) : null,
+            constraint_manager_data_count = native is not null ? SafeCount(native.DM_ConstraintManagerDatasCount) : null,
+            has_constraints_manager = manager is not null,
+            manager_error = read.Error,
+            manager_interfaces = InterfaceNames(manager),
+            constraints,
+            constraints_error = constraintsError,
+            authority = "WorkspaceActions.CompileLeased then IProject.DM_DocumentFlattened().DM_GetSchConstraintsManager(); read-only"
+        };
+    }
+
+    private static (RT_SchConstraintsManager.ISchConstraintsManager? Manager, string? Error) TryManager(Func<RT_SchConstraintsManager.ISchConstraintsManager?> read)
+    {
+        try { return (read(), null); }
+        catch (Exception ex) { return (null, ex.GetType().Name); }
+    }
+
+    private static string? SafeString(Func<string> read)
+    {
+        try { return read(); } catch (Exception) { return null; }
+    }
+
+    /// <summary>Public interop interfaces probed by managed cast: everything in RT_SchConstraintsManager and
+    /// RT_Workspace (Altium.Edp.Interfaces) plus the SDK's server-document/view interfaces.</summary>
+    private static readonly Lazy<Type[]> ProbeInterfaces = new(() =>
+        typeof(RT_Workspace.IDocument).Assembly.GetExportedTypes()
+            .Where(type => type.IsInterface && (type.Namespace == "RT_SchConstraintsManager" || type.Namespace == "RT_Workspace"))
+            .Concat(new[] { typeof(IServerDocument) })
+            .Concat(typeof(IServerDocument).Assembly.GetExportedTypes().Where(type => type.IsInterface && type.Name.StartsWith("IServerDocument", StringComparison.Ordinal)))
+            .Distinct().OrderBy(type => type.FullName, StringComparer.Ordinal).ToArray());
+
+    internal static string[] InterfaceNames(object? target)
+    {
+        if (target is null)
+            return [];
+        var names = new List<string>();
+        foreach (var type in ProbeInterfaces.Value)
+        {
+            try { if (type.IsInstanceOfType(target)) names.Add(type.FullName ?? type.Name); }
+            catch (Exception) { }
+        }
+        return names.ToArray();
     }
 
     private static string ViewKey(IServerDocument view) => (view.GetKind() ?? "") + "|" + (view.GetFileName() ?? "");
@@ -363,7 +527,7 @@ internal static class PcbRuleSystem
             returned = ((RT_ClientServerInterface.IDXPProject)(object)project).DM_MigrateToConstraintManagerFlow();
             foreach (var path in pcbs)
                 if (IClientHelper.GetDocumentByPath(client, path) is { } doc && doc.GetModified())
-                    doc.DoSafeFileSave("");
+                    { doc.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             if (project is WS_Interfaces.IWSM_Project wsm)
                 wsm.Save();
         }

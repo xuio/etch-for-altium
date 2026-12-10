@@ -354,6 +354,32 @@ def last_json(stdout: str) -> dict:
     raise ValueError("no JSON result on stdout")
 
 
+def json_values(stdout: str) -> tuple[list[Any], list[str]]:
+    """Every top-level JSON object/array in ``stdout`` in order, plus the stray non-JSON text lines between them.
+
+    Tolerates any number of values, pretty-printed values with nested objects (PowerShell 5.1 ``ConvertTo-Json``),
+    CRLF line ends and non-JSON lines (icacls/robocopy chatter); a ``{``/``[`` that does not start valid JSON is
+    stray text, not an error."""
+    decoder = json.JSONDecoder()
+    values: list[Any] = []
+    stray: list[str] = []
+    text, index, gap = stdout or "", 0, 0
+    while index < len(text):
+        if text[index] in "{[":
+            try:
+                value, end = decoder.raw_decode(text, index)
+            except ValueError:
+                index += 1
+                continue
+            stray.extend(text[gap:index].splitlines())
+            values.append(value)
+            index = gap = end
+            continue
+        index += 1
+    stray.extend(text[gap:].splitlines())
+    return values, [line.strip() for line in stray if line.strip()]
+
+
 # --------------------------------------------------------------------------- file locks
 
 def lock_file(handle: Any, *, blocking: bool = True) -> None:

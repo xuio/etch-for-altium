@@ -11,12 +11,13 @@ internal static class JobJournal
 {
     private static readonly string Root = Path.Combine(ServerConfig.Root, "jobs");
     private static readonly object Gate = new();
-    internal static object StartupRecovery { get; private set; } = new { interrupted = Array.Empty<string>(), stale_document_locks = Array.Empty<object>() };
+    internal static object StartupRecovery { get; private set; } = new { interrupted = Array.Empty<string>(), restart_rollback = Array.Empty<object>(), stale_document_locks = Array.Empty<object>() };
 
     internal static void Initialize()
     {
         Directory.CreateDirectory(Root);
         var interrupted = new List<string>();
+        var rollbacks = new List<object>();
         lock (Gate)
             foreach (var path in Directory.EnumerateFiles(Root, "*.json"))
             {
@@ -29,6 +30,16 @@ internal static class JobJournal
                     node!["status"] = "interrupted";
                     node["completed_utc"] = DateTimeOffset.UtcNow;
                     node["recovery_reason"] = "Altium host restarted before a terminal receipt was written";
+                    var id = Path.GetFileNameWithoutExtension(path);
+                    if (RestoreAfterRestart(id) is { } rollback)
+                    {
+                        node["restart_rollback"] = rollback;
+                        rollbacks.Add(new { job_id = id, status = rollback["status"]!.GetValue<string>() });
+                        if (rollback["status"]!.GetValue<string>() == "needs_attention")
+                            node["error"] = JsonSerializer.SerializeToNode(new ApiError("JOB_RESTART_ROLLBACK_NEEDS_ATTENTION",
+                                "The host restarted during this job; files it had written could not be restored safely and were left as found.",
+                                new { files = rollback["files"]!.DeepClone() }), JsonOptions.Default);
+                    }
                     WriteAtomic(path, node);
                     interrupted.Add(Path.GetFileNameWithoutExtension(path));
                 }
@@ -38,9 +49,52 @@ internal static class JobJournal
         StartupRecovery = new
         {
             interrupted = interrupted.ToArray(),
+            restart_rollback = rollbacks.ToArray(),
             stale_document_locks = stale
         };
     }
+
+    /// <summary>Bind (null: unbind) the restart-rollback recorder to the running job: each native save an action records
+    /// goes into the job's ledger (JOURNAL-NO-RESTART-ROLLBACK).</summary>
+    internal static void AttachRollback(string? jobId)
+    {
+        if (jobId is null)
+        {
+            Etch.ProviderData.RestartRollbackCore.Attach(null);
+            return;
+        }
+        var ledger = RollbackLedgerPath(jobId);
+        Etch.ProviderData.RestartRollbackCore.Attach((path, backup, pre, post) =>
+        {
+            lock (Gate)
+                Etch.ProviderData.RestartRollbackCore.Append(ledger, new(path, backup, pre, post));
+        });
+    }
+
+    /// <summary>The job reached a terminal status: its ledger is no longer a restart-rollback candidate.</summary>
+    internal static void ClearRollback(string jobId)
+    {
+        try { lock (Gate) File.Delete(RollbackLedgerPath(jobId)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AutomationModule.WriteDiagnostic("job-rollback-clear-error", jobId + Environment.NewLine + ex); }
+    }
+
+    private static JsonObject? RestoreAfterRestart(string jobId)
+    {
+        var ledger = RollbackLedgerPath(jobId);
+        if (!File.Exists(ledger))
+            return null;
+        JsonObject result;
+        try { result = Etch.ProviderData.RestartRollbackCore.Restore(ledger); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            result = new JsonObject { { "status", "needs_attention" }, { "files", new JsonArray() }, { "error", ex.Message }, { "ledger", ledger } };
+        }
+        if (result["status"]!.GetValue<string>() != "needs_attention")
+            File.Delete(ledger);   // a flagged ledger stays for the operator
+        return result;
+    }
+
+    private static string RollbackLedgerPath(string jobId) => Path.Combine(Root, jobId + ".rollback-ledger");
 
     internal static string RequestHash(string action, JsonElement parameters) => Hash(Encoding.UTF8.GetBytes(action + "\n" + JsonSerializer.Serialize(parameters, JsonOptions.Default)));
     internal static void Persist(ManagedJob job, string? statusOverride = null)

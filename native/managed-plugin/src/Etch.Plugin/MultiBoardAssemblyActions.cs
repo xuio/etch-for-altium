@@ -71,7 +71,7 @@ internal static partial class MultiBoardAssemblyActions
                 throw new ApiException(422, "MBA_INITIALIZE_PART_COUNT", path, new { expected_at_least = pcbs.Length + mbas.Length, actual = expectedParts });
             sdk.SetModified(true);
             context.ClientDocument.SetModified(true);
-            if (!context.ClientDocument.DoSafeFileSave("") || context.ClientDocument.GetModified())
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(context.ClientDocument.DoSafeFileSave("")) || context.ClientDocument.GetModified())
                 throw new ApiException(422, "MBADOC_SAVE_REJECTED", "MultiBoardAssembly document-owned FileSave rejected the initialized MbaDoc.");
             IClientHelper.CloseDocument(client, context.ClientDocument);
             active = null;
@@ -666,7 +666,7 @@ internal static partial class MultiBoardAssemblyActions
                 sdk.UpdateAllParts();
             sdk.SetModified(true);
             context.ClientDocument.SetModified(true);
-            if (!context.ClientDocument.DoSafeFileSave("") || context.ClientDocument.GetModified())
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(context.ClientDocument.DoSafeFileSave("")) || context.ClientDocument.GetModified())
                 throw new ApiException(422, "MBADOC_SAVE_REJECTED", path, new
                 {
                     native_save = "DXP.IServerDocument.DoSafeFileSave (document-owned save)"
@@ -1197,7 +1197,7 @@ internal static partial class MultiBoardAssemblyActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var target = Path.Combine(root, Path.GetFileName(path) + $".{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, target, false);
+        { File.Copy(path, target, false); Etch.ProviderData.RestartRollbackCore.Track(path, target); }
         return target;
     }
     private static string Required(JsonElement value, string name) => value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? field.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);

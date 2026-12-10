@@ -66,12 +66,12 @@ def multiboard_apply(
 def multiboard_assembly_apply(
     *,
     expected_plan_hash: str,
-    expected_sha256: str = ...,
+    expected_sha256: str,
+    path: str,
     mate_creates: list[Any] = ...,
     mate_removals: list[Any] = ...,
     mate_updates: list[Any] = ...,
     part_transforms: list[Any] = ...,
-    path: str = ...,
     step_parts: list[Any] = ...,
 ) -> dict[str, Any]:
     """Apply typed IMBA2 transforms and mate operations; backup rollback and forced close/reopen readback; plus add-only..."""

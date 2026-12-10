@@ -190,6 +190,10 @@ if ($InstanceId) {
         if (-not (Get-Process -Id $instanceProcessId -ErrorAction SilentlyContinue | Where-Object Name -eq 'X2')) { throw "Health of $BaseUri names process $instanceProcessId, which is not a running X2; no process was stopped." }
         # Only a pin-aware registered build reports host_build and honours a pin (install-plugin.ps1 checks it again).
         if (-not $Previous -and $null -eq $before.PSObject.Properties['host_build']) { throw "Instance '$InstanceId' runs a host build without per-instance pins (no host_build in $BaseUri/v1/health), so the registered shared build would ignore a pin; do one shared install of a pin-aware build first. No process was stopped." }
+        # A registered build from before HOSTPIN-NONDEFAULT (no load_context in health) that Altium loads outside the default
+        # load context takes itself for the pinned copy: it never loads a pin and reports source instance-pin with no
+        # registered build (HOSTPIN-LOAD, par2). Only the registered build reads the pin, so a per-instance install cannot help.
+        if (-not $Previous -and $null -eq $before.host_build.PSObject.Properties['load_context'] -and $before.host_build.source -eq 'instance-pin' -and -not $before.host_build.registered_release_id) { throw "Instance '$InstanceId' runs its registered shared build $($before.host_build.release_id) outside the default load context, and that build predates the host pin load-context fix: it never loads a host pin (health: source instance-pin, no registered build, no load_context), so a new pin would not be loaded either; do one shared install of a current build first. No process was stopped." }
     } elseif ((Get-ScheduledTask -TaskName $launchTask).State -eq 'Running') {
         throw "Instance '$InstanceId' runs (task $launchTask) but $BaseUri/v1/health failed ($probeError), so its X2 process is unknown; no process was stopped. Restart its scheduled task $launchTask (Stop-ScheduledTask, then Start-ScheduledTask), wait for $BaseUri/v1/health, then re-run."
     }
@@ -226,6 +230,8 @@ $stage=Join-Path $env:TEMP ('etch-dev-' + [Guid]::NewGuid().ToString('N'))
 New-EtchPrivateFolder $stage
 try {
 $null = New-EtchDirectoryNoLink $WorkRoot   # outputs only (receipt / evidence JSON)
+# The full build output outlives the stage (removed below); build-plugin.ps1 names the first errors in the reply.
+$env:ETCH_BUILD_LOG = Join-Path $WorkRoot 'last-build.log'
 $privateArchive=Join-Path $stage 'etch-dev.tar.gz'
 Copy-Item -LiteralPath $Archive -Destination $privateArchive
 $archiveSha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $privateArchive).Hash.ToLowerInvariant()

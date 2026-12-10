@@ -246,6 +246,20 @@ keeps only its element count and hash. An `ACTION_DIALOG_UNKNOWN` error's
 `config/dialog-structural-identities.json` needs (its `fingerprint_sha256` is the
 alias); a `redacted` one has to be captured on the host.
 
+**Invoked control.** A handled declared dialog records the control the action
+driver pressed as `invoked_control` (on the driver's dialog event, and in action
+journals/receipts that list `governed_dialogs`): `name` (the control's own label;
+always equal to the declared control text, a differing live label is never
+recorded), `automation_id` (UI Automation id, or the Win32 control id; null when
+empty), `control_type` (UI Automation control type; null for Win32 children),
+`control_class`, `matched_by` (`uia-name` or `window-text`) and `activation` (the
+declared `ControlActivation`). A `delegated-active-action` incident written by the
+dialog monitor carries `invoked_control` with `matched_by` `declared-allow-list`:
+the single control the matched per-action allow-list declares, which the action
+driver owns (null when the matched entries declare more than one control). The
+incident is written at delegation time, before the press; the driver's own record
+is the proof that the press happened. No other window text is recorded.
+
 An action that deliberately opens a native dialog declares it up front with
 `ActionDialogPolicy.Start(action, allowList, timeout)`. Each entry names one
 audited structural identity and one control by exact class and caption (unique
@@ -274,6 +288,10 @@ ones by their own identity, unknown ones by the denylist and fail-closed path.
 A window hidden after its control was pressed counts as closed. The menu's
 drop-shadow windows (`TdxBarShadowPart`: layered, untitled, no child windows) are
 recorded as decoration only while a popup menu of the process is visible.
+Altium's heads-up info overlay (`TForm_HeadsUpInfoTranslucent` with no child
+windows and no UI Automation elements, seen over the PCB editor while a board
+saves) is recorded as passive (grant H88-B14C): it is neither clicked nor closed
+and the action continues; any variant with controls fails closed as usual.
 The multi-board assembly editor's menus (`TxpBarSubMenuControl`) are popup menus
 too. Some menu items accept UI Automation Invoke without running their command
 (the Rules Editor tree's *Import Rules...*); for those, `MenuItemMouse` posts
@@ -732,7 +750,8 @@ widen what a request may do.
   summary; `MidLayer1` is the mid summary itself (`PAD_STACK_MID_LAYER1_IS_SUMMARY` refuses a different row).
   Offsets follow what Altium saves: ONE offset from the hole per pad in every pad mode (`offset_x_internal`,
   `offset_y_internal`). A differing `mid_offset_*`/`bottom_offset_*` or a `stack_layers` row offset would reopen
-  as the last value written, so converge refuses it with `PAD_OFFSET_ONE_PER_PAD` and rolls back.
+  as the last value written, so converge refuses it with `PAD_OFFSET_ONE_PER_PAD` and rolls back. Like every
+  length, offsets and `solder_mask_bottom_expansion` also take the short form with units (`offset_x: "0.5mm"`).
 - Pad masks: pull writes `solder_mask_bottom_expansion_internal` only when a pad keeps separate top and bottom
   solder mask expansions, and `paste_mask_percent` only when paste is sized by percent (pads only). Converge
   treats an absent field as off, so a seeded copy never keeps a seed's value, and reads both back at once
@@ -1847,7 +1866,21 @@ widen what a request may do.
   `python -m etch_for_altium.variant_edit --observed <pulled dir> --edit edit.json
   --output <new dir>`. The edit names the variant (`variant`, the semantic name),
   optional variant `parameters`, `not_fitted` and `fitted` designator lists and
-  `parameter_variations` (designator -> parameter map). A missing variant is
+  `parameter_variations` (designator -> parameter map), and `alternates`
+  (designator -> the alternate's library reference). An alternate's library link
+  (library, library reference, footprint) is copied from a component in the pull
+  that already uses that library reference; a reference no component uses, or
+  one whose users disagree on library or footprint, is refused. Altium stores an
+  alternate as the linked part's Comment next to a full-path library link, so each
+  alternate also needs a `library.inspect` (`include_primitives: true`) output of
+  its library passed as `--library <file>` (repeatable): the link is written by
+  that full path (`identifier_kind` 3) and the alternate is named by the part's
+  Comment, which is also written as the variation's varied `Comment` parameter (Altium
+  stores both; an alternate without the varied Comment reads back with an empty name);
+  without the inspect, or with no literal Comment, the edit is refused. After apply the
+  repeat plan checks that the variation's alternate link reads back valid with
+  that library reference (the link's display and validity are Altium-derived; the
+  component's own library reference stays the base part). A missing variant is
   created with a unique ID derived from its name (or `unique_id`) and the
   internal label `Variant` (or `internal_name`). Only the named variant and
   variations become `ownership: managed`; every other row stays as observed. An
@@ -1864,7 +1897,8 @@ widen what a request may do.
   `variant-approval-subject --plan <plan> --output <subject>` makes the same
   file). Run `plan.review` and `plan.approve` (tier `top`) on the subject, then
   call `design.variant.apply` with `approval_path` and
-  `attribution_ledger_path` as well. Apply rebuilds the subject from the
+  `attribution_ledger_path` as well (the plan hash goes in `if_hash`; the old
+  name `expected_plan_hash` warns `PARAM_DEPRECATED`). Apply rebuilds the subject from the
   re-verified plan and checks the seal, the pinned assertion and single use
   before any lock, backup or document open. Without `approval_path` it refuses
   403 `APPROVAL_DECISION_UNSEALED` ("re-approve with this version"); the other
@@ -1960,16 +1994,31 @@ widen what a request may do.
   `design.draftsman.drawing.plan/apply` manage whole drawings from a small spec
   (`org.etch.draftsman-drawing` 1.0.0: pages of items with `kind` assembly-view,
   fabrication-view, component-view, bom, note, drill-table, drill-view,
-  layer-stack-legend, center-mark, datum-feature or surface-finish, and optional
+  layer-stack-legend, transmission-line-table, wiring-list, connection-table,
+  table, center-mark, datum-feature or surface-finish, and optional
   `side`, `at_mm`, `size_mm`; for a note `lines` and `width_mm` (Altium numbers
   note lines itself); for a component-view the required `designator`; for a
   datum-feature its `label` and for a surface-finish its first requirement as
-  `label`). The annotation kinds (center-mark, datum-feature, surface-finish) are
+  `label`). transmission-line-table, wiring-list and connection-table are bound
+  to the source board through their public (document, board) constructors;
+  `table` is Altium's generic table (public (document) constructor, no board
+  needed). A `table` requires `rows` (1..64 rows of the same 1..32 cells, each
+  a string of up to 256 characters; `rows` is refused on every other kind):
+  apply writes them as Altium table cells and readback reports them; Altium
+  sizes the table from its cells, so `size_mm` is refused for a table. A
+  transmission-line-table lists the bound board's layer-stack impedance
+  profiles: apply refuses it and rolls back with 422
+  `DRAFTSMAN_TRANSMISSION_LINES_NONE` when the board has none (it would place an
+  empty 0 x 0 item), and with 422 `DRAFTSMAN_BOARD_DATA_UNAVAILABLE` when the
+  board update left no layer-stack data. None of the four takes a `side`. The annotation kinds (center-mark, datum-feature, surface-finish) are
   placed by page-point anchors: `at_mm` is the target anchor; Altium sizes them,
-  so `size_mm` is refused. The planner refuses realistic-view and projection-view
+  so `size_mm` is refused. The planner refuses realistic-view, projection-view,
+  wiring-list and connection-table
   (`DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: a placed realistic view makes Altium report
   an error after the save, a projection view's projection is not computed so the
-  drawing does not save); existing items of these kinds are still read back.
+  drawing does not save; a placed wiring-list or connection-table makes Altium
+  raise a blocking Error dialog when the drawing updates from the board, live
+  Altium 26.12); existing items of these kinds are still read back.
   section-view, detail-view and region-view are refused with the same code: Altium's
   public API offers no constructor that binds them to the board. A new
   fabrication-view starts on the top layer, as Altium's own placement does, so it
@@ -2212,6 +2261,32 @@ widen what a request may do.
   `compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable`.
   Unknown dialogs hard-stop; component-set and net-class scopes fail before
   invocation rather than being inferred from selection state.
+  When a component is eligible, Altium first asks "Confirm Iterative
+  Optimizer?"; the action answers it from `iterative` (bool, default `false`:
+  No, a single optimizer pass with bounded runtime; `true`: Yes, iterative
+  passes). Journal, receipt and result record `iterative_confirm`
+  (`requested`, `asked`, `answer`; the buttons, and the Results OK, are
+  pressed by UI Automation Invoke, so `answer` is the button's accessibility
+  name, `No` or `Yes`; `asked` is true whenever the modal was matched, also on
+  a failed attempt). Any other modal, or this one with a changed
+  fingerprint, still hard-stops. Journal and receipt also carry
+  `governed_dialogs`: one entry per declared dialog the run met
+  (`identity_alias`, `dialog_class`, declared `dialog_title`,
+  `fingerprint_sha256`, `status`, `completed_utc`, `invoked_control`), so the
+  pressed button (for example `OK` on "Results From Net/Pin Optimization") is
+  quotable.
+- `design.pin_swap_option.set`: sets the PCB component's native
+  `EnablePinSwapping` on disposable candidates and, with `pad_swap_ids`
+  (`[{designator, pad, swap_id_pad?, swap_id_part?}]`), the per-pad swap IDs
+  through `IPCB_Pad.SetState_SwapID_Pad` / `SetState_SwapID_Part` in the same
+  native PreProcess/PostProcess transaction. Every requested pad is resolved
+  first; a pad that does not exist refuses with `PCB_PAD_SWAP_PAD_NOT_FOUND`
+  (duplicates of one pad name: `PCB_PAD_SWAP_PAD_AMBIGUOUS`) before any write.
+  `plan_only: true` returns the per-pad from/to plan and writes nothing. After
+  save the pads are read back (`PCB_PAD_SWAP_READBACK_FAILED` on drift) and the
+  receipt lists `pad_swap_changes`. An omitted id keeps its value; an empty
+  string clears it. This makes a candidate eligible for
+  `design.swap_optimizer.run` without UI input.
 - Daily write gate (per feature, version-agnostic): one build compiled against
   26.10.1.5 runs on 26.10, 26.12 and later. Enum members are looked up by name at
   run time, and the Altium surface probe (see "Altium surface probe" below) hides
@@ -3850,7 +3925,7 @@ request, `org.etch.variant-approval-ledger`, and a sealed, single-use
 `plan.approve` approval of the plan's approval subject). The ledger only
 reproduces the approved plan; the sealed approval is the authority.
 
-1. `design.variant.delete_plan` (read-only). Params: `project_path`,
+1. `design.variant.delete_plan` (read-only). Params: `project`,
    `variant_uid`, `expected_project_sha256` (**with the `sha256:` prefix**),
    `plan_path`, optional `approval_request_path`, `approval_ledger_path`,
    `approval_subject_path`, `artifact_path`. It opens and compiles the project, takes the full native
@@ -3867,9 +3942,9 @@ reproduces the approved plan; the sealed approval is the authority.
    `delete_plan` with `approval_ledger_path` and `approval_subject_path` to
    write the approved plan and its approval subject. A person approves the
    subject with `etch release approve` (`plan.review` + `plan.approve`, tier `top`).
-3. `design.variant.delete`. Params: `project_path`, `variant_uid`,
+3. `design.variant.delete`. Params: `project`, `variant_uid`,
    `expected_project_sha256` (`sha256:` prefix), `plan_path`,
-   `expected_plan_hash`, `approval_request_path`, `approval_ledger_path`,
+   `if_hash` (the plan hash; the old name `expected_plan_hash` warns `PARAM_DEPRECATED`), `approval_request_path`, `approval_ledger_path`,
    `approval_path`, `attribution_ledger_path`,
    optional `navigation_right_keys` (1..40, a hint only),
    `fault_after` (`ui-delete|save|reopen`), `artifact_path`.
@@ -4676,7 +4751,11 @@ Nothing here writes Altium yet; apply comes later.
   keepout or dimension that already belongs to a union etch does not own (a
   user union) is refused with `ADOPT_UNION_FOREIGN` (nothing is written). Other
   families cannot store an adopt and plan a blocker `ADOPT_NOT_STORABLE`, whose
-  message names the family and the reason.
+  message names the family and the reason. Components, polygons and the
+  polygon manager are the exception: their ownership is declared, not stored
+  (the pull reads them all as `observe`), so `managed` on one only lets the
+  writer change it, and one with no other change plans nothing (converged, no
+  blocker).
   A remote-mode patch also records `host_base` (the host `DIR`); plan/apply
   then compare the host manifest hash with the mirrored one (`PATCH_BASE_STALE`
   when it changed) and upload the merged root (objects first, manifest last,
@@ -4766,7 +4845,16 @@ the smaller pitch merge into the earlier one: `merged <id>`), or no same-net cop
 site (a via needs same-net pour copper, a region/fill, an internal plane of the net, or
 same-net copper on at least two of its layers; a multi-layer pad counts as all layers:
 `no_net_contact` / `dead_end <kinds>`, which would be Net Antennae violations; pour the
-polygons first) skips it with the reason.
+polygons first) skips it with the reason. A site that fails hole-to-hole or the mask sliver only against an
+earlier site of the SAME generator (a segment joint) is moved along its path (the segment's
+offset line, or the shield outline) by the smallest shift up to a quarter pitch (steps of
+1/40 pitch, away from that site first) that passes every check above; only if none passes is
+it skipped. The row reports `moved` (count per reason), `moved_count` and `moved_sample`
+(`<reason> [x, y] -> [x, y] (<shift> nm)`).
+Every site (new or shifted) also needs a copper edge-to-edge gap, to every accepted site and every
+board via of ANY net (same net included), of at least the pair's dominant DRC-enabled clearance rule
+gap, else the board's smallest clearance rule gap; touching copper always fails (`copper_gap <via>` /
+`copper_gap site <id>`; a same-generator `copper_gap site` is a joint conflict and tries the shifts).
 Poured polygon copper counts as contact (its net is the polygon's). With `drc: true` the DRC
 baseline runs before planning and the after-DRC before the readback re-plan, so the detached
 probe vias of the site checks never reach either DRC.
@@ -5061,8 +5149,12 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   joins the board inside the same PreProcess/PostProcess, backup, save, Constraint Manager sync and fresh-open
   readback as an edit; output says `operation` and `created`. A rule of that name that already holds the values
   answers `unchanged` (so a repeated create is safe); with other values it is refused with `CONSTRAINT_RULE_EXISTS`
-  (use `op` `edit`), never replaced. There is no delete op for Constraint Manager boards; on classic boards
-  `pcb.rules.apply` creates and removes rules. Other `op` values: `CONSTRAINT_OP_INVALID`.
+  (use `op` `edit`), never replaced. `op` `delete` is refused with `CONSTRAINT_DELETE_CM_UNSUPPORTED` (422) on
+  Constraint Manager boards, before anything is written: live (2026-12-09) `RemovePCBObject` + save left the rule in the
+  board's constraint data and it came back on the next open, and no public API removes a rule from that data (the
+  `Remove*` members of the schematic constraint manager act on schematic constraints). `values` with `op` `delete` are
+  still refused with `CONSTRAINT_DELETE_VALUES_FORBIDDEN`. Remove such a rule in the Constraint Manager UI; on classic
+  boards `pcb.rules.apply` creates and removes rules. Other `op` values: `CONSTRAINT_OP_INVALID`.
 
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 

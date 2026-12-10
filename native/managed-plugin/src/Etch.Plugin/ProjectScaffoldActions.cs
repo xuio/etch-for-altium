@@ -354,7 +354,7 @@ internal static class ProjectScaffoldActions
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
         SchematicDocumentActions.ApplySheetFormat(schematic, sheet.Style, sheet.Orientation, sheet.UseCustom, sheet.CustomX, sheet.CustomY);
         document.SetModified(true);
-        if (!document.DoSafeFileSave(""))
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
             throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null)
@@ -669,7 +669,7 @@ internal static class ProjectScaffoldActions
             return;
         var serverDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
         serverDocument.SetModified(true);
-        serverDocument.DoSafeFileSave("");
+        { serverDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
     }
 
     private static void WriteProject(string path, string name, JsonElement desired)

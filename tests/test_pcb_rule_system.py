@@ -200,6 +200,47 @@ def test_inspect_can_open_the_schematic_constraint_manager_opt_in():
         assert forbidden not in opener, forbidden
 
 
+def test_schematic_manager_probe_reports_poll_views_and_interfaces():
+    # CSTRSCH2: with the CstrSCH view open the manager stayed null (CSTRSCH1); the opt-in path now reports (a) a 10 s
+    # poll of DM_GetSchConstraintsManager, (b) the opened view's own objects and (c) their interop interfaces.
+    opener = _between(SOURCE, "internal static object SchematicManagerOpen(", "private static string ViewKey(")
+    assert "probe = SchematicManagerProbe(client, project, views, policy);" in opener
+    assert opener.index("SchematicManagerProbe(client, project, views, policy)") < opener.index("readback = ProjectReadback(project);")
+    assert "manager_probe = probe," in opener
+    probe = _between(SOURCE, "internal static object SchematicManagerProbe(", "internal static string[] InterfaceNames(")
+    assert "internal const int SchematicManagerPollMilliseconds = 10000;" in SOURCE
+    assert "DM_GetSchConstraintsManager()" in probe
+    assert "first_non_null_ms" in probe and "polled_ms" in probe
+    assert "IServerDocumentHelper.GetView(view, index)" in probe
+    assert "DM_GetDocumentFromPath(fileName)" in probe
+    assert "server_document_interfaces = InterfaceNames(view)" in probe
+    assert '"RT_SchConstraintsManager"' in probe
+    # Diagnostic only: nothing is written, saved or marked.
+    for forbidden in ("DoSafeFileSave", "SetModified", "AddOrUpdate", "Remove", "SaveConstraintsXml", "StartTransaction", "Dispatch("):
+        assert forbidden not in probe, forbidden
+
+
+def test_schematic_manager_probe_reads_the_flattened_document_after_a_compile():
+    # CSTRSCH4: the host's own exporter takes the schematic manager from the project's FLATTENED document, not from the
+    # logical documents (CSTRSCH3); the probe compiles the project and asks DM_DocumentFlattened for it (read-only).
+    opener = _between(SOURCE, "internal static object SchematicManagerOpen(", "private static string ViewKey(")
+    assert "probe = SchematicManagerProbe(client, project, views, policy);" in opener
+    probe = _between(SOURCE, "internal static object SchematicManagerProbe(", "internal static string[] InterfaceNames(")
+    assert "flattened = FlattenedManager(client, project)," in probe
+    flat = _between(SOURCE, "internal static object FlattenedManager(", "private static (RT_SchConstraintsManager.ISchConstraintsManager? Manager")
+    assert "WorkspaceActions.CompileLeased(project, client)" in flat
+    assert "IProjectHelper.DM_DocumentFlattened(project)" in flat
+    assert flat.index("CompileLeased(") < flat.index("DM_DocumentFlattened(")
+    assert "DM_GetSchConstraintsManager()" in flat
+    assert "Manager(manager, " in flat
+    for field in ("compiled", "compile_error", "flattened_present", "has_constraints_manager", "constraint_manager_data_count"):
+        assert field in flat, field
+    # Guard-safe: no type tests on Altium interfaces, nothing written.
+    assert " is RT_" not in flat and " as RT_" not in flat
+    for forbidden in ("DoSafeFileSave", "SetModified", "AddOrUpdate", "Remove", "SaveConstraintsXml", "StartTransaction", "Dispatch("):
+        assert forbidden not in flat, forbidden
+
+
 def test_open_schematic_manager_param_in_mcp():
     assert ACTIONS["pcb.constraints.inspect"]["params"]["open_schematic_manager"] == "value"
     assert ACTIONS["pcb.constraints.inspect"]["effect"] == "read"

@@ -65,6 +65,20 @@ def test_dev_reload_reports_the_recycle():
     assert "status = $(if ($autoRecycled) { 'recycled' } else { 'reloaded' }); auto_recycled = [bool]$autoRecycled" in reload
 
 
+def test_watchdog_planned_recycle_closes_altium_before_any_force_kill():
+    watchdog = _read(WINDOWS / "run-managed-altium-watchdog.ps1")
+    assert "[int]$GracefulExitSeconds=30" in watchdog
+    loop = watchdog[watchdog.index("if(Test-Path -LiteralPath $recyclePath){"):watchdog.index("if(-not $process.HasExited){$process.WaitForExit()}")]
+    # WM_CLOSE first, so Altium writes its LastWorkspace state on exit and a project closed before the recycle
+    # stays closed; a force-kill keeps the old state, which the next X2 reopens. Force only after the bounded wait.
+    close = loop.index("$closeSent=$process.CloseMainWindow()")
+    wait = loop.index("$graceful=$closeSent -and $process.WaitForExit($GracefulExitSeconds*1000)")
+    force = loop.index("if(-not $graceful){Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue}")
+    assert close < wait < force
+    assert loop.count("Stop-Process") == 1
+    assert "Write-Event 'planned-recycle-stop' @{altium_process_id=$process.Id;close_sent=$closeSent;graceful=$graceful" in loop
+
+
 def test_watchdog_planned_recycle_is_not_an_unexpected_exit():
     watchdog = _read(WINDOWS / "run-managed-altium-watchdog.ps1")
     planned = watchdog.index("Write-Event 'planned-recycle' @{")

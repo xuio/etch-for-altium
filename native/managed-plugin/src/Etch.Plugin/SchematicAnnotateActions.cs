@@ -88,7 +88,7 @@ internal static class SchematicAnnotateActions
                 var document = IClientHelper.GetDocumentByPath(client, sheet) ?? throw new ApiException(422, "SCHDOC_NOT_OPEN", sheet);
                 document.SetModified(true);
                 phase = "save:" + Path.GetFileName(sheet);
-                if (!document.DoSafeFileSave(""))
+                if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                     throw new ApiException(422, "SCHDOC_SAVE_REJECTED", sheet);
                 AnnotateTransaction.Fault(fault, "save");
             }

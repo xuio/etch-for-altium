@@ -77,7 +77,7 @@ def test_no_recursive_icacls_can_follow_a_junction_or_symbolic_link():
     assert not re.search(r"'/T',(?!'/L')", INSTALL)
     walk = _function(INSTALL, "Get-EtchTreeEntries")
     assert "-Recurse" not in walk                                  # PS 5.1 -Recurse walks into junctions
-    assert "Get-ChildItem -LiteralPath $pending.Pop() -Force -ErrorAction Stop" in walk
+    assert "$folder=$pending.Pop()" in walk and "Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop" in walk
     assert walk.count("[IO.FileAttributes]::ReparsePoint){throw") == 2       # the root and every entry
     assert "if($item.PSIsContainer){$pending.Push($item.FullName)}" in walk  # only after the link check
 
@@ -282,3 +282,28 @@ def test_every_native_action_and_json_writer_refuses_design_outputs_first():
     assert body.index('OutputFolderCore.RefuseDesignFile(path, "path");') < body.index("File.WriteAllText")
     prepare = core[core.index("public static string[] Prepare("):]
     assert prepare.index("RefuseDesignFile(value, field);") < prepare.index("var path = requireAllowed(value);")
+
+
+def test_config_tree_walks_skip_runtime_files_that_vanish_mid_walk():
+    # INSTALL-LOCKS-RACE: `dev install --previous` failed after the stop because Get-EtchConfigAclState walked
+    # C:\ProgramData\Etch\Plugin with `-Recurse -ErrorAction Stop` and another instance's document-locks\<hash>.json
+    # vanished mid-walk. Only "not found" is skipped (a vanished file cannot carry trust); every other error stays fatal.
+    vanished = _function(INSTALL, "Test-EtchVanished")
+    for kind in ("ItemNotFoundException", "IO.FileNotFoundException", "IO.DirectoryNotFoundException"):
+        assert kind in vanished
+    assert "InnerException" in vanished
+    # PS 5.1 reports a vanished folder as a plain IOException with COR_E_IO (live VM race repro); subclasses and other
+    # codes (sharing violation 0x80070020) stay fatal, and so does access denied. No Test-Path guard: lock files come back
+    # under the same name at once (the repro failed with one).
+    assert "($e.GetType() -eq [IO.IOException] -and $e.HResult -eq -2146232800)" in vanished
+    assert "UnauthorizedAccess" not in vanished and "Test-Path" not in vanished
+    walk = _function(INSTALL, "Get-EtchTreeEntries")
+    assert "catch{if(Test-EtchVanished $_){continue};throw}" in walk
+    owners = _function(INSTALL, "Assert-EtchConfigOwners")
+    assert "Get-Acl -LiteralPath $path -ErrorAction Stop" in owners
+    assert "catch{if(Test-EtchVanished $_){continue};throw}" in owners
+    state = _function(INSTALL, "Get-EtchConfigAclState")
+    assert "-Recurse" not in state                                  # PS 5.1 -Recurse walks into junctions, and raced
+    assert "Get-EtchTreeEntries $Root" in state and "$_.Name -eq 'server.json'" in state   # still every server.json
+    assert "Get-Acl -LiteralPath $path -ErrorAction Stop" in state
+    assert "catch{if(Test-EtchVanished $_){return};throw}" in state

@@ -537,8 +537,8 @@ def test_fence_site_check_counts_mask_sliver_against_board_vias_by_geometry():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbRouteAuxActions.cs").read_text(encoding="utf-8")
     plan = source[source.index("static FencePlan[] PlanFences("):]
-    mask = plan[plan.index("var mask = drilled."):plan.index('Skip("mask_sliver "')]
-    assert "SliverByGeometry(board, probe, at, spec.DiameterNm, solid.Copper.Primitive)" in mask
+    mask = plan[plan.index("var mask = drilled."):plan.index('return "mask_sliver "')]
+    assert "SliverByGeometry(board, p, at, spec.DiameterNm, solid.Copper.Primitive)" in mask
     conflict = source[source.index("static string? SiteConflict("):source.index("static string[] PlaneNets(")]
     assert "SliverGapViolates(d, " in conflict
     body = re.search(r"static bool SliverGapViolates\(([^)]*)\)\s*\{(.*?)\n    \}", source, re.S)
@@ -586,4 +586,69 @@ def test_fence_sliver_checks_sites_of_the_same_generator():
     assert same < conflict.index('"merged "') < conflict.index('"hole_to_hole site "') < conflict.index('"mask_sliver site "')
     assert "SliverGapViolates(d, " in conflict
     plan = source[source.index("static FencePlan[] PlanFences("):source.index("static object FenceRow(FencePlan plan) =>")]
-    assert plan.index("SiteConflict(board, probe, spec, at, accepted") < plan.index("accepted.Add((at.X, at.Y, spec, probe))")
+    assert plan.index("SiteConflict(board, p, spec, at, accepted") < plan.index("accepted.Add((at.X, at.Y, spec, probe!))")
+
+
+def test_fence_joint_site_moves_its_neighbour_along_the_path_instead_of_dropping_it():
+    """STITCH-MOVE: a same-generator joint pair that fails hole-to-hole or the mask sliver keeps the earlier (joint) site and moves
+    the neighbour along its path by the smallest shift (within 0.25 pitch) that passes every site check; it is dropped only if no
+    shifted position passes. The plan reports the moves (count + reason). Shifts depend only on the board and the accepted sites
+    of this plan (owned vias are no obstacle), so a re-plan computes the same moved positions."""
+    import re
+    from pathlib import Path
+    native = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    source = (native / "PcbRouteAuxActions.cs").read_text(encoding="utf-8")
+    joint = source[source.index("static bool JointConflict("):source.index("static string? SiteConflict(")]
+    assert '"hole_to_hole site " + spec.Id' in joint and '"mask_sliver site " + spec.Id' in joint
+    shifts = joint[joint.index("JointShifts("):]
+    assert "0.25 * pitchNm" in shifts and "for (var k = 1; k <= Steps; k++)" in shifts
+    assert shifts.index("yield return away * shift;") < shifts.index("yield return -away * shift;")
+    plan = source[source.index("static FencePlan[] PlanFences("):source.index("static object FenceRow(FencePlan plan) =>")]
+    check = plan[plan.index("string? Check((double X, double Y) at"):plan.index("foreach (var candidate in candidates)")]
+    for reason in ('"outside_board"', '"board_outline"', '"no_net_contact"', '"clearance "', '"hole_to_hole "', '"mask_sliver "', "SiteConflict("):
+        assert reason in check, reason
+    loop = plan[plan.index("foreach (var candidate in candidates)"):]
+    assert loop.index("JointConflict(why, spec)") < loop.index("JointShifts(spec.PitchNm") < loop.index("onPath(to)") \
+        < loop.index("Check(to, out var shifted) is not null") < loop.index("moved[reason]") < loop.index("Skip(why, at)")
+    assert re.search(r"var foreign = objects\.Where\(value => !\(PcbBoardFinishActions\.IsVia\(value\) && PcbTopologyActions\.IsOwnedBy\(value, prefix\)\)\)", plan)
+    assert source.count("moved = plan.Moved, moved_count = plan.Moved.Values.Sum(), moved_sample = plan.MovedSample,") == 2
+    candidates = source[source.index("FenceCandidates(PCB.IPCB_Board board"):source.index("static JsonElement FenceViaProps(")]
+    assert candidates.count("onPath = p =>") == 2 and "dx / len, dy / len" in candidates
+
+
+def test_fence_site_copper_gap_to_accepted_sites_and_board_vias_any_net():
+    """STITCH-MOVE3 (ruling main 20:39): live par6 the planner moved two sites of one fence to x=21.9 mm, y 15.725 / 16.325 mm:
+    centre distance 0.600 mm with 0.6 mm vias, so the copper touched; the mask openings merged (no sliver) and the holes passed,
+    and Altium flagged the same-net pair (DRC 224 -> 226). A site (new or moved) is accepted only if its copper edge-to-edge gap
+    to EVERY accepted site and board via, any net, is at least the pair's clearance rule gap (else the board minimum), checked
+    inside the per-site Check so every shifted position is re-checked."""
+    import re
+    from pathlib import Path
+    native = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    source = (native / "PcbRouteAuxActions.cs").read_text(encoding="utf-8")
+    m = re.search(r"internal static bool CopperGapViolates\(double centreDistance, double diameterA, double diameterB, double requiredGap\) =>\s*(.*?);\n", source, re.S)
+    assert m, "CopperGapViolates missing"
+    expr = m.group(1).replace("Math.Max", "max").replace("/ 2.0", "/ 2.0")
+
+    def violates(d, a, b, gap):
+        return eval(expr, {"max": max}, {"centreDistance": d, "diameterA": a, "diameterB": b, "requiredGap": gap})
+    mm = 1_000_000
+    d = round(((21.9 - 21.9) ** 2 + (16.325 - 15.725) ** 2) ** 0.5 * mm)
+    assert d == 600_000
+    assert violates(d, 0.6 * mm, 0.6 * mm, 0.127 * mm)   # the live pair: touching copper
+    assert violates(d, 0.6 * mm, 0.6 * mm, 0)            # touching fails even without a rule gap
+    assert not violates(d + 0.2 * mm, 0.6 * mm, 0.6 * mm, 0.127 * mm)
+    assert violates(0.7 * mm, 0.6 * mm, 0.6 * mm, 0.127 * mm)  # 0.1 mm gap < 0.127 mm rule
+    pair = source[source.index("static double PairClearance("):source.index("static double BoardMinimumClearance(")]
+    assert "Internal_FindDominantRuleForObjectPair(probe, other, (int)clearance)" in pair and "GetState_DRCEnabled()" in pair and ": boardMinimum" in pair
+    conflict = source[source.index("static string? SiteConflict("):source.index("static bool SliverByGeometry(")]
+    gap = conflict.index('"copper_gap site "')
+    assert conflict.index('"merged "') < gap and "CopperGapViolates(d, spec.DiameterNm, other.Spec.DiameterNm, PairClearance(" in conflict
+    # any net: the copper-gap test is not behind a net or generator filter
+    assert not re.search(r"Eq\(other\.Spec\.Net, spec\.Net\)[^\n]*CopperGapViolates", conflict)
+    plan = source[source.index("static FencePlan[] PlanFences("):source.index("static object FenceRow(FencePlan plan) =>")]
+    assert "var boardMinimum = BoardMinimumClearance(board, clearance);" in plan
+    assert 'var vias = all.Where(s => s.Copper.Kind == "via").ToArray();' in plan
+    check = plan[plan.index("string? Check((double X, double Y) at"):plan.index("foreach (var candidate in candidates)")]
+    assert check.index('"copper_gap "') < check.index("SiteConflict(board, p, spec, at, accepted, clearance, holeToHole, sliver, boardMinimum)")
+    assert '"copper_gap site " + spec.Id' in source[source.index("static bool JointConflict("):source.index("internal static IEnumerable<double> JointShifts(")]
