@@ -492,7 +492,11 @@ widen what a request may do.
   central save-hook suppression lease; exact file-hash notes are published only
   after message-error policy still considers the action successful.
 - `workspace.inspect` / `project.inspect`: typed project, document, variant,
-  hierarchy and harness-count inspection.
+  hierarchy and harness-count inspection. A document of an open harness
+  project (`.PrjHar`) reports `primary_implementation` and
+  `harness_connector_count` as null in `workspace.inspect` (Altium's harness
+  document adapter does not implement them); the rest of the inventory is
+  unchanged.
 - `workspace.close_documents`: closes explicit paths plus optionally focused and
   loaded project documents through the native client. With `paths`, only those
   paths close unless `include_loaded_project_documents` / `include_focused_document`
@@ -2023,7 +2027,7 @@ widen what a request may do.
   (`org.etch.draftsman-drawing` 1.0.0: pages of items with `kind` assembly-view,
   fabrication-view, component-view, bom, note, drill-table, drill-view,
   layer-stack-legend, transmission-line-table, wiring-list, connection-table,
-  table, center-mark, datum-feature or surface-finish, and optional
+  table, center-mark, datum-feature, surface-finish, callout or fcf, and optional
   `side`, `at_mm`, `size_mm`; for a note `lines` and `width_mm` (Altium numbers
   note lines itself); for a component-view the required `designator`; for a
   datum-feature its `label` and for a surface-finish its first requirement as
@@ -2040,7 +2044,18 @@ widen what a request may do.
   empty 0 x 0 item), and with 422 `DRAFTSMAN_BOARD_DATA_UNAVAILABLE` when the
   board update left no layer-stack data. None of the four takes a `side`. The annotation kinds (center-mark, datum-feature, surface-finish) are
   placed by page-point anchors: `at_mm` is the target anchor; Altium sizes them,
-  so `size_mm` is refused. The planner refuses realistic-view, projection-view,
+  so `size_mm` is refused. A `callout` (`target_mm` the leader's arrow point,
+  `at_mm` the tag point, `text` 1..256 characters, all required) is Altium's
+  callout with one custom-text target anchor; Altium stores the tag as the
+  leader offset from the target, so a plan that moves `target_mm` re-sends
+  `at_mm`. An `fcf` (feature control frame: `target_mm`, `at_mm` the frame
+  point, `rows` 1..8 of `{symbol, tolerance, datum1?, datum2?, datum3?}`; symbol
+  one of straightness, flatness, circularity, cylindricity, profile-of-a-line,
+  profile-of-a-surface, angularity, perpendicularity, parallelism, position,
+  concentricity, symmetry, circular-runout, total-runout; tolerance 1..32
+  characters, datums up to 8, default "") stores the frame as `FrameShift` from
+  the target; `text` and fcf-style `rows` are refused on every other kind.
+  The planner refuses realistic-view, projection-view,
   wiring-list and connection-table
   (`DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: a placed realistic view makes Altium report
   an error after the save, a projection view's projection is not computed so the
@@ -2488,8 +2503,14 @@ widen what a request may do.
     document (Free Documents); in a `.PrjPcb` or other project they stay
     unconnected. The apply therefore refuses, before any write, a WirDoc that
     an open non-`.PrjHar` project holds: 422 `HARNESS_WIRING_PROJECT_UNSUPPORTED`
-    (`details.project_path`, `details.supported`). A WirDoc in no open project
-    is opened as a free document.
+    (`details.project_path`, `details.supported`). Reason: Altium builds the
+    harness model a wire end connects through only for a document loaded in a
+    `.PrjHar` or in Free Documents (Har.Core `HarnessChangesWatcher`), so a
+    `.PrjPcb` has no native route. A WirDoc that an open `.PrjHar` owns is the
+    normal case and is supported: open the project with
+    `workspace.open_project`, then plan, apply and read back (live
+    HARNESS-PRJ1: connected ends survive close and reopen of the project). A
+    WirDoc in no open project is opened as a free document.
   - `etch_for_altium.harness_wiring.plan_from_harnesses` builds the
     `harness.wiring.apply` parameters for two boards from `harness.inspect`
     definitions or from the sheets' harness connectors (`schematic.inspect`

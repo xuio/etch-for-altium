@@ -50,6 +50,8 @@ def cases() -> set[str]:
 
 
 @pytest.mark.parametrize("case", [
+    "messages: more than 64 added rows with every row captured are not a capture truncation",
+    "messages: added rows past the 5000-row window are a capture truncation",
     "messages: an unchanged panel reuses the snapshot (a few probe rows, no full read)",
     "messages: appended rows read only the new rows and give the full read's snapshot",
     "messages: incremental and full delta are equal (new errors for Messages-judged actions too)",
@@ -182,3 +184,11 @@ def test_unchanged_panel_delta_is_counted_and_routed_through_the_core() -> None:
     diff = _method(_read("Etch.Plugin/AltiumMessageCapture.cs"), "internal static JobMessageDiagnostics Diff(")
     assert 'if (MessageCaptureCore.Unchanged(before, after))\n            Prof.Count("messages.delta_unchanged");' in diff
     assert "MessageCaptureCore.Delta(before, after)" in diff
+
+
+def test_validation_findings_judge_capture_not_the_inline_sample() -> None:
+    """outjob.run validation findings are refused as messages_incomplete only when rows were not captured; the 64-row
+    inline sample (AddedTruncated) is no capture truncation, so a fatal row yields fatal_error_row (OUTJOB-FIX1)."""
+    body = _method(_read("Etch.Plugin/MainThreadDispatcher.cs"), "private static bool TryReportValidationFindings(")
+    assert "MessageCaptureCore.CaptureIncomplete(delta)" in body
+    assert "delta.AddedTruncated" not in body

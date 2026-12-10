@@ -211,25 +211,66 @@ def revoke_split(records: Iterable[Mapping[str, Any]], families: Iterable[str] |
     return removed, kept
 
 
+def record_id(record: Mapping[str, Any]) -> str:
+    """A stable id for one record: its own ``id`` when it has one, else ``<at>-<8 hex>`` (the hash covers kind, by,
+    families and reason, so two records written in the same second still differ when their content does)."""
+    own = record.get("id")
+    if isinstance(own, str) and own.strip():
+        return own.strip()
+    content = {key: record.get(key) for key in ("kind", "by", "families", "reason")}
+    digest = hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return f"{record.get('at') or 'unknown'}-{digest[:8]}"
+
+
+def select_records(candidates: Iterable[Mapping[str, Any]], selectors: Iterable[str] | None, *,
+                   outside: Iterable[Mapping[str, Any]] = ()) -> list[dict]:
+    """The ``candidates`` named by ``selectors`` (a record id or a recorded-at timestamp naming exactly one record);
+    every candidate when ``selectors`` is empty. An id that names no candidate (or more than one) is refused with the
+    list of ids, so a revoke never removes more than was named."""
+    candidates = [dict(r) for r in candidates]
+    wanted = [str(s).strip() for s in (selectors or []) if str(s).strip()]
+    if not wanted:
+        return candidates
+    available = ", ".join(record_id(r) for r in candidates) or "none"
+    outside_ids = {record_id(r) for r in outside} | {str(r.get("at")) for r in outside}
+    chosen: list[dict] = []
+    for selector in wanted:
+        hits = [r for r in candidates if record_id(r) == selector] or [r for r in candidates if r.get("at") == selector]
+        if len(hits) != 1:
+            if not hits and selector in outside_ids:
+                why = f"record {selector} is not removed by this revoke (it covers families outside the scope)"
+            elif hits:
+                why = f"{selector} names {len(hits)} records; use the record id"
+            else:
+                why = f"unknown record {selector}"
+            raise CompatError("ALTIUM_QUALIFICATION_RECORD", why, f"records this revoke can remove: {available}")
+        if all(record_id(c) != record_id(hits[0]) for c in chosen):
+            chosen.append(hits[0])
+    return chosen
+
+
 def revoke_manual(build: Mapping[str, Any], *, by: str | None = None, path: Path | None = None,
-                  families: Iterable[str] | None = None) -> list[dict]:
+                  families: Iterable[str] | None = None, records: Iterable[str] | None = None) -> list[dict]:
     """Remove the manual records of ``by`` (this OS user) for the running build, only those whose families are all in
-    ``families`` when given (None = every family); returns the removed records."""
+    ``families`` when given (None = every family) and, when ``records`` (ids or recorded-at values) is given, only
+    those; returns the removed records."""
     version, modules = _build(build)
     by = by or user_name()
     path = _resolve(path)
-    records = load_records(path)
-    mine = [r for r in records if r.get("kind") == "manual" and r.get("by") == by and applies(r, version, modules)]
+    records_all = load_records(path)
+    mine = [r for r in records_all if r.get("kind") == "manual" and r.get("by") == by and applies(r, version, modules)]
     scope = None if families is None else list(families)
-    gone = {id(r) for r in mine if revoke_split([r], scope)[0]}
+    in_scope = [r for r in mine if revoke_split([r], scope)[0]]
+    named = {record_id(r) for r in select_records(in_scope, records)}
+    gone = {id(r) for r in in_scope if record_id(r) in named}
     removed = [r for r in mine if id(r) in gone]
     if removed:
-        _save([r for r in records if id(r) not in gone], path)
+        _save([r for r in records_all if id(r) not in gone], path)
     return removed
 
 
 def _brief(record: Mapping[str, Any]) -> dict:
-    return {key: record.get(key) for key in ("families", "at", "reason", "etch_version")}
+    return {"id": record_id(record), **{key: record.get(key) for key in ("families", "at", "reason", "etch_version")}}
 
 
 # --------------------------------------------------------------------------- the running Altium (plugin probe summary)
@@ -633,7 +674,7 @@ def plugin_holds_records(path: Path | None = None, env: Mapping[str, str] | None
 
 
 def push_record(bridge: Any, record: Mapping[str, Any], *, op: str = "append",
-                signed_list: tuple[bytes, bytes] | None = None) -> dict | None:
+                signed_list: tuple[bytes, bytes] | None = None, select: list[dict] | None = None) -> dict | None:
     """Hand one record (or a revoke of the user's manual records) to the plugin, which fills in the running build and
     writes it beside its canary receipt. Maintainer records travel with the signed list; the plugin verifies it.
     None when the bridge has no such route (stub) or the plugin predates it."""
@@ -642,6 +683,8 @@ def push_record(bridge: Any, record: Mapping[str, Any], *, op: str = "append",
         return None
     body: dict[str, Any] = {"op": op, "record": {key: record[key] for key in ("kind", "families", "by", "reason", "evidence")
                                                    if record.get(key) is not None}}
+    if select is not None:
+        body["select"] = select
     if signed_list is not None:
         body["list"] = {"data_base64": base64.b64encode(signed_list[0]).decode("ascii"),
                         "signature_base64": base64.b64encode(signed_list[1]).decode("ascii")}
@@ -655,29 +698,44 @@ def push_record(bridge: Any, record: Mapping[str, Any], *, op: str = "append",
 
 
 def qualify(bridge: Any, *, families: list[str], all_families: bool, reason: str | None, revoke: bool,
-            yes: bool = False, path: Path | None = None) -> dict:
+            yes: bool = False, path: Path | None = None, records: list[str] | None = None) -> dict:
     """``etch upgrade qualify --manual``: record (or with ``revoke`` remove) the user's manual qualification. A revoke
-    names its scope (``families`` or ``all_families``) and without ``yes`` only reports what it would remove."""
+    names its scope (``families``, ``all_families`` or ``records``: record ids or recorded-at values from the dry run)
+    and without ``yes`` only reports what it would remove."""
+    records = [str(r).strip() for r in (records or []) if str(r).strip()]
+    if records and not revoke:
+        raise CompatError("ALTIUM_QUALIFICATION_RECORD", "--record selects records to remove: use it with --revoke")
     summary = probe(bridge)
     build = {"altium_version": summary.get("altium_version"), "modules_sha256": summary.get("modules_sha256")}
     if revoke:
         if all_families and families:
             raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "use --family or --all, not both")
-        if not (all_families or families):
-            raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "name what to revoke: --family <family> (repeatable) or --all",
+        if not (all_families or families or records):
+            raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "name what to revoke: --family <family> (repeatable), "
+                              "--all or --record <id> (repeatable)",
                               "records live on this machine and are shared by every client of this OS user")
-        scope = None if all_families else sorted(set(families))
+        scope = None if (all_families or not families) else sorted(set(families))
         version, modules = _build(build)
         mine = [r for r in records_for(version, modules, path=path) if r.get("kind") == "manual" and r.get("by") == user_name()]
         doomed, kept = revoke_split(mine, scope)
+        if records:
+            named = {record_id(r) for r in select_records(doomed, records, outside=kept)}
+            kept = kept + [r for r in doomed if record_id(r) not in named]
+            doomed = [r for r in doomed if record_id(r) in named]
         result: dict[str, Any] = {"altium_version": version, "families": scope or ["*"],
+                                  **({"records": [record_id(r) for r in doomed]} if records else {}),
                                   "remove": [_brief(r) for r in doomed], "keep": [_brief(r) for r in kept]}
         if not yes or not doomed:
             return {"dry_run": not yes, "revoked": 0, **result,
-                    **({"next": "add --yes to remove the records under remove"} if doomed and not yes else {})}
-        removed = revoke_manual(build, path=path, families=scope)
+                    **({"next": "add --yes to remove the records under remove (or --record <id> to remove only "
+                                "some)"} if doomed and not yes else {})}
+        removed = revoke_manual(build, path=path, families=scope, records=records or None)
         if plugin_holds_records(path):
-            if scope is None:
+            if records:
+                push_record(bridge, {"by": user_name()}, op="revoke-manual-records",
+                            select=[{"at": r.get("at"), "families": r.get("families"), "reason": r.get("reason")}
+                                    for r in removed])
+            elif scope is None:
                 push_record(bridge, {"by": user_name()}, op="revoke-manual")
             else:
                 push_record(bridge, {"by": user_name(), "families": scope}, op="revoke-manual-families")
@@ -697,16 +755,17 @@ def qualify(bridge: Any, *, families: list[str], all_families: bool, reason: str
 
 
 def run_cli(args: Any, bridge: Any, *, emit: Any) -> int:
-    """``etch upgrade status`` and ``etch upgrade qualify --manual [--family F ...|--all] (--reason ... | --revoke [--yes])``."""
+    """``etch upgrade status`` and ``etch upgrade qualify --manual [--family F ...|--all] (--reason ... | --revoke [--record ID ...] [--yes])``."""
     if args.upgrade_action == "status":
         emit(status(bridge))
         return 0
     if not args.manual:
         raise CompatError("ALTIUM_QUALIFICATION_KIND", "etch upgrade qualify records your own override: add --manual",
                           "the self test is `etch upgrade check`; the maintainer list arrives with `etch update check`")
-    if not (args.family or args.all):
+    selected = list(getattr(args, "record", None) or [])
+    if not (args.family or args.all or (args.revoke and selected)):
         raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "name the families: --family <family> (repeatable) or --all",
                           "`etch upgrade status` lists them")
     emit(qualify(bridge, families=list(args.family), all_families=args.all, reason=args.reason, revoke=args.revoke,
-                 yes=bool(getattr(args, "yes", False))))
+                 yes=bool(getattr(args, "yes", False)), records=selected))
     return 0

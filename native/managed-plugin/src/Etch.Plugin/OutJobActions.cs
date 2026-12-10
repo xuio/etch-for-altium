@@ -718,8 +718,16 @@ internal static class OutJobActions
             // output_path is the container's output folder (Altium's OutputBasePath, read back by outjob.inspect as
             // output_base_path). A relative folder is relative to the project folder, as in Altium's own OutJobs; the
             // result reports the resolved full path. Writing IWSM_OutputMedium.SetState_OutputPath did not persist.
+            // While the medium is release managed (ReleaseManaged{n}=1) Altium saves its default "Project Outputs for
+            // ..." folder and drops OutputBasePath; its own OutJobs with a chosen folder have ReleaseManaged{n}=0 and
+            // keep a folder under the project relative to it. "" clears the folder and hands it back to Altium.
             if (outputPath is not null)
-                (medium.Settings() ?? throw new ApiException(422, "OUTPUT_MEDIUM_SETTINGS_UNAVAILABLE", targetName)).SetState_OutputBasePath(outputPath);
+            {
+                var mediumSettings = medium.Settings() ?? throw new ApiException(422, "OUTPUT_MEDIUM_SETTINGS_UNAVAILABLE", targetName);
+                mediumSettings.SetState_ReleaseManaged(outputPath.Length == 0);
+                mediumSettings.SetState_OutputBasePath(outputPath.Length == 0 ? outputPath
+                    : Etch.ProviderData.OutputFolderCore.StoredBase(Path.GetDirectoryName(project.DM_ProjectFullPath()) ?? "", outputPath));
+            }
             var all = Enumerable.Range(0, outputDocument.GetState_OutputerCount()).Select(i => EDP.IWSM_OutputJobDocumentHelper.GetState_Outputer(outputDocument, i)).Where(v => v is not null).Cast<EDP.IOutputer>().ToArray();
             var applied = new List<object>();
             foreach (var spec in specs)
