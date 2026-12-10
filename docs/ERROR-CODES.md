@@ -56,6 +56,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `COPPER_DRC_ALLOWED_INVALID` | no | none: drc_allowed_new must be an integer >= 0 |
 | `COPPER_DRC_MODE_CONFLICT` | no | none: drc_allowed_new is a gate-only alias; pass drc_mode gate or list the rows in the IR's accepted_drc |
 | `COPPER_DRC_MODE_INVALID` | no | none: drc_mode is report (default, keeps the write) or gate; fix the value |
+| `COPPER_INPUT_INVALID` | no | none: not copper resources; pass {resources}, the pull-copper reply as written or a resource list |
+| `COPPER_INPUT_NOT_FOUND` | no | none: no file at the resolved path (relative paths resolve against the working directory); pass an absolute path |
 | `COPPER_PULL_SUMMARY_ONLY` | no | none: the actual copper is a summaries-only pull; pull again with --members and re-run plan-copper |
 | `COPPER_RESTORE_BOARD_CHANGED` | no | none: the board changed since that apply (hand edit or later apply); pull + plan-copper to see the diff, or restore the later receipt first |
 | `COPPER_RESTORE_RECEIPT_INVALID` | no | none: the receipt is unreadable or names no backup; pass receipt_path of an apply that wrote the board |

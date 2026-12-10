@@ -6,6 +6,14 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Copper accepted rows and plan input (COPPER-MAP2, B26 + B28): an accepted_drc object entry also matches a row
+  whose objects are that component or belong to it (receipt `primitives` carry `component`), so `Top`/`X1`
+  counts the room row "Room Definition Between Component on TopLayer ..." as present; the native count and the
+  host match share one rule. plan-copper takes the `etch pull --scope pcb.copper --members` reply as written
+  (`copper.resources`), resolves relative paths against the working directory and refuses a missing or malformed
+  input with `COPPER_INPUT_NOT_FOUND` / `COPPER_INPUT_INVALID` (no traceback). `etch pull` of a host path without
+  `--bundle` is refused before any bridge call with an example bundle path. New codes `COPPER_INPUT_NOT_FOUND`,
+  `COPPER_INPUT_INVALID`.
 - Rule scope round trip (B24): a scope length read back as bare mil text (`InRegion(1051.1811, ...)`) could not be
   re-sent. A `mil` value with at most 4 decimals is an exact Altium coordinate and `pcb.rules.apply` accepts it (U1
   rounding rule); finer stays refused. The board pull returns scope lengths with an explicit `mil` suffix, so

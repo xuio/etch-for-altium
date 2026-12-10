@@ -9,7 +9,10 @@ the next pull + plan shows those edits.
 
 1. Pull the copper of the nets you manage, with members: `etch pull <board> --members --select 'pcb.copper.net["GND"]' ...`
    (scoped pull). A pull without `--members` has per-net summaries only; plan-copper refuses it at input with
-   `COPPER_PULL_SUMMARY_ONLY`.
+   `COPPER_PULL_SUMMARY_ONLY`. A host-path pull needs `--bundle <host bundle path>` (`BUNDLE_REQUIRED` before any
+   bridge call). The pull reply can be passed to plan-copper as written (`copper.resources` is read); relative paths
+   resolve against the working directory; a missing or malformed input is `COPPER_INPUT_NOT_FOUND` /
+   `COPPER_INPUT_INVALID`.
 2. Plan: `etch plan-copper --desired D.json --actual A.json --prior-state L.json --output P.json` (MCP
    `etch_plan_copper`). The plan lists per net `add`, `update`, `remove` or `drift`; it is applicable only when every
    drift has a resolution (`adopt` or `revert`).
@@ -69,8 +72,9 @@ Rows that are known and fine (for example silkscreen/soldermask classes on a ben
 ]
 ```
 
-Each entry needs `rule`, `reason` and either `address` (a net address or a member id) or `object` (a substring of
-the row's object descriptor, or `"*"` for every row of the rule); otherwise `COPPER_ACCEPTED_INVALID`. Accepted rows
+Each entry needs `rule`, `reason` and either `address` (a net address or a member id) or `object` (`"*"` for every row of the rule;
+else a component designator the row's objects are or belong to, so `X1` matches the room row "Room Definition Between
+Component on TopLayer ..."; else a substring of the row's descriptor; native count and host match share this rule); otherwise `COPPER_ACCEPTED_INVALID`. Accepted rows
 are counted per rule in both modes. Each entry in `drc.accepted` reports `matched` (new rows it accepts) and
 `present` (rows of the after-write DRC it matches, including rows the board already had; `null` for address entries,
 which match new rows only). `drc.accepted_unmatched` lists entries with no new and no present row: those are stale
