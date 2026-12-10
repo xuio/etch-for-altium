@@ -523,6 +523,10 @@ which always share one version number.
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
 ### Changed
+- CLI lengths need units (H170): every CLI length option (`--width`, `--max-escape`, `--margin`, `--grid`,
+  `--region`, `--within`, `--search`, `--step`, `--coupled-within`, `--resolution`, `pcb route --from/--to/--via/--area`,
+  `model --zoom`) and the MCP render `region` take unit strings (e.g. `0.2mm`, `8mil`, `0mm,0mm,20mm,10mm`); a bare
+  number is refused with `BARE_LENGTH` naming the option. Values are whole nm internally; pixel options stay px.
 - `design.pcb.plan`/`design.pcb.apply` keep layer-stack and room ownership in the project state file
   `<project dir>/.etch/state.json` (new optional params `state_path`, `import_state`) instead of `etch:` UniqueIDs
   (OWN-1). An adopt of these kinds is a state-only write (`status: "state-only"`, PcbDoc untouched); a create or
