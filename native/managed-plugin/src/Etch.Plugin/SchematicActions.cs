@@ -1421,17 +1421,21 @@ internal static class SchematicActions
             return false;
         return child.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eParameter") || child is not SCH.ISch_Parameter parameter || !parameter.GetState_Name().Equals("Comment", StringComparison.OrdinalIgnoreCase);
     }
+    /// <summary>Object kinds of a part's attached designator/comment text (both are ISch_Parameter/ISch_Label).</summary>
+    private static readonly string[] AttachedTextKinds = ["eDesignator", "eParameter"];
     private static object? AttachedTextDetail(SCH.ISch_BasicContainer? value)
     {
         if (value is not SCH.ISch_GraphicalObject graphical)
             return null;
         var location = SCH.ISch_GraphicalObjectHelper.GetState_Location(graphical);
         var hidden = value is SCH.ISch_ComplexText text && text.GetState_IsHidden();
-        var rotation = value is SCH.ISch_Label label ? label.Internal_GetState_Orientation() : 0;
+        // Kind-checked (a type test on an Altium object always succeeds): only a real designator/parameter is read.
+        var parameter = AltiumCast.Sch<SCH.ISch_Parameter>(value, AttachedTextKinds);
+        var rotation = parameter?.Internal_GetState_Orientation() ?? 0;
         // Same names and encodings as the library readback (LibraryActions Label/Parameter): justification is the
         // native TTextJustification index, autoposition the parameter/designator Autoposition flag.
-        int? justification = value is SCH.ISch_Label justified ? (int)SCH.ISch_LabelHelper.GetState_Justification(justified) : null;
-        bool? autoposition = value is SCH.ISch_Parameter parameter ? parameter.GetState_Autoposition() : null;
+        int? justification = parameter is null ? null : (int)SCH.ISch_LabelHelper.GetState_Justification(parameter);
+        bool? autoposition = parameter?.GetState_Autoposition();
         return new
         {
             visible = !hidden,
@@ -1452,7 +1456,7 @@ internal static class SchematicActions
             return;
         if (value is SCH.ISch_ComplexText text && spec.TryGetProperty("visible", out _))
             text.SetState_IsHidden(!JsonFields.Bool(spec, "visible", true));
-        if (value is SCH.ISch_Label label && spec.TryGetProperty("rotation", out _))
+        if (AltiumCast.Sch<SCH.ISch_Parameter>(value, AttachedTextKinds) is { } label && spec.TryGetProperty("rotation", out _))
             SCH.ISch_LabelHelper.SetState_Orientation(label, (SCH.TRotationBy90)(Int(spec, "rotation", 0) / 90));
         if (value is not SCH.ISch_GraphicalObject graphical || !spec.TryGetProperty("offset_internal", out var offset))
             return;

@@ -580,10 +580,6 @@
       "count": 2,
       "category": "single-kind-source"
     },
-    "Etch.Plugin/SchematicActions.cs|is|SCH.ISch_Label": {
-      "count": 2,
-      "category": "single-kind-source"
-    },
     "Etch.Plugin/SchematicDocumentActions.cs|as|SCH.ISch_Label": {
       "count": 1,
       "category": "single-kind-source"
