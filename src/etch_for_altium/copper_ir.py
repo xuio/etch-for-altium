@@ -114,6 +114,7 @@ def _canonical(member: dict[str, Any], grid: int) -> dict[str, Any] | None:
     # Every length is grid-rounded, sizes too (B23): AD26 stores coords of 2.54 nm, so a written 400000 nm width
     # reads back as 399999 nm; a raw size made every native readback differ from its desired member.
     kind = member.get("kind")
+    _refuse_foreign_tent(member)
     if kind == "track":
         a, b = sorted((_point(member["start_nm"], grid), _point(member["end_nm"], grid)))
         return {"kind": "track", "layer": member["layer"], "width_nm": _round(member["width_nm"], grid),
@@ -125,10 +126,31 @@ def _canonical(member: dict[str, Any], grid: int) -> dict[str, Any] | None:
                 "center_nm": list(_point(member["center_nm"], grid)), "radius_nm": _round(member["radius_nm"], grid),
                 "start_angle_udeg": 0 if full else start, "end_angle_udeg": FULL_TURN_UDEG if full else end}
     if kind == "via":
-        return {"kind": "via", "at_nm": list(_point(member["at_nm"], grid)), "diameter_nm": _round(member["diameter_nm"], grid),
-                "hole_diameter_nm": _round(member["hole_diameter_nm"], grid),
-                "start_layer": member.get("start_layer"), "stop_layer": member.get("stop_layer")}
+        out = {"kind": "via", "at_nm": list(_point(member["at_nm"], grid)), "diameter_nm": _round(member["diameter_nm"], grid),
+               "hole_diameter_nm": _round(member["hole_diameter_nm"], grid),
+               "start_layer": member.get("start_layer"), "stop_layer": member.get("stop_layer")}
+        # TENT-1: solder-mask tenting per side. False (Altium's default, untented) is not written, so an IR without
+        # the fields and a pull of untented vias hash exactly as before; true is part of the member and its hash.
+        for side in TENT_FIELDS:
+            if _tent(member, side):
+                out[side] = True
+        return out
     return None
+
+
+TENT_FIELDS = ("tent_top", "tent_bottom")
+
+
+def _tent(member: dict[str, Any], side: str) -> bool:
+    value = member.get(side, False)
+    if not isinstance(value, bool):
+        raise CopperInputError("COPPER_VIA_TENT_INVALID", f"via {side} must be true or false, got {value!r}")
+    return value
+
+
+def _refuse_foreign_tent(member: dict[str, Any]) -> None:
+    if member.get("kind") != "via" and any(side in member for side in TENT_FIELDS):
+        raise CopperInputError("COPPER_VIA_TENT_INVALID", f"{member.get('kind')}: tent_top/tent_bottom apply to vias only")
 
 
 def _sweep(arc: dict[str, Any]) -> int:
@@ -261,13 +283,31 @@ def from_collections(collections: dict[str, list[dict[str, Any]]], select: Itera
     return from_route_rows([row for row in rows if row["net"]], select, grid_nm)
 
 
-def _index(resources: Any) -> dict[str, dict[str, Any]]:
+INPUT_SHAPES = "{resources: [...]}, the pull-copper reply as written ({copper: {resources}}) or a resource list"
+
+
+def _rows(value: Any, side: str = "input") -> list[dict[str, Any]]:
+    """The resource rows of a copper input (COPPER-MAP2 B28): a bundle ``{resources}``, the ``etch pull --scope
+    pcb.copper --members`` reply as written (``copper.resources``), a list or an address map. Anything else is
+    COPPER_INPUT_INVALID naming the option, never a traceback."""
+    if isinstance(value, dict) and isinstance(value.get("copper"), dict) and "resources" in value["copper"]:
+        value = value["copper"]
+    elif isinstance(value, dict) and "resources" not in value and ("copper" in value or "status" in value):
+        raise CopperInputError("COPPER_INPUT_INVALID", f"--{side}: a reply without copper resources; pull with "
+                               "--scope pcb.copper --members and pass that reply")
+    if isinstance(value, dict) and "resources" in value:
+        value = value["resources"]
+    if isinstance(value, dict):
+        value = list(value.values())
+    if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
+        raise CopperInputError("COPPER_INPUT_INVALID", f"--{side}: not copper resources; expected {INPUT_SHAPES}")
+    return value
+
+
+def _index(resources: Any, side: str = "input") -> dict[str, dict[str, Any]]:
     if resources is None:
         return {}
-    if isinstance(resources, dict) and "resources" in resources:
-        resources = resources["resources"]
-    if isinstance(resources, dict):
-        resources = list(resources.values())
+    resources = _rows(resources, side)
     out: dict[str, dict[str, Any]] = {}
     for resource in resources:
         if resource.get("schema") != SCHEMA:
@@ -290,6 +330,10 @@ def _renormalize(resource: dict[str, Any]) -> dict[str, Any]:
                                    f"{resource.get('address')}: member kind must be track, arc or via")
     try:
         normalized, owned = normalize(members, grid)
+    except CopperInputError as error:
+        if error.code == "COPPER_VIA_TENT_INVALID":
+            raise  # TENT-1: the named member error keeps its code
+        raise CopperInputError("COPPER_RESOURCE_INVALID", f"{resource.get('address')}: bad member field {error}") from error
     except (KeyError, TypeError, ValueError) as error:
         raise CopperInputError("COPPER_RESOURCE_INVALID", f"{resource.get('address')}: bad member field {error}") from error
     if owned:
@@ -312,9 +356,8 @@ def _delta(source: dict[str, Any] | None, target: dict[str, Any] | None) -> dict
 def _refuse_summary_only(actual: Any) -> None:
     """B27: the actual side must be a member pull. A pull without --members carries per-net summaries only and
     cannot be diffed; refuse it by name before any desired/state reading."""
-    rows = actual.get("resources") if isinstance(actual, dict) and "resources" in actual else actual
-    rows = list(rows.values()) if isinstance(rows, dict) else rows
-    bare = [r.get("address") for r in rows or [] if isinstance(r, dict) and "summary" in r and "members" not in r]
+    rows = _rows(actual, "actual")
+    bare = [r.get("address") for r in rows if "summary" in r and "members" not in r]
     if bare:
         raise CopperInputError("COPPER_PULL_SUMMARY_ONLY",
                                f"the actual copper is a summaries-only pull ({len(bare)} net(s), first {bare[0]}); "
@@ -330,7 +373,7 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
     (desired := actual) or revert (Altium := desired); it is never silent, and the plan is not applicable while
     a drift op has no resolution."""
     _refuse_summary_only(actual)
-    d, a, last = _index(desired), _index(actual), _index(last_applied)
+    d, a, last = _index(desired, "desired"), _index(actual, "actual"), _index(last_applied, "prior-state")
     resolutions = dict(resolutions or {})
     for key, value in resolutions.items():
         if value not in RESOLUTIONS:
@@ -403,10 +446,25 @@ def plan_files(desired: str, actual: str, prior_state: str | None = None, resolv
         if not sep or not key:
             raise CopperInputError("RESOLUTION_INVALID", f"{item!r}: expected ADDRESS=adopt|revert")
         resolutions[key] = value
-    load = lambda path: json.loads(Path(path).read_text(encoding="utf-8"))
-    result = plan(load(desired), load(actual), load(prior_state) if prior_state else None, resolutions)
+    def load(path: str, side: str) -> Any:
+        # B28: relative paths resolve against the working directory; a miss names the resolved path and the option.
+        resolved = Path(path).expanduser().resolve()
+        try:
+            text = resolved.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            raise CopperInputError("COPPER_INPUT_NOT_FOUND", f"--{side} {path}: no file at {resolved} (working "
+                                   f"directory {Path.cwd()}); pass an absolute path") from None
+        try:
+            return json.loads(text)
+        except ValueError as error:
+            raise CopperInputError("COPPER_INPUT_INVALID", f"--{side} {resolved}: not JSON ({error}); expected "
+                                   f"{INPUT_SHAPES}") from None
+    actual_value = load(actual, "actual")
+    _refuse_summary_only(actual_value)
+    result = plan(load(desired, "desired"), actual_value, load(prior_state, "prior-state") if prior_state else None,
+                  resolutions)
     if output:
-        Path(output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        Path(output).expanduser().resolve().write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return result if full else compact_plan(result)
 
 

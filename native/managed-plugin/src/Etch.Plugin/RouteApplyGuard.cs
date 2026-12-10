@@ -15,14 +15,21 @@ internal static class RouteApplyGuard
     internal sealed record DrcRow(string? Rule, string? Text, IReadOnlyList<DrcObject>? Objects = null);
 
     /// <summary>One object a DRC row names (COPPER-MAP B25): kind (track/arc/via/pad/... from the native object id),
-    /// net and bounding rectangle in mm, so the host maps the row to the IR member it wrote.</summary>
-    internal sealed record DrcObject(string? Kind, string? Net, double[]? BoundsMm);
+    /// net and bounding rectangle in mm, so the host maps the row to the IR member it wrote; component = designator of
+    /// the component the object is or belongs to (COPPER-MAP2 B26), so an accepted entry matches a room row.</summary>
+    internal sealed record DrcObject(string? Kind, string? Net, double[]? BoundsMm, string? Component = null);
 
-    /// <summary>Per accepted entry (rule + object descriptor substring, or "*" for every row of the rule): the rows of
-    /// <paramref name="rows"/> it matches (COPPER-MAP B26: an entry for a row the board already had is present, not stale).</summary>
+    /// <summary>Per accepted entry (rule + object): the rows of <paramref name="rows"/> it matches (COPPER-MAP B26: an
+    /// entry for a row the board already had is present, not stale). Rule names compare case-insensitively.</summary>
     internal static int[] CountAccepted(IReadOnlyList<DrcRow> rows, IReadOnlyList<(string Rule, string Object)> entries) =>
         entries.Select(entry => rows.Count(row => string.Equals(row.Rule ?? "", entry.Rule, StringComparison.OrdinalIgnoreCase)
-            && (entry.Object == "*" || (row.Text ?? "").Contains(entry.Object, StringComparison.Ordinal)))).ToArray();
+            && AcceptedObjectMatches(entry.Object, row.Text, (row.Objects ?? []).Select(o => o.Component).OfType<string>().ToArray()))).ToArray();
+
+    /// <summary>The object half of an accepted entry (COPPER-MAP2 B26; host twin copper_apply.accepted_object_matches,
+    /// same rule): "*" matches every row; else a row object of that component (the object is the component or is owned
+    /// by it); else the descriptor contains it. A room row names its component only in the object.</summary>
+    internal static bool AcceptedObjectMatches(string entryObject, string? text, IReadOnlyCollection<string> components) =>
+        entryObject == "*" || components.Contains(entryObject, StringComparer.Ordinal) || (text ?? "").Contains(entryObject, StringComparison.Ordinal);
 
     static System.Text.Json.Nodes.JsonObject RowNode(DrcRow row)
     {
@@ -30,7 +37,7 @@ internal static class RouteApplyGuard
         if (row.Objects is { Count: > 0 } objects)
             node["primitives"] = new System.Text.Json.Nodes.JsonArray(objects.Select(o => (System.Text.Json.Nodes.JsonNode?)new System.Text.Json.Nodes.JsonObject
             {
-                ["kind"] = o.Kind, ["net"] = o.Net,
+                ["kind"] = o.Kind, ["net"] = o.Net, ["component"] = o.Component,
                 ["bounds_mm"] = o.BoundsMm is null ? null : new System.Text.Json.Nodes.JsonArray(o.BoundsMm.Select(v => (System.Text.Json.Nodes.JsonNode?)v).ToArray())
             }).ToArray());
         return node;

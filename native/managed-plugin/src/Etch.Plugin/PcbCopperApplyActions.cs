@@ -83,8 +83,13 @@ internal static class PcbCopperApplyActions
             }
             var add = PcbTopologyActions.Array(spec, "add_members");
             foreach (var member in add)
+            {
                 if (Kind(member) is not ("track" or "arc" or "via"))
                     throw new ApiException(400, "COPPER_MEMBER_KIND_INVALID", Kind(member) ?? "");
+                foreach (var side in new[] { "tent_top", "tent_bottom" })
+                    if (member.TryGetProperty(side, out var tent) && (Kind(member) != "via" || tent.ValueKind is not (JsonValueKind.True or JsonValueKind.False)))
+                        throw new ApiException(400, "COPPER_VIA_TENT_INVALID", $"{side} must be a boolean on a via member", new { net = name, member });
+            }
             plans.Add((net.GetState_Name(), remove.ToArray(), add, board.Count));
         }
         var drcBefore = checkDrc ? PcbTopologyActions.DrcRows(client, context.Path, "copper-before") : null;
@@ -233,9 +238,18 @@ internal static class PcbCopperApplyActions
             node.Remove("width_nm");
             node["line_width_nm"] = width.DeepClone();
         }
+        if (Kind(member) == "via")
+        {
+            // TENT-1: an absent side is false (the IR default), written explicitly so the readback matches the member.
+            node["tent_top"] = Tent(member, "tent_top");
+            node["tent_bottom"] = Tent(member, "tent_bottom");
+        }
         node["net_name"] = net;
         return JsonSerializer.SerializeToElement(node);
     }
+
+    /// <summary>A via member's tenting on one side (TENT-1): absent = false, Altium's default untented via.</summary>
+    private static bool Tent(JsonElement member, string side) => member.TryGetProperty(side, out var value) && value.ValueKind == JsonValueKind.True;
 
     private const long FullTurn = 360_000_000;
 
@@ -259,7 +273,9 @@ internal static class PcbCopperApplyActions
             var (ax, ay) = P(member, "at_nm"); var (bx, by) = Q("at_nm");
             return Math.Abs(ax - bx) <= tolerance && Math.Abs(ay - by) <= tolerance && Size("diameter_nm")
                 && Size("hole_diameter_nm") && S(member, "start_layer") == native["start_layer"]?.GetValue<string>()
-                && S(member, "stop_layer") == native["stop_layer"]?.GetValue<string>();
+                && S(member, "stop_layer") == native["stop_layer"]?.GetValue<string>()
+                && Tent(member, "tent_top") == (native["tent_top"]?.GetValue<bool>() ?? false)
+                && Tent(member, "tent_bottom") == (native["tent_bottom"]?.GetValue<bool>() ?? false);
         }
         if (S(member, "layer") != native["layer"]?.GetValue<string>() || !Size("width_nm"))
             return false;

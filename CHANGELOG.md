@@ -14,6 +14,14 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- Copper accepted rows and plan input (COPPER-MAP2, B26 + B28): an accepted_drc object entry also matches a row
+  whose objects are that component or belong to it (receipt `primitives` carry `component`), so `Top`/`X1`
+  counts the room row "Room Definition Between Component on TopLayer ..." as present; the native count and the
+  host match share one rule. plan-copper takes the `etch pull --scope pcb.copper --members` reply as written
+  (`copper.resources`), resolves relative paths against the working directory and refuses a missing or malformed
+  input with `COPPER_INPUT_NOT_FOUND` / `COPPER_INPUT_INVALID` (no traceback). `etch pull` of a host path without
+  `--bundle` is refused before any bridge call with an example bundle path. New codes `COPPER_INPUT_NOT_FOUND`,
+  `COPPER_INPUT_INVALID`.
 - Rule scope round trip (B24): a scope length read back as bare mil text (`InRegion(1051.1811, ...)`) could not be
   re-sent. A `mil` value with at most 4 decimals is an exact Altium coordinate and `pcb.rules.apply` accepts it (U1
   rounding rule); finer stays refused. The board pull returns scope lengths with an explicit `mil` suffix, so
@@ -67,6 +75,9 @@ which always share one version number.
   in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
 
 ### Added
+- Copper IR vias carry optional `tent_top` / `tent_bottom` (solder-mask tenting, default false = untented,
+  absent = byte-identical old IR): plan shows a tent change as an `update` op, `design.pcb.copper.apply` sets the
+  native via tenting and the pull reads it back; bad values fail with `COPPER_VIA_TENT_INVALID` (TENT-1).
 - Iterative copper apply (H172, [docs/COPPER-WORKFLOW.md](docs/COPPER-WORKFLOW.md)): `etch apply-copper` /
   `etch_apply_copper` take `--drc-mode report|gate` (default `report`: a new DRC row keeps the write and the reply
   lists the new rows per rule with object, net address and member id; `gate` rolls back on rows outside the IR's

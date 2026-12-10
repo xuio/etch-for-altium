@@ -670,6 +670,11 @@ internal static partial class RoomActions
                 via.SetState_Size(NativeUnits.NanometersToCoord(RequiredInteger(props, "diameter_nm")));
                 via.SetState_HoleSize(NativeUnits.NanometersToCoord(RequiredInteger(props, "hole_diameter_nm")));
                 SetViaSpan(board, via, JsonFields.String(props, "start_layer") ?? "Top Layer", JsonFields.String(props, "stop_layer") ?? "Bottom Layer");
+                // TENT-1: copper IR tenting through the via object API; an absent field leaves Altium's default.
+                if (props.TryGetProperty("tent_top", out var tentTop))
+                    via.SetState_IsTenting_Top(tentTop.GetBoolean());
+                if (props.TryGetProperty("tent_bottom", out var tentBottom))
+                    via.SetState_IsTenting_Bottom(tentBottom.GetBoolean());
                 break;
             case "testpoint":
                 var point = (PCB.IPCB_Via)primitive;

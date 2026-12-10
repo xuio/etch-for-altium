@@ -101,3 +101,107 @@ def test_summary_only_pull_is_refused_at_plan_input():
     with pytest.raises(CopperInputError) as err:
         copper_ir.plan(desired, summary, None, {})
     assert err.value.code == "COPPER_PULL_SUMMARY_ONLY" and "--members" in str(err.value)
+
+
+# COPPER-MAP2 (B26): the live Top/X1 row names no designator in its descriptor; the row's primitive (X1, a
+# component) does. One rule for the native present count (RouteApplyGuard.CountAccepted) and the host match.
+ROOM = {"rule": "Top", "descriptor": "Room Definition Between Component on TopLayer And Rule on TopLayer",
+        "primitives": [{"kind": "component", "net": None, "bounds_mm": [26.0, 8.0, 31.0, 12.0], "component": "X1"}]}
+ROOM_U1 = {**ROOM, "primitives": [{**ROOM["primitives"][0], "component": "U1"}]}
+PAD_X1 = {**CLEARANCE, "primitives": [TRACK_PRIM, {**PAD_PRIM, "component": "X1"}]}
+
+
+def test_accepted_entry_matches_a_room_row_by_its_component_primitive():
+    entry = {"rule": "Top", "object": "X1", "reason": "USB receptacle overhang"}
+    rep = report([ROOM, ROOM_U1], [entry])
+    assert rep["accepted"][0]["matched"] == 1 and rep["accepted_unmatched"] == []
+    assert [r["accepted"] for r in first_group(rep, "Top")] == [True, False]   # the U1 row stays unaccepted
+    assert rep["unaccepted_count"] == 1
+
+
+def test_accepted_entry_matches_a_pad_row_by_its_owner_component():
+    entry = {"rule": "Clearance", "object": "X1", "reason": "fine pitch"}
+    assert report([PAD_X1], [entry])["accepted"][0]["matched"] == 1
+    assert report([CLEARANCE], [entry])["accepted"][0]["matched"] == 0   # no primitives, no X1 in the text
+
+
+def test_host_and_native_share_the_object_rule():
+    assert copper_apply.accepted_object_matches("X1", ROOM["descriptor"], ["X1"])
+    assert not copper_apply.accepted_object_matches("X1", ROOM["descriptor"], ["U1"])
+    assert copper_apply.accepted_object_matches("X1", "Clearance Between Pad X1-4 And Track", [])
+    assert copper_apply.accepted_object_matches("*", "", [])
+
+
+def first_group(rep, rule):
+    return next(group["rows"] for group in rep["by_rule"] if group["rule"] == rule)
+
+
+# COPPER-MAP2 (B28): plan-copper takes the pull-copper reply as written, resolves relative paths and names a
+# missing or malformed input; a host-path pull without --bundle is refused before the bridge is made.
+MEMBER = {"kind": "track", "layer": "Top Layer", "width_nm": 400_000, "start_nm": [0, 0], "end_nm": [1_000_000, 0]}
+RES = {"address": GND, "grid_nm": 5, "net": "GND", "schema": copper_ir.SCHEMA, "members": [MEMBER], "version": 1}
+PULL_REPLY = {"status": "pulled", "path": "C:\\Etch\\w\\Bench1.PcbDoc", "dirty_address_count": 154,
+              "copper": {"scope": "pcb.copper", "resources": [RES], "missing": []}, "next": ["plan-copper"]}
+
+
+def write(path, value):
+    import json
+    path.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
+    return path
+
+
+def test_raw_pull_reply_is_accepted_as_actual(tmp_path):
+    write(tmp_path / "d.json", {"resources": [RES]}); write(tmp_path / "a.json", PULL_REPLY)
+    value = copper_ir.plan_files(str(tmp_path / "d.json"), str(tmp_path / "a.json"))
+    assert value["applicable"] is True
+
+
+def test_raw_summary_pull_reply_is_summary_only(tmp_path):
+    summary = {**PULL_REPLY, "copper": {**PULL_REPLY["copper"], "resources": [{k: v for k, v in RES.items() if k != "members"}
+                                                                         | {"summary": {"tracks": 1}}]}}
+    with pytest.raises(CopperInputError) as err:
+        copper_ir.plan(desired={"resources": [RES]}, actual=summary)
+    assert err.value.code == "COPPER_PULL_SUMMARY_ONLY"
+
+
+def test_relative_paths_resolve_against_the_working_directory(tmp_path, monkeypatch):
+    write(tmp_path / "d.json", {"resources": [RES]}); write(tmp_path / "a.json", PULL_REPLY)
+    monkeypatch.chdir(tmp_path)
+    assert copper_ir.plan_files("d.json", "a.json", output="plan.json")["applicable"] is True
+    assert (tmp_path / "plan.json").is_file()
+
+
+def test_missing_relative_path_names_the_resolved_path(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    write(tmp_path / "d.json", {"resources": [RES]})
+    with pytest.raises(CopperInputError) as err:
+        copper_ir.plan_files("d.json", "nope/a.json")
+    assert err.value.code == "COPPER_INPUT_NOT_FOUND" and str(tmp_path / "nope" / "a.json") in str(err.value)
+    assert "--actual" in str(err.value)
+
+
+@pytest.mark.parametrize("garbage", ["not json {", "[1, 2]", '"text"', "42", '{"status": "pulled", "path": "x"}',
+                                     '{"resources": "x"}', '{"a": "b"}'])
+def test_garbage_actual_is_a_named_error(tmp_path, garbage):
+    write(tmp_path / "d.json", {"resources": [RES]}); write(tmp_path / "a.json", garbage)
+    with pytest.raises(CopperInputError) as err:
+        copper_ir.plan_files(str(tmp_path / "d.json"), str(tmp_path / "a.json"))
+    assert err.value.code == "COPPER_INPUT_INVALID" and "--actual" in str(err.value)
+
+
+def test_garbage_actual_via_cli_is_a_coded_error_not_a_traceback(tmp_path, monkeypatch, capsys):
+    from etch_for_altium import etch_cli
+    monkeypatch.setenv("ETCH_ERRORS", "json")
+    write(tmp_path / "d.json", {"resources": [RES]}); write(tmp_path / "a.json", {"status": "pulled", "copper": "x"})
+    code = etch_cli.main(["plan-copper", "--desired", str(tmp_path / "d.json"), "--actual", str(tmp_path / "a.json")])
+    assert code == 2 and '"COPPER_INPUT_INVALID"' in capsys.readouterr().err
+
+
+def test_host_pcb_pull_without_bundle_is_refused_before_the_bridge(monkeypatch, capsys):
+    from unittest.mock import patch
+    from etch_for_altium import etch_cli
+    monkeypatch.setenv("ETCH_ERRORS", "json")
+    with patch("etch_for_altium.etch_cli._bridge", side_effect=AssertionError("bridge made")):
+        code = etch_cli.main(["pull", r"C:\Etch\w\Bench1\Bench1.PcbDoc", "--scope", "pcb.copper", "--members"])
+    err = capsys.readouterr().err
+    assert code == 2 and '"BUNDLE_REQUIRED"' in err and "--bundle" in err and "Bench1" in err
