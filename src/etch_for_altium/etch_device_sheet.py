@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from pathlib import Path, PureWindowsPath
 from typing import Any, Callable
@@ -38,9 +39,30 @@ def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def _local(base: Path, reference: str) -> Path:
+def _host_absolute(reference: str) -> bool:
+    return PureWindowsPath(reference).is_absolute() and os.name != "nt"
+
+
+def _local(base: Path, reference: str, host_map: dict[str, str] | None = None) -> Path | None:
+    """Local path of a PrjPcb reference; ``None`` for an absolute host (Windows) path no ``host_map`` prefix covers.
+
+    Altium writes ``[DeviceSheetFolderN] Path`` as an absolute host path; off Windows such a path is never resolved
+    against the current directory: it maps through the longest matching ``host_map`` prefix (case-free) or stays host-only.
+    """
+    if _host_absolute(reference):
+        parts = [part.casefold() for part in PureWindowsPath(reference).parts]
+        best: tuple[int, Path] | None = None
+        for host, local in (host_map or {}).items():
+            prefix = [part.casefold() for part in PureWindowsPath(host).parts]
+            if parts[:len(prefix)] == prefix and (best is None or len(prefix) > best[0]):
+                best = (len(prefix), Path(local))
+        if best is None:
+            return None
+        return best[1].joinpath(*PureWindowsPath(reference).parts[best[0]:]).resolve()
+    if PureWindowsPath(reference).is_absolute() or Path(reference).is_absolute():
+        return Path(reference)
     parts = PureWindowsPath(reference).parts if "\\" in reference else Path(reference).parts
-    return (base.joinpath(*parts)).resolve() if not PureWindowsPath(reference).is_absolute() else Path(reference)
+    return base.joinpath(*parts).resolve()
 
 
 def project_sections(project: Path) -> dict[str, dict[str, str]]:
@@ -61,7 +83,7 @@ def project_sections(project: Path) -> dict[str, dict[str, str]]:
     return sections
 
 
-def list_sheets(project: Path) -> dict:
+def list_sheets(project: Path, *, host_map: dict[str, str] | None = None) -> dict:
     """Device-sheet folders of the project (in project order) and every SchDoc they hold, with lower-case sha256."""
     project = Path(project).resolve()
     sections = project_sections(project)
@@ -69,15 +91,16 @@ def list_sheets(project: Path) -> dict:
     for key in sorted((k for k in sections if k.lower().startswith("devicesheetfolder")), key=lambda k: int(k[17:])):
         reference = sections[key].get("Path", "")
         subfolders = sections[key].get("IncludeSubFolders", "0").strip() == "1"
-        folder = _local(project.parent, reference)
-        folders.append({"source": key, "path": reference, "include_subfolders": subfolders, "exists": folder.is_dir()})
-        if not folder.is_dir():
+        folder = _local(project.parent, reference, host_map)
+        folders.append({"source": key, "path": reference, "include_subfolders": subfolders, "host_only": folder is None,
+                        "exists": folder is not None and folder.is_dir()})
+        if folder is None or not folder.is_dir():
             continue
         found = folder.rglob("*") if subfolders else folder.glob("*")
         for item in sorted(found):
             if item.is_file() and item.suffix.lower() == ".schdoc":
                 sheets.append({"name": item.name, "folder": key, "path": str(item), "sha256": _sha256(item)})
-    documents = {_local(project.parent, v.get("DocumentPath", "")) for k, v in sections.items()
+    documents = {_local(project.parent, v.get("DocumentPath", ""), host_map) for k, v in sections.items()
                  if k.lower().startswith("document") and v.get("DocumentPath")}
     for sheet in sheets:
         sheet["in_project"] = Path(sheet["path"]) in documents
@@ -85,7 +108,7 @@ def list_sheets(project: Path) -> dict:
 
 
 def plan(project: Path, *, sheet: str, target: str, target_sha256: str, at_nm: list[int], size_nm: list[int],
-         stable_id: str, name: str | None = None) -> dict:
+         stable_id: str, name: str | None = None, host_map: dict[str, str] | None = None) -> dict:
     """A sealed plan placing one device-sheet symbol on ``target`` (bound to its sha256 and the sheet's sha256)."""
     if not _SHA.match(target_sha256 or ""):
         raise DeviceSheetError("DEVICE_SHEET_HASH_INVALID", "target sha256 must be 64 lower-case hex digits",
@@ -93,8 +116,12 @@ def plan(project: Path, *, sheet: str, target: str, target_sha256: str, at_nm: l
     if len(at_nm) != 2 or len(size_nm) != 2 or min(size_nm) <= 0:
         raise DeviceSheetError("DEVICE_SHEET_GEOMETRY_INVALID", "at_nm is [x,y]; size_nm is [w,h] > 0",
                                at_nm=at_nm, size_nm=size_nm)
-    listing = list_sheets(project)
+    listing = list_sheets(project, host_map=host_map)
     matches = [item for item in listing["sheets"] if item["name"].lower() == sheet.lower()]
+    unmapped = [f["path"] for f in listing["folders"] if f["host_only"]]
+    if not matches and unmapped:
+        raise DeviceSheetError("DEVICE_SHEET_HOST_PATH_UNMAPPED", f"{sheet} not found; device-sheet folders on the host "
+                               "need --host-map HOST=LOCAL to be read here", sheet=sheet, unmapped=unmapped)
     if not matches:
         raise DeviceSheetError("DEVICE_SHEET_NOT_FOUND", f"{sheet} is in no device-sheet folder of the project",
                                sheet=sheet, folders=[f["path"] for f in listing["folders"]])
@@ -110,6 +137,8 @@ def plan(project: Path, *, sheet: str, target: str, target_sha256: str, at_nm: l
     body = {"schema": PLAN_SCHEMA, "version": VERSION, "project": listing["project"],
             "sheet": {"name": chosen["name"], "folder": chosen["folder"], "sha256": chosen["sha256"]},
             "target": {"path": target, "sha256": target_sha256}, "instance": instance}
+    if host_map:
+        body["host_map"] = dict(host_map)
     body["plan_sha256"] = hashlib.sha256(_canonical(body).encode()).hexdigest()
     return body
 
@@ -133,7 +162,7 @@ def check(plan_doc: dict, *, receipt: str, current_sha256: str, if_hash: str | N
     if (current_sha256 or "").lower() != bound:
         raise DeviceSheetError("DEVICE_SHEET_PLAN_STALE", "target SchDoc changed after planning",
                                expected=bound, actual_sha256=current_sha256)
-    sheets = [s for s in list_sheets(Path(plan_doc["project"]))["sheets"]
+    sheets = [s for s in list_sheets(Path(plan_doc["project"]), host_map=plan_doc.get("host_map"))["sheets"]
               if s["name"].lower() == plan_doc["sheet"]["name"].lower()]
     if not sheets or any(s["sha256"] != plan_doc["sheet"]["sha256"] for s in sheets):
         raise DeviceSheetError("DEVICE_SHEET_CHANGED", "the device sheet changed or vanished after planning",

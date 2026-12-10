@@ -52,6 +52,8 @@ CODES: dict[str, Entry] = {
     "DEVICE_SHEET_IF_HASH_MISMATCH": (False, "replan", ""),
     "DEVICE_SHEET_PLAN_STALE": (False, "replan", ""),
     "DEVICE_SHEET_CHANGED": (False, "replan", ""),
+    "DEVICE_SHEET_HOST_PATH_UNMAPPED": (False, None, _FIX_INPUT),
+    "DEVICE_SHEET_HOST_MAP_INVALID": (False, None, _FIX_INPUT),
     "USER_STEP": (False, None, _USER),
     "DESIGN_FILE": (False, None, _USER),
     "READ_ONLY": (False, None, _USER),

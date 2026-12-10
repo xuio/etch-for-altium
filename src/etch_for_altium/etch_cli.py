@@ -415,13 +415,21 @@ def _device_sheet(args: argparse.Namespace, bridge=None) -> int:
     """U04 device sheets: list (offline), plan (offline, sealed), apply (hash-bound schematic.block.apply)."""
     from . import etch_device_sheet
     try:
+        host_map: dict[str, str] = {}
+        for item in getattr(args, "host_map", None) or []:
+            host, sep, local = item.partition("=")
+            if not sep or not host.strip() or not local.strip():
+                raise etch_device_sheet.DeviceSheetError("DEVICE_SHEET_HOST_MAP_INVALID", "--host-map takes HOST=LOCAL",
+                                                         value=item)
+            host_map[host.strip()] = local.strip()
         if args.device_sheet_mode == "list":
-            _print(etch_device_sheet.list_sheets(args.project))
+            _print(etch_device_sheet.list_sheets(args.project, host_map=host_map))
             return 0
         if args.device_sheet_mode == "plan":
             value = etch_device_sheet.plan(args.project, sheet=args.sheet, target=args.target,
                                            target_sha256=args.target_sha256, at_nm=json.loads(args.at_nm),
-                                           size_nm=json.loads(args.size_nm), stable_id=args.stable_id, name=args.name)
+                                           size_nm=json.loads(args.size_nm), stable_id=args.stable_id, name=args.name,
+                                           host_map=host_map)
             args.out.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             _print({"plan_sha256": value["plan_sha256"], "sheet": value["sheet"], "target": value["target"]})
             return 0
@@ -1588,6 +1596,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     dsheet_list = dsheet_sub.add_parser("list", help="List device-sheet folders and SchDocs of a local PrjPcb (read-only)")
     dsheet_list.add_argument("project", type=Path, help="PrjPcb with [DeviceSheetFolderN] entries")
     dsheet_list.add_argument("--json", action="store_true")
+    dsheet_list.add_argument("--host-map", action="append", default=[], metavar="HOST=LOCAL",
+                            help="Map an absolute host folder prefix (as Altium writes it in the PrjPcb) to a local folder; repeatable")
     dsheet_plan = dsheet_sub.add_parser("plan", help="Plan one device-sheet symbol on a SchDoc (read-only; sealed plan_sha256)")
     dsheet_plan.add_argument("project", type=Path, help="PrjPcb with [DeviceSheetFolderN] entries")
     dsheet_plan.add_argument("--sheet", required=True, help="Device sheet file name, e.g. PowerIn.SchDoc")
@@ -1599,6 +1609,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     dsheet_plan.add_argument("--name", help="Sheet symbol name (default: the sheet's stem)")
     dsheet_plan.add_argument("--out", type=Path, required=True, help="Plan file to write (plan_sha256 is the receipt)")
     dsheet_plan.add_argument("--json", action="store_true")
+    dsheet_plan.add_argument("--host-map", action="append", default=[], metavar="HOST=LOCAL",
+                            help="Map an absolute host folder prefix (as Altium writes it in the PrjPcb) to a local folder; repeatable")
     dsheet_apply = dsheet_sub.add_parser("apply", help="Place a planned device-sheet symbol through schematic.block.apply")
     dsheet_apply.add_argument("plan", type=Path, help="Plan file from etch device-sheet plan")
     dsheet_apply.add_argument("--receipt", required=True, help="The plan's plan_sha256")
@@ -2518,7 +2530,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                    else etch_live.open_project(bridge, args.project, compile=not args.no_compile))
             return 0
         if args.command in {"dialog", "call", "run", "host", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
-                            "export", "diff", "board", "mcad", "settings", "reuse"}:
+                            "export", "diff", "board", "mcad", "settings", "reuse", "device-sheet apply"}:
             if args.command == "upgrade" and args.upgrade_action == "check":   # names every missing input, stages nothing
                 from . import etch_upgrade
                 etch_upgrade.preflight()

@@ -46,6 +46,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DEVICE_SHEET_CHANGED` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `DEVICE_SHEET_GEOMETRY_INVALID` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `DEVICE_SHEET_HASH_INVALID` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DEVICE_SHEET_HOST_MAP_INVALID` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DEVICE_SHEET_HOST_PATH_UNMAPPED` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `DEVICE_SHEET_IF_HASH_MISMATCH` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `DEVICE_SHEET_IN_PROJECT` | no | none: the design is not in the state this call needs; read message/details |
 | `DEVICE_SHEET_NOT_FOUND` | no | none: the input names something that does not exist or cannot be used; correct the value |

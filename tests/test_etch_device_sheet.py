@@ -1,6 +1,7 @@
 """U04 device sheets: folder listing, sealed plan, refusals, and the hash-bound schematic.block.apply call."""
 
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -32,7 +33,7 @@ def _plan(project: Path, **over):
 def test_list_reads_folders_and_only_top_level_schdocs(tmp_path):
     listing = ds.list_sheets(_project(tmp_path))
     assert listing["folders"] == [{"source": "DeviceSheetFolder1", "path": "..\\Sheets", "include_subfolders": False,
-                                   "exists": True}]
+                                   "host_only": False, "exists": True}]
     assert [(s["name"], s["sha256"], s["in_project"]) for s in listing["sheets"]] == [
         ("PowerIn.SchDoc", hashlib.sha256(b"power").hexdigest(), False)]
 
@@ -116,3 +117,86 @@ def test_cli_lists_device_sheets(tmp_path, capsys):
 def test_block_apply_accepts_device_sheet_mode():
     source = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/ReusableBlockActions.cs").read_text()
     assert '"device-sheet"' in source and "eSheetSymbolType_DeviceSheet" in source
+
+
+ROOT = Path(__file__).resolve().parents[1]
+HOST_FOLDER = "C:\\AltiumAutomation\\codex-research\\b11\\run5\\device-sheets"
+
+
+def _host_project(tmp_path: Path) -> Path:
+    project = tmp_path / "prj" / "Board.PrjPcb"
+    project.parent.mkdir(parents=True)
+    project.write_text("[Design]\nVersion=1.0\n[DeviceSheetFolder1]\nPath=" + HOST_FOLDER + "\nIncludeSubFolders=0\n")
+    (tmp_path / "mirror").mkdir()
+    (tmp_path / "mirror" / "B11_Device.SchDoc").write_bytes(b"device")
+    return project
+
+
+def test_cli_device_sheet_apply_dry_run_routes_through_main(tmp_path, monkeypatch, capsys):
+    value = _plan(_project(tmp_path))
+    plan_file = tmp_path / "p.json"
+    plan_file.write_text(json.dumps(value))
+
+    class Stager:
+        def __init__(self, bridge, settings, **_):
+            pass
+
+        def remote_sha256(self, path):
+            return SHA
+
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: object())
+    monkeypatch.setattr(etch_cli.etch_daily, "Stager", Stager)
+    assert etch_cli.main(["device-sheet", "apply", str(plan_file), "--receipt", value["plan_sha256"], "--dry-run", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "dry-run"
+
+
+def test_unmapped_host_folder_is_never_resolved_against_the_cwd(tmp_path, monkeypatch):
+    project = _host_project(tmp_path)
+    decoy = tmp_path / "cwd" / HOST_FOLDER          # the U04-LIVE1 workaround: a literal directory of that name
+    decoy.mkdir(parents=True)
+    (decoy / "B11_Device.SchDoc").write_bytes(b"decoy")
+    monkeypatch.chdir(tmp_path / "cwd")
+    listing = ds.list_sheets(project)
+    assert listing["sheets"] == []
+    assert listing["folders"][0]["exists"] is False and listing["folders"][0]["host_only"] is True
+    with pytest.raises(ds.DeviceSheetError) as error:
+        ds.plan(project, sheet="B11_Device.SchDoc", target="C:\\p\\Top.SchDoc", target_sha256=SHA, at_nm=[0, 0],
+                size_nm=[254000, 254000], stable_id="ds")
+    assert error.value.code == "DEVICE_SHEET_HOST_PATH_UNMAPPED"
+
+
+def test_host_map_resolves_absolute_windows_folder_and_is_sealed(tmp_path):
+    project = _host_project(tmp_path)
+    host_map = {"c:\\altiumautomation\\codex-research\\b11\\run5": str(tmp_path)}
+    (tmp_path / "device-sheets").mkdir()
+    (tmp_path / "device-sheets" / "B11_Device.SchDoc").write_bytes(b"device")
+    listing = ds.list_sheets(project, host_map=host_map)
+    assert [s["name"] for s in listing["sheets"]] == ["B11_Device.SchDoc"]
+    assert listing["folders"][0]["exists"] is True and listing["folders"][0]["host_only"] is False
+    value = ds.plan(project, sheet="b11_device.schdoc", target="C:\\p\\Top.SchDoc", target_sha256=SHA, at_nm=[0, 0],
+                    size_nm=[254000, 254000], stable_id="ds", host_map=host_map)
+    assert value["host_map"] == host_map
+    assert ds.check(value, receipt=value["plan_sha256"], current_sha256=SHA)["expected_sha256"] == SHA
+
+
+def test_cli_host_map_option(tmp_path, capsys):
+    project = _host_project(tmp_path)
+    (tmp_path / "device-sheets").mkdir()
+    (tmp_path / "device-sheets" / "B11_Device.SchDoc").write_bytes(b"device")
+    assert etch_cli.main(["device-sheet", "list", str(project), "--host-map",
+                          "C:\\AltiumAutomation\\codex-research\\b11\\run5=" + str(tmp_path), "--json"]) == 0
+    assert "B11_Device.SchDoc" in capsys.readouterr().out
+    assert etch_cli.main(["device-sheet", "list", str(project), "--host-map", "no-equals-sign"]) == 2
+
+
+def test_block_readback_reads_the_native_symbol_type():
+    source = (ROOT / "native/managed-plugin/src/Etch.Plugin/ReusableBlockActions.cs").read_text()
+    plan = (ROOT / "native/managed-plugin/src/Etch.Plugin/SheetHierarchyPlan.cs").read_text()
+    assert "Internal_GetState_SymbolType()" in source and "SheetHierarchyPlan.ReadbackMode(" in source
+    assert '"device-sheet" => "device-sheet"' in plan
+
+
+def test_block_apply_has_a_test_only_fault_hook():
+    source = (ROOT / "native/managed-plugin/src/Etch.Plugin/ReusableBlockActions.cs").read_text()
+    assert '"fault_after"' in source and "SCHEMATIC_BLOCK_FORCED_FAULT" in source and "SCHEMATIC_BLOCK_FAULT_INVALID" in source
+    assert source.index('FaultAt(fault, "save")') < source.index("SCHEMATIC_BLOCK_APPLY_ROLLED_BACK")

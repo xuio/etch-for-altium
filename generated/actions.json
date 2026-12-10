@@ -4973,6 +4973,7 @@
         "allow_update": "value",
         "delete_stable_ids": "handle",
         "expected_sha256": "handle",
+        "fault_after": "test-only",
         "instances": "value",
         "path": "design-doc"
       }

@@ -150,6 +150,12 @@ SheetSymbolReadback Readback(InstanceSpec spec) => new(spec.StableId, "hierarchi
     [.. spec.Entries.Select(e => new EntryReadback(e.StableId, e.Name, e.Side == "right" ? 1 : 0, e.IoType, e.AtNm[0], e.AtNm[1], null))], new Dictionary<string, string>());
 Case("derived_symbol_readback_is_unchanged", () => SheetHierarchyPlan.Differences(derived, Readback(derived)).Count == 0);
 Case("moved_symbol_differs", () => SheetHierarchyPlan.Differences(derived with { AtNm = [1100 * M, 5000 * M] }, Readback(derived)).Count == 1);
+Case("device_sheet_expected_mode", () => SheetHierarchyPlan.ExpectedMode("device-sheet") == "device-sheet" && SheetHierarchyPlan.ExpectedMode("explicit-instance") == "hierarchical-sheet"
+    && SheetHierarchyPlan.ExpectedMode("reusable-sheet") == "reusable-sheet");
+Case("device_sheet_read_as_hierarchical_differs", () => SheetHierarchyPlan.Differences(derived with { Mode = "device-sheet" }, Readback(derived)).Count == 1
+    && SheetHierarchyPlan.Differences(derived with { Mode = "device-sheet" }, Readback(derived) with { mode = "device-sheet" }).Count == 0);
+Case("readback_mode_from_symbol_type", () => SheetHierarchyPlan.ReadbackMode(false, 0, 1, 2) == "hierarchical-sheet" && SheetHierarchyPlan.ReadbackMode(false, 1, 1, 2) == "device-sheet"
+    && SheetHierarchyPlan.ReadbackMode(false, 2, 1, 2) == "design-item" && SheetHierarchyPlan.ReadbackMode(true, -1, 1, 2) == "reusable-sheet");
 var ports = SheetHierarchyPlan.PortsFromEntries(Readback(derived).entries);
 Case("ports_from_entries_one_per_name", () => ports.Length == 3 && ports.Single(p => p.Name == "DOUT").AtNm[0] == 6000 * M && ports.Single(p => p.Name == "CLK").IoType == 2 && ports.All(p => p.AtNm[1] <= 7000 * M));
 Case("port_diff_equal_missing_extra_io", () => SheetHierarchyPlan.PortDifferences(ports, [("CLK", 2), ("SDA", 3), ("DOUT", 1)]).Count == 0

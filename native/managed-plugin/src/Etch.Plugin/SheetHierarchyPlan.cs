@@ -23,7 +23,17 @@ internal static class SheetHierarchyPlan
 
     internal static bool Near(long expected, long observed) => Math.Abs(expected - observed) <= 10;
 
-    internal static string ExpectedMode(string mode) => mode == "reusable-sheet" ? "reusable-sheet" : "hierarchical-sheet";
+    internal static string ExpectedMode(string mode) => mode switch
+    {
+        "reusable-sheet" => "reusable-sheet",
+        "device-sheet" => "device-sheet",
+        _ => "hierarchical-sheet",
+    };
+
+    /// <summary>Readback mode of a native sheet symbol: the object kind (eReuseSheetSymbol) and, for an eSheetSymbol,
+    /// the SDK symbol type (SCH.ISch_SheetSymbol.Internal_GetState_SymbolType, SCH.TSheetSymbolType).</summary>
+    internal static string ReadbackMode(bool reuse, int symbolType, int deviceSheet, int designItem) =>
+        reuse ? "reusable-sheet" : symbolType == deviceSheet ? "device-sheet" : symbolType == designItem ? "design-item" : "hierarchical-sheet";
 
     /// <summary>Every field where the native sheet symbol differs from the spec; empty = unchanged.</summary>
     internal static List<object> Differences(InstanceSpec spec, SheetSymbolReadback actual)
