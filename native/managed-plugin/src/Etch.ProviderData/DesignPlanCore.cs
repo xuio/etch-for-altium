@@ -243,6 +243,49 @@ public static class DesignPlanCore
         return ledger["approvals"] is JsonArray approvals ? approvals.DeepClone().AsArray() : throw new InvalidDataException("Design approval ledger has no approvals.");
     }
 
+    /// <summary>
+    /// Whether an apply's second plan (after save/reopen/re-export) proves convergence. Empty converges. Otherwise only
+    /// when every operation is the ADOPT_NOT_STORABLE adopt (single change /ownership observe->managed) of a resource the
+    /// first plan created: that family has no native field for the ownership key, so its re-export is always observe.
+    /// Any other change, operation, blocker or address fails. Twin of design_plan.converged_after_create.
+    /// </summary>
+    public static bool ConvergedAfterCreate(JsonObject firstPlan, JsonObject secondPlan)
+    {
+        var operations = secondPlan["operations"] as JsonArray ?? new JsonArray();
+        var blockers = secondPlan["blockers"] as JsonArray ?? new JsonArray();
+        if (operations.Count == 0)
+            return blockers.Count == 0;
+        var created = (firstPlan["operations"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Where(op => StringOf(op["action"]) == "create").Select(op => StringOf(op["address"]))
+            .OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var pending = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var node in operations)
+        {
+            if (node is not JsonObject op || StringOf(op["action"]) != "adopt")
+                return false;
+            var address = StringOf(op["address"]);
+            if (address is null || !created.Contains(address) || !pending.Add(address))
+                return false;
+            if (op["changes"] is not JsonArray { Count: 1 } changes || changes[0] is not JsonObject change || change.Count != 3
+                || StringOf(change["path"]) != "/ownership" || StringOf(change["before"]) != "observe" || StringOf(change["after"]) != "managed")
+                return false;
+        }
+        if (blockers.Count != operations.Count)
+            return false;
+        foreach (var node in blockers)
+        {
+            if (node is not JsonObject blocker || blocker.ContainsKey("code"))
+                return false;
+            var address = StringOf(blocker["address"]);
+            if (address is null || !pending.Remove(address)
+                || StringOf(blocker["reason"])?.StartsWith("ADOPT_NOT_STORABLE:", StringComparison.Ordinal) != true)
+                return false;
+        }
+        return pending.Count == 0;
+    }
+
+    private static string? StringOf(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
     public static void RequirePlan(JsonObject plan)
     {
         if (ApprovalInputs.Text(plan["schema"]) != PlanSchema || ApprovalInputs.Text(plan["version"]) != DesignMerkle.Version)
