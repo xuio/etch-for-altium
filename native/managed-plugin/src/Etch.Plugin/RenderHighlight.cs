@@ -127,6 +127,8 @@ internal static partial class RenderActions
                 : throw new ApiException(400, "HIGHLIGHT_EXPRESSION_REQUIRED", "highlight.expression is required (net-color defaults to InNet('<net_name>')).");
         if (sch)
             QueryActions.RequireSchematicDialect(expression);
+        else
+            QueryActions.RequirePcbQueryFields(expression);
         return new HighlightRequest(expression, mode, netName, mode == "net-color" ? color ?? DefaultHighlightColorBgr : null);
     }
 

@@ -137,3 +137,42 @@ def test_schematic_expression_is_assigned_only_inside_the_dialog_policy():
     evaluate = evaluate[:evaluate.index("events = policy.Complete(")]
     assert evaluate.index("ActionDialogPolicy.Start(") < evaluate.index("results.Expression = expression;") < evaluate.index("results.Refresh(false);")
     assert "{ Expression = expression }" not in source
+
+
+# R15-QUERY-GUARD1: AD26's validator accepts Pad_JumperID, then HighlightByExpression loops modal
+# "Error" boxes (par3 job 8a8130fe). pcb.query and the PCB render highlight refuse such fields before
+# any Altium call, from config/pcb-query-dialect.json, with close known names as the hint.
+PCB_TABLE_PATH = ROOT / "config/pcb-query-dialect.json"
+
+
+def _pcb_refused(expression: str) -> list[str]:
+    table = json.loads(PCB_TABLE_PATH.read_text(encoding="utf-8"))
+    names = {entry["identifier"].lower() for entry in table["refused"]}
+    return [name for name in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", _strip_quotes(expression)) if name.lower() in names]
+
+
+def test_pcb_field_table_refuses_pad_jumper_id_with_known_name_hint():
+    table = json.loads(PCB_TABLE_PATH.read_text(encoding="utf-8"))
+    assert table["schema"] == "org.etch.pcb-query-dialect" and table["version"] == "1.0.0"
+    names = [entry["identifier"] for entry in table["refused"]]
+    assert len({name.lower() for name in names}) == len(names)
+    by_name = {entry["identifier"]: entry for entry in table["refused"]}
+    assert "IsJumperComponent" in by_name["Pad_JumperID"]["suggestions"]
+    assert all(entry["suggestions"] and entry["reason"] for entry in table["refused"])
+    # Known names (live-valid on par3, qB/qC) still pass through to the native validator.
+    assert _pcb_refused("Pad_JumperID <> 0") == ["Pad_JumperID"]
+    assert _pcb_refused("pad_jumperid = 7 and IsPad") == ["pad_jumperid"]
+    assert _pcb_refused("IsJumperComponent or IsSubnetJumper or InNet('Pad_JumperID')") == []
+
+
+def test_pcb_query_checks_fields_before_any_altium_call():
+    pcb = _section("internal static object Pcb(IClient client, JsonElement parameters)", "private static void RestoreSelection(")
+    guard = pcb.index("RequirePcbQueryFields(expression);")
+    assert guard < pcb.index("LeaseDocumentPaths") < pcb.index("IsExpressionValid")
+    assert '"PCB_QUERY_FIELD_UNKNOWN"' in SOURCE and "new ApiException(400, \"PCB_QUERY_FIELD_UNKNOWN\"" in SOURCE
+    assert '"Etch.PcbQueryDialect.json"' in SOURCE
+    render = (POC / "RenderHighlight.cs").read_text(encoding="utf-8")
+    assert "QueryActions.RequirePcbQueryFields(expression);" in render
+    for project in ("Etch.Plugin/Etch.Plugin.csproj", "Etch.Worker/Etch.Worker.csproj"):
+        text = (POC.parent / project).read_text(encoding="utf-8")
+        assert 'config\\pcb-query-dialect.json" LogicalName="Etch.PcbQueryDialect.json"' in text

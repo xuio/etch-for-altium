@@ -77,6 +77,7 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\..\config\dialog-structural-identities.json" LogicalName="Etch.DialogStructures.json" />
     <EmbeddedResource Include="..\..\..\..\config\sch-query-dialect.json" LogicalName="Etch.SchQueryDialect.json" />
+    <EmbeddedResource Include="..\..\..\..\config\pcb-query-dialect.json" LogicalName="Etch.PcbQueryDialect.json" />
     <EmbeddedResource Include="..\..\..\..\config\native-bindings.json" LogicalName="Etch.NativeBindings.json" />
     <EmbeddedResource Include="..\..\..\..\config\update-signing-key.pub" LogicalName="Etch.UpdateSigningKey.pub" />
     <EmbeddedResource Include="..\..\..\..\fixtures\ipc\ad26-template-schema.json" LogicalName="Etch.IpcTemplateSchema.json" />

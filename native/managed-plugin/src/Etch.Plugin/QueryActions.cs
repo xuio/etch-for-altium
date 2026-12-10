@@ -33,6 +33,7 @@ internal static class QueryActions
     internal static object Pcb(IClient client, JsonElement parameters)
     {
         var (path, expression, limit) = Request(parameters, "pcb.query", ".PcbDoc");
+        RequirePcbQueryFields(expression);
         AutomationModule.LeaseDocumentPaths([path]);
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path)
             ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
@@ -412,6 +413,46 @@ internal static class QueryActions
                 ? $"{first.identifier} is a PCB query identifier and is not valid in a schematic query."
                 : $"{first.identifier} is a PCB query identifier; use {first.suggestion} in a schematic query.",
             new { expression, identifiers = hits, suggestion = first.suggestion, dialect_source = table.Source });
+    }
+
+    private sealed record PcbFieldTable(string Source, Dictionary<string, (string Reason, string[] Suggestions)> Refused);
+    private static PcbFieldTable? _pcbFields;
+
+    /// <summary>PCB query fields AD26's non-modal validator accepts but whose evaluation opens a modal
+    /// error loop (config/pcb-query-dialect.json, embedded); refused before any Altium call.</summary>
+    private static PcbFieldTable PcbFields()
+    {
+        if (_pcbFields is not null)
+            return _pcbFields;
+        using var stream = typeof(QueryActions).Assembly.GetManifestResourceStream("Etch.PcbQueryDialect.json")
+            ?? throw new ApiException(500, "PCB_QUERY_DIALECT_CONFIG_MISSING", "The embedded PCB query field table is missing.");
+        using var document = JsonDocument.Parse(stream);
+        var root = document.RootElement;
+        if (root.GetProperty("schema").GetString() != "org.etch.pcb-query-dialect" || root.GetProperty("version").GetString() != "1.0.0")
+            throw new ApiException(500, "PCB_QUERY_DIALECT_CONFIG_INVALID", "Unexpected PCB query field table schema.");
+        var refused = new Dictionary<string, (string, string[])>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in root.GetProperty("refused").EnumerateArray())
+        {
+            var suggestions = entry.GetProperty("suggestions").EnumerateArray().Select(value => value.GetString()!).ToArray();
+            if (!refused.TryAdd(entry.GetProperty("identifier").GetString()!, (entry.GetProperty("reason").GetString() ?? "", suggestions)))
+                throw new ApiException(500, "PCB_QUERY_DIALECT_CONFIG_INVALID", "Duplicate identifier in the PCB query field table.");
+        }
+        return _pcbFields = new(root.GetProperty("source").GetString() ?? "", refused);
+    }
+
+    /// <summary>Case-insensitive; text inside quotes (net names, designators) is ignored.</summary>
+    internal static void RequirePcbQueryFields(string expression)
+    {
+        var table = PcbFields();
+        var hits = Identifier.Matches(QuotedText.Replace(expression, " ")).Select(match => match.Value)
+            .Where(table.Refused.ContainsKey).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(name => new { identifier = name, reason = table.Refused[name].Reason, suggestions = table.Refused[name].Suggestions }).ToArray();
+        if (hits.Length == 0)
+            return;
+        var first = hits[0];
+        throw new ApiException(400, "PCB_QUERY_FIELD_UNKNOWN",
+            $"{first.identifier} is not a supported PCB query field ({first.reason}); known names: {string.Join(", ", first.suggestions)}.",
+            new { expression, identifiers = hits, suggestions = first.suggestions, dialect_source = table.Source });
     }
 
     // ---------------------------------------------------------------- reuse (render.document highlight)

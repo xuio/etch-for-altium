@@ -1,0 +1,13 @@
+{
+  "schema": "org.etch.pcb-query-dialect",
+  "version": "1.0.0",
+  "source": "ad26-advpcb-keyword-table+live-r15",
+  "source_note": "PCB query identifiers that AD26's non-modal validator (IsExpressionValid) accepts but whose evaluation (HighlightByExpression) opens a modal error loop. pcb.query and the PCB render highlight refuse them before any Altium call. Pad_JumperID is listed in the Advpcb.dll 26.10.1.5 (sha256 532b3e3ba0478674…) query keyword table without a help description (undocumented); on par3 (job 8a8130fe, 2026-12-10) it raised a looping TMessageForm 'Error'. Suggestions are documented keywords from the same table that were valid live (IsJumperComponent qC 331f989a, IsSubnetJumper qB e3bd1e71). Only live-proven identifiers are listed; misspelled names are rejected natively by IsExpressionValid (400 PCB_QUERY_INVALID).",
+  "refused": [
+    {
+      "identifier": "Pad_JumperID",
+      "reason": "undocumented AD26 keyword; evaluation loops a modal Error box",
+      "suggestions": ["IsJumperComponent", "IsSubnetJumper"]
+    }
+  ]
+}

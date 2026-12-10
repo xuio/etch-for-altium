@@ -200,6 +200,9 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+- `pcb.query` and the PCB `render.document` highlight refuse PCB query fields that AD26's validator accepts but whose
+  evaluation loops a modal Error box (`Pad_JumperID`) before any Altium call: `400 PCB_QUERY_FIELD_UNKNOWN` with known
+  names (`IsJumperComponent`, `IsSubnetJumper`); table `config/pcb-query-dialect.json` (R15-QUERY-GUARD1).
 
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that

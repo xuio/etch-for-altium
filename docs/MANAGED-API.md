@@ -4446,7 +4446,10 @@ lines and arcs, and `line_width_enum`, the native `TSize` style 0..3, never mm).
 Matches that cannot be read as a record are listed in `unresolved` with a reason,
 never dropped. `pcb.query` validates with the board expression manager
 (`IsExpressionValid`, non-modal; `400 PCB_QUERY_INVALID` with `line`, `char`,
-`message`), evaluates through `HighlightByExpression(eHighlight_Select)` and
+`message`); fields the validator accepts but whose evaluation loops a modal
+Error box (`Pad_JumperID`) are refused first, before any Altium call
+(`400 PCB_QUERY_FIELD_UNKNOWN` with known names, table
+`config/pcb-query-dialect.json`), evaluates through `HighlightByExpression(eHighlight_Select)` and
 restores every object's selection flag exactly (`QUERY_SELECTION_RESTORE_FAILED`
 otherwise). `sch.query` shows the document without hiding other tabs, rejects
 PCB-only identifiers before dispatch (`400 SCH_QUERY_DIALECT` with a suggestion,
@@ -4683,7 +4686,7 @@ for the path), `RENDER_DID_NOT_STABILIZE` (no two identical native frames),
 `PIXEL_MAPPING_DEGENERATE` (the native view transform is singular) / `PIXEL_MAPPING_NOT_AFFINE` (the
 SCHLocationToClient samples fail the affine residual check), `RENDER_FRAMING_*` and `RENDER_REGION_INVALID` (400). Other errors: `HIGHLIGHT_MODE_INVALID`,
 `HIGHLIGHT_NET_REQUIRED`, `HIGHLIGHT_NET_NOT_FOUND`, `HIGHLIGHT_QUERY_EMPTY` (404),
-`HIGHLIGHT_APPLY_FAILED`, `PCB_QUERY_INVALID`, `SCH_QUERY_DIALECT`/`SCH_QUERY_INVALID`,
+`HIGHLIGHT_APPLY_FAILED`, `PCB_QUERY_INVALID`, `PCB_QUERY_FIELD_UNKNOWN`, `SCH_QUERY_DIALECT`/`SCH_QUERY_INVALID`,
 `RENDER_REGION_INVALID` and `500 RENDER_MUTATED_FILE` (source hash changed). A clean
 document's modified flag is restored, and nothing is saved.
 
