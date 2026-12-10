@@ -149,6 +149,10 @@ which always share one version number.
 
 ### Fixed
 
+- `pcb.via_types.plan` / `.apply` match a requested via type with the board's existing drill pairs by the board's own
+  layer names, in either layer order (VIA-TYPE-NAME-MATCH): `TopLayer` -> `BottomLayer` on a board that already has
+  the regular `Top Layer` -> `Bottom Layer` type now plans 0 changes instead of a create that could never read back.
+  Creates and `assign` spans carry the board's layer names.
 - `pcb.drill_pairs.apply` replace mode refuses, before the backup, to drop a drill pair that vias still use
   (DRILL-PAIR-REMOVE-USED): `409 DRILL_PAIR_IN_USE` lists each such pair and its `via_count`. AD26 re-creates the
   pair of every used span on save, so the removal used to fail only at readback (`DRILL_PAIR_READBACK_MISMATCH`,

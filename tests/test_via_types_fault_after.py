@@ -1,5 +1,5 @@
 """pcb.via_types.apply fault_after "save": a test-only forced fault after the native save that rolls back
-byte-exact and reports the rollback receipt (source/registry level; the live proof is a rig unit)."""
+byte-exact and reports the rollback receipt (source/registry level; the live proof is a VM unit)."""
 from __future__ import annotations
 
 import json

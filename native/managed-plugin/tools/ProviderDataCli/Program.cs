@@ -190,6 +190,19 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["blocked"] = blocked }.ToJsonString());
                 return 0;
             }
+            case "via-type-creates":
+            {
+                // ViaTypePlanCore.Creates: --existing start|stop|kind, --requested start|stop|kind, --layer alias=board-name (each repeatable).
+                static (string, string, string) Triple(string value) { var p = value.Split('|'); return (p[0], p[1], p[2]); }
+                var names = Values(options, "layer").Select(value => value.Split('=', 2)).ToDictionary(p => p[0], p => p[1], StringComparer.OrdinalIgnoreCase);
+                var creates = new JsonArray(ViaTypePlanCore.Creates(Values(options, "existing").Select(Triple), Values(options, "requested").Select(Triple),
+                    name => names.TryGetValue(name, out var board) ? board : name).Select(item => (JsonNode)new JsonObject
+                {
+                    ["start_layer"] = item.StartLayer, ["stop_layer"] = item.StopLayer, ["kind"] = item.Kind, ["key"] = item.Key
+                }).ToArray());
+                Console.WriteLine(new JsonObject { ["creates"] = creates }.ToJsonString());
+                return 0;
+            }
             case "job-admission":
             {
                 // JobAdmission.Check (submit and replay): --action --maturity [--mutating true] [--multiboard-writes true] [--canary a..] [--owner a..].
