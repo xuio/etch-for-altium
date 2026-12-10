@@ -18,13 +18,13 @@ internal static class RoomPlanActions
     internal static object Plan(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.room.plan params", "path", "op", "room", "component_class", "designators", "name", "shape",
-            "margin_mm", "layer", "line_nm", "new_room", "new_component_class", "empty_class", "artifact_path");
+            "margin_mm", "layer", "line_nm", "new_room", "new_component_class", "empty_class", "rooms", "region_nm", "spacing_mm", "layout", "artifact_path");
         var path = ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "FIELD_REQUIRED", "path"));
         if (!File.Exists(path) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "PCBDOC_NOT_FOUND", path);
         var op = JsonFields.String(parameters, "op") ?? throw new ApiException(400, "FIELD_REQUIRED", "op");
-        if (op is not ("wrap" or "slice"))
-            throw new ApiException(400, "ROOM_PLAN_OP_INVALID", "op is wrap or slice (create/edit/remove: design.pcb.plan room resources; arrange: pcb.placement.plan room=<name>).");
+        if (op is not ("wrap" or "slice" or "arrange"))
+            throw new ApiException(400, "ROOM_PLAN_OP_INVALID", "op is wrap, slice or arrange (create/edit/remove: design.pcb.plan room resources; components inside a room: pcb.placement.plan room=<name>).");
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path)
             ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, "pcb.room.plan", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
@@ -40,7 +40,12 @@ internal static class RoomPlanActions
         JsonObject result;
         try
         {
-            result = op == "wrap" ? Wrap(parameters, rooms, classes, components) : Slice(parameters, rooms, classes, components);
+            result = op switch
+            {
+                "wrap" => Wrap(parameters, rooms, classes, components),
+                "slice" => Slice(parameters, rooms, classes, components),
+                _ => Arrange(parameters, board, rooms, classes, components)
+            };
         }
         catch (RoomPlanCore.PlanException error) { throw new ApiException(422, error.Code, error.Message); }
         result["schema"] = RoomPlanCore.Schema;
@@ -121,6 +126,117 @@ internal static class RoomPlanActions
             ["component_classes"] = newClass is null ? new JsonArray() : new JsonArray(newClass)
         };
     }
+
+    /// <summary>op=arrange (Design > Rooms > Arrange Rooms, by typed geometry; no ArrangeComponents process call): each
+    /// selected room and its class members move as one rigid block into a grid (or one row) right of the board outline,
+    /// or inside region_nm. Rooms not selected are obstacles. Members are written as component poses, rooms as outline
+    /// updates; the plan lists the per-room delta. Locked members and members shared by two selected rooms are refused.</summary>
+    static JsonObject Arrange(JsonElement parameters, PCB.IPCB_Board board, PCB.IPCB_ConfinementConstraint[] rooms, PCB.IPCB_ObjectClass[] classes,
+        Dictionary<string, PCB.IPCB_Component[]> components)
+    {
+        var spacing = Nm(JsonFields.Double(parameters, "spacing_mm", 1.0));
+        var layout = JsonFields.String(parameters, "layout", "grid")!;
+        long[]? region = null;
+        if (parameters.TryGetProperty("region_nm", out var regionElement))
+        {
+            var corners = RoomPlanCore.Points(JsonNode.Parse(regionElement.GetRawText()));
+            if (corners.Length != 2)
+                throw new ApiException(400, "ROOM_ARRANGE_REGION_INVALID", "region_nm is [[x1,y1],[x2,y2]].");
+            region = [Math.Min(corners[0].X, corners[1].X), Math.Min(corners[0].Y, corners[1].Y), Math.Max(corners[0].X, corners[1].X), Math.Max(corners[0].Y, corners[1].Y)];
+        }
+        var selected = parameters.TryGetProperty("rooms", out _)
+            ? JsonFields.Strings(parameters, "rooms").Select(name => Single(rooms, name)).ToArray()
+            : rooms.Where(room => ComponentClassScope.IsMatch(room.GetState_Scope1Expression() ?? "")).ToArray();
+        var owner = new Dictionary<string, string>(StringComparer.Ordinal);
+        var blocks = new List<(PCB.IPCB_ConfinementConstraint Room, string Name, string Class, RoomPlanCore.Point[] Outline, string[] Members, string[] NotOnBoard)>();
+        var items = new List<RoomPlanCore.ArrangeItem>();
+        foreach (var room in selected)
+        {
+            var name = room.GetState_Name() ?? "";
+            var className = RoomClass(room);
+            var all = Members(SingleClass(classes, className));
+            var members = all.Where(components.ContainsKey).ToArray();
+            foreach (var designator in members)
+                if (!owner.TryAdd(designator, name))
+                    throw new ApiException(409, "ROOM_ARRANGE_MEMBER_SHARED", designator, new { rooms = new[] { owner[designator], name } });
+            var locked = members.Where(designator => PcbMirrorActions.Component(Only(components, designator))["locked"]?.GetValue<bool>() == true).ToArray();
+            if (locked.Length > 0)
+                throw new ApiException(409, "ROOM_ARRANGE_MEMBER_LOCKED", name, new { locked });
+            var outline = Outline(room);
+            var box = Bounds(outline.Select(p => new long[] { p.X, p.Y, p.X, p.Y }).Concat(members.Select(designator => Box(components, designator))));
+            blocks.Add((room, name, className, outline, members, all.Except(members, StringComparer.Ordinal).ToArray()));
+            items.Add(new RoomPlanCore.ArrangeItem(name, box));
+        }
+        var obstacles = rooms.Except(selected).Select(room => Bounds(Outline(room).Select(p => new long[] { p.X, p.Y, p.X, p.Y }))).ToList();
+        var outlineVertices = (PcbCopperActions.OutlineRaw(board)["segments"] as JsonArray ?? []).OfType<JsonObject>()
+            .Select(segment => segment["vertex_nm"] as JsonArray).OfType<JsonArray>().Select(v => new long[] { v[0]!.GetValue<long>(), v[1]!.GetValue<long>(), v[0]!.GetValue<long>(), v[1]!.GetValue<long>() }).ToArray();
+        var boardBox = outlineVertices.Length >= 3 ? Bounds(outlineVertices) : null;
+        var placements = RoomPlanCore.Arrange(items, region, boardBox, obstacles, spacing, layout).ToDictionary(p => p.Name, StringComparer.Ordinal);
+        var roomEdits = new JsonArray();
+        var moves = new JsonArray();
+        var arranged = new JsonArray();
+        foreach (var block in blocks.OrderBy(block => block.Name, StringComparer.Ordinal))
+        {
+            var placement = placements[block.Name];
+            arranged.Add(new JsonObject
+            {
+                ["room"] = block.Name,
+                ["delta_nm"] = new JsonArray(placement.Dx, placement.Dy),
+                ["to_box_nm"] = new JsonArray(placement.To.Select(v => (JsonNode?)v).ToArray()),
+                ["members"] = Array(block.Members),
+                ["members_not_on_board"] = Array(block.NotOnBoard)
+            });
+            if (placement.Dx == 0 && placement.Dy == 0)
+                continue;
+            var moved = block.Outline.Select(p => new RoomPlanCore.Point(p.X + placement.Dx, p.Y + placement.Dy)).ToArray();
+            roomEdits.Add(RoomEdit(block.Name, "update", block.Class, RoomPlanCore.Shape(RoomPlanCore.Canonical(moved)),
+                PCB.IPCB_ConfinementConstraintHelper.GetState_ConstraintLayer(block.Room), block.Room));
+            foreach (var designator in block.Members)
+            {
+                var pose = PcbMirrorActions.Component(Only(components, designator));
+                var at = pose["at_nm"]!.AsArray();
+                moves.Add(new JsonObject
+                {
+                    ["designator"] = designator,
+                    ["room"] = block.Name,
+                    ["from"] = new JsonObject { ["at_nm"] = at.DeepClone(), ["rotation_udeg"] = pose["rotation_udeg"]!.DeepClone() },
+                    ["to"] = new JsonObject
+                    {
+                        ["at_nm"] = new JsonArray(at[0]!.GetValue<long>() + placement.Dx, at[1]!.GetValue<long>() + placement.Dy),
+                        ["rotation_udeg"] = pose["rotation_udeg"]!.DeepClone()
+                    }
+                });
+            }
+        }
+        return new JsonObject
+        {
+            ["status"] = roomEdits.Count == 0 ? "no-change" : "planned",
+            ["route"] = "typed geometry (RoomPlanCore.Arrange shelf packing); writer design.pcb.apply (room outline + component pose setters); no ArrangeComponents process call",
+            ["target"] = region is null ? "outside-board" : "region",
+            ["layout"] = layout,
+            ["spacing_nm"] = spacing,
+            ["board_box_nm"] = boardBox is null ? null : new JsonArray(boardBox.Select(v => (JsonNode?)v).ToArray()),
+            ["arranged"] = arranged,
+            ["rooms"] = roomEdits,
+            ["moves"] = moves,
+            ["component_classes"] = new JsonArray()
+        };
+    }
+
+    static RoomPlanCore.Point[] Outline(PCB.IPCB_ConfinementConstraint room) => Enumerable.Range(0, room.GetState_PointCount()).Select(index =>
+    {
+        var segment = PCB.IPCB_ConfinementConstraintHelper.GetState_Segments(room, index);
+        return new RoomPlanCore.Point(NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy));
+    }).ToArray();
+
+    static long[] Bounds(IEnumerable<long[]> boxes)
+    {
+        var all = boxes.ToArray();
+        return [all.Min(b => b[0]), all.Min(b => b[1]), all.Max(b => b[2]), all.Max(b => b[3])];
+    }
+
+    static PCB.IPCB_Component Only(Dictionary<string, PCB.IPCB_Component[]> components, string designator) =>
+        components[designator].Length == 1 ? components[designator][0] : throw new ApiException(409, "PCB_COMPONENT_AMBIGUOUS", designator);
 
     static JsonObject Slice(JsonElement parameters, PCB.IPCB_ConfinementConstraint[] rooms, PCB.IPCB_ObjectClass[] classes,
         Dictionary<string, PCB.IPCB_Component[]> components)

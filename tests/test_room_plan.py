@@ -244,3 +244,98 @@ def test_apply_room_plan_refuses_removing_a_class_a_room_still_uses():
             "component_classes": [{"name": "PWR", "action": "remove", "members": [], "add": [], "remove": ["U1"]}]}
     with pytest.raises(ValueError, match="still bound"):
         apply_room_plan(bundle(), plan)
+
+
+# ---- op=arrange: rooms (with their members, moved rigidly) packed outside the board or inside a region ----
+LAT = 2540  # deltas are whole multiples of 1000 Altium coords, so translated vertices stay on the lattice
+
+
+def arrange(tmp_path, items, **extra):
+    data = {"op": "arrange", "items": [{"name": n, "box_nm": list(b)} for n, b in items], "spacing_nm": MM}
+    data.update(extra)
+    return core(data, tmp_path)
+
+
+def boxes_after(out, items):
+    by = {p["name"]: p for p in out["placements"]}
+    return {n: [b[0] + by[n]["delta_nm"][0], b[1] + by[n]["delta_nm"][1], b[2] + by[n]["delta_nm"][0], b[3] + by[n]["delta_nm"][1]]
+            for n, b in items}
+
+
+def disjoint(a, b, gap):
+    return a[2] + gap <= b[0] or b[2] + gap <= a[0] or a[3] + gap <= b[1] or b[3] + gap <= a[1]
+
+
+ITEMS = [("A", (0, 0, 10 * MM, 5 * MM)), ("B", (2 * MM, 1 * MM, 8 * MM, 9 * MM)), ("C", (-5 * MM, -5 * MM, 15 * MM, 1 * MM))]
+BOARD = [0, 0, 30 * MM, 20 * MM]
+
+
+def test_arrange_outside_board_no_overlap_spacing_and_clear_of_board(tmp_path):
+    out = arrange(tmp_path, ITEMS, board_nm=BOARD)
+    assert out["op"] == "arrange" and len(out["placements"]) == 3
+    after = boxes_after(out, ITEMS)
+    names = [n for n, _ in ITEMS]
+    for i, a in enumerate(names):
+        assert after[a][0] >= BOARD[2] + MM, a
+        assert all(d % LAT == 0 for d in next(p for p in out["placements"] if p["name"] == a)["delta_nm"])
+        for b in names[i + 1:]:
+            assert disjoint(after[a], after[b], MM), (a, b)
+
+
+def test_arrange_inside_region_stays_inside(tmp_path):
+    region = [100 * MM, 100 * MM, 140 * MM, 140 * MM]
+    out = arrange(tmp_path, ITEMS, region_nm=region)
+    for name, box in boxes_after(out, ITEMS).items():
+        assert region[0] <= box[0] and box[2] <= region[2] and region[1] <= box[1] and box[3] <= region[3], name
+
+
+def test_arrange_row_layout_is_one_row(tmp_path):
+    out = arrange(tmp_path, ITEMS, board_nm=BOARD, layout="row")
+    after = boxes_after(out, ITEMS)
+    bottoms = [box[1] for box in after.values()]
+    assert max(bottoms) - min(bottoms) < LAT  # one row; each room snaps up by less than one lattice step
+
+
+def test_arrange_is_idempotent(tmp_path):
+    first = arrange(tmp_path, ITEMS, board_nm=BOARD)
+    moved = [(n, tuple(b)) for n, b in boxes_after(first, ITEMS).items()]
+    second = arrange(tmp_path, moved, board_nm=BOARD)
+    assert all(p["delta_nm"] == [0, 0] for p in second["placements"])
+
+
+@pytest.mark.parametrize("extra,code", [
+    ({"region_nm": [0, 0, 5 * MM, 5 * MM]}, "ROOM_ARRANGE_REGION_TOO_SMALL"),
+    ({}, "ROOM_ARRANGE_TARGET_REQUIRED"),
+    ({"board_nm": BOARD, "layout": "spiral"}, "ROOM_ARRANGE_LAYOUT_INVALID"),
+    ({"board_nm": BOARD, "spacing_nm": -1}, "ROOM_ARRANGE_SPACING_INVALID"),
+])
+def test_arrange_refusals(tmp_path, extra, code):
+    data = {"op": "arrange", "items": [{"name": n, "box_nm": list(b)} for n, b in ITEMS], "spacing_nm": MM}
+    data.update(extra)
+    assert code in core(data, tmp_path)["error"]
+
+
+def test_arrange_refuses_overlap_with_an_unarranged_obstacle(tmp_path):
+    out = arrange(tmp_path, ITEMS, region_nm=[100 * MM, 100 * MM, 140 * MM, 140 * MM], obstacles_nm=[[90 * MM, 90 * MM, 150 * MM, 150 * MM]])
+    assert "ROOM_ARRANGE_OVERLAP" in out["error"]
+
+
+def test_apply_room_plan_arrange_moves_room_and_members():
+    data = bundle()
+    data["components"][0]["spec"].update({"at_nm": [5, 5], "rotation_udeg": 0})
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned", "op": "arrange",
+            "rooms": [edit("PWR", "update", "PWR", (100, 0, 101, 1))], "component_classes": [],
+            "moves": [{"designator": "U1", "from": {"at_nm": [5, 5], "rotation_udeg": 0}, "to": {"at_nm": [105, 5], "rotation_udeg": 0}}]}
+    touched = apply_room_plan(data, plan)
+    assert touched["components"] == ["pcb/component/u1"]
+    assert data["components"][0]["spec"]["at_nm"] == [105, 5] and data["components"][0]["ownership"] == "managed"
+    assert data["rooms"][0]["spec"]["rectangle_nm"] == [100, 0, 101, 1]
+
+
+def test_apply_room_plan_arrange_refuses_a_member_moved_since_the_plan():
+    data = bundle()
+    data["components"][0]["spec"].update({"at_nm": [7, 7], "rotation_udeg": 0})
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned", "op": "arrange", "rooms": [], "component_classes": [],
+            "moves": [{"designator": "U1", "from": {"at_nm": [5, 5], "rotation_udeg": 0}, "to": {"at_nm": [105, 5], "rotation_udeg": 0}}]}
+    with pytest.raises(ValueError, match="moved since the plan"):
+        apply_room_plan(data, plan)

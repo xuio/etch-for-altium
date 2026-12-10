@@ -313,6 +313,10 @@ internal static class DesignPcbStateActions
             journal["status"] = "saved";
             journal["native_sha256_after"] = QualifiedFileHash(input.Path);
             StampWrite(journalPath, journal);
+            // Fault hook for the room-arrange proof (pcb.room.plan op=arrange): an apply that moves rooms and components
+            // fails after the save, so the byte-exact rollback of a saved arrange is provable live.
+            if (Environment.GetEnvironmentVariable("ETCH_FAULT_ARRANGE_AFTER_SAVE") == "1" && roomResources.Length != 0 && movedComponentKeys.Count != 0)
+                throw new ApiException(500, "INJECTED_FAULT", "ETCH_FAULT_ARRANGE_AFTER_SAVE: deliberate fault after the arrange save.");
 
             using var profReadback = Prof.Span("design_pcb.readback_pull");
             _ = PcbMirrorActions.Pull(client, JsonSerializer.SerializeToElement(new

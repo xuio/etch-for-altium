@@ -7,6 +7,10 @@ which always share one version number.
 
 ### Added
 
+- `pcb.room.plan` `op: "arrange"` (Arrange Rooms): rooms with their class members move as rigid blocks into a grid
+  or row right of the board outline or inside `region_nm` (`spacing_mm`, `layout`); the plan lists each room's delta
+  and the member `moves`, `apply_room_plan` writes them for `design.pcb.apply`. Fault hook
+  `ETCH_FAULT_ARRANGE_AFTER_SAVE`. Live proof pending.
 - `pcb.room.plan` `op: "slice"` now moves membership: the members right of the line leave the sliced room's
   component class (`update` with `add`/`remove` designator deltas) and join the new class (`create`, or `update` when
   it exists). An old class left empty is removed together with its room by default (a class still bound to a room

@@ -1047,7 +1047,7 @@ widen what a request may do.
 - `pcb.groups.move`: `path`, `expected_sha256`, `designators`, `delta_nm` `[dx, dy]`, `allow_locked`, `drc`: a rigid move of the
   named components (the user's "select the group and move it"), with readback, DRC delta and rollback.
 - `pcb.room.plan`: read-only room edits computed from the board, written only through `design.pcb.apply`. `path`,
-  `op` `wrap` or `slice`. `wrap`: `room` (an existing room refits to its component-class members) or `component_class`
+  `op` `wrap`, `slice` or `arrange`. `wrap`: `room` (an existing room refits to its component-class members) or `component_class`
   (a new room for an existing class; with `designators` a new class is planned from those parts), optional `name`,
   `layer` (`top`/`bottom`), `shape` `rectangle` (default) or `hull`, `margin_mm` (default 0.5). `slice`: `room`,
   `line_nm` (two points), `new_room`, `new_component_class`, `empty_class` (`remove` default, or `keep`): the members
@@ -1068,6 +1068,17 @@ widen what a request may do.
   `ROOM_COMPONENT_CLASS_NOT_FOUND`, `ROOM_COMPONENT_CLASS_AMBIGUOUS`, `ROOM_COMPONENT_CLASS_MEMBERS_DIFFER`,
   `ROOM_EMPTY_CLASS_INVALID`, `ROOM_SLICE_SAME_CLASS`,
   `ROOM_SCOPE_NOT_COMPONENT_CLASS`, `ROOM_SLICE_ARC_UNSUPPORTED`, `ROOM_LAYER_INVALID`.
+  `arrange` (Design > Rooms > Arrange Rooms; typed geometry, no `ArrangeComponents` process call; live proof
+  pending): `rooms` (names; default every room bound to a component class), `region_nm` `[[x1,y1],[x2,y2]]` (else a
+  grid right of the board outline), `spacing_mm` (default 1), `layout` `grid` (default) or `row`. Each room and its
+  class members move as one rigid block (tracks/vias are not moved); rooms not selected are obstacles. Deltas are
+  multiples of 2540 nm (Altium lattice), so a re-plan is `no-change`. Output adds `arranged` (per room `delta_nm`,
+  `to_box_nm`, `members`), `moves` (`designator`, `from`/`to` `at_nm` + `rotation_udeg`), `target`, `board_box_nm`;
+  `apply_room_plan` writes the moves (refusing a member moved since the plan). `design.pcb.apply` with
+  `ETCH_FAULT_ARRANGE_AFTER_SAVE=1` fails an arrange after its save (byte-exact rollback proof). Errors:
+  `ROOM_ARRANGE_TARGET_REQUIRED`, `ROOM_ARRANGE_REGION_INVALID`, `ROOM_ARRANGE_REGION_TOO_SMALL`, `ROOM_ARRANGE_OVERLAP`,
+  `ROOM_ARRANGE_LAYOUT_INVALID`, `ROOM_ARRANGE_SPACING_INVALID`, `ROOM_ARRANGE_MEMBER_SHARED`,
+  `ROOM_ARRANGE_MEMBER_LOCKED`, `ROOM_ARRANGE_DUPLICATE_ROOM`.
 - `pcb.placement.plan`: read-only, deterministic placement proposal. Region: `room` (name; its component-class
   members are the default selection; the room layer picks the side) or `rectangle_nm` `[x1, y1, x2, y2]`; optional
   `designators`, `grid_mm` (default 0.5, relative to the board origin), `gap_mm` (default 0, courtyard to courtyard),

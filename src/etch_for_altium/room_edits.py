@@ -39,7 +39,8 @@ def apply_room_plan(collections: dict[str, list[dict[str, Any]]], plan: dict[str
     addresses. Refuses a foreign or unplanned result, an update of a room missing from the bundle, a create of a room
     or class that already exists, a member designator without a component resource and the removal of a class a room
     is still bound to. A slice's class ``update``/``remove`` edits move members out of the old class; a ``remove`` room
-    edit drops the room and moves the rooms below it up one priority place."""
+    edit drops the room and moves the rooms below it up one priority place. An arrange plan's ``moves`` write the
+    members' new poses (touched["components"]); a member whose pulled pose is not the plan's ``from`` is refused."""
     if plan.get("schema") != PLAN_SCHEMA:
         raise ValueError("not a pcb.room.plan result")
     if plan.get("status") != "planned":
@@ -151,6 +152,8 @@ def apply_room_plan(collections: dict[str, list[dict[str, Any]]], plan: dict[str
         if users:
             raise ValueError(f"component class {edit['name']!r} is still bound to room(s) {users}; remove the room in the same plan")
         classes.remove(row)
+    if plan.get("moves"):
+        touched["components"] = _move_members(collections, plan["moves"])
     return touched
 
 
@@ -177,3 +180,24 @@ def _edit_class_members(classes: list[dict[str, Any]], components: dict[str, dic
     row["ownership"] = "managed"
     if row["address"] not in touched["classes"]:
         touched["classes"].append(row["address"])
+
+
+def _move_members(collections: dict[str, list[dict[str, Any]]], moves: list[dict[str, Any]]) -> list[str]:
+    """An arrange plan's rigid member moves: write each ``to`` pose, refusing a missing/ambiguous designator or a
+    component whose pulled pose is not the plan's ``from`` (the board changed since the plan)."""
+    rows: dict[str, list[dict[str, Any]]] = {}
+    for row in collections.get("components", []):
+        rows.setdefault(row["spec"].get("designator"), []).append(row)
+    moved = []
+    for move in moves:
+        matches = rows.get(move["designator"], [])
+        if len(matches) != 1:
+            raise ValueError(f"component {move['designator']!r} is {'missing' if not matches else 'ambiguous'} in the pulled bundle")
+        spec = matches[0]["spec"]
+        if [list(spec.get("at_nm") or []), spec.get("rotation_udeg")] != [list(move["from"]["at_nm"]), move["from"]["rotation_udeg"]]:
+            raise ValueError(f"component {move['designator']!r} moved since the plan; pull again and re-plan")
+        spec["at_nm"] = list(move["to"]["at_nm"])
+        spec["rotation_udeg"] = move["to"]["rotation_udeg"]
+        matches[0]["ownership"] = "managed"
+        moved.append(matches[0]["address"])
+    return moved
