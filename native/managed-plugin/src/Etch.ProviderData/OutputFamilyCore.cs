@@ -30,7 +30,6 @@ public static class OutputFamilyCore
     private const string Files = "Generate Files";
     private const string Folder = "Folder Structure";
     private const string Pdf = "PDF";
-    private const string DefaultsOnly = "its settings live in Altium's properties form, whose stored record etch has not read back; a new output runs with Altium's defaults";
     private const string FormatUntyped = "the export format is chosen in Altium's properties form and is not a typed etch parameter (format is refused until a live readback shows a readable native parameter; see stored_parameters in the apply reply); a new output runs with Altium's default format";
 
     // Altium's stock "Test Points For Assembly" record (CSV, imperial, both sides).
@@ -82,9 +81,8 @@ public static class OutputFamilyCore
         // BOM_ReportManufacturing (Files Generated 0 on PCB and harness projects). BOM_Violations is BOMViolations.OUT (DocumentKind BOM).
         // Altium 26.12's factory refuses the "Report Board Stack" registration under both of its names, so it is not offered.
         new("report", "test-points", "Assembly", "Test Points For Assembly", "Test Point Report", "pcb", Files, Folder, TestPointRecord, ["Test Points"], TestPointSettings),
-        // GOST BOM extension (GOSTBOM.OUT, OUT_GOSTBOM: Name=GOSTBOM, DocumentKind=SCH, CanPropertiesForm=True,
-        // DefaultFolderName=GOSTBOM); typed outjob.discover reads it as "GOST BOM" on the project.
-        new("report", "gost-bom", "Report", "GOSTBOM", "GOST BOM", "project", Files, Folder, Aliases: ["GOST BOM"], Untyped: DefaultsOnly),
+        // GOST BOM (GOSTBOM.OUT, OUT_GOSTBOM) is not offered: run live its output batch failed with COMException
+        // "Interface not supported" (see NotRunnable).
 
         new("validation", "drc", "Validation", "Design Rules Check", "Design Rules Check", "pcb", Files, Folder, Aliases: ["DRC"]),
         new("validation", "erc", "Validation", "Electrical Rules Check", "Electrical Rules Check", "project", Files, Folder, Aliases: ["ERC"]),
@@ -113,12 +111,12 @@ public static class OutputFamilyCore
         new("mcad", "idf", "Export", "ExportIDF", "Export IDF", "pcb", Files, Folder),
         new("mcad", "dxf", "Export", "AutoCAD dwg/dxf PCB", "AutoCAD dwg/dxf File PCB", "pcb", Files, Folder, Aliases: ["AutoCAD PCB"]),
 
-        // Exporters with an OutJob output (AD26 survey): Ansys EDB (OUT_AnsysEDB, no properties form) and Altium's
-        // Universal Exporter (UniExporterPCBSaveAS.OUT / UniExporterSCHSaveAs.OUT, OUT_UniExporter, properties form),
-        // the only OutJob route to P-CAD ASCII, PADS Logic, HyperLynx, Specctra and the other Save As formats.
-        new("export", "ansys-edb", "Export", "AnsysEDB", "Ansys EDB", "pcb", Files, Folder, Untyped: "Ansys EDB has no properties form; a new output runs with Altium's defaults"),
-        new("export", "save-as-export-pcb", "Export", "Save As/Export PCB", "Save As/Export PCB", "pcb", Files, Folder, Untyped: FormatUntyped, ReadbackParameters: true),
-        new("export", "save-as-export-schematic", "Export", "Save As/Export Schematic", "Save As/Export Schematic", "project", Files, Folder, Untyped: FormatUntyped, ReadbackParameters: true),
+        // Altium's Universal Exporter (UniExporterPCBSaveAS.OUT / UniExporterSCHSaveAs.OUT, OUT_UniExporter, properties
+        // form), the only OutJob route to P-CAD ASCII, PADS Logic, HyperLynx, Specctra and the other Save As formats.
+        // Altium reads both new outputs back as generator "Universal Exporter" (live readback).
+        // Ansys EDB (OUT_AnsysEDB) is not offered: run live it opened a modal "Select Folder" window (see NotRunnable).
+        new("export", "save-as-export-pcb", "Export", "Save As/Export PCB", "Save As/Export PCB", "pcb", Files, Folder, Aliases: ["Universal Exporter"], Untyped: FormatUntyped, ReadbackParameters: true),
+        new("export", "save-as-export-schematic", "Export", "Save As/Export Schematic", "Save As/Export Schematic", "project", Files, Folder, Aliases: ["Universal Exporter"], Untyped: FormatUntyped, ReadbackParameters: true),
     ];
 
     public static readonly string[] Families = Members.Select(member => member.Family).Distinct().ToArray();
@@ -222,17 +220,26 @@ public static class OutputFamilyCore
     /// <summary>One stored outputer parameter as <see cref="StoredParameters"/> returns it.</summary>
     public sealed record StoredParameter(string Name, int Length, SortedDictionary<string, string> Fields, string? Text, bool Truncated);
 
-    /// <summary>Outputs <c>outjob.run</c> never runs (native OutputType -> etch print type): run live, each raised an
-    /// Altium "Error" message box that blocks Altium until its process is restarted. Not offered by plan/apply either.</summary>
-    public static readonly IReadOnlyDictionary<string, string> NotRunnable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    private const string ErrorBox = "raised a blocking Altium Error message box live";
+    private const string GostBom = "failed live in Altium's output batch with COMException \"Interface not supported\"";
+
+    /// <summary>An output <c>outjob.run</c> never runs: its etch type and why (what the output did when run live).</summary>
+    public sealed record NotRunnableOutput(string Type, string Reason);
+
+    /// <summary>Outputs <c>outjob.run</c> never runs (native OutputType -> etch type and reason): run live, each blocked
+    /// Altium or failed the run. Not offered by plan/apply either.</summary>
+    public static readonly IReadOnlyDictionary<string, NotRunnableOutput> NotRunnable = new Dictionary<string, NotRunnableOutput>(StringComparer.OrdinalIgnoreCase)
     {
-        ["Plane"] = "power-plane-set",
-        ["Harness Layout Drawing Print"] = "harness-layout-drawing",
-        ["PDF3D"] = "pdf3d",
+        ["Plane"] = new("power-plane-set", ErrorBox),
+        ["Harness Layout Drawing Print"] = new("harness-layout-drawing", ErrorBox),
+        ["PDF3D"] = new("pdf3d", ErrorBox),
+        ["GOSTBOM"] = new("gost-bom", GostBom),
+        ["GOST BOM"] = new("gost-bom", GostBom),
+        ["AnsysEDB"] = new("ansys-edb", "opened Altium's modal \"Select Folder\" window live, which blocks an unattended run"),
     };
 
-    /// <summary>One <see cref="NotRunnable"/> output found in a container: its OutJob index, name and native type.</summary>
-    public sealed record BlockedOutput(int Index, string Name, string NativeType, string Type);
+    /// <summary>One <see cref="NotRunnable"/> output found in a container: its OutJob index, name, native type, etch type and reason.</summary>
+    public sealed record BlockedOutput(int Index, string Name, string NativeType, string Type, string Reason);
 
     /// <summary>The <see cref="NotRunnable"/> outputs of the saved OutJob text that the container <paramref name="medium"/>
     /// holds (<c>OutputEnabled{n}_OutputMedium{m}</c> not 0, whatever <c>OutputEnabled{n}</c> says), per
@@ -254,10 +261,10 @@ public static class OutputFamilyCore
             foreach (var (key, nativeType) in keys)
             {
                 if (!key.StartsWith("OutputType", StringComparison.OrdinalIgnoreCase) || !int.TryParse(key["OutputType".Length..], out var index)
-                    || !NotRunnable.TryGetValue(nativeType, out var type))
+                    || !NotRunnable.TryGetValue(nativeType, out var blocked))
                     continue;
                 if (keys.GetValueOrDefault($"OutputEnabled{index}_OutputMedium{mediumIndex}") is { Length: > 0 } order && order != "0")
-                    found.Add(new BlockedOutput(index, keys.GetValueOrDefault($"OutputName{index}") ?? "", nativeType, type));
+                    found.Add(new BlockedOutput(index, keys.GetValueOrDefault($"OutputName{index}") ?? "", nativeType, blocked.Type, blocked.Reason));
             }
         }
         return found.OrderBy(item => item.Index).ToArray();

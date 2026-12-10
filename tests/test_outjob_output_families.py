@@ -27,7 +27,7 @@ def test_families_cover_the_netlisters_reports_validation_and_prints():
     netlists = {t for f, t in members if f == "netlist"}
     assert len(netlists) == 19  # racal wrote no file live (Files Generated: 0), so it is not offered
     assert {"edif", "pads", "orcad-pcb2", "protel", "wirelist"} <= netlists
-    assert {t for f, t in members if f == "report"} == {"single-pin-nets", "hierarchy", "test-points", "gost-bom"}  # cross-reference wrote no file live
+    assert {t for f, t in members if f == "report"} == {"single-pin-nets", "hierarchy", "test-points"}  # cross-reference wrote no file live
     assert {t for f, t in members if f == "validation"} == {
         "drc", "erc", "differences", "footprint-comparison", "configuration-compliance", "component-states", "bom-checks"}
     assert {"assembly-drawings", "pcb-prints", "drill-drawings", "harness-wiring-diagram"} <= {t for f, t in members if f == "print"}
@@ -331,6 +331,10 @@ def test_every_netlist_and_listing_report_declares_the_files_it_writes():
     assert ("report", "cross-reference") not in _members()
 
 
+# The reason outjob.run gives for a not-runnable output that raised Altium's blocking "Error" box live.
+ERROR_BOX = "raised a blocking Altium Error message box live"
+
+
 def _outjob(outputs, media=("Print Job", "PDF", "Folder Structure")):
     """A saved OutJob text in Altium's layout: one [OutputGroup1], its media, then each output with a per-medium
     value (the print order; 0 = not in that container)."""
@@ -353,8 +357,8 @@ def test_run_refuses_a_container_holding_a_print_that_blocks_altium():
                             {"text": text, "medium": "Folder Structure"}, {"text": text, "medium": "Video"}])["blocked"]
     assert found == [
         [{"index": 3, "name": "Harness Layout Drawing Prints", "native_type": "Harness Layout Drawing Print",
-          "type": "harness-layout-drawing"}],
-        [{"index": 2, "name": "Power-Plane Prints", "native_type": "Plane", "type": "power-plane-set"}],
+          "type": "harness-layout-drawing", "reason": ERROR_BOX}],
+        [{"index": 2, "name": "Power-Plane Prints", "native_type": "Plane", "type": "power-plane-set", "reason": ERROR_BOX}],
         [],   # neither is in this container
         [],   # not a declared container: outjob.run refuses it earlier with OUTPUT_MEDIUM_NOT_DECLARED
     ]
@@ -364,7 +368,7 @@ def test_a_blocked_print_counts_whatever_its_global_enable_flag_says():
     # Only the per-container value decides membership; a held print is refused even with OutputEnabled{n}=0.
     text = _outjob([("Plane", "Power-Plane Prints", 0, (0, 7, 0))])
     assert _check(blocked=[{"text": text, "medium": "PDF"}])["blocked"] == [
-        [{"index": 1, "name": "Power-Plane Prints", "native_type": "Plane", "type": "power-plane-set"}]]
+        [{"index": 1, "name": "Power-Plane Prints", "native_type": "Plane", "type": "power-plane-set", "reason": ERROR_BOX}]]
 
 
 def test_mcad_exchange_outputs_are_folder_files_with_their_readback_names():
@@ -386,7 +390,7 @@ def test_pdf3d_is_not_offered_and_a_run_holding_it_is_refused():
     assert ("print", "pdf3d") not in _members()
     text = _outjob([("PDF3D", "PDF3D", 1, (0, 1, 0)), ("ExportIDF", "Export IDF", 1, (0, 0, 1))])
     assert _check(blocked=[{"text": text, "medium": "PDF"}, {"text": text, "medium": "Folder Structure"}])["blocked"] == [
-        [{"index": 1, "name": "PDF3D", "native_type": "PDF3D", "type": "pdf3d"}], []]
+        [{"index": 1, "name": "PDF3D", "native_type": "PDF3D", "type": "pdf3d", "reason": ERROR_BOX}], []]
 
 
 def test_a_refused_run_creates_no_output_folder():
@@ -401,36 +405,59 @@ def test_a_refused_run_creates_no_output_folder():
     assert create < body.index("Directory.EnumerateFiles(outputDirectory")
 
 
-def test_gost_bom_ansys_edb_and_save_as_export_are_offered_with_their_factory_identity():
+def test_save_as_export_is_offered_with_its_factory_identity():
     members = _members()
     identity = lambda m: (m["category"], m["generator"], m["view"], m["source"], m["medium"])
-    assert identity(members[("report", "gost-bom")]) == ("Report", "GOSTBOM", "GOST BOM", "project", "Folder Structure")
-    assert {t for f, t in members if f == "export"} == {"ansys-edb", "save-as-export-pcb", "save-as-export-schematic"}
-    assert identity(members[("export", "ansys-edb")]) == ("Export", "AnsysEDB", "Ansys EDB", "pcb", "Folder Structure")
+    assert {t for f, t in members if f == "export"} == {"save-as-export-pcb", "save-as-export-schematic"}
     assert identity(members[("export", "save-as-export-pcb")]) == (
         "Export", "Save As/Export PCB", "Save As/Export PCB", "pcb", "Folder Structure")
     assert identity(members[("export", "save-as-export-schematic")]) == (
         "Export", "Save As/Export Schematic", "Save As/Export Schematic", "project", "Folder Structure")
-    # None of them has a typed setting or a stock record: Altium's own defaults run.
-    for key in [("report", "gost-bom"), ("export", "ansys-edb"), ("export", "save-as-export-pcb"), ("export", "save-as-export-schematic")]:
+    # Neither has a typed setting or a stock record: Altium's own defaults run.
+    for key in [("export", "save-as-export-pcb"), ("export", "save-as-export-schematic")]:
         assert members[key]["settings"] == [] and members[key]["record"] is None, key
-    # The Save As/Export outputs report how Altium stores their format choice; the others do not.
+    # The Save As/Export outputs report how Altium stores their format choice; no other member does.
     assert {key for key, m in members.items() if m["readback_parameters"]} == {
         ("export", "save-as-export-pcb"), ("export", "save-as-export-schematic")}
 
 
+def test_save_as_export_outputs_read_back_as_universal_exporter():
+    # Live (OUTJOB-KINDS-LIVE1): Altium reads a new Save As/Export PCB or Schematic output back as generator
+    # "Universal Exporter"; apply must count that as the same output, not fail with OUTJOB_OUTPUT_NOT_READ_BACK.
+    rows = _check(cases=[
+        {"family": "export", "type": "save-as-export-pcb", "natives": ["Save As/Export PCB", "Universal Exporter", "UniversalExporter", "AnsysEDB"]},
+        {"family": "export", "type": "save-as-export-schematic", "natives": ["Save As/Export Schematic", "Universal Exporter", "GOSTBOM"]},
+    ])["cases"]
+    assert [r["same_generator"] for r in rows] == [[True, True, True, False], [True, True, False]]
+
+
+def test_gost_bom_and_ansys_edb_are_not_offered_and_a_run_holding_them_is_refused_with_the_reason():
+    # Live (OUTJOB-KINDS-LIVE1): a GOST BOM run failed in the native output batch with COMException "Interface not
+    # supported"; an Ansys EDB run opened Altium's modal "Select Folder" window and the job failed.
+    members = _members()
+    assert ("report", "gost-bom") not in members and ("export", "ansys-edb") not in members
+    text = _outjob([("GOSTBOM", "GOST BOM", 1, (0, 0, 1)), ("AnsysEDB", "Ansys EDB", 1, (0, 0, 2)),
+                    ("Assembly", "Assembly Drawings", 1, (0, 1, 0))])
+    found = _check(blocked=[{"text": text, "medium": "Folder Structure"}, {"text": text, "medium": "PDF"}])["blocked"]
+    assert [[(o["index"], o["native_type"], o["type"]) for o in c] for c in found] == [
+        [(1, "GOSTBOM", "gost-bom"), (2, "AnsysEDB", "ansys-edb")], []]
+    gost, edb = found[0]
+    assert "Interface not supported" in gost["reason"]
+    assert "Select Folder" in edb["reason"]
+    # Altium also names the GOST BOM output "GOST BOM"; that spelling is refused as well.
+    spaced = _outjob([("GOST BOM", "GOST BOM", 1, (0, 0, 1))])
+    assert [o["type"] for o in _check(blocked=[{"text": spaced, "medium": "Folder Structure"}])["blocked"][0]] == ["gost-bom"]
+
+
 def test_settings_on_outputs_without_typed_settings_are_refused_and_format_is_named():
     rows = _check(cases=[
-        {"family": "report", "type": "gost-bom", "settings": {"template": "a"}},
-        {"family": "export", "type": "ansys-edb", "settings": {"units": "metric"}},
         {"family": "export", "type": "save-as-export-pcb", "settings": {"format": "p-cad-ascii"}},
         {"family": "export", "type": "save-as-export-schematic", "settings": {"format": "pads-logic"}},
-        {"family": "export", "type": "ansys-edb"},
+        {"family": "export", "type": "save-as-export-pcb"},
     ])["cases"]
-    assert [r["error"] for r in rows] == ["OUTPUT_SETTINGS_NOT_TYPED"] * 4 + [None]
-    assert "takes no settings" in rows[0]["message"]
-    assert "format" in rows[2]["message"] and "properties form" in rows[2]["message"]
-    assert "format" in rows[3]["message"]
+    assert [r["error"] for r in rows] == ["OUTPUT_SETTINGS_NOT_TYPED"] * 2 + [None]
+    assert "format" in rows[0]["message"] and "properties form" in rows[0]["message"]
+    assert "format" in rows[1]["message"]
     # Members that keep typed settings still name an unknown one as before.
     assert _check(cases=[{"family": "netlist", "type": "edif", "settings": {"x": "y"}}])["cases"][0]["error"] == "OUTPUT_SETTING_UNSUPPORTED"
 

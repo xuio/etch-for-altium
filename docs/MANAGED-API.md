@@ -5269,7 +5269,7 @@ supported ones.
 - `netlist` (19, container `Folder Structure`, source the project): `edif`, `pads`, `orcad-pcb2`, `protel`,
   `protel2`, `multiwire`, `wirelist`, `cadnetix`, `calay`, `eesof`, `intergraph`, `mentor-boardstation`, `pcad`,
   `pcadnlt`, `pcad-pcb`, `rinf`, `scicards`, `tango`, `telesis`.
-- `report` (4, `Folder Structure`): `single-pin-nets`, `hierarchy`, `gost-bom` (project) and `test-points`
+- `report` (3, `Folder Structure`): `single-pin-nets`, `hierarchy` (project) and `test-points`
   (the board; typed `settings`: `units` `metric|imperial`, `formats` list of `csv|text|ipc|spreadsheet`, `sides`
   list of `top|bottom`, written into the outputer's record over Altium's stock record and read back; drift is planned
   as `set-settings` with field, expected and current).
@@ -5297,28 +5297,30 @@ supported ones.
   back as `ExportSTEP` and a DXF output as `AutoCAD PCB`; both count as the same generator. `pcb.export` with
   `format` `parasolid`, `vrml` or `idf` plus `project_path`, `outjob_path`, `output_directory` and `output_medium` runs
   such an OutJob (`dxf` keeps its own route with a DXF readback).
-- `export` (3, container `Folder Structure`): `ansys-edb` (Altium's `AnsysEDB` output, the board),
-  `save-as-export-pcb` (`Save As/Export PCB`, the board) and `save-as-export-schematic` (`Save As/Export Schematic`,
-  the project). With `report`/`gost-bom` (Altium's `GOSTBOM` output of the GOST BOM extension, the project) they take
+- `export` (2, container `Folder Structure`): `save-as-export-pcb` (`Save As/Export PCB`, the board) and
+  `save-as-export-schematic` (`Save As/Export Schematic`, the project). Altium reads both back as generator
+  `Universal Exporter`, which counts as the same output. They take
   no settings: a new output runs with Altium's defaults, and any `settings` entry fails with 400
   `OUTPUT_SETTINGS_NOT_TYPED` naming the refused keys and the reason. The Save As/Export format (P-CAD ASCII, PADS
   Logic, HyperLynx, Specctra, ...) is chosen in Altium's properties form and is not a typed parameter: `format` is
   refused until a live readback shows that Altium stores it as a readable native parameter. To show how it is stored,
   the apply readback of the two Save As/Export outputs carries `stored_parameters` (per outputer parameter: `name`,
   `length`, the first 40 `key=value` `fields` with values cut to 120 characters, or `text` for a value without
-  fields, and `truncated`). None of the four has been run live yet; a run that raises an Altium save, Excel or error
-  window will be added to the not-runnable outputs.
+  fields, and `truncated`); live, a new Universal Exporter output stores no parameters. Not offered: GOST BOM
+  (`GOSTBOM`) and Ansys EDB (`AnsysEDB`); `outjob.run` refuses a container holding either (below).
 
 Not offered: the board stack report and BOM checks (Altium 26.12's outputer factory refuses both registrations;
 `bom.validate` covers the BOM checks), and two outputs Altium accepts but that wrote no file live (`Files Generated: 0`
 in the status report, each in its own container): the Racal netlist and the component cross reference report. Also
 not offered: the power-plane print set, the harness layout drawing print and the 3D PDF (`PDF3D`). Run live, each in a
 PDF container, all three raised an Altium `Error` message box that blocks Altium until its process is restarted (the dialog monitor
-records a `DIALOG_POLICY_UNKNOWN` incident and hard-stops the instance; etch never clicks the box). `outjob.run` (also
+records a `DIALOG_POLICY_UNKNOWN` incident and hard-stops the instance; etch never clicks the box). Nor GOST BOM
+(`GOSTBOM`/`GOST BOM`: its run failed in Altium's output batch with COMException "Interface not supported") or Ansys
+EDB (`AnsysEDB`: its run opened Altium's modal "Select Folder" window and the job failed). `outjob.run` (also
 through `bom.export`, `change_set.apply`, `design.state.apply`) refuses a container that holds one of them in the saved
-OutJob (native type `Plane`, `Harness Layout Drawing Print` or `PDF3D` with a non-zero `OutputEnabled{n}_OutputMedium{m}`, whatever
+OutJob (native type `Plane`, `Harness Layout Drawing Print`, `PDF3D`, `GOSTBOM`, `GOST BOM` or `AnsysEDB` with a non-zero `OutputEnabled{n}_OutputMedium{m}`, whatever
 its global enable flag) with 422 `OUTJOB_OUTPUT_NOT_RUNNABLE` before it compiles or runs anything; `details.output_medium`
-and `details.outputs` (`index`, `name`, `native_type`, `type`). Remove the output from that container, or move it to a
+and `details.outputs` (`index`, `name`, `native_type`, `type`, `reason`). Remove the output from that container, or move it to a
 container of its own and run that one in Altium by hand.
 Several outputs for one missing container plan one `add-container`.
 

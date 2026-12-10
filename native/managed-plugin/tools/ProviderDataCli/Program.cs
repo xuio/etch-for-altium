@@ -564,7 +564,7 @@ static int Run(string[] args)
                 // OutputFamilyCore.BlockedInMedium: the not-runnable outputs a container of a saved OutJob text holds.
                 var blocked = new JsonArray((spec["blocked"] as JsonArray ?? []).Select(item => (JsonNode?)new JsonArray(
                     OutputFamilyCore.BlockedInMedium(item!["text"]!.GetValue<string>(), item["medium"]!.GetValue<string>())
-                        .Select(found => (JsonNode?)new JsonObject { ["index"] = found.Index, ["name"] = found.Name, ["native_type"] = found.NativeType, ["type"] = found.Type }).ToArray())).ToArray());
+                        .Select(found => (JsonNode?)new JsonObject { ["index"] = found.Index, ["name"] = found.Name, ["native_type"] = found.NativeType, ["type"] = found.Type, ["reason"] = found.Reason }).ToArray())).ToArray());
                 // OutputFolderCore.LeftToAction: which (action, field, value) the host's declared-path walk leaves to the action.
                 var leftToAction = new JsonArray((spec["left_to_action"] as JsonArray ?? []).Select(item =>
                     (JsonNode?)OutputFolderCore.LeftToAction(item!["action"]!.GetValue<string>(), item["key"]!.GetValue<string>(), item["value"]!.GetValue<string>())).ToArray());

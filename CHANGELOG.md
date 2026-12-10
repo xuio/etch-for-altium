@@ -16,6 +16,11 @@ which always share one version number.
   (`OUTPUT_SETTINGS_NOT_TYPED` refuses any): `report`/`gost-bom` (GOST BOM), and a new `export` family with
   `ansys-edb`, `save-as-export-pcb` and `save-as-export-schematic` (Altium's Universal Exporter). The Save As/Export
   format is not typed (`format` is refused); the apply readback of those two lists the outputer's `stored_parameters`.
+- Fixed (OUTJOB-KINDS-FIX2, live findings): `save-as-export-pcb`/`-schematic` apply no longer rolls back with
+  `OUTJOB_OUTPUT_NOT_READ_BACK` (Altium reads both back as `Universal Exporter`). `gost-bom` and `ansys-edb` are no
+  longer offered: run live, GOST BOM failed with COMException "Interface not supported" and Ansys EDB opened a modal
+  "Select Folder" window; `outjob.run` refuses a container holding either with `OUTJOB_OUTPUT_NOT_RUNNABLE`, whose
+  `details.outputs` now carry a `reason` per output.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
