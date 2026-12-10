@@ -7,6 +7,9 @@ which always share one version number.
 
 ### Added
 
+- Schematic unions (S14): read-only `schematic.unions.inspect` lists each SchDoc `UnionIndex` group with its
+  member records (read through the public `ExportToParameters` record). Create/break is not offered: the public
+  schematic object API has no union write route.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
@@ -14,7 +17,6 @@ which always share one version number.
   `ALTIUM_QUALIFICATION_RECORD` and the list of ids; without `--record` a revoke behaves as before. The same flag is
   reachable through `etch_exec` (`upgrade`), and a selective revoke reaches the plugin as op
   `revoke-manual-records` with `select` [{`at`, `families`, `reason`}] (older plugins refuse it).
-
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
