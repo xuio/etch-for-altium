@@ -92,6 +92,10 @@ which always share one version number.
   in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
 
 ### Added
+- Copper checkpoints (CHECKPOINT-1, H182): every clean apply-copper step with `--state` keeps a checkpoint (board
+  sha256 + state copy, last 10) beside the state file; new `etch rollback-copper --state` / `etch_rollback_copper`
+  rolls board copper and state back to the last (or a named) checkpoint, hash-verified, refusing a board changed
+  outside etch unless forced. New error codes `COPPER_CHECKPOINT_*`.
 - Offline copper check ([docs/COPPER-WORKFLOW.md](docs/COPPER-WORKFLOW.md#copper-check)): `etch copper check`
   / `etch_copper_check` check pulled copper without Altium and name rows as native DRC kinds (Clearance,
   ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DanglingVia, DiffPairsRouting with a

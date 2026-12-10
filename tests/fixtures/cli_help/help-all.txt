@@ -81,6 +81,7 @@ Release and evidence:
   review-queue      Build a hash-bound agent review queue from native design...
   plan-copper       Three-way copper plan
   apply-copper      Apply an applicable copper plan to a candidate PcbDoc
+  rollback-copper   Roll copper + state back to the last clean checkpoint
   restore-copper    Undo one apply-copper from its receipt
 
 Lab and internal:

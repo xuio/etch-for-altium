@@ -131,6 +131,37 @@ prior content (or is removed when the apply created it). A board that changed si
 apply, earlier restore) is refused with `COPPER_RESTORE_BOARD_CHANGED` and left as it is: pull + plan to see the
 difference, or restore the later receipt first. A receipt without a backup is `COPPER_RESTORE_RECEIPT_INVALID`.
 
+## Checkpoints and rollback (H182)
+
+With `--state`, every clean copper step (an apply or partial apply that lands with no blocking DRC row and a complete
+DRC delta) keeps a checkpoint beside the state file in `<state>.checkpoints/`: the board sha256, a byte copy of the
+state file with its sha256, the step, the plan hash and the time. The last 10 are kept (`--checkpoint-keep N`, MCP
+`checkpoint_keep`; 0 keeps none). The apply reply carries `checkpoint`: `{status: "written", id, board_sha256,
+state_sha256, ...}` or `{status: "skipped", reason}` (`blocking_drc`, `no_state`, `disabled`). Nothing goes into
+the board. To go back to the last clean checkpoint, or to a named one:
+
+```
+etch rollback-copper --state <state> [--checkpoint <id>] [--force]
+etch rollback-copper --state <state> --list
+```
+
+(MCP `etch_rollback_copper` with `state`, `checkpoint`, `force`, `list`). The board bytes come from the native
+pre-write backups every later apply already left (each recorded with its hash): the newest backup that hashes to the
+checkpoint is copied back through the same hash-checked native restore, the board is re-pulled and its hash compared,
+then the state copy is put back and its hash compared. The reply has `board` (`restored` or `unchanged` when the board
+already is at the checkpoint), `board_sha256`, `state_sha256`, `backup`, `forced`. Refusals leave board and state as
+they are: `COPPER_CHECKPOINT_BOARD_DIRTY` (the board changed since the last etch copper step; `--force` discards
+that change), `COPPER_CHECKPOINT_BYTES_MISSING`, `COPPER_CHECKPOINT_NONE`, `COPPER_CHECKPOINT_NOT_FOUND`.
+`restore-copper` keeps the checkpoint index in step.
+
+When `COPPER_CHECKPOINT_BYTES_MISSING` happens: etch keeps no copy of its own; a checkpoint's board bytes exist only
+once a later etch copper write has made its native pre-write backup of them (the index remembers the last 200
+backups). So a rollback whose target is the newest checkpoint, with the board changed outside etch since then and no
+etch apply after it, has no bytes to restore (it needs `--force`, then refuses with this code); so does a target
+whose backup aged out of those 200. Board and state stay as they are; recover by hand (Altium history / version
+control) or re-plan from the current board. A backup file deleted or rewritten after it was recorded is not caught
+here: the native restore checks its hash and fails without writing (`COPPER_ROLLBACK_BACKUP_MISMATCH`).
+
 ## Hand edits
 
 When the agent is stuck, the user may open the board and move, add or delete copper by hand. Nothing special is
