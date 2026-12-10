@@ -163,6 +163,9 @@ which always share one version number.
 
 ### Fixed
 
+- `schematic.junctions.cross.apply` `split_t`: the new wire copies the source wire's colour and line width (typed
+  `SetState_Color` / `SetState_LineWidth`) instead of Altium's default style (live finding S13-JUNCTIONS-LIVE1:
+  8388608 / 1 vs 255 / 2); the reopen readback checks it (`style_mismatches`) and the reply lists `new_wires`.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

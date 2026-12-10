@@ -3584,11 +3584,12 @@ lists every 4-way crossing (a point interior to two wires) in the Altium-free co
 `schematic.junctions.cross.apply` {`path`, `if_hash`, `mode`, `grid`?, `out_dir`?, `fault_after`?} re-plans on the live
 document: `junction` adds a junction at every crossing without one, `unjunction` removes the junction of every
 crossing that has one, `split_t` cuts wire B at each junctioned crossing and re-routes its rest one `grid` step along
-wire A, so the crossing becomes two T junctions (the new wire has the default wire style). Refusals: 409 `SHA256_MISMATCH`, 400 `CROSS_MODE_INVALID`,
+wire A, so the crossing becomes two T junctions (the new wire copies the source wire's colour and line width through the typed
+`SetState_Color` / `SetState_LineWidth`; the reply lists them under `new_wires` with the source values). Refusals: 409 `SHA256_MISMATCH`, 400 `CROSS_MODE_INVALID`,
 400 `CROSS_GRID_INVALID`, 422 `CROSS_CONFLICTS` (`CROSS_NO_ROOM`, `CROSS_NEW_TOUCH`, `CROSS_NOT_ORTHOGONAL`,
 `CROSS_WIRE_SHARED`), 422 `CROSS_OBJECT_ID_AMBIGUOUS`, 409 `UNSAVED_DOCUMENT_CHANGES`; no target = `noop` without a
 save. Writes use `RemoveSchObject`, `SchObjectFactory` + `RegisterSchObjectInContainer` and `SetState_Vertex`, then
-safe-save, close, reopen and compare every wire and junction with the expected set (`CROSS_READBACK_MISMATCH`); any
+safe-save, close, reopen and compare every wire, junction and new-wire style with the expected set (`CROSS_READBACK_MISMATCH`, `style_mismatches`); any
 failure restores the backup byte-exactly (422 `CROSS_APPLY_ROLLED_BACK`, else 500 `ROLLBACK_FAILED`). Receipt
 `out_dir/cross-receipt.json`; test-only `fault_after` `save`|`readback` or env `ETCH_FAULT_CROSS_AFTER_SAVE=1`
 (`CROSS_FAULT_INJECTED`). Status: code, live pending.

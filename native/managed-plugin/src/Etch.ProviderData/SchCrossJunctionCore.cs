@@ -92,14 +92,18 @@ public static class SchCrossJunctionCore
         result["status"] = targets.Count == 0 ? "noop" : "apply";
         result["add_junctions"] = new JsonArray(addJunctions.Select(j => (JsonNode)Pair(j)).ToArray());
         result["remove_junctions"] = new JsonArray(removeJunctions.Select(j => (JsonNode)j).ToArray());
-        result["splits"] = new JsonArray(splits.Select(s => (JsonNode)new JsonObject { ["wire"] = s.Wire, ["segment"] = s.Segment, ["keep"] = Vertices(s.Keep), ["add"] = Vertices(s.Add) }).ToArray());
+        result["splits"] = new JsonArray(splits.Select(s => (JsonNode)new JsonObject { ["wire"] = s.Wire, ["segment"] = s.Segment, ["keep"] = Vertices(s.Keep), ["add"] = Vertices(s.Add), ["style"] = Style(input, s.Wire) }).ToArray());
         var expectedWires = wires.Where(w => splits.All(s => s.Wire != w.Id)).Select(w => w.V).Concat(splits.SelectMany(s => new[] { s.Keep, s.Add })).Select(Key).Order(StringComparer.Ordinal);
         var expectedJunctions = Junctions(input).Where(j => !removeJunctions.Contains(j.Id)).Select(j => (j.X, j.Y)).Concat(addJunctions).Select(j => Key([j])).Order(StringComparer.Ordinal);
-        result["expected"] = new JsonObject { ["wires"] = Strings(expectedWires), ["junctions"] = Strings(expectedJunctions) };
+        // split_t: the new wire carries the source wire's colour and line width (readback-checked by Verify).
+        var styles = new JsonArray(splits.Select(s => (Split: s, Style: Style(input, s.Wire))).Where(t => t.Style is not null)
+            .Select(t => (JsonNode)new JsonObject { ["wire"] = Key(t.Split.Add), ["color"] = t.Style!["color"]!.GetValue<long>(), ["line_width"] = t.Style["line_width"]!.GetValue<long>() }).ToArray());
+        result["expected"] = new JsonObject { ["wires"] = Strings(expectedWires), ["junctions"] = Strings(expectedJunctions), ["styles"] = styles };
         return result;
     }
 
-    /// <summary><c>{ expected: { wires, junctions }, readback: { wires, junctions } }</c> -> multiset differences.</summary>
+    /// <summary><c>{ expected: { wires, junctions, styles? }, readback: { wires, junctions } }</c> -> multiset differences plus,
+    /// per expected style, the new wire's read-back colour/line width (<c>new_wires</c>) and any that differ (<c>style_mismatches</c>).</summary>
     public static JsonObject Verify(JsonObject input)
     {
         var expected = input["expected"]!.AsObject();
@@ -108,11 +112,26 @@ public static class SchCrossJunctionCore
         var junctions = Junctions(readback).Select(j => Key([(j.X, j.Y)])).ToList();
         var (missingWires, extraWires) = Diff(expected["wires"]!.AsArray().Select(n => n!.GetValue<string>()).ToList(), wires);
         var (missingJunctions, extraJunctions) = Diff(expected["junctions"]!.AsArray().Select(n => n!.GetValue<string>()).ToList(), junctions);
+        var newWires = new JsonArray();
+        var mismatches = new JsonArray();
+        foreach (var style in (expected["styles"]?.AsArray() ?? []).Select(n => n!.AsObject()))
+        {
+            var key = style["wire"]!.GetValue<string>();
+            var (color, width) = (style["color"]!.GetValue<long>(), style["line_width"]!.GetValue<long>());
+            foreach (var node in (readback["wires"]?.AsArray() ?? []).Select(n => n!.AsObject()).Where(w => Key(SchCoordRoundCore.Wires(new JsonObject { ["wires"] = new JsonArray(w.DeepClone()) })[0].V) == key))
+            {
+                var row = new JsonObject { ["wire"] = key, ["color"] = node["color"]?.GetValue<long>(), ["line_width"] = node["line_width"]?.GetValue<long>(), ["source_color"] = color, ["source_line_width"] = width };
+                newWires.Add(row);
+                if (node["color"]?.GetValue<long>() != color || node["line_width"]?.GetValue<long>() != width)
+                    mismatches.Add(row.DeepClone());
+            }
+        }
         return new JsonObject
         {
-            ["ok"] = missingWires.Count + extraWires.Count + missingJunctions.Count + extraJunctions.Count == 0,
+            ["ok"] = missingWires.Count + extraWires.Count + missingJunctions.Count + extraJunctions.Count + mismatches.Count == 0,
             ["missing_wires"] = Strings(missingWires), ["extra_wires"] = Strings(extraWires),
             ["missing_junctions"] = Strings(missingJunctions), ["extra_junctions"] = Strings(extraJunctions),
+            ["new_wires"] = newWires, ["style_mismatches"] = mismatches,
         };
     }
 
@@ -148,6 +167,14 @@ public static class SchCrossJunctionCore
     private static string Key((long X, long Y)[] vertices) => string.Join(";", vertices.Select(v => $"{v.X},{v.Y}"));
 
     private static JsonArray Pair((long X, long Y) p) => [p.X, p.Y];
+
+    /// <summary><c>{ color, line_width }</c> of the input wire <paramref name="id"/> when it carries both, else null.</summary>
+    private static JsonObject? Style(JsonObject input, string id)
+    {
+        var wire = (input["wires"]?.AsArray() ?? []).Select(n => n!.AsObject()).Single(w => w["id"]?.GetValue<string>() == id);
+        return wire["color"] is null || wire["line_width"] is null ? null
+            : new JsonObject { ["color"] = wire["color"]!.GetValue<long>(), ["line_width"] = wire["line_width"]!.GetValue<long>() };
+    }
 
     private static JsonArray Vertices((long X, long Y)[] v) => new(v.Select(p => (JsonNode)Pair(p)).ToArray());
 

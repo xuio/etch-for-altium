@@ -117,6 +117,12 @@ internal static class SchematicJunctionCrossActions
                 SetVertices(wire, split["keep"]!.AsArray());
                 var added = (SCH.ISch_Polygon)Created(SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("eWire"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")), "eWire");
                 SetVertices(added, split["add"]!.AsArray());
+                // The new wire keeps the source wire's colour and line width (Altium's eCreate_Default style otherwise).
+                if (split["style"] is JsonObject style)
+                {
+                    ((SCH.ISch_GraphicalObject)added).SetState_Color((int)style["color"]!.GetValue<long>());
+                    added.SetState_LineWidth((int)style["line_width"]!.GetValue<long>());
+                }
                 schematic.RegisterSchObjectInContainer(added);
                 wire.GraphicallyInvalidate();
             }
@@ -142,7 +148,7 @@ internal static class SchematicJunctionCrossActions
             var reread = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
             var verify = SchCrossJunctionCore.Verify(new JsonObject { ["expected"] = decision["expected"]!.DeepClone(), ["readback"] = Input(reread, path, null, null) });
             if (!verify["ok"]!.GetValue<bool>())
-                throw new ApiException(422, "CROSS_READBACK_MISMATCH", "Reopened SchDoc wires/junctions differ from the expected set.", verify);
+                throw new ApiException(422, "CROSS_READBACK_MISMATCH", "Reopened SchDoc wires/junctions/new-wire styles differ from the expected set.", verify);
             if (fault == "readback")
                 throw new ApiException(422, "CROSS_FAULT_INJECTED", "Deliberate fault after the reopen readback.", new { fault_after = fault, saved_sha256 = Round.Hash(path) });
             var output = Round.Hash(path);
@@ -150,6 +156,7 @@ internal static class SchematicJunctionCrossActions
             {
                 ["action"] = "schematic.junctions.cross.apply", ["path"] = path, ["mode"] = mode, ["grid"] = grid, ["input_sha256"] = input, ["output_sha256"] = output, ["backup"] = backup,
                 ["targets"] = decision["targets"]!.DeepClone(), ["add_junctions"] = decision["add_junctions"]!.DeepClone(), ["remove_junctions"] = decision["remove_junctions"]!.DeepClone(), ["splits"] = decision["splits"]!.DeepClone(),
+                ["new_wires"] = verify["new_wires"]!.DeepClone(),
             };
             string? receiptPath = null;
             if (outDir is not null)
@@ -186,7 +193,7 @@ internal static class SchematicJunctionCrossActions
         }
     }
 
-    /// <summary>Core input <c>{ wires: [{id, vertices}], junctions: [{id, x, y}] }</c> from the typed readback.</summary>
+    /// <summary>Core input <c>{ wires: [{id, vertices, color, line_width}], junctions: [{id, x, y}] }</c> from the typed readback.</summary>
     private static JsonObject Input(SCH.ISch_Document schematic, string path, Dictionary<string, List<SCH.ISch_GraphicalObject>>? located, Dictionary<string, List<SCH.ISch_Polygon>>? polygons)
     {
         var (points, wires) = Round.Collect(schematic, path, located, polygons);

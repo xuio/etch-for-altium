@@ -90,3 +90,28 @@ def test_verify_compares_wire_and_junction_multisets():
     assert ok["ok"] is True
     bad = run_json("cross-junctions-verify", {"expected": expected, "readback": {"wires": [A, B], "junctions": [J]}})
     assert bad["ok"] is False and bad["extra_junctions"] == ["500000,0"]
+
+
+def test_split_t_new_wire_copies_source_wire_style():
+    # Live finding S13-JUNCTIONS-LIVE1: the new wire came back with Altium's default style (8388608 / 1).
+    source = {**B, "color": 255, "line_width": 2}
+    result = decide("split_t", [A, source], [J])
+    split = result["splits"][0]
+    assert split["style"] == {"color": 255, "line_width": 2}
+    key = ";".join(f"{x},{y}" for x, y in split["add"])
+    assert result["expected"]["styles"] == [{"wire": key, "color": 255, "line_width": 2}]
+    expected = result["expected"]
+    junctions = [{"id": f"J{i}", "x": int(k.split(",")[0]), "y": int(k.split(",")[1])} for i, k in enumerate(expected["junctions"])]
+    keep = {"id": "B1", "vertices": split["keep"], "color": 255, "line_width": 2}
+    added = {"id": "B2", "vertices": split["add"], "color": 255, "line_width": 2}
+    ok = run_json("cross-junctions-verify", {"expected": expected, "readback": {"wires": [A, keep, added], "junctions": junctions}})
+    assert ok["ok"] is True and ok["style_mismatches"] == []
+    assert ok["new_wires"] == [{"wire": key, "color": 255, "line_width": 2, "source_color": 255, "source_line_width": 2}]
+    default = {**added, "color": 8388608, "line_width": 1}
+    bad = run_json("cross-junctions-verify", {"expected": expected, "readback": {"wires": [A, keep, default], "junctions": junctions}})
+    assert bad["ok"] is False
+    assert bad["style_mismatches"] == [{"wire": key, "color": 8388608, "line_width": 1, "source_color": 255, "source_line_width": 2}]
+
+
+def test_split_t_unstyled_source_expects_no_style():
+    assert decide("split_t", [A, B], [J])["splits"][0]["style"] is None

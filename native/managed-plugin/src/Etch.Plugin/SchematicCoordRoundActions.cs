@@ -221,7 +221,12 @@ internal static class SchematicCoordRoundActions
                         var vertex = SCH.ISch_PolygonHelper.GetState_Vertex(wire, index);
                         vertices.Add(new JsonArray((long)vertex.X, (long)vertex.Y));
                     }
-                    wires.Add(new JsonObject { ["id"] = handle, ["vertices"] = vertices });
+                    // Colour and line width ride along for schematic.junctions.cross split_t (the round core ignores them).
+                    wires.Add(new JsonObject
+                    {
+                        ["id"] = handle, ["vertices"] = vertices,
+                        ["color"] = (long)SCH.ISch_GraphicalObjectHelper.GetState_Color(wire), ["line_width"] = (long)SCH.ISch_PolygonHelper.GetState_LineWidth(wire),
+                    });
                     if (polygons is not null)
                         (polygons.TryGetValue(handle, out var list) ? list : polygons[handle] = []).Add(wire);
                 }
