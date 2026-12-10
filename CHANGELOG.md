@@ -84,6 +84,14 @@ which always share one version number.
   / `etch_copper_check` check pulled copper without Altium and name rows as native DRC kinds (Clearance,
   ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DanglingVia, DiffPairsRouting with a
   pad-to-pad through-path uncoupled length); lengths need units; capped rows, `--out` for all; exit 0/1/2.
+- Offline routing context (`etch copper`, [docs/CLI-REFERENCE.md](docs/CLI-REFERENCE.md)): `etch copper digest`
+  prints a ~2 kB board digest from a saved `pcb.routing.context` reply (+ optional pull-copper reply); `--nets`,
+  `--parts`, `--region` print capped rows (`--limit`, `--page N` with a `next: --page` hint on a cut);
+  `etch copper freemap` prints the free intervals per row for a track width + clearance. Lengths need units.
+- Copper apply partial mode (APPLY-PARTIAL1, H182): `etch apply-copper --partial` / MCP `partial: true` lands the nets
+  that verify and returns per-net failures (op error, readback mismatch, gate DRC rows mapped to the net) as
+  `failed_nets` rows (net, stage, code, reason, dropped ops) with `status: partial`; board-level failures still
+  roll back the whole write. The state file records only landed nets, so the next plan shows the failed nets.
 - Copper IR vias carry optional `tent_top` / `tent_bottom` (solder-mask tenting, default false = untented,
   absent = byte-identical old IR): plan shows a tent change as an `update` op, `design.pcb.copper.apply` sets the
   native via tenting and the pull reads it back; bad values fail with `COPPER_VIA_TENT_INVALID` (TENT-1).

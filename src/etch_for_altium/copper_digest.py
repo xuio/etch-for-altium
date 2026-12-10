@@ -271,7 +271,7 @@ def _pad_line(p: Pad) -> str:
     return f"{p.ref} {p.net or '-'} {p.layer[:3]} {_xy(*p.centre)} {_mm(p.r - p.l)}x{_mm(p.t - p.b)}"
 
 
-def query_nets(board: Board, nets: list[str], limit: int = DEFAULT_LIMIT) -> str:
+def query_nets(board: Board, nets: list[str], limit: int = DEFAULT_LIMIT, page: int = 1) -> str:
     known = {n.casefold(): n for n in board.nets()}
     missing = [n for n in nets if n.casefold() not in known]
     if missing:
@@ -291,16 +291,16 @@ def query_nets(board: Board, nets: list[str], limit: int = DEFAULT_LIMIT) -> str
                   f" len {r['length']}mm" for r in board.open_rows if r.get("net") == net]
         lines += [f"  track {L[:3]} {_xy(a, b)}->{_xy(c, d)} w{_mm(w)}" for n, L, a, b, c, d, w in board.tracks if n == net]
         lines += [f"  via {_xy(x, y)} d{_mm(d)}/h{_mm(h)}" for n, x, y, d, h, *_ in board.vias if n == net]
-    return "\n".join(_cap_rows(lines, limit))
+    return "\n".join(_cap_rows(lines, limit, page))
 
 
-def query_parts(board: Board, names: list[str] | None, limit: int = DEFAULT_LIMIT) -> str:
+def query_parts(board: Board, names: list[str] | None, limit: int = DEFAULT_LIMIT, page: int = 1) -> str:
     parts = board.parts()
     if not names:
         rows = [f"{ref}@{_xy(*_centroid(p))} {_side(p)} {len(p)}p box "
                 f"{_xy(min(q.l for q in p), min(q.b for q in p))}..{_xy(max(q.r for q in p), max(q.t for q in p))}"
                 for ref, p in parts.items()]
-        return "\n".join(_cap_rows(rows, limit))
+        return "\n".join(_cap_rows(rows, limit, page))
     folded = {k.casefold(): k for k in parts}
     missing = [n for n in names if n.casefold() not in folded]
     if missing:
@@ -310,10 +310,11 @@ def query_parts(board: Board, names: list[str] | None, limit: int = DEFAULT_LIMI
         pads = parts[ref]
         lines.append(f"part {ref}@{_xy(*_centroid(pads))} {_side(pads)} {len(pads)}p")
         lines += ["  " + _pad_line(p) for p in sorted(pads, key=lambda p: _natural(p.ref))]
-    return "\n".join(_cap_rows(lines, limit))
+    return "\n".join(_cap_rows(lines, limit, page))
 
 
-def query_region(board: Board, region: list[int], limit: int = DEFAULT_LIMIT, layer: str | None = None) -> str:
+def query_region(board: Board, region: list[int], limit: int = DEFAULT_LIMIT, layer: str | None = None,
+                 page: int = 1) -> str:
     x0, y0, x1, y1 = region
     on = (lambda name: True) if not layer else (lambda name: name in (layer, "Multi-Layer"))
     lines = [f"region {_xy(x0, y0)}..{_xy(x1, y1)}mm" + (f" layer {layer}" if layer else "")]
@@ -325,13 +326,21 @@ def query_region(board: Board, region: list[int], limit: int = DEFAULT_LIMIT, la
             lines.append(f"track {n} {L[:3]} {_xy(a, b)}->{_xy(c, d)} w{_mm(w)}")
     lines += [f"via {n} {_xy(x, y)} d{_mm(d)}" for n, x, y, d, *_ in board.vias
               if x + d / 2 >= x0 and x - d / 2 <= x1 and y + d / 2 >= y0 and y - d / 2 <= y1]
-    return "\n".join(_cap_rows(lines, limit))
+    return "\n".join(_cap_rows(lines, limit, page))
 
 
-def _cap_rows(lines: list[str], limit: int) -> list[str]:
-    if len(lines) <= limit:
-        return lines
-    return lines[:limit] + [f"... +{len(lines) - limit} more rows (TRUNCATED; raise --limit or narrow the query)"]
+def _cap_rows(lines: list[str], limit: int, page: int = 1) -> list[str]:
+    """Rows of one page (1-based, `limit` rows each); a cut ends with a `next: --page N` hint."""
+    pages = max(1, -(-len(lines) // limit))
+    if page < 1 or page > pages:
+        raise DigestInputError("ARGUMENT_INVALID", f"--page must be 1..{pages} ({len(lines)} rows, {limit} per page)")
+    start = (page - 1) * limit
+    out = ([f"page {page}/{pages} rows {start + 1}-{min(start + limit, len(lines))} of {len(lines)}"]
+           if page > 1 else []) + lines[start:start + limit]
+    rest = len(lines) - start - limit
+    if rest > 0:
+        out.append(f"... +{rest} more rows (TRUNCATED; next: --page {page + 1}, or raise --limit or narrow the query)")
+    return out
 
 
 # ---- freemap -------------------------------------------------------------------------------------------------------

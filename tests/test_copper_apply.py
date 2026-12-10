@@ -90,7 +90,7 @@ class FakeBridge:
             natives[:] = [n for i, n in enumerate(natives) if i not in gone]
             for member in spec["add_members"]:
                 made = copy.deepcopy(member)
-                if self.corrupt and made["kind"] == "track":
+                if (self.corrupt is True or spec["net"] in (self.corrupt or ())) and made["kind"] == "track":
                     made["width_nm"] += NM
                 natives.append(made)
             rows.append({"net": spec["net"], "segments": copy.deepcopy(natives)})
@@ -423,3 +423,122 @@ def test_grid_finer_than_the_native_round_trip_is_refused(tmp_path):
     with pytest.raises(copper_apply.CopperApplyError) as error:
         copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, work_dir=str(tmp_path))
     assert error.value.code == "GRID_TOO_FINE" and native_writes(bridge) == []
+
+
+# --- partial apply (H182, APPLY-PARTIAL1) ---------------------------------------------------------------------------
+D_TRACK = track(0, 300 * NM, 40 * NM, 300 * NM)
+DESIRED3 = {**DESIRED, "D": [D_TRACK]}                          # three written nets: A update, B add, D add
+D_ROW = {"rule": "Clearance Constraint", "descriptor": "Clearance Constraint: Track (0mm,7.62mm)(1.016mm,7.62mm) on Top Layer"}
+
+
+class NetError(RefusedError):
+    def __init__(self, net):
+        super().__init__(409, "COPPER_REMOVE_UNMATCHED"); self.details = {"net": net}
+
+
+class PartialBridge(FakeBridge):
+    """FakeBridge plus a per-net native op error and DRC rows that exist only while their net is written."""
+
+    def __init__(self, board, corrupt=False, op_fail=None, drc_rows=None):
+        super().__init__(board, corrupt); self.op_fail = op_fail; self.drc_rows = drc_rows or {}
+
+    def call(self, action, params):
+        writing = action == copper_apply.NATIVE_ACTION and "nets" in params
+        if writing and self.op_fail in [n["net"] for n in params["nets"]]:
+            self.calls.append((action, copy.deepcopy(params)))
+            raise NetError(self.op_fail)
+        value = super().call(action, params)
+        if writing:
+            rows = [row for n in params["nets"] for row in self.drc_rows.get(n["net"], [])]
+            value["drc"] = {"added_count": len(rows), "added": rows, "added_by_rule": {}}
+        return value
+
+
+def partial_setup(tmp_path, **kw):
+    bridge = PartialBridge(BOARD, **kw)
+    last = resources(BOARD); desired = resources(DESIRED3)
+    return bridge, desired, last, plan(desired, resources(BOARD), last)
+
+
+def run_partial(tmp_path, bridge, desired, last, p, **kw):
+    state = tmp_path / "state.json"
+    receipt = copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, last_applied=last,
+                                 state_path=str(state), work_dir=str(tmp_path / "w"), partial=True, **kw)
+    return receipt, json.loads(state.read_text())
+
+
+def assert_second_plan_is_failed_net_only(bridge, desired, state, net):
+    again = plan(desired, resources(bridge.board), state)
+    assert [op["address"] for op in again["ops"]] == [address(net)] and again["applicable"]
+
+
+def test_partial_verify_failure_lands_the_other_nets(tmp_path):
+    bridge, desired, last, p = partial_setup(tmp_path, corrupt={"B"})
+    receipt, state = run_partial(tmp_path, bridge, desired, last, p)
+    assert receipt["status"] == "partial" and receipt["partial"] is True
+    assert [n["address"] for n in receipt["nets"]] == [address("A"), address("D")]
+    [row] = receipt["failed_nets"]
+    assert (row["net"], row["stage"], row["code"]) == ("B", "verify", "COPPER_APPLY_VERIFY_FAILED")
+    assert row["dropped_ops"] == [{"op": "add", "remove_members": 0, "add_members": 2}] and row["reason"]
+    assert "B" not in bridge.board or bridge.board["B"] == []                    # B's write rolled back
+    assert address("B") not in {r["address"] for r in state["resources"]}      # state: landed nets only (H165)
+    writes = [c[1] for c in native_writes(bridge) if "nets" in c[1]]
+    assert [[n["net"] for n in w["nets"]] for w in writes] == [["A", "B", "D"], ["A", "D"]]
+    assert_second_plan_is_failed_net_only(bridge, desired, state, "B")
+
+
+def test_partial_gate_drc_regression_drops_only_that_net(tmp_path):
+    bridge, desired, last, p = partial_setup(tmp_path, drc_rows={"D": [D_ROW]})
+    receipt, state = run_partial(tmp_path, bridge, desired, last, p, drc_mode="gate")
+    [row] = receipt["failed_nets"]
+    assert (row["net"], row["stage"], row["code"]) == ("D", "drc", "COPPER_DRC_REGRESSION") and "Clearance" in row["reason"]
+    assert [n["address"] for n in receipt["nets"]] == [address("A"), address("B")]
+    assert receipt["drc"]["blocking_count"] == 0 and "D" not in bridge.board
+    assert_second_plan_is_failed_net_only(bridge, desired, state, "D")
+
+
+def test_partial_op_error_naming_a_net_drops_that_net(tmp_path):
+    bridge, desired, last, p = partial_setup(tmp_path, op_fail="A")
+    receipt, state = run_partial(tmp_path, bridge, desired, last, p)
+    [row] = receipt["failed_nets"]
+    assert (row["net"], row["stage"], row["code"]) == ("A", "op", "COPPER_REMOVE_UNMATCHED")
+    assert row["dropped_ops"] == [{"op": "update", "remove_members": 1, "add_members": 1}]
+    assert bridge.board["A"] == BOARD["A"]
+    assert_second_plan_is_failed_net_only(bridge, desired, state, "A")
+
+
+@pytest.mark.parametrize("unmapped", ["drc", "op"])
+def test_partial_board_level_failure_rolls_back_everything(tmp_path, unmapped):
+    rows = {"B": [{"rule": "Clearance Constraint", "descriptor": "Clearance Constraint: Polygon on Top Layer"}]}
+    bridge, desired, last, p = partial_setup(tmp_path, drc_rows=rows if unmapped == "drc" else None,
+                                             op_fail="ZZ" if unmapped == "op" else None)
+    if unmapped == "op":
+        bridge.op_fail = None
+        original_call = bridge.call
+        def call(action, params):                     # an error that names no planned net is board-level
+            if action == copper_apply.NATIVE_ACTION and "nets" in params:
+                raise RefusedError(500, "NATIVE_ERROR")
+            return original_call(action, params)
+        bridge.call = call
+    original = bridge.sha(); state = tmp_path / "state.json"
+    with pytest.raises((copper_apply.CopperApplyError, RefusedError)) as error:
+        copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, last_applied=last,
+                           state_path=str(state), work_dir=str(tmp_path / "w"), drc_mode="gate", partial=True)
+    assert error.value.code == ("COPPER_DRC_REGRESSION" if unmapped == "drc" else "NATIVE_ERROR")
+    if unmapped == "drc":
+        assert error.value.details["board_level"] is True
+    assert bridge.sha() == original and not state.exists()
+
+
+def test_partial_off_keeps_whole_rollback(tmp_path):
+    bridge, desired, last, p = partial_setup(tmp_path, corrupt={"B"})
+    with pytest.raises(copper_apply.CopperApplyError) as error:
+        copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, last_applied=last,
+                           work_dir=str(tmp_path / "w"))
+    assert error.value.code == "COPPER_APPLY_VERIFY_FAILED" and bridge.sha() == PartialBridge(BOARD).sha()
+
+
+def test_partial_all_clean_is_applied_with_empty_failed_nets(tmp_path):
+    bridge, desired, last, p = partial_setup(tmp_path)
+    receipt, state = run_partial(tmp_path, bridge, desired, last, p)
+    assert receipt["status"] == "applied" and receipt["failed_nets"] == [] and len(receipt["nets"]) == 3

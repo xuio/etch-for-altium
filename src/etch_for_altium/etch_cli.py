@@ -1543,8 +1543,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
 
     copper_grp = sub.add_parser("copper", help="Offline copper context for routing lanes: board digest, capped queries, freemap")
     copper_sub = copper_grp.add_subparsers(dest="copper_command", required=True)
-    ctx_help = "Routing context reply as written (JSON: pads, layers, rules)"
-    cu_help = "Copper pull reply with --members, as written (tracks, arcs, vias)"
+    ctx_help = "Routing context reply as written by etch pcb route context (JSON)"
+    cu_help = "Copper pull reply as written (etch pull, copper scope, --members: tracks, arcs, vias)"
     digest_p = copper_sub.add_parser("digest", help="~2 kB board digest (layers, rules, parts, nets) or a capped query; no host")
     digest_p.add_argument("context", help=ctx_help)
     digest_p.add_argument("--copper", metavar="COPPER_JSON", help=cu_help)
@@ -1554,6 +1554,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                           help="Query: pads, tracks and vias in this box (board frame), e.g. 24mm,18mm,36mm,20mm")
     digest_p.add_argument("--layer", help="With --region: only this layer (and Multi-Layer pads)")
     digest_p.add_argument("--limit", type=int, default=40, help="Query row cap (default 40); a cut is marked TRUNCATED")
+    digest_p.add_argument("--page", type=int, default=1, help="Query page (1-based, --limit rows each); a cut names the next page")
     digest_p.add_argument("--max-bytes", type=int, default=2048, help="Digest byte cap (default 2048)")
     digest_p.add_argument("--out", metavar="FILE", help="Also write the uncapped text here")
     freemap_p = copper_sub.add_parser("freemap", help="ASCII free-space map of a region on one layer: legal centreline "
@@ -2252,6 +2253,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     copper_a.add_argument("--no-drc", action="store_true", help="Skip the before/after DRC delta")
     copper_a.add_argument("--drc-mode", choices=("report", "gate"), default="report", help="report keeps the write and lists new DRC rows; gate restores on rows outside accepted_drc")
     copper_a.add_argument("--drc-allowed-new", type=int, default=None, help="gate only: uncovered new rows still accepted")
+    copper_a.add_argument("--partial", action="store_true", help="Land the nets that pass; failing nets come back as failed_nets (board-level failures still roll back)")
 
     copper_r = sub.add_parser("restore-copper", help="Undo one apply-copper from its receipt (hash-checked backup restore + state reset)")
     copper_r.add_argument("--receipt", required=True, help="Receipt file of the apply (reply receipt_path)")
@@ -3061,7 +3063,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             try:
                 value = copper_apply.apply_files(bridge, args.path, args.plan, args.plan_hash, args.desired, state=args.state,
                                                  work_dir=args.work_dir, drc=not args.no_drc,
-                                                 drc_mode=args.drc_mode, drc_allowed_new=args.drc_allowed_new)
+                                                 drc_mode=args.drc_mode, drc_allowed_new=args.drc_allowed_new,
+                                                 partial=args.partial)
             except copper_apply.CopperApplyError as exc:
                 ux.emit_error({"error": {"code": exc.code, "message": str(exc), "details": exc.details}})
                 return 2

@@ -150,7 +150,7 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
             "etch pcb gaps boards/main/Main.PcbDoc --net CLK --within 0.5mm"),
     "pcb geometry": ("etch pcb geometry boards/main/Main.PcbDoc",),
     "pcb copper-at": ("etch pcb copper-at copper.json --pad U5.21 --layer L2 --net GND",),
-    "copper": ("etch copper digest ctx.json --copper copper.json",
+    "copper": ("etch copper digest ctx.json --copper copper.json --nets CC1",
                "etch copper check copper.json --context ctx.json --context vias.json"),
     "copper digest": ("etch copper digest ctx.json --copper copper.json",
                       "etch copper digest ctx.json --region 24mm,17mm,36mm,21mm"),
