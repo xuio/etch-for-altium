@@ -441,6 +441,7 @@ ACTIONS: dict[str, dict] = {
         "output_path": "output-path", "path": "design-doc",
     }),
     'library.cmplib.inspect': _d('read', {"max_components": "value", "path": "design-doc", "if_hash": "value"}),
+    'library.cmplib.create.apply': _d('write-design', {"components": "value", "if_absent": "value", "name": "value", "out_dir": "host-path"}),
     'library.model_transform.inspect': _d('read', {
         "artifact_path": "output-path", "components": "value", "disable_raw_step_cache": "value",
         "export_models": "value", "include_pads": "value", "output_directory": "output-path", "path": "design-doc",

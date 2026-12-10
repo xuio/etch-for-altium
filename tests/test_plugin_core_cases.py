@@ -44,6 +44,12 @@ def core_cases():
     "bom_pascal_case_json_maps_to_snake_case", "bom_foreign_json_refused", "bom_invalid_json_refused", "bom_csv_unchanged",
     "bom_csv_unterminated_quote_refused", "bom_export_hash_equals_diff_before_hash", "bom_file_hash_covers_bom_bytes",
     "bom_csv_export_hash_is_file_bytes",
+    "cmplib_create_publishes_after_readback", "cmplib_create_existing_target_refused_untouched",
+    "cmplib_create_readback_mismatch_deletes_temp", "cmplib_create_late_target_kept_not_replaced",
+    "cmplib_create_save_false_deletes_temp", "cmplib_create_save_throw_deletes_temp",
+    "cmplib_create_save_true_without_file_fails", "cmplib_create_load_failed_deletes_temp",
+    "cmplib_create_missing_out_dir_refused", "cmplib_create_if_absent_only_true", "cmplib_create_name_must_be_plain_cmplib",
+    "cmplib_create_components_validated", "cmplib_create_readback_compare_rules",
 ])
 def test_plugin_core_case_passed(core_cases, case):
     passed, skipped = core_cases

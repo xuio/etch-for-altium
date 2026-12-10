@@ -88,6 +88,10 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `LIBRARY_CMPLIB_LOAD_FAILED` | no | none: Altium could not load the .CmpLib into a component set; check that it opens in the Altium CmpLib editor |
 | `LIBRARY_CMPLIB_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
 | `LIBRARY_CMPLIB_NOT_AVAILABLE` | no | none: the component library manager is not loaded in this Altium instance |
+| `LIBRARY_CMPLIB_READBACK_MISMATCH` | no | none: an internal or integrity fault; report it with the job id |
+| `LIBRARY_CMPLIB_SAVE_FAILED` | no | none: IComponentSet.SaveToFile failed (returned false or raised); nothing was published and the temp file was removed |
+| `LIBRARY_CMPLIB_SAVE_NO_FILE` | no | none: IComponentSet.SaveToFile reported success but no file exists at the temp path named in the message; nothing was published |
+| `LIBRARY_CMPLIB_SAVE_UNAVAILABLE` | no | none: no CmpLib save route without the Workspace connection; nothing was written; details.plan is the validated request: create the library in Altium by hand |
 | `LIBRARY_CMPLIB_VAULT_REFUSED` | no | none: Workspace/vault component libraries need a sign-in; etch reads local .CmpLib files only |
 | `LIBRARY_PASTE_PERCENT_PAD_ONLY` | no | none: Altium keeps a paste-mask percent on pads only; on a fill, region or track use paste_mask_expansion_mode manual or rule (details.unique_id) |
 | `MBA_EXPORT_FORMAT_DIALOG_BOUND` | no | none: Altium writes this format only through its save dialog; use format step or parasolid |

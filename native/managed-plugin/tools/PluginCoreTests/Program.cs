@@ -302,6 +302,162 @@ Case("build_identity_unstamped_assembly_is_unknown", () =>
     return identity.commit is null && identity.dirty is null && identity.kind == "unknown";
 });
 
+// --- library.cmplib.create.apply publish protocol (CmpLibCreateCore): temp file, readback, atomic move, no overwrite ---
+IReadOnlyList<CmpLibComponentSpec> CmpSpecs(params (string id, string name, string value)[] rows) =>
+    rows.GroupBy(row => row.id).Select(g => new CmpLibComponentSpec(g.Key,
+        g.Where(row => row.name.Length > 0).ToDictionary(row => row.name, row => row.value, StringComparer.OrdinalIgnoreCase))).ToList();
+JsonElement CmpParams(string json) => JsonDocument.Parse(json).RootElement;
+bool OnlyEntry(string dir, string name) => Directory.GetFileSystemEntries(dir).Select(Path.GetFileName).SequenceEqual(new[] { name });
+Case("cmplib_create_publishes_after_readback", () =>
+{
+    var output = Fresh("cmp");
+    var specs = CmpSpecs(("R1K", "Value", "1k"));
+    string? saved = null;
+    var receipt = JsonSerializer.SerializeToElement(CmpLibCreateCore.Publish(output, "Parts.CmpLib", specs,
+        temp => { saved = temp; File.WriteAllText(temp, "cmplib"); return true; }, temp => specs));
+    var target = Path.Combine(output, "Parts.CmpLib");
+    return saved is not null && Path.GetDirectoryName(saved) == output && saved.EndsWith(".CmpLib", StringComparison.Ordinal)
+        && saved != target && OnlyEntry(output, "Parts.CmpLib") && File.ReadAllText(target) == "cmplib"
+        && receipt.GetProperty("sha256").GetString() == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(target))).ToLowerInvariant()
+        && receipt.GetProperty("components").GetInt32() == 1 && receipt.GetProperty("readback").GetBoolean();
+});
+Case("cmplib_create_existing_target_refused_untouched", () =>
+{
+    var output = Fresh("cmp");
+    var target = Path.Combine(output, "Parts.CmpLib");
+    File.WriteAllText(target, "owner");
+    var called = false;
+    var code = ApiCode(() => CmpLibCreateCore.Publish(output, "parts.cmplib", CmpSpecs(), temp => { called = true; return true; }, temp => CmpSpecs()));
+    return code == "OUTPUT_EXISTS" && !called && File.ReadAllText(target) == "owner" && OnlyEntry(output, "Parts.CmpLib");
+});
+Case("cmplib_create_readback_mismatch_deletes_temp", () =>
+{
+    var output = Fresh("cmp");
+    var code = ApiCode(() => CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(("R1K", "Value", "1k")),
+        temp => { File.WriteAllText(temp, "x"); return true; }, temp => CmpSpecs(("R1K", "Value", "2k"))));
+    return code == "LIBRARY_CMPLIB_READBACK_MISMATCH" && Directory.GetFileSystemEntries(output).Length == 0;
+});
+Case("cmplib_create_late_target_kept_not_replaced", () =>
+{
+    // A target that appears while the call runs is never replaced and never deleted.
+    var output = Fresh("cmp");
+    var target = Path.Combine(output, "Parts.CmpLib");
+    var code = ApiCode(() => CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(("A", "", "")),
+        temp => { File.WriteAllText(temp, "x"); File.WriteAllText(target, "late"); return true; }, temp => CmpSpecs(("A", "", ""))));
+    return code == "OUTPUT_EXISTS" && OnlyEntry(output, "Parts.CmpLib") && File.ReadAllText(target) == "late";
+});
+Case("cmplib_create_save_false_deletes_temp", () =>
+{
+    var output = Fresh("cmp");
+    var code = ApiCode(() => CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(),
+        temp => { File.WriteAllText(temp, "partial"); return false; }, temp => CmpSpecs()));
+    return code == "LIBRARY_CMPLIB_SAVE_FAILED" && Directory.GetFileSystemEntries(output).Length == 0;
+});
+Case("cmplib_create_save_throw_deletes_temp", () =>
+{
+    var output = Fresh("cmp");
+    var code = ApiCode(() => CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(),
+        temp => { File.WriteAllText(temp, "partial"); throw new InvalidOperationException("com"); }, temp => CmpSpecs()));
+    return code == "LIBRARY_CMPLIB_SAVE_FAILED" && Directory.GetFileSystemEntries(output).Length == 0;
+});
+Case("cmplib_create_save_true_without_file_fails", () =>
+{
+    var output = Fresh("cmp");
+    var code = ApiCode(() => CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(), temp => true, temp => CmpSpecs()));
+    return code == "LIBRARY_CMPLIB_SAVE_NO_FILE" && Directory.GetFileSystemEntries(output).Length == 0;
+});
+Case("cmplib_create_save_false_fails", () =>
+{
+    var output = Fresh("cmp");
+    var seen = "";
+    var code = ApiCode(() => CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(), temp => { seen = temp; return false; }, temp => CmpSpecs()));
+    var name = Path.GetFileName(seen);
+    return code == "LIBRARY_CMPLIB_SAVE_FAILED" && Directory.GetFileSystemEntries(output).Length == 0
+        && name.StartsWith("etchtmp", StringComparison.Ordinal) && name.Count(c => c == '.') == 1;
+});
+Case("cmplib_create_save_failed_names_the_stage", () =>
+{
+    var output = Fresh("cmp");
+    ApiException? thrown = null;
+    try
+    {
+        CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(("A", "Value", "1")),
+            (temp, stage) => { stage.SetSource = "created"; stage.Enter("set component set"); throw new InvalidOperationException("Access violation"); },
+            temp => CmpSpecs());
+    }
+    catch (ApiException error) { thrown = error; }
+    var details = thrown is null ? default : JsonSerializer.SerializeToElement(thrown.Details);
+    var falseStage = "";
+    try { CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(), (temp, stage) => { stage.Enter("save"); return false; }, temp => CmpSpecs()); }
+    catch (ApiException error) { falseStage = JsonSerializer.SerializeToElement(error.Details).GetProperty("stage").GetString() ?? ""; }
+    return thrown?.Code == "LIBRARY_CMPLIB_SAVE_FAILED" && thrown.Message.Contains("stage set component set", StringComparison.Ordinal)
+        && thrown.Message.Contains("Access violation", StringComparison.Ordinal)
+        && details.GetProperty("stage").GetString() == "set component set" && details.GetProperty("set_source").GetString() == "created"
+        && falseStage == "save"
+        && Directory.GetFileSystemEntries(output).Length == 0;
+});
+Case("cmplib_create_save_plan_reads_only", () =>
+{
+    // CMPLIB-CODEONLY: apply refuses with LIBRARY_CMPLIB_SAVE_UNAVAILABLE; details carry the validated plan, no write.
+    var output = Fresh("cmp");
+    File.WriteAllText(Path.Combine(output, "Old.CmpLib"), "owner");
+    var specs = CmpSpecs(("R1K", "Value", "1k"), ("R1K", "Tolerance", "1%"), ("C1", "", ""));
+    var fresh = JsonSerializer.SerializeToElement(CmpLibCreateCore.SavePlan(output, "New.CmpLib", specs));
+    var existing = JsonSerializer.SerializeToElement(CmpLibCreateCore.SavePlan(output, "Old.CmpLib", specs)).GetProperty("plan");
+    var missing = JsonSerializer.SerializeToElement(CmpLibCreateCore.SavePlan(Path.Combine(output, "gone"), "New.CmpLib", specs)).GetProperty("plan");
+    var plan = fresh.GetProperty("plan");
+    var components = plan.GetProperty("components");
+    return fresh.GetProperty("reason").GetString() == "workspace_connection_required"
+        && plan.GetProperty("target").GetString() == Path.Combine(output, "New.CmpLib") && plan.GetProperty("name").GetString() == "New.CmpLib"
+        && plan.GetProperty("out_dir_exists").GetBoolean() && !plan.GetProperty("target_exists").GetBoolean()
+        && components.GetArrayLength() == 2 && components[0].GetProperty("id").GetString() == "R1K" && components[0].GetProperty("parameters").GetInt32() == 2
+        && components[1].GetProperty("parameters").GetInt32() == 0
+        && existing.GetProperty("target_exists").GetBoolean() && !missing.GetProperty("out_dir_exists").GetBoolean()
+        && OnlyEntry(output, "Old.CmpLib") && File.ReadAllText(Path.Combine(output, "Old.CmpLib")) == "owner";
+});
+Case("cmplib_create_load_failed_deletes_temp", () =>
+{
+    var output = Fresh("cmp");
+    var code = ApiCode(() => CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(),
+        temp => { File.WriteAllText(temp, "x"); return true; }, temp => null));
+    return code == "LIBRARY_CMPLIB_LOAD_FAILED" && Directory.GetFileSystemEntries(output).Length == 0;
+});
+Case("cmplib_create_missing_out_dir_refused", () =>
+    ApiCode(() => CmpLibCreateCore.Publish(Path.Combine(Fresh("cmp"), "absent"), "Parts.CmpLib", CmpSpecs(), temp => true, temp => CmpSpecs()))
+        == "LIBRARY_CMPLIB_FILE_REQUIRED");
+Case("cmplib_create_if_absent_only_true", () =>
+    ApiCode(() => CmpLibCreateCore.RequireIfAbsent(CmpParams("{\"if_absent\":false}"))) == "LIBRARY_CMPLIB_FILE_REQUIRED"
+    && ApiCode(() => CmpLibCreateCore.RequireIfAbsent(CmpParams("{\"if_absent\":\"yes\"}"))) == "LIBRARY_CMPLIB_FILE_REQUIRED"
+    && ApiCode(() => CmpLibCreateCore.RequireIfAbsent(CmpParams("{\"if_absent\":true}"))) == "none"
+    && ApiCode(() => CmpLibCreateCore.RequireIfAbsent(CmpParams("{}"))) == "none");
+Case("cmplib_create_name_must_be_plain_cmplib", () =>
+    new[] { "Parts.SchLib", "..\\Parts.CmpLib", "sub/Parts.CmpLib", ".CmpLib", "C:Parts.CmpLib", " Parts.CmpLib", "" }
+        .All(name => ApiCode(() => CmpLibCreateCore.ValidateName(name)) == "LIBRARY_CMPLIB_FILE_REQUIRED")
+    && CmpLibCreateCore.ValidateName("Parts.cmplib") == "Parts.cmplib");
+Case("cmplib_create_components_validated", () =>
+{
+    string Parse(string json) => ApiCode(() => CmpLibCreateCore.ParseComponents(CmpParams(json)));
+    var many = "{\"components\":[" + string.Join(",", Enumerable.Range(0, CmpLibCreateCore.MaxComponents + 1).Select(i => $"{{\"id\":\"C{i}\"}}")) + "]}";
+    var ok = CmpLibCreateCore.ParseComponents(CmpParams("{\"components\":[{\"id\":\"A\",\"parameters\":{\"Value\":\"1k\"}},{\"id\":\"B\"}]}"));
+    return Parse("{\"components\":{}}") == "LIBRARY_CMPLIB_FILE_REQUIRED"
+        && Parse("{\"components\":[{\"id\":\"A\"},{\"id\":\"a\"}]}") == "LIBRARY_CMPLIB_FILE_REQUIRED"
+        && Parse("{\"components\":[{\"id\":\"\"}]}") == "LIBRARY_CMPLIB_FILE_REQUIRED"
+        && Parse("{\"components\":[{\"id\":\"A\",\"parameters\":{\"V\":1}}]}") == "LIBRARY_CMPLIB_FILE_REQUIRED"
+        && Parse("{\"components\":[{\"id\":\"A\",\"models\":[]}]}") == "UNKNOWN_FIELD"
+        && Parse(many) == "LIBRARY_CMPLIB_FILE_REQUIRED"
+        && CmpLibCreateCore.ParseComponents(CmpParams("{}")).Count == 0
+        && ok.Count == 2 && ok[0].Parameters["value"] == "1k" && ok[1].Parameters.Count == 0;
+});
+Case("cmplib_create_readback_compare_rules", () =>
+{
+    var requested = CmpSpecs(("A", "Value", "1k"), ("B", "", ""));
+    return CmpLibCreateCore.Difference(requested, CmpSpecs(("B", "Value", ""), ("A", "Value", "1k"))) is null
+        && CmpLibCreateCore.Difference(requested, CmpSpecs(("B", "Value", "9"), ("A", "Value", "1k"))) is not null
+        && CmpLibCreateCore.Difference(requested, CmpSpecs(("A", "Value", "1k"))) is not null
+        && CmpLibCreateCore.Difference(requested, CmpSpecs(("A", "", ""), ("B", "", ""))) is not null
+        && CmpLibCreateCore.Difference(requested, CmpSpecs(("A", "Value", "1k"), ("C", "", ""))) is not null;
+});
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
 

@@ -28,6 +28,31 @@ which always share one version number.
   any other `fault_after` than a positive setter count or `"save"` is `400 FAULT_AFTER_INVALID`. Native-save rollback
   (apply and delete) also removes top-level directories the operation created that are empty at rollback, such as
   an empty `History` folder (VARIANT-DELETE-HISTORY-DIR); the journal lists them in `removed_directories`.
+- `library.cmplib.create.apply` save route (b) (CMPLIB-SAVE2): the library is written through a component-library
+  document (`IComponentLibraryManager.CreateComponentLibrary(temp)` -> its component set -> `DoSafeChangeFileNameAndSave`),
+  which is then closed; detached `SaveToFile` is gone. Live on par3 this route still fails with
+  `LIBRARY_CMPLIB_SAVE_FAILED` (access violation in UnifiedComponent.DLL); no file is written, Altium stays ready.
+  Each native step of the save now enters a named stage (create document, get/create component set, add components,
+  set component set, save, close); `LIBRARY_CMPLIB_SAVE_FAILED` names it in `details.stage` and in the message (CMPLIB-SAVE4).
+  `details.set_source` (document | created) says which component set the save used (CMPLIB-SAVE5).
+- `library.cmplib.create.apply` save outcomes split (CMPLIB-SAVE1): `LIBRARY_CMPLIB_SAVE_FAILED` (422) now means SaveToFile
+  returned false or raised; new `LIBRARY_CMPLIB_SAVE_NO_FILE` (422) means it returned true but no file exists at the temp path
+  (named in the message). The temp name is plain (`etchtmp<id>.CmpLib`). The derived error list now includes the publish
+  codes (`OUTPUT_EXISTS` 409, `LIBRARY_CMPLIB_LOAD_FAILED` 422, `LIBRARY_CMPLIB_READBACK_MISMATCH` 500).
+- `library.cmplib.create.apply` (gap LB2, component libraries): writes a new local .CmpLib through the public SDK on a
+  detached component set (`CreateComponentSet` -> `SaveToFile` to a unique temp file in `out_dir` -> reload into a fresh
+  set and compare -> atomic move); params `out_dir`, `name` (*.CmpLib), optional `if_absent` (true only), optional `components` (id + string parameters);
+  `OUTPUT_EXISTS` (409), new codes `LIBRARY_CMPLIB_SAVE_FAILED` and `LIBRARY_CMPLIB_READBACK_MISMATCH` (temp file
+  deleted, target untouched); vault/GUID setters refused. `canary-required` until the live proof.
+- `library.cmplib.inspect` (gap LB2, component libraries): reads a local .CmpLib through the public SDK on a detached
+  component set (`IComponentSet.LoadFromFile`, no document, no UI): groups, component definitions with parameters,
+  model choices/links and local part choices, required parameters/models; `if_hash`, `max_components`; lower-case
+  SHA-256 before and after (`LIBRARY_CMPLIB_MUTATED_FILE`); Workspace/vault refused: URL-style paths such as
+  `a365://...` stop at the shared path guard (`PATH_ALTERNATE_DATA_STREAM_NOT_ALLOWED`, 403) before the handler's own
+  `LIBRARY_CMPLIB_VAULT_REFUSED`; a missing file is `LIBRARY_CMPLIB_FILE_REQUIRED` (404). Fail-closed paths proven live on
+  par8 (file required, hash mismatch, load failed without dialog, vault path); the success path is not proven yet (no
+  native .CmpLib fixture).
+
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
@@ -230,6 +255,13 @@ which always share one version number.
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
 ### Changed
+- `library.cmplib.create.apply` refuses before any native save (CMPLIB-CODEONLY, main 06:40): 422
+  `LIBRARY_CMPLIB_SAVE_UNAVAILABLE`. No CmpLib save route works without the Workspace connection: detached `SaveToFile`
+  returned false, the manager-made document save raised an access violation, and a client-registered CmpLib document
+  (route A, CMPLIB-SAVE5, withdrawn) opened the Workspace "Connection" window. The request is still validated
+  (400 codes, allowed `out_dir`) and the refusal's `details.plan` lists target, `target_exists`, `out_dir_exists` and
+  each component id with its parameter count. The native save code is removed; the Altium-free publish protocol and its
+  `details.stage` / `details.set_source` diagnostics stay in `CmpLibCreateCore` for a future route.
 
 - Leaner `etch actions` text listing (LISTING-BUDGET): rows are unindented `name [flags] summary`, the summary drops
   words the row already shows (a leading `Read-only` on `[r]` rows; a leading verb that is a segment of the action
