@@ -367,14 +367,15 @@ internal static class SchematicDocumentActions
     internal static object PortCrossRefProjectState(EDP.IProject project)
     {
         var wsm = project as WS_Interfaces.IWSM_Project;
-        var properties = project as RT_Workspace.IProjectProperties;
+        int? autoCrossReferences = null;
+        _ = AltiumCast.TryTyped(() => autoCrossReferences = ((RT_Workspace.IProjectProperties)project).DM_GetAutoCrossReferences());
         var projectPath = project.DM_ProjectFullPath();
         return new
         {
             project_path = projectPath,
             project_sha256 = File.Exists(projectPath) ? HashFile(projectPath) : null,
             added_to_project = wsm?.DM_IsCrossRefAddedToProject(),
-            auto_cross_references = properties?.DM_GetAutoCrossReferences(),
+            auto_cross_references = autoCrossReferences,
             follow_main_settings = wsm?.GetCrossRefFollowFromMainSettings(),
             ports = wsm is null ? null : AltiumEnum.NameOf(wsm.DM_CrossRefPorts()),
             cross_sheets = wsm?.DM_CrossRefCrossSheets(),
@@ -447,6 +448,10 @@ internal static class SchematicDocumentActions
                 });
             // Project scope: the process sets the project flag in memory only; save the project natively, close and reopen
             // it (a real reload from disk) and read the flag and the ports back. Persisted only on that readback.
+            // The project auto cross reference setting is written through the typed project interface first (add = 1,
+            // remove = 0); false when the project does not expose IProjectProperties.
+            var autoTarget = SchematicDirectivePlan.PortCrossRefAutoTarget(mode);
+            var autoSet = AltiumCast.TryTyped(() => ((RT_Workspace.IProjectProperties)WorkspaceActions.ResolveProject(parameters)).DM_SetAutoCrossReferences(autoTarget));
             var projectSaveRoute = SaveProjectForCrossRefs(parameters, projectPath);
             var projectSaved = projectSaveRoute is not null;
             var projectHashAfter = HashFile(projectPath);
@@ -461,6 +466,21 @@ internal static class SchematicDocumentActions
             var addedAfterReload = (reloadedProject as WS_Interfaces.IWSM_Project)?.DM_IsCrossRefAddedToProject();
             var withCrossRefAfterReload = reloadedPorts.Count(port => !string.IsNullOrWhiteSpace(port.CrossRef));
             var persisted = SchematicDirectivePlan.PortCrossRefPersisted(mode, projectSaved, addedAfterReload, withCrossRefAfterReload);
+            var projectStateAfterReload = PortCrossRefProjectState(reloadedProject);
+            // A save that carries no persisted change is undone: close the project (close never saves), restore the
+            // project file byte-exact from the backup, verify the hash and open the project again.
+            var projectRestored = false;
+            if (SchematicDirectivePlan.PortCrossRefRestoreProject(persisted, projectHashBefore, HashFile(projectPath)))
+            {
+                foreach (var sheet in sheets)
+                    Close(client, sheet);
+                _ = WorkspaceActions.CloseProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+                File.Copy(projectBackup, projectPath, true);
+                if (!HashFile(projectPath).Equals(projectHashBefore, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException(projectPath + ": restored project hash mismatch");
+                _ = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+                projectRestored = true;
+            }
             var after = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
             return new
             {
@@ -482,11 +502,15 @@ internal static class SchematicDocumentActions
                 project_save_route = projectSaveRoute,
                 project_sha256_before = projectHashBefore,
                 project_sha256_after = projectHashAfter,
+                project_restored = projectRestored,
+                project_sha256_final = HashFile(projectPath),
                 project_backup = projectBackup,
+                auto_cross_references_target = autoTarget,
+                auto_cross_references_set = autoSet,
                 with_cross_ref_after_project_reload = withCrossRefAfterReload,
                 project_cross_ref_before = projectStateBefore,
                 project_cross_ref_after_process = projectStateAfterProcess,
-                project_cross_ref_after_reload = PortCrossRefProjectState(reloadedProject),
+                project_cross_ref_after_reload = projectStateAfterReload,
                 note = SchematicDirectivePlan.PortCrossRefNoteFor(mode, persisted),
                 authority = "native Sch:CrossReference (Reports > Port Cross Reference) plus in-session ISch_Port.CrossRef read-back"
             };

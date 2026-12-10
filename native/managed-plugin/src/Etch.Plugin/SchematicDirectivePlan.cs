@@ -172,6 +172,16 @@ internal static class SchematicDirectivePlan
 
     internal static string PortCrossRefScopeFor(bool persisted) => persisted ? "project" : PortCrossRefScope;
 
+    // S10-PORTREF-CODE3: a project save stays only when it carries a persisted change; otherwise the project file is
+    // restored byte-exact from the backup (only when the save changed it).
+    internal static bool PortCrossRefRestoreProject(bool persisted, string projectHashBefore, string projectHashAfter) =>
+        !persisted && !string.Equals(projectHashBefore, projectHashAfter, StringComparison.OrdinalIgnoreCase);
+
+    // Project auto cross reference setting (IProjectProperties.DM_SetAutoCrossReferences) written before the project save:
+    // add = 1, remove = 0.
+    internal static int PortCrossRefAutoTarget(string mode) =>
+        PortCrossRefProcessParameters(mode) == "Action=AddToProject" ? 1 : 0;
+
     // One digest binds every schematic sheet of the project: sorted "path|sha" lines, case-insensitive paths.
     internal static string SheetSetDigest(IEnumerable<(string Path, string Sha256)> sheets)
     {
