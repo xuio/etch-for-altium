@@ -226,3 +226,18 @@ def test_change_set_end_decision_per_kind_and_outcome():
         else:  # no reopen route: left open on success, reported after a rollback
             assert d == {"reopen": False, "close": False, "open_kind": None,
                          "unavailable_state": "closed-not-reopenable" if rolled else None, "keep_open_through_verify": True}
+
+
+def test_modified_flag_probe_names_first_dirtying_step():
+    # INSPECT-DIRTY: schematic.inspect reports the first primitive/getter step after which Altium's flag got set.
+    checks = [[0, 28, "iterate"], [0, 28, "unique_id"], [1, 6, "iterate"], [1, 6, "specific"], [2, 6, "iterate"]]
+    clean, dirty, at_start = check(
+        {"kind": "flag_probe", "flags": [False], "checks": checks},
+        {"kind": "flag_probe", "flags": [False, False, False, True], "checks": checks},
+        {"kind": "flag_probe", "flags": [True], "checks": checks},
+    )
+    assert clean == {"fired": False, "reads": 5, "evidence": {}}
+    assert dirty["fired"] and dirty["reads"] == 4
+    assert dirty["evidence"] == {"first_modified_flag_step": {
+        "primitive_index": 1, "object_id": 6, "step": "specific", "last_clean_step": "1:iterate"}}
+    assert at_start["evidence"]["first_modified_flag_step"]["last_clean_step"] is None

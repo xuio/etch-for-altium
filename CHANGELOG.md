@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `schematic.inspect` names where a read dirtied the sheet (INSPECT-DIRTY): a `READ_ONLY_INSPECTION_MUTATED_FILE`
+  error now carries `details.evidence.first_modified_flag_step` (primitive index, object id, getter step, last clean
+  step). Live it pointed at the signal-harness type getter on a sheet whose harness type was not yet stored.
 - Sparse PcbDoc patch: component family (OWN-7). `etch pull Board.PcbDoc --select C14 --only FILE` selects a
   placed component by designator; the patch moves, turns or flips it (`at` as unit strings, `rotation` in degrees,
   `side`), and `etch release plan/apply Board.PcbDoc FILE` plans one component update plus a

@@ -1749,6 +1749,7 @@ static int Run(string[] args)
                     {
                         "refusal" => (JsonNode?)ReadOnlyFlagsCore.Refusal(S("hash_before"), S("hash_after"), S("fingerprint_before"), S("fingerprint_after")),
                         "restore_allowed" => ReadOnlyFlagsCore.RestoreAllowed(S("action")),
+                        "flag_probe" => FlagProbeSamples.FlagProbeCase(c),
                         "without_derived_extent" => ReadOnlyFlagsCore.WithoutDerivedExtent(S("line")!),
                         "drc_read_flag" => ReadOnlyFlagsCore.DrcReadFlagOutcome(c["initially_modified"]!.GetValue<bool>(), c["modified_now"]!.GetValue<bool>(),
                             c["opened_by_action"]!.GetValue<bool>(), S("refusal")),
@@ -3049,4 +3050,19 @@ static class OutputerFailureSamples
         null => null,
         _ => throw new ArgumentException("unknown exception kind " + kind)
     };
+}
+
+static class FlagProbeSamples
+{
+    // INSPECT-DIRTY: replay {flags: [bool per check], checks: [[index, object_id, step], ...]} through ModifiedFlagProbe.
+    internal static JsonNode? FlagProbeCase(JsonObject c)
+    {
+        var flags = c["flags"]!.AsArray().Select(v => v!.GetValue<bool>()).ToArray();
+        var reads = 0;
+        JsonObject recorded = new();
+        var probe = new ModifiedFlagProbe(() => flags[Math.Min(reads++, flags.Length - 1)], (key, value) => recorded[key] = value?.DeepClone());
+        foreach (var check in c["checks"]!.AsArray())
+            probe.Check(check![0]!.GetValue<int>(), check[1]!.GetValue<int>(), check[2]!.GetValue<string>());
+        return new JsonObject { ["fired"] = probe.Fired, ["reads"] = reads, ["evidence"] = recorded };
+    }
 }

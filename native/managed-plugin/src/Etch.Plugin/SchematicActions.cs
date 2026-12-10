@@ -127,6 +127,9 @@ internal static class SchematicActions
         var page = InspectionArtifacts.Page(parameters, 1000, 5000);
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, "schematic.inspect", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
+        // INSPECT-DIRTY: name the first primitive and getter step after which Altium's modified flag became set, so
+        // a mutation error points at the native read that dirtied the sheet (evidence only; never clears the flag).
+        var probe = guard.InitiallyModified ? null : new ModifiedFlagProbe(document.GetModified, guard.Note);
         {
             var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
             var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
@@ -141,8 +144,10 @@ internal static class SchematicActions
                     var id = value.Internal_GetState_ObjectId();
                     counts[id] = counts.GetValueOrDefault(id) + 1;
                     total++;
+                    var index = total - 1;
+                    probe?.Check(index, id, "iterate");
                     if (include && total > page.Offset && primitives.Count < page.Limit)
-                        primitives.Add(PrimitiveDetail(value, includeNative));
+                        primitives.Add(PrimitiveDetail(value, includeNative, probe is null ? null : step => probe.Check(index, id, step)));
                 }
             }
             finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
@@ -981,7 +986,7 @@ internal static class SchematicActions
             });
     }
 
-    private static object PrimitiveDetail(SCH.ISch_BasicContainer value, bool includeNative = false)
+    private static object PrimitiveDetail(SCH.ISch_BasicContainer value, bool includeNative = false, Action<string>? step = null)
     {
         var id = value.Internal_GetState_ObjectId();
         SCH.ISch_GraphicalObject? graphical = null;
@@ -1012,9 +1017,13 @@ internal static class SchematicActions
                 }
             }
             catch (Exception) { }
+        step?.Invoke("graphical");
         var identifier = readErrors is null ? value.GetState_IdentifierString() : SignalHarnessRead(readErrors, "GetState_IdentifierString", value.GetState_IdentifierString);
+        step?.Invoke("identifier");
         var description = readErrors is null ? value.GetState_DescriptionString() : SignalHarnessRead(readErrors, "GetState_DescriptionString", value.GetState_DescriptionString);
+        step?.Invoke("description");
         var uniqueId = readErrors is null ? value.GetState_UniqueId() : SignalHarnessRead(readErrors, "GetState_UniqueId", value.GetState_UniqueId);
+        step?.Invoke("unique_id");
         object specific = AltiumEnum.NameOf((SCH.TObjectId)id) switch
         {
             "eWire" or "eBus" => Polyline((SCH.ISch_Polygon)value),
@@ -1037,6 +1046,7 @@ internal static class SchematicActions
             "eSchComponent" => ComponentDetail((SCH.ISch_Component)value),
             _ => new { kind = "other" }
         };
+        step?.Invoke("specific");
         var nativeParameters = includeNative && AltiumEnum.NameOf((SCH.TObjectId)id) is "eHarnessConnector" or "eWire" or "eSignalHarness"
             ? readErrors is null ? value.ExportToParameters() : SignalHarnessRead(readErrors, "ExportToParameters", value.ExportToParameters) : null;
         var row = new
@@ -1053,10 +1063,12 @@ internal static class SchematicActions
         };
         // Text-bearing records also carry their raw (unevaluated) text: identifier and description are evaluated
         // (=CurrentTime ...) and read separately, so compile-transient checks compare raw_text (CLOCK-SNAPSHOT-RACE).
+        step?.Invoke("native_parameters");
         if (value is not (SCH.ISch_Label or SCH.ISch_TextFrame))
             return row;
         var withRaw = JsonSerializer.SerializeToNode(row, JsonOptions.Default)!.AsObject();
         withRaw["raw_text"] = ((SCH.ISch_GraphicalObject)value).GetState_Text();
+        step?.Invoke("raw_text");
         return withRaw;
     }
 
