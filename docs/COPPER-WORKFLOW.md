@@ -131,6 +131,37 @@ prior content (or is removed when the apply created it). A board that changed si
 apply, earlier restore) is refused with `COPPER_RESTORE_BOARD_CHANGED` and left as it is: pull + plan to see the
 difference, or restore the later receipt first. A receipt without a backup is `COPPER_RESTORE_RECEIPT_INVALID`.
 
+## Checkpoints and rollback (H182)
+
+With `--state`, every clean copper step (an apply or partial apply that lands with no blocking DRC row and a complete
+DRC delta) keeps a checkpoint beside the state file in `<state>.checkpoints/`: the board sha256, a byte copy of the
+state file with its sha256, the step, the plan hash and the time. The last 10 are kept (`--checkpoint-keep N`, MCP
+`checkpoint_keep`; 0 keeps none). The apply reply carries `checkpoint`: `{status: "written", id, board_sha256,
+state_sha256, ...}` or `{status: "skipped", reason}` (`blocking_drc`, `no_state`, `disabled`). Nothing goes into
+the board. To go back to the last clean checkpoint, or to a named one:
+
+```
+etch rollback-copper --state <state> [--checkpoint <id>] [--force]
+etch rollback-copper --state <state> --list
+```
+
+(MCP `etch_rollback_copper` with `state`, `checkpoint`, `force`, `list`). The board bytes come from the native
+pre-write backups every later apply already left (each recorded with its hash): the newest backup that hashes to the
+checkpoint is copied back through the same hash-checked native restore, the board is re-pulled and its hash compared,
+then the state copy is put back and its hash compared. The reply has `board` (`restored` or `unchanged` when the board
+already is at the checkpoint), `board_sha256`, `state_sha256`, `backup`, `forced`. Refusals leave board and state as
+they are: `COPPER_CHECKPOINT_BOARD_DIRTY` (the board changed since the last etch copper step; `--force` discards
+that change), `COPPER_CHECKPOINT_BYTES_MISSING`, `COPPER_CHECKPOINT_NONE`, `COPPER_CHECKPOINT_NOT_FOUND`.
+`restore-copper` keeps the checkpoint index in step.
+
+When `COPPER_CHECKPOINT_BYTES_MISSING` happens: etch keeps no copy of its own; a checkpoint's board bytes exist only
+once a later etch copper write has made its native pre-write backup of them (the index remembers the last 200
+backups). So a rollback whose target is the newest checkpoint, with the board changed outside etch since then and no
+etch apply after it, has no bytes to restore (it needs `--force`, then refuses with this code); so does a target
+whose backup aged out of those 200. Board and state stay as they are; recover by hand (Altium history / version
+control) or re-plan from the current board. A backup file deleted or rewritten after it was recorded is not caught
+here: the native restore checks its hash and fails without writing (`COPPER_ROLLBACK_BACKUP_MISMATCH`).
+
 ## Hand edits
 
 When the agent is stuck, the user may open the board and move, add or delete copper by hand. Nothing special is
@@ -150,10 +181,16 @@ the via-sites reply for vias). Rows carry native DRC kind names so they compare 
 | `Clearance` | track/arc/via/pad of different nets closer than the rule (per-net context rule, else 0.254 mm) | yes |
 | `ViasUnderSMD` | via inside an SMD pad; pads named by `--via-in-pad-ok` (EP via arrays) are listed under `non_blocking` | yes, unless allowed |
 | `HoleToHoleClearance` | drilled holes closer than `--hole-gap` (default 0.254 mm) | yes |
-| `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver`; tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | yes |
-| `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected | yes |
+| `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver` (via/via, via/pad and pad/pad, as the native rule); tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | via vs pad of another net; pad/pad and same-net rows are `non_blocking` |
+| `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected. A context net with pads but no copper gets one row per context `connections` row (the native ratsnest), else one per pad island beyond the first | yes |
 | `DanglingVia` | via touching no copper of its net | yes |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
+
+`--pad-pairs` adds pad-to-pad clearance (placement, off by default); pad/pad mask slivers are always checked. Context
+obstacle rows are bounding boxes: an obstacle pad takes the row's `shape`, else the shape of a same-size pad of the same
+footprint, else round for a square no-net drilled pad (an NPTH hole); two obstacle rows with one name (`X1.NP`) become
+`X1.NP#1`/`X1.NP#2`. A context may carry `"rule_enabled": {"ViasUnderSMD": false}` (class names): rows of a disabled
+class are dropped and the reply lists them under `disabled_classes`; without it every class is checked.
 
 Every length needs a unit (`0.15mm`); a bare number is refused with `BARE_LENGTH`. Diff pairs measure the through-path
 (pads join at track ends inside their copper; ends from `--pair-end NET=PAD_A,PAD_B`, else the farthest pad pair);
@@ -164,4 +201,7 @@ CLI, `COPPER_CHECK_INPUT_NOT_FOUND` on MCP).
 
 Parity: on the Bench1 r3b board the pair lengths, coupled/uncoupled lengths and skew match the `signal.py` reference to
 0.001 mm, and mask, hole-to-hole, unrouted and clearance counts agree. `signal.py` skips power nets, so a power-net via
-in an SMD pad shows up only here. A native DRC export of the same board is the reference for the remaining classes.
+in an SMD pad shows up only here. Against a native DRC of BENCH1 (pcb.drc, 444 rows; CHECK-2, offline over the saved
+rows): `MinimumSolderMaskSliver` 109/109 and `UnRoutedNet` 28/28 match row for row (no native-only, no etch-only),
+Clearance/HoleToHole 0/0; the native run reports no `ViasUnderSMD` rows, so etch's 10 via-in-pad rows (9 EP
+array U1.49, 1 C6.2) match only with `rule_enabled` off. Silk and room rows are not copper and not checked.

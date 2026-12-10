@@ -135,7 +135,9 @@ def test_diff_pair_through_path(tmp_path, ends):
     assert p["through_mm"] == {"P": 10.0, "N": 12.0} and p["coupled_mm"] == {"P": 6.0, "N": 6.0}
     assert p["uncoupled_by_net_mm"] == {"P": 4.0, "N": 6.0} and p["uncoupled_mm"] == 6.0 and p["skew_mm"] == 2.0
     assert p["uncoupled_total_mm"] == 7.0  # max total 13 (stub counted) - coupled 6
-    assert p["violation"] is True and v["counts"] == {"DiffPairsRouting": 1} and v["ok"] is False
+    assert p["violation"] is True and v["ok"] is False and v["blocking"] == 1
+    assert v["counts"] == {"DiffPairsRouting": 1, "MinimumSolderMaskSliver": 2}  # pad/pad P1-N1, P2-N2 (native too)
+    assert v["non_blocking"] == {"MinimumSolderMaskSliver": 2}
     assert run(tmp_path, pair_nets(), PAIR_PADS, pair=["P,N"], pair_gap="0.25mm",
                pair_max_uncoupled="6.5mm")["ok"] is True
 
@@ -217,3 +219,58 @@ def test_cli_and_mcp_twin_share_reply_and_exit(tmp_path, capsys):
     assert refused.get("isError") and refused["value"]["error"]["code"] == "COPPER_CHECK_INPUT_NOT_FOUND"
     assert etch_cli.main(["copper", "check", missing, "--context", xp]) == 2
     assert "PATH_NOT_FOUND" in "".join(capsys.readouterr())  # CLI input-path pre-check, as for digest/freemap
+
+
+# ---------------------------------------------------------------- CHECK-2: BENCH1 native DRC cases
+def _ctx_extra(xp, **blocks):
+    ctx = json.loads(open(xp).read()); ctx.update(blocks)
+    open(xp, "w").write(json.dumps(ctx))
+
+
+def test_unrouted_copperless_net_from_context_connections(tmp_path):
+    pads = CLEAN_PADS + [pad("C1", "C", 0, 6), pad("C2", "C", 5, 6), pad("D1", "D", 0, 9), pad("D2", "D", 3, 9),
+                         pad("D3", "D", 6, 9)]
+    cp, xp = write(tmp_path, clean_nets(), pads)
+    _ctx_extra(xp, connections={"columns": ["net", "from", "x1", "y1", "to", "x2", "y2", "length"],
+                                "rows": [["C", "C1", 0, 6, "C2", 5, 6, 5.0]]})
+    v = copper_check.check_files([cp], [xp], top=20)
+    rows = [r for r in v["top"] if r["class"] == "UnRoutedNet"]
+    assert v["counts"] == {"UnRoutedNet": 3} and v["checked"]["nets"] == 4
+    assert [r["objects"] for r in rows if r["nets"] == ["C"]] == [["C1", "C2"]]  # the context's connection
+    assert len([r for r in rows if r["nets"] == ["D"]]) == 2  # no connection rows for D: pad islands - 1
+    only = copper_check.check_files([cp], [xp], net=["C"])
+    assert only["counts"] == {"UnRoutedNet": 1}
+
+
+def test_obstacle_pads_keep_shape_and_duplicate_refs(tmp_path):
+    obst = {"columns": ["kind", "net", "layer", "l", "b", "r", "t", "ref"],
+            "rows": [["pad", None, TOP, 9.6, 0, 10.4, 0.2, "U1.2"],  # sibling U1.1 has the same size: round
+                     ["pad", None, "Multi-Layer", 9.5, 5, 10.5, 6, "X1.NP"],
+                     ["pad", None, "Multi-Layer", 9.5, 8, 10.5, 9, "X1.NP"]]}
+    ctx = {"units": "mm", "pads": {"columns": ["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape"],
+                                    "rows": [["U1.1", "A", 10, -1, TOP, 0.8, 0.2, 0, "round"]]}, "obstacles": obst}
+    pads = copper_check._context([ctx])["pads"]
+    assert pads["U1.2"]["core"][0] == "seg" and pads["U1.2"]["r"] == 0.1 * MM
+    assert sorted(k for k in pads if k.startswith("X1.NP")) == ["X1.NP#1", "X1.NP#2"]
+    assert all(pads[k]["core"][0] == "seg" and pads[k]["r"] == 0.5 * MM for k in ("X1.NP#1", "X1.NP#2"))
+    obst["columns"].append("shape"); obst["rows"][0].append("rect"); obst["rows"][1].append(None); obst["rows"][2].append(None)
+    assert copper_check._context([ctx])["pads"]["U1.2"]["core"][0] == "rect"  # the row's own shape wins
+
+
+def test_mask_sliver_pad_pairs_on_by_default(tmp_path):
+    pads = CLEAN_PADS + [pad("C1", "C", 0, 4), pad("D1", "D", 0.7, 4)]  # 0.1 mm apart: sliver 0.06 at 0.02 exp
+    nets = clean_nets() | {"C": [tr((0, 4), (0, 5))], "D": [tr((0.7, 4), (0.7, 5))]}
+    v = run(tmp_path, nets, pads, mask_expansion="0.02mm", top=20)
+    assert v["non_blocking"] == {"MinimumSolderMaskSliver": 1} and "Clearance" not in v["counts"]
+    assert run(tmp_path, nets, pads, mask_expansion="0.02mm", pad_pairs=True)["counts"].get("Clearance") == 1
+
+
+def test_via_in_smd_follows_context_rule_enable(tmp_path):
+    nets = clean_nets()
+    nets["A"] += [via(0, 0), tr((0, 0), (0, -1), layer=BOT)]
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    _ctx_extra(xp, rule_enabled={"ViasUnderSMD": False})
+    v = copper_check.check_files([cp], [xp])
+    assert v["ok"] is True and v["counts"] == {} and v["disabled_classes"] == ["ViasUnderSMD"]
+    _ctx_extra(xp, rule_enabled={"ViasUnderSMD": True})
+    assert copper_check.check_files([cp], [xp])["counts"] == {"ViasUnderSMD": 1}

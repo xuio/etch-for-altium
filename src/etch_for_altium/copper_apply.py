@@ -435,11 +435,13 @@ def _write_json(path: Path, value: Any) -> None:
 def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desired: Any, *,
           last_applied: Any = None, state_path: str | None = None, work_dir: str,
           drc: bool = True, drc_mode: str = "report", drc_allowed_new: int | None = None,
-          partial: bool = False) -> dict[str, Any]:
+          partial: bool = False, checkpoint_keep: int = 10) -> dict[str, Any]:
     """Apply ``plan`` to the PcbDoc at ``path`` (host path). Returns the receipt; raises CopperApplyError.
     ``drc_allowed_new`` is the gate-mode count of uncovered new rows still accepted (legacy alias; prefer the
     IR's ``accepted_drc``); report mode refuses it (COPPER_DRC_MODE_CONFLICT). ``partial`` (H182) lands the nets that
-    pass and returns the others as ``failed_nets`` (status ``partial``); the state file records only landed nets."""
+    pass and returns the others as ``failed_nets`` (status ``partial``); the state file records only landed nets.
+    With a state file, a clean step (no blocking DRC row) keeps a checkpoint (copper_checkpoint, H182 item 3); the last
+    ``checkpoint_keep`` are kept (0 disables new checkpoints)."""
     if drc_mode not in DRC_MODES:
         raise CopperApplyError("COPPER_DRC_MODE_INVALID", f"drc_mode must be one of {', '.join(DRC_MODES)}")
     if drc_mode == "report" and drc_allowed_new is not None:
@@ -573,6 +575,8 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
         _write_json(Path(state_path), {"schema": STATE_SCHEMA, "version": copper_ir.VERSION, "scope": copper_ir.SCOPE,
                                        "plan_hash": plan_hash, "resources": [state[k] for k in sorted(state)]})
         receipt["state_path"] = state_path
+    from . import copper_checkpoint
+    receipt["checkpoint"] = copper_checkpoint.record(receipt, state_path, keep=checkpoint_keep)
     receipt_path = work / f"receipt-{stem}.json"
     if restore_info:
         receipt["restore"] = {**restore_info, "command": f"etch restore-copper --receipt {shlex.quote(str(receipt_path))}"}
@@ -614,6 +618,8 @@ def restore(bridge: Bridge, receipt_file: str) -> dict[str, Any]:
                                "instead, or restore the later receipt first",
                                {"expected_sha256": info["expected_sha256"], "backup": info["backup"]}) from exc
     state = None
+    from . import copper_checkpoint
+    copper_checkpoint.note_restore(info.get("state_path"), info.get("restore_sha256"))
     if info.get("state_path"):
         target = Path(info["state_path"])
         if info.get("state_prior_path"):
@@ -627,7 +633,7 @@ def restore(bridge: Bridge, receipt_file: str) -> dict[str, Any]:
 def apply_files(bridge: Bridge, path: str, plan_file: str, plan_hash: str, desired: str, *,
                 state: str | None = None, work_dir: str | None = None, drc: bool = True,
                 drc_mode: str = "report", drc_allowed_new: int | None = None,
-                partial: bool = False) -> dict[str, Any]:
+                partial: bool = False, checkpoint_keep: int = 10) -> dict[str, Any]:
     """One route for `etch apply-copper` and the etch_apply_copper MCP tool. ``state`` is the last-applied file:
     read when it exists, written after a verified apply. ``work_dir`` defaults to ``<plan dir>/copper-apply``."""
     load = lambda name: json.loads(Path(name).read_text(encoding="utf-8"))
@@ -635,4 +641,4 @@ def apply_files(bridge: Bridge, path: str, plan_file: str, plan_hash: str, desir
     work = work_dir or str(Path(plan_file).resolve().parent / "copper-apply")
     return apply(bridge, path, load(plan_file), plan_hash, load(desired), last_applied=prior, state_path=state,
                  work_dir=work, drc=drc, drc_mode=drc_mode, drc_allowed_new=drc_allowed_new,
-                 partial=partial)
+                 partial=partial, checkpoint_keep=checkpoint_keep)

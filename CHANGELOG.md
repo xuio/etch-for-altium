@@ -19,6 +19,11 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- `etch copper check` / `etch_copper_check` match a native DRC of BENCH1 for mask slivers (109/109) and unrouted
+  nets (28/28), 0 native-only rows (CHECK-2): nets with context pads but no copper are checked (UnRoutedNet per
+  context connection), pad/pad mask slivers are checked by default (`--pad-pairs` now only adds pad/pad clearance),
+  obstacle-only pads keep their shape (row shape, same-size sibling pad, round NPTH) and same-named obstacles
+  (`X1.NP`, two NPTHs) are both kept; a context `rule_enabled` map drops disabled classes (`disabled_classes`).
 - Sparse component patch: only the position lock (`locked`) refuses a move with `PATCH_COMPONENT_LOCKED`; Altium's
   "Lock Primitives" (`primitive_lock`, on by default) no longer blocks moving a placed component (BUILD5D).
 - Copper apply via tenting persists (TENT-FIX1B/1C): Altium takes via tenting from the Solder Mask Expansion rule
@@ -92,6 +97,10 @@ which always share one version number.
   in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
 
 ### Added
+- Copper checkpoints (CHECKPOINT-1, H182): every clean apply-copper step with `--state` keeps a checkpoint (board
+  sha256 + state copy, last 10) beside the state file; new `etch rollback-copper --state` / `etch_rollback_copper`
+  rolls board copper and state back to the last (or a named) checkpoint, hash-verified, refusing a board changed
+  outside etch unless forced. New error codes `COPPER_CHECKPOINT_*`.
 - Offline copper check ([docs/COPPER-WORKFLOW.md](docs/COPPER-WORKFLOW.md#copper-check)): `etch copper check`
   / `etch_copper_check` check pulled copper without Altium and name rows as native DRC kinds (Clearance,
   ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DanglingVia, DiffPairsRouting with a
