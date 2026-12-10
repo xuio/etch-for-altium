@@ -97,3 +97,15 @@ def test_outline_rule_is_simple_polygon():
     body = ACTION[ACTION.index("internal static string? OutlineProblem("):ACTION.index("static bool Crosses(")]
     for text in ("at least 3 points", "zero area", "crosses itself"):
         assert text in body
+
+
+def test_embed_flip_uses_planned_placement_of_same_call():
+    """A set_component_placement earlier in the same call decides the flip of a later embed_component (X03-EMBED5)."""
+    change = ACTION.split("static void Change(", 1)[1].split("\n    }\n", 1)[0]
+    assert "Dictionary<string, string> placement" in change
+    assert "placement[layer.Name] = op.Placement!;" in change
+    assert "SidePlacement(layers, layer, placement)" in change
+    assert "SidePlacement(layers, from, placement)" in change
+    assert "Change(context, layers, op, placement);" in ACTION
+    side = ACTION.split("static string SidePlacement(", 1)[1].split(";", 1)[0]
+    assert "placement[layer.Name]" in side and "layer.Placement" not in side

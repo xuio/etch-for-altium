@@ -107,8 +107,9 @@ internal static class PcbEmbeddedComponentActions
             context.Server.PreProcess();
             try
             {
+                var placement = layers.ToDictionary(value => value.Name, value => value.Placement, StringComparer.OrdinalIgnoreCase);
                 foreach (var op in pending)
-                    Change(context, layers, op);
+                    Change(context, layers, op, placement);
             }
             finally { context.Server.PostProcess(); }
             PcbTopologyActions.SaveReopen(client, context);
@@ -296,7 +297,9 @@ internal static class PcbEmbeddedComponentActions
         return op.Points.All(point => actual.Any(value => Math.Abs(value[0] - point[0]) <= 10 && Math.Abs(value[1] - point[1]) <= 10));
     }
 
-    static void Change(PcbTopologyActions.Context context, List<SignalLayer> layers, Op op)
+    /// <summary>Applies one op. <paramref name="placement"/> is the running per-layer placement of this call: a
+    /// set_component_placement updates it, so a later embed_component flips by the planned placement, not the old one.</summary>
+    static void Change(PcbTopologyActions.Context context, List<SignalLayer> layers, Op op, Dictionary<string, string> placement)
     {
         var layer = layers.First(value => string.Equals(value.Name, op.Layer, StringComparison.OrdinalIgnoreCase));
         switch (op.Kind)
@@ -308,14 +311,15 @@ internal static class PcbEmbeddedComponentActions
                     "eComponentPlacement_BodyDown" => AltiumEnum.Value<PCB.TComponentPlacementType>("eComponentPlacement_BodyDown"),
                     _ => AltiumEnum.Value<PCB.TComponentPlacementType>("eComponentPlacement_None")
                 });
+                placement[layer.Name] = op.Placement!;
                 break;
             case "embed_component":
             {
                 var component = Resolve(Components(context.Board), op.Designator!);
                 var current = RoomActions.LayerName(context.Board, component) ?? "";
                 var from = layers.FirstOrDefault(value => string.Equals(value.Name, current, StringComparison.OrdinalIgnoreCase));
-                var target = SidePlacement(layers, layer);
-                if (from is not null && SidePlacement(layers, from) != target)
+                var target = SidePlacement(layers, layer, placement);
+                if (from is not null && SidePlacement(layers, from, placement) != target)
                     component.FlipComponent();
                 ((PCB.IPCB_Primitive)component).SetState_Layer(layer.Id);
                 break;
@@ -337,9 +341,9 @@ internal static class PcbEmbeddedComponentActions
         }
     }
 
-    /// <summary>BodyUp for the top layer, BodyDown for the bottom layer, else the inner layer's placement.</summary>
-    static string SidePlacement(List<SignalLayer> layers, SignalLayer layer) =>
-        layer == layers[0] ? "eComponentPlacement_BodyUp" : layer == layers[^1] ? "eComponentPlacement_BodyDown" : layer.Placement;
+    /// <summary>BodyUp for the top layer, BodyDown for the bottom layer, else the inner layer's planned placement.</summary>
+    static string SidePlacement(List<SignalLayer> layers, SignalLayer layer, Dictionary<string, string> placement) =>
+        layer == layers[0] ? "eComponentPlacement_BodyUp" : layer == layers[^1] ? "eComponentPlacement_BodyDown" : placement[layer.Name];
 
     static string Designator(PCB.IPCB_Component component) =>
         PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? component.GetState_SourceDesignator() ?? "";
