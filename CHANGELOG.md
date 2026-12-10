@@ -125,6 +125,10 @@ which always share one version number.
 
 ### Fixed
 
+- `outjob.run` no longer succeeds when the run's Status Report names a generated file that is not on disk: every
+  `Generated File[...]` in a fresh `Status Report.Txt` must exist under `out_dir`, else the run fails with 422
+  `REPORTED_OUTPUT_MISSING` (`details.reason` `reported_output_missing`, `missing_files`, `status_report`). Altium
+  reports a footprint-comparison html this way without writing it.
 - `outjob.apply` `output_path` now persists: the container is taken out of release management
   (`ReleaseManaged{n}=0`, as Altium's own OutJobs with a chosen folder) and a folder under the project is stored
   relative to it; `""` hands the folder back to Altium. Before, Altium saved its default "Project Outputs for ..."
