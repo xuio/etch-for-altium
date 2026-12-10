@@ -215,6 +215,38 @@ def test_slice_already_applied_detection(tmp_path, boundary, expected):
     assert out["already_sliced"] is expected
 
 
+# ROOMS4-FIX1 (live defects of ROOMS4-LIVE1): an off-lattice line, a re-plan after empty_class=keep, an unknown room.
+@pytest.mark.parametrize("edge,expected", [
+    (4 * MM + 1, True),    # Altium snapped the old room edge 1 nm past the line (x=19750000 -> 19750001 live)
+    (4 * MM + 2, True),    # still inside one 2.54 nm coordinate step
+    (4 * MM + 3, False),   # beyond one step: the line still cuts the room
+    (4 * MM - 1, True),
+])
+def test_slice_already_applied_tolerates_one_lattice_step(tmp_path, edge, expected):
+    boundary = [[0, 0], [edge, 0], [edge, 10 * MM], [0, 10 * MM]]
+    out = core({"op": "slice-check", "boundary_nm": boundary, "line_nm": [[4 * MM, -MM], [4 * MM, 11 * MM]]}, tmp_path)
+    assert out["already_sliced"] is expected
+
+
+def replan(tmp_path, **state):
+    data = {"op": "slice-replan", "new_room_bound": True, "old_room_exists": True, "line_clears_room": True,
+            "old_class_members": 3, **state}
+    return core(data, tmp_path)
+
+
+@pytest.mark.parametrize("state,decision,reason", [
+    ({}, "plan", "room-left-of-line"),                                    # applied slice: only missing class edits
+    ({"old_class_members": 0}, "no-change", "old-class-empty"),           # re-plan after empty_class=keep
+    ({"old_room_exists": False}, "no-change", "room-removed"),            # default remove dropped the old room
+    ({"old_room_exists": False, "new_room_bound": False}, "room-not-found", None),  # unknown room, nothing sliced
+    ({"line_clears_room": False}, "name-taken", None),                    # new room exists, line still cuts
+    ({"new_room_bound": False, "line_clears_room": None, "old_class_members": 0}, "plan", None),  # first slice
+])
+def test_slice_replan_decision(tmp_path, state, decision, reason):
+    out = replan(tmp_path, **state)
+    assert out["decision"] == decision and out["already_sliced"] == reason
+
+
 def test_apply_room_plan_moves_members_between_classes():
     data = bundle()
     data["classes"][0]["spec"]["member_addresses"] = ["pcb/component/c1", "pcb/component/u1"]

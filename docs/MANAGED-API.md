@@ -1055,7 +1055,12 @@ widen what a request may do.
   keeps the left part. An old class left empty is removed with its room (`remove`; a class still bound to a room
   cannot be deleted) or kept empty (`keep`); `emptied_component_class` reports it. A re-plan of an applied slice (new
   room bound to the new class, old room left of the line or removed) is `no-change` (`already_sliced`) or only the
-  class edits still missing. Vertices are snapped to Altium's coordinate lattice; an existing room
+  class edits still missing. The old room's cut edge counts as on the line within one 2.54 nm coordinate step (an
+  off-lattice line is snapped on apply). `already_sliced`: `room-left-of-line` (plan, class repairs only),
+  `old-class-empty` (`empty_class: "keep"` left the old class empty: no-change) or `room-removed` (the old room is gone
+  while the new room is bound to the new class: no-change; the reply names `room`, `new_room`,
+  `new_component_class` and a `note`, so a mistyped room name is visible). An unknown room with no applied slice is
+  `ROOM_NOT_FOUND` (404) naming the room. Vertices are snapped to Altium's coordinate lattice; an existing room
   that already fits gives `status: "no-change"`. Output (`org.etch.pcb-room-plan`): `status`, `rooms` (`action`
   `create`/`update`, `boundary_nm`, `shape_kind`, `rectangle_nm`, layer, `confinement_style`, `lock_components`,
   `enabled`; slice `remove`), `component_classes` (`create`/`update`/`remove` with `members`), `members_not_on_board` (stale class members, skipped;

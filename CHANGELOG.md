@@ -157,6 +157,12 @@ which always share one version number.
 
 ### Fixed
 
+- `pcb.room.plan` `op: "slice"` re-plans (live defects of the first slice proof): a slice line off Altium's coordinate
+  lattice re-plans to `no-change` instead of `ROOM_NAME_TAKEN` (the snapped cut edge counts as on the line within one
+  2.54 nm step); a re-plan after `empty_class: "keep"` is `no-change` (`already_sliced: "old-class-empty"`) instead of
+  `ROOM_COMPONENT_CLASS_NO_BOARD_MEMBERS`; a `room-removed` no-change names `room`, `new_room`,
+  `new_component_class` and adds a `note`, and an unknown room without an applied slice is `ROOM_NOT_FOUND` naming it.
+
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

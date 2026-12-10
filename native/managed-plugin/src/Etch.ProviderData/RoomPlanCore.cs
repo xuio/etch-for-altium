@@ -48,6 +48,12 @@ public static class RoomPlanCore
         }
         if (op == "slice-check")
             return new JsonObject { ["schema"] = Schema, ["already_sliced"] = AlreadySliced(Points(data["boundary_nm"]), Points(data["line_nm"])) };
+        if (op == "slice-replan")
+        {
+            var (decision, reason) = SliceReplan(data["new_room_bound"]?.GetValue<bool>() ?? false, data["old_room_exists"]?.GetValue<bool>() ?? false,
+                data["line_clears_room"]?.GetValue<bool>() ?? false, data["old_class_members"]?.GetValue<int>() ?? 0);
+            return new JsonObject { ["schema"] = Schema, ["decision"] = decision, ["already_sliced"] = reason };
+        }
         if (op == "arrange")
         {
             static long[]? Box(JsonNode? node) => node is JsonArray array ? array.Select(item => item!.GetValue<long>()).ToArray() : null;
@@ -186,14 +192,41 @@ public static class RoomPlanCore
         };
     }
 
+    /// <summary>One Altium coordinate step (1/10000 mil). A slice snaps the old room's cut edge onto this lattice, so the
+    /// edge of an applied off-lattice slice lies up to one step right of the line.</summary>
+    public const double SliceLatticeNm = 2.54;
+
     /// <summary>True when the room already lies left of (or on) the slice line with some area left of it: the old room
-    /// of an applied slice, so a re-plan of the same slice changes no geometry.</summary>
+    /// of an applied slice, so a re-plan of the same slice changes no geometry. A vertex within one lattice step of the
+    /// line counts as on it (the snapped cut edge of an off-lattice line).</summary>
     public static bool AlreadySliced(Point[] boundary, Point[] line)
     {
         if (line.Length != 2 || line[0] == line[1])
             throw new PlanException("ROOM_SLICE_LINE_INVALID", "line_nm is two distinct points.");
-        var sides = boundary.Select(p => Side(line, p)).ToArray();
+        var length = Math.Sqrt(Math.Pow(line[1].X - line[0].X, 2) + Math.Pow(line[1].Y - line[0].Y, 2));
+        var sides = boundary.Select(p =>
+        {
+            var cross = (double)(line[1].X - line[0].X) * (p.Y - line[0].Y) - (double)(line[1].Y - line[0].Y) * (p.X - line[0].X);
+            return Math.Abs(cross) <= SliceLatticeNm * length ? 0 : Math.Sign(cross);
+        }).ToArray();
         return sides.Contains(1) && !sides.Contains(-1);
+    }
+
+    /// <summary>How a slice proceeds given what already exists. <paramref name="newRoomBound"/>: the new room exists and is
+    /// bound to the new class (an applied slice). Decisions: "plan" (plan the slice; for an applied one only the class
+    /// edits still missing, reason "room-left-of-line"), "no-change" (reason "room-removed": the old room is gone, as
+    /// empty_class=remove leaves it; "old-class-empty": empty_class=keep left the old class empty, nothing left to
+    /// move), "room-not-found" (the old room is unknown and nothing was sliced into the new room) and "name-taken"
+    /// (the new room exists but the line still cuts the old room).</summary>
+    public static (string Decision, string? Reason) SliceReplan(bool newRoomBound, bool oldRoomExists, bool lineClearsRoom, int oldClassMembers)
+    {
+        if (!oldRoomExists)
+            return newRoomBound ? ("no-change", "room-removed") : ("room-not-found", null);
+        if (!newRoomBound)
+            return ("plan", null);
+        if (!lineClearsRoom)
+            return ("name-taken", null);
+        return oldClassMembers == 0 ? ("no-change", "old-class-empty") : ("plan", "room-left-of-line");
     }
 
     public static Point[] Points(JsonNode? node) => (node as JsonArray ?? throw new PlanException("ROOM_POINTS_INVALID", "Point list required."))

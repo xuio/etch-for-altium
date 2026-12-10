@@ -256,25 +256,39 @@ internal static class RoomPlanActions
         var again = taken.Length == 1 && string.Equals(RoomClass(taken[0]), newClassName, StringComparison.OrdinalIgnoreCase);
         if (taken.Length > 0 && !again)
             throw new ApiException(409, "ROOM_NAME_TAKEN", newRoom);
-        if (again && !rooms.Any(value => string.Equals(value.GetState_Name(), roomName, StringComparison.OrdinalIgnoreCase)))
-            return new JsonObject  // the default empty_class=remove dropped the emptied old room
-            {
-                ["status"] = "no-change", ["already_sliced"] = "room-removed", ["line_nm"] = lineJson,
-                ["members_right_of_line"] = new JsonArray(), ["members_not_on_board"] = new JsonArray(),
-                ["rooms"] = new JsonArray(), ["component_classes"] = new JsonArray(), ["emptied_component_class"] = null
-            };
-        var room = Single(rooms, roomName);
-        var boundary = Enumerable.Range(0, room.GetState_PointCount()).Select(index =>
+        var oldRoomExists = rooms.Any(value => string.Equals(value.GetState_Name(), roomName, StringComparison.OrdinalIgnoreCase));
+        var room = oldRoomExists ? Single(rooms, roomName) : null;
+        var boundary = room is not { } found ? null : Enumerable.Range(0, found.GetState_PointCount()).Select(index =>
         {
-            var segment = PCB.IPCB_ConfinementConstraintHelper.GetState_Segments(room, index);
+            var segment = PCB.IPCB_ConfinementConstraintHelper.GetState_Segments(found, index);
             if ((int)segment.Kind != (int)AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"))
-                throw new ApiException(422, "ROOM_SLICE_ARC_UNSUPPORTED", room.GetState_Name() ?? "");
+                throw new ApiException(422, "ROOM_SLICE_ARC_UNSUPPORTED", found.GetState_Name() ?? "");
             return new RoomPlanCore.Point(NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy));
         }).ToArray();
-        if (again && !RoomPlanCore.AlreadySliced(boundary, line))
-            throw new ApiException(409, "ROOM_NAME_TAKEN", newRoom + " exists and the slice line still cuts " + roomName);
-        var className = RoomClass(room);
-        var classMembers = Members(SingleClass(classes, className));
+        var className = room is null ? "" : RoomClass(room);
+        var classMembers = room is null ? [] : Members(SingleClass(classes, className));
+        // An applied slice (new room bound to the new class) re-plans to no-change or the missing class edits; the
+        // core decides, including the old room gone (empty_class=remove) or left with an empty class (keep).
+        var (decision, reason) = RoomPlanCore.SliceReplan(again, oldRoomExists,
+            again && boundary is not null && RoomPlanCore.AlreadySliced(boundary, line), classMembers.Length);
+        switch (decision)
+        {
+            case "room-not-found":
+                throw new ApiException(404, "ROOM_NOT_FOUND", roomName);
+            case "name-taken":
+                throw new ApiException(409, "ROOM_NAME_TAKEN", newRoom + " exists and the slice line still cuts " + roomName);
+            case "no-change":
+                return new JsonObject
+                {
+                    ["status"] = "no-change", ["already_sliced"] = reason, ["room"] = roomName, ["new_room"] = newRoom,
+                    ["new_component_class"] = newClassName,
+                    ["note"] = reason == "room-removed"
+                        ? $"Room {roomName} not found; {newRoom} bound to class {newClassName} exists, so this is taken as an applied slice whose emptied room {roomName} was removed. If {roomName} is not the sliced room's name, re-plan with the right name."
+                        : $"Class {className} of room {roomName} is empty (empty_class=keep); nothing left to move into {newRoom}.",
+                    ["line_nm"] = lineJson, ["members_right_of_line"] = new JsonArray(), ["members_not_on_board"] = new JsonArray(),
+                    ["rooms"] = new JsonArray(), ["component_classes"] = new JsonArray(), ["emptied_component_class"] = null
+                };
+        }
         var notOnBoard = classMembers.Where(designator => !components.ContainsKey(designator)).ToArray();
         var members = OnBoard(classMembers, notOnBoard, className);
         var rightMembers = members.Where(designator =>
@@ -287,13 +301,13 @@ internal static class RoomPlanActions
         var dropOldRoom = classPlan["emptied_component_class"] is not null && (string?)classPlan["empty_class"] == "remove";
         var roomEdits = new JsonArray();
         if (dropOldRoom)  // a class still bound to a room cannot be deleted, so the emptied room goes first
-            roomEdits.Add(new JsonObject { ["name"] = room.GetState_Name() ?? "", ["action"] = "remove", ["component_class"] = className });
+            roomEdits.Add(new JsonObject { ["name"] = room!.GetState_Name() ?? "", ["action"] = "remove", ["component_class"] = className });
         if (!again)
         {
-            var layer = PCB.IPCB_ConfinementConstraintHelper.GetState_ConstraintLayer(room);
-            var (left, right) = RoomPlanCore.Slice(boundary, line);
+            var layer = PCB.IPCB_ConfinementConstraintHelper.GetState_ConstraintLayer(room!);
+            var (left, right) = RoomPlanCore.Slice(boundary!, line);
             if (!dropOldRoom)
-                roomEdits.Add(RoomEdit(room.GetState_Name() ?? "", "update", className, RoomPlanCore.Shape(Snap(left)), layer, room));
+                roomEdits.Add(RoomEdit(room!.GetState_Name() ?? "", "update", className, RoomPlanCore.Shape(Snap(left)), layer, room));
             roomEdits.Add(RoomEdit(newRoom, "create", newClassName, RoomPlanCore.Shape(Snap(right)), layer, room));
         }
         var classEdits = (JsonArray)classPlan["component_classes"]!.DeepClone();
