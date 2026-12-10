@@ -62,6 +62,10 @@ which always share one version number.
 - Per-layer rule values (`pcb.rules.create`/`update` Width `layers`, per-layer constraint fields) and their readback
   now take only signal layers (top, bottom, MidLayer1-30) by native layer id; planes no longer pass as signal
   layers through an interface type test that every Altium layer object answers with yes.
+- `etch copper check` measures HoleToHoleClearance for pad holes too (PADHOLE-H2H): `pcb.routing.context` pad rows
+  carry `hole_mm` (diameter or slot width), `hole_width_mm` (slot length), `hole_rotation_deg`, `plated` and
+  `hole_shape` (`round`/`square`/`slot`; all null on SMD pads), and the check judges via/pad and pad/pad holes as it
+  did via/via. A context without `hole_mm` keeps the via-only result and notes the through-hole pads not judged.
 - `etch copper check` classifies a track's layer for per-layer Width values by its stack position (first signal
   layer TOPLAYER, last BOTTOMLAYER, n-th inner MIDLAYERn), not by the names "Top Layer"/"Bottom Layer"/"Mid-Layer n"
   (LAYERKEY): boards with user-named signal layers no longer shift every inner index by one.
