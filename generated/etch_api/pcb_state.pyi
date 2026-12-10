@@ -97,6 +97,7 @@ def design_pcb_copper_apply(
     path: str,
     drc: bool = True,
     drc_allowed_new: int = 0,
+    drc_mode: str = ...,
     grid_nm: int = 10,
     nets: list[Any] = ...,
     plan_hash: str = ...,

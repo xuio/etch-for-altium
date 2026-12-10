@@ -5173,6 +5173,7 @@ Nothing here writes Altium yet; apply comes later.
   resolution (exit code 1). Nets absent from desired and last applied are
   unmanaged and only counted. Output is compact by default (member counts);
   `--full` prints the member lists. `writes` is always `none` in this preview.
+- Apply, DRC modes, accepted violations, restore and hand edits: [COPPER-WORKFLOW.md](COPPER-WORKFLOW.md).
 
 ### Fanout (`pcb.routing.fanout.plan`, `pcb.routing.fanout.apply`)
 

@@ -1,0 +1,89 @@
+# Copper workflow: pull, plan, apply, iterate
+
+Copper (tracks, arcs, vias per net) is written from an IR, not by hand-driven routing. The loop is iterative: an
+apply that adds DRC violations keeps the write by default and tells the agent exactly which rows are new, so the
+agent fixes the IR and re-applies only the difference. A user can look at the board at any point and edit it by hand;
+the next pull + plan shows those edits.
+
+## The loop
+
+1. Pull the copper of the nets you manage: `etch pull <board> --select 'pcb.copper.net["GND"]' ...` (scoped pull).
+2. Plan: `etch plan-copper --desired D.json --actual A.json --prior-state L.json --output P.json` (MCP
+   `etch_plan_copper`). The plan lists per net `add`, `update`, `remove` or `drift`; it is applicable only when every
+   drift has a resolution (`adopt` or `revert`).
+3. Apply: `etch apply-copper <board> --plan P.json --plan-hash <hash> --desired D.json --state L.json` (MCP
+   `etch_apply_copper`). The host checks the plan hash and a fresh scoped re-pull (`PLAN_STALE` otherwise), the
+   native action writes, saves, reopens and reads back, and the host compares the normalized readback with desired.
+4. Read `drc` in the reply. `status: clean` ends the loop. `status: new_violations` lists the new rows per rule.
+5. Fix the IR members the rows name (or accept the rows, below) and go back to 1. The next plan contains only the
+   members you changed; an apply of an empty plan writes nothing.
+
+## DRC modes
+
+`--drc-mode` / `drc_mode`:
+
+- `report` (default): a new DRC row never rolls back. The reply groups the new rows per rule: count per rule (always
+  complete, from Altium's per-rule counts, not the capped row list), and the first rows with their objects and, where
+  the object can be mapped, the IR address of the net and the member id (`<net address>/<kind>:<12 hex>`).
+- `gate` (release and test gates): new rows that the IR's `accepted_drc` list does not cover roll the write back
+  (`COPPER_DRC_REGRESSION`, details carry `drc` and `rollback`). `--drc-allowed-new N` is a gate-only alias that
+  accepts N uncovered rows; with `report` it is refused (`COPPER_DRC_MODE_CONFLICT`).
+- `--no-drc` skips the before/after DRC delta.
+
+Integrity failures roll back in both modes, byte-exact from the sidecar backup: readback differs from desired
+(`COPPER_APPLY_VERIFY_FAILED`, with the missing/extra/changed members), stale inputs (`PLAN_STALE`, nothing
+written), a native error, an unknown dialog or a hard stop.
+
+Reply shape (`report`, one new row):
+
+```json
+"drc": {"mode": "report", "before": 12, "after": 13, "added_count": 1, "status": "new_violations",
+        "by_rule": [{"rule": "Clearance", "count": 1, "accepted": 0,
+                     "rows": [{"descriptor": "Clearance Constraint: ... Track (10 mm,5 mm) ...",
+                               "members": [{"object": "Track (10 mm,5 mm)", "address": "pcb.copper.net[\"GND\"]",
+                                            "member_id": "pcb.copper.net[\"GND\"]/track:0123456789ab"}],
+                               "accepted": false}]}],
+        "unaccepted_count": 1, "complete": true, "capped": false, "accepted": [], "accepted_unmatched": []}
+```
+
+In `gate` mode the same block also carries `allowed_new`, and a refusal is `COPPER_DRC_REGRESSION` with
+`details: {"drc": {...}, "rollback": {"status": "rolled_back", ...}}`.
+
+## Accepted violations
+
+Rows that are known and fine (for example silkscreen/soldermask classes on a bench board) go into the desired bundle:
+
+```json
+"accepted_drc": [
+  {"rule": "SilkToSolderMaskClearance", "object": "*", "reason": "cosmetic, not blocking"},
+  {"rule": "Clearance", "address": "pcb.copper.net[\"GND\"]/via:0123456789ab", "reason": "stitch via, reviewed"}
+]
+```
+
+Each entry needs `rule`, `reason` and either `address` (a net address or a member id) or `object` (a substring of
+the row's object descriptor, or `"*"` for every row of the rule); otherwise `COPPER_ACCEPTED_INVALID`. Accepted rows
+are counted per rule in both modes; entries that matched no row are listed in `drc.accepted_unmatched` so stale
+entries can be removed.
+
+## Restore
+
+Every apply that wrote the board lists `receipt.restore` in its reply and receipt (backup, the hash the board must
+have, the hash the backup must have, the last-applied state file and its prior copy, and the command). To undo that
+apply:
+
+```
+etch restore-copper --receipt <receipt_path>
+```
+
+(MCP `etch_restore_copper` with `receipt`). The native action copies the backup back only while the board still has
+the bytes that apply wrote and the backup hashes to the pre-apply bytes; then the last-applied state returns to its
+prior content (or is removed when the apply created it). A board that changed since the apply (hand edit, later
+apply, earlier restore) is refused with `COPPER_RESTORE_BOARD_CHANGED` and left as it is: pull + plan to see the
+difference, or restore the later receipt first. A receipt without a backup is `COPPER_RESTORE_RECEIPT_INVALID`.
+
+## Hand edits
+
+When the agent is stuck, the user may open the board and move, add or delete copper by hand. Nothing special is
+needed: the next pull + plan shows each hand-edited net as `drift` (`out-of-band`) with exactly the hand-made delta.
+Resolve it with `adopt` (the IR takes the hand edit; the apply then changes only the IR and state) or `revert`
+(Altium returns to the IR), then apply as usual.

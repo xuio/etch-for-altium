@@ -163,8 +163,38 @@ def test_restore_from_the_receipt_is_hash_checked_and_resets_state(tmp_path, pri
     assert bridge.calls[-1][1] == {"path": PATH, "rollback_backup": "bak-0", "expected_sha256": receipt["output_sha256"],
                                    "restore_sha256": original}
     assert (json.loads(state.read_text()) == last) if prior_state else not state.exists()
-    with pytest.raises(AssertionError):                    # second restore: the board no longer has the written bytes
+    with pytest.raises(copper_apply.CopperApplyError) as error:   # second restore: the board no longer has the written bytes
         copper_apply.restore(bridge, receipt["receipt_path"])
+    assert error.value.code == "COPPER_RESTORE_BOARD_CHANGED" and bridge.sha() == original
+
+
+def test_restore_refuses_a_hand_edited_board_and_keeps_it(tmp_path):
+    bridge, desired, last, p = drc_setup(tmp_path)
+    receipt = run(bridge, desired, last, p, tmp_path)
+    bridge.board.setdefault("C", []).append(track(0, 70 * NM, 80 * NM, 70 * NM))   # hand edit after the apply
+    edited = bridge.sha()
+    with pytest.raises(copper_apply.CopperApplyError) as error:
+        copper_apply.restore(bridge, receipt["receipt_path"])
+    assert error.value.code == "COPPER_RESTORE_BOARD_CHANGED" and bridge.sha() == edited
+    assert error.value.details == {"expected_sha256": receipt["output_sha256"], "backup": "bak-0"}
+
+
+def test_restore_copper_cli_and_mcp_twin_share_one_route(tmp_path, monkeypatch, capsys):
+    from unittest.mock import Mock
+    from etch_for_altium import etch_cli
+    from etch_for_altium.mcp_server import McpServer
+    from test_mcp_server import call
+    bridge, desired, last, p = drc_setup(tmp_path); original = bridge.sha()
+    receipt = run(bridge, desired, last, p, tmp_path)
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: bridge)
+    assert etch_cli.main(["restore-copper", "--receipt", receipt["receipt_path"]]) == 0
+    out = capsys.readouterr().out
+    assert json.JSONDecoder().raw_decode(out[out.index("{"):])[0]["status"] == "restored" and bridge.sha() == original
+    assert etch_cli.main(["restore-copper", "--receipt", receipt["receipt_path"]]) == 2
+    assert "COPPER_RESTORE_BOARD_CHANGED" in capsys.readouterr().err
+    host = Mock(name="bridge"); host.call.side_effect = bridge.call
+    again = call(McpServer(host, profile="all"), "etch_restore_copper", {"receipt": receipt["receipt_path"]})
+    assert "COPPER_RESTORE_BOARD_CHANGED" in json.dumps(again) and bridge.sha() == original
 
 
 def test_restore_refuses_a_receipt_without_backup(tmp_path):

@@ -488,6 +488,10 @@ TOOLS = [
                              "drc": {"type": "boolean"}, "drc_mode": {"type": "string", "enum": ["report", "gate"]},
                              "drc_allowed_new": {"type": "integer"}},
                             ["path", "plan", "plan_hash", "desired"])},
+    {"name": "etch_restore_copper", "description": "Undo one etch_apply_copper from its receipt (reply receipt_path): native "
+     "restore of the sidecar backup only while the board still has the written bytes (else COPPER_RESTORE_BOARD_CHANGED), "
+     "then the last-applied state goes back to its prior content.",
+     "inputSchema": _schema({"receipt": {"type": "string"}}, ["receipt"])},
     {"name": "etch_cross_probe", "description": "Resolve one hash-bound native sync difference to exact live schematic and PCB objects; optional captures use the resolved UniqueIDs.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "sync_artifact_path": {"type": "string"}, "difference_id": {"type": "string"}, "artifact_path": {"type": "string"}, "capture_directory": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["project_path", "pcb_path", "sync_artifact_path", "difference_id", "artifact_path"])},
     {"name": "etch_process_policy_inspect", "description": "Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without dispatching Altium.", "inputSchema": _schema({"probe_process": {"type": "string"}, "probe_action": {"type": "string"}, "artifact_path": {"type": "string"}})},
     {"name": "etch_import", "description": "Adopt a complete native library into desired and state bundles with explicit ownership and zero native mutation.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "state_path": {"type": "string"}, "adoption_report_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "state_path", "adoption_report_path"])},
@@ -754,6 +758,12 @@ def _etch_apply_copper(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict
                                     state=arguments.get("state"), work_dir=arguments.get("work_dir"),
                                     drc=arguments.get("drc", True), drc_mode=arguments.get("drc_mode", "report"),
                                     drc_allowed_new=None if arguments.get("drc_allowed_new") is None else int(arguments["drc_allowed_new"]))
+
+
+def _etch_restore_copper(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Twin of `etch restore-copper` (same function, same reply)."""
+    from . import copper_apply
+    return copper_apply.restore(bridge, arguments["receipt"])
 
 
 def _etch_plan_copper(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -2331,6 +2341,7 @@ class McpServer:
             "etch_design_review_queue": lambda: _offline_report(lambda: _etch_design_review_queue(arguments)),
             "etch_plan_copper": lambda: _offline_report(lambda: _etch_plan_copper(arguments)),
             "etch_apply_copper": lambda: _etch_apply_copper(self.bridge, arguments),
+            "etch_restore_copper": lambda: _etch_restore_copper(self.bridge, arguments),
             "etch_cross_probe": lambda: self.bridge.call("design.cross_probe.inspect", _host_paths(
                 {key: value for key, value in arguments.items() if value is not None}, "project_path", "pcb_path")),
             "etch_process_policy_inspect": lambda: self.bridge.call("system.process_policy.inspect", arguments),

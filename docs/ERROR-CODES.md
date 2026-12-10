@@ -51,6 +51,12 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CONSTRAINT_DELETE_VALUES_FORBIDDEN` | no | none: op delete removes the whole rule; send it without params.values (params.kind is optional and only checked) |
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
 | `COORD_UNREPRESENTABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `COPPER_ACCEPTED_INVALID` | no | none: every accepted_drc entry in the IR needs rule, reason and address or object; fix the IR |
+| `COPPER_DRC_ALLOWED_INVALID` | no | none: drc_allowed_new must be an integer >= 0 |
+| `COPPER_DRC_MODE_CONFLICT` | no | none: drc_allowed_new is a gate-only alias; pass drc_mode gate or list the rows in the IR's accepted_drc |
+| `COPPER_DRC_MODE_INVALID` | no | none: drc_mode is report (default, keeps the write) or gate; fix the value |
+| `COPPER_RESTORE_BOARD_CHANGED` | no | none: the board changed since that apply (hand edit or later apply); pull + plan-copper to see the diff, or restore the later receipt first |
+| `COPPER_RESTORE_RECEIPT_INVALID` | no | none: the receipt is unreadable or names no backup; pass receipt_path of an apply that wrote the board |
 | `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |
 | `DBLIB_CREATE_EXISTS` | no | none: the .DbLib already exists; dblib.create only writes new files (choose another name or inspect the existing one with dblib.inspect) |
 | `DBLIB_CREATE_FAILED` | no | none: Altium refused a create/connect/export step; details.steps shows how far it got, the database was restored and the new .DbLib removed |

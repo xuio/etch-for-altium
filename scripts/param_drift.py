@@ -122,6 +122,8 @@ def rows() -> list[tuple[str, str, str]]:
 # Rows the static scan reports but the source shows are not drift (file:line of the reason). Each entry must still
 # match a row (a stale entry fails --check), and any row not listed here fails --check.
 EXPLAINED: dict[tuple[str, str, str], str] = {
+    ("listed-rejected", "design.pcb.copper.apply", "drc_allowed_new"):
+        "accepted in gate mode (PcbCopperApplyActions.cs:24); refused only with drc_mode report (:55, COPPER_DRC_MODE_CONFLICT)",
     ("listed-rejected", "library.inspect", "footprint"):
         "accepted (LibraryActions.cs:37); the throw at :43 only refuses component and footprint together",
     ("listed-rejected", "project.constraint_manager.migrate", "path"):

@@ -371,6 +371,17 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
     return {**receipt, "receipt_path": str(receipt_path)}
 
 
+def _error_code(exc: BaseException) -> str | None:
+    """Error code of a refused bridge call (ManagedBridgeError payload or an exception with ``code``)."""
+    payload = getattr(exc, "payload", None)
+    if isinstance(payload, dict):
+        error = payload.get("error", payload)
+        if isinstance(error, dict) and isinstance(error.get("code"), str):
+            return error["code"]
+    code = getattr(exc, "code", None)
+    return code if isinstance(code, str) else None
+
+
 def restore(bridge: Bridge, receipt_file: str) -> dict[str, Any]:
     """Undo one apply from its receipt: the native action restores the sidecar backup only when the board still has
     the written bytes and the backup hashes to the pre-write bytes (both checked natively); then the last-applied
@@ -382,8 +393,17 @@ def restore(bridge: Bridge, receipt_file: str) -> dict[str, Any]:
     info = receipt.get("restore") if isinstance(receipt, dict) else None
     if receipt.get("schema") != RECEIPT_SCHEMA or not isinstance(info, dict) or not info.get("backup"):
         raise CopperApplyError("COPPER_RESTORE_RECEIPT_INVALID", "the receipt names no backup (ir-only apply or older receipt)")
-    rollback = bridge.call(NATIVE_ACTION, {"path": receipt["path"], "rollback_backup": info["backup"],
-                                           "expected_sha256": info["expected_sha256"], "restore_sha256": info["restore_sha256"]})
+    try:
+        rollback = bridge.call(NATIVE_ACTION, {"path": receipt["path"], "rollback_backup": info["backup"],
+                                               "expected_sha256": info["expected_sha256"], "restore_sha256": info["restore_sha256"]})
+    except Exception as exc:
+        if _error_code(exc) != "NATIVE_STATE_STALE":
+            raise
+        # The board no longer has the bytes this apply wrote (hand edit, later apply or an earlier restore): copying
+        # the backup over it would discard that work, so the restore is refused and the board stays as it is.
+        raise CopperApplyError("COPPER_RESTORE_BOARD_CHANGED", "the board changed since this apply; pull + plan-copper "
+                               "instead, or restore the later receipt first",
+                               {"expected_sha256": info["expected_sha256"], "backup": info["backup"]}) from exc
     state = None
     if info.get("state_path"):
         target = Path(info["state_path"])

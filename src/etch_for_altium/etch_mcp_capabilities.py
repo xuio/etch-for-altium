@@ -242,8 +242,8 @@ ACTIONS: dict[str, dict] = {
         "import_state": "value", "state_path": "output-path",
     }),
     'design.pcb.copper.apply': _d('write-design', {
-        "drc": "value", "drc_allowed_new": "value", "expected_sha256": "handle", "grid_nm": "value", "nets": "value",
-        "path": "design-doc", "plan_hash": "handle", "preflight": "value", "restore_sha256": "handle",
+        "drc": "value", "drc_allowed_new": "value", "drc_mode": "value", "expected_sha256": "handle", "grid_nm": "value",
+        "nets": "value", "path": "design-doc", "plan_hash": "handle", "preflight": "value", "restore_sha256": "handle",
         "rollback_backup": "handle",
     }),
     'design.pcb.pull': _d('read', {
@@ -1611,6 +1611,7 @@ VERBS: dict[str, dict] = {
         "budget": "value", "capture_dir": "input-path", "contract": "input-path", "design": "value",
         "index": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"], ["/capture_directory", "cwd"]]}, "output": "output-path", "policy_file": "input-path", "report": "input-path",
     }),
+    'restore-copper': _d('write-design', {"receipt": "input-path"}),
     'apply-copper': _d('write-design', {
         "desired": "input-path", "drc_allowed_new": "value", "drc_mode": "value", "no_drc": "value", "path": "design-doc", "plan": "input-path",
         "plan_hash": "value", "state": "output-path", "work_dir": "output-path",
@@ -1908,6 +1909,7 @@ TOOLS: dict[str, dict] = {
         "contract_path": "input-path", "design": "value", "index_path": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"]]}, "kind": "value",
         "name": "value", "previous_report_path": "input-path", "report_path": "input-path",
     }),
+    'etch_restore_copper': _d('write-design', {"receipt": "input-path"}),
     'etch_apply_copper': _d('write-design', {
         "desired": "input-path", "drc": "value", "drc_allowed_new": "value", "drc_mode": "value", "path": "design-doc", "plan": "input-path",
         "plan_hash": "value", "state": "output-path", "work_dir": "output-path",

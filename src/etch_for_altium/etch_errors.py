@@ -45,6 +45,17 @@ CODES: dict[str, Entry] = {
     "MODULE_BUILT_TWICE": (False, None, _INTERNAL),
     # copper apply (B23): a grid finer than AD26's 2.54 nm coord round trip cannot verify a native write exactly
     "GRID_TOO_FINE": (False, None, "copper grid_nm is below 5 nm; re-plan the copper with grid_nm >= 5"),
+    # copper apply iterative (H172): drc_mode report/gate, accepted_drc in the IR, restore from a receipt
+    "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
+    "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "
+                                 "rows in the IR's accepted_drc"),
+    "COPPER_DRC_ALLOWED_INVALID": (False, None, "drc_allowed_new must be an integer >= 0"),
+    "COPPER_ACCEPTED_INVALID": (False, None, "every accepted_drc entry in the IR needs rule, reason and address or "
+                                "object; fix the IR"),
+    "COPPER_RESTORE_RECEIPT_INVALID": (False, None, "the receipt is unreadable or names no backup; pass receipt_path "
+                                       "of an apply that wrote the board"),
+    "COPPER_RESTORE_BOARD_CHANGED": (False, None, "the board changed since that apply (hand edit or later apply); "
+                                     "pull + plan-copper to see the diff, or restore the later receipt first"),
     # etch design compile (IR-2A)
     "DESIGN_SOURCE_UNREADABLE": (False, None, "the design source could not be read or imported; fix the path or the Python"),
     # etch_for_altium.design.header (IR-3): board header as declared resources
