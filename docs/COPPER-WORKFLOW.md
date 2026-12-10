@@ -201,8 +201,9 @@ instead of defaults. Clearance (`GAP`), HoleToHoleClearance (`GAP`), MinimumSold
 ViasUnderSMD (`ALLOWED`), ShortCircuit (`ALLOWED`), Width and UnRoutedNet take the enabled rule of highest priority (lowest number) whose scopes match
 the object (pair, either order), as Altium does; no matching rule means no row, and each row names its `rule`.
 Width judges each track and arc against the value its rule stores for the object's layer (`TOPLAYER_`,
-`BOTTOMLAYER_`, `MIDLAYERn_` `MINWIDTH`/`MAXWIDTH`; an inner layer is `MIDLAYERn` by its `Mid-Layer n` name, else as
-the n-th inner signal layer of the stack), else `MINLIMIT`/`MAXLIMIT`; rows carry `limit` (min/max) and `layer`; the
+`BOTTOMLAYER_`, `MIDLAYERn_` `MINWIDTH`/`MAXWIDTH`; the layer's class comes from its stack position among the
+context's signal layers, never from its name: the first is `TOPLAYER`, the last `BOTTOMLAYER`, the n-th inner one
+`MIDLAYERn`, so user-named stacks get the same classes as default-named ones), else `MINLIMIT`/`MAXLIMIT`; rows carry `limit` (min/max) and `layer`; the
 preferred width is not judged. ShortCircuit: copper of two different nets touching on one layer (track, arc, via, pad,
 incl. pad/pad) is a row unless the matching rule has `ALLOWED=TRUE` (a net tie between those nets); without `--rules`
 shorts are still rows (a short is always an error). An object a higher-priority rule outside the subset may match

@@ -450,17 +450,17 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
 
 
 def _layer_key(layer, layers):
-    """Altium's per-layer prefix of a Width rule value: TOPLAYER, BOTTOMLAYER, MIDLAYERn ("Mid-Layer n" by name,
-    else the n-th inner signal layer of the stack); None when unknown."""
-    if layer == "Top Layer":
-        return "TOPLAYER"
-    if layer == "Bottom Layer":
-        return "BOTTOMLAYER"
+    """Altium's per-layer prefix of a Width rule value by stack position among the context's signal layers (stack
+    order): the first is TOPLAYER, the last BOTTOMLAYER, the n-th inner one MIDLAYERn, whatever the layers are named
+    (user-named stacks: MiniPC 1_Top .. 16_Bottom). Only a layer absent from the stack falls back to its default
+    name (Top Layer, Bottom Layer, Mid-Layer n); None when unknown."""
+    if layer in layers:
+        i = layers.index(layer)
+        return "TOPLAYER" if i == 0 else "BOTTOMLAYER" if i == len(layers) - 1 else f"MIDLAYER{i}"
+    if layer in ("Top Layer", "Bottom Layer"):
+        return "TOPLAYER" if layer == "Top Layer" else "BOTTOMLAYER"
     m = re.fullmatch(r"Mid-?Layer ?(\d+)", layer or "", re.I)
-    if m:
-        return f"MIDLAYER{int(m.group(1))}"
-    inner = [n for n in layers if n not in ("Top Layer", "Bottom Layer")]
-    return f"MIDLAYER{inner.index(layer) + 1}" if layer in inner else None
+    return f"MIDLAYER{int(m.group(1))}" if m else None
 
 
 def _widths(by_net, rule_set, layers=()):
