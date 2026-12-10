@@ -7,6 +7,10 @@ which always share one version number.
 
 ### Added
 
+- `pcb.jumpers.inspect` (read-only, R15-JUMPER1): jumper components, pads grouped by JumperID with the nets each
+  jumper joins, per-net JumpersVisible and native subnet counts; guard code `PCB_JUMPERS_INSPECT_MUTATED_FILE`.
+  Subnet jumpers are not inspectable (no public placed-track flag).
+
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

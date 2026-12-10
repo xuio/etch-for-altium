@@ -1017,6 +1017,12 @@ widen what a request may do.
   the verified bundle, also on a cache hit) and `copper_missing`; see "Copper
   desired state (preview)".
 - `pcb.components.inspect`: read-only exact component-placement inspection.
+- `pcb.jumpers.inspect` (`path` of a PcbDoc, optional `artifact_path`): read-only net-jumper census.
+  `jumper_components` (component kind `jumper`: designator, pad counts); `jumpers`, one
+  row per (designator, `jumper_id`) over every placed pad with a non-zero JumperID: `pads`, the distinct `nets`
+  it joins, `unconnected_pads`, `bridges_nets`; `nets` with `jumpers_visible` and
+  `subnet_group_primitive_count` (null when Altium has no subnet group for the net). Subnet jumpers are a
+  documented limit: their flag exists only on the track save/load parameters, not on placed tracks.
 - `pcb.groups.derive`: read-only component pre-grouping. Params: `path`, optional `connectors` (designator
   prefixes; default J, P, CN, USB, CON; `X` counts as a connector unless its comment names a frequency),
   `power_nets` / `ground_nets` (extra names; rails are also recognised by name and by three or more capacitors to
@@ -5856,6 +5862,7 @@ instead of passing silently. This fail-closed behaviour is intentional.
 | --- | --- |
 | `pcb.copper.inspect` | `READ_ONLY_COPPER_INSPECTION_MUTATED_FILE` |
 | `pcb.components.inspect`, `pcb.component_primitives.inspect` | `READ_ONLY_COMPONENT_INSPECTION_MUTATED_DOCUMENT` |
+| `pcb.jumpers.inspect` | `PCB_JUMPERS_INSPECT_MUTATED_FILE` |
 | `pcb.inspect`, `pcb.room.inspect`, `pcb.room.verify`, `pcb.rooms.inspect`, `pcb.connectivity.inspect`, `pcb.component_links.inspect`, `schematic.inspect`, `schematic.block.inspect`, `schematic.component_links.inspect` | `READ_ONLY_INSPECTION_MUTATED_FILE` |
 | `pcb.connectivity.plan`, `pcb.component_links.plan` | `READ_ONLY_INSPECTION_MUTATED_FILE` (target validation only; the hash-bound plan output has no `read_only_unchanged` field) |
 | `library.inspect` (SchLib) | `READ_ONLY_INSPECTION_MUTATED_FILE` |

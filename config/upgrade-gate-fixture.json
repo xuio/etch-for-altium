@@ -202,6 +202,7 @@
     "pcb.import",
     "pcb.initialize",
     "pcb.inspect",
+    "pcb.jumpers.inspect",
     "pcb.layout.replicate.plan",
     "pcb.maintenance.run",
     "pcb.mcad.apply",

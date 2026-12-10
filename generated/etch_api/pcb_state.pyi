@@ -1,4 +1,4 @@
-"""etch API stubs, family pcb_state (24 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb_state (25 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -293,6 +293,11 @@ def pcb_groups_plan(
     room: bool = False,
 ) -> dict[str, Any]:
     """Read-only hash-bound placement of accepted groups: each satellite beside the anchor pin it serves (two-pin parts..."""
+
+
+# pcb.jumpers.inspect  effect=read
+def pcb_jumpers_inspect(*, path: str, artifact_path: str = ...) -> dict[str, Any]:
+    """Read net jumpers, JumperID pad groups and net subnets."""
 
 
 # pcb.placement.plan  effect=read
