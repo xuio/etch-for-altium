@@ -39,6 +39,17 @@ Entry = tuple[bool, "str | None", str]
 
 #: Explicit codes (checked before the families).
 CODES: dict[str, Entry] = {
+    # dblib.inspect (gap LB1): local .DbLib files only, read-only
+    "DBLIB_VAULT_REFUSED": (False, None, "Workspace/vault database libraries need a sign-in; etch reads local .DbLib "
+                            "files only"),
+    "DBLIB_SVN_REFUSED": (False, None, "an SVN database library needs a repository checkout and credentials; etch "
+                          "reads local .DbLib files only"),
+    "DBLIB_FILE_REQUIRED": (False, "describe", ""),
+    "DBLIB_NOT_AVAILABLE": (False, None, "Altium returned no database library document for the path; check that "
+                            "the .DbLib opens in Altium (and its database provider is installed)"),
+    "DBLIB_CONNECTION_FAILED": (False, None, "Altium could not read the database behind the .DbLib; check the "
+                                "connection string and that the provider exists on the host"),
+    "DBLIB_MUTATED_FILE": (False, None, _INTERNAL),
     "USER_STEP": (False, None, _USER),
     "DESIGN_FILE": (False, None, _USER),
     "READ_ONLY": (False, None, _USER),

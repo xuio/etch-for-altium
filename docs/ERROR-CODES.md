@@ -41,6 +41,12 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CONSTRAINT_DELETE_CM_UNSUPPORTED` | no | none: the public API cannot remove a rule from a Constraint Manager board's constraint data; remove it in the Constraint Manager UI (classic boards: pcb.rules.apply) |
 | `CONSTRAINT_DELETE_VALUES_FORBIDDEN` | no | none: op delete removes the whole rule; send it without params.values (params.kind is optional and only checked) |
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
+| `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |
+| `DBLIB_FILE_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `DBLIB_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
+| `DBLIB_NOT_AVAILABLE` | no | none: Altium returned no database library document for the path; check that the .DbLib opens in Altium (and its database provider is installed) |
+| `DBLIB_SVN_REFUSED` | no | none: an SVN database library needs a repository checkout and credentials; etch reads local .DbLib files only |
+| `DBLIB_VAULT_REFUSED` | no | none: Workspace/vault database libraries need a sign-in; etch reads local .DbLib files only |
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `DRAFTSMAN_ANCHOR_NOT_FOUND` | no | none: move start_mm/end_mm onto a board-view point (outline vertex, pad or hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet |
 | `DRAFTSMAN_ANGULAR_LINES_PARALLEL` | no | none: move line1_mm/line2_mm onto two board-view lines that meet at an angle (not parallel, not the same line) |

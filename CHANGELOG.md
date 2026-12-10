@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
+  manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
+  key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and
+  after (`DBLIB_MUTATED_FILE`); SVNDbLib (`DBLIB_SVN_REFUSED`) and Workspace/vault (`DBLIB_VAULT_REFUSED`) refused.
+  The mapping has no public setter, so creating a mapped DbLib stays out of scope.
 
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
