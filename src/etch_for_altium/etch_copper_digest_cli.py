@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 
 from . import copper_digest
 from . import etch_cli_ux as ux
@@ -49,7 +50,7 @@ def main(args: argparse.Namespace) -> int:
 
 CHECK_OPTIONS = ("clearance", "hole_gap", "mask_sliver", "mask_expansion", "via_mask_expansion", "pair_gap",
                  "pair_max_uncoupled", "tented", "plane_net", "pair", "pair_end", "pair_total", "pad_pairs",
-                 "via_in_pad_ok", "net")
+                 "via_in_pad_ok", "net", "rules", "drc_options")
 
 
 def check_main(args: argparse.Namespace) -> int:
@@ -67,4 +68,6 @@ def check_main(args: argparse.Namespace) -> int:
         ux.emit_error({"error": {"code": "COPPER_CHECK_INPUT_INVALID", "message": str(exc)}})
         return 2
     print(json.dumps(value, indent=1))
+    if value.get("coverage"):
+        print(f"coverage: {value['coverage']['summary']}", file=sys.stderr)
     return 0 if value["ok"] else 1

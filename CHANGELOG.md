@@ -6,6 +6,12 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Offline copper check with the board's rules (DRC-1, owner H183). `etch copper check --rules FILE.RUL` (and
+  MCP `etch_copper_check` `rules`) judges Clearance, HoleToHoleClearance, MinimumSolderMaskSliver, ViasUnderSMD and
+  UnRoutedNet with the highest-priority matching rule from a `pcb.rules.export` file through a scope subset (All,
+  InNet, InNetClass, InComponent, OnLayer, IsVia, IsPad, And/Or); rows name their rule. Every reply carries
+  `coverage` (checked classes, native-only rules with reasons, disabled rules); `--drc-options` (a `pcb.drc` reply)
+  marks rules the native batch DRC does not run. BENCH1: 0 native-only rows vs native DRC.
 - Sparse PcbDoc patch: component family (OWN-7). `etch pull Board.PcbDoc --select C14 --only FILE` selects a
   placed component by designator; the patch moves, turns or flips it (`at` as unit strings, `rotation` in degrees,
   `side`), and `etch release plan/apply Board.PcbDoc FILE` plans one component update plus a

@@ -857,7 +857,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
-                "pcb copper-at": ("input",), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
+                "pcb copper-at": ("input",), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
                 "import": ("path",), "adopt": ("path",), "release verify": ("bundle",), "release review-plan": ("plan",),
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
@@ -1597,6 +1597,10 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     check_p.add_argument("--via-in-pad-ok", action="append", default=[], metavar="PAD",
                          help="Pad whose vias are intended (EP via array): ViasUnderSMD rows non-blocking; repeatable")
     check_p.add_argument("--net", action="append", default=[], metavar="NET", help="Only these nets; repeatable")
+    check_p.add_argument("--rules", metavar="RUL", help="Board rules (pcb.rules.export .RUL): limits and scopes from the "
+                         "board; coverage names rules checked natively only")
+    check_p.add_argument("--drc-options", metavar="PCB_DRC_JSON", help="pcb.drc reply: rules off in the native batch "
+                         "DRC give no rows (needs --rules)")
     check_p.add_argument("--top", type=int, default=5, help="Rows in the reply (default 5, max 50); cut marked")
     check_p.add_argument("--out", metavar="FILE", help="Also write every row here (JSON)")
     cam_compare_p = cam_sub.add_parser(
