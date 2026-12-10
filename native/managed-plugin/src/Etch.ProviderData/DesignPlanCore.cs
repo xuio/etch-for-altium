@@ -318,6 +318,13 @@ public static class DesignPlanCore
             throw new InvalidDataException($"The {label} PcbDoc bundle has a nonempty loss report and is observe-only.");
     }
 
+    /// <summary>Address index of a verified bundle (the read-back resources that ProjectStateCore.AfterApply takes).</summary>
+    public static Dictionary<string, JsonObject> ReadIndex(string manifestPath, string root)
+    {
+        _ = ReadManifest(manifestPath, root, "observed");
+        return Index(DesignMerkle.ReadCollections(manifestPath, root));
+    }
+
     private static Dictionary<string, JsonObject> Index(JsonObject collections)
     {
         var result = new Dictionary<string, JsonObject>(StringComparer.Ordinal);

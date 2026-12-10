@@ -84,7 +84,7 @@ class StateTwin:
         self._cli("plan-design-pcb", "--desired-manifest", desired / "manifest.json", "--desired-objects", desired,
                   "--observed-manifest", observed / "manifest.json", "--observed-objects", observed,
                   "--migration-fingerprint", MIGRATION, "--state", state_path, "--output", out,
-                  *(["--import-state"] if import_state else []))
+                  *(["--import-state", "true"] if import_state else []))
         return json.loads(out.read_text())
 
     def after_apply(self, state: dict, plan: dict, after: Path) -> dict:
