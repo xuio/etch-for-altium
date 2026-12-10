@@ -611,11 +611,13 @@ internal static class SchematicActions
 
     private static int PrimaryConnectionPosition(JsonElement properties)
     {
-        // The primary contact sits on the edge opposite the entries: along the width for left/right entries,
-        // along the height for top/bottom entries; by default at the far end from the entry edge.
+        // The primary contact sits on the exit edge opposite the entries and AD measures it along that edge:
+        // along the height for left/right entries, along the width for top/bottom entries (live AD 26.12,
+        // BENCH1 B4: position 3800000 on a left-entry connector put the tip 380 mil below its top edge).
+        // By default it sits mid-edge, where a book starts its signal harness.
         var side = ConnectorSide(properties);
-        var span = side < 2 ? Int(properties, "width_internal", 0) : Int(properties, "height_internal", 0);
-        var derived = side is 0 or 2 ? span : 0;
+        var span = side < 2 ? Int(properties, "height_internal", 0) : Int(properties, "width_internal", 0);
+        var derived = span / 2;
         var position = Int(properties, "primary_connection_position_internal", derived);
         if (position < 0 || position > span)
             throw new ApiException(400, "INVALID_HARNESS_PRIMARY_CONNECTION_POSITION", "Primary contact must lie on the connector's edge opposite the entries.", new { side, span });

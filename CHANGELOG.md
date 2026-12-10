@@ -205,6 +205,17 @@ which always share one version number.
 
 ### Fixed
 
+- Schematic census, signal harness (SCH-HARNESS-READ1): a sheet holding a signal harness no longer makes `sheets apply`
+  roll back at inspect-readback with 0x8000FFFF E_UNEXPECTED. Each signal-harness getter in the census, the state encoder
+  and the script receipt now runs guarded; a failing getter is named in `read_errors` instead of aborting. AD 26.12
+  throws from `ISchSignalHarness.GetState_HarnessType` (and the `IHarnessTypeHolder` route), so the line's harness type
+  is reported absent with the reason; location, colors, vertices, line width and identifiers still read back.
+- Harness connector primary contact (SCH-HARNESS-READ2): `primary_connection_position_internal` is measured along the
+  exit edge, i.e. along the height for left/right entries and along the width for top/bottom entries (live AD 26.12:
+  position 1000000 on a left-entry connector at (x, y) puts the tip at (x + w, y - 1000000)). etch had used the width
+  for left/right entries, so the derived contact landed on the clamped bottom corner and a signal harness drawn to the
+  edge middle missed it (ERC `eError_HarnessNetMissingHarnessType`). The derived default is now mid-edge (span / 2);
+  the validation range follows the same axis.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every
