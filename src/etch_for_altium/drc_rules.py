@@ -21,11 +21,11 @@ NM_PER_MM = 1_000_000
 #: native rule kind (.RUL RULEKIND) -> the copper check class it drives
 CHECKED_KINDS = {"Clearance": "Clearance", "HoleToHoleClearance": "HoleToHoleClearance",
                  "MinimumSolderMaskSliver": "MinimumSolderMaskSliver", "ViasUnderSMD": "ViasUnderSMD",
-                 "UnRoutedNet": "UnRoutedNet"}
-BINARY_KINDS = {"Clearance", "HoleToHoleClearance", "MinimumSolderMaskSliver"}
+                 "UnRoutedNet": "UnRoutedNet", "Width": "Width", "ShortCircuit": "ShortCircuit"}
+BINARY_KINDS = {"Clearance", "HoleToHoleClearance", "MinimumSolderMaskSliver", "ShortCircuit"}
 POUR_KINDS = {"UnpouredPolygon", "PolygonConnect", "PlaneConnect", "PlaneClearance"}
-#: kinds a later unit checks offline (main 20:35 ruling 2): native only until then
-PLANNED_KINDS = {"Width", "ShortCircuit"}
+#: kinds a later unit checks offline: native only "class not implemented" until then (Width, ShortCircuit: DRC-1C)
+PLANNED_KINDS: set[str] = set()
 #: Altium TRuleKind numbers (pcb.drc options_census.batch_rule_kinds) of .RUL kinds. 17 (ViasUnderSMD) follows the
 #: enum order between BrokenNets (16) and PolygonConnectStyle (20); not read back from Altium by name.
 KIND_NUMBERS = {"Clearance": 0, "ParallelSegment": 1, "Width": 2, "Length": 3, "MatchedLengths": 4,
@@ -70,9 +70,23 @@ def _tokens(text: str) -> list[tuple[str, str]]:
     return out
 
 
-def parse_scope(text: str) -> Any:
+def parse_scope(text: str, lenient: bool = False) -> Any:
     """Scope text -> AST: ('all',) | ('is', 'via'|'pad') | ('in', field, value) | ('and'|'or', a, b).
-    Raises Unsupported for anything outside the subset (bare numbers in the reason are mil, shown in mm too)."""
+    Raises Unsupported for anything outside the subset (bare numbers in the reason are mil, shown in mm too).
+    lenient: an unsupported function or keyword (with its comparison) becomes ('unknown',) instead, so a rule
+    outside the subset can still be ruled out for an object (tri()); any other failure is ('unknown',) as a whole."""
+    if lenient:
+        try:
+            return _parse(text, True)
+        except Unsupported:
+            return ("unknown",)
+    return _parse(text, False)
+
+
+_CMP = ("<", ">", "=", "<=", ">=", "<>")
+
+
+def _parse(text: str, lenient: bool) -> Any:
     toks = _tokens(text or "All")
     pos = 0
 
@@ -116,6 +130,10 @@ def parse_scope(text: str) -> Any:
                 if k in ("str", "num"):
                     args.append((k, v))
             take()
+            if lenient and (value not in SUBSET_FUNCS or len(args) != 1 or args[0][0] != "str"):
+                if peek()[0] == "op" and peek()[1] in _CMP:
+                    take(); take()
+                return ("unknown",)
             if value not in SUBSET_FUNCS:
                 mils = [v for k, v in args if k == "num"]
                 extra = f" (bare mil: {', '.join(f'{float(v) * 0.0254:.4f}mm' for v in mils)})" if mils else ""
@@ -127,6 +145,10 @@ def parse_scope(text: str) -> Any:
             if peek()[0] == "op" and peek()[1] in ("<", ">", "=", "<=", ">=", "<>"):
                 raise Unsupported(f"comparison on {value} not in the offline subset")
             return ("all",) if value == "All" else ("is", value[2:].lower())
+        if lenient:
+            if peek()[0] == "op" and peek()[1] in _CMP:
+                take(); take()
+            return ("unknown",)
         raise Unsupported(f"scope keyword {value} not in the offline subset")
 
     node = expr()
@@ -156,6 +178,25 @@ def matches(node: Any, obj: dict[str, Any]) -> bool:
     return value in (obj.get("net_classes") or ())
 
 
+def tri(node: Any, obj: dict[str, Any]) -> bool | None:
+    """matches() over a lenient AST: True, False, or None when an ('unknown',) leaf decides."""
+    op = node[0]
+    if op == "unknown":
+        return None
+    if op in ("and", "or"):
+        x, y = tri(node[1], obj), tri(node[2], obj)
+        if op == "and":
+            return False if False in (x, y) else None if None in (x, y) else True
+        return True if True in (x, y) else None if None in (x, y) else False
+    return matches(node, obj)
+
+
+def _unknown_classes(node: Any, names: set[str]) -> Any:
+    if node[0] in ("and", "or"):
+        return (node[0], _unknown_classes(node[1], names), _unknown_classes(node[2], names))
+    return ("unknown",) if node[0] == "in" and node[1] == "net_class" and node[2] in names else node
+
+
 def _classes(node: Any) -> set[str]:
     if node[0] in ("and", "or"):
         return _classes(node[1]) | _classes(node[2])
@@ -174,9 +215,17 @@ class Rule:
     scope1: Any = None
     scope2: Any = None
     reason: str | None = None  # set = native only
+    partial: tuple[Any, Any] | None = None  # lenient scopes of a checked kind whose scope is outside the subset
 
     def nm(self, key: str) -> int:
         return length_nm(self.values[key])
+
+    def may_match(self, a: dict[str, Any], b: dict[str, Any] | None = None) -> bool:
+        """A native-only rule (scope outside the subset) that is not ruled out for the object (pair)."""
+        s1, s2 = self.partial or (("unknown",), ("unknown",))
+        if b is None:
+            return tri(s1, a) is not False
+        return (tri(s1, a) is not False and tri(s2, b) is not False) or (tri(s1, b) is not False and tri(s2, a) is not False)
 
     def match(self, a: dict[str, Any], b: dict[str, Any] | None = None) -> bool:
         if b is None:
@@ -229,9 +278,11 @@ class RuleSet:
             try:
                 r.scope1, r.scope2 = parse_scope(r.scope1_text), parse_scope(r.scope2_text)
             except Unsupported as exc:
+                r.partial = (parse_scope(r.scope1_text, True), parse_scope(r.scope2_text, True))
                 self._native(r, str(exc)); continue
             missing = sorted((_classes(r.scope1) | _classes(r.scope2)) - set(self.net_classes))
             if missing:
+                r.partial = (_unknown_classes(r.scope1, set(missing)), _unknown_classes(r.scope2, set(missing)))
                 self._native(r, f"net class {missing[0]!r} not in the context")
         self.rules.sort(key=lambda r: (r.kind, r.priority))
 
@@ -243,8 +294,16 @@ class RuleSet:
         return [r for r in self.rules if r.kind == kind and r.enabled and r.reason is None]
 
     def pick(self, kind: str, a: dict[str, Any], b: dict[str, Any] | None = None) -> Rule | None:
-        """Highest-priority enabled, supported rule of the kind whose scopes match (None: nothing judges it)."""
-        for r in self.active(kind):
+        """Highest-priority enabled, supported rule of the kind whose scopes match (None: nothing judges it offline).
+        A higher-priority rule outside the scope subset that may match the object (pair) leaves it to native DRC."""
+        for r in self.rules:
+            if r.kind != kind or not r.enabled:
+                continue
+            if r.reason is not None:
+                if r.partial is not None and (r.may_match(a, b) if kind in BINARY_KINDS else
+                                              r.may_match(a) or (b is not None and r.may_match(b))):
+                    return None
+                continue
             if r.match(a, b if kind in BINARY_KINDS else None) or (kind not in BINARY_KINDS and b is not None and r.match(b)):
                 return r
         return None
