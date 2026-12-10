@@ -1901,7 +1901,7 @@
       },
       {
         "action": "pcb.rules.apply",
-        "description": "Create, replace or remove typed scalar design rules; save/reopen readback and rollback; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags; scopes take unit-suffixed lengths stored as bare board-unit numbers (rounding_nm echoed) and are checked before any change (RULE_SCOPE_INVALID, RULE_SCOPE_UNIT_REQUIRED, RULE_SCOPE_LENGTH_SYNTAX, RULE_SCOPE_UNIT_UNKNOWN, RULE_SCOPE_BOARD_UNIT_UNKNOWN).",
+        "description": "Create, replace or remove typed scalar design rules; save/reopen readback and rollback; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags; scopes take unit-suffixed lengths stored as bare mil, Altium query unit (display + rounding_nm echoed) and are checked before any change (RULE_SCOPE_INVALID, RULE_SCOPE_UNIT_REQUIRED, RULE_SCOPE_LENGTH_SYNTAX, RULE_SCOPE_UNIT_UNKNOWN, RULE_SCOPE_BOARD_UNIT_UNKNOWN).",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
@@ -3118,7 +3118,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:a902ff51e470f9dfc2b4438d15026b4f435ee6efc6e1400fba2587a340cbf06b",
+    "content_hash": "sha256:325c095548c70d7e2ff6f1f4576743cdc12db8512c032389fef2d3d60737a579",
     "host_sha256": "sha256:1609405a60da6024d1695d5c08135d6aa8ad6435afb804119261fedb1f5fe1e5",
     "native_modules": [
       {
@@ -3177,12 +3177,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:b00b49c5e1847ed52f52f25bd7ee5b6aa477c7fe131b62c9ec2190406a2481e8",
+    "provider_data_sha256": "sha256:cbbceb31afe6367497b9a83eb9ba2f14c87f4fcfc11b2211f8d7b3a4c718ae30",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:57a92e7e9e8299600aa60fe820bb7caf26c8acd8721b34f26dc679a1ba0d1622"
+    "worker_sha256": "sha256:9b4e53b96e027059336fe4de072cc6227dd4f259b36e5ea062d59947104f2b99"
   },
-  "provider_fingerprint": "sha256:a902ff51e470f9dfc2b4438d15026b4f435ee6efc6e1400fba2587a340cbf06b",
+  "provider_fingerprint": "sha256:325c095548c70d7e2ff6f1f4576743cdc12db8512c032389fef2d3d60737a579",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
