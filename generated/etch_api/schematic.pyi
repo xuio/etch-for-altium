@@ -1,4 +1,4 @@
-"""etch API stubs, family schematic (51 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family schematic (53 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -280,6 +280,16 @@ def schematic_connectivity_inspect(
     project_path: str = ...,
 ) -> dict[str, Any]:
     """Inspect compiled schematic parts, nets, classes and harness-derived connectivity."""
+
+
+# schematic.coords.round.apply  effect=write-design
+def schematic_coords_round_apply(*, if_hash: str, path: str, grid: int = ..., out_dir: str = ...) -> dict[str, Any]:
+    """Snap off-grid schematic coordinates to a grid, hash-bound"""
+
+
+# schematic.coords.round.plan  effect=read
+def schematic_coords_round_plan(*, path: str, grid: int = ...) -> dict[str, Any]:
+    """Plan snapping off-grid schematic coordinates to a grid"""
 
 
 # schematic.document.set-sheet  effect=write-design

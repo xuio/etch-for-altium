@@ -278,6 +278,8 @@ internal static class ManagedActions
         "schematic.component_links.apply" => SchematicComponentLinkActions.Apply(client, parameters),
         "schematic.pin_swap_groups.inspect" => SchematicPinSwapGroupActions.Inspect(client, parameters),
         "schematic.pin_swap_groups.apply" => SchematicPinSwapGroupActions.Apply(client, parameters),
+        "schematic.coords.round.plan" => SchematicCoordRoundActions.Plan(client, parameters),
+        "schematic.coords.round.apply" => SchematicCoordRoundActions.Apply(client, parameters),
         "schematic.library.make" => LibraryUpdateActions.MakeSchematicLibrary(client, parameters),
         "pcb.reannotate.plan" => PcbReannotateActions.Plan(client, parameters),
         "pcb.reannotate.apply" => PcbReannotateActions.Apply(client, parameters),

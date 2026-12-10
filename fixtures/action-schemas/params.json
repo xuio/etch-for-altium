@@ -346,6 +346,8 @@
  "schematic.pin.terminal.svg.hunt":{"artifact_dir":"C:\\AltiumAutomation\\canaries\\demo\\artifact.json","project":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PrjPcb"},
  "schematic.pin_swap_groups.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "schematic.pin_swap_groups.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
+ "schematic.coords.round.apply":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.SchDoc","if_hash":"abababababababababababababababababababababababababababababababab","grid":100000},
+ "schematic.coords.round.plan":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.SchDoc"},
  "schematic.plan":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","operations":[],"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "schematic.port_refs.apply":{"expected_sheets_sha256":"0000000000000000000000000000000000000000000000000000000000000000","mode":"<mode>"},
  "schematic.port_refs.inspect":{},

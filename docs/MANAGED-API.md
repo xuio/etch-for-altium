@@ -3554,6 +3554,28 @@ resource; approval attribution is committed only after convergence. Acceptance r
 proved a three-difference apply and a forced post-execution rollback
 without an ECO dialog or focus dependency.
 
+Coordinate rounding: `schematic.coords.round.plan` {`path`, `grid`?} reads part, port, net label, junction and
+power object locations and wire vertices through the typed SCH API and snaps them to `grid` (internal SCH
+coordinates; default the document's snap grid; halves round away from zero) in the Altium-free core
+`SchCoordRoundCore`. It returns `points` and `wire_vertices` ({`from`, `to`}), `off_grid_count` and `conflicts`
+(`SEGMENT_COLLAPSED`, `WIRE_OVERLAP`, `WIRE_NEW_TOUCH` between different wires that the snap newly creates); an
+apply must refuse a plan with conflicts. Component pins move with their part and are not snapped separately.
+Read-only: the SchDoc hash is compared before and after (`ROUND_PLAN_MUTATED_FILE`). Status: plan built and
+unit-tested; not live-proven.
+
+`schematic.coords.round.apply` {`path`, `if_hash`, `grid`?, `out_dir`?, `fault_after`?} re-runs the plan on the live
+document and applies it only when the SchDoc sha256 equals `if_hash` (409 `SHA256_MISMATCH`), the plan has no conflicts
+(422 `ROUND_CONFLICTS`, details = the conflicts) and every object to move has a unique UniqueId
+(422 `ROUND_OBJECT_ID_AMBIGUOUS`); an open document with unsaved edits is refused (409 `UNSAVED_DOCUMENT_CHANGES`).
+Nothing off grid returns `status: noop` without a save. Otherwise it backs up the file (`EtchSidecars.Backups`, tracked
+for restart rollback), moves components with `ISchComponent.MoveToXY` (pins follow), ports, net labels, junctions and
+power objects with `SetState_Location` and wire vertices with `SetState_Vertex`, safe-saves (`SCHDOC_SAVE_REJECTED`),
+closes, reopens and checks every target plus no remaining off-grid coordinate (`ROUND_READBACK_MISMATCH`). Any
+failure restores the backup and proves the hash equals `if_hash` (422 `ROUND_APPLY_ROLLED_BACK`, else 500
+`ROLLBACK_FAILED`). The reply (and `out_dir/round-receipt.json`) carries `input_sha256`, `output_sha256`, `backup`,
+`grid` and `moved`. Test-only `fault_after` `save`|`readback` (or env `ETCH_FAULT_ROUND_AFTER_SAVE=1`) raises
+`ROUND_FAULT_INJECTED` to prove the rollback. Status: built and unit-tested (core); not live-proven.
+
 Swap groups live on the placed schematic pins. `schematic.pin_swap_groups.inspect`
 reads them and `schematic.pin_swap_groups.apply` sets them: for each component
 (`stable_id`) and pin number, any of `swap_id_pin`, `swap_id_part`,

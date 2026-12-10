@@ -267,6 +267,7 @@
     <Compile Include="..\Etch.Plugin\SchTextIdentity.cs" Link="SchTextIdentity.cs" />
     <Compile Include="..\Etch.Plugin\SchematicComponentLinkActions.cs" Link="SchematicComponentLinkActions.cs" />
     <Compile Include="..\Etch.Plugin\SchematicPinSwapGroupActions.cs" Link="SchematicPinSwapGroupActions.cs" />
+    <Compile Include="..\Etch.Plugin\SchematicCoordRoundActions.cs" Link="SchematicCoordRoundActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryUpdateActions.cs" Link="LibraryUpdateActions.cs" />
     <Compile Include="..\Etch.Plugin\SchematicAnnotateActions.cs" Link="SchematicAnnotateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbReannotateActions.cs" Link="PcbReannotateActions.cs" />
