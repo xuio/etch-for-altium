@@ -104,3 +104,28 @@ def test_cli_exit_0_with_findings(tmp_path, capsys):
     assert etch_cli.main(["pcb", "place-audit", str(path), "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["schema"] == "org.etch.pcb-place-audit" and out["summary"]["findings"] == 1
+
+
+def _with_signal_caps():
+    """board() plus an NRST cap (C2) and an OSC load cap (C3): GND to a non-supply IC net."""
+    b = board()
+    b["pads"] += [pad("U1", "7", "NRST", 0, 4), pad("C2", "1", "NRST", 1.6, 4), pad("C2", "2", "GND", 2.6, 4),
+                  pad("U1", "5", "OSC_IN", 0, 6), pad("C3", "1", "OSC_IN", 1.6, 6), pad("C3", "2", "GND", 2.6, 6)]
+    b["components"] += [comp("C2", "CAPC1005X55N"), comp("C3", "CAPC1005X55N")]
+    return b
+
+
+def test_decoupling_needs_a_supply_net():
+    value = pa.audit(_with_signal_caps())
+    assert [r["cap"] for r in value["decoupling"]] == ["C1"]
+    assert "VCC*" in drawing_profile.load("etch-default").get("placement.decoupling.supply_net_patterns")
+
+
+def test_supply_patterns_from_profile_and_electrical_type():
+    value = pa.audit(_with_signal_caps(), thresholds={"supply_net_patterns": ["nrst"]})
+    assert [r["cap"] for r in value["decoupling"]] == ["C2"]
+    b = _with_signal_caps()
+    for p in b["pads"]:
+        if p["designator"] == "U1":
+            p["electrical_type"] = "Power" if p["net"] == "OSC_IN" else "IO"
+    assert [r["cap"] for r in pa.audit(b)["decoupling"]] == ["C3"]

@@ -260,7 +260,9 @@ served pin is the nearest such IC pad. Per served pin, the smallest known value 
 IPC names (RESC/CAPC/INDC + metric code: CAPC1005 = 0402) or a plain imperial code in the footprint name. A larger
 part is not a finding when it carries `size_reason` (component field or parameter, or `--annotations` JSON
 `{"parts": {"C5": {"value": "10uF", "size_reason": "bulk 10uF/10V"}}}`). Findings: `DECOUPLING_PIN_DISTANCE`,
-`DECOUPLING_SIDE`, `DECOUPLING_GND_VIA`, `DECOUPLING_VALUE_ORDER`, `PASSIVE_SIZE`; exit 0 with findings.
+`DECOUPLING_SIDE`, `DECOUPLING_GND_VIA`, `DECOUPLING_VALUE_ORDER`, `PASSIVE_SIZE`; exit 0 with findings. A cap counts as decoupling only when its non-GND net is a supply: an IC pin
+of electrical type power when the pads carry `electrical_type`, else a name hit in
+`placement.decoupling.supply_net_patterns` (case-insensitive globs: VCC*, VDD*, +*V*, *3V3*, ...).
 
 ### Names
 

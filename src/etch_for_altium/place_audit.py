@@ -4,7 +4,9 @@ Input is the board copper geometry every `etch pcb` query reads (a ``pcb.copper.
 fetched once read-only and cached): pads with nets, positions, sides and sizes; vias; components with their footprint
 ``pattern``. Advisory only: findings never block, the CLI exits 0 with findings.
 
-(a) Decoupling: a two-pad C* part with one pad on a ground net and the other on net P, where an IC (U*) has a pad on P.
+(a) Decoupling: a two-pad C* part with one pad on a ground net and the other on net P, where an IC (U*) has a pad on P, and P is a
+    supply net: an IC pin on P has electrical type power (when the pads carry `electrical_type`), else P matches
+    ``placement.decoupling.supply_net_patterns`` (case-insensitive globs). NRST/OSC caps are not decoupling caps.
     Served pin = the IC pad on P nearest the cap's P pad (edge to edge). Reported per cap: served pin, edge-to-edge
     distance, same side, edge distance from the cap's ground pad to the nearest ground via; per served pin whether the
     smallest-valued cap sits nearest (values from the component ``value``/``comment``/``parameters`` or
@@ -15,6 +17,7 @@ fetched once read-only and cached): pads with nets, positions, sides and sizes; 
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 from typing import Any
@@ -28,7 +31,9 @@ VERSION = "1.0.0"
 IMPERIAL = ("01005", "0201", "0402", "0603", "0805", "1206", "1210", "1812", "2010", "2512")
 METRIC = {"0402": "01005", "0603": "0201", "1005": "0402", "1608": "0603", "2012": "0805", "3216": "1206",
           "3225": "1210", "4532": "1812", "5025": "2010", "6332": "2512"}
-DEFAULTS = {"max_pin_distance": "1.0mm", "same_side": True, "max_gnd_via_distance": "0.5mm", "passive_default": "0402"}
+DEFAULTS = {"max_pin_distance": "1.0mm", "same_side": True, "max_gnd_via_distance": "0.5mm", "passive_default": "0402",
+            "supply_net_patterns": ("VCC*", "VDD*", "VBAT*", "VBUS*", "VIN*", "VREF*", "AVDD*", "DVDD*", "+*V*", "*3V3*",
+                                    "*5V*", "*1V8*", "*1V2*")}
 _IPC = re.compile(r"(?:RES|CAP|IND)[A-Z]{0,2}C?(\d{4})X", re.I)
 _PLAIN = re.compile(r"(?<!\d)(01005|0201|0402|0603|0805|1206|1210|1812|2010|2512)(?!\d)")
 _VALUE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([pnuµμm]?)(?:F)?", re.I)
@@ -59,8 +64,18 @@ def profile_thresholds(profile: Any = None) -> dict[str, Any]:
     p = profile or drawing_profile.active()
     keys = {"max_pin_distance": "placement.decoupling.max_pin_distance", "same_side": "placement.decoupling.same_side",
             "max_gnd_via_distance": "placement.decoupling.max_gnd_via_distance",
-            "passive_default": "placement.passive_size.default"}
+            "passive_default": "placement.passive_size.default",
+            "supply_net_patterns": "placement.decoupling.supply_net_patterns"}
     return {name: p.get(dotted, DEFAULTS[name]) for name, dotted in keys.items()}
+
+
+def supply_net(net: str, ic_net_pads: list[dict[str, Any]], patterns: Any) -> bool:
+    """True when ``net`` is a supply: an IC pin on it is of electrical type power (when typed), else a name glob hit."""
+    types = [str(p.get("electrical_type") or "").strip().lower() for p in ic_net_pads]
+    if any(types):
+        return any(t.startswith("power") for t in types)
+    pats = [patterns] if isinstance(patterns, str) else list(patterns or ())
+    return any(fnmatch.fnmatchcase(net.upper(), str(pat).upper()) for pat in pats)
 
 
 def _mm(value: Any, what: str) -> float:
@@ -124,7 +139,8 @@ def audit(geometry: dict[str, Any], thresholds: dict[str, Any] | None = None, an
             continue
         gnd = [p for p in pads if ground_class(str(p.get("net") or ""))]
         power = [p for p in pads if p.get("net") and not ground_class(str(p["net"]))]
-        if len(gnd) != 1 or len(power) != 1 or power[0]["net"] not in ic_pads:
+        if len(gnd) != 1 or len(power) != 1 or power[0]["net"] not in ic_pads \
+                or not supply_net(power[0]["net"], ic_pads[power[0]["net"]], t["supply_net_patterns"]):
             continue
         cpad, gpad, comp = power[0], gnd[0], components.get(ref) or {}
         citem = _item(cpad)
@@ -194,7 +210,8 @@ def audit(geometry: dict[str, Any], thresholds: dict[str, Any] | None = None, an
         by_code[f["code"]] = by_code.get(f["code"], 0) + 1
     return {"schema": SCHEMA, "version": VERSION, "status": "advisory",
             "thresholds": {"max_pin_distance_mm": max_pin, "same_side": bool(t["same_side"]),
-                           "max_gnd_via_distance_mm": max_via, "passive_default": default_size},
+                           "max_gnd_via_distance_mm": max_via, "passive_default": default_size,
+                           "supply_net_patterns": list(t["supply_net_patterns"] or ())},
             "decoupling": rows,
             "passives": {"by_size": dict(sorted(by_size.items(), key=lambda kv: IMPERIAL.index(kv[0]))),
                          "unknown_size": unknown, "reasoned": reasoned},

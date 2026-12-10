@@ -850,7 +850,8 @@
   "decoupling": {
    "max_pin_distance": "1.0mm",
    "same_side": true,
-   "max_gnd_via_distance": "0.5mm"
+   "max_gnd_via_distance": "0.5mm",
+   "supply_net_patterns": ["VCC*", "VDD*", "VBAT*", "VBUS*", "VIN*", "VREF*", "AVDD*", "DVDD*", "+*V*", "*3V3*", "*5V*", "*1V8*", "*1V2*"]
   },
   "passive_size": {
    "default": "0402"
