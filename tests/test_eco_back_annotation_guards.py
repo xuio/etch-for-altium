@@ -59,3 +59,16 @@ def test_board_level_annotation_refused_in_apply_before_compare():
 def test_error_code_is_in_the_generated_surface():
     params = json.loads((ROOT / "generated/action-params.json").read_text(encoding="utf-8"))
     assert "ECO_BOARD_LEVEL_ANNOTATION" in json.dumps(params)
+
+
+def test_rollback_stamps_restored_files_with_the_restore_time():
+    """ANNOT4 root cause of the one-job stale plan after a rollback (live, par7): File.Copy keeps the backup's
+    older last-write time, so the restored sheet looks older than the copy Altium saved during the ECO and
+    Altium keeps serving its loaded content for one more job. With the restore time stamped on the file the
+    plan right after the rollback matched the plan before it (97 ops / 76 selected, same hash)."""
+    rollback = _between(STATE, "private static void Rollback(IClient client", "private static object NoOp(")
+    copy = rollback.index("File.Copy(entry.Backup, entry.Path, true)")
+    stamp = rollback.index("File.SetLastWriteTimeUtc(entry.Path, ")
+    assert copy < stamp < rollback.index("MarkStale(")
+    # the stamp is taken once per rollback, after the copies, and never moves backwards
+    assert "DateTime.UtcNow" in rollback

@@ -148,6 +148,10 @@ which always share one version number.
   model could keep the rolled-back schematic content, so the next `pcb.eco.plan` saw rolled-back designators and the
   apply refused `ECO_PLAN_STALE`. Restored sheets are now marked stale and the next ECO job on the project reloads
   them from disk and resets the compile time stamps. Not yet proven live.
+- ECO after a rollback, root cause (ANNOT4): the rollback restored the files with `File.Copy`, which keeps the
+  backup's older last-write time, so the restored sheets looked older than the copies Altium saved during the ECO and
+  Altium served its loaded content for one more job (the first `pcb.eco.plan` after a rollback selected 0 and the
+  apply refused `ECO_PLAN_STALE`). Restored files now get the restore time as last-write time.
 - Back-annotation on board-level annotated projects (ANNOT3): `pcb.eco.plan` / `pcb.eco_from_schematic` refuse an
   `update-source` policy that can select designator differences when the project folder holds a `*.Annotation`
   file, with 409 `ECO_BOARD_LEVEL_ANNOTATION` before any sheet is loaded (was: apply, then roll back with

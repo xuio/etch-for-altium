@@ -533,9 +533,14 @@ internal static class PcbEcoStateActions
                 IClientHelper.CloseDocument(client, document);
             }
         }
+        // File.Copy keeps the backup's older last-write time, so a restored sheet looked older than the copy Altium
+        // saved during the ECO and Altium kept serving its loaded content for one more job (seen live: the next plan
+        // saw the rolled-back designators, ECO_PLAN_STALE). The restore time marks the restored bytes as newest.
+        var restoredAt = DateTime.UtcNow;
         foreach (var entry in backups)
         {
             File.Copy(entry.Backup, entry.Path, true);
+            File.SetLastWriteTimeUtc(entry.Path, restoredAt);
             if (PcbEcoActions.Hash(entry.Path) != entry.Hash)
                 throw new IOException("restored hash mismatch: " + entry.Path);
         }
