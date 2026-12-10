@@ -111,6 +111,7 @@
  "library.refresh":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "library.release.prepare":{"journal_path":"C:\\AltiumAutomation\\canaries\\demo\\journal.json","entries":[]},
  "library.release.publish":{"journal_path":"C:\\AltiumAutomation\\canaries\\demo\\journal.json","entries":[]},
+ "library.component_report":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.IntLib"},
  "library.report":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "library.schdoc_symbols.inspect":{"output_path":"C:\\AltiumAutomation\\canaries\\demo\\out","paths":[]},
  "library.schema.apply":{"destination_path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","if_hash":"<expected_plan_hash>","expected_source_sha256":"0000000000000000000000000000000000000000000000000000000000000000","source_path":"C:\\AltiumAutomation\\canaries\\demo\\source.json"},

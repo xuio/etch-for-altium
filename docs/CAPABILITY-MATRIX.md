@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **423**.
+Total actions: **424**.
 
 ## connectivity
 
@@ -107,6 +107,7 @@ Total actions: **423**.
 | `ipc_footprint.status` | `available` | no | yes | Read an asynchronous IPC batch dialog session result. |
 | `library.apply` | `available` | yes | yes | Backup-first managed PcbLib/SchLib create/update/delete with exact primitive-property guards, safe-save, close/reopen read-back and rollback. |
 | `library.cmplib.inspect` | `available` | no | yes | Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component definitions with parameters, model links and local part choices, required parameters/models; hash-checked, no save; Workspace/vault refused. |
+| `library.component_report` | `canary-required` | no | yes | Run Altium's integrated-library component report on a candidate .IntLib/.LibPkg copy through the typed SDK (SCH.IGenerateReport, no process call, no dialog answered): probe reads title, component count and list; run writes <name>-components.html into out_dir and lists every file written; if_hash binds the source, whose bytes must stay unchanged; existing reports refused unless overwrite. |
 | `library.component_rule_check` | `canary-required` | no | yes | Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation. |
 | `library.initialize` | `available` | yes | yes | Create a clean SchLib (Altium OpenNewDocument, or a template) or PcbLib (from an allowlisted native template) with typed empty-library readback. |
 | `library.inspect` | `available` | no | yes | Extract promoted SchLib/PcbLib object summaries through managed typed APIs. |

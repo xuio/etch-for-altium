@@ -1,4 +1,4 @@
-"""etch API stubs, family library (31 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family library (32 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -83,6 +83,19 @@ def library_apply(
 # library.cmplib.inspect  effect=read
 def library_cmplib_inspect(*, path: str, if_hash: str = ..., max_components: int = ...) -> dict[str, Any]:
     """Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component..."""
+
+
+# library.component_report  effect=write-artifact
+def library_component_report(
+    *,
+    path: str,
+    if_hash: str = ...,
+    lib_type: str = ...,
+    mode: str = ...,
+    out_dir: str = ...,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Run Altium's integrated-library component report on a candidate .IntLib/.LibPkg copy through the typed SDK..."""
 
 
 # library.component_rule_check  effect=read

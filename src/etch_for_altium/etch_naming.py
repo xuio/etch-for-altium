@@ -48,7 +48,7 @@ design.pad_ownership.probe design.pin_swap_option.set design.show design.state.d
 design.variant.delete design.variant.delete_plan diagnostic.resolve draftsman.initialize fpga.pins.compare
 harness.document.create ipc_footprint.batch ipc_footprint.control_profile ipc_footprint.discover
 ipc_footprint.finalize_focused ipc_footprint.launcher_probe ipc_footprint.options ipc_footprint.single_probe
-ipc_footprint.status library.component_rule_check library.converge library.generator.capture library.initialize
+ipc_footprint.status library.component_report library.component_rule_check library.converge library.generator.capture library.initialize
 library.make_from_board library.model.normalize library.model_transform.board_export_probe
 library.model_transform.export_probe library.model_transform.preview library.package.compile library.pad_mask.probe
 library.recover library.refresh library.release.prepare library.release.publish library.report

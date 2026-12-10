@@ -123,6 +123,148 @@ internal static class LibraryProcessActions
         };
     }
 
+    /// <summary>library.component_report: Altium's integrated-library component report through the typed SDK
+    /// services of the SCH server (SCH.IGetLibraryReportInfo + SCH.IGenerateReport, service names
+    /// "GetLibraryReportInfo"/"GenerateReport"); no process call and no declared dialog (the always-on monitor fails
+    /// any modal closed). Probe is read-only (title, component count, component list); run writes into out_dir.</summary>
+    internal static object ComponentReport(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "library.component_report params", "path", "mode", "out_dir", "overwrite", "if_hash", "lib_type");
+        var path = RequireCandidate(parameters, "library.component_report");
+        var extension = Path.GetExtension(path);
+        if (!extension.Equals(".IntLib", StringComparison.OrdinalIgnoreCase) && !extension.Equals(".LibPkg", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "LIBRARY_KIND_UNSUPPORTED", "library.component_report accepts only .IntLib or .LibPkg sources.", new { path });
+        var mode = Mode(parameters);
+        var libType = JsonFields.String(parameters, "lib_type") ?? extension.TrimStart('.');
+        var before = Hash(path);
+        var expected = JsonFields.String(parameters, "if_hash");
+        if (expected is not null && !expected.Equals(before, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "SOURCE_HASH_MISMATCH", "if_hash does not match the source library.", new { path, if_hash = expected, actual = before });
+        string? output = null;
+        string[] replaced = [];
+        if (mode == "run")
+        {
+            var raw = JsonFields.String(parameters, "out_dir");
+            var directory = Path.GetFullPath(raw is null ? Path.GetDirectoryName(path)! : ServerConfig.Load().RequireAllowedPath(raw)).Replace('/', '\\');
+            if (!ServerConfig.Load().IsGovernedCandidatePath(directory))
+                throw new ApiException(403, "OUTPUT_CANDIDATE_REQUIRED", "library.component_report writes only inside candidate roots.", new { out_dir = directory });
+            if (!Directory.Exists(directory))
+                throw new ApiException(404, "OUTPUT_DIRECTORY_NOT_FOUND", directory);
+            output = Path.Combine(directory, Path.GetFileNameWithoutExtension(path) + "-components.html");
+            OutputFolderCore.RefuseDesignFile(output, "out_dir");
+            replaced = ReportFileSet(output);
+            if (replaced.Length > 0 && !JsonFields.Bool(parameters, "overwrite", false))
+                throw new ApiException(409, "OUTPUT_EXISTS", "library.component_report refuses to replace an existing report unless overwrite is true.", new { report_path = output, existing_count = replaced.Length, existing = replaced.Take(10).Select(Path.GetFileName).ToArray() });
+        }
+
+        // Typed services: the SCH server object first, the SCH server module second (both QueryInterface on Altium's object).
+        var candidates = new (string Route, object? Value)[]
+        {
+            ("SCH.GlobalVars.SchServer", SCH.GlobalVars.SchServer),
+            ("IClientHelper.GetServerModuleByName(SCH)", IClientHelper.GetServerModuleByName(client, "SCH"))
+        };
+        var routes = candidates.Select(c => (object)new
+        {
+            route = c.Route,
+            present = c.Value is not null,
+            supports_get_info = (c.Value as DXP.ISupportService)?.SupportsService("GetLibraryReportInfo"),
+            supports_generate = (c.Value as DXP.ISupportService)?.SupportsService("GenerateReport"),
+            is_get_info = c.Value is SCH.IGetLibraryReportInfo,
+            is_generate = c.Value is SCH.IGenerateReport
+        }).ToArray();
+        var getInfo = candidates.Select(c => c.Value as SCH.IGetLibraryReportInfo).FirstOrDefault(v => v is not null);
+        var generator = candidates.Select(c => c.Value as SCH.IGenerateReport).FirstOrDefault(v => v is not null);
+        if (getInfo is null || (mode == "run" && generator is null))
+            throw new ApiException(422, "REPORT_SERVICE_UNAVAILABLE", "The SCH server exposes no typed library report service.", new { routes });
+
+        if (mode == "probe")
+        {
+            object info;
+            try
+            {
+                var raw = getInfo.Internal_GetLibraryReportInfo(path, libType);
+                info = raw is SCH.ILibraryReportInfo report
+                    ? new { title = report.GetTitle(), component_count = report.GetComponentCount(), component_list = Bounded(report.GetComponentList()) }
+                    : new { unexpected_type = raw?.GetType().FullName ?? "null" };
+            }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidCastException or ArgumentException)
+            {
+                info = new { error = error.GetType().Name, message = error.Message };
+            }
+            var afterProbe = Hash(path);
+            if (afterProbe != before)
+                throw new ApiException(422, "REPORT_MUTATED_LIBRARY", "Reading the report info changed the candidate library bytes.", new { before, after = afterProbe });
+            return new
+            {
+                schema = "org.etch.library-component-report",
+                version = "0.1.0",
+                status = "probed",
+                candidate_only = true,
+                path,
+                lib_type = libType,
+                mode,
+                routes,
+                info,
+                native_sha256_before = before,
+                native_sha256_after = afterProbe,
+                source_unchanged = true
+            };
+        }
+
+        foreach (var file in replaced)
+            File.Delete(file);
+        var outDir = Path.GetDirectoryName(output!)!;
+        var sourceDir = Path.GetDirectoryName(path)!;
+        var snapshot = Snapshot(outDir);
+        var sourceSnapshot = Snapshot(sourceDir);
+        var started = DateTime.UtcNow;
+        try
+        {
+            generator!.GenerateComponentReportAdvanced(getInfo, output!, libType);
+            System.Windows.Forms.Application.DoEvents();
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidCastException or ArgumentException)
+        {
+            throw new ApiException(422, "REPORT_GENERATION_FAILED", error.Message, new { error = error.GetType().Name, routes });
+        }
+        var after = Hash(path);
+        if (after != before)
+            throw new ApiException(422, "REPORT_MUTATED_LIBRARY", "Altium's component report changed the candidate library bytes.", new { before, after });
+        var written = Written(outDir, snapshot);
+        var writtenBesideSource = sourceDir.Equals(outDir, StringComparison.OrdinalIgnoreCase) ? [] : Written(sourceDir, sourceSnapshot);
+        if (!File.Exists(output!) || File.GetLastWriteTimeUtc(output!) < started.AddSeconds(-2) || new FileInfo(output!).Length == 0)
+            throw new ApiException(422, "REPORT_OUTPUT_MISSING", "Altium returned from the component report without writing the chosen report file.", new
+            {
+                report_path = output,
+                written_files = written,
+                written_beside_source = writtenBesideSource
+            });
+        return new
+        {
+            schema = "org.etch.library-component-report",
+            version = "0.1.0",
+            status = "written",
+            candidate_only = true,
+            path,
+            lib_type = libType,
+            mode,
+            native_sha256_before = before,
+            native_sha256_after = after,
+            source_unchanged = true,
+            report_path = output,
+            report_sha256 = Hash(output!),
+            report_bytes = new FileInfo(output!).Length,
+            replaced_count = replaced.Length,
+            written_count = written.Length,
+            written_files = written,
+            written_beside_source = writtenBesideSource,
+            authority = "typed SDK SCH.IGenerateReport.GenerateComponentReportAdvanced on the SCH server; no process call, no dialog answered"
+        };
+    }
+
+    private static string Bounded(string? value) =>
+        value is null ? "" : value.Length <= 4000 ? value : value[..4000] + "...(truncated)";
+
     /// <summary>Report settings: never open the result, never add it to a project, Browser style (HTML),
     /// output file = the etch-chosen path. Every write is read back; anything else fails closed.</summary>
     private static string PrepareReportDialog(nint window, string output, string style)

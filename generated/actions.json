@@ -1392,6 +1392,22 @@
       }
     },
     {
+      "action": "library.component_report",
+      "description": "Run Altium's integrated-library component report on a candidate .IntLib/.LibPkg copy through the typed SDK (SCH.IGenerateReport, no process call, no dialog answered): probe reads title, component count and list; run writes <name>-components.html into out_dir and lists every file written; if_hash binds the source, whose bytes must stay unchanged; existing reports refused unless overwrite.",
+      "effect": "write-artifact",
+      "family": "library",
+      "maturity": "canary-required",
+      "mutating": false,
+      "params": {
+        "if_hash": "value",
+        "lib_type": "value",
+        "mode": "value",
+        "out_dir": "output-path",
+        "overwrite": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "library.component_rule_check",
       "description": "Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation.",
       "effect": "read",

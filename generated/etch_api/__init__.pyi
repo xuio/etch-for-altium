@@ -1,4 +1,4 @@
-"""etch API stubs: 419 actions in 26 families. Generated from the action catalogue; do not edit."""
+"""etch API stubs: 420 actions in 26 families. Generated from the action catalogue; do not edit."""
 from . import connectivity as connectivity
 from . import design_state as design_state
 from . import draftsman as draftsman

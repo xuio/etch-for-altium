@@ -207,6 +207,7 @@ internal static class ManagedActions
         "dblib.inspect" => DbLibActions.Inspect(parameters),
         "library.component_rule_check" => LibraryRuleCheckActions.Run(client, parameters),
         "library.report" => LibraryProcessActions.Report(client, parameters),
+        "library.component_report" => LibraryProcessActions.ComponentReport(client, parameters),
         "library.make_from_board" => LibraryProcessActions.MakeFromBoard(client, parameters),
         "library.template.validate" => LibrarySchemaActions.ValidateTemplate(parameters),
         "library.template.plan" => LibrarySchemaActions.PlanTemplate(parameters),

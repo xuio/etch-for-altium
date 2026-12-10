@@ -654,6 +654,8 @@ widen what a request may do.
 - `project.validate_outjob_corpus` and `project.audit_manufacturing` gate the
   complete generator/container matrix and aggregate native DRC, 3D, fiducial,
   polarity, paste, testpoint, BOM/CPL and fabrication evidence.
+- `library.component_report`: integrated-library component report (.IntLib/.LibPkg candidate copy) via the
+  typed SDK SCH.IGenerateReport; probe (read-only info) or run (report into out_dir), source hash unchanged.
 - `library.inspect`: bounded SchLib/PcbLib summaries and primitive-level typed
   dimensions for one named resource. Detailed extraction without a component
   selector is rejected to prevent unbounded COM traversal and response growth.
