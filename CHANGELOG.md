@@ -70,6 +70,10 @@ which always share one version number.
   label sits 10 mil above the connector's top-left corner with native autoposition on. A label stranded at
   the origin by older applies is re-placed by the next update. The readback reports
   `type_label: {location, autoposition}`.
+- `pcb.routing.context` pad rows report slot and square holes again (PADHOLE-FIX2): `hole_shape` came from
+  the text of `Internal_GetState_HoleType()`, which is a number, so every hole read as `round` with
+  `hole_width_mm` null and `copper_check` missed HoleToHoleClearance violations next to slots. The shape now comes
+  from the `TExtendedHoleType` member name of the running Altium; slots carry their length and hole rotation.
 - Per-layer rule values (`pcb.rules.create`/`update` Width `layers`, per-layer constraint fields) and their readback
   now take only signal layers (top, bottom, MidLayer1-30) by native layer id; planes no longer pass as signal
   layers through an interface type test that every Altium layer object answers with yes.
