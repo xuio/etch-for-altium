@@ -1046,6 +1046,19 @@ widen what a request may do.
   failure restores the original file (`PCB_GROUPS_APPLY_ROLLED_BACK`). No unions, no locks.
 - `pcb.groups.move`: `path`, `expected_sha256`, `designators`, `delta_nm` `[dx, dy]`, `allow_locked`, `drc`: a rigid move of the
   named components (the user's "select the group and move it"), with readback, DRC delta and rollback.
+- `pcb.components.swap.plan` (Altium's Swap Components): `path`, `designators` (two or more). Read-only; the named
+  parts form a cycle: each takes the pose (`at_nm`, `rotation_udeg`, `side`) of the next one, the last takes the
+  first's, so two designators are a plain swap. Refuses locked (`SWAP_COMPONENT_LOCKED`, 409), unknown
+  (`SWAP_COMPONENT_NOT_FOUND`, 404), duplicate (`SWAP_DESIGNATOR_DUPLICATE`) or fewer than two
+  (`SWAP_TOO_FEW_DESIGNATORS`) designators. Returns `moves` (`from`/`to`), `unchanged` (parts whose pose would not
+  change), `native_sha256` and `plan_hash`. SDK-free core `SwapCore` (ProviderDataCli `components-swap-plan`).
+- `pcb.components.swap.apply`: `path`, `plan`, `expected_sha256` (the plan's `native_sha256` without the prefix),
+  `drc` (default true), `fault_after` `save` (test hook; the worker environment variable
+  `ETCH_FAULT_PL4_AFTER_SAVE=1` does the same). Checks the plan hash and file hash, refuses locked parts again, then
+  flips, rotates and moves (`MoveToXY`, pads follow) every planned part in one native transaction, safe-saves,
+  reopens and reads each pose back exactly (5 nm on XY); returns a `receipt` with `before`/`after` per part and the
+  DRC before and after. Any failure restores the file byte for byte (`PCB_COMPONENTS_SWAP_ROLLED_BACK`). A plan
+  without moves is a `no-op`. Live status: code only, live proof pending.
 - `pcb.room.plan`: read-only room edits computed from the board, written only through `design.pcb.apply`. `path`,
   `op` `wrap` or `slice`. `wrap`: `room` (an existing room refits to its component-class members) or `component_class`
   (a new room for an existing class; with `designators` a new class is planned from those parts), optional `name`,

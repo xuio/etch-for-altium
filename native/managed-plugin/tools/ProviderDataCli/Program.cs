@@ -1488,6 +1488,12 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "components-swap-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{Console.WriteLine(SwapCore.Plan(raw).ToJsonString());return 0;}
+                catch(SwapCore.SwapException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
             case "groups-derive":
             case "groups-plan":
             {

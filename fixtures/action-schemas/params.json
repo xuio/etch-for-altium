@@ -205,6 +205,8 @@
  "pcb.groups.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","plan":{}},
  "pcb.groups.derive":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.groups.move":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","designators":[]},
+ "pcb.components.swap.plan":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","designators":["R1","R2"]},
+ "pcb.components.swap.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","plan":{}},
  "pcb.groups.plan":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","groups":[],"rectangle_nm":[]},
  "pcb.holes.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.impedance.apply":{"expected_native_hash":"0000000000000000000000000000000000000000000000000000000000000000","profiles":[]},

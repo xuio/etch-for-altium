@@ -157,6 +157,8 @@
     "pcb.component_links.inspect",
     "pcb.component_links.plan",
     "pcb.components.inspect",
+    "pcb.components.swap.apply",
+    "pcb.components.swap.plan",
     "pcb.components.validate_placement",
     "pcb.connectivity.apply",
     "pcb.connectivity.inspect",

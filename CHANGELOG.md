@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- `pcb.components.swap.plan` / `pcb.components.swap.apply` (Altium's Swap Components): exchange location, rotation
+  and side of two or more named PCB parts (a cycle; a pair is a plain swap). The plan is read-only and hash-bound
+  (SDK-free `SwapCore`, ProviderDataCli `components-swap-plan`); apply checks the plan and file hashes, refuses
+  locked parts, writes all poses in one native transaction, safe-saves, reopens, reads every pose back and
+  returns a before/after receipt; any failure restores the file byte for byte. Live proof pending.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without

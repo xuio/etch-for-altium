@@ -2551,6 +2551,33 @@
       }
     },
     {
+      "action": "pcb.components.swap.apply",
+      "description": "Apply a pcb.components.swap.plan exactly: flip, rotate and move the parts in one native transaction, safe-save, reopen and exact pose readback, DRC before and after, receipt with before/after; locked parts refused; any failure restores the file byte for byte.",
+      "effect": "write-design",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "drc": "value",
+        "expected_sha256": "handle",
+        "fault_after": "value",
+        "path": "design-doc",
+        "plan": "value"
+      }
+    },
+    {
+      "action": "pcb.components.swap.plan",
+      "description": "Swap Components: read-only hash-bound plan exchanging location, rotation and side of two or more named parts (a cycle: each takes the next one's pose); locked, unknown or duplicate parts are refused.",
+      "effect": "read",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "designators": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.components.validate_placement",
       "description": "Gate declared component placement with exact native readback, native DRC and forced fresh selected-component 2D/orthographic captures.",
       "effect": "write-design",

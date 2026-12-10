@@ -888,6 +888,8 @@ ACTIONS: dict[str, dict] = {
     'pcb.groups.move': _d('write-design', {
         "allow_locked": "value", "delta_nm": "value", "designators": "value", "drc": "value", "expected_sha256": "handle", "path": "design-doc",
     }),
+    'pcb.components.swap.apply': _d('write-design', {"drc": "value", "expected_sha256": "handle", "fault_after": "value", "path": "design-doc", "plan": "value"}),
+    'pcb.components.swap.plan': _d('read', {"designators": "value", "path": "design-doc"}),
     'pcb.groups.plan': _d('read', {
         "allow_locked": "value", "artifact_path": "output-path", "component_class": "value", "courtyard_layers": "value", "courtyard_margin_mm": "value",
         "gap_mm": "value", "grid_mm": "value", "group_gap_mm": "value", "groups": "value", "path": "design-doc",

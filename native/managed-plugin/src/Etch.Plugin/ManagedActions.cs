@@ -373,6 +373,8 @@ internal static class ManagedActions
         "pcb.groups.plan" => PcbGroupActions.Plan(client, parameters),
         "pcb.groups.apply" => PcbGroupActions.Apply(client, parameters),
         "pcb.groups.move" => PcbGroupActions.Move(client, parameters),
+        "pcb.components.swap.plan" => PcbComponentSwapActions.Plan(client, parameters),
+        "pcb.components.swap.apply" => PcbComponentSwapActions.Apply(client, parameters),
         "pcb.silkscreen.apply" => PcbBoardFinishActions.SilkscreenApply(client, parameters),
         "pcb.testpoints.inspect" => PcbTopologyActions.TestpointsInspect(client, parameters),
         "pcb.testpoints.allocate" => PcbTopologyActions.TestpointsAllocate(client, parameters),
