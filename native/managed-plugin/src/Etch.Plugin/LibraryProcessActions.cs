@@ -123,6 +123,157 @@ internal static class LibraryProcessActions
         };
     }
 
+    /// <summary>library.component_report (probe-only): Altium's library report info (.SchLib/.PcbLib/.LibPkg; .IntLib refused)
+    /// through the typed SDK service SCH.IGetLibraryReportInfo of the SCH server; no process call and no declared dialog
+    /// (refuse-any-window). Probe is read-only (title, component count, component list). Run is refused with 501
+    /// LIB_REPORT_GENERATE_UNAVAILABLE before any Altium call: no reachable object implements SCH.IGenerateReport
+    /// (all tested pairs refused, live par6 L05 CODE4; main ruling 10:41).</summary>
+    internal static object ComponentReport(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "library.component_report params", "path", "mode", "if_hash", "lib_type");
+        var path = RequireCandidate(parameters, "library.component_report");
+        var extension = Path.GetExtension(path);
+        // An .IntLib makes Internal_GetLibraryReportInfo open "Open Integrated Library" (Extract/Install/Cancel):
+        // refuse before any Altium call and point to the source libraries instead.
+        if (extension.Equals(".IntLib", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "LIB_REPORT_INTLIB_NEEDS_SOURCE", "library.component_report does not open integrated libraries (Altium prompts Extract/Install); pass the source .SchLib or .PcbLib instead.", new { path, accepted = new[] { ".SchLib", ".PcbLib", ".LibPkg" } });
+        if (!extension.Equals(".SchLib", StringComparison.OrdinalIgnoreCase) && !extension.Equals(".PcbLib", StringComparison.OrdinalIgnoreCase) && !extension.Equals(".LibPkg", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "LIBRARY_KIND_UNSUPPORTED", "library.component_report accepts only .SchLib, .PcbLib or .LibPkg sources.", new { path });
+        var mode = Mode(parameters);
+        var libType = JsonFields.String(parameters, "lib_type") ?? extension.TrimStart('.');
+        var before = Hash(path);
+        var expected = JsonFields.String(parameters, "if_hash");
+        if (expected is not null && !expected.Equals(before, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "SOURCE_HASH_MISMATCH", "if_hash does not match the source library.", new { path, if_hash = expected, actual = before });
+        if (mode == "run")
+            throw new ApiException(501, "LIB_REPORT_GENERATE_UNAVAILABLE", "No object reachable through the typed SDK implements SCH.IGenerateReport (all tested pairs refused); library.component_report is probe-only.", new
+            {
+                path,
+                tested_pairs = ComponentReportGenerateTested,
+                tested_on = "live par6, L05 CODE4: every pair answered Interface not supported",
+                use = "mode probe (title, component count, component list)"
+            });
+
+        // SCH.IGetLibraryReportInfo, SCH.IGenerateReport, SCH.ILibraryReportInfo and DXP.ISupportService are dispatch
+        // interfaces (IID of IDispatch, InterfaceIsIDispatch): a .NET type test only asks for IDispatch and always says yes.
+        // Whether an object really implements one shows on the first dispatched member call, so every check is that call
+        // under AltiumCast.TryTyped (Altium's "Interface not supported" = false). Other discovery errors are recorded per step.
+        var failures = new System.Collections.Generic.List<object>();
+        T? Step<T>(string step, Func<T?> read) where T : class
+        {
+            try { return read(); }
+            catch (Exception error) { failures.Add(new { step, error = error.GetType().Name, message = error.Message }); return null; }
+        }
+        var schServer = Step<SCH.ISch_ServerInterface>("SCH.GlobalVars.SchServer", () => SCH.GlobalVars.SchServer);
+        var candidates = new (string Route, object? Value)[]
+        {
+            ("SCH.GlobalVars.SchServer", schServer),
+            ("IClientHelper.GetServerModuleByName(SCH)", Step<object>("IClientHelper.GetServerModuleByName(SCH)", () => IClientHelper.GetServerModuleByName(client, "SCH")))
+        };
+        SCH.IGetLibraryReportInfo? getInfo = null;
+        object? info = null;
+        var routes = new System.Collections.Generic.List<object>();
+        foreach (var c in candidates)
+        {
+            bool? implementsGetInfo = null;
+            if (c.Value is not null && getInfo is null)
+            {
+                object? raw = null;
+                try
+                {
+                    implementsGetInfo = AltiumCast.TryTyped(() => raw = RefusingAnyWindow(() => ((SCH.IGetLibraryReportInfo)c.Value).Internal_GetLibraryReportInfo(path, libType)));
+                }
+                catch (Exception error) when (error is not ApiException)
+                {
+                    failures.Add(new { step = c.Route + " Internal_GetLibraryReportInfo", error = error.GetType().Name, message = error.Message });
+                }
+                if (implementsGetInfo == true)
+                {
+                    getInfo = (SCH.IGetLibraryReportInfo)c.Value;
+                    info = ReportInfoSummary(raw) ?? new { unexpected_type = raw?.GetType().FullName ?? "null" };
+                }
+            }
+            routes.Add(new
+            {
+                route = c.Route,
+                present = c.Value is not null,
+                supports_get_info = c.Value is null ? null : Step<object>(c.Route + ".SupportsService(GetLibraryReportInfo)", () => ((DXP.ISupportService)c.Value).SupportsService("GetLibraryReportInfo")),
+                supports_generate = c.Value is null ? null : Step<object>(c.Route + ".SupportsService(GenerateReport)", () => ((DXP.ISupportService)c.Value).SupportsService("GenerateReport")),
+                implements_get_library_report_info = implementsGetInfo
+            });
+        }
+        var afterInfo = Hash(path);
+        if (afterInfo != before)
+            throw new ApiException(422, "REPORT_MUTATED_LIBRARY", "Reading the report info changed the candidate library bytes.", new { before, after = afterInfo });
+        if (getInfo is null)
+            throw new ApiException(422, "REPORT_SERVICE_UNAVAILABLE", "The SCH server exposes no typed library report service.", new { routes, failures });
+
+        return new
+        {
+            schema = "org.etch.library-component-report",
+            version = "0.1.0",
+            status = "probed",
+            candidate_only = true,
+            path,
+            lib_type = libType,
+            mode,
+            routes,
+            info,
+            dialog_policy = ComponentReportDialogPolicy,
+            native_sha256_before = before,
+            native_sha256_after = afterInfo,
+            source_unchanged = true
+        };
+    }
+
+    /// <summary>Title, component count and bounded component list of an ILibraryReportInfo, or null when the object
+    /// does not implement it (dispatch interface: checked by the member calls, not a type test).</summary>
+    private static object? ReportInfoSummary(object? raw)
+    {
+        if (raw is null)
+            return null;
+        object? summary = null;
+        return AltiumCast.TryTyped(() =>
+        {
+            var report = (SCH.ILibraryReportInfo)raw;
+            summary = new { title = report.GetTitle(), component_count = report.GetComponentCount(), component_list = Bounded(report.GetComponentList()) };
+        }) ? summary : null;
+    }
+
+    internal const string ComponentReportDialogPolicy = "refuse-any-window";
+
+    /// <summary>Target &lt;- first argument pairs tried for SCH.IGenerateReport.GenerateComponentReportAdvanced, live par6
+    /// L05 CODE4: every one answered "Interface not supported" (dispatch interface, checked by the call).</summary>
+    internal static readonly string[] ComponentReportGenerateTested =
+    {
+        "SCH.GlobalVars.SchServer <- ILibraryReportInfo",
+        "SCH.GlobalVars.SchServer <- IGetLibraryReportInfo service",
+        "IClientHelper.GetServerModuleByName(SCH) <- ILibraryReportInfo",
+        "IClientHelper.GetServerModuleByName(SCH) <- IGetLibraryReportInfo service",
+        "ILibraryReportInfo <- ILibraryReportInfo",
+        "ILibraryReportInfo <- IGetLibraryReportInfo service",
+        "SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath <- ILibraryReportInfo",
+        "SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath <- IGetLibraryReportInfo service",
+        "IClientHelper.GetDocumentByPath <- ILibraryReportInfo",
+        "IClientHelper.GetDocumentByPath <- IGetLibraryReportInfo service"
+    };
+
+    /// <summary>Run one typed report call under an explicit refuse-any-window dialog policy: any window it opens
+    /// is closed unanswered and fails the action fast (ACTION_DIALOG_UNKNOWN with the window title and class).</summary>
+    private static T RefusingAnyWindow<T>(Func<T> call)
+    {
+        using var policy = ActionDialogPolicy.StartRefuseAll("library.component_report", TimeSpan.FromSeconds(180));
+        T value;
+        try { value = call(); }
+        catch (Exception) when (policy.Failure is not null) { throw policy.Failure!; }
+        System.Windows.Forms.Application.DoEvents();
+        policy.Complete(TimeSpan.FromMilliseconds(800));
+        return value;
+    }
+
+    private static string Bounded(string? value) =>
+        value is null ? "" : value.Length <= 4000 ? value : value[..4000] + "...(truncated)";
+
     /// <summary>Report settings: never open the result, never add it to a project, Browser style (HTML),
     /// output file = the etch-chosen path. Every write is read back; anything else fails closed.</summary>
     private static string PrepareReportDialog(nint window, string output, string style)

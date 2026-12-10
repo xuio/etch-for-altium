@@ -1,4 +1,4 @@
-"""etch API stubs, family library (33 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family library (34 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -108,6 +108,11 @@ def library_cmplib_create_apply(
 # library.cmplib.inspect  effect=read
 def library_cmplib_inspect(*, path: str, if_hash: str = ..., max_components: int = ...) -> dict[str, Any]:
     """Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component..."""
+
+
+# library.component_report  effect=read
+def library_component_report(*, path: str, if_hash: str = ..., lib_type: str = ..., mode: str = ...) -> dict[str, Any]:
+    """Probe-only library component report info on a candidate .SchLib/.PcbLib/.LibPkg copy (.IntLib refused..."""
 
 
 # library.component_rule_check  effect=read

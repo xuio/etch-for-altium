@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **442**.
+Total actions: **443**.
 
 ## connectivity
 
@@ -110,6 +110,7 @@ Total actions: **442**.
 | `library.apply` | `available` | yes | yes | Backup-first managed PcbLib/SchLib create/update/delete with exact primitive-property guards, safe-save, close/reopen read-back and rollback. |
 | `library.cmplib.create.apply` | `canary-required` | yes | yes | Refuses (no save w/o Workspace); plan in error details |
 | `library.cmplib.inspect` | `available` | no | yes | Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component definitions with parameters, model links and local part choices, required parameters/models; hash-checked, no save; Workspace/vault refused. |
+| `library.component_report` | `canary-required` | no | yes | Probe-only library component report info on a candidate .SchLib/.PcbLib/.LibPkg copy (.IntLib refused: LIB_REPORT_INTLIB_NEEDS_SOURCE) through the typed SDK (SCH.IGetLibraryReportInfo, no process call, no dialog answered): probe reads title, component count and list; if_hash binds the source, whose bytes must stay unchanged; run is refused with 501 LIB_REPORT_GENERATE_UNAVAILABLE before any Altium call (no reachable object implements SCH.IGenerateReport; the tested pairs are listed). |
 | `library.component_rule_check` | `canary-required` | no | yes | Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation. |
 | `library.initialize` | `available` | yes | yes | Create a clean SchLib (Altium OpenNewDocument, or a template) or PcbLib (from an allowlisted native template) with typed empty-library readback. |
 | `library.inspect` | `available` | no | yes | Extract promoted SchLib/PcbLib object summaries through managed typed APIs. |

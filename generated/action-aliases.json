@@ -636,6 +636,7 @@
     "ipc_footprint.options": "no canonical synonym for the ending",
     "ipc_footprint.single_probe": "diagnostic probe",
     "ipc_footprint.status": "canonical name ipc_footprint.inspect is taken",
+    "library.component_report": "no canonical synonym for the ending",
     "library.component_rule_check": "no canonical synonym for the ending",
     "library.converge": "no canonical synonym for the ending",
     "library.generator.capture": "no canonical synonym for the ending",

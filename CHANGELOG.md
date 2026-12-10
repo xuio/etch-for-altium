@@ -11,6 +11,17 @@ which always share one version number.
   `export_from_intlib` adds records through the IntLib export calls), saves, closes and reads it back through
   `dblib.inspect`. Refuses an existing file (`DBLIB_CREATE_EXISTS`), restores the database byte-exact and removes the
   partial .DbLib on failure. The field->parameter mapping has no public setter; Altium derives it from the tables.
+- `library.component_report` (canary-only, gap L05, probe-only): Altium's library component report info on a
+  candidate .SchLib/.PcbLib/.LibPkg copy through the typed SDK (SCH.IGetLibraryReportInfo on the SCH server; no process
+  call, no dialog answered; an explicit refuse-any-window dialog policy closes any window unanswered and fails fast
+  with `ACTION_DIALOG_UNKNOWN`, window title and class). `probe` reads title, component count and list; `if_hash`
+  binds the source, whose bytes must stay unchanged (`REPORT_MUTATED_LIBRARY`); other sources refused
+  (`LIBRARY_KIND_UNSUPPORTED`); an `.IntLib` is refused before any Altium call (`LIB_REPORT_INTLIB_NEEDS_SOURCE`:
+  Altium prompts Extract/Install on it; pass the source .SchLib/.PcbLib). `run` returns 501
+  `LIB_REPORT_GENERATE_UNAVAILABLE` after the `if_hash` check and before any Altium call, listing the 10 tested
+  target/argument pairs: SCH.IGenerateReport is a dispatch interface and no reachable object implements it (each
+  dispatched call answered "Interface not supported"); interface support is proved by a dispatched call under
+  `AltiumCast.TryTyped`, never by a .NET type test (always true on IDispatch interfaces).
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
   manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and

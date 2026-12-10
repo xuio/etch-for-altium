@@ -10,6 +10,7 @@
  "library.model_transform.board_export_probe": "not promoted",
  "library.model_transform.export_probe": "not promoted",
  "library.report": "not promoted",
+ "library.component_report": "not promoted",
  "library.schema.apply": "design-file write by path",
  "library.transfer.apply": "design-file write by path",
  "library.transfer.plan": "design-file write by path",

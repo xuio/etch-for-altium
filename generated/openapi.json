@@ -198,6 +198,7 @@
               "library.apply",
               "library.cmplib.create.apply",
               "library.cmplib.inspect",
+              "library.component_report",
               "library.component_rule_check",
               "library.converge",
               "library.generator.capture",
