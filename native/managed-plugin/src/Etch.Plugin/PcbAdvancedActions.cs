@@ -145,6 +145,7 @@ internal static class PcbAdvancedActions
             using (Prof.Span("pcb.maintenance.save"))
             {
                 document.SetModified(true);
+                PcbPreSave.Clear(document);
                 { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             JobProgress.Phase("Closing and reopening the PcbDoc");

@@ -1880,7 +1880,10 @@ internal static partial class AnnotationSwapActions
         {
             document.SetModified(true);
             using (EtchSelfWriteGuard.BeginSelfSave())
-                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+                {
+                    PcbPreSave.Clear(document);
+                    document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved();
+                }
             EtchSelfWriteGuard.Note(context.PcbPath);
             if (document.GetModified())
                 throw new ApiException(422, "PCB_SWAP_METADATA_SAVE_FAILED", "The PcbDoc remained modified after native swap metadata save.");
@@ -2608,12 +2611,14 @@ internal static partial class AnnotationSwapActions
         foreach (var path in resources.Where(path => !path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)))
         {
             var doc = IClientHelper.GetDocumentByPath(client, path);
+            PcbPreSave.Clear(doc);
             if (doc?.GetModified() == true && !Etch.ProviderData.RestartRollbackCore.Sealed(doc.DoSafeFileSave("")))
                 throw new ApiException(422, "DOCUMENT_SAVE_REJECTED", path);
         }
         var projectDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
         if (forceProjectSave)
             projectDocument.SetModified(true);
+        PcbPreSave.Clear(projectDocument);
         if (projectDocument.GetModified() && !Etch.ProviderData.RestartRollbackCore.Sealed(projectDocument.DoSafeFileSave("")))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", project.DM_ProjectFullPath());
     }

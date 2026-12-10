@@ -21,6 +21,7 @@ internal static class ProjectSave
         var before = Hash(path);
         var document = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", path);
         document.SetModified(true);
+        PcbPreSave.Clear(document);
         { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         if (Hash(path) != before)
             return "server-document.DoSafeFileSave";

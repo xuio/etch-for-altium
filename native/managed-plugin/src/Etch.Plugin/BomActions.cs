@@ -284,6 +284,7 @@ internal static class BomActions
                 phase = "mark-modified";
                 document.SetModified(true);
                 phase = "safe-save";
+                PcbPreSave.Clear(document);
                 { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
                 phase = "close";
                 Close(client, group.Key);

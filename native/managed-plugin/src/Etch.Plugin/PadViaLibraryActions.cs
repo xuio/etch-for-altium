@@ -171,6 +171,7 @@ internal static class PadViaLibraryActions
                 using (Etch.ProviderData.EtchSelfWriteGuard.BeginSelfSave())
                 {
                     document.SetModified(true);
+                    PcbPreSave.Clear(document);
                     if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                         throw new ApiException(422, "PVLIB_EXPORT_SAVE_REJECTED", target);
                 }

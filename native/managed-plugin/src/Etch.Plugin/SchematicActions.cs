@@ -2102,6 +2102,7 @@ internal static class SchDocSave
 {
     internal static void Commit(IServerDocument document, string path)
     {
+        PcbPreSave.Clear(document);
         if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")) || document.GetModified())
             throw new ApiException(422, "SCHDOC_SAVE_FAILED", "Altium did not save the sheet (read-only or locked file, or a save error); the in-memory edit is not on disk.", new
             {

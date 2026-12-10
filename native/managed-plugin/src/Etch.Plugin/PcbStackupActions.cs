@@ -51,6 +51,7 @@ internal static class PcbStackupActions
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, path);
             IClientHelper.OpenDocument(client, "PCB", path);

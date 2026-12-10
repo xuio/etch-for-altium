@@ -35,7 +35,8 @@ public sealed class WorkerEntry
                     (step, error) => Etch.Plugin.AutomationModule.WriteDiagnostic("quiet-" + step, error.ToString()));
                 try
                 {
-                    var result = Etch.Plugin.ManagedActions.Execute(typedClient, action, parameters);
+                    Etch.Plugin.PcbPreSave.Reset();   // DRC-MARKERS-SAVE: count violations cleared before PCB saves
+                    var result = Etch.Plugin.PcbPreSave.Annotate(Etch.Plugin.ManagedActions.Execute(typedClient, action, parameters));
                     Etch.ProviderData.RestartRollbackCore.SealSaved();   // saves not sealed at their call site (restart rollback)
                     using (Etch.Plugin.Prof.SpanN("render.write_flush", Etch.Plugin.RenderOutputWrites.Pending))
                         Etch.Plugin.RenderOutputWrites.Flush();   // a job answers only after its output files are on disk

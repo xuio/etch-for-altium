@@ -108,6 +108,7 @@ internal static class ChannelActions
                 }
                 schematic.GraphicallyInvalidate();
                 document.SetModified(true);
+                PcbPreSave.Clear(document);
                 if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                     throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
             }

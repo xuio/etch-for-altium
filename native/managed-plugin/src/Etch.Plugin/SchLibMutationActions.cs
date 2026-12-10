@@ -78,6 +78,7 @@ internal static class SchLibMutationActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
+                PcbPreSave.Clear(document);
                 { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             EtchSelfWriteGuard.Note(request.Path);

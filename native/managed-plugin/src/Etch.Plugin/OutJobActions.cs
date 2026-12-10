@@ -367,6 +367,7 @@ internal static class OutJobActions
             });
             phase = "save-bom-document";
             created.SetModified(true);
+            PcbPreSave.Clear(created);
             if (!created.DoSafeChangeFileNameAndSave(target, ""))
                 throw new ApiException(422, "BOMDOC_SAVE_REJECTED", target, new
                 {
@@ -383,6 +384,7 @@ internal static class OutJobActions
                 project.DM_AddSourceDocument(target);
             var projectDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
             projectDocument.SetModified(true);
+            PcbPreSave.Clear(projectDocument);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(projectDocument.DoSafeFileSave("")))
                 throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
             phase = "readback";
@@ -476,6 +478,7 @@ internal static class OutJobActions
             project.DM_AddSourceDocument(path);
             var server = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
             server.SetModified(true);
+            PcbPreSave.Clear(server);
             { server.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             if (project.DM_IndexOfSourceDocument(path) < 0)
                 throw new ApiException(422, "OUTJOB_PROJECT_ATTACH_READBACK_MISMATCH", path);
@@ -546,6 +549,7 @@ internal static class OutJobActions
                 project.DM_AddSourceDocument(path);
             var server = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
             server.SetModified(true);
+            PcbPreSave.Clear(server);
             { server.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             var unreadable = missing.Where(path => project.DM_IndexOfSourceDocument(path) < 0).ToArray();
             if (unreadable.Length > 0)
@@ -802,6 +806,7 @@ internal static class OutJobActions
                 });
             }
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             IClientHelper.CloseDocument(client, document);
             var reopened = IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(422, "OUTJOB_REOPEN_FAILED", path);
@@ -1323,6 +1328,7 @@ internal static class OutJobActions
             // settings while the native medium executes. Authored state is restored below.
             phase = "persist-temporary-output-transaction";
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "dispatch-native-output-batch";
             AutomationModule.ReportActivity("outjob.native-dispatch", $"Generating {medium}", 0, configurationCount, new
@@ -1516,6 +1522,7 @@ internal static class OutJobActions
                     outputJob.SetTargetOutputMediumName(targetMediumBeforeRun);
             }
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             // The temporary output transaction is intentionally persisted for
             // generators that re-read the OutJob.  A second safe-save after

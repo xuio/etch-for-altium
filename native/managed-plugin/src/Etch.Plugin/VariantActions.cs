@@ -229,6 +229,7 @@ internal static class VariantActions
     {
         var document = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
         document.SetModified(true);
+        PcbPreSave.Clear(document);
         { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
     }
     private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? field.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);

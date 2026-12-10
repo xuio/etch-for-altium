@@ -71,6 +71,7 @@ internal static partial class MultiBoardAssemblyActions
                 throw new ApiException(422, "MBA_INITIALIZE_PART_COUNT", path, new { expected_at_least = pcbs.Length + mbas.Length, actual = expectedParts });
             sdk.SetModified(true);
             context.ClientDocument.SetModified(true);
+            PcbPreSave.Clear(context.ClientDocument);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(context.ClientDocument.DoSafeFileSave("")) || context.ClientDocument.GetModified())
                 throw new ApiException(422, "MBADOC_SAVE_REJECTED", "MultiBoardAssembly document-owned FileSave rejected the initialized MbaDoc.");
             IClientHelper.CloseDocument(client, context.ClientDocument);
@@ -667,6 +668,7 @@ internal static partial class MultiBoardAssemblyActions
                 sdk.UpdateAllParts();
             sdk.SetModified(true);
             context.ClientDocument.SetModified(true);
+            PcbPreSave.Clear(context.ClientDocument);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(context.ClientDocument.DoSafeFileSave("")) || context.ClientDocument.GetModified())
                 throw new ApiException(422, "MBADOC_SAVE_REJECTED", path, new
                 {

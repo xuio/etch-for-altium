@@ -235,6 +235,7 @@ internal static partial class RoomActions
             reanalyzedNets = [.. reanalyzedNets.Union(PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed), StringComparer.Ordinal).Order(StringComparer.Ordinal)];
             phase = "save";
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "close";
             ClosePath(client, path);

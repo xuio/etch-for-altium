@@ -166,6 +166,7 @@ internal static class PcbExchangeActions
                 commandProcess = command.Process;
                 commandDefaults = command.DefaultParameters;
             }
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, boardPath);
             if (IClientHelper.OpenDocument(client, "PCB", boardPath) is null)

@@ -161,6 +161,7 @@ internal static class PcbConstructionActions
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, path);
             if (IClientHelper.OpenDocument(client, "PCB", path) is null)

@@ -115,6 +115,7 @@ internal static partial class PcbEcoActions
         Application.DoEvents();
         var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN_AFTER_ECO", pcbPath);
         document.SetModified(true);
+        PcbPreSave.Clear(document);
         if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
             throw new ApiException(422, "PCBDOC_SAVE_REJECTED", pcbPath);
         Close(client, pcbPath);
@@ -193,10 +194,12 @@ internal static partial class PcbEcoActions
         foreach (var sourceDocument in SchematicDocumentSources(project))
         {
             var document = IClientHelper.GetDocumentByPath(client, sourceDocument.Path);
+            PcbPreSave.Clear(document);
             if (document?.GetModified() == true && !Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", sourceDocument.Path);
         }
         var projectDocument = IProjectHelper.DM_ServerDocument(project);
+        PcbPreSave.Clear(projectDocument);
         if (projectDocument?.GetModified() == true && !Etch.ProviderData.RestartRollbackCore.Sealed(projectDocument.DoSafeFileSave("")))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
         foreach (var sourceDocument in SchematicDocumentSources(project))
@@ -686,7 +689,10 @@ internal static partial class PcbEcoActions
             var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN_AFTER_ECO", pcbPath);
             var modified = document.GetModified();
             if (modified)
-                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+                {
+                    PcbPreSave.Clear(document);
+                    document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved();
+                }
             SetPhase("close", "Closing native ECO target");
             Close(client, pcbPath);
             SetPhase("reopen", "Reopening native ECO target for readback");

@@ -137,6 +137,7 @@ internal static class SchematicJunctionCrossActions
             schematic.GraphicallyInvalidate();
             phase = "save";
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
             if (fault == "save")

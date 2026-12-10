@@ -3800,6 +3800,12 @@ violations only in memory; a violation object that was saved with the file (or c
 drawn in every view: the part goes solid green and the measured distance floats beside the board. Run it last,
 before the final DRC and the renders.
 
+Every etch save of a document runs one pre-save step (`PcbPreSave.Clear`, DRC-MARKERS-SAVE): on a PcbDoc it removes
+the in-memory violation objects right before the native save, so the markers `pcb.drc` leaves for `design.show` never
+reach the file. The reply of every job that saved a PcbDoc carries `cleared_violation_count` (0 when there were none).
+Stored violation objects therefore come only from files saved before this fix or by Altium itself;
+`reset-error-markers` removes those.
+
 `pcb.maintenance.run` operation `gloss-selected` selects by `selected_unique_ids`. Copper that etch placed has no
 UniqueId, so such a selection fails (`SELECTION_REQUIRED` or `PCB_PRIMITIVE_NOT_FOUND`) with a `hint`. For that copper
 send `managed_prefix`, `nets` (1 to 8) and `id` instead of `selected_unique_ids`: the call then runs the governed

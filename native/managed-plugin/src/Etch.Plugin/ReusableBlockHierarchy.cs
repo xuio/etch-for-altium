@@ -177,6 +177,7 @@ internal static partial class ReusableBlockActions
                     childSchematic.RegisterSchObjectInContainer(port);
                 }
                 child.SetModified(true);
+                PcbPreSave.Clear(child);
                 { child.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
                 ClosePath(client, childPath);
             }
@@ -185,6 +186,7 @@ internal static partial class ReusableBlockActions
                 project.DM_AddSourceDocument(childPath);
                 var projectDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
                 projectDocument.SetModified(true);
+                PcbPreSave.Clear(projectDocument);
                 { projectDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             var readback = SheetHierarchyPlan.PortDifferences(ports, ReadPorts(sheets, childPath, "schematic.block.sheet_from_symbol readback", out var childHash));
@@ -361,6 +363,7 @@ internal static partial class ReusableBlockActions
                 }
                 var childDocument = IClientHelper.GetDocumentByPath(client, read.ChildPath) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", read.ChildPath);
                 childDocument.SetModified(true);
+                PcbPreSave.Clear(childDocument);
                 { childDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             if (parentBackup is not null)
@@ -399,6 +402,7 @@ internal static partial class ReusableBlockActions
                 }
                 var parentDocument = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
                 parentDocument.SetModified(true);
+                PcbPreSave.Clear(parentDocument);
                 { parentDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             ClosePath(client, read.ChildPath);

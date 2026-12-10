@@ -85,6 +85,7 @@ internal static class HarnessWiringActions
             phase = "save";
             wiring.GraphicallyInvalidate();
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "close";
             ClosePath(client, path);

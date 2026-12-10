@@ -291,7 +291,10 @@ internal static partial class SwapOptimizerActions
             finally { server.PostProcess(); }
             document.SetModified(true);
             using (EtchSelfWriteGuard.BeginSelfSave())
-                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+                {
+                    PcbPreSave.Clear(document);
+                    document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved();
+                }
             EtchSelfWriteGuard.Note(pcbPath);
             if (document.GetModified())
                 throw new ApiException(422, "PCB_PIN_SWAP_OPTION_SAVE_FAILED", "The candidate PcbDoc remained modified after saving its component-specific swapping option.");

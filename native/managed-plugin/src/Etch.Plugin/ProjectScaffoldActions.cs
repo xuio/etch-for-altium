@@ -34,6 +34,7 @@ internal static class ProjectScaffoldActions
         }
         var created = opened ?? throw new ApiException(422, "NATIVE_DOCUMENT_CREATE_FAILED", path, new { kind });
         created.SetModified(true);
+        PcbPreSave.Clear(created);
         if (!created.DoSafeChangeFileNameAndSave(path, ""))
             throw SaveFailed(client, created, "NATIVE_DOCUMENT_SAVE_REJECTED", kind, path);
         if (!File.Exists(path) || new FileInfo(path).Length == 0)
@@ -460,6 +461,7 @@ internal static class ProjectScaffoldActions
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
         SchematicDocumentActions.ApplySheetFormat(schematic, sheet.Style, sheet.Orientation, sheet.UseCustom, sheet.CustomX, sheet.CustomY);
         document.SetModified(true);
+        PcbPreSave.Clear(document);
         if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
             throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
         var open = IClientHelper.GetDocumentByPath(client, path);
@@ -775,6 +777,7 @@ internal static class ProjectScaffoldActions
             return;
         var serverDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
         serverDocument.SetModified(true);
+        PcbPreSave.Clear(serverDocument);
         { serverDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
     }
 

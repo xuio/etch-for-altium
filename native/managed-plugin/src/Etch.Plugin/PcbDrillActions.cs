@@ -342,6 +342,7 @@ internal static class PcbDrillActions
     private static void SaveReopen(IClient client, Context context)
     {
         context.Document.SetModified(true);
+        PcbPreSave.Clear(context.Document);
         { context.Document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         Close(client, context.Path);
         if (IClientHelper.OpenDocument(client, "PCB", context.Path) is null)

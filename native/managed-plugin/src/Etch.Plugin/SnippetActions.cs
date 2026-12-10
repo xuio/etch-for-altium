@@ -197,6 +197,7 @@ internal static class SnippetActions
             phase = "save";
             target = Open(client, request.Kind, request.Path);
             target.SetModified(true);
+            PcbPreSave.Clear(target);
             { target.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "close";
             Close(client, request.Path);

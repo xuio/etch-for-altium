@@ -189,6 +189,7 @@ internal static class OutJobOutputsActions
                 project.DM_AddSourceDocument(path);
                 var server = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
                 server.SetModified(true);
+                PcbPreSave.Clear(server);
                 if (!Etch.ProviderData.RestartRollbackCore.Sealed(server.DoSafeFileSave(""))) throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
                 if (project.DM_IndexOfSourceDocument(path) < 0) throw new ApiException(422, "OUTJOB_PROJECT_ATTACH_READBACK_MISMATCH", path);
             }
@@ -244,6 +245,7 @@ internal static class OutJobOutputsActions
                 }
             }
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave(""))) throw new ApiException(422, "NATIVE_SAVE_FAILED", path);
             IClientHelper.CloseDocument(client, document);
             if (IClientHelper.OpenDocument(client, "OUTPUTJOB", path) is null) throw new ApiException(422, "OUTJOB_REOPEN_FAILED", path);

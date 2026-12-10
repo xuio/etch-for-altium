@@ -332,6 +332,7 @@ internal static partial class LibraryModelActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
+                PcbPreSave.Clear(document);
                 { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             EtchSelfWriteGuard.Note(path);
@@ -722,6 +723,7 @@ internal static partial class LibraryModelActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
+                PcbPreSave.Clear(document);
                 if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                     throw new ApiException(422, "MA2_SCRATCH_BOARD_SAVE_REJECTED", boardPath);
             }
@@ -739,6 +741,7 @@ internal static partial class LibraryModelActions
             {
                 phase = "outjob-native-initialize";
                 outjobDocument.SetModified(true);
+                PcbPreSave.Clear(outjobDocument);
                 if (!Etch.ProviderData.RestartRollbackCore.Sealed(outjobDocument.DoSafeFileSave("")))
                     throw new ApiException(422, "OUTJOB_SCRATCH_INITIALIZE_FAILED", outjobPath);
                 CloseDocument(client, outjobPath, "OUTJOB_CLOSE_FAILED");
@@ -793,6 +796,7 @@ internal static partial class LibraryModelActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
+                PcbPreSave.Clear(document);
                 { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             EtchSelfWriteGuard.Note(boardPath);
