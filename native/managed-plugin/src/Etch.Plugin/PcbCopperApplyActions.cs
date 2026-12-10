@@ -149,7 +149,7 @@ internal static class PcbCopperApplyActions
             var lostTents = new List<object>();
             foreach (var trace in tentTraces)
             {
-                var placed = after.OfType<PCB.IPCB_Via>().FirstOrDefault(value => value.GetState_XLocation() == trace.X && value.GetState_YLocation() == trace.Y
+                var placed = after.Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) == "eViaObject").Cast<PCB.IPCB_Via>().FirstOrDefault(value => value.GetState_XLocation() == trace.X && value.GetState_YLocation() == trace.Y
                     && string.Equals(RoomActions.NetName(value), trace.Net, StringComparison.OrdinalIgnoreCase));
                 if (placed is not null)
                     trace.Stages.Add(RoomActions.ViaTentState(placed, "persisted"));
