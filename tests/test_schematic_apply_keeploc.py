@@ -69,3 +69,18 @@ def test_worker_and_core_tests_compile_the_core():
     worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
     tests = (ROOT / "native/managed-plugin/tools/SchematicDirectivePlanTests/SchematicDirectivePlanTests.csproj").read_text(encoding="utf-8")
     assert "SchematicComponentUpdate.cs" in worker and "SchematicComponentUpdate.cs" in tests
+
+
+def test_update_keeps_text_justification():
+    # KEEPLOC-JUST (KEEPLOC-LIVE K3): the placed justification is read with the kept state, written back after
+    # the transform (ApplyAttachedText runs in FinalizeComponent, after ApplyComponentTransform), validated as the
+    # native TTextJustification index and checked by the post-save readback. Merge rules: keepjust_* core cases.
+    placed = _body("private static SchematicComponentUpdate.Existing PlacedComponent(", "private static void FinalizeComponent(")
+    assert "GetState_Justification(parameter)" in placed
+    text = _body("private static void ApplyAttachedText(", "private static object RectangleDetail(")
+    assert "SchematicComponentUpdate.Justification(spec, name) is int justification" in text
+    assert text.index("SetState_Justification(") < text.index('!spec.TryGetProperty("offset_internal", out var offset)')
+    validate = _body("private static void ValidateAttachedTextProperties(", "private static DXP.Point Point(")
+    assert '"justification"' in validate and "SchematicComponentUpdate.Justification(value, name)" in validate
+    matches = _body("private static bool SchematicPrimitiveMatches(", "private static SCH.ISch_Component LibraryComponent(")
+    assert "SchematicComponentUpdate.JustificationMatches(properties, specific)" in matches

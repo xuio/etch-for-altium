@@ -11,8 +11,9 @@ namespace Etch.Plugin;
 /// </summary>
 internal static class SchematicComponentUpdate
 {
-    /// <summary>A placed designator/comment text: absolute location (internal units), text rotation in degrees.</summary>
-    internal sealed record Text(int X, int Y, int Rotation, bool Visible, bool? Autoposition);
+    /// <summary>A placed designator/comment text: absolute location (internal units), text rotation in degrees and the
+    /// native TTextJustification index (0 BottomLeft .. 8 TopRight; null when it could not be read).</summary>
+    internal sealed record Text(int X, int Y, int Rotation, bool Visible, bool? Autoposition, int? Justification = null);
 
     /// <summary>A placed part: origin (internal units), rotation in degrees, mirror and its attached texts.</summary>
     internal sealed record Existing(int X, int Y, int Rotation, bool Mirrored, string? Designator, string? Comment, int? PartId, Text? DesignatorText, Text? CommentText);
@@ -34,6 +35,32 @@ internal static class SchematicComponentUpdate
     /// <summary>Autoposition for a text spec with offset_internal: an explicit offset is manual (false) unless the
     /// spec carries the kept flag of the placed text.</summary>
     internal static bool Autoposition(JsonElement spec) => spec.TryGetProperty("autoposition", out var value) && value.ValueKind == JsonValueKind.True;
+
+    /// <summary>The named text justification: the native TTextJustification index 0..8 (0 BottomLeft, 1 BottomCenter,
+    /// 2 BottomRight, 3 CenterLeft, 4 Center, 5 CenterRight, 6 TopLeft, 7 TopCenter, 8 TopRight), or null.</summary>
+    internal static int? Justification(JsonElement spec, string name)
+    {
+        if (!spec.TryGetProperty("justification", out var value))
+            return null;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var justification) || justification is < 0 or > 8)
+            throw new ApiException(400, "INVALID_ATTACHED_TEXT_JUSTIFICATION", name);
+        return justification;
+    }
+
+    /// <summary>Post-save readback: every designator/comment text justification the merged operation names is the
+    /// placed one (<paramref name="specific"/> carries the text records with their <c>justification</c>).</summary>
+    internal static bool JustificationMatches(JsonElement properties, JsonElement specific)
+    {
+        foreach (var name in new[] { "designator_text", "comment_text" })
+        {
+            if (!properties.TryGetProperty(name, out var spec) || spec.ValueKind != JsonValueKind.Object || Justification(spec, name) is not int expected)
+                continue;
+            if (!specific.TryGetProperty(name, out var text) || text.ValueKind != JsonValueKind.Object || !text.TryGetProperty("justification", out var actual)
+                || actual.ValueKind != JsonValueKind.Number || actual.GetInt32() != expected)
+                return false;
+        }
+        return true;
+    }
 
     /// <summary>Symbol-frame offset to placed frame in Altium's order: counter-clockwise rotation, then X flip.</summary>
     internal static (int X, int Y) Placed(int x, int y, int rotation, bool mirrored)
@@ -68,7 +95,8 @@ internal static class SchematicComponentUpdate
         var merged = JsonNode.Parse(requested.GetRawText())?.AsObject() ?? new JsonObject();
         var rotation = requested.TryGetProperty("rotation", out var r) && r.ValueKind == JsonValueKind.Number ? r.GetInt32() : existing.Rotation;
         var mirrored = requested.TryGetProperty("mirrored", out var m) && m.ValueKind is JsonValueKind.True or JsonValueKind.False ? m.GetBoolean() : existing.Mirrored;
-        var transformChanged = rotation != existing.Rotation || mirrored != existing.Mirrored;
+        var mirrorChanged = mirrored != existing.Mirrored;
+        var transformChanged = rotation != existing.Rotation || mirrorChanged;
         merged.TryAdd("at_internal", new JsonArray(existing.X, existing.Y));
         merged.TryAdd("rotation", existing.Rotation);
         merged.TryAdd("mirrored", existing.Mirrored);
@@ -78,12 +106,12 @@ internal static class SchematicComponentUpdate
             merged.TryAdd("comment", existing.Comment);
         if (existing.PartId is int part)
             merged.TryAdd("part_id", part);
-        KeepText(merged, "designator_text", existing.DesignatorText, existing, transformChanged);
-        KeepText(merged, "comment_text", existing.CommentText, existing, transformChanged);
+        KeepText(merged, "designator_text", existing.DesignatorText, existing, transformChanged, mirrorChanged);
+        KeepText(merged, "comment_text", existing.CommentText, existing, transformChanged, mirrorChanged);
         return JsonSerializer.SerializeToElement(merged);
     }
 
-    private static void KeepText(JsonObject merged, string name, Text? text, Existing existing, bool transformChanged)
+    private static void KeepText(JsonObject merged, string name, Text? text, Existing existing, bool transformChanged, bool mirrorChanged)
     {
         if (text is null)
             return;
@@ -98,11 +126,19 @@ internal static class SchematicComponentUpdate
         // A text rotation is absolute: kept only while the part keeps its rotation and mirror.
         if (!transformChanged)
             spec.TryAdd("rotation", text.Rotation);
-        if (spec.ContainsKey("offset_internal"))
+        var namedOffset = spec.ContainsKey("offset_internal");
+        var keepOffset = !transformChanged || text.Autoposition == false;
+        // KEEPLOC-JUST: the justification stays wherever the offset stays, written back after the transform, so the
+        // reset (un-mirror, re-mirror, orient) cannot change it. An update that changes the mirror leaves it to
+        // Altium's one native Mirror, which mirrors the text with its offset (KEEPLOC-LIVE K3: BottomLeft 0 ->
+        // BottomRight 2). A named justification is already in the spec and wins.
+        if ((namedOffset || keepOffset) && !mirrorChanged && text.Justification is int justification)
+            spec.TryAdd("justification", justification);
+        if (namedOffset)
             return;
         // An auto-positioned text on a newly rotated/mirrored part goes where Altium puts it (native behaviour);
         // otherwise it keeps its symbol-frame offset and its Autoposition flag.
-        if (transformChanged && text.Autoposition != false)
+        if (!keepOffset)
             return;
         var offset = SymbolOffset((text.X - existing.X, text.Y - existing.Y), existing.Rotation, existing.Mirrored);
         spec["offset_internal"] = new JsonArray(offset.X, offset.Y);
