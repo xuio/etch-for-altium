@@ -24,6 +24,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 
 | Code | Retryable | Next |
 |---|---|---|
+| `ADD_TWICE` | no | none: a Part or Module object was added twice; create a new instance per address |
 | `ADOPT_UNION_FOREIGN` | no | none: the keepout/dimension to adopt belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
@@ -62,6 +63,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DBLIB_SVN_REFUSED` | no | none: an SVN database library needs a repository checkout and credentials; etch reads local .DbLib files only |
 | `DBLIB_VAULT_REFUSED` | no | none: Workspace/vault database libraries need a sign-in; etch reads local .DbLib files only |
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `DESIGN_IR_STALE` | no | none: the IR file differs from the compiled source; rerun etch design compile without --check |
+| `DESIGN_SOURCE_UNREADABLE` | no | none: the design source could not be read or imported; fix the path or the Python |
 | `DEVICE_SHEET_AMBIGUOUS` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `DEVICE_SHEET_CHANGED` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `DEVICE_SHEET_GEOMETRY_INVALID` | no | none: the input names something that does not exist or cannot be used; correct the value |
@@ -101,6 +104,11 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `GROUPS_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `HARNESS_WIRING_PROJECT_UNSUPPORTED` | no | none: Altium connects harness wires only in a wiring diagram of a .PrjHar or a free document; create the WirDoc without project_path (or remove it from details.project_path) and retry |
+| `HEADER_ITEM_INVALID` | no | none: a header item has the wrong type or shape; see the message for the expected form |
+| `HEADER_RULE_KIND_UNKNOWN` | no | none: the rule kind is not an etch rule kind; use one named in the message |
+| `HEADER_UNIT_INVALID` | no | none: the board unit is mm or mil |
+| `HEADER_UNIT_LATE` | no | none: unit must be the first header item of the board class; move it above outline/rules |
+| `HEADER_UNIT_MISSING` | no | none: the board declares header items without unit; add unit = 'mm' (or 'mil') as the first item |
 | `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `IF_HASH_REQUIRED` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `INVALID_PARAMS` | no | `etch_describe name={name}` / `etch describe {name}` |
@@ -125,6 +133,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `MBA_EXPORT_FORMAT_DIALOG_BOUND` | no | none: Altium writes this format only through its save dialog; use format step or parasolid |
 | `MEMORY_BUDGET_EXCEEDED_DURING_APPLY` | no | none: Altium's private memory passed the lifecycle hard cap during the apply and every candidate file was restored (details.journal_path); restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `MEMORY_RESTART_REQUIRED` | no | none: Altium's private memory stayed over the lifecycle hard cap after the previous job; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
+| `MODULE_BUILT_TWICE` | no | none: an internal or integrity fault; report it with the job id |
 | `PAD_OFFSET_ONE_PER_PAD` | no | none: a pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to offset_x_internal/offset_y_internal |
 | `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
 | `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
@@ -171,8 +180,24 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SCHEMATIC_DESIGNATOR_AMBIGUOUS` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `SCHEMATIC_PIN_SWAP_CROSS_PART` | no | none: the pin update method checks pin swaps within one part; plan a swap whose two pins are on the same part, or use the default update method |
 | `SCHEMATIC_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
+| `SCH_ATTACH` | no | none: the attach request is invalid (kind, net, side, stub); fix the arguments |
+| `SCH_NOT_PLACED` | no | none: the pin's part is not placed on this sheet; place it first |
+| `SCH_NO_SYMBOL` | no | none: the part has no bound Symbol; bind one (IR-2B) before asking for geometry |
+| `SCH_OFF_GRID` | no | none: a symbol origin, pin end or wire vertex is off the sheet grid; move it |
+| `SCH_PIN_UNKNOWN` | no | none: the symbol has no such pin (or a pin designator twice); check the SchLib |
+| `SCH_PLACE_TWICE` | no | none: the part is already placed on this sheet; place each part once |
+| `SCH_PRIMITIVE_UNKNOWN` | no | none: a symbol primitive has no exact geometry in the helper; report it |
+| `SCH_ROTATION` | no | none: rotation/orientation must be 0, 90, 180 or 270 and mirror a bool |
 | `SCH_UNION_READBACK_MISMATCH` | no | none: the reopened SchDoc does not carry the planned union membership; the apply restores the backup (SCH_UNION_APPLY_ROLLED_BACK carries this code); read the details before retrying |
 | `SCH_UNION_WRITE_UNAVAILABLE` | no | none: this Altium build does not expose the typed schematic UnionIndex setter on the document's objects; nothing was changed; edit the union in Altium by hand |
+| `SCH_UNIT_UNREPRESENTABLE` | no | none: the length is not a whole number of schematic tcoord; use mil steps |
+| `SCH_VERTEX_ON_WIRE` | no | none: a wire corner touches another wire; end the wire there instead |
+| `SCH_WIRE_NOT_ORTHOGONAL` | no | none: a wire segment is diagonal; add a corner vertex |
+| `SCH_WIRE_OVERLAP` | no | none: the wire overlaps an existing wire segment; reroute or end on it |
+| `SCH_WIRE_REFUSED` | no | none: the wire breaks a drawing rule; fix the path per the findings |
+| `SCH_WIRE_THROUGH_POINT` | no | none: the wire passes through a contact without ending there; reroute |
+| `SCH_WIRE_ZERO_SEGMENT` | no | none: two consecutive wire vertices are equal; drop one |
+| `SCH_X_JOIN` | no | none: four or more wire arms would meet; draw two offset T joins |
 | `SCRIPT_RUNTIME_ERROR` | no | none: the script raised a run-time error after it started (Altium's Error message was acknowledged with OK); read details.receipt_path (documents = partial side effects), fix the script, then re-plan and re-approve |
 | `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `SWAP_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |

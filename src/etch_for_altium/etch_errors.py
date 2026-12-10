@@ -40,6 +40,35 @@ Entry = tuple[bool, "str | None", str]
 
 #: Explicit codes (checked before the families).
 CODES: dict[str, Entry] = {
+    # etch_for_altium.design (IR-1): design source errors, raised offline before any Altium call
+    "ADD_TWICE": (False, None, "a Part or Module object was added twice; create a new instance per address"),
+    "MODULE_BUILT_TWICE": (False, None, _INTERNAL),
+    # etch design compile (IR-2A)
+    "DESIGN_SOURCE_UNREADABLE": (False, None, "the design source could not be read or imported; fix the path or the Python"),
+    # etch_for_altium.design.header (IR-3): board header as declared resources
+    "HEADER_UNIT_MISSING": (False, None, "the board declares header items without unit; add unit = 'mm' (or 'mil') as the first item"),
+    "HEADER_UNIT_LATE": (False, None, "unit must be the first header item of the board class; move it above outline/rules"),
+    "HEADER_UNIT_INVALID": (False, None, "the board unit is mm or mil"),
+    "HEADER_ITEM_INVALID": (False, None, "a header item has the wrong type or shape; see the message for the expected form"),
+    "HEADER_RULE_KIND_UNKNOWN": (False, None, "the rule kind is not an etch rule kind; use one named in the message"),
+    "DESIGN_IR_STALE": (False, None, "the IR file differs from the compiled source; rerun etch design compile without --check"),
+    # etch_for_altium.design.schematic (SCH-TOOLS2: Q1 pins, G2 wire, G3 attach), offline helpers
+    "SCH_UNIT_UNREPRESENTABLE": (False, None, "the length is not a whole number of schematic tcoord; use mil steps"),
+    "SCH_ROTATION": (False, None, "rotation/orientation must be 0, 90, 180 or 270 and mirror a bool"),
+    "SCH_PIN_UNKNOWN": (False, None, "the symbol has no such pin (or a pin designator twice); check the SchLib"),
+    "SCH_NO_SYMBOL": (False, None, "the part has no bound Symbol; bind one (IR-2B) before asking for geometry"),
+    "SCH_PRIMITIVE_UNKNOWN": (False, None, "a symbol primitive has no exact geometry in the helper; report it"),
+    "SCH_PLACE_TWICE": (False, None, "the part is already placed on this sheet; place each part once"),
+    "SCH_OFF_GRID": (False, None, "a symbol origin, pin end or wire vertex is off the sheet grid; move it"),
+    "SCH_NOT_PLACED": (False, None, "the pin's part is not placed on this sheet; place it first"),
+    "SCH_WIRE_REFUSED": (False, None, "the wire breaks a drawing rule; fix the path per the findings"),
+    "SCH_WIRE_ZERO_SEGMENT": (False, None, "two consecutive wire vertices are equal; drop one"),
+    "SCH_WIRE_NOT_ORTHOGONAL": (False, None, "a wire segment is diagonal; add a corner vertex"),
+    "SCH_WIRE_THROUGH_POINT": (False, None, "the wire passes through a contact without ending there; reroute"),
+    "SCH_WIRE_OVERLAP": (False, None, "the wire overlaps an existing wire segment; reroute or end on it"),
+    "SCH_VERTEX_ON_WIRE": (False, None, "a wire corner touches another wire; end the wire there instead"),
+    "SCH_X_JOIN": (False, None, "four or more wire arms would meet; draw two offset T joins"),
+    "SCH_ATTACH": (False, None, "the attach request is invalid (kind, net, side, stub); fix the arguments"),
     # pcb.query (PCBQUERY-ERRBOX1): AD26 answered the expression with its modal Error box (closed with OK)
     # pcb.rules.apply / design.pcb.apply / mcad rule scopes (B17FIX, H169/H170): refused before any change
     "RULE_SCOPE_INVALID": (False, "describe", "AD26 rejects the normalized rule scope (line/char given); fix the scope"),

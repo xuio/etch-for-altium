@@ -23,6 +23,38 @@ which always share one version number.
   in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
 
 ### Added
+- `etch_for_altium.design.schematic` (1.9.0, SCH-TOOLS2, H168 item 1): offline schematic helpers on bound SchLib
+  symbols. `pins()` (Q1) gives sheet-absolute pin ends, names, body box and text anchors (mirror = X flip, then
+  CCW rotation); `Sheet.wire()` (G2) refuses off-grid, diagonal, zero, through-contact, overlapping and
+  corner-on-wire paths, inserts T vertices, adds a junction only at 3 arms and refuses 4 (SCH_X_JOIN) with
+  rollback; `Sheet.attach()` (G3) adds label/power/port/no_erc with stub. Typed `Length` only (BARE_LENGTH).
+  17 new codes in the error registry; BENCH1 sheet-geometry.json fixture (150/150 pin ends on contacts).
+- `etch_for_altium.design` (1.9.0, IR-1): typed Python design source (Part, Module, Net, Interface, Board,
+  quantity helpers; floats rejected) and `compile_design`/`compile_file` to canonical IR (parts, netlist in the book
+  `expected_netlist` row format, hierarchy, content hash, address -> file:line source map). Offline checks: pin
+  unconnected without nc(), single-member net, duplicate net name, net name conflict, duplicate address/designator;
+  source lint refuses file/clock/random/network imports and float literals. Example: examples/test-boards/bench1.
+- `etch design compile <file.py> -o out.json [--check]` (1.9.0, IR-2A): compiles a design source offline to canonical
+  IR JSON; `--check` writes nothing and exits 1 (`DESIGN_IR_STALE`) unless the file holds the compiled bytes. Offline
+  check findings exit 1 with every finding; an unreadable source exits 2 (`DESIGN_SOURCE_UNREADABLE`). Unnamed nets
+  get Altium's name `Net<designator>_<pin>` of the first member in natural order (C5 before C14), confirmed on Altium
+  readback (`altium_auto_net_name`).
+- Design source library parts (1.9.0, IR-2B): `Library`, `Symbol` and `Footprint` hold library resources in the
+  existing `org.etch.library-bundle` resource form; a `Part` binds a Symbol and a Footprint together. The compiler
+  adds `libraries` (one bundle per library, resources sorted by address, PcbLib STEP assets from the bodies) and
+  `links` (instance path -> designator, symbol, SchLib, footprint, PcbLib) to the IR, and `etch design compile` splits
+  them next to the IR as `<library>.desired.json` + `<board>.links.json` (`--check` covers them). Offline checks:
+  SYMBOL_PINS_MISMATCH, FOOTPRINT_MODEL_UNBOUND, PAD_MAP_INCOMPLETE, LIBRARY_BINDING_INCOMPLETE,
+  LIBRARY_RESOURCE_CONFLICT. Sibling imports of a design source are linted transitively. BENCH1 parts now bind
+  `bench1_library.py`; the emitted bundles equal the BENCH1 library IR (`library-ir/`).
+- Design source board header (1.9.0, IR-3): a `Board` declares `unit` first (mm|mil, required), then `Outline`,
+  `Hole`, `Stackup` (`Copper`, `Dielectric`), `Rule`, `NetClass` and `DiffPair`; all lengths carry units, scopes
+  keep unit-suffixed `InRegion` text. The compiler emits a canonical `header` (integer nm, sorted) with register
+  `gaps` up front (B14 kinds) and refuses HEADER_UNIT_MISSING, HEADER_UNIT_LATE, HEADER_UNIT_INVALID,
+  HEADER_ITEM_INVALID, HEADER_RULE_KIND_UNKNOWN, and a Dielectric after the last copper layer.
+  `compare_applied` tables a header against an applied-header readback (equal at Altium coordinate rounding,
+  `differs (B21)` for bare-number scopes, `ignored` for the V7 placeholder dielectric); Bench1: 15 equal,
+  2 differs (B21), 1 ignored.
 - Lengths with units, core (H170 U1): `etch_lengths.py` (Python) and `LengthCore.cs` (Etch.ProviderData) parse
   `<number><unit>` (nm, um, mm, mil, in) to exact integer nm, format nm back to the shortest exact decimal with
   its unit; bare numbers, floats, unknown units and inexact user text are refused with `BARE_LENGTH`,

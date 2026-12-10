@@ -57,7 +57,7 @@ etch-mcp = "etch_for_altium.mcp_server:main"
 # The wheel is self-contained: etch_for_altium._data is mapped onto this directory and carries the files the
 # client reads at run time (etch_resources.SHIPPED; tests/test_etch_resources.py keeps the two lists equal).
 [tool.setuptools]
-packages = ["etch_for_altium", "etch_for_altium._data"]
+packages = ["etch_for_altium", "etch_for_altium.design", "etch_for_altium._data"]
 
 [tool.setuptools.package-dir]
 "" = "src"

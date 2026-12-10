@@ -86,6 +86,7 @@ Lab and internal:
   describe-warning  Full text of a warning printed as a short code
   host              Run one raw host tool
   cam               CAM checks over the board's copper or its fab package
+  design            Typed Python design source: compile to IR
   device-sheet      Device sheets
   update            Updates of the Windows installer install: check, install
   log               Show the plugin's access log

@@ -412,6 +412,46 @@ def _snapshot_read(args: argparse.Namespace) -> int:
     return 0
 
 
+def _design_compile(args: argparse.Namespace) -> int:
+    """``etch design compile``: a design source .py -> canonical project IR JSON, offline (no host, no Altium).
+
+    IR-2: when parts bind Symbol/Footprint objects, the splitter also writes one library bundle per library
+    (``<library>.desired.json``) and the link data (``<board>.links.json``) next to the IR.
+    """
+    from .design import DesignError, canonical_bytes, compile_file, split_documents
+    try:
+        ir = compile_file(str(args.source))
+    except DesignError as exc:
+        ux.emit_error({"error": {"code": exc.code, "message": str(exc).splitlines()[0], "findings": exc.findings}})
+        return 1
+    except (OSError, SyntaxError, ImportError) as exc:
+        ux.emit_error({"error": {"code": "DESIGN_SOURCE_UNREADABLE", "message": f"{args.source}: {exc}"}})
+        return 2
+    files = {args.out: canonical_bytes(ir) + b"\n"}
+    for name, doc in split_documents(ir).items():
+        if args.out.parent / name == args.out:
+            ux.emit_error({"error": {"code": "DESIGN_CHECK_FAILED", "message": f"-o {args.out} collides with the split "
+                                     f"document {name}; choose another IR file name", "findings": []}})
+            return 1
+        files[args.out.parent / name] = canonical_bytes(doc) + b"\n"
+    summary = {"out": str(args.out), "content_hash": ir["content_hash"], "parts": len(ir.get("parts") or {}),
+               "nets": len(ir.get("netlist") or []), "documents": sorted(p.name for p in files if p != args.out)}
+    if args.check:
+        stale = [str(p) for p, data in files.items() if (p.read_bytes() if p.is_file() else None) != data]
+        if stale:
+            ux.emit_error({"error": {"code": "DESIGN_IR_STALE", "message": f"{stale[0]} is missing or differs from the "
+                                     f"compiled source; rerun without --check", "content_hash": ir["content_hash"],
+                                     "stale": stale}})
+            return 1
+        _print({**summary, "check": "current"})
+        return 0
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    for path, data in files.items():
+        path.write_bytes(data)
+    _print(summary)
+    return 0
+
+
 def _device_sheet(args: argparse.Namespace, bridge=None) -> int:
     """U04 device sheets: list (offline), plan (offline, sealed), apply (hash-bound schematic.block.apply)."""
     from . import etch_device_sheet
@@ -916,7 +956,7 @@ def main(argv: list[str] | None = None) -> int:
 
 #: Command groups whose subcommands are dispatched by their full path (`pcb gaps`, `release apply`, ...).
 _PATH_GROUPS = {"pcb": "pcb_command", "cam": "cam_command", "release": "release_command", "batch": "batch_command",
-                "device-sheet": "device_sheet_mode"}
+                "device-sheet": "device_sheet_mode", "design": "design_command"}
 _EVIDENCE_PATHS = {"check", "sync-verify", "sync-replay"}
 
 
@@ -1604,6 +1644,14 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                                "eError_NetsWithNoDrivingSource; the blocking error lists the kinds. Errors are never allowed")
     sheets_p.add_argument("--overwrite-host", action="store_true", help="Replace host files changed since the last sync")
     sheets_p.add_argument("--json", action="store_true")
+    design_p = sub.add_parser("design", help="Typed Python design source: compile to IR (offline)")
+    design_sub = design_p.add_subparsers(dest="design_command", required=True)
+    design_compile = design_sub.add_parser("compile", help="Compile a design .py to canonical IR JSON (offline)")
+    design_compile.add_argument("source", type=Path, help="Design source .py defining one Board class")
+    design_compile.add_argument("-o", "--out", type=Path, required=True, help="IR JSON to write (canonical bytes)")
+    design_compile.add_argument("--check", action="store_true",
+                                help="Write nothing; exit 1 unless --out already holds exactly the compiled bytes")
+    design_compile.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
     dsheet_p = sub.add_parser("device-sheet", help="Device sheets (U04): list a project's device-sheet folders, plan and place a device-sheet symbol")
     dsheet_sub = dsheet_p.add_subparsers(dest="device_sheet_mode", required=True)
     dsheet_list = dsheet_sub.add_parser("list", help="List device-sheet folders and SchDocs of a local PrjPcb (read-only)")
@@ -2172,6 +2220,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     args.command = _command_path(args)
     if args.command in ("device-sheet list", "device-sheet plan"):
         return _device_sheet(args)
+    if args.command == "design compile":
+        return _design_compile(args)
     if args.command == "ibis-check":
         try:
             result = etch_ibis.check(args.file, component=args.component,
