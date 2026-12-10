@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Rule scopes in Altium's query unit (B17FIX3, B21): Altium reads bare query numbers as mil on every board, so a
+  scope like `InRegion(25.4mm, ...)` on an mm board was stored as `InRegion(25.4, ...)` and meant 25.4 mil.
+  `pcb.rules.apply` (and the other Configure sites) now store every unit-suffixed length as bare mil at Altium's
+  0.0001 mil resolution (`InRegion(1000, 409.4488, 1322.8346, 732.2835)`), echo `display` in the board unit plus
+  `rounding_nm`, and `design.pcb.plan` (C# and Python twins) compares stored bare text as mil.
 - Plan twins (B17FIX2): the Python `design_plan` now compares rule `scope1`/`scope2` in normalized form with
   the observed board unit like the C# `DesignPlanCore.SameRuleScope`, so a unit-suffixed desired scope against the
   bare board-unit text Altium stores is no change, and both twins agree.

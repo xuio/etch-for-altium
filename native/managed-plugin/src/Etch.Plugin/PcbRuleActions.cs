@@ -281,7 +281,7 @@ internal static class PcbRuleActions
             if (!manager.IsExpressionValid(stored, raw, out var line, out var character, out var message))
                 throw new ApiException(400, "RULE_SCOPE_INVALID", $"AD26 rejects {field} of rule '{name}': {message}", new { rule = name, field, scope = input, stored, line, @char = character, message });
             node[field] = stored;
-            echo[field] = new { input, stored, rounding_nm = normalized.RoundingNm };
+            echo[field] = new { input, stored, display = normalized.Display, rounding_nm = normalized.RoundingNm };
         }
         return new PreparedScopes(JsonSerializer.SerializeToElement(node, JsonOptions.Default), echo);
     }

@@ -344,14 +344,14 @@ public static class DesignPlanCore
     // the same native length and are no change (the Python twin design_plan._same_native_length agrees).
     internal const long HalfNativeUnitNm = 1;
 
-    // B17FIX2: a rule scope is stored by Altium as bare numbers in the board unit, desired state carries unit-suffixed
-    // lengths (H169/H170); both sides normalized with the board unit (bare = already board unit) and equal are no change.
+    // B17FIX2/B17FIX3: a rule scope is stored as bare mil (Altium query unit, B21), desired state carries unit-suffixed
+    // lengths (H169/H170); both sides normalized to canonical mil coordinates (bare = already mil) and equal are no change.
     public static bool SameRuleScope(string path, JsonNode? before, JsonNode? after, string? boardUnit) =>
         boardUnit is not null && path is "/spec/scope1" or "/spec/scope2"
         && before is JsonValue left && after is JsonValue right
         && left.TryGetValue<string>(out var stored) && right.TryGetValue<string>(out var desired)
-        && PcbRuleScopeCore.Normalize(stored, boardUnit, bareIsBoardUnit: true).Stored is { } a
-        && PcbRuleScopeCore.Normalize(desired, boardUnit, bareIsBoardUnit: true).Stored is { } b
+        && PcbRuleScopeCore.Normalize(stored, boardUnit, bareIsMil: true).Stored is { } a
+        && PcbRuleScopeCore.Normalize(desired, boardUnit, bareIsMil: true).Stored is { } b
         && string.Equals(a, b, StringComparison.Ordinal);
 
     internal static bool SameNativeLength(string path, JsonNode? before, JsonNode? after)

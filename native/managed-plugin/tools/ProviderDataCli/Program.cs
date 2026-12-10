@@ -255,7 +255,7 @@ static int Run(string[] args)
                     var result = PcbRuleScopeCore.Normalize(row?["scope"]?.GetValue<string>(), row?["board_unit"]?.GetValue<string>());
                     results.Add(new JsonObject
                     {
-                        ["stored"] = result.Stored, ["rounding_nm"] = result.RoundingNm,
+                        ["stored"] = result.Stored, ["display"] = result.Display, ["rounding_nm"] = result.RoundingNm,
                         ["failure"] = result.Failure is not { } failure ? null : new JsonObject
                         {
                             ["code"] = failure.Code, ["position"] = failure.Position, ["token"] = failure.Token, ["message"] = failure.Message,
