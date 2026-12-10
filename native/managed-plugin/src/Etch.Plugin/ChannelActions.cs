@@ -474,5 +474,5 @@ internal static class ChannelActions
             throw new ApiException(422, "CHANNELS_NATIVE_STEP_FAILED", name + ": " + error.Message, new { step = name, type = error.GetType().Name, at = error.StackTrace?.Split('\n').FirstOrDefault(line => line.Contains("ChannelActions"))?.Trim() });
         }
     }
-    private static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
+    private static bool FixedHash(string expected, string actual) => FileSha256.Matches(expected, actual);
 }

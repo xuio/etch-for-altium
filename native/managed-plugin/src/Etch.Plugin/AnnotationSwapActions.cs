@@ -107,7 +107,7 @@ internal static partial class AnnotationSwapActions
         var preApplySheets = initial.PreCompileSheets;
         var compileEffect = initial.CompileEffect;
         var fresh = BuildPlan(client, initial, operations, expectedDelta, updateMethod, syncPreflight);
-        if (fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
+        if (!FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "ANNOTATION_SWAP_PLAN_STALE", "Saved annotation/swap plan no longer reproduces from native state.", new
             {
                 expected,
@@ -523,7 +523,7 @@ internal static partial class AnnotationSwapActions
         _ = workspace.DM_OpenProject(projectPath, true) ?? throw new ApiException(422, "PROJECT_OPEN_FAILED", projectPath);
         var initial = Context(client, JsonSerializer.SerializeToElement(new { project_path = projectPath, pcb_path = pcbPath }, JsonOptions.Default), true);
         var fresh = BuildPlan(client, initial, operations, expectedDelta, updateMethod, syncPreflight);
-        if (fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
+        if (!FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "ANNOTATION_SWAP_PLAN_STALE", "Saved annotation/swap plan no longer reproduces from native state.", new { expected, fresh = fresh["content_hash"]?.GetValue<string>() });
         if (saved["blockers"]!.AsArray().Count != 0)
             throw new ApiException(409, "ANNOTATION_SWAP_PLAN_BLOCKED", "Blocked annotation/swap plan cannot be tried.", saved["blockers"]!.DeepClone());
@@ -664,7 +664,7 @@ internal static partial class AnnotationSwapActions
         return new JsonObject
         {
             { "plan_hash", hash },
-            { "plan_hash_equal", hash == expectedPlanHash },
+            { "plan_hash_equal", FileSha256.Matches(expectedPlanHash, hash) },
             { "netlist_equal", JsonNode.DeepEquals(coldNet, beforeNet) },
             { "netlist_delta", Delta(beforeNet, coldNet) },
             { "blockers", replan["blockers"]?.DeepClone() },
@@ -2741,7 +2741,7 @@ internal static partial class AnnotationSwapActions
         if (expected.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
             expected = expected[7..];
         var actual = Hash(path);
-        if (expected.Length != 64 || !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), System.Text.Encoding.ASCII.GetBytes(actual)))
+        if (FileSha256.Bare(expected).Length != 64 || !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(expected)), System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(actual))))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,

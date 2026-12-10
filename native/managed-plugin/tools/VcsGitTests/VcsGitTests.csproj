@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\Etch.Plugin\VcsGitCore.cs" Link="VcsGitCore.cs" />
+    <Compile Include="..\..\src\Etch.ProviderData\PluginReliabilityCore.cs" Link="PluginReliabilityCore.cs" />
     <Compile Include="..\..\src\Etch.Plugin\GitProcess.cs" Link="GitProcess.cs" />
   </ItemGroup>
 </Project>

@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -32,7 +33,7 @@ internal static class LibraryReleaseActions
             if (!File.Exists(entry.Source))
                 throw new ApiException(404, "LIBRARY_RELEASE_SOURCE_NOT_FOUND", entry.Source);
             var sourceHash = Hash(entry.Source);
-            if (entry.ExpectedSha256.Length > 0 && sourceHash != entry.ExpectedSha256)
+            if (entry.ExpectedSha256.Length > 0 && !FileSha256.Matches(entry.ExpectedSha256, sourceHash))
                 throw new ApiException(409, "LIBRARY_RELEASE_SOURCE_HASH_MISMATCH", entry.Id, new
                 {
                     expected = entry.ExpectedSha256,
@@ -79,12 +80,12 @@ internal static class LibraryReleaseActions
             RequireClosedOrUnmodified(client, entry.Target);
             if (!File.Exists(entry.Source))
             {
-                if (File.Exists(entry.Target) && Hash(entry.Target) == entry.ExpectedSha256)
+                if (File.Exists(entry.Target) && FileSha256.Matches(entry.ExpectedSha256, Hash(entry.Target)))
                     continue;
                 throw new ApiException(404, "LIBRARY_RELEASE_STAGE_NOT_FOUND", entry.Source);
             }
             var actual = Hash(entry.Source);
-            if (actual != entry.ExpectedSha256)
+            if (!FileSha256.Matches(entry.ExpectedSha256, actual))
                 throw new ApiException(409, "LIBRARY_RELEASE_STAGE_HASH_MISMATCH", entry.Id, new
                 {
                     expected = entry.ExpectedSha256,
@@ -115,7 +116,7 @@ internal static class LibraryReleaseActions
                     File.Move(entry.Source, entry.Target, true);
                 }
                 var actual = Hash(entry.Target);
-                if (actual != entry.ExpectedSha256)
+                if (!FileSha256.Matches(entry.ExpectedSha256, actual))
                     throw new IOException($"Published hash mismatch for {entry.Id}: {actual}");
             }
             Write(journal, new JsonObject { { "schema", "org.etch.library-release-journal" }, { "version", "1.0.0" }, { "release_id", release }, { "phase", "published" }, { "entries", rows.DeepClone() }, { "published_utc", DateTimeOffset.UtcNow } });

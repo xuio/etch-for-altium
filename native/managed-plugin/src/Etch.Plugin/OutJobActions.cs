@@ -328,7 +328,7 @@ internal static class OutJobActions
             throw new ApiException(409, "BOMDOC_ALREADY_EXISTS", target);
         var before = FileSha256(projectPath);
         var expected = RequiredString(parameters, "expected_project_sha256");
-        if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!Etch.ProviderData.FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", projectPath, new
             {
                 expected,
@@ -454,7 +454,7 @@ internal static class OutJobActions
             throw new ApiException(404, "OUTJOB_NOT_FOUND", path);
         var before = FileSha256(projectPath);
         var expected = RequiredString(parameters, "expected_project_sha256");
-        if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!Etch.ProviderData.FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project changed after inspection.", new
             {
                 expected,
@@ -521,7 +521,7 @@ internal static class OutJobActions
         }
         var before = FileSha256(projectPath);
         var expected = RequiredString(parameters, "expected_project_sha256");
-        if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!Etch.ProviderData.FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project changed after inspection.", new
             {
                 expected,
@@ -661,7 +661,7 @@ internal static class OutJobActions
             throw new ApiException(404, "OUTJOB_NOT_FOUND", path);
         var before = FileSha256(path);
         var expected = RequiredString(parameters, "expected_sha256");
-        if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!Etch.ProviderData.FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "OutJob changed after inspection.", new
             {
                 expected,

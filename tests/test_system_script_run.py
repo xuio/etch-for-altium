@@ -126,7 +126,9 @@ def test_script_plan_is_a_reviewable_approvable_plan():
     for name in ("PolicyHash", "ProviderFingerprint"):
         decl = SOURCE[SOURCE.index(f"internal static readonly string {name} ="):]
         assert decl.index("ProviderDocuments.QualifiedHash(") < decl.index(";")
-    stale = APPLY[APPLY.index("if (saved != expected"):APPLY.index('"SCRIPT_PLAN_STALE"')]
+    # Saved and recomputed plan hashes go through the one case-insensitive normalization (FileSha256.Matches).
+    stale = APPLY[APPLY.index("if (!FileSha256.Matches(expected, saved)"):APPLY.index('"SCRIPT_PLAN_STALE"')]
+    assert "!FileSha256.Matches(expected, ProviderDocuments.QualifiedHash(plan))" in stale
     assert '!= PolicyHash' in stale and '!= ProviderFingerprint' in stale
     # The shared review/approve contract (Python mirror of ApprovalDecisionCore) accepts that shape at tier top.
     from etch_for_altium.approval_contract import _require_plan, _required_tier

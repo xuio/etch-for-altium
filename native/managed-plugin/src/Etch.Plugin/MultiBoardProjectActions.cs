@@ -8,6 +8,7 @@ using Changes.Interfaces;
 using Differences.Interfaces;
 using DXP;
 using EDP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -163,7 +164,7 @@ internal static class MultiBoardProjectActions
         // Resolving the PrjMbd opens it and its MbsDoc: declare them as this job's documents.
         AutomationModule.LeaseDocumentPaths([projectPath, mbsPath]);
         var apply = JsonFields.Bool(parameters, "apply", false);
-        if (apply && !Hash(mbsPath).Equals(JsonFields.String(parameters, "expected_sha256") ?? "", StringComparison.OrdinalIgnoreCase))
+        if (apply && !FileSha256.Matches(JsonFields.String(parameters, "expected_sha256"), Hash(mbsPath)))
             throw new ApiException(409, "NATIVE_STATE_STALE", mbsPath, new { actual = Hash(mbsPath) });
         var only = parameters.TryGetProperty("only", out _) ? JsonFields.Strings(parameters, "only") : null;
         if (!apply)

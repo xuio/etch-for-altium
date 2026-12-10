@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.IO;
 using DXP;
 using EDP;
+using Etch.ProviderData;
 namespace Etch.Plugin;
 
 /// <summary>
@@ -504,7 +505,7 @@ internal static class PcbRuleSystem
         if (!File.Exists(projectPath))
             throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", projectPath);
         var actual = Sha256(projectPath);
-        if (!string.Equals(actual, expected.Replace("sha256:", ""), StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", projectPath, new { expected, actual });
         var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
         var pcbs = PcbPaths(project);

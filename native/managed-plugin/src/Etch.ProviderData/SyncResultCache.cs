@@ -103,7 +103,7 @@ public static class SyncResultCache
             return null;
         var currentProject = QualifiedHashFile(projectPath);
         var currentPcb = QualifiedHashFile(pcbPath);
-        if (currentProject != Qualified(expectedProjectSha256) || currentPcb != Qualified(expectedPcbSha256))
+        if (!FileSha256.Matches(Qualified(expectedProjectSha256), currentProject) || !FileSha256.Matches(Qualified(expectedPcbSha256), currentPcb))
             return null;
         if (currentProject != Text(locator, "project_sha256") || currentPcb != Text(locator, "pcb_sha256"))
             return null;
