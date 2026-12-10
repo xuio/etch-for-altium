@@ -302,7 +302,6 @@ def pcb_placement_from_file_apply(
     path: str,
     plan: dict[str, Any],
     drc: bool = True,
-    fault_after: str = ...,
 ) -> dict[str, Any]:
     """Apply a pcb.placement.from_file.plan exactly: flip, rotate and move the parts in one native transaction, safe-save..."""
 

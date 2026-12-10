@@ -10,8 +10,8 @@ namespace Etch.Plugin;
 /// <summary>pcb.placement.from_file.plan / apply (Altium's Place From File). Route: object API. Altium's own command is a
 /// UI process that opens a file dialog and has no typed entry point, so plan reads the pick-and-place file itself
 /// (PlaceFileCore: Altium Pick Place CSV/TXT or a plain designator,x,y[,rotation][,side] CSV, explicit units) against every
-/// placed component read through the typed API (pose plus the centre of BoundingRectangleForSelection for Center-X/Y
-/// files) and returns a hash-bound delta plan (read-only). Apply writes exactly the planned poses in one native
+/// placed component read through the typed API (pose plus the pad centres, whose bounding-box midpoint is Altium's own
+/// Pick Place Center-X/Y; the BoundingRectangleForSelection centre only for a padless part) and returns a hash-bound delta plan (read-only). Apply writes exactly the planned poses in one native
 /// transaction (flip, rotation, then MoveToXY so pads follow), safe-saves, reopens and reads every pose back; any failure
 /// restores the original file byte for byte. Locked parts are refused in plan and again in apply.</summary>
 internal static class PcbPlacementFromFileActions
@@ -45,6 +45,11 @@ internal static class PcbPlacementFromFileActions
             record["center_nm"] = new JsonArray(
                 NativeUnits.CoordToNanometers((bounds.X1 + bounds.X2) / 2),
                 NativeUnits.CoordToNanometers((bounds.Y1 + bounds.Y2) / 2));
+            // Altium's Pick Place centre comes from the pad centres (PlaceFileCore.Center); center_nm is the padless fallback.
+            var pads = new JsonArray();
+            foreach (var pad in GeometryDistanceActions.ComponentPads(component))
+                pads.Add((JsonNode)new JsonArray(NativeUnits.CoordToNanometers(pad.GetState_XLocation()), NativeUnits.CoordToNanometers(pad.GetState_YLocation())));
+            record["pad_centers_nm"] = pads;
             components.Add((JsonNode)record);
         }
         var input = new JsonObject

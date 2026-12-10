@@ -893,7 +893,7 @@ ACTIONS: dict[str, dict] = {
         "gap_mm": "value", "grid_mm": "value", "group_gap_mm": "value", "groups": "value", "path": "design-doc",
         "rectangle_nm": "value", "room": "value",
     }),
-    'pcb.placement.from_file.apply': _d('write-design', {"drc": "value", "expected_sha256": "handle", "fault_after": "value", "path": "design-doc", "plan": "value"}),
+    'pcb.placement.from_file.apply': _d('write-design', {"drc": "value", "expected_sha256": "handle", "fault_after": "test-only", "path": "design-doc", "plan": "value"}),
     'pcb.placement.from_file.plan': _d('read', {"anchor": "value", "file": "input-path", "path": "design-doc", "skip_refused": "value", "units": "value"}),
     'pcb.placement.plan': _d('read', {
         "artifact_path": "output-path", "connector_edge_offset_mm": "value", "connector_placement": "value",

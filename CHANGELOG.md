@@ -11,6 +11,9 @@ which always share one version number.
   or a plain `designator,x,y[,rotation][,side]` CSV (units explicit) into a hash-bound per-component delta plan
   (unknown, duplicate and locked designators refused or listed); apply flips, rotates and moves through the typed PCB
   API with if_hash, backup, exact pose readback and byte-exact rollback. An etch-exported pick-place plans 0 changes.
+  Center-X/Y is Altium's own centre, the midpoint of the pad centres (live: the selection rectangle drifted U1 0.325 mm
+  and J1 1.015 mm, so Altium's unmodified Pick Place planned 2 moves and refused 4 locked parts); `fault_after` is
+  test-only.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without

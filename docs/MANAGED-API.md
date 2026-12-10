@@ -1069,8 +1069,9 @@ widen what a request may do.
   modified flag restored, `READ_ONLY_PLACEFILE_MUTATED_DOCUMENT` on change): `path`, `file` (Altium Pick Place
   CSV/TXT as etch exports it, or a plain `designator,x,y[,rotation][,side]` CSV), `units` (`mm`/`mil`; required
   when the file does not state them, `PLACEFILE_UNITS_UNKNOWN`/`PLACEFILE_UNITS_CONFLICT`), `anchor` (`auto`
-  default: Ref X/Y or plain columns address the component origin; `origin`; `center`: Center/Mid columns address the
-  bounding-box centre, side changes refused), `skip_refused` (default false). Reply: per-component `moves`
+  default: Ref X/Y or plain columns address the component origin; `origin`; `center`: Center/Mid columns address
+  Altium's Pick Place centre, the midpoint of the bounding box of the pad centres (silk, courtyard, bodies and pad
+  sizes do not count; a padless part uses its selection-rectangle centre), side changes refused), `skip_refused` (default false). Reply: per-component `moves`
   (`from`/`to`, `at_nm`, `rotation_udeg`, `side`), `refused` rows (unknown, duplicate or locked designators),
   `plan_hash`. Apply: `path`, `plan`, `expected_sha256` (if_hash), optional `drc`; refuses a changed plan
   (`PLACEFILE_PLAN_HASH_MISMATCH`), a stale board (`PLACEFILE_PLAN_NOT_FOR_THIS_STATE`) and refused rows

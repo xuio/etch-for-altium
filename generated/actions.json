@@ -3459,7 +3459,7 @@
       "params": {
         "drc": "value",
         "expected_sha256": "handle",
-        "fault_after": "value",
+        "fault_after": "test-only",
         "path": "design-doc",
         "plan": "value"
       }

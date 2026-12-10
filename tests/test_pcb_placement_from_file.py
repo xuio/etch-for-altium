@@ -121,3 +121,55 @@ def test_plan_hash_binds_the_moves_and_anchor_override(tmp_path):
     assert a["plan_hash"] != b["plan_hash"]
     assert "PLACEFILE_ANCHOR_UNAVAILABLE" in run(plan_input("designator,x,y\nR1,11,10\n", units="mm", anchor="center"), tmp_path)["error"]
     assert "PLACEFILE_HEADER_NOT_FOUND" in run(plan_input("hello\nworld\n", units="mm"), tmp_path)["error"]
+
+
+SOT23_5 = [(-1.1625, 0.95), (-1.1625, 0), (-1.1625, -0.95), (1.1625, 0.95), (1.1625, -0.95)]
+USB_C_16P = [(x, 0) for x in (-3.2, 3.2, -2.4, 2.4, -1.75, -1.25, -0.75, -0.25, 0.25, 0.75, 1.25, 1.75)] \
+    + [(-4.325, 0.57), (-4.325, 4.75), (4.325, 0.57), (4.325, 4.75), (-2.89, 1.07), (2.89, 1.07)]
+R0603 = [(-0.8, 0), (0.8, 0)]
+
+
+def placed(designator, x, y, rotation, pads, bounds_center, altium_center):
+    """A component as the plugin reads it: origin pose, the selection-rectangle centre (center_nm, silk and courtyard
+    included) and the board pad centres; altium_center is what Altium 26 wrote to its own Pick Place file (live,
+    pl4live/place: U1 = reference point, J1 = reference - 2.375 mm in x at rotation 90)."""
+    turn = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}[rotation]
+    record = comp(designator, x, y, rotation, center=bounds_center)
+    record["pad_centers_nm"] = [[round((x + px * turn[0] - py * turn[1]) * MM), round((y + px * turn[1] + py * turn[0]) * MM)]
+                                for px, py in pads]
+    return record, altium_center
+
+
+LIVE = [placed("U1", 20, 14.5, 270, SOT23_5, (20, 14.825), (20, 14.5)),
+        placed("J1", 17, 18.5, 90, USB_C_16P, (13.61, 18.5), (14.625, 18.5)),
+        placed("R5", 30, 10, 0, R0603, (30, 10.1), (30, 10))]
+
+
+def test_center_is_altiums_pad_centre_midpoint_not_the_selection_rectangle(tmp_path):
+    board = [record for record, _ in LIVE]
+    exported = [dict(record, center_nm=[round(c * MM) for c in altium]) for record, altium in LIVE]
+    plan = run(plan_input(altium_csv(exported), components=board), tmp_path)
+    assert plan["moves"] == [] and plan["refused"] == [] and plan["unchanged"] == 3
+
+
+def test_locked_parts_are_not_refused_for_centre_drift(tmp_path):
+    board = [dict(record, locked=True) for record, _ in LIVE]
+    exported = [dict(record, center_nm=[round(c * MM) for c in altium]) for record, altium in LIVE]
+    plan = run(plan_input(altium_csv(exported), components=board), tmp_path)
+    assert plan["refused"] == [] and plan["applicable"] is True
+
+
+def test_pad_centre_anchor_moves_and_rotates_about_altiums_centre(tmp_path):
+    record, _ = LIVE[1]
+    text = "Designator,Center-X(mm),Center-Y(mm),Rotation\r\nJ1,15.625,19,270\r\n"
+    plan = run(plan_input(text, components=[record]), tmp_path)
+    move = plan["moves"][0]["to"]
+    assert move["rotation_udeg"] == 270_000_000
+    # origin sits 2.375 mm right of the centre at 90; at 270 it sits 2.375 mm left of the new centre (15.625, 19)
+    assert move["at_nm"] == [round(13.25 * MM), 19 * MM]
+
+
+def test_pad_centers_must_be_pairs(tmp_path):
+    record = dict(LIVE[2][0], pad_centers_nm=[[1, 2, 3]])
+    plan = run(plan_input("Designator,Center-X(mm),Center-Y(mm)\r\nR5,30,10\r\n", components=[record]), tmp_path)
+    assert "PLACEFILE_INPUT_INVALID" in plan["error"]

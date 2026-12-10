@@ -9,7 +9,9 @@ namespace Etch.ProviderData;
 /// Pick Place CSV as etch's pick-place output writes it, Altium's legacy aligned text table, or a plain
 /// designator,x,y[,rotation][,side] CSV) and turns it into a per-component delta plan against the board's poses. Units must
 /// be explicit and agree (column suffix, 'Units used:' line, value suffix, units parameter). Anchor: Ref X/Y or plain x/y
-/// address the component origin; Center-X/Y or Mid X/Y address the component centre (the board supplies center_nm), and
+/// address the component origin; Center-X/Y or Mid X/Y address the component centre as Altium computes it: the midpoint of
+/// the bounding box of the component's pad centres (pad_centers_nm; silk, courtyard, bodies and pad sizes do not count;
+/// a component without pads falls back to center_nm), and
 /// a rotation then turns the origin about that centre. A row is unchanged when it matches within half its last printed
 /// digit. Unknown, duplicate and locked-and-moved designators are refused (listed; applicable only with skip_refused).</summary>
 public static class PlaceFileCore
@@ -103,7 +105,7 @@ public static class PlaceFileCore
         var rotation = component["rotation_udeg"]?.GetValue<long>() ?? 0;
         var side = component["side"]?.GetValue<string>() ?? "top";
         var locked = component["locked"]?.GetValue<bool>() ?? false;
-        var center = anchor == "center" ? Pair(component, "center_nm") : at;
+        var center = anchor == "center" ? Center(component) : at;
         if (center is null)
             return (null, "center_unknown");
         var targetRotation = row.Rotation ?? rotation;
@@ -146,6 +148,24 @@ public static class PlaceFileCore
         const long full = 360_000_000;
         var d = ((a - b) % full + full) % full;
         return Math.Min(d, full - d);
+    }
+
+    /// <summary>Altium's Pick Place centre: the midpoint of the bounding box of the pad centres (live, Altium 26: SOT-23-5
+    /// centre = reference point, USB-C receptacle centre = midpoint of its outermost pad centres, not of the pad extents or
+    /// the selection rectangle). Falls back to center_nm for a component without pads.</summary>
+    public static (long X, long Y)? Center(JsonObject component)
+    {
+        if (component["pad_centers_nm"] is not JsonArray { Count: > 0 } pads)
+            return Pair(component, "center_nm");
+        long minX = long.MaxValue, minY = long.MaxValue, maxX = long.MinValue, maxY = long.MinValue;
+        foreach (var pad in pads)
+        {
+            if (pad is not JsonArray { Count: 2 } point)
+                throw new PlaceFileException("PLACEFILE_INPUT_INVALID", "pad_centers_nm entries must be [x, y].");
+            var (x, y) = (point[0]!.GetValue<long>(), point[1]!.GetValue<long>());
+            (minX, maxX, minY, maxY) = (Math.Min(minX, x), Math.Max(maxX, x), Math.Min(minY, y), Math.Max(maxY, y));
+        }
+        return (minX + (maxX - minX) / 2, minY + (maxY - minY) / 2);
     }
 
     static (long X, long Y)? Pair(JsonObject component, string name) =>
