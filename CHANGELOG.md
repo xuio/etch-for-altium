@@ -119,6 +119,14 @@ which always share one version number.
 
 ### Fixed
 
+- `outjob.apply` `output_path` now persists: the container is taken out of release management
+  (`ReleaseManaged{n}=0`, as Altium's own OutJobs with a chosen folder) and a folder under the project is stored
+  relative to it; `""` hands the folder back to Altium. Before, Altium saved its default "Project Outputs for ..."
+  folder and the apply failed with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED`.
+- Validation runs: a fatal row whose inline sample was trimmed now reports the fatal-row reason; only rows past the
+  capture window or truncated counts mark the capture as incomplete.
+- `FIELD_REQUIRED`, `UNKNOWN_FIELD` and `INVALID_FIELD_TYPE` name the current parameter (`outjob.run` `out_dir`), not
+  its wire name, in the message and `details.missing_fields`.
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
   The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
   from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes

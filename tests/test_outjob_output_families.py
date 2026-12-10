@@ -114,6 +114,31 @@ def test_container_output_folders_resolve_against_the_project_folder():
                        r"C:\work\demo\out\pdf", r"D:\outputs\run1"]
 
 
+def test_a_container_output_folder_under_the_project_is_stored_relative_to_it():
+    # Altium's own OutJobs keep a folder under the project relative to it (OutputBasePath{n}=Unit Output files);
+    # a folder elsewhere, and the project folder itself, stay full.
+    stored = run_json("output-family-check", {"stored": [
+        {"project_folder": r"C:\work\demo", "resolved": r"C:\work\demo\rel-out"},
+        {"project_folder": r"C:\work\demo\\", "resolved": r"c:\WORK\demo\Project Outputs\Fab\\"},
+        {"project_folder": r"C:\work\demo", "resolved": r"C:\work\demo-2\out"},
+        {"project_folder": r"C:\work\demo", "resolved": r"D:\outputs\run1"},
+        {"project_folder": r"C:\work\demo", "resolved": r"C:\work\demo"},
+    ]})["stored"]
+    assert stored == ["rel-out", r"Project Outputs\Fab", r"C:\work\demo-2\out", r"D:\outputs\run1", r"C:\work\demo"]
+
+
+def test_apply_turns_release_management_off_for_an_explicit_output_folder():
+    # O04: with ReleaseManaged{n}=1 Altium saves its default "Project Outputs for ..." folder and drops
+    # OutputBasePath; its own OutJobs with a chosen folder have ReleaseManaged{n}=0.
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/OutJobActions.cs").read_text(encoding="utf-8")
+    body = source[source.index("internal static object Apply("):]
+    body = body[:body.index("SetState_OutputBasePath(") + 200]
+    assert "SetState_ReleaseManaged(outputPath.Length == 0)" in body
+    assert body.index("SetState_ReleaseManaged(") < body.index("SetState_OutputBasePath(")
+    assert "OutputFolderCore.StoredBase(" in body
+
+
 def test_relative_output_folder_may_not_leave_the_project_and_odd_roots_are_refused():
     folders = _check(folders=[
         {"project_folder": r"C:\work\demo", "requested": r"..\out\.\pdf"},
