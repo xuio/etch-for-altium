@@ -14,9 +14,10 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
-- Copper apply via tenting persists (TENT-FIX1B): a created via with `tent_top`/`tent_bottom` gets the solder mask mode
-  first, then tenting, and the tenting is re-set inside BeginModify/EndModify after the board add. A requested tent
-  that does not read back after save/reopen now fails closed with `COPPER_VIA_TENT_NOT_PERSISTED` (422, rolled back)
+- Copper apply via tenting persists (TENT-FIX1B/1C): Altium takes via tenting from the Solder Mask Expansion rule
+  while a via is in Rule mask mode, so a via with `tent_top`/`tent_bottom` now gets the rule's current expansion as
+  a manual value (same mask opening), Manual mask mode, then tenting. Such a via no longer follows later rule changes.
+  A requested tent that does not read back fails closed with `COPPER_VIA_TENT_NOT_PERSISTED` (422, rolled back)
   carrying a per-stage trace (configured, added, reasserted, post_process, persisted).
 - Copper apply gate rows by class (MASK-GATE1, H177 amending H173): every new DRC row in the apply reply has a `class`
   (`silk`, `mask_cross_net`, `mask_other`, `mask_unclassified`, `rule`) and `blocks`; `drc_mode gate` now refuses
