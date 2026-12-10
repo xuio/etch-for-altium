@@ -59,6 +59,9 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- Per-layer rule values (`pcb.rules.create`/`update` Width `layers`, per-layer constraint fields) and their readback
+  now take only signal layers (top, bottom, MidLayer1-30) by native layer id; planes no longer pass as signal
+  layers through an interface type test that every Altium layer object answers with yes.
 - `etch copper check` classifies a track's layer for per-layer Width values by its stack position (first signal
   layer TOPLAYER, last BOTTOMLAYER, n-th inner MIDLAYERn), not by the names "Top Layer"/"Bottom Layer"/"Mid-Layer n"
   (LAYERKEY): boards with user-named signal layers no longer shift every inner index by one.
