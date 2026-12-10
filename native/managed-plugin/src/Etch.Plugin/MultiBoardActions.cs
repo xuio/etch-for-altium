@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 using SD = Rt_SystemDesign.Interfaces;
 
 namespace Etch.Plugin;
@@ -125,7 +126,7 @@ internal static partial class MultiBoardActions
         var expected = JsonFields.String(parameters, "expected_sha256");
         if (existed && string.IsNullOrWhiteSpace(expected))
             throw new ApiException(400, "EXPECTED_SHA256_REQUIRED", "Replacing an MbsDoc requires expected_sha256.");
-        if (existed && !string.Equals(Hash(path), expected, StringComparison.OrdinalIgnoreCase))
+        if (existed && !FileSha256.Matches(expected, Hash(path)))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,

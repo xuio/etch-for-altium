@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -293,7 +294,7 @@ internal sealed class VcsGitCore
     {
         var planned = PlanRefs(request, gate);
         var actual = planned["plan_hash"]!.GetValue<string>();
-        if (!string.Equals(actual, expectedPlanHash?.Trim(), StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expectedPlanHash, actual))
             throw new VcsGitRefusal(409, "VCS_REF_PLAN_STALE", "The ref plan changed after review; plan again.", new JsonObject { ["expected"] = expectedPlanHash, ["actual"] = actual });
         if (planned["refusal"] is JsonObject refusal)
             throw new VcsGitRefusal(409, refusal["code"]!.GetValue<string>(), refusal["message"]!.GetValue<string>(), refusal["details"]?.DeepClone());

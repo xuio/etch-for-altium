@@ -19,6 +19,7 @@ from .etch_client import _print as _print_full, url_given
 from .managed_bridge import JobDetached, JobInterrupted, JobWaitTimeout, ManagedBridgeError
 from .schematic_state import DRC_NOT_IN_DOMAIN
 from .schematic_surfaces import DigestBudgetError
+from .artifacts import sha256_matches
 
 try:  # internal lab verbs: a top-level package of the private ops repository (ops/python on PYTHONPATH)
     import etch_lab
@@ -431,6 +432,18 @@ def _reuse(args: argparse.Namespace, bridge) -> int:
                 _print({k: value[k] for k in ("plan_sha256", "empty", "book_changed", "applicable", "conflicts", "instances")})
             etch_daily.emit_lines(etch_reuse.format_plan(value))
             return 3 if value["conflicts"] else 0
+        if args.reuse_mode == "pcb-plan":
+            value = etch_reuse.live_pcb_plan(bridge, etch_reuse.verify_block(etch_reuse.load_json(args.block)), pcb=args.pcb,
+                                             placements=json.loads(args.placements.read_text()))
+            etch_reuse.write_json(args.out, value)
+            _print({k: value[k] for k in ("plan_sha256", "empty", "applicable", "conflicts", "target")})
+            return 3 if value["conflicts"] else 0
+        if args.reuse_mode == "pcb-apply":
+            stager = etch_daily.Stager(bridge, etch_daily.load_settings())
+            _print(etch_reuse.live_pcb_apply(bridge, etch_reuse.load_json(args.plan), pcb=args.pcb, receipt=args.receipt,
+                                             current_sha256=lambda: stager.remote_sha256(args.pcb), if_hash=args.if_hash,
+                                             dry_run=args.dry_run, allow_locked=args.allow_locked))
+            return 0
         stager = etch_daily.Stager(bridge, etch_daily.load_settings())
         _print(etch_reuse.live_apply(bridge, stager, etch_reuse.load_json(args.plan), pcb=args.pcb, project=args.project,
                                      target=args.target, book_path=str(args.book), library=args.library,
@@ -1587,6 +1600,20 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     reuse_apply.add_argument("--template", help="Trusted SchDoc template for new sheets")
     reuse_apply.add_argument("--allow-locked", action="store_true",
                              help="Also move block parts that were already on the board and are locked (recorded in the result)")
+    reuse_pcb_plan = reuse_sub.add_parser("pcb-plan", help="Plan a block's layout onto parts already on the board (read-only, PCB only)")
+    reuse_pcb_plan.add_argument("pcb", help="Target PcbDoc (host path)")
+    reuse_pcb_plan.add_argument("--block", type=Path, required=True, help="Block file from etch reuse capture")
+    reuse_pcb_plan.add_argument("--placements", type=Path, required=True,
+                                help="JSON list: instance, at_nm [x,y], rotation, designators {block: board} (all block parts), nets {block: target}")
+    reuse_pcb_plan.add_argument("--out", type=Path, required=True, help="PCB plan file to write (plan_sha256 is the receipt)")
+    reuse_pcb_plan.add_argument("--json", action="store_true")
+    reuse_pcb_apply = reuse_sub.add_parser("pcb-apply", help="Apply a PCB reuse plan: placement and copper, repour, verify, silk")
+    reuse_pcb_apply.add_argument("plan", type=Path, help="Plan file from etch reuse pcb-plan")
+    reuse_pcb_apply.add_argument("--pcb", required=True, help="Target PcbDoc (host path)")
+    reuse_pcb_apply.add_argument("--receipt", required=True, help="The plan's plan_sha256 (from pcb-plan)")
+    reuse_pcb_apply.add_argument("--if-hash", help="Refuse unless this is the PcbDoc sha256 the plan was made against")
+    reuse_pcb_apply.add_argument("--dry-run", action="store_true", help="Check plan, receipt and target hash; write nothing")
+    reuse_pcb_apply.add_argument("--allow-locked", action="store_true", help="Also move mapped parts that are locked")
     project_p = sub.add_parser("project", help="pull: changed project files from the host slot; complete: add PcbDoc/OutJob/parameters from altium/<board>/board.json")
     project_p.add_argument("project_mode", choices=("pull", "complete"))
     project_p.add_argument("project", help=".PrjPcb (pull) or board.json (complete)")
@@ -3077,7 +3104,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 if supplied_hash is None:
                     report["content_hash"] = expected_hash
                     dump(args.report, report)
-                elif supplied_hash != expected_hash:
+                elif not sha256_matches(supplied_hash, expected_hash):
                     raise ValueError("native schematic check report hash does not match canonical content")
                 value = {**value, "report_hash": report["content_hash"], "report_path": args.report}
         elif args.command == "release batch apply":

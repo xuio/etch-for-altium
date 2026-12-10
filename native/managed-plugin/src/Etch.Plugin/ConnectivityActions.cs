@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.IO;
 using DXP;
 using EDP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -1363,7 +1364,7 @@ internal static class ConnectivityActions
                 actual
             });
     }
-    internal static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
+    internal static bool FixedHash(string expected, string actual) => FileSha256.Matches(expected, actual);
     internal static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     internal static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
     internal static string Backup(string path)

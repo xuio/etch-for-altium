@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
+  manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
+  key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and
+  after (`DBLIB_MUTATED_FILE`); SVNDbLib (`DBLIB_SVN_REFUSED`) and Workspace/vault (`DBLIB_VAULT_REFUSED`) refused.
+  The mapping has no public setter, so creating a mapped DbLib stays out of scope.
 
 - `cam.verify.dialog_probe` gains `command` (O06-DIALOG2): default `FileSaveBitmap`; the closed allow-list adds
   `GerberWrite`, `DrillSave`, `FileExportODB`, `FileExportIPCD356A` and `FileExportNetList` for a dialog census
@@ -19,6 +24,46 @@ which always share one version number.
   reachable through `etch_exec` (`upgrade`), and a selective revoke reaches the plugin as op
   `revoke-manual-records` with `select` [{`at`, `families`, `reason`}] (older plugins refuse it).
 
+- Dimension reference anchors and binding probe (C03-REF2): `pcb.primitives.inspect` dimension rows report
+  `reference_anchors` (the raw native `Anchor` per reference, parallel to `references_nm`), and the opt-in
+  `reference_probe=true` (with `kinds` including `dimension`; optional `probe_indices`, default -1..3, and
+  `probe_tolerance_nm`, default 10000) adds per reference the arcs/tracks/pads/vias whose bounding box touches the
+  point with the raw `References_IndexOf(primitive, k)` result. Read only (public SDK calls, inspect hash guard).
+- PCB-side reuse blocks (U02): `etch reuse pcb-plan` plans an etch reuse block's layout onto parts already on the
+  target board (block -> board designator map, net map, 0/90/180/270 rotation; schema `org.etch.reuse-pcb-plan`, sealed
+  `plan_sha256` bound to the target PcbDoc sha256) and `etch reuse pcb-apply` applies it through the hash-bound
+  `pcb.room.apply`, repours, verifies with `pcb.room.verify` and places silk. Apply needs `--receipt <plan_sha256>`,
+  takes `--if-hash` and `--dry-run`, and refuses with stable codes (`REUSE_PCB_PLAN_SCHEMA`, `REUSE_PLAN_HASH_MISMATCH`,
+  `REUSE_RECEIPT_MISMATCH`, `REUSE_IF_HASH_MISMATCH`, `REUSE_PLAN_STALE`, `REUSE_PCB_DESIGNATOR_MAP`,
+  `REUSE_PCB_COMPONENT_MISSING`, `REUSE_PCB_DESIGNATOR_REUSED`, `REUSE_VERIFY_FAILED`). Altium's own
+  `PCB:PlaceReuseBlock` places Workspace items and is not driven.
+
+- Projects outside the work roots can be closed without revealing their paths (OUTSIDE-ROOT-NO-CLOSE):
+  `workspace.inspect` lists them as `outside_work_root_projects` [{`handle`}] with opaque handles
+  `outside:<n>-<hash>` (HMAC-SHA256 of the path under a per-worker random salt; no path, no file name), and
+  `workspace.close_project` takes `project_handle` instead of `project_path` and closes that project without saving
+  it (a modified project or member refuses with 409 `UNSAVED_DOCUMENT_CHANGES` and a count only). Result and errors
+  carry the handle only; the released member documents reach the lifecycle as `resource_actuals.released_resource_hashes`.
+  New errors: `PROJECT_HANDLE_INVALID` (400), `PROJECT_PATH_AND_HANDLE` (400), `PROJECT_HANDLE_NOT_FOUND` (404).
+  Closing such a project also releases its open project document by hash, so the lifecycle records it as
+  `operator-released-closed` instead of `OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED`.
+- Lifecycle receipts no longer name documents outside the work roots (RECEIPT-OUTSIDE-PATHS): `advisory.leases[].path`
+  keeps paths inside the work roots and writes `outside:<hash>` (HMAC-SHA256 under a per-process random salt) for any
+  other document.
+
+- Schematic unions (S14): read-only `schematic.unions.inspect` lists each SchDoc `UnionIndex` group with its
+  member records (read through the public `ExportToParameters` record). Create/break is not offered: the public
+  schematic object API has no union write route.
+- `library.cmplib.inspect` (gap LB2, component libraries): reads a local .CmpLib through the public SDK on a detached
+  component set (`IComponentSet.LoadFromFile`, no document, no UI): groups, component definitions with parameters,
+  model choices/links and local part choices, required parameters/models; `if_hash`, `max_components`; lower-case
+  SHA-256 before and after (`LIBRARY_CMPLIB_MUTATED_FILE`); Workspace/vault refused (`LIBRARY_CMPLIB_VAULT_REFUSED`).
+  Not yet proven live on a par instance; CmpLib writes are design-only.
+
+- Pad/via libraries, read-only (F06-PVLIB1): `library.pvlib.inspect` lists a `.PvLib` file's templates (kind, sizes,
+  revision, `template_sha256`) and `pcb.padvia_links.inspect` reports pad/via template links as linked, unlinked,
+  out_of_date or missing_template. No library install, uninstall or edit. The PvLib document is read through a
+  kind-checked cast (no Altium type test); another kind answers 422 `PVLIB_DOCUMENT_UNAVAILABLE`.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
@@ -32,6 +77,12 @@ which always share one version number.
   `commit` (full SHA, null when unknown), `dirty`, `kind` (`dev-reload`, `host-install`, `ci`, `release`, `unknown`)
   and `built_at`, stamped at build time as AssemblyMetadata (`BuildIdentity.targets`; `build-plugin.ps1 -BuildKind`,
   `etch dev` packs `etch-build-identity.json` from the developer checkout). No git call at run time.
+- `design.draftsman.drawing.*` removes items explicitly (DRAFT-REMOVE1): a page's `remove` list names items by readback
+  `id` and `kind`, pinned by the spec's `if_hash` (the drawing's `native_sha256`); the plan lists `remove_item`
+  operations and `summary.removes`, apply removes them from the page's native `Items` collection. A stale hash, a
+  missing id or a wrong kind refuses the whole plan (409); items the spec does not name still stay untouched.
+  The apply's second plan (DRAFT-REMOVE2) checks the spec without its `remove` lists and `if_hash`, so a removal
+  converges; sending the same remove list again is refused as stale (409 `DRAFTSMAN_DRAWING_IF_HASH_STALE`).
 - `design.draftsman.drawing.*` places callouts and feature control frames (DRAFT-ANNOT2): kind `callout`
   (`target_mm`, `at_mm` tag point, `text`) through `CalloutDocumentItem` with a custom-text `CalloutTargets` anchor and
   a leader offset, and kind `fcf` (`target_mm`, `at_mm` frame point, `rows` of symbol, tolerance and up to three
@@ -119,6 +170,12 @@ which always share one version number.
 
 ### Changed
 
+- Leaner `etch actions` text listing (LISTING-BUDGET): rows are unindented `name [flags] summary`, the summary drops
+  words the row already shows (a leading `Read-only` on `[r]` rows; a leading verb that is a segment of the action
+  name, with its article) and is capped at `LISTING_SUMMARY_CHARS` (58) in the format code. Full catalogue
+  39981 -> 31645 bytes (418 actions), so ~100 more actions fit under the unchanged 40_000 budget. `--json` rows and
+  catalogue text are unchanged.
+
 - `pcb.constraints.inspect` with `open_schematic_manager` also returns `manager_probe` (CSTRSCH2 diagnostic, read-only):
   a 10 s poll of `IDocument.DM_GetSchConstraintsManager` on every logical document while the CstrSCH view is open
   (`polled_ms`, `first_non_null_ms`), and for each opened view the manager lookup through its server document, its
@@ -148,6 +205,12 @@ which always share one version number.
 
 ### Fixed
 
+- `cam.verify.inspect`, `cam.verify.capture` and `cam.verify.dialog_probe` lease the CAM input before opening it,
+  so the Gerber/drill document is job-owned and the reply survives the lifecycle check (was
+  `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` / `UNEXPECTED_DOCUMENT_OPENED` on 26.12).
+- `cam.verify.inspect` and `cam.verify.capture` work on Altium 26.12.2.9 (O05-ABI-2612): the CAM viewer binding is
+  now pinned per build (26.10.1.5 and 26.12.2.9); other builds still answer `CAM_NATIVE_ABI_UNVERIFIED` (412), whose
+  detail now lists the bound builds.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every
@@ -185,6 +248,15 @@ which always share one version number.
   stays open and the reason is recorded) before it removes the side files, so the `.PrjPcbStructure` Altium writes when
   the project unloads no longer reappears after the sweep; the folders are listed again after a 2 s settle. The journal
   and the 422 details record `rollback_project_close` (`closed`, `was-open`, `not-loaded` or `left-open: <reason>`).
+- `pcb.rules.import` no longer refuses an unchanged board with `NATIVE_STATE_STALE` when `expected_sha256` or
+  `expected_rules_file_sha256` is upper case or `sha256:`-prefixed (RULES-STALE1): both checks, and the
+  `pcb.rules.export` check, now use the one hash normalization (`FileSha256.Matches`) like every other hash-bound check.
+- Every action that checks a caller-supplied expected hash (`expected_sha256`, `expected_*_sha256`, `if_hash`,
+  `expected_plan_hash` and plan `content_hash` bindings, about 130 managed sites plus the Python CLI checks) now accepts
+  the hash upper case (as `Get-FileHash` prints it) or `sha256:`-prefixed, instead of refusing an unchanged file with
+  `NATIVE_STATE_STALE` / `*_PLAN_STALE` (HASH-CASE-SWEEP; seen in `pcb.grids.apply`, JRNROLL-LIVE2). All of them use
+  `FileSha256.Matches` (Python: `artifacts.sha256_matches`). Absent or empty values behave as before; a value that is
+  not a SHA-256 is refused with the site's existing error code.
 - `etch dev install` / `etch dev reload` no longer fail with `JSONDECODEERROR 'Extra data: line 4 column 20'` and drop
   the install summary (INSTALL-CLIENT-MULTIJSON): the client parsed the host script's stdout from its last `{`, which
   is the nested `host_build.instance_pins` object of the pretty-printed summary as soon as any instance has a host pin.
@@ -195,9 +267,6 @@ which always share one version number.
 - Library form: pad-stack offsets (`offset_x/y`, `mid_offset_x/y`, `bottom_offset_x/y`) and
   `solder_mask_bottom_expansion` now take the short length form (`"0.12mm"`) like every other length, and pull
   writes them that way. Before, plan accepted the short name and converge rolled back with `UNKNOWN_FIELD` (F05-PADS).
-- `pcb.rules.import` no longer refuses an unchanged board with `NATIVE_STATE_STALE` when `expected_sha256` or
-  `expected_rules_file_sha256` is upper case or `sha256:`-prefixed (RULES-STALE1): both checks, and the
-  `pcb.rules.export` check, now use the one hash normalization (`FileSha256.Matches`) like every other hash-bound check.
 - Harness wiring (HARNESS-WIRE-ENDPOINTS-NULL, closed): `harness.wiring.apply` failed its readback with
   `HARNESS_WIRING_READBACK_MISMATCH` (wire ends and pin wire lists empty) for a wiring diagram inside a `.PrjPcb`.
   Altium's harness engine connects wire ends only in a wiring diagram that belongs to a `.PrjHar` harness project or

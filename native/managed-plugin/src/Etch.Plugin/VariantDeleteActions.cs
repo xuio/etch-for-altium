@@ -59,14 +59,14 @@ internal static class VariantDeleteActions
         // document open or UI step; the ledger below only reproduces that plan.
         var sealedPlan = VariantApprovalInputs.Read(planPath);
         VariantApprovalInputs.Core(() => { VariantPlanCore.RequirePlan(sealedPlan); return sealedPlan; });
-        if (sealedPlan["content_hash"]?.GetValue<string>() != expectedPlan)
+        if (!FileSha256.Matches(expectedPlan, sealedPlan["content_hash"]?.GetValue<string>()))
             throw new ApiException(409, "VARIANT_PLAN_STALE", "The saved plan is not the expected plan.", new { expected = expectedPlan, saved = sealedPlan["content_hash"]?.GetValue<string>() });
         var subject = VariantApprovalInputs.Core(() => VariantPlanCore.ApprovalSubject(sealedPlan));
         var attribution = ApprovalAttributionActions.RequireSealedRoute(parameters, subject, "design.variant.delete", "approval_ledger_path");
         if (!File.Exists(path) || !path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", path);
         var before = Qualified(File.ReadAllBytes(path));
-        if (before != expected)
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project bytes differ from expected_project_sha256.", new { expected, actual = before });
 
         // Protected set: every top-level file of the project folder (siblings, OutJobs, sidecars).
@@ -216,7 +216,7 @@ internal static class VariantDeleteActions
         if (!File.Exists(path) || !path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", path);
         var before = Qualified(File.ReadAllBytes(path));
-        if (before != expected)
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project bytes differ from expected_project_sha256.", new { expected, actual = before });
         var folder = Path.GetDirectoryName(path)!;
         var siblings = Directory.GetFiles(folder).Where(file => !file.Equals(path, StringComparison.OrdinalIgnoreCase))
@@ -316,7 +316,7 @@ internal static class VariantDeleteActions
         var ledger = VariantApprovalInputs.Read(ledgerPath);
         var approvals = VariantApprovalInputs.Core(() => VariantPlanCore.RequireApprovalLedger(ledger, request));
         var fresh = VariantApprovalInputs.Core(() => VariantPlanCore.BuildDelete(observation, approvals));
-        if (saved["content_hash"]?.GetValue<string>() != expectedPlan || fresh["content_hash"]?.GetValue<string>() != expectedPlan || !JsonNode.DeepEquals(saved, fresh))
+        if (!FileSha256.Matches(expectedPlan, saved["content_hash"]?.GetValue<string>()) || !FileSha256.Matches(expectedPlan, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "VARIANT_PLAN_STALE", "Saved and freshly reproduced variant plans are not the exact approved plan.", new
             {
                 expected = expectedPlan,

@@ -33,6 +33,7 @@ from pathlib import Path
 import hashlib
 from .model_alignment import build_alignment_html, build_alignment_plan
 from . import library_state
+from .artifacts import sha256_matches
 
 
 _SVG_TRANSFORM_RE = re.compile(r"([A-Za-z]+)\s*\(([^)]*)\)")
@@ -677,7 +678,7 @@ class ManagedBridge:
                     size += len(chunk)
                 span["bytes_in"] = size
             actual = digest.hexdigest()
-            if expected_sha256 is not None and actual != expected_sha256.lower():
+            if expected_sha256 is not None and not sha256_matches(expected_sha256, actual):
                 raise ValueError(f"artifact hash mismatch: expected {expected_sha256}, got {actual}")
             announced = received.get(announced_header) if announced_header else None
             if announced and announced.lower() != actual:
@@ -821,7 +822,7 @@ class ManagedBridge:
         from .etch_platform import same_path
         if same_path(destination, native_path) and destination.is_file():   # local mode: already in place
             actual = _sha256_file(destination)
-            if actual.lower() != expected_sha256.lower():
+            if not sha256_matches(expected_sha256, actual):
                 raise ValueError(f"artifact hash mismatch: expected {expected_sha256}, got {actual}")
             return {"path": str(destination), "sha256": actual, "size": destination.stat().st_size,
                     "media_type": None, "in_place": True}

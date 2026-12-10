@@ -39,6 +39,17 @@ Entry = tuple[bool, "str | None", str]
 
 #: Explicit codes (checked before the families).
 CODES: dict[str, Entry] = {
+    # dblib.inspect (gap LB1): local .DbLib files only, read-only
+    "DBLIB_VAULT_REFUSED": (False, None, "Workspace/vault database libraries need a sign-in; etch reads local .DbLib "
+                            "files only"),
+    "DBLIB_SVN_REFUSED": (False, None, "an SVN database library needs a repository checkout and credentials; etch "
+                          "reads local .DbLib files only"),
+    "DBLIB_FILE_REQUIRED": (False, "describe", ""),
+    "DBLIB_NOT_AVAILABLE": (False, None, "Altium returned no database library document for the path; check that "
+                            "the .DbLib opens in Altium (and its database provider is installed)"),
+    "DBLIB_CONNECTION_FAILED": (False, None, "Altium could not read the database behind the .DbLib; check the "
+                                "connection string and that the provider exists on the host"),
+    "DBLIB_MUTATED_FILE": (False, None, _INTERNAL),
     "USER_STEP": (False, None, _USER),
     "DESIGN_FILE": (False, None, _USER),
     "READ_ONLY": (False, None, _USER),
@@ -46,6 +57,7 @@ CODES: dict[str, Entry] = {
     "UNKNOWN_ACTION": (False, "search", ""),
     "INVALID_PARAMS": (False, "describe", ""),
     "ARC_ENDPOINT_OFF_CIRCLE": (False, "describe", ""),
+    "REUSE_PCB_DESIGNATOR_MAP": (False, None, _FIX_INPUT),
     "USAGE": (False, "describe", ""),
     # pcb route/stitch apply: repouring stale pours added DRC rows; rolled back. Repour first or opt in
     # with --allow-stale-pour-rows (a user decision, not a retry).
@@ -127,6 +139,16 @@ CODES: dict[str, Entry] = {
                                                 "correct the template and plan again"),
     "SCAFFOLD_TEMPLATE_NOT_FOUND": (False, None, "the resolved scaffold template (details.resolved) does not exist; "
                                     "put the template there or name an existing one and plan again"),
+    # library.cmplib.inspect (gap LB2): local .CmpLib files only, read-only
+    "LIBRARY_CMPLIB_FILE_REQUIRED": (False, "describe", ""),
+    "LIBRARY_CMPLIB_VAULT_REFUSED": (False, None, "Workspace/vault component libraries need a sign-in; etch reads local "
+                                     ".CmpLib files only"),
+    "LIBRARY_CMPLIB_NOT_AVAILABLE": (False, None, "the component library manager is not loaded in this Altium instance"),
+    "LIBRARY_CMPLIB_LOAD_FAILED": (False, None, "Altium could not load the .CmpLib into a component set; check that it "
+                                   "opens in the Altium CmpLib editor"),
+    "LIBRARY_CMPLIB_HASH_MISMATCH": (False, None, "if_hash differs from the file's lower-case sha256; re-read the file "
+                                     "and pass the current hash"),
+    "LIBRARY_CMPLIB_MUTATED_FILE": (False, None, _INTERNAL),
     "LIBRARY_PASTE_PERCENT_PAD_ONLY": (False, None, "Altium keeps a paste-mask percent on pads only; on a fill, region "
                                        "or track use paste_mask_expansion_mode manual or rule (details.unique_id)"),
     "ADOPT_UNION_FOREIGN": (False, None, "the keepout/dimension to adopt belongs to a union etch does not own (a user "

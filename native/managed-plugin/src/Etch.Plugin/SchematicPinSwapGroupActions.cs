@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -35,7 +36,7 @@ internal static class SchematicPinSwapGroupActions
         JsonFields.Only(parameters, "schematic.pin_swap_groups.apply params", "path", "expected_sha256", "operations");
         var path = RequireSchDoc(parameters);
         var expected = Required(parameters, "expected_sha256").Replace("sha256:", "", StringComparison.OrdinalIgnoreCase).ToLowerInvariant();
-        if (!Hash(path).Equals(expected, StringComparison.Ordinal))
+        if (!FileSha256.Matches(expected, Hash(path)))
             throw new ApiException(409, "SHA256_MISMATCH", path, new { expected, actual = Hash(path) });
         var operations = parameters.TryGetProperty("operations", out var ops) && ops.ValueKind == JsonValueKind.Array && ops.GetArrayLength() > 0
             ? ops.EnumerateArray().ToArray() : throw new ApiException(400, "OPERATIONS_REQUIRED", "operations must be a non-empty array.");
@@ -114,7 +115,7 @@ internal static class SchematicPinSwapGroupActions
                 IClientHelper.GetDocumentByPath(client, path)?.SetModified(false);
                 Close(client, path);
                 File.Copy(backup, path, true);
-                if (!Hash(path).Equals(expected, StringComparison.Ordinal))
+                if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Pin swap group apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }

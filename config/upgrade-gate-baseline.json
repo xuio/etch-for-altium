@@ -150,6 +150,13 @@
         "mutating": false
       },
       {
+        "action": "dblib.inspect",
+        "description": "Read a local database library (.DbLib) through the public SDK: redacted connection string, tables (enabled, key, symbol/footprint/model fields, field->parameter mapping) and component counts; hash-checked read, no install, SVNDbLib and vault libraries refused.",
+        "family": "library",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "design.annotation_swap.apply",
         "description": "Apply declared annotation moves through Altium's native engines. Candidate pin swaps use the exact-provider native manual swapper with native-derived pad coordinates and bounded, fully receipted foreground input; immutable pad/net, compiled-delta, reverse-ECO, directional-sync, DRC and byte-exact rollback gates remain mandatory. Production foreground input requires a separate operator decision. sync_artifact_path (and its .preflight.json) always receives the typed difference set; sync_report_path (and its .preflight.txt) is Altium's native comparator report, which Altium writes only when differences exist, so a converged apply leaves no file there.",
         "family": "schematic",
@@ -207,7 +214,7 @@
       },
       {
         "action": "design.draftsman.drawing.apply",
-        "description": "Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, native save, close/reopen readback, empty second plan, byte rollback.",
+        "description": "Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, remove items the spec names by id under if_hash, native save, close/reopen readback, empty second plan, byte rollback.",
         "family": "draftsman",
         "maturity": "available",
         "mutating": true
@@ -633,6 +640,13 @@
         "mutating": true
       },
       {
+        "action": "library.cmplib.inspect",
+        "description": "Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component definitions with parameters, model links and local part choices, required parameters/models; hash-checked, no save; Workspace/vault refused.",
+        "family": "library",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "library.component_rule_check",
         "description": "Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation.",
         "family": "library",
@@ -741,6 +755,13 @@
         "action": "library.plan",
         "description": "Hash-bound desired-state PcbLib/SchLib mutation plan that preserves unowned components.",
         "family": "library",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "library.pvlib.inspect",
+        "description": "Inspect a .PvLib pad/via library: templates with kind, sizes, revision and a content hash; read-only.",
+        "family": "pcb-construction",
         "maturity": "available",
         "mutating": false
       },
@@ -1560,6 +1581,13 @@
         "action": "pcb.pads.unused.plan",
         "description": "Read-only plan of unused pad shapes on vias and through-hole pads: per signal layer, remove the pad where no same-net copper touches it (inner layers by default) or restore removed pads.",
         "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.padvia_links.inspect",
+        "description": "Inspect pad/via template links: linked, unlinked, out_of_date, missing_template per pad and via; read-only.",
+        "family": "pcb-construction",
         "maturity": "available",
         "mutating": false
       },
@@ -2544,6 +2572,13 @@
         "mutating": false
       },
       {
+        "action": "schematic.unions.inspect",
+        "description": "Read-only census of SchDoc unions (UnionIndex groups with member records) through ISch ExportToParameters; no public union write route exists.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "settings.apply",
         "description": "Apply a settings plan: typed backup of every reviewed key, expected-value write, readback, full rollback on any mismatch, receipt. R2 items need a sealed operator approval of the plan hash; restart-effect items need accept_restart.",
         "family": "system",
@@ -2881,7 +2916,7 @@
       },
       {
         "action": "workspace.close_project",
-        "description": "Close an explicit project through the native workspace and verify it is no longer loaded.",
+        "description": "Close an explicit project (project_path, or project_handle from workspace.inspect for a project outside the work roots, never saved) through the native workspace and verify it is no longer loaded.",
         "family": "workspace",
         "maturity": "available",
         "mutating": true
@@ -2929,8 +2964,8 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:eebda2504fc8c7c21e820f47b4320e94d81e46ccfc4b87f02a01cafd635e8a03",
-    "host_sha256": "sha256:5d4798938ac2f8ee91fe1a7233cfd7f1f528904998b867074a2b6f192f433648",
+    "content_hash": "sha256:f1b59f77692dffffa563d4b45d0bd620c990654e2e94d9a4e61020a35f858929",
+    "host_sha256": "sha256:1609405a60da6024d1695d5c08135d6aa8ad6435afb804119261fedb1f5fe1e5",
     "native_modules": [
       {
         "name": "Altium.Dxf.dll",
@@ -2988,12 +3023,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:17566c1625be7479b7ada454850bec339396c637d5961315e53daec122008fd2",
+    "provider_data_sha256": "sha256:0cef1979cea69aa365f78e207613eec72658b9609da1a7ecfa2b61b21f20b620",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:5c43882445b7d8263fc8cddec29688370f9bf0a60951a3ac56885867294ddd72"
+    "worker_sha256": "sha256:ca110fa5adc4b590340fa841b441ea344a116b0be835622cf93c5c7cad307df6"
   },
-  "provider_fingerprint": "sha256:eebda2504fc8c7c21e820f47b4320e94d81e46ccfc4b87f02a01cafd635e8a03",
+  "provider_fingerprint": "sha256:f1b59f77692dffffa563d4b45d0bd620c990654e2e94d9a4e61020a35f858929",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }

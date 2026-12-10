@@ -208,6 +208,10 @@ internal static partial class CamVerificationActions
                     path
                 });
         }
+        // Gerber/drill inputs are not lifecycle document kinds, so params.path does not declare them: lease the file
+        // before opening it, or reconciliation closes it as unexpected and fails the job with UNEXPECTED_DOCUMENT_OPENED
+        // (live 26.12, O06-CENSUS-LIVE1 / CAM-ABI-LIVE1). Leased, it is job-owned and closed by the lifecycle.
+        AutomationModule.LeaseDocumentPaths([path]);
         return IClientHelper.OpenDocument(client, "CAMtastic", path) ?? throw new ApiException(422, "CAM_DOCUMENT_OPEN_FAILED", path);
     }
 

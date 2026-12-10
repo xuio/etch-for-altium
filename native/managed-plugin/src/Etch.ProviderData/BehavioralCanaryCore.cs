@@ -32,7 +32,7 @@ public static class BehavioralCanaryCore
     public static JsonObject ValidateForNativeModules(JsonObject receipt, string expectedNativeModulesSha256)
     {
         ProviderDocuments.RequireStamped(receipt, Schema);
-        if (receipt["native_modules_sha256"]?.GetValue<string>() != expectedNativeModulesSha256)
+        if (!FileSha256.Matches(expectedNativeModulesSha256, receipt["native_modules_sha256"]?.GetValue<string>()))
             throw new InvalidDataException("Behavioral canary receipt was produced on different Altium modules.");
         var result = ValidateCases(receipt, receipt["provider_fingerprint"]?.GetValue<string>() ?? "");
         result["native_modules_sha256"] = expectedNativeModulesSha256;

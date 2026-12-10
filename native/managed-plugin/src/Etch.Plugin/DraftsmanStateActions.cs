@@ -113,7 +113,7 @@ internal static class DraftsmanStateActions
         OutputFolders.Prepare(parameters, config, "journal_path", "receipt_path", "attribution_ledger_path", "pdf_path", "artifact_path");
         using var stateLock = ProviderStateLock.Acquire(input.Path, "design.draftsman.apply");
         var fresh = Build(input);
-        if (saved["content_hash"]?.GetValue<string>() != expected || fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
+        if (!FileSha256.Matches(expected, saved["content_hash"]?.GetValue<string>()) || !FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "DRAFTSMAN_PLAN_STALE", "Saved and freshly reproduced Draftsman plans differ.");
         if ((fresh["blockers"]?.AsArray().Count ?? 0) != 0)
             throw new ApiException(409, "DRAFTSMAN_PLAN_BLOCKED", "Draftsman plan has blockers.", fresh["blockers"]?.DeepClone());

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -14,7 +15,7 @@ internal static class PcbConstructionActions
         var path = Path(parameters);
         var expected = Required(parameters, "expected_sha256");
         var input = Hash(path);
-        if (input != expected)
+        if (!FileSha256.Matches(expected, input))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,

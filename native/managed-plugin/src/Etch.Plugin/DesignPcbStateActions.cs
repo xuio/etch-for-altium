@@ -68,8 +68,8 @@ internal static class DesignPcbStateActions
         using var stateLock = ProviderStateLock.Acquire(input.Path, "design.pcb.apply");
 
         var (freshPlan, request) = Build(input, candidateTarget: candidateTarget && input.ApprovalLedgerPath is null);
-        if (freshPlan["content_hash"]?.GetValue<string>() != expectedPlanHash
-            || savedPlan["content_hash"]?.GetValue<string>() != expectedPlanHash
+        if (!FileSha256.Matches(expectedPlanHash, freshPlan["content_hash"]?.GetValue<string>())
+            || !FileSha256.Matches(expectedPlanHash, savedPlan["content_hash"]?.GetValue<string>())
             || !JsonNode.DeepEquals(savedPlan, freshPlan))
             throw new ApiException(409, "DESIGN_PLAN_STALE", "Saved, recomputed and expected plan identities must match exactly.",
                 new

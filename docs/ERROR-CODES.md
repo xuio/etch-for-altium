@@ -41,6 +41,12 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CONSTRAINT_DELETE_CM_UNSUPPORTED` | no | none: the public API cannot remove a rule from a Constraint Manager board's constraint data; remove it in the Constraint Manager UI (classic boards: pcb.rules.apply) |
 | `CONSTRAINT_DELETE_VALUES_FORBIDDEN` | no | none: op delete removes the whole rule; send it without params.values (params.kind is optional and only checked) |
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
+| `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |
+| `DBLIB_FILE_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `DBLIB_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
+| `DBLIB_NOT_AVAILABLE` | no | none: Altium returned no database library document for the path; check that the .DbLib opens in Altium (and its database provider is installed) |
+| `DBLIB_SVN_REFUSED` | no | none: an SVN database library needs a repository checkout and credentials; etch reads local .DbLib files only |
+| `DBLIB_VAULT_REFUSED` | no | none: Workspace/vault database libraries need a sign-in; etch reads local .DbLib files only |
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `DRAFTSMAN_ANCHOR_NOT_FOUND` | no | none: move start_mm/end_mm onto a board-view point (outline vertex, pad or hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet |
 | `DRAFTSMAN_ANGULAR_LINES_PARALLEL` | no | none: move line1_mm/line2_mm onto two board-view lines that meet at an angle (not parallel, not the same line) |
@@ -57,6 +63,12 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `IPC_CSV_UNTERMINATED_QUOTE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `JOB_RESTART_ROLLBACK_NEEDS_ATTENTION` | no | none: the host restarted during a writing job and a file it wrote was changed since or lost its backup, so it was left as found; compare details.files (path, backup, hashes) and restore or keep each file by hand |
 | `JOB_WAIT_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
+| `LIBRARY_CMPLIB_FILE_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `LIBRARY_CMPLIB_HASH_MISMATCH` | no | none: if_hash differs from the file's lower-case sha256; re-read the file and pass the current hash |
+| `LIBRARY_CMPLIB_LOAD_FAILED` | no | none: Altium could not load the .CmpLib into a component set; check that it opens in the Altium CmpLib editor |
+| `LIBRARY_CMPLIB_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
+| `LIBRARY_CMPLIB_NOT_AVAILABLE` | no | none: the component library manager is not loaded in this Altium instance |
+| `LIBRARY_CMPLIB_VAULT_REFUSED` | no | none: Workspace/vault component libraries need a sign-in; etch reads local .CmpLib files only |
 | `LIBRARY_PASTE_PERCENT_PAD_ONLY` | no | none: Altium keeps a paste-mask percent on pads only; on a fill, region or track use paste_mask_expansion_mode manual or rule (details.unique_id) |
 | `MBA_EXPORT_FORMAT_DIALOG_BOUND` | no | none: Altium writes this format only through its save dialog; use format step or parasolid |
 | `PAD_OFFSET_ONE_PER_PAD` | no | none: a pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to offset_x_internal/offset_y_internal |
@@ -74,6 +86,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |
 | `RESULT_TOO_LARGE` | no | none: the reply could not be spilled to disk; free space in the etch state folder |
+| `REUSE_PCB_DESIGNATOR_MAP` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `SCAFFOLD_TEMPLATE_NOT_FOUND` | no | none: the resolved scaffold template (details.resolved) does not exist; put the template there or name an existing one and plan again |
 | `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` | no | none: a scaffold or sheet-book template must be a full path under an allowed root or a plain name under etch's template root (details.template_root); correct the template and plan again |

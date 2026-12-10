@@ -14,7 +14,7 @@ internal static class SchLibMutationActions
     {
         var request = Parse(parameters);
         var actual = HashFile(request.Path);
-        if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(request.ExpectedSha256, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Library changed after inspection.", new
             {
                 expected = request.ExpectedSha256,
@@ -38,7 +38,7 @@ internal static class SchLibMutationActions
         using var profMutation = Prof.Span("library.mutation.schlib");
         var request = Parse(parameters);
         var actual = HashFile(request.Path);
-        if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(request.ExpectedSha256, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Library changed after inspection.", new
             {
                 expected = request.ExpectedSha256,

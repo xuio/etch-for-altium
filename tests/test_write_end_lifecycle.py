@@ -38,7 +38,8 @@ def test_end_resource_never_throws_and_reports_its_state():
     assert "var step = ChangeSetEndCore.EndFailed;" in end and "EndReport(resource, step, flagCleared, error.Message)" in end
     assert end.index("step = ChangeSetEndCore.ReopenFailed;") < end.index("IClientHelper.OpenDocument(")
     assert end.index("step = ChangeSetEndCore.CloseFailed;") < end.index("Close(client, resource.path)")
-    assert end.index("Equals(expectedHash") < end.index("SetModified(false)")
+    # Flag clears only when the file still has the expected hash (FileSha256.Matches: case-insensitive, prefix-aware).
+    assert end.index("FileSha256.Matches(expectedHash, HashFile(resource.path))") < end.index("SetModified(false)")
     assert "DoSafeFileSave" not in end
     assert 'throw new ApiException(400, "DUPLICATE_RESOURCE_PATH", path)' in _body(text, "private static Resource[] ReadResources(")
 

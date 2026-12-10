@@ -92,8 +92,8 @@ def workspace_close_documents(
 
 
 # workspace.close_project  effect=write-host
-def workspace_close_project(*, project_path: str) -> dict[str, Any]:
-    """Close an explicit project through the native workspace and verify it is no longer loaded."""
+def workspace_close_project(*, project_path: str, project_handle: str = ...) -> dict[str, Any]:
+    """Close an explicit project (project_path, or project_handle from workspace.inspect for a project outside the work..."""
 
 
 # workspace.inspect  effect=read
