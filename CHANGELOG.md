@@ -9,6 +9,11 @@ which always share one version number.
 - `schematic.inspect` names where a read dirtied the sheet (INSPECT-DIRTY): a `READ_ONLY_INSPECTION_MUTATED_FILE`
   error now carries `details.evidence.first_modified_flag_step` (primitive index, object id, getter step, last clean
   step). Live it pointed at the signal-harness type getter on a sheet whose harness type was not yet stored.
+- `design.pcb.apply` move: board tracks Altium drags or re-IDs on the moved part's own pad nets are accepted when
+  the segment geometry is unchanged or every changed segment touches a moved pad (+0.01 mm); listed as receipt
+  `pad_net_changes` (address, net, counts). All other churn stays UNRELATED_BOARD_CHURN (CHURN-1).
+- `etch pull --only` with a relative path resolves against `ETCH_CALLER_CWD` (wrappers export it), else the
+  cwd; a relative ETCH_CALLER_CWD is refused (CALLER_CWD_INVALID) (CHURN-1).
 - Sparse PcbDoc patch: component family (OWN-7). `etch pull Board.PcbDoc --select C14 --only FILE` selects a
   placed component by designator; the patch moves, turns or flips it (`at` as unit strings, `rotation` in degrees,
   `side`), and `etch release plan/apply Board.PcbDoc FILE` plans one component update plus a
@@ -17,6 +22,13 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- Error and receipt friction from the benchmark lanes (UX-1). `PATH_TYPE_UNSUPPORTED` (CLI `etch pull`, MCP
+  `etch_pull`) quotes the full path, lists the pullable suffixes and, for a path without a suffix, says a shell
+  `echo` stops at a backslash-c (a VM path through `\ckptlive` arrived cut; etch itself accepts it). A forced
+  `rollback-copper` names the overwritten board as `discarded_sha256`. A scoped copper pull with nets in `missing`
+  adds `copper.missing_hint` (plan-copper plans them as adds). A plan `preserve` of an edited `observe`/`imported`
+  resource says to set `"ownership": "managed"`. Registry hints for `PATH_TYPE_UNSUPPORTED` and
+  `INSPECTION_PARAMETER_RENAMED` (names `page_limit`).
 - `etch copper check` / `etch_copper_check` match a native DRC of BENCH1 for mask slivers (109/109) and unrouted
   nets (28/28), 0 native-only rows (CHECK-2): nets with context pads but no copper are checked (UnRoutedNet per
   context connection), pad/pad mask slivers are checked by default (`--pad-pairs` now only adds pad/pad clearance),

@@ -218,6 +218,10 @@ def plan(desired: dict, observed: dict, prior_state: dict | None = None,
             verb, reason = "preserve", "unmanaged native resource"
         elif ownership in {"imported", "observe"}:
             verb, reason = "preserve", f"ownership mode {ownership}"
+            if _changed(want, have, ignored):
+                # UX-1 (BUILD5E): an edit to an observed resource is not applied; say how to make it count.
+                reason += ('; the desired resource differs from the board and is not applied: set "ownership": '
+                           '"managed" on it to apply the edit')
         elif _changed(want, have, ignored):
             if old is not None and _changed(old, have, ignored) and _changed(old, want, ignored):
                 verb, reason = "conflict", "desired and native state both changed"
