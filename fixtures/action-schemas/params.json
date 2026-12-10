@@ -278,6 +278,8 @@
  "pcb.via_fence.plan":{"managed_prefix":"<managed_prefix>","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","generators":[]},
  "pcb.via_types.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.via_types.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
+ "pcb.padvia_links.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","limit":200},
+ "library.pvlib.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PvLib"},
  "pcb.via_types.plan":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.xsignals.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.xsignals.plan":{"between_components":["U1","J1"],"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},

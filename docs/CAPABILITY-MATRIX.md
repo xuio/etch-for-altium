@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **421**.
+Total actions: **423**.
 
 ## connectivity
 
@@ -250,6 +250,7 @@ Total actions: **421**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `library.pvlib.inspect` | `available` | no | yes | Inspect a .PvLib pad/via library: templates with kind, sizes, revision and a content hash; read-only. |
 | `pcb.board_regions.apply` | `available` | yes | yes | Hash-bound apply of the pcb.board_regions.plan request: create/delete split lines (Altium rebuilds the regions on reopen; split first, assign region sub-stacks in a second apply), create/remove layer sub-stacks and set their flex flag and layers (create first, assign in a second apply); then save, reopen, re-plan to empty and restore otherwise. |
 | `pcb.board_regions.inspect` | `available` | no | yes | Read rigid-flex board regions (name, layer sub-stack, flex, priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. |
 | `pcb.board_regions.plan` | `available` | no | yes | Plan rigid-flex board regions: split_lines (the full desired set of outline split lines, board-origin from_mm/to_mm), layer_stacks (the full desired set of layer sub-stacks [{name, flex, layers}]) and/or regions [{at_mm, layer_stack (sub-stack name or id)}]; changes and blockers, no writes. |
@@ -258,6 +259,7 @@ Total actions: **421**.
 | `pcb.drill_pairs.apply` | `available` | yes | yes | Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification; every pair needs {start_layer, stop_layer, kind} and a non-empty substack_ids (native layer-stack substack ids, as pcb.drill_pairs.inspect lists them). |
 | `pcb.drill_pairs.inspect` | `available` | no | yes | Inspect exact native regular, microvia, backdrill and counterhole layer-pair topology, plot flags and substack membership. |
 | `pcb.holes.inspect` | `available` | no | yes | Inspect per-hole back drilling (stop layers, unused stubs, oversize), counterholes on pads and vias, and the back-drilling rules. |
+| `pcb.padvia_links.inspect` | `available` | no | yes | Inspect pad/via template links: linked, unlinked, out_of_date, missing_template per pad and via; read-only. |
 | `pcb.via_types.apply` | `available` | yes | yes | Hash-bound apply of the pcb.via_types.plan request: creates drill pairs and sets via low/high layers, then saves, reopens, re-plans to empty and restores the file otherwise. |
 | `pcb.via_types.inspect` | `available` | no | yes | Inspect the layer-stack via types (native drill pairs); with the vias that use each, the via spans that have no type yet, and the pad/via template links. |
 | `pcb.via_types.plan` | `available` | no | yes | Plan via-type changes: create types {start_layer, stop_layer, kind}, from_used (one type per used via span without one) and assign vias (net or at_mm [x, y], board millimetres from the board origin) to a span; read-only. |

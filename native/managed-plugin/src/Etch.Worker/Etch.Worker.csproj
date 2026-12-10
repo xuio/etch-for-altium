@@ -188,6 +188,7 @@
     <Compile Include="..\Etch.Plugin\PcbConstructionActions.cs" Link="PcbConstructionActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbDrillActions.cs" Link="PcbDrillActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbHoleActions.cs" Link="PcbHoleActions.cs" />
+    <Compile Include="..\Etch.Plugin\PadViaLibraryActions.cs" Link="PadViaLibraryActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbBoardRegionActions.cs" Link="PcbBoardRegionActions.cs" />
     <Compile Include="..\Etch.Plugin\BoardSetupActions.cs" Link="BoardSetupActions.cs" />
     <Compile Include="..\Etch.Plugin\McadActions.cs" Link="McadActions.cs" />

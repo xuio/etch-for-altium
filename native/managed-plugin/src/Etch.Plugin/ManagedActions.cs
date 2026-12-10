@@ -383,6 +383,8 @@ internal static class ManagedActions
         "pcb.testpoints.release" => PcbTopologyActions.TestpointsRelease(client, parameters),
         "pcb.drill_pairs.inspect" => PcbDrillActions.Inspect(client, parameters),
         "pcb.via_types.inspect" => PcbHoleActions.ViaTypesInspect(client, parameters),
+        "pcb.padvia_links.inspect" => PadViaLibraryActions.LinksInspect(client, parameters),
+        "library.pvlib.inspect" => PadViaLibraryActions.PvLibInspect(client, parameters),
         "pcb.via_types.plan" => PcbHoleActions.ViaTypesPlan(client, parameters),
         "pcb.via_types.apply" => PcbHoleActions.ViaTypesApply(client, parameters),
         "pcb.holes.inspect" => PcbHoleActions.HolesInspect(client, parameters),
