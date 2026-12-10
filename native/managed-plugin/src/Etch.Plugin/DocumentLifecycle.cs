@@ -718,7 +718,7 @@ internal static class WarmDocuments
     private sealed record Entry(string Path, long Length, long LastWriteTicks, DateTimeOffset Since);
     private static readonly Dictionary<string, Entry> Entries = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan MaximumAge = TimeSpan.FromMinutes(30);
-    private static readonly string[] Actions = ["pcb.eco.plan", "pcb.eco_from_schematic", "outjob.run"];
+    private static readonly string[] Actions = ["pcb.eco.plan", "pcb.eco_from_schematic", "outjob.run", "release.run"];
 
     internal static bool Eligible(string action, string path) => Actions.Contains(action) && ServerConfig.IsDailyWorkPath(path);
 

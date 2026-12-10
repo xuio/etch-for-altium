@@ -144,6 +144,49 @@ public static class ProjectPackageCore
     }
 
     /// <summary>Re-read a bundle: the entry set must equal the manifest's file list and every entry its size and hash.</summary>
+    /// <summary>Target checks for the native packager: a new .zip outside the project folder.</summary>
+    public static void CheckNativeTarget(string projectFile, string archivePath)
+    {
+        projectFile = Path.GetFullPath(projectFile);
+        archivePath = Path.GetFullPath(archivePath);
+        if (!File.Exists(projectFile))
+            throw new ProjectPackageException(404, "PROJECT_FILE_NOT_FOUND", projectFile);
+        if (!archivePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            throw new ProjectPackageException(400, "PACKAGE_PATH_INVALID", "archive_path must end in .zip.");
+        if (File.Exists(archivePath) || Directory.Exists(archivePath))
+            throw new ProjectPackageException(409, "PACKAGE_EXISTS", "archive_path already exists; a package is never overwritten.", new { archive_path = archivePath });
+        if (Inside(archivePath, Path.GetDirectoryName(projectFile)!))
+            throw new ProjectPackageException(400, "PACKAGE_INSIDE_PROJECT", "archive_path must be outside the folder that holds the project.");
+    }
+
+    /// <summary>Read back a zip written by Altium's Project Packager: every entry name is relative and stays inside
+    /// the archive, and the project file and every member document are present (matched by file name).</summary>
+    public static JsonObject InspectNative(string archivePath, string projectFile, IReadOnlyList<string> memberPaths)
+    {
+        if (!File.Exists(archivePath))
+            throw new ProjectPackageException(422, "PACKAGE_NATIVE_NO_ARCHIVE", "The native packager wrote no archive.");
+        string[] entries;
+        using (var zip = ZipFile.OpenRead(archivePath))
+            entries = zip.Entries.Where(entry => entry.FullName.Length != 0 && !entry.FullName.EndsWith('/')).Select(entry => entry.FullName.Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
+        var unsafeEntries = entries.Where(name => name.StartsWith('/') || name.Contains(':') || name.Split('/').Contains("..")).ToArray();
+        if (unsafeEntries.Length != 0)
+            throw new ProjectPackageException(422, "PACKAGE_NATIVE_ENTRY_UNSAFE", "The archive holds entries that leave its root.", new { entries = unsafeEntries });
+        var names = entries.ToLookup(name => name[(name.LastIndexOf('/') + 1)..], StringComparer.OrdinalIgnoreCase);
+        var projectName = Path.GetFileName(projectFile);
+        var missing = new[] { projectFile }.Concat(memberPaths).Select(Path.GetFileName).Where(name => !names.Contains(name!)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (missing.Length != 0)
+            throw new ProjectPackageException(422, "PACKAGE_NATIVE_INCOMPLETE", "The archive lacks project files.", new { missing });
+        return new JsonObject
+        {
+            ["archive_sha256"] = FileSha256.Prefixed(archivePath),
+            ["archive_size"] = new FileInfo(archivePath).Length,
+            ["entry_count"] = entries.Length,
+            ["entries"] = new JsonArray(entries.Select(name => (JsonNode)JsonValue.Create(name)!).ToArray()),
+            ["project_entry"] = names[projectName].First(),
+            ["missing_members"] = new JsonArray()
+        };
+    }
+
     public static JsonObject Verify(string archivePath)
     {
         using var zip = ZipFile.OpenRead(archivePath);

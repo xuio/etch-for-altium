@@ -1778,8 +1778,8 @@ widen what a request may do.
   `DM_ClearParameters` / `DM_AddParameter` calls and verified by re-pull.
 
   `project.package.apply` makes a release bundle of a saved project. Altium's
-  Project Packager (`WorkspaceManager:Archive`) is a wizard dialog with no typed
-  or dialog-free route, so etch builds the bundle itself: the member list comes
+  Project Packager wizard (`WorkspaceManager:Archive`) is not used; by default
+  (`engine: "etch"`) etch builds the bundle itself: the member list comes
   from the native project model (every non-virtual logical document; SchLib,
   PcbLib, IntLib and 3D libraries are role `library`; `library_paths` adds
   libraries the project uses without listing them), the files are copied from
@@ -1803,6 +1803,26 @@ widen what a request may do.
   empty folder in the work root, refusing entry names that are rooted, carry a
   drive or `..` segment, or leave the destination; it returns the unpacked
   `project_path`, which opens and exports like the original.
+  `engine: "native"` instead calls Altium's packager through the typed
+  `IWSM_Workspace.DM_CreateProjectPackage(project, config)` with a fixed managed
+  `IProjectPackagerConfig` (archive name only; no absolute paths, generated
+  outputs, history, EDIF, project tree or server unlink; Altium's setters are
+  ignored). It takes no `outputs_directory` or `library_paths`
+  (`PACKAGE_NATIVE_PARAM_UNSUPPORTED`). No dialog allow-list is started (the global
+  monitor still fails modals closed): a new visible window fails the action
+  (`PACKAGE_NATIVE_WINDOW`,
+  window closed with WM_CLOSE, archive removed). Sources are hashed before and
+  after (`PACKAGE_MUTATED_FILE`), and the zip is read back: relative entries
+  only (`PACKAGE_NATIVE_ENTRY_UNSAFE`), project file and every member present by
+  name (`PACKAGE_NATIVE_INCOMPLETE`). The receipt lists entries, size and SHA-256.
+  Altium gets the archive file name only; the zip it writes in the project folder
+  (or its parent) is moved to `archive_path`. The call has a hard 90 s time limit:
+  a watchdog aborts the config (every later getter throws E_ABORT), closes any new
+  window with WM_CLOSE and fails with 504 `PACKAGE_NATIVE_TIMEOUT`, the archive
+  removed; the error and the receipt list the config getters Altium called
+  (`getters`) and `time_limit_s`. `engine: "native"` is opt-in and unproven live
+  (one earlier full-path call hung in `DM_CreateProjectPackage`); `engine: "etch"`
+  stays the default.
 
   `release.run` is the promoted generated-artifact gate. It requires a dedicated
   empty candidate root, exact project/OutJob/container bindings, declared source
@@ -1811,7 +1831,12 @@ widen what a request may do.
   for Gerber/X2, ODB++, drill, IPC-356, pick/place, testpoint, BOM, PDF,
   assembly and generation-report families, then recorded in a content-addressed
   ledger. Missing, stale, duplicate, unexpected, escaping, reparse-point or
-  zero-byte files fail closed. Publication ends at the local hash-bound folder.
+  zero-byte files fail closed, except an `expected_paths` entry given as
+  `{"path": ..., "allow_empty": true}` (for example a macro `APR_LIB` Altium
+  writes empty): that file is recorded in the ledger with `"declared_empty":
+  true`, and the verifier accepts zero bytes only with that flag. A failed
+  `release.run` closes every document the job opened (only a successful run keeps
+  them warm, like `outjob.run`). Publication ends at the local hash-bound folder.
   Native generation is a temporary transaction: the provider preserves the
   owning OutJob variant scope/name and restores the exact authored compound-file
   bytes after Altium has emitted and validated the artifacts. A post-release

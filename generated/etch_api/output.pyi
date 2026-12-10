@@ -141,6 +141,7 @@ def project_package_apply(
     *,
     archive_path: str,
     project_path: str,
+    engine: str = ...,
     library_paths: list[Any] = ...,
     outputs_directory: str = ...,
 ) -> dict[str, Any]:
@@ -156,7 +157,7 @@ def project_package_unpack(*, archive_path: str, destination: str) -> dict[str, 
 def release_run(
     *,
     artifact_path: str,
-    expected_paths: list[str],
+    expected_paths: list[Any],
     expected_products: list[Any],
     output_directory: str,
     output_kind: str,

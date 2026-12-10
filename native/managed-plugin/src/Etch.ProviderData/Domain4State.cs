@@ -97,8 +97,9 @@ public static class Domain4State
         var root = Path.GetFullPath(RequiredString(request, "artifact_root"));
         if (!Directory.Exists(root))
             throw new DirectoryNotFoundException(root);
-        var expected = request["expected_paths"]?.AsArray().Select(item => item?.GetValue<string>() ?? throw new InvalidDataException("Expected path must be a string."))
-            .Select(NormalizeRelativePath).ToArray() ?? throw new InvalidDataException("Artifact request requires expected_paths.");
+        var allowEmpty = new HashSet<string>(StringComparer.Ordinal);
+        var expected = request["expected_paths"]?.AsArray().Select(item => ExpectedPathEntry(item, allowEmpty))
+            .ToArray() ?? throw new InvalidDataException("Artifact request requires expected_paths.");
         if (expected.Length == 0 || expected.Distinct(StringComparer.Ordinal).Count() != expected.Length)
             throw new InvalidDataException("Expected artifact paths must be nonempty and unique.");
         var actual = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Select(path => Path.GetRelativePath(root, path).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
@@ -111,15 +112,18 @@ public static class Domain4State
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidDataException("Artifact symlinks/reparse points are forbidden: " + relative);
             var info = new FileInfo(path);
-            if (info.Length == 0)
+            if (info.Length == 0 && !allowEmpty.Contains(relative))
                 throw new InvalidDataException("Zero-byte artifact: " + relative);
-            artifacts.Add(new JsonObject
+            var artifact = new JsonObject
             {
                 ["relative_path"] = relative,
                 ["media_type"] = MediaType(path),
                 ["bytes"] = info.Length,
                 ["sha256"] = HashFile(path)
-            });
+            };
+            if (info.Length == 0)
+                artifact["declared_empty"] = true;
+            artifacts.Add(artifact);
         }
         var ledger = new JsonObject
         {
@@ -138,6 +142,25 @@ public static class Domain4State
         return ledger;
     }
 
+    /// <summary>One expected_paths entry: a relative path, or {"path": ..., "allow_empty": true|false}. allow_empty
+    /// (P06 ruling) admits a zero-byte artifact, which the ledger then records as declared_empty.</summary>
+    public static string ExpectedPathEntry(JsonNode? item, ISet<string> allowEmpty)
+    {
+        if (item is JsonObject entry)
+        {
+            RequireOnly(entry, "expected path entry", "path", "allow_empty");
+            var path = NormalizeRelativePath(RequiredString(entry, "path"));
+            var flag = entry["allow_empty"] is null ? false
+                : entry["allow_empty"] is JsonValue value && value.TryGetValue<bool>(out var allowed) ? allowed
+                : throw new InvalidDataException("allow_empty must be a boolean.");
+            if (flag)
+                allowEmpty.Add(path);
+            return path;
+        }
+        return NormalizeRelativePath(item is JsonValue text && text.TryGetValue<string>(out var raw) ? raw
+            : throw new InvalidDataException("Expected path must be a string or an object."));
+    }
+
     public static JsonObject VerifyArtifactLedger(JsonObject ledger, bool rehashFiles)
     {
         RequireOnly(ledger, "artifact ledger", "schema", "version", "run_id", "source", "generator", "variant", "artifact_root", "started_utc", "finished_utc", "artifacts", "content_hash");
@@ -153,12 +176,15 @@ public static class Domain4State
         foreach (var item in ledger["artifacts"]?.AsArray() ?? throw new InvalidDataException("Artifact ledger requires artifacts."))
         {
             var artifact = item as JsonObject ?? throw new InvalidDataException("Artifact entry must be an object.");
-            RequireOnly(artifact, "artifact entry", "relative_path", "media_type", "bytes", "sha256");
+            RequireOnly(artifact, "artifact entry", "relative_path", "media_type", "bytes", "sha256", "declared_empty");
             var relative = NormalizeRelativePath(RequiredString(artifact, "relative_path"));
             if (!paths.Add(relative))
                 throw new InvalidDataException("Duplicate artifact path: " + relative);
             var declaredBytes = artifact["bytes"]?.GetValue<long>() ?? throw new InvalidDataException("Artifact entry requires bytes.");
-            if (declaredBytes <= 0)
+            var declaredEmpty = artifact["declared_empty"] is JsonValue empty && empty.TryGetValue<bool>(out var isEmpty) && isEmpty;
+            if (artifact["declared_empty"] is not null && !(declaredEmpty && declaredBytes == 0))
+                throw new InvalidDataException("declared_empty is only valid as true on a zero-byte artifact.");
+            if (declaredBytes <= 0 && !declaredEmpty)
                 throw new InvalidDataException("Artifact bytes must be positive.");
             RequireHash(artifact, "sha256");
             if (rehashFiles)
