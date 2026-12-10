@@ -5554,7 +5554,7 @@ A project with more than one PcbDoc (a board and its panel) refuses the project-
 (`PROJECT_PCB_AMBIGUOUS`); give the PCB output an explicit `source` (the full path of a PcbDoc in the project,
 `OUTPUT_SOURCE_NOT_IN_PROJECT` otherwise). It is stored as that full path and kept by the re-plan.
 
-#### Output families (`kind: netlist | report | validation | print`)
+#### Output families (`kind: netlist | report | validation | print | mcad | export`)
 
 An `outputs` entry `{kind: <family>, type, name?, container?, settings?}` creates one of Altium's registered
 outputers by its stock registration (category, generator and default output name), so the OutJob looks as if the
@@ -5592,17 +5592,24 @@ supported ones.
   back as `ExportSTEP` and a DXF output as `AutoCAD PCB`; both count as the same generator. `pcb.export` with
   `format` `parasolid`, `vrml` or `idf` plus `project_path`, `outjob_path`, `output_directory` and `output_medium` runs
   such an OutJob (`dxf` keeps its own route with a DXF readback).
+- Not offered (refused by plan/apply with 400 `OUTJOB_OUTPUT_NOT_RUNNABLE`, the message naming the reason,
+  `details.type` the requested type): `save-as-export-pcb` and `save-as-export-schematic` (`Save As/Export PCB` /
+  `Save As/Export Schematic`, Altium's Universal Exporter: a new one stores no export format, and run live it
+  generated no file and raised a native error), `gost-bom` (`GOSTBOM`) and `ansys-edb` (`AnsysEDB`). `outjob.run`
+  refuses a container holding any of them, also one an existing Altium OutJob already carries (below).
 
 Not offered: the board stack report and BOM checks (Altium 26.12's outputer factory refuses both registrations;
 `bom.validate` covers the BOM checks), and two outputs Altium accepts but that wrote no file live (`Files Generated: 0`
 in the status report, each in its own container): the Racal netlist and the component cross reference report. Also
 not offered: the power-plane print set, the harness layout drawing print and the 3D PDF (`PDF3D`). Run live, each in a
 PDF container, all three raised an Altium `Error` message box that blocks Altium until its process is restarted (the dialog monitor
-records a `DIALOG_POLICY_UNKNOWN` incident and hard-stops the instance; etch never clicks the box). `outjob.run` (also
+records a `DIALOG_POLICY_UNKNOWN` incident and hard-stops the instance; etch never clicks the box). Nor GOST BOM
+(`GOSTBOM`/`GOST BOM`: its run failed in Altium's output batch with COMException "Interface not supported") or Ansys
+EDB (`AnsysEDB`: its run opened Altium's modal "Select Folder" window and the job failed). `outjob.run` (also
 through `bom.export`, `change_set.apply`, `design.state.apply`) refuses a container that holds one of them in the saved
-OutJob (native type `Plane`, `Harness Layout Drawing Print` or `PDF3D` with a non-zero `OutputEnabled{n}_OutputMedium{m}`, whatever
+OutJob (native type `Plane`, `Harness Layout Drawing Print`, `PDF3D`, `GOSTBOM`, `GOST BOM` or `AnsysEDB` with a non-zero `OutputEnabled{n}_OutputMedium{m}`, whatever
 its global enable flag) with 422 `OUTJOB_OUTPUT_NOT_RUNNABLE` before it compiles or runs anything; `details.output_medium`
-and `details.outputs` (`index`, `name`, `native_type`, `type`). Remove the output from that container, or move it to a
+and `details.outputs` (`index`, `name`, `native_type`, `type`, `reason`). Remove the output from that container, or move it to a
 container of its own and run that one in Altium by hand.
 Several outputs for one missing container plan one `add-container`.
 

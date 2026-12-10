@@ -127,6 +127,19 @@ which always share one version number.
   (COM `SCHInterfaces.IGraphicalObject` first, since the SDK iterator returns COM RCWs; engine
   `SchGraphicalObject` second), with backup, close/reopen readback and byte-exact rollback. New errors `UNION_*` (plan refusals) and
   `SCH_UNION_WRITE_UNAVAILABLE`, `SCH_UNION_READBACK_MISMATCH`, `SCH_UNION_APPLY_ROLLED_BACK`.
+- `outjob.outputs.plan`/`apply` create four more outputs, all with Altium's defaults and no settings
+  (`OUTPUT_SETTINGS_NOT_TYPED` refuses any): `report`/`gost-bom` (GOST BOM), and a new `export` family with
+  `ansys-edb`, `save-as-export-pcb` and `save-as-export-schematic` (Altium's Universal Exporter). The Save As/Export
+  format is not typed (`format` is refused); the apply readback of those two lists the outputer's `stored_parameters`.
+- Fixed (OUTJOB-KINDS-FIX2, live findings): `save-as-export-pcb`/`-schematic` apply no longer rolls back with
+  `OUTJOB_OUTPUT_NOT_READ_BACK` (Altium reads both back as `Universal Exporter`). `gost-bom` and `ansys-edb` are no
+  longer offered: run live, GOST BOM failed with COMException "Interface not supported" and Ansys EDB opened a modal
+  "Select Folder" window; `outjob.run` refuses a container holding either with `OUTJOB_OUTPUT_NOT_RUNNABLE`, whose
+  `details.outputs` now carry a `reason` per output.
+- Fixed (OUTJOB-KINDS-FIX1, live finding): `save-as-export-pcb`/`-schematic` are no longer offered: a new Save As/Export
+  output stores no export format, and run live it generated no file ("Files Generated : 0") and raised a native
+  error. `outjob.outputs.plan`/`apply` now refuse any not-runnable type (these two, `gost-bom`, `ansys-edb`) with 400
+  `OUTJOB_OUTPUT_NOT_RUNNABLE` naming the reason, and `outjob.run` refuses a container holding a Save As/Export output.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without

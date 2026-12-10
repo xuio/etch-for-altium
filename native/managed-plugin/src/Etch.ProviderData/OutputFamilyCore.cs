@@ -18,9 +18,14 @@ public static class OutputFamilyCore
     /// (".WirDoc", ".LdrDoc", ".BomDoc"). <paramref name="Aliases"/>: generator names Altium reports back for the
     /// created outputer when they differ from the factory name. <paramref name="Writes"/>: the extensions of the
     /// <c>&lt;project&gt;.&lt;ext&gt;</c> files the member writes into a folder container (two members that write the same
-    /// extension in one container overwrite each other's file); null when the file name is the member's own.</summary>
+    /// extension in one container overwrite each other's file); null when the file name is the member's own.
+    /// <paramref name="Untyped"/>: why the member takes no settings at all (any setting is refused with
+    /// <c>OUTPUT_SETTINGS_NOT_TYPED</c> and this reason); null for members whose settings are named one by one.
+    /// <paramref name="ReadbackParameters"/>: the apply readback lists the outputer's stored parameters
+    /// (<see cref="StoredParameters"/>), to show how Altium stores a choice etch does not type.</summary>
     public sealed record Member(string Family, string Type, string Category, string Generator, string View, string Source,
-        string MediumKind, string Medium, string? Record = null, string[]? Aliases = null, Setting[]? Settings = null, string[]? Writes = null);
+        string MediumKind, string Medium, string? Record = null, string[]? Aliases = null, Setting[]? Settings = null, string[]? Writes = null,
+        string? Untyped = null, bool ReadbackParameters = false);
 
     private const string Files = "Generate Files";
     private const string Folder = "Folder Structure";
@@ -75,6 +80,8 @@ public static class OutputFamilyCore
         // BOM_ReportManufacturing (Files Generated 0 on PCB and harness projects). BOM_Violations is BOMViolations.OUT (DocumentKind BOM).
         // Altium 26.12's factory refuses the "Report Board Stack" registration under both of its names, so it is not offered.
         new("report", "test-points", "Assembly", "Test Points For Assembly", "Test Point Report", "pcb", Files, Folder, TestPointRecord, ["Test Points"], TestPointSettings),
+        // GOST BOM (GOSTBOM.OUT, OUT_GOSTBOM) is not offered: run live its output batch failed with COMException
+        // "Interface not supported" (see NotRunnable).
 
         new("validation", "drc", "Validation", "Design Rules Check", "Design Rules Check", "pcb", Files, Folder, Aliases: ["DRC"]),
         new("validation", "erc", "Validation", "Electrical Rules Check", "Electrical Rules Check", "project", Files, Folder, Aliases: ["ERC"]),
@@ -104,6 +111,11 @@ public static class OutputFamilyCore
         new("mcad", "dxf", "Export", "AutoCAD dwg/dxf PCB", "AutoCAD dwg/dxf File PCB", "pcb", Files, Folder, Aliases: ["AutoCAD PCB"]),
         // Schematic DWG/DXF (SchDwgUtility.out, registered as "AutoCAD SCH"); every physical sheet. Not yet proven live.
         new("mcad", "schematic-dxf", "Export", "AutoCAD dwg/dxf Schematic", "AutoCAD dwg/dxf File Schematic", "schematics", Files, Folder, Aliases: ["AutoCAD SCH"]),
+
+        // Save As/Export PCB / Schematic (Altium's Universal Exporter, UniExporterPCBSaveAS.OUT / UniExporterSCHSaveAs.OUT)
+        // are not offered: a new one stores no export format (Altium's properties form chooses it), and run live it
+        // generated no file and raised a native error (see NotRunnable).
+        // Ansys EDB (OUT_AnsysEDB) is not offered: run live it opened a modal "Select Folder" window (see NotRunnable).
     ];
 
     public static readonly string[] Families = Members.Select(member => member.Family).Distinct().ToArray();
@@ -111,6 +123,7 @@ public static class OutputFamilyCore
     /// <summary>The member of a family entry, or an error code with the supported types.</summary>
     public static (Member? Member, string? Error, string[] Supported) Resolve(string family, string? type)
     {
+        if (NotRunnableMessage(family, type) is not null) return (null, "OUTJOB_OUTPUT_NOT_RUNNABLE", []);
         var members = Members.Where(member => member.Family == family).ToArray();
         if (members.Length == 0) return (null, "OUTPUT_KIND_UNSUPPORTED", Families);
         if (string.IsNullOrWhiteSpace(type)) return (null, "OUTPUT_TYPE_REQUIRED", members.Select(member => member.Type).ToArray());
@@ -123,6 +136,8 @@ public static class OutputFamilyCore
     public static (SortedDictionary<string, string> Fields, string? Error, string? Message) Fields(Member member, IReadOnlyDictionary<string, object> settings)
     {
         var fields = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        if (member.Untyped is { } why && settings.Count > 0)
+            return (fields, "OUTPUT_SETTINGS_NOT_TYPED", $"{member.Family}/{member.Type} takes no settings ({string.Join(", ", settings.Keys.OrderBy(key => key, StringComparer.Ordinal))} refused): {why}.");
         var specs = member.Settings ?? [];
         foreach (var (name, raw) in settings)
         {
@@ -175,17 +190,67 @@ public static class OutputFamilyCore
         return new[] { member.Generator }.Concat(member.Aliases ?? []).Any(name => Key(name).Equals(Key(native), StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Outputs <c>outjob.run</c> never runs (native OutputType -> etch print type): run live, each raised an
-    /// Altium "Error" message box that blocks Altium until its process is restarted. Not offered by plan/apply either.</summary>
-    public static readonly IReadOnlyDictionary<string, string> NotRunnable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    /// <summary>At most this many fields per stored parameter, each value cut to <see cref="StoredValueLength"/> characters.</summary>
+    public const int StoredFieldLimit = 40;
+    public const int StoredValueLength = 120;
+
+    /// <summary>An outputer's stored parameters, bounded for a reply: name, full value length, the first
+    /// <see cref="StoredFieldLimit"/> <c>key=value</c> fields of a record value (values cut to <see cref="StoredValueLength"/>),
+    /// or the cut text of a value without fields; <c>Truncated</c> when anything was left out.</summary>
+    public static StoredParameter[] StoredParameters(IEnumerable<(string Name, string Value)> parameters) =>
+        parameters.Select(parameter =>
+        {
+            var value = parameter.Value ?? "";
+            var pairs = value.Split('|').Where(item => item.Contains('=')).Select(item => item.Split('=', 2)).ToArray();
+            if (pairs.Length == 0)
+                return new StoredParameter(parameter.Name, value.Length, new SortedDictionary<string, string>(StringComparer.Ordinal),
+                    value.Length > StoredValueLength ? value[..StoredValueLength] : value, value.Length > StoredValueLength);
+            var fields = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            var truncated = false;
+            foreach (var pair in pairs)
+            {
+                if (fields.ContainsKey(pair[0])) continue;
+                if (fields.Count == StoredFieldLimit) { truncated = true; break; }
+                truncated |= pair[1].Length > StoredValueLength;
+                fields[pair[0]] = pair[1].Length > StoredValueLength ? pair[1][..StoredValueLength] : pair[1];
+            }
+            return new StoredParameter(parameter.Name, value.Length, fields, null, truncated);
+        }).ToArray();
+
+    /// <summary>One stored outputer parameter as <see cref="StoredParameters"/> returns it.</summary>
+    public sealed record StoredParameter(string Name, int Length, SortedDictionary<string, string> Fields, string? Text, bool Truncated);
+
+    private const string ErrorBox = "raised a blocking Altium Error message box live";
+    private const string SaveAsExport = "stores no export format (Altium's properties form chooses it): run live it generated no file (Status Report \"Files Generated : 0\") and raised a native error";
+    private const string GostBom = "failed live in Altium's output batch with COMException \"Interface not supported\"";
+
+    /// <summary>An output <c>outjob.run</c> never runs: its etch type and why (what the output did when run live).</summary>
+    public sealed record NotRunnableOutput(string Type, string Reason);
+
+    /// <summary>Outputs <c>outjob.run</c> never runs (native OutputType -> etch type and reason): run live, each blocked
+    /// Altium or failed the run. Not offered by plan/apply either.</summary>
+    public static readonly IReadOnlyDictionary<string, NotRunnableOutput> NotRunnable = new Dictionary<string, NotRunnableOutput>(StringComparer.OrdinalIgnoreCase)
     {
-        ["Plane"] = "power-plane-set",
-        ["Harness Layout Drawing Print"] = "harness-layout-drawing",
-        ["PDF3D"] = "pdf3d",
+        ["Plane"] = new("power-plane-set", ErrorBox),
+        ["Harness Layout Drawing Print"] = new("harness-layout-drawing", ErrorBox),
+        ["PDF3D"] = new("pdf3d", ErrorBox),
+        ["GOSTBOM"] = new("gost-bom", GostBom),
+        ["GOST BOM"] = new("gost-bom", GostBom),
+        ["Save As/Export PCB"] = new("save-as-export-pcb", SaveAsExport),
+        ["Save As/Export Schematic"] = new("save-as-export-schematic", SaveAsExport),
+        ["AnsysEDB"] = new("ansys-edb", "opened Altium's modal \"Select Folder\" window live, which blocks an unattended run"),
     };
 
-    /// <summary>One <see cref="NotRunnable"/> output found in a container: its OutJob index, name and native type.</summary>
-    public sealed record BlockedOutput(int Index, string Name, string NativeType, string Type);
+    /// <summary>Why plan/apply refuse <paramref name="family"/>/<paramref name="type"/> when the type is a
+    /// <see cref="NotRunnable"/> output (any family), else null.</summary>
+    public static string? NotRunnableMessage(string family, string? type) =>
+        string.IsNullOrWhiteSpace(type) ? null
+        : NotRunnable.Values.FirstOrDefault(item => item.Type.Equals(type.Trim(), StringComparison.OrdinalIgnoreCase)) is { } hit
+            ? $"{family}/{hit.Type} is not offered because outjob.run never runs it: it {hit.Reason}."
+            : null;
+
+    /// <summary>One <see cref="NotRunnable"/> output found in a container: its OutJob index, name, native type, etch type and reason.</summary>
+    public sealed record BlockedOutput(int Index, string Name, string NativeType, string Type, string Reason);
 
     /// <summary>The <see cref="NotRunnable"/> outputs of the saved OutJob text that the container <paramref name="medium"/>
     /// holds (<c>OutputEnabled{n}_OutputMedium{m}</c> not 0, whatever <c>OutputEnabled{n}</c> says), per
@@ -207,10 +272,10 @@ public static class OutputFamilyCore
             foreach (var (key, nativeType) in keys)
             {
                 if (!key.StartsWith("OutputType", StringComparison.OrdinalIgnoreCase) || !int.TryParse(key["OutputType".Length..], out var index)
-                    || !NotRunnable.TryGetValue(nativeType, out var type))
+                    || !NotRunnable.TryGetValue(nativeType, out var blocked))
                     continue;
                 if (keys.GetValueOrDefault($"OutputEnabled{index}_OutputMedium{mediumIndex}") is { Length: > 0 } order && order != "0")
-                    found.Add(new BlockedOutput(index, keys.GetValueOrDefault($"OutputName{index}") ?? "", nativeType, type));
+                    found.Add(new BlockedOutput(index, keys.GetValueOrDefault($"OutputName{index}") ?? "", nativeType, blocked.Type, blocked.Reason));
             }
         }
         return found.OrderBy(item => item.Index).ToArray();

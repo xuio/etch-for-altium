@@ -601,13 +601,15 @@ static int Run(string[] args)
                     ["source"] = member.Source, ["medium_kind"] = member.MediumKind, ["medium"] = member.Medium, ["record"] = member.Record,
                     ["aliases"] = new JsonArray((member.Aliases ?? []).Select(alias => (JsonNode?)alias).ToArray()),
                     ["writes"] = new JsonArray((member.Writes ?? []).Select(ext => (JsonNode?)ext).ToArray()),
+                    ["untyped"] = member.Untyped, ["readback_parameters"] = member.ReadbackParameters,
                     ["settings"] = new JsonArray((member.Settings ?? []).Select(setting => (JsonNode?)new JsonObject { ["name"] = setting.Name, ["multi"] = setting.Multi, ["values"] = new JsonArray(setting.Values.Keys.Select(key => (JsonNode?)key).ToArray()) }).ToArray()),
                 }).ToArray());
                 var cases = new JsonArray();
                 foreach (var item in spec["cases"] as JsonArray ?? [])
                 {
                     var (member, error, supported) = OutputFamilyCore.Resolve(item!["family"]!.GetValue<string>(), item["type"]?.GetValue<string>());
-                    var row = new JsonObject { ["error"] = error, ["supported"] = new JsonArray(supported.Select(value => (JsonNode?)value).ToArray()) };
+                    var row = new JsonObject { ["error"] = error, ["supported"] = new JsonArray(supported.Select(value => (JsonNode?)value).ToArray()),
+                        ["message"] = OutputFamilyCore.NotRunnableMessage(item["family"]!.GetValue<string>(), item["type"]?.GetValue<string>()) };
                     if (member is not null)
                     {
                         var settings = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -645,14 +647,23 @@ static int Run(string[] args)
                 // OutputFamilyCore.BlockedInMedium: the not-runnable outputs a container of a saved OutJob text holds.
                 var blocked = new JsonArray((spec["blocked"] as JsonArray ?? []).Select(item => (JsonNode?)new JsonArray(
                     OutputFamilyCore.BlockedInMedium(item!["text"]!.GetValue<string>(), item["medium"]!.GetValue<string>())
-                        .Select(found => (JsonNode?)new JsonObject { ["index"] = found.Index, ["name"] = found.Name, ["native_type"] = found.NativeType, ["type"] = found.Type }).ToArray())).ToArray());
+                        .Select(found => (JsonNode?)new JsonObject { ["index"] = found.Index, ["name"] = found.Name, ["native_type"] = found.NativeType, ["type"] = found.Type, ["reason"] = found.Reason }).ToArray())).ToArray());
                 // OutputFolderCore.LeftToAction: which (action, field, value) the host's declared-path walk leaves to the action.
                 var leftToAction = new JsonArray((spec["left_to_action"] as JsonArray ?? []).Select(item =>
                     (JsonNode?)OutputFolderCore.LeftToAction(item!["action"]!.GetValue<string>(), item["key"]!.GetValue<string>(), item["value"]!.GetValue<string>())).ToArray());
                 // OutputFolderCore.StoredBase: what a container's OutputBasePath stores for a resolved folder.
                 var stored = new JsonArray((spec["stored"] as JsonArray ?? []).Select(item =>
                     (JsonNode?)OutputFolderCore.StoredBase(item!["project_folder"]!.GetValue<string>(), item["resolved"]!.GetValue<string>())).ToArray());
-                Console.WriteLine(new JsonObject { ["members"] = members, ["cases"] = cases, ["folders"] = folders, ["left_to_action"] = leftToAction, ["blocked"] = blocked, ["stored"] = stored }.ToJsonString()); return 0;
+                // OutputFamilyCore.StoredParameters: an outputer's stored parameters as the apply readback reports them.
+                var parameters = new JsonArray((spec["parameters"] as JsonArray ?? []).Select(item => (JsonNode?)new JsonArray(
+                    OutputFamilyCore.StoredParameters((item as JsonArray ?? []).Select(pair => (pair![0]!.GetValue<string>(), pair[1]!.GetValue<string>())))
+                        .Select(row => (JsonNode?)new JsonObject
+                        {
+                            ["name"] = row.Name, ["length"] = row.Length,
+                            ["fields"] = new JsonObject(row.Fields.Select(pair => KeyValuePair.Create(pair.Key, (JsonNode?)pair.Value))),
+                            ["text"] = row.Text, ["truncated"] = row.Truncated,
+                        }).ToArray())).ToArray());
+                Console.WriteLine(new JsonObject { ["members"] = members, ["cases"] = cases, ["folders"] = folders, ["left_to_action"] = leftToAction, ["blocked"] = blocked, ["stored"] = stored, ["parameters"] = parameters }.ToJsonString()); return 0;
             }
             case "library-output-rules-check":
             {
