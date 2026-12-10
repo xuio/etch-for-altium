@@ -132,6 +132,10 @@ CODES: dict[str, Entry] = {
     "ADOPT_UNION_FOREIGN": (False, None, "the keepout/dimension to adopt belongs to a union etch does not own (a user "
                             "union or another etch feature); leave it observed, or remove it from that union in Altium "
                             "first (details.address, details.union_index)"),
+    # harness.wiring.apply / harness.document.create: Altium models a WirDoc only in a .PrjHar or Free Documents
+    "HARNESS_WIRING_PROJECT_UNSUPPORTED": (False, None, "Altium connects harness wires only in a wiring diagram "
+                                           "of a .PrjHar or a free document; create the WirDoc without "
+                                           "project_path (or remove it from details.project_path) and retry"),
     # design.annotation_swap.apply, schematic_update_method "pin": the sheet check compares swaps within one part only
     "SCHEMATIC_PIN_SWAP_CROSS_PART": (False, None, "the pin update method checks pin swaps within one part; plan a "
                                       "swap whose two pins are on the same part, or use the default update method"),
