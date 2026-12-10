@@ -1543,6 +1543,13 @@ static int Run(string[] args)
                 };
                 Console.WriteLine(output.ToJsonString());return 0;
             }
+            case "schematic-readback-report":
+            {
+                // SchematicReadbackReportCore (pure); input {"mismatches": [{id, kind, action, expected, found_by_id}], "readback": [primitive]}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var mismatches=raw["mismatches"]!.AsArray().Select(m=>new SchematicReadbackReportCore.Mismatch(m!["id"]!.GetValue<string>(),m["kind"]!.GetValue<string>(),m["action"]!.GetValue<string>(),m["expected"],m["found_by_id"])).ToList();
+                Console.WriteLine(SchematicReadbackReportCore.Report(mismatches,raw["readback"]!.AsArray().ToList()).ToJsonString());return 0;
+            }
             case "recheck-math":
             {
                 // RecheckMathCore (pure); input {"op": "...", ...}
