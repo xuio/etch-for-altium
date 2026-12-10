@@ -72,6 +72,10 @@ which always share one version number.
   in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
 
 ### Added
+- Copper apply partial mode (APPLY-PARTIAL1, H182): `etch apply-copper --partial` / MCP `partial: true` lands the nets
+  that verify and returns per-net failures (op error, readback mismatch, gate DRC rows mapped to the net) as
+  `failed_nets` rows (net, stage, code, reason, dropped ops) with `status: partial`; board-level failures still
+  roll back the whole write. The state file records only landed nets, so the next plan shows the failed nets.
 - Copper IR vias carry optional `tent_top` / `tent_bottom` (solder-mask tenting, default false = untented,
   absent = byte-identical old IR): plan shows a tent change as an `update` op, `design.pcb.copper.apply` sets the
   native via tenting and the pull reads it back; bad values fail with `COPPER_VIA_TENT_INVALID` (TENT-1).

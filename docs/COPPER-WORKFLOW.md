@@ -39,6 +39,24 @@ Integrity failures roll back in both modes, byte-exact from the sidecar backup: 
 (`COPPER_APPLY_VERIFY_FAILED`, with the missing/extra/changed members), stale inputs (`PLAN_STALE`, nothing
 written), a native error, an unknown dialog or a hard stop.
 
+### Partial apply (`--partial` / `partial: true`, H182)
+
+Off by default; without it any failure rolls back the whole write as above. With it, a failure that names one net
+drops only that net, and the nets that verify land:
+
+- per-net failures: a native op error naming the net (e.g. `COPPER_REMOVE_UNMATCHED`), a readback mismatch of the net
+  (`COPPER_APPLY_VERIFY_FAILED`), and in `gate` mode blocking new DRC rows mapped to the net's written members
+  (`COPPER_DRC_REGRESSION`). etch restores the backup and writes the remaining nets again from the same input bytes,
+  until a round lands clean (each round is a full native write + verify + DRC delta).
+- the reply has `status: "partial"` when a net failed (`applied` when none did) and `failed_nets`: one row per dropped
+  net with `net`, `address`, `stage` (`op` / `verify` / `drc`), `code`, `reason` (first reason) and `dropped_ops`
+  (`op`, `remove_members`, `add_members` counts); verify rows add `verify_path`.
+- board-level failures still roll back everything and raise: a native error naming no planned net, a blocking DRC row
+  that maps to no written member, an incomplete (capped) DRC delta (`COPPER_DRC_REGRESSION` with `board_level: true`
+  and the `failed_nets` collected so far), stale inputs.
+- the last-applied state records only landed nets (H165), so the next `plan-copper` shows exactly the failed nets'
+  ops. The receipt's one-command restore undoes the landed nets.
+
 Reply shape (`report`, one new row):
 
 ```json
