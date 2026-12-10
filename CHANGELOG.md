@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
+  `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
+  control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
+  (`matched_by` `declared-allow-list`); `design.swap_optimizer.run` journal and receipt list `governed_dialogs` with
+  each dialog's `invoked_control`, so the Results "OK" answer is quotable.
 - `design.pin_swap_option.set` sets native PCB pad swap IDs per pad (PADSWAP-SET): `pad_swap_ids` =
   `[{designator, pad, swap_id_pad?, swap_id_part?}]` through `IPCB_Pad.SetState_SwapID_Pad/SwapID_Part` in the same
   native transaction as `EnablePinSwapping`; `plan_only` returns the per-pad from/to plan with no write; a missing
@@ -147,6 +152,12 @@ which always share one version number.
   summary, with earlier JSON values in `remote_events` and non-JSON lines (icacls/robocopy chatter) in
   `remote_diagnostics`; stdout with no JSON object keeps the output tail and names `summary_error`
   `DEV_DEPLOY_NO_SUMMARY` (exit code unchanged).
+- Library form: pad-stack offsets (`offset_x/y`, `mid_offset_x/y`, `bottom_offset_x/y`) and
+  `solder_mask_bottom_expansion` now take the short length form (`"0.12mm"`) like every other length, and pull
+  writes them that way. Before, plan accepted the short name and converge rolled back with `UNKNOWN_FIELD` (F05-PADS).
+- `pcb.rules.import` no longer refuses an unchanged board with `NATIVE_STATE_STALE` when `expected_sha256` or
+  `expected_rules_file_sha256` is upper case or `sha256:`-prefixed (RULES-STALE1): both checks, and the
+  `pcb.rules.export` check, now use the one hash normalization (`FileSha256.Matches`) like every other hash-bound check.
 - PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
   ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
   places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
