@@ -37,19 +37,15 @@ internal static class PcbActions
         System.Windows.Forms.Application.DoEvents();
     }
 
-    internal static object RunDrc(IClient client, JsonElement parameters) => RunDrc(client, parameters, null);
-
     /// <summary>Violation limit of the main pass for a DRC delta (B15): the board's own limit (default 500) truncates the
     /// list, and at the limit rows outside the window show up as "new". A guarded write runs its before/after passes at
     /// this limit; the board option is set for the pass only and restored (read back) afterwards.</summary>
     internal const int DeltaMaxViolations = 100_000;
 
-    /// <summary>Runs the DRC (see the overload without a limit).</summary>
-    /// <param name="client">Altium client.</param>
-    /// <param name="parameters">Action parameters.</param>
-    /// <param name="mainMaxViolations">When set above the board's limit, the main pass runs with this violation limit
-    /// (typed IPCB_DesignRuleCheckerOptions.SetState_MaxViolationCount, read back) and the board limit is restored.</param>
-    internal static object RunDrc(IClient client, JsonElement parameters, int? mainMaxViolations)
+    // mainMaxViolations: when set above the board's limit, the main pass runs with this violation limit (typed
+    // IPCB_DesignRuleCheckerOptions.SetState_MaxViolationCount, read back) and the board limit is restored afterwards.
+    // One method with an optional limit (no overload), so the generated param/error derivation sees the full body.
+    internal static object RunDrc(IClient client, JsonElement parameters, int? mainMaxViolations = null)
     {
         using var profSpan = Prof.Span("pcb.drc");
         JobProgress.Phase("Running design rule check");
