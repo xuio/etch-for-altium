@@ -240,7 +240,7 @@ internal sealed class DocumentLifecycleSession
                 }
                 continue;
             }
-            var intentionalRelease = !present && (_job.Action is "workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path));
+            var intentionalRelease = !present && (_job.Action is "workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path) || resourceActuals.ReleasedHashes.Contains(initial.ResourceHash));
             var ownership = stale ? "stale" : present ? (IsRetained(initial.Path) ? "operator-retained" : "operator-inherited") : intentionalRelease ? "operator-released-closed" : "unexpected-closed";
             leases.Add(new(initial, ownership));
             // Already warm and still open: a successful job of the same project (e.g. an ECO that
@@ -448,14 +448,21 @@ internal sealed class DocumentLifecycleSession
                 foreach (var value in documents)
                     if (value?.GetValue<string>() is { Length: > 0 } path)
                         paths.Add(path);
+            // workspace.close_project { project_handle } names the released documents of a project outside the work
+            // roots by resource hash only (OUTSIDE-ROOT-NO-CLOSE: their paths never enter the result).
+            var released = new HashSet<string>(StringComparer.Ordinal);
+            if (actual?["released_resource_hashes"] is JsonArray hashes)
+                foreach (var value in hashes)
+                    if (value?.GetValue<string>() is { Length: > 0 } hash)
+                        released.Add(hash);
             var openedModified = new Dictionary<string, OpenedModifiedDocuments.Entry>(StringComparer.OrdinalIgnoreCase);
             if (actual?[OpenedModifiedDocuments.ResultKey] is JsonArray opened)
                 foreach (var value in opened)
                     if (value?["path"]?.GetValue<string>() is { Length: > 0 } path && Path.IsPathFullyQualified(path) && value["sha256_before_open"]?.GetValue<string>() is { Length: > 0 } hash)
                         openedModified[Path.GetFullPath(path)] = new(hash, value["fingerprint_at_open"]?.GetValue<string>());
-            return new(actual?["render_count"]?.GetValue<int>() ?? 0, actual?["native_passes"]?.GetValue<int>() ?? 1, paths, openedModified);
+            return new(actual?["render_count"]?.GetValue<int>() ?? 0, actual?["native_passes"]?.GetValue<int>() ?? 1, paths, openedModified, released);
         }
-        catch { return new(0, 1, new HashSet<string>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, OpenedModifiedDocuments.Entry>(StringComparer.OrdinalIgnoreCase)); }
+        catch { return new(0, 1, new HashSet<string>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, OpenedModifiedDocuments.Entry>(StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.Ordinal)); }
     }
     private static JsonObject WorkerIdentity()
     {
@@ -520,7 +527,7 @@ internal sealed class DocumentLifecycleSession
     }
     private sealed record NativeDocumentState(string Key, string Path, string Server, string Kind, bool Modified, string ResourceHash);
     private sealed record LeaseResult(NativeDocumentState State, string Ownership);
-    private sealed record ResourceActuals(int RenderCount, int NativePasses, HashSet<string> DocumentPaths, Dictionary<string, OpenedModifiedDocuments.Entry> OpenedModified);
+    private sealed record ResourceActuals(int RenderCount, int NativePasses, HashSet<string> DocumentPaths, Dictionary<string, OpenedModifiedDocuments.Entry> OpenedModified, HashSet<string> ReleasedHashes);
 }
 
 /// <summary>

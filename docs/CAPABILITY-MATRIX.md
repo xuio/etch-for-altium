@@ -557,7 +557,7 @@ Total actions: **418**.
 | `design.workspace.query` | `available` | no | yes | Return ordered workspace members plus project and project-document hashes from a verified bundle without consulting Altium open-window state. |
 | `workspace.close_document` | `available` | no | yes | Close one allowlisted document and verify it is evicted from the Altium client cache. |
 | `workspace.close_documents` | `available` | no | yes | Close allowlisted stale or loaded project documents in one native call while preserving modified documents by default. |
-| `workspace.close_project` | `available` | yes | yes | Close an explicit project through the native workspace and verify it is no longer loaded. |
+| `workspace.close_project` | `available` | yes | yes | Close an explicit project (project_path, or project_handle from workspace.inspect for a project outside the work roots, never saved) through the native workspace and verify it is no longer loaded. |
 | `workspace.inspect` | `available` | no | yes | Focused project and document inventory. |
 | `workspace.open_project` | `available` | no | yes | Open a project the way an operator does (shown, schematic and PCB documents loaded, optionally compiled) and keep it open after the job for later read actions; explicit operator-visibility action. |
 | `workspace.save_manually_edited_sheet` | `available` | yes | yes | Save an operator-edited sheet: One-time candidate-only native save of the operator-edited Top or Digital sheet with exact disk-hash preflight and byte-exact backup. |
