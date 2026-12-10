@@ -252,10 +252,13 @@ static int Run(string[] args)
                 var results = new JsonArray();
                 foreach (var row in rows)
                 {
-                    var result = PcbRuleScopeCore.Normalize(row?["scope"]?.GetValue<string>(), row?["board_unit"]?.GetValue<string>());
+                    // "pull": true reads the scope as stored (bare mil) and returns the pull form as display (B24).
+                    var pull = row?["pull"]?.GetValue<bool>() == true;
+                    var result = PcbRuleScopeCore.Normalize(row?["scope"]?.GetValue<string>(), row?["board_unit"]?.GetValue<string>(), bareIsMil: pull, pull: pull);
                     results.Add(new JsonObject
                     {
                         ["stored"] = result.Stored, ["display"] = result.Display, ["rounding_nm"] = result.RoundingNm,
+                        ["warning"] = result.Warning is not { } warning ? null : new JsonObject { ["code"] = warning.Code, ["message"] = warning.Message },
                         ["failure"] = result.Failure is not { } failure ? null : new JsonObject
                         {
                             ["code"] = failure.Code, ["position"] = failure.Position, ["token"] = failure.Token, ["message"] = failure.Message,

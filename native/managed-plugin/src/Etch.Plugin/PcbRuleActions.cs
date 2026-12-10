@@ -63,7 +63,7 @@ internal static class PcbRuleActions
             var kind = KindName(nativeKind);
             if (kind is null)
             {
-                unmanaged.Add(new { name = rule.GetState_Name(), native_kind = (int)nativeKind, scope1 = rule.GetState_Scope1Expression(), scope2 = rule.GetState_Scope2Expression() });
+                unmanaged.Add(new { name = rule.GetState_Name(), native_kind = (int)nativeKind, scope1 = Etch.ProviderData.PcbRuleScopeCore.PullText(rule.GetState_Scope1Expression()), scope2 = Etch.ProviderData.PcbRuleScopeCore.PullText(rule.GetState_Scope2Expression()) });
                 continue;
             }
             var all = JsonSerializer.SerializeToElement(Properties(rule, board), JsonOptions.Default);
@@ -75,8 +75,9 @@ internal static class PcbRuleActions
             {
                 name = rule.GetState_Name(),
                 kind,
-                scope1 = rule.GetState_Scope1Expression(),
-                scope2 = rule.GetState_Scope2Expression(),
+                // B24: region coordinates carry an explicit mil suffix, so the pulled text applies back unchanged.
+                scope1 = Etch.ProviderData.PcbRuleScopeCore.PullText(rule.GetState_Scope1Expression()),
+                scope2 = Etch.ProviderData.PcbRuleScopeCore.PullText(rule.GetState_Scope2Expression()),
                 enabled = rule.GetState_DRCEnabled(),
                 comment = rule.GetState_Comment() ?? "",
                 properties
@@ -269,6 +270,7 @@ internal static class PcbRuleActions
             ?? throw new ApiException(422, "PCB_EXPRESSION_MANAGER_UNAVAILABLE", name);
         var node = System.Text.Json.Nodes.JsonNode.Parse(spec.GetRawText())!.AsObject();
         var echo = new Dictionary<string, object> { ["board_unit"] = unit };
+        var warnings = new List<object>();
         foreach (var field in new[] { "scope1", "scope2" })
         {
             var input = JsonFields.String(spec, field) ?? "All";
@@ -282,7 +284,12 @@ internal static class PcbRuleActions
                 throw new ApiException(400, "RULE_SCOPE_INVALID", $"AD26 rejects {field} of rule '{name}': {message}", new { rule = name, field, scope = input, stored, line, @char = character, message });
             node[field] = stored;
             echo[field] = new { input, stored, display = normalized.Display, rounding_nm = normalized.RoundingNm };
+            // B22-GUARD: applied as asked, but flagged until a DRC count on a copy proves the scope (SCOPE-DRC).
+            if (normalized.Warning is { } warning)
+                warnings.Add(new { code = warning.Code, field, message = warning.Message });
         }
+        if (warnings.Count > 0)
+            echo["warnings"] = warnings;
         return new PreparedScopes(JsonSerializer.SerializeToElement(node, JsonOptions.Default), echo);
     }
 

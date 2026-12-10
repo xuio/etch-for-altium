@@ -6,6 +6,15 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Rule scope round trip (B24): a scope length read back as bare mil text (`InRegion(1051.1811, ...)`) could not be
+  re-sent. A `mil` value with at most 4 decimals is an exact Altium coordinate and `pcb.rules.apply` accepts it (U1
+  rounding rule); finer stays refused. The board pull returns scope lengths with an explicit `mil` suffix, so
+  pull -> apply keeps the stored text.
+- Scope guard (B22-GUARD): `pcb.rules.apply` warns `RULE_SCOPE_NOT_DRC_PROVEN` (not refuses) on a multi-term scope
+  or an `InRegion*` term; prove such a scope with a DRC count on a copy.
+- Rules export kinds (B19): `pcb.rules.export` failed `RULES_EXPORT_UNREADABLE` on `ViasUnderSMD`. One kind table now
+  qualifies every rule kind the board pull knows; a kind missing from it fails `RULES_EXPORT_KIND_UNQUALIFIED` with
+  `details.kinds`.
 - Copper apply DRC mapping (COPPER-MAP, B25-B27): new DRC rows map to the IR members they hit from the native
   row objects (`design.pcb.copper.apply` receipt rows carry `primitives`: kind, net, bounds), so a Track-vs-Pad
   clearance row maps to the track; descriptor coordinates stay the fallback and now read the one end of an
