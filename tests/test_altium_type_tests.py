@@ -113,6 +113,10 @@ def kind_match_results():
     ("com_interface_not_supported", True), ("com_other_message", False), ("invalid_cast", False),
     ("plain_exception", False), ("other_kind_com", True), ("other_kind_cast", True), ("other_kind_com_other", False),
     ("other_kind_plain", False),
+    ("union_com_engine_only_unresolved", True), ("union_com_resolves_com_route", True),
+    ("union_com_setter_writes", True), ("union_engine_resolves_engine_route", True),
+    ("union_plain_object_unresolved", True), ("union_qi_refusal_falls_through", True),
+    ("union_other_error_propagates", True),
 ])
 def test_altium_kind_match(kind_match_results, case, expected):
     assert kind_match_results[case] is expected

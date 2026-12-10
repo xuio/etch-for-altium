@@ -5927,14 +5927,44 @@
       }
     },
     {
+      "action": "schematic.unions.apply",
+      "description": "Apply a union plan: typed UnionIndex setter, rollback.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "break_indexes": "value",
+        "create": "value",
+        "expected_sha256": "handle",
+        "fault_after": "test-only",
+        "if_hash": "handle",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "schematic.unions.inspect",
-      "description": "Read-only census of SchDoc unions (UnionIndex groups with member records) through ISch ExportToParameters; no public union write route exists.",
+      "description": "Read-only SchDoc union census (UnionIndex groups).",
       "effect": "read",
       "family": "schematic",
       "maturity": "available",
       "mutating": false,
       "params": {
+        "all_objects": "value",
         "artifact_path": "output-path",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.unions.plan",
+      "description": "Hash-bound plan to create/break SchDoc unions.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "break_indexes": "value",
+        "create": "value",
         "path": "design-doc"
       }
     },

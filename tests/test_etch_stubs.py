@@ -24,6 +24,17 @@ def test_committed_stubs_are_the_generated_stubs():
     assert etch_stubs.files() == expected      # the installed-package path renders the same text
 
 
+def test_no_catalogue_param_name_is_a_python_keyword():
+    """A keyword param (S14 `break`) makes the typed stub a SyntaxError and crashes etch_code; check both sources."""
+    import keyword
+    bad = {(row["action"], name) for row in etch_actions.catalogue() for name in (row.get("params") or {})
+           if keyword.iskeyword(name)}
+    hints = json.loads((ROOT / "generated/action-params.json").read_text(encoding="utf-8"))["actions"]
+    bad |= {(action, name) for action, hint in hints.items() if isinstance(hint.get("params"), dict)
+            for name in hint["params"] if keyword.iskeyword(name)}
+    assert not bad, sorted(bad)
+
+
 def test_one_typed_function_per_canonical_action_with_a_short_docstring():
     names = {row["action"] for row in etch_actions.catalogue()} - set(LEGACY_ACTIONS)
     seen: set[str] = set()

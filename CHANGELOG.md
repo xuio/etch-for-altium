@@ -115,6 +115,14 @@ which always share one version number.
   `GerberWrite`, `DrillSave`, `FileExportODB`, `FileExportIPCD356A` and `FileExportNetList` for a dialog census
   (open the CAM copy, run the command, fingerprint every new captioned dialog, close it with `WM_CLOSE`, all in one
   job; OK/Save never pressed). Other values: 400 `CAM_DIALOG_COMMAND_NOT_ALLOWED` before any document is opened.
+- Schematic unions (S14): read-only `schematic.unions.inspect` lists each SchDoc `UnionIndex` group with its
+  member records (read through the public `ExportToParameters` record; `all_objects` adds every top-level object
+  with its `unique_id` and `locked`). `schematic.unions.plan` (read-only, `if_hash`) and `schematic.unions.apply`
+  create unions from unique ids and break unions by index (`break_indexes`; the old name `break`, a Python keyword that
+  broke the generated `etch_api` stub, is refused with `UNKNOWN_FIELD` and a hint; `fault_after` is test-only) through a typed UnionIndex setter resolved per object
+  (COM `SCHInterfaces.IGraphicalObject` first, since the SDK iterator returns COM RCWs; engine
+  `SchGraphicalObject` second), with backup, close/reopen readback and byte-exact rollback. New errors `UNION_*` (plan refusals) and
+  `SCH_UNION_WRITE_UNAVAILABLE`, `SCH_UNION_READBACK_MISMATCH`, `SCH_UNION_APPLY_ROLLED_BACK`.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
@@ -150,9 +158,6 @@ which always share one version number.
   keeps paths inside the work roots and writes `outside:<hash>` (HMAC-SHA256 under a per-process random salt) for any
   other document.
 
-- Schematic unions (S14): read-only `schematic.unions.inspect` lists each SchDoc `UnionIndex` group with its
-  member records (read through the public `ExportToParameters` record). Create/break is not offered: the public
-  schematic object API has no union write route.
 - `library.cmplib.inspect` (gap LB2, component libraries): reads a local .CmpLib through the public SDK on a detached
   component set (`IComponentSet.LoadFromFile`, no document, no UI): groups, component definitions with parameters,
   model choices/links and local part choices, required parameters/models; `if_hash`, `max_components`; lower-case

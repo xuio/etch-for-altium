@@ -154,6 +154,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SCHEMATIC_CONSTRAINT_NET_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `SCHEMATIC_PIN_SWAP_CROSS_PART` | no | none: the pin update method checks pin swaps within one part; plan a swap whose two pins are on the same part, or use the default update method |
 | `SCHEMATIC_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
+| `SCH_UNION_READBACK_MISMATCH` | no | none: the reopened SchDoc does not carry the planned union membership; the apply restores the backup (SCH_UNION_APPLY_ROLLED_BACK carries this code); read the details before retrying |
+| `SCH_UNION_WRITE_UNAVAILABLE` | no | none: this Altium build does not expose the typed schematic UnionIndex setter on the document's objects; nothing was changed; edit the union in Altium by hand |
 | `SCRIPT_RUNTIME_ERROR` | no | none: the script raised a run-time error after it started (Altium's Error message was acknowledged with OK); read details.receipt_path (documents = partial side effects), fix the script, then re-plan and re-approve |
 | `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `SWAP_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
@@ -162,6 +164,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SWAP_OPTIMIZER_NO_SWAP_INFO` | no | none: no PCB component has pin swapping enabled and pad swap IDs, so the optimizer was not run (no native call); configure swap information first (details lists the counts) |
 | `TARGET_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `UNDECLARED` | no | `etch_search query={name}` / `etch search {name}` |
+| `UNION_MEMBER_ALREADY_IN_UNION` | no | none: the object is in another union (details.union_index); add that index to break in the same request, or leave the object out |
+| `UNION_MEMBER_LOCKED` | no | none: a locked schematic object cannot join or leave a union; unlock the objects in details.unique_ids in Altium, then plan again |
+| `UNION_NOT_FOUND` | no | none: no object carries that union index; pick one of details.unions (schematic.unions.inspect lists them) |
 | `UNKNOWN_ACTION` | no | `etch_search query={name}` / `etch search {name}` |
 | `USAGE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `USER_STEP` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |

@@ -1,4 +1,4 @@
-"""etch API stubs, family schematic (56 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family schematic (58 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -571,9 +571,26 @@ def schematic_topology_inspect(
     """Inspect native bus, bus-entry, signal-harness, connector-entry and compiled harness-definition topology."""
 
 
+# schematic.unions.apply  effect=write-design
+def schematic_unions_apply(
+    *,
+    expected_sha256: str,
+    if_hash: str,
+    break_indexes: Any = ...,
+    create: list[Any] = ...,
+    path: str = ...,
+) -> dict[str, Any]:
+    """Apply a union plan: typed UnionIndex setter, rollback."""
+
+
 # schematic.unions.inspect  effect=read
-def schematic_unions_inspect(*, artifact_path: str = ..., path: str = ...) -> dict[str, Any]:
-    """Read-only census of SchDoc unions (UnionIndex groups with member records) through ISch ExportToParameters; no public..."""
+def schematic_unions_inspect(*, all_objects: bool = False, artifact_path: str = ..., path: str = ...) -> dict[str, Any]:
+    """Read-only SchDoc union census (UnionIndex groups)."""
+
+
+# schematic.unions.plan  effect=read
+def schematic_unions_plan(*, break_indexes: Any = ..., create: list[Any] = ..., path: str = ...) -> dict[str, Any]:
+    """Hash-bound plan to create/break SchDoc unions."""
 
 
 # symbol.placement.apply  effect=write-design

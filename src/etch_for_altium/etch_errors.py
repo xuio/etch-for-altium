@@ -217,6 +217,17 @@ CODES: dict[str, Entry] = {
     "FREE_PRIMITIVE_UNION_FOREIGN": (False, None, "the text/fill/region belongs to a union etch does not own (a user "
                                      "union or another etch feature); leave it observed, or remove it from that union "
                                      "in Altium first (details.address, details.union_index)"),
+    "UNION_MEMBER_LOCKED": (False, None, "a locked schematic object cannot join or leave a union; unlock the objects in "
+                            "details.unique_ids in Altium, then plan again"),
+    "UNION_MEMBER_ALREADY_IN_UNION": (False, None, "the object is in another union (details.union_index); add that index "
+                                      "to break in the same request, or leave the object out"),
+    "UNION_NOT_FOUND": (False, None, "no object carries that union index; pick one of details.unions (schematic.unions."
+                        "inspect lists them)"),
+    "SCH_UNION_WRITE_UNAVAILABLE": (False, None, "this Altium build does not expose the typed schematic UnionIndex setter "
+                                    "on the document's objects; nothing was changed; edit the union in Altium by hand"),
+    "SCH_UNION_READBACK_MISMATCH": (False, None, "the reopened SchDoc does not carry the planned union membership; the "
+                                    "apply restores the backup (SCH_UNION_APPLY_ROLLED_BACK carries this code); read the details "
+                                    "before retrying"),
     "SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS": (False, None, "a scaffold or sheet-book template must be a full path under an allowed root "
                                                 "or a plain name under etch's template root (details.template_root); "
                                                 "correct the template and plan again"),
