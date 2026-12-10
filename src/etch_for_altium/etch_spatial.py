@@ -23,6 +23,7 @@ import math
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from . import etch_lengths
 from .etch_copper_at import HIDING_FIELDS, inside_piece, load_result, pad_geometry
 
 GEOMETRY_INCLUDE = ["pads", "vias", "outline", "polygons", "regions", "fills", "tracks", "arcs", "components"]
@@ -1421,6 +1422,7 @@ def answer(result: dict[str, Any], provenance: dict[str, Any], query: str, param
         value = reference(result, _need(params, "net", query), ",".join(_split(_need(params, "reference_nets", query))))
     else:
         raise SpatialError(f"unknown spatial query {query!r}; one of {', '.join(QUERIES)}")
+    etch_lengths.add_nm(value, result.get("board_unit"))     # H170 point 4: board unit + *_nm next to every *_mm
     value["geometry"] = provenance
     return value, EXIT_INDETERMINATE if value["status"] != "complete" else 0
 
