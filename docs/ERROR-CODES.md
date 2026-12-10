@@ -102,6 +102,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
 | `FLOAT_QUANTITY` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
+| `GRID_TOO_FINE` | no | none: copper grid_nm is below 5 nm; re-plan the copper with grid_nm >= 5 |
 | `GROUPS_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `HARNESS_WIRING_PROJECT_UNSUPPORTED` | no | none: Altium connects harness wires only in a wiring diagram of a .PrjHar or a free document; create the WirDoc without project_path (or remove it from details.project_path) and retry |
 | `HEADER_ITEM_INVALID` | no | none: a header item has the wrong type or shape; see the message for the expected form |

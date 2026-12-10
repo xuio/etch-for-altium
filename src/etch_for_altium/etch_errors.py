@@ -43,6 +43,8 @@ CODES: dict[str, Entry] = {
     # etch_for_altium.design (IR-1): design source errors, raised offline before any Altium call
     "ADD_TWICE": (False, None, "a Part or Module object was added twice; create a new instance per address"),
     "MODULE_BUILT_TWICE": (False, None, _INTERNAL),
+    # copper apply (B23): a grid finer than AD26's 2.54 nm coord round trip cannot verify a native write exactly
+    "GRID_TOO_FINE": (False, None, "copper grid_nm is below 5 nm; re-plan the copper with grid_nm >= 5"),
     # etch design compile (IR-2A)
     "DESIGN_SOURCE_UNREADABLE": (False, None, "the design source could not be read or imported; fix the path or the Python"),
     # etch_for_altium.design.header (IR-3): board header as declared resources
