@@ -3430,6 +3430,18 @@ document when it opened it (`PVLIB_NOT_FOUND`, `PVLIB_OPEN_FAILED`, `PVLIB_DOCUM
 `missing_template`, with per-template counts; `links` lists up to `limit` (default 200) linked rows. Neither
 installs, uninstalls or edits a library.
 
+`library.pvlib.export` `{source, out_dir, if_hash, if_absent?, name?}` (write) copies every template of a board's
+pad/via library (`IPCB_Board.PadViaLibrary`) into a new `.PvLib` `<out_dir>/<name>.PvLib` (`name` defaults to the
+source stem). `if_hash` (sha256 of the source `.PcbDoc`, as `"sha256:<hex>"` or bare hex, any case) is required; the source is opened read-only,
+hashed before and after (`PVLIB_EXPORT_SOURCE_HASH_MISMATCH` 409, `PVLIB_EXPORT_SOURCE_MUTATED` 500) and closed
+again when the call opened it, on refusals (`PVLIB_EXPORT_NO_TEMPLATES` 422) as well. Altium creates the document (`OpenNewDocument` kind `PVLIB`), adds each template
+with `IPCB_PadViaLibrary.AddTemplate_1`, safe-saves it, closes, reopens and reads it back; a missing template
+fails with `PVLIB_EXPORT_READBACK_MISMATCH` and any failure deletes the new file. An existing target fails with
+`PVLIB_EXPORT_TARGET_EXISTS` unless `if_absent` is true (`status: "exists"`). Other errors:
+`PVLIB_EXPORT_SOURCE_NOT_FOUND`, `PVLIB_EXPORT_NAME_INVALID`, `PVLIB_BOARD_LIBRARY_UNAVAILABLE`,
+`PVLIB_EXPORT_NO_TEMPLATES`, `PVLIB_EXPORT_SAVE_REJECTED`. The receipt lists `templates` (name, kind,
+`template_id`, `revision_id`, `template_sha256`), `sha256` of the new file and `source_sha256`.
+
 `pcb.via_types.inspect/plan/apply` manages via types: `create` `{start_layer,
 stop_layer, kind}` (kind regular, microvia or backdrill), `from_used` (one type per
 used via span without a type) and `assign` (`net` or `at_mm`, plus `start_layer` and

@@ -1989,6 +1989,14 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["status"] = plan["blockers"]?.AsArray().Count == 0 ? "planned" : "blocked", ["plan_hash"] = plan["content_hash"]?.DeepClone(), ["approval_request_hash"] = request["content_hash"]?.DeepClone(), ["summary"] = plan["summary"]?.DeepClone() }.ToJsonString());
                 return 0;
             }
+            case "design-plan-converged":
+            {
+                // Second-plan convergence check of design.pcb.apply (DesignPlanCore.ConvergedAfterCreate).
+                var first = JsonNode.Parse(File.ReadAllText(Required(options, "first-plan")))!.AsObject();
+                var second = JsonNode.Parse(File.ReadAllText(Required(options, "second-plan")))!.AsObject();
+                Console.WriteLine(new JsonObject { ["converged"] = DesignPlanCore.ConvergedAfterCreate(first, second) }.ToJsonString());
+                return 0;
+            }
             case "plan-design-pcb":
             {
                 var unapproved = DesignPlanCore.BuildPcbPlan(

@@ -329,7 +329,9 @@ internal static class DesignPcbStateActions
             // necessarily change, so convergence builds an unapproved second
             // plan and proves that it needs no operations or approvals.
             var (secondPlan, _) = Build(input, useApprovalLedger: false);
-            if ((secondPlan["operations"]?.AsArray().Count ?? 0) != 0 || (secondPlan["blockers"]?.AsArray().Count ?? 0) != 0)
+            // A created resource of a family that cannot store ownership (ADOPT_NOT_STORABLE) re-exports as observe;
+            // that ownership-only adopt converges, any other operation or blocker fails (F06-PVLIB-FIX1 ruling).
+            if (!Etch.ProviderData.DesignPlanCore.ConvergedAfterCreate(freshPlan, secondPlan))
                 throw new ApiException(422, "DESIGN_CONVERGENCE_FAILED", "Save/reopen/re-export did not produce an empty second plan.",
                     new
                     {

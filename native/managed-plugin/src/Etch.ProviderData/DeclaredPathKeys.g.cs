@@ -129,6 +129,7 @@ public static partial class DeclaredPathKeys
         "snapshot_path",
         "snippet",
         "snippet_dir",
+        "source",
         "source_path",
         "source_paths",
         "state_path",

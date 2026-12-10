@@ -1,8 +1,20 @@
-"""etch API stubs, family pcb_construction (13 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb_construction (14 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
 from typing import Any, Literal
+
+
+# library.pvlib.export  effect=write-design
+def library_pvlib_export(
+    *,
+    if_hash: str,
+    out_dir: str,
+    source: str,
+    if_absent: bool = ...,
+    name: str = ...,
+) -> dict[str, Any]:
+    """Export a board's pad/via templates to a new .PvLib; source guarded by if_hash, new file reopened and read back."""
 
 
 # library.pvlib.inspect  effect=read

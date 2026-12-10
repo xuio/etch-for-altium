@@ -150,6 +150,10 @@ which always share one version number.
   jumper joins, per-net JumpersVisible and native subnet counts; guard code `PCB_JUMPERS_INSPECT_MUTATED_FILE`.
   Subnet jumpers are not inspectable (no public placed-track flag).
 
+  out_of_date or missing_template. No library install, uninstall or edit.
+- Pad/via library export (F06-PVLIB3/4): `library.pvlib.export` writes a board's pad/via templates to a new
+  `.PvLib` (Altium-native create, `AddTemplate_1`, safe-save, reopen and readback); the source is guarded by
+  `if_hash` and must stay byte-identical.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
@@ -367,6 +371,11 @@ which always share one version number.
   leaves no structure/history files behind. Unrelated changes are never touched by rollback.
 - Docs: the native save rewrites the whole `.PrjPcb` on variant apply/delete (VARIANT-ROUNDTRIP-RESERIALIZE,
   accepted behaviour).
+
+- `library.pvlib.export` accepts `if_hash` as `"sha256:<hex>"` (as etch prints hashes) or bare hex, any case;
+  anything else is still refused with `PVLIB_EXPORT_SOURCE_HASH_MISMATCH`. A refusal after the source was opened
+  (`PVLIB_EXPORT_NO_TEMPLATES` and every other failure) now closes the source board again when the call opened it.
+- `design.pcb.apply` converges when it creates a via profile (or another resource whose ownership Altium cannot store): the re-export reads it back as observed, and that ownership-only difference no longer rolls the apply back with `DESIGN_CONVERGENCE_FAILED`. Any other difference still fails.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

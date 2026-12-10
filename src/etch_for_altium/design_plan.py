@@ -146,6 +146,43 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
     return plan
 
 
+def converged_after_create(first_plan: dict[str, Any], second_plan: dict[str, Any]) -> bool:
+    """Whether an apply's second plan (after save/reopen/re-export) proves convergence.
+
+    Empty converges. Otherwise only when every operation is the ADOPT_NOT_STORABLE adopt (single change
+    /ownership observe->managed) of a resource the first plan created: that family has no native field for the
+    ownership key, so its re-export is always observe. Any other change, operation, blocker or address fails.
+    Twin of DesignPlanCore.ConvergedAfterCreate.
+    """
+    operations = second_plan.get("operations") or []
+    blockers = second_plan.get("blockers") or []
+    if not operations:
+        return not blockers
+    created = {op.get("address") for op in first_plan.get("operations") or []
+               if isinstance(op, dict) and op.get("action") == "create"}
+    pending: set[str] = set()
+    for op in operations:
+        if not isinstance(op, dict) or op.get("action") != "adopt":
+            return False
+        address = op.get("address")
+        if not isinstance(address, str) or address not in created or address in pending:
+            return False
+        if op.get("changes") != [{"path": "/ownership", "before": "observe", "after": "managed"}]:
+            return False
+        pending.add(address)
+    if len(blockers) != len(operations):
+        return False
+    for blocker in blockers:
+        if not isinstance(blocker, dict) or "code" in blocker:
+            return False
+        reason = blocker.get("reason")
+        if blocker.get("address") not in pending or not isinstance(reason, str) \
+                or not reason.startswith("ADOPT_NOT_STORABLE:"):
+            return False
+        pending.discard(blocker["address"])
+    return not pending
+
+
 def approval_request(plan: dict[str, Any]) -> dict[str, Any]:
     if plan.get("schema") != PLAN_SCHEMA or plan.get("version") != VERSION or plan.get("content_hash") != qualified_hash(plan):
         raise ValueError("invalid design plan")

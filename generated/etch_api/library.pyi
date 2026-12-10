@@ -100,7 +100,7 @@ def library_cmplib_create_apply(
     name: str,
     out_dir: str,
     components: list[Any] = ...,
-    if_absent: Any = ...,
+    if_absent: bool = ...,
 ) -> dict[str, Any]:
     """Refuses (no save w/o Workspace); plan in error details"""
 
