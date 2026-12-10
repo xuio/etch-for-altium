@@ -1,0 +1,624 @@
+"""Offline copper checker: `etch copper check` and the etch_copper_check MCP tool (same function, same reply).
+
+Inputs: one or more copper bundles as written (a members pull-copper reply, ``{resources: [...]}`` of a copper IR,
+or a resource list; a later file wins per net) plus optional context files: a routing context
+(org.etch.pcb-routing-context: pads, obstacles, layers, clearance rules) and/or a via-sites reply (its ``mask``
+block: expansion, sliver, tenting). Geometry is integer nm; arcs become chords with at most 100 nm sagitta.
+
+Classes are named after the native DRC rule kinds so rows compare with a DRC export: Clearance, ViasUnderSMD,
+HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting; DanglingVia has no native twin.
+Pad-to-pad pairs are placement, not copper: skipped unless pad_pairs. Pad drill sizes are not in the context,
+so hole-to-hole covers vias only. Required clearance for a net pair is the larger of the two nets' gaps (the
+dominant native rule can only be smaller or equal, so the check never misses a native row on that account)."""
+from __future__ import annotations
+
+import hashlib
+import json
+import heapq
+import math
+from pathlib import Path
+from typing import Any, Iterable
+
+from . import copper_ir
+from .etch_lengths import parse_length
+
+SCHEMA = "org.etch.pcb-copper-check"
+VERSION = 1
+NM = 1_000_000  # nm per mm
+CLASSES = ("Clearance", "ViasUnderSMD", "HoleToHoleClearance", "MinimumSolderMaskSliver", "UnRoutedNet",
+           "DiffPairsRouting", "DanglingVia")
+DEFAULTS_NM = {"clearance": 254_000, "hole_gap": 254_000, "mask_sliver": 254_000, "mask_expansion": 101_600}
+TOUCH_NM = 10  # copper closer than one IR grid step is connected
+SAGITTA_NM = 100
+TOP_MAX = 50
+LENGTH_OPTIONS = ("clearance", "hole_gap", "mask_sliver", "mask_expansion", "via_mask_expansion", "pair_gap",
+                  "pair_max_uncoupled")
+
+
+class CopperCheckError(copper_ir.CopperInputError):
+    pass
+
+
+# ---------------------------------------------------------------- geometry (nm, floats only inside a distance)
+def _pt_seg(p, a, b):
+    ax, ay = a; bx, by = b; dx, dy = bx - ax, by - ay
+    n = dx * dx + dy * dy
+    t = 0.0 if n == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / n))
+    q = (ax + t * dx, ay + t * dy)
+    return math.hypot(p[0] - q[0], p[1] - q[1]), q
+
+
+def _cross(o, a, b):
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+
+def _seg_seg(a, b, c, d):
+    """(distance, point between the closest points) of two segments."""
+    d1, d2, d3, d4 = _cross(c, d, a), _cross(c, d, b), _cross(a, b, c), _cross(a, b, d)
+    if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and d1 and d2 and d3 and d4:
+        t = d1 / (d1 - d2)
+        return 0.0, (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+    best = None
+    for p, (s, e) in ((a, (c, d)), (b, (c, d)), (c, (a, b)), (d, (a, b))):
+        dist, q = _pt_seg(p, s, e)
+        if best is None or dist < best[0]:
+            best = (dist, ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2))
+    return best
+
+
+def _rect_edges(r):
+    l, b, rr, t = r; c = [(l, b), (rr, b), (rr, t), (l, t)]
+    return [(c[i], c[(i + 1) % 4]) for i in range(4)]
+
+
+def _inside(p, r):
+    return r[0] <= p[0] <= r[2] and r[1] <= p[1] <= r[3]
+
+
+def _core_dist(x, y):
+    """Distance between two cores: ('seg', a, b) or ('rect', (l, b, r, t))."""
+    if x[0] == "seg" and y[0] == "seg":
+        return _seg_seg(x[1], x[2], y[1], y[2])
+    if x[0] == "rect" and y[0] == "seg":
+        x, y = y, x
+    if x[0] == "seg":
+        for p in (x[1], x[2]):
+            if _inside(p, y[1]):
+                return 0.0, p
+        return min((_seg_seg(x[1], x[2], s, e) for s, e in _rect_edges(y[1])), key=lambda v: v[0])
+    a, b = x[1], y[1]
+    dx = max(a[0] - b[2], b[0] - a[2], 0); dy = max(a[1] - b[3], b[1] - a[3], 0)
+    at = ((max(a[0], b[0]) + min(a[2], b[2])) / 2, (max(a[1], b[1]) + min(a[3], b[3])) / 2)
+    return math.hypot(dx, dy), at
+
+
+def _gap(i, j):
+    dist, at = _core_dist(i["core"], j["core"])
+    return dist - i["r"] - j["r"], at
+
+
+def _arc_points(m):
+    cx, cy = m["center_nm"]; rad = m["radius_nm"]
+    sweep = ((m["end_angle_udeg"] - m["start_angle_udeg"]) % copper_ir.FULL_TURN_UDEG) or copper_ir.FULL_TURN_UDEG
+    sweep_rad = math.radians(sweep / 1e6)
+    step = 2 * math.acos(max(-1.0, 1 - SAGITTA_NM / rad)) if rad > SAGITTA_NM else math.pi / 2
+    n = max(1, math.ceil(sweep_rad / step))
+    a0 = math.radians(m["start_angle_udeg"] / 1e6)
+    return [(round(cx + rad * math.cos(a0 + sweep_rad * k / n)), round(cy + rad * math.sin(a0 + sweep_rad * k / n)))
+            for k in range(n + 1)]
+
+
+# ---------------------------------------------------------------- inputs
+def _load(path: str, what: str) -> tuple[Any, str]:
+    p = Path(path)
+    if not p.is_file():
+        raise CopperCheckError("COPPER_CHECK_INPUT_NOT_FOUND", f"{what}: no file at {p.resolve()}")
+    data = p.read_bytes()
+    try:
+        return json.loads(data), hashlib.sha256(data).hexdigest()
+    except json.JSONDecodeError as exc:
+        raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"{what} {p.name}: not JSON ({exc.msg})") from exc
+
+
+def _mm(value: Any) -> int:
+    return round(float(value) * NM)
+
+
+def _rows(block: Any) -> list[dict[str, Any]]:
+    if isinstance(block, dict) and "columns" in block:
+        return [dict(zip(block["columns"], row)) for row in block.get("rows", [])]
+    return list(block or [])
+
+
+def _context(values: list[Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {"pads": {}, "layers": [], "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
+                           "pairs": []}
+    for value in values:
+        if not isinstance(value, dict):
+            raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
+        unit = value.get("units", "mm")
+        if unit != "mm":
+            raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"context units {unit!r}: only mm contexts are read")
+        for row in _rows(value.get("layers")):
+            if row.get("kind") == "signal" and row["name"] not in out["layers"]:
+                out["layers"].append(row["name"])
+        for row in _rows(value.get("pads")):
+            sx, sy = _mm(row["size_x"]), _mm(row["size_y"]); x, y = _mm(row["x"]), _mm(row["y"])
+            out["pads"][row["pad"]] = _pad(row["pad"], row.get("net"), row["layer"], x, y, sx, sy, row.get("shape"))
+        for row in _rows(value.get("obstacles")):
+            if row.get("kind") == "pad" and row["ref"] not in out["pads"]:
+                l, b, r, t = (_mm(row[k]) for k in ("l", "b", "r", "t"))
+                out["pads"][row["ref"]] = _pad(row["ref"], row.get("net"), row["layer"], (l + r) // 2, (b + t) // 2,
+                                               r - l, t - b, "rect")
+        rules = value.get("rules") or {}
+        if isinstance(rules, list):  # via-sites reply: [{rule, gap}] board rules without a net column
+            board = [r for r in rules if isinstance(r, dict) and r.get("rule") == "Clearance" and "gap" in r]
+            if board and out["default_gap"] is None:
+                out["default_gap"] = _mm(board[0]["gap"])
+            rules = {}
+        clear = _rows(rules.get("clearance"))
+        for row in clear:
+            out["gaps"][row["net"]] = _mm(row["gap"])
+        if clear and len({row.get("rule") for row in clear}) == 1:  # one rule for every listed net: the board rule
+            out["default_gap"] = _mm(clear[0]["gap"])
+        if isinstance(value.get("mask"), dict):
+            out["mask"].update(value["mask"])
+        out["planes"].update(value.get("planes") or [])
+        out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
+    return out
+
+
+def _pad(ref, net, layer, x, y, sx, sy, shape):
+    if shape in ("round", "oval", "rounded") :  # board-frame sizes: a stadium along the long side
+        r = min(sx, sy) / 2; dx = max(0, sx - sy) // 2; dy = max(0, sy - sx) // 2
+        core = ("seg", (x - dx, y - dy), (x + dx, y + dy))
+    else:
+        r = 0.0; core = ("rect", (x - sx // 2, y - sy // 2, x + sx // 2, y + sy // 2))
+    return {"kind": "pad", "net": net, "layer": layer, "core": core, "r": r, "label": ref, "smd": layer != "Multi-Layer"}
+
+
+def _copper(values: list[Any], nets: set[str] | None) -> dict[str, list[dict[str, Any]]]:
+    by_net: dict[str, list[dict[str, Any]]] = {}
+    for value in values:
+        try:
+            resources = copper_ir._rows(value, "copper")
+        except ValueError as exc:
+            raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"copper input: {exc}") from exc
+        for res in resources:
+            if "members" not in res:
+                raise CopperCheckError("COPPER_PULL_SUMMARY_ONLY", f"copper resource {res.get('net')} has no members; "
+                                       "pull again with --members")
+            if nets is None or res["net"] in nets:
+                by_net[res["net"]] = res["members"]
+    return by_net
+
+
+def _items(by_net, layers):
+    items = []
+    for net, members in sorted(by_net.items()):
+        for k, m in enumerate(members):
+            kind = m.get("kind")
+            if kind == "track":
+                items.append({"kind": "track", "net": net, "layer": m["layer"], "r": m["width_nm"] / 2,
+                              "core": ("seg", tuple(m["start_nm"]), tuple(m["end_nm"])), "label": f"{net}:track#{k}"})
+            elif kind == "arc":
+                pts = _arc_points(m)
+                for i in range(len(pts) - 1):
+                    items.append({"kind": "arc", "net": net, "layer": m["layer"], "r": m["width_nm"] / 2,
+                                  "core": ("seg", pts[i], pts[i + 1]), "label": f"{net}:arc#{k}"})
+            elif kind == "via":
+                at = tuple(m["at_nm"]); span = _span(layers, m.get("start_layer"), m.get("stop_layer"))
+                items.append({"kind": "via", "net": net, "layers": span, "r": m["diameter_nm"] / 2,
+                              "hole": m["hole_diameter_nm"] / 2, "core": ("seg", at, at),
+                              "tent": (bool(m.get("tent_top")), bool(m.get("tent_bottom"))),
+                              "label": f"{net}:via@{at[0] / NM:.3f},{at[1] / NM:.3f}"})
+    return items
+
+
+def _span(layers, start, stop):
+    if start in layers and stop in layers:
+        i, j = sorted((layers.index(start), layers.index(stop)))
+        return frozenset(layers[i:j + 1])
+    return frozenset(layers)
+
+
+def _layers_of(item, layers):
+    if "layers" in item:
+        return item["layers"]
+    return frozenset(layers) if item["layer"] == "Multi-Layer" else frozenset((item["layer"],))
+
+
+def _bbox(item):
+    c = item["core"]; r = item["r"]
+    if c[0] == "seg":
+        return (min(c[1][0], c[2][0]) - r, min(c[1][1], c[2][1]) - r, max(c[1][0], c[2][0]) + r, max(c[1][1], c[2][1]) + r)
+    return (c[1][0] - r, c[1][1] - r, c[1][2] + r, c[1][3] + r)
+
+
+def _near_pairs(items, reach):
+    """Index pairs whose bounding boxes come within reach (sweep over x)."""
+    boxes = [_bbox(i) for i in items]
+    order = sorted(range(len(items)), key=lambda k: boxes[k][0])
+    for n, i in enumerate(order):
+        for j in order[n + 1:]:
+            if boxes[j][0] > boxes[i][2] + reach:
+                break
+            if boxes[j][1] <= boxes[i][3] + reach and boxes[i][1] <= boxes[j][3] + reach:
+                yield (i, j) if i < j else (j, i)
+
+
+# ---------------------------------------------------------------- checks
+def _row(cls, nets, objects, at, measured, required, **extra):
+    row = {"class": cls, "nets": sorted(set(n for n in nets if n)), "objects": list(objects),
+           "at_mm": [round(at[0] / NM, 4), round(at[1] / NM, 4)] if at else None,
+           "measured_mm": None if measured is None else round(measured / NM, 4),
+           "required_mm": None if required is None else round(required / NM, 4)}
+    row.update(extra)
+    return row
+
+
+def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None = None, hole_gap: int | None = None,
+          mask_sliver: int | None = None, mask_expansion: int | None = None, via_mask_expansion: int | None = None,
+          tented: bool | None = None, plane_net: Iterable[str] = (), pair: Iterable[str] = (),
+          pair_gap: int | None = None, pair_max_uncoupled: int | None = None, pad_pairs: bool = False,
+          net: Iterable[str] = (), via_in_pad_ok: Iterable[str] = (), pair_end: Iterable[str] = (),
+          pair_total: bool = False) -> dict[str, Any]:
+    """All rows (unsorted classes in CLASSES order); lengths in nm, the reply in mm."""
+    ctx = _context(list(context))
+    layers = ctx["layers"] or ["Top Layer", "Bottom Layer"]
+    nets = set(net) or None
+    by_net = _copper(list(copper), nets)
+    if not by_net:
+        raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "no copper resources to check (empty input or --net "
+                               "matched nothing)")
+    mask = ctx["mask"]
+    rules = {"clearance_default_nm": clearance or ctx["default_gap"] or DEFAULTS_NM["clearance"],
+             "hole_gap_nm": hole_gap or DEFAULTS_NM["hole_gap"],
+             "mask_sliver_nm": mask_sliver or (_mm(mask["sliver"]) if "sliver" in mask else DEFAULTS_NM["mask_sliver"]),
+             "mask_expansion_nm": DEFAULTS_NM["mask_expansion"] if mask_expansion is None else mask_expansion}
+    rules["via_mask_expansion_nm"] = (via_mask_expansion if via_mask_expansion is not None else
+                                      _mm(mask["via_expansion"]) if "via_expansion" in mask else rules["mask_expansion_nm"])
+    if mask_expansion is None and "via_expansion" in mask:
+        rules["mask_expansion_nm"] = _mm(mask["via_expansion"])  # the via-sites reply reads one expansion for both
+    tented = bool(mask.get("tented")) if tented is None else tented
+    planes = set(plane_net) | ctx["planes"]
+    pad_ok = set(via_in_pad_ok)
+    ends = _pair_ends(pair_end)
+    gap_of = lambda n: ctx["gaps"].get(n, rules["clearance_default_nm"]) if clearance is None else clearance
+
+    items = _items(by_net, layers)
+    pads = list(ctx["pads"].values())
+    for it in items + pads:
+        it["L"] = _layers_of(it, layers)
+    allx = items + pads
+    rows: list[dict[str, Any]] = []
+    reach = max([gap_of(n) for n in {i["net"] for i in allx}] + [rules["hole_gap_nm"],
+                rules["mask_sliver_nm"] + 2 * max(rules["mask_expansion_nm"], rules["via_mask_expansion_nm"])])
+    edges: dict[str, list[tuple[int, int]]] = {}
+    n_pairs = 0
+    for i, j in _near_pairs(allx, reach):
+        a, b = allx[i], allx[j]
+        both_pads = a["kind"] == "pad" and b["kind"] == "pad"
+        shared = a["L"] & b["L"]
+        gap = at = None
+        if shared and (not both_pads or pad_pairs or a["net"] == b["net"]):
+            gap, at = _gap(a, b); n_pairs += 1
+            if a["net"] == b["net"] and a["net"]:
+                if gap <= TOUCH_NM:
+                    edges.setdefault(a["net"], []).append((i, j))
+                via, pad = (a, b) if a["kind"] == "via" else (b, a)
+                if via["kind"] == "via" and pad["kind"] == "pad" and pad["smd"] and gap < 0:
+                    rows.append(_row("ViasUnderSMD", [a["net"]], [via["label"], pad["label"]], at, gap, 0,
+                                     blocking=pad["label"] not in pad_ok))
+            elif not both_pads or pad_pairs:
+                need = max(gap_of(a["net"]), gap_of(b["net"]))
+                if gap < need:
+                    rows.append(_row("Clearance", [a["net"], b["net"]], [a["label"], b["label"]], at, gap, need))
+        if a["kind"] == "via" and b["kind"] == "via":
+            (ax, ay), (bx, by) = a["core"][1], b["core"][1]
+            hg = math.hypot(ax - bx, ay - by) - a["hole"] - b["hole"]
+            if hg < rules["hole_gap_nm"]:
+                rows.append(_row("HoleToHoleClearance", [a["net"], b["net"]], [a["label"], b["label"]],
+                                 ((ax + bx) / 2, (ay + by) / 2), hg, rules["hole_gap_nm"]))
+        if "via" in (a["kind"], b["kind"]) or pad_pairs and both_pads:
+            rows += _sliver(a, b, layers, rules, tented)
+    rows += _connectivity(by_net, allx, edges, planes, layers)
+    rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
+                   pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
+                   pair_total)
+    stats = {"nets": len(by_net), "copper_items": len(items), "pads": len(pads), "pairs_measured": n_pairs}
+    return {"rules": rules, "tented": tented, "planes": sorted(planes), "layers": layers, "stats": stats, "rows": rows}
+
+
+def _sliver(a, b, layers, rules, tented):
+    out = []
+    if a["kind"] not in ("via", "pad") or b["kind"] not in ("via", "pad"):
+        return out  # tracks open no mask
+    for side, layer in ((0, layers[0]), (1, layers[-1])):
+        opened = []
+        for it in (a, b):
+            if layer not in it["L"]:
+                break
+            if it["kind"] == "via":
+                if tented or it["tent"][side]:
+                    break
+                opened.append(rules["via_mask_expansion_nm"])
+            else:
+                opened.append(rules["mask_expansion_nm"])
+        if len(opened) < 2:
+            continue
+        gap, at = _gap(a, b)
+        g = gap - sum(opened)
+        if 0 < g < rules["mask_sliver_nm"]:
+            pad = next((x for x in (a, b) if x["kind"] == "pad"), None)
+            blocking = pad is not None and any(x["kind"] == "via" and x["net"] != pad["net"] for x in (a, b))  # H177
+            out.append(_row("MinimumSolderMaskSliver", [a["net"], b["net"]], [a["label"], b["label"]], at, g,
+                            rules["mask_sliver_nm"], layer=layer, blocking=blocking))
+    return out
+
+
+def _connectivity(by_net, allx, edges, planes, layers):
+    rows = []
+    for net in sorted(by_net):
+        idx = [k for k, it in enumerate(allx) if it["net"] == net]
+        parent = {k: k for k in idx}
+
+        def find(k):
+            while parent[k] != k:
+                parent[k] = parent[parent[k]]; k = parent[k]
+            return k
+        for i, j in edges.get(net, ()):
+            parent[find(i)] = find(j)
+        if net in planes:
+            drilled = [k for k in idx if allx[k]["kind"] == "via" or allx[k].get("layer") == "Multi-Layer"]
+            for k in drilled[1:]:
+                parent[find(k)] = find(drilled[0])
+        groups: dict[int, list[int]] = {}
+        for k in idx:
+            groups.setdefault(find(k), []).append(k)
+        islands = sorted(groups.values(), key=lambda g: (-len(g), min(g)))
+        if len(islands) > 1:
+            for g in islands[1:]:
+                first = allx[min(g, key=lambda k: (allx[k]["kind"] != "pad", k))]
+                rows.append(_row("UnRoutedNet", [net], [allx[min(islands[0])]["label"], first["label"]],
+                                 _centre(first), None, None, island_objects=len(g)))
+        if net not in planes:
+            for k in idx:
+                it = allx[k]
+                if it["kind"] != "via":
+                    continue
+                touched = set()
+                for i, j in edges.get(net, ()):
+                    if k in (i, j):
+                        touched |= allx[j if i == k else i]["L"]
+                if len(touched & it["L"]) < 2:
+                    rows.append(_row("DanglingVia", [net], [it["label"]], it["core"][1], None, None,
+                                     layers_touched=len(touched & it["L"])))
+    return rows
+
+
+def _centre(it):
+    c = it["core"]
+    return ((c[1][0] + c[2][0]) / 2, (c[1][1] + c[2][1]) / 2) if c[0] == "seg" else ((c[1][0] + c[1][2]) / 2, (c[1][1] + c[1][3]) / 2)
+
+
+def _pair_ends(specs):
+    """NET=PAD_A,PAD_B -> {net: (pad_a, pad_b)}."""
+    out = {}
+    for spec in specs or ():
+        net, _, pads = str(spec).partition("=")
+        ab = [x.strip() for x in pads.split(",") if x.strip()]
+        if not net.strip() or len(ab) != 2:
+            raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"pair end {spec!r}: expected NET=PAD_A,PAD_B")
+        out[net.strip()] = tuple(ab)
+    return out
+
+
+def _through(allx, edges, net, end):
+    """Shortest copper path pad -> pad over the net's tracks/arcs (split at contacts), vias and pads join at no cost.
+    Returns (length nm, [sub-segment items on the path]) or None when the ends are not joined."""
+    idx = [k for k, it in enumerate(allx) if it["net"] == net]
+    segs = [k for k in idx if allx[k]["kind"] in ("track", "arc")]
+    cuts = {k: {0.0, math.dist(allx[k]["core"][1], allx[k]["core"][2])} for k in segs}
+    links: list[tuple[Any, Any]] = []
+
+    def t_on(k, p):
+        a, b = allx[k]["core"][1], allx[k]["core"][2]; la = math.dist(a, b)
+        if la == 0:
+            return 0.0
+        return min(la, max(0.0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / la))
+    for i, j in edges.get(net, ()):
+        for k, o in ((i, j), (j, i)):
+            if k not in cuts:
+                continue
+            other = allx[o]
+            if other["kind"] in ("track", "arc"):
+                pts = (other["core"][1], other["core"][2])
+                hit = [p for p in pts if _pt_seg(p, allx[k]["core"][1], allx[k]["core"][2])[0] <= allx[k]["r"] + TOUCH_NM]
+                for p in hit:
+                    t = round(t_on(k, p)); cuts[k].add(t)
+                    links.append(((k, t), (o, round(t_on(o, p)))))
+            else:  # signal.py rule: a pad/via joins the track's ends that lie in its copper, else the nearest point
+                seg = allx[k]["core"]
+                inside = [p for p in (seg[1], seg[2]) if _gap({"core": ("seg", p, p), "r": 0.0}, other)[0] <= TOUCH_NM]
+                for p in inside or [_pt_seg(_centre(other), seg[1], seg[2])[1]]:
+                    t = round(t_on(k, p)); cuts[k].add(t); links.append(((k, t), ("x", o)))
+    graph: dict[Any, list[tuple[Any, float]]] = {}
+    add = lambda u, v, w: (graph.setdefault(u, []).append((v, w)), graph.setdefault(v, []).append((u, w)))
+    sub = {}
+    for k in segs:
+        ts = sorted(cuts[k])
+        for t0, t1 in zip(ts, ts[1:]):
+            add((k, t0), (k, t1), t1 - t0); sub[((k, t0), (k, t1))] = sub[((k, t1), (k, t0))] = (k, t0, t1)
+    for u, v in links:
+        if u[0] != "x" and u not in graph:  # an endpoint rounded onto an existing cut
+            u = min(graph.get(u) and [u] or [(u[0], t) for t in cuts[u[0]]], key=lambda c: abs(c[1] - u[1]))
+        if v[0] != "x" and v not in graph:
+            v = min([(v[0], t) for t in cuts[v[0]]], key=lambda c: abs(c[1] - v[1]))
+        add(u, v, 0.0)
+    pad_node = {allx[k]["label"]: ("x", k) for k in idx if allx[k]["kind"] == "pad"}
+    if end[0] not in pad_node or end[1] not in pad_node:
+        return None
+    src, dst = pad_node[end[0]], pad_node[end[1]]
+    dist, prev, heap = {src: 0.0}, {}, [(0.0, 0, src)]
+    n = 0
+    while heap:
+        d, _, u = heapq.heappop(heap)
+        if u == dst:
+            break
+        if d > dist.get(u, math.inf):
+            continue
+        for v, w in graph.get(u, ()):
+            if d + w < dist.get(v, math.inf):
+                dist[v] = d + w; prev[v] = u; n += 1; heapq.heappush(heap, (d + w, n, v))
+    if dst not in dist:
+        return None
+    path, u = [], dst
+    while u in prev:
+        if (prev[u], u) in sub:
+            k, t0, t1 = sub[(prev[u], u)]; it = allx[k]; a, b = it["core"][1], it["core"][2]; la = math.dist(a, b)
+            pt = lambda t: (a[0] + (b[0] - a[0]) * t / la, a[1] + (b[1] - a[1]) * t / la)
+            path.append(dict(it, core=("seg", pt(t0), pt(t1))))
+        u = prev[u]
+    return dist[dst], path
+
+
+def _auto_ends(allx, edges, net):
+    pads = sorted(it["label"] for it in allx if it["net"] == net and it["kind"] == "pad")
+    best = None
+    for i, a in enumerate(pads):
+        for b in pads[i + 1:]:
+            r = _through(allx, edges, net, (a, b))
+            if r and (best is None or r[0] > best[1][0]):
+                best = ((a, b), r)
+    return best
+
+
+def _pairs(allx, edges, pairs, gap, max_uncoupled, ends, total=False):
+    """Uncoupled = through-path (pair end pads) minus its coupled part, the larger of the two nets (signal.py rule)."""
+    rows = []
+    for p, n, *_ in pairs:
+        segs = {x: [it for it in allx if it["net"] == x and it["kind"] in ("track", "arc")] for x in (p, n)}
+        if not segs[p] or not segs[n]:
+            continue
+        length = {x: sum(math.dist(it["core"][1], it["core"][2]) for it in segs[x]) for x in (p, n)}
+        thr, used = {}, {}
+        for x in (p, n):
+            if x in ends:
+                r = _through(allx, edges, x, ends[x]); used[x] = list(ends[x])
+            else:
+                best = _auto_ends(allx, edges, x); r = best and best[1]; used[x] = list(best[0]) if best else None
+            thr[x] = r
+        if thr[p] is None or thr[n] is None:
+            rows.append(_row("DiffPairsRouting", [p, n], [p, n], None, None, max_uncoupled, violation=True,
+                             through_mm=None, ends=used, length_mm={x: round(length[x] / NM, 4) for x in (p, n)},
+                             note="pair ends not joined by copper (or not found): see UnRoutedNet"))
+            continue
+        coupled = {x: sum(_coupled(a, b, gap) for a in thr[x][1] for b in thr[y][1] if a["layer"] == b["layer"])
+                   for x, y in ((p, n), (n, p))}
+        unc = {x: thr[x][0] - coupled[x] for x in (p, n)}
+        uncoupled = max(unc.values())
+        row = _row("DiffPairsRouting", [p, n], [p, n], None, uncoupled, max_uncoupled, ends=used,
+                   length_mm={x: round(length[x] / NM, 4) for x in (p, n)},
+                   through_mm={x: round(thr[x][0] / NM, 4) for x in (p, n)},
+                   coupled_mm={x: round(coupled[x] / NM, 4) for x in (p, n)},
+                   uncoupled_by_net_mm={x: round(unc[x] / NM, 4) for x in (p, n)},
+                   skew_mm=round(abs(thr[p][0] - thr[n][0]) / NM, 4))
+        if total:
+            allc = sum(_coupled(a, b, gap) for a in segs[p] for b in segs[n] if a["layer"] == b["layer"])
+            row["uncoupled_total_mm"] = round((max(length.values()) - allc) / NM, 4)
+        row["violation"] = max_uncoupled is not None and uncoupled > max_uncoupled
+        rows.append(row)
+    return rows
+
+
+def _coupled(a, b, gap):
+    """Projected overlap of two parallel segments whose edge gap is within 10 % (+20 um) of the pair gap."""
+    (a0, a1), (b0, b1) = (a["core"][1], a["core"][2]), (b["core"][1], b["core"][2])
+    la = math.dist(a0, a1)
+    if la == 0 or math.dist(b0, b1) == 0:
+        return 0.0
+    ux, uy = (a1[0] - a0[0]) / la, (a1[1] - a0[1]) / la
+    if abs(ux * (b1[1] - b0[1]) - uy * (b1[0] - b0[0])) / math.dist(b0, b1) > 0.02:
+        return 0.0
+    off = abs(-uy * (b0[0] - a0[0]) + ux * (b0[1] - a0[1])) - a["r"] - b["r"]
+    if off > gap * 1.1 + 20_000:
+        return 0.0
+    t = sorted(((b0[0] - a0[0]) * ux + (b0[1] - a0[1]) * uy, (b1[0] - a0[0]) * ux + (b1[1] - a0[1]) * uy))
+    return max(0.0, min(la, t[1]) - max(0.0, t[0]))
+
+
+# ---------------------------------------------------------------- reply
+def _blocking(row):
+    if row["class"] == "MinimumSolderMaskSliver":
+        return row["blocking"]
+    if row["class"] == "DiffPairsRouting":
+        return row["violation"]
+    return row.get("blocking", True)
+
+
+def _severity(row):
+    if row["measured_mm"] is None or row["required_mm"] is None:
+        return 0.0
+    return row["required_mm"] - row["measured_mm"]
+
+
+def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sources: dict[str, Any] | None = None) -> dict[str, Any]:
+    rows = result["rows"]
+    counts = {c: sum(1 for r in rows if r["class"] == c and (c != "DiffPairsRouting" or r["violation"]))
+              for c in CLASSES}
+    blocking = sum(1 for r in rows if _blocking(r))
+    ranked = sorted((r for r in rows if _blocking(r)), key=lambda r: (CLASSES.index(r["class"]), -_severity(r)))
+    top = max(0, min(int(top), TOP_MAX))
+    value = {"schema": SCHEMA, "version": VERSION, "units": "mm", "ok": blocking == 0, "blocking": blocking,
+             "counts": {k: v for k, v in counts.items() if v}, "checked": result["stats"],
+             "rules_mm": {k.removesuffix("_nm"): round(v / NM, 4) for k, v in result["rules"].items()},
+             "tented": result["tented"], "top": ranked[:top], "truncated": len(ranked) > top}
+    soft = {c: sum(1 for r in rows if r["class"] == c and r.get("blocking") is False) for c in CLASSES}
+    if any(soft.values()):
+        value["non_blocking"] = {k: v for k, v in soft.items() if v}
+    keys = ("nets", "ends", "through_mm", "coupled_mm", "uncoupled_by_net_mm", "skew_mm", "uncoupled_total_mm")
+    pairs = [dict({k: r[k] for k in keys if k in r}, uncoupled_mm=r["measured_mm"], violation=r["violation"])
+             for r in rows if r["class"] == "DiffPairsRouting"]
+    if pairs:
+        value["diff_pairs"] = pairs
+    if value["truncated"]:
+        value["more"] = f"{len(ranked) - top} more rows: --out FILE writes every row (or --top N, max {TOP_MAX})"
+    if sources:
+        value["inputs"] = sources
+    if out:
+        full = dict(value, top=None, rows=rows, layers=result["layers"], planes=result["planes"])
+        full.pop("top"); full.pop("more", None); full["truncated"] = False
+        Path(out).write_text(json.dumps(full, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        value["out"] = str(Path(out))
+    return value
+
+
+def parse_options(options: dict[str, Any]) -> dict[str, Any]:
+    """CLI/MCP boundary: every length carries a unit (bare numbers refused with the etch_lengths codes)."""
+    parsed = {}
+    for key in LENGTH_OPTIONS:
+        if options.get(key) is not None:
+            parsed[key] = parse_length(options[key], key)
+    for key in ("tented", "pad_pairs", "pair_total"):
+        if options.get(key) is not None:
+            parsed[key] = bool(options[key])
+    for key in ("plane_net", "pair", "net", "via_in_pad_ok", "pair_end"):
+        if options.get(key):
+            value = options[key]
+            parsed[key] = [value] if isinstance(value, str) else list(value)
+    return parsed
+
+
+def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int = 5, out: str | None = None,
+                **options: Any) -> dict[str, Any]:
+    """One route for `etch copper check` and etch_copper_check."""
+    copper = [copper] if isinstance(copper, str) else list(copper or [])
+    context = [context] if isinstance(context, str) else list(context or [])
+    if not copper:
+        raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "pass at least one copper file (pull-copper reply or IR)")
+    loaded = [_load(p, "copper") for p in copper]; ctx = [_load(p, "context") for p in context]
+    sources = {"copper": [{"path": p, "sha256": h} for p, (_, h) in zip(copper, loaded)],
+               "context": [{"path": p, "sha256": h} for p, (_, h) in zip(context, ctx)]}
+    result = check([v for v, _ in loaded], [v for v, _ in ctx], **parse_options(options))
+    return report(result, top=top, out=out, sources=sources)

@@ -168,3 +168,31 @@ When the agent is stuck, the user may open the board and move, add or delete cop
 needed: the next pull + plan shows each hand-edited net as `drift` (`out-of-band`) with exactly the hand-made delta.
 Resolve it with `adopt` (the IR takes the hand edit; the apply then changes only the IR and state) or `revert`
 (Altium returns to the IR), then apply as usual.
+
+## Copper check
+
+`etch copper check COPPER_JSON... --context CTX_JSON` (MCP twin `etch_copper_check`, same function and reply) checks
+copper offline, without Altium, before an apply. Inputs are replies as written: `etch pull --scope pcb.copper
+--members` (or a copper IR bundle) and one or more contexts (`pcb.routing.context` for pads, layers, rules and mask;
+the via-sites reply for vias). Rows carry native DRC kind names so they compare 1:1 with a native DRC export:
+
+| Class | What | Blocking |
+|---|---|---|
+| `Clearance` | track/arc/via/pad of different nets closer than the rule (per-net context rule, else 0.254 mm) | yes |
+| `ViasUnderSMD` | via inside an SMD pad; pads named by `--via-in-pad-ok` (EP via arrays) are listed under `non_blocking` | yes, unless allowed |
+| `HoleToHoleClearance` | drilled holes closer than `--hole-gap` (default 0.254 mm) | yes |
+| `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver`; tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | yes |
+| `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected | yes |
+| `DanglingVia` | via touching no copper of its net | yes |
+| `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
+
+Every length needs a unit (`0.15mm`); a bare number is refused with `BARE_LENGTH`. Diff pairs measure the through-path
+(pads join at track ends inside their copper; ends from `--pair-end NET=PAD_A,PAD_B`, else the farthest pad pair);
+`--pair-total` adds the uncoupled share of the total length. The reply holds counts per class and the first `--top`
+rows (default 5, max 50, `truncated` marked); `--out FILE` writes every row. Exit codes: 0 clean, 1 blocking rows,
+2 refused input (`COPPER_CHECK_INPUT_INVALID`, `BARE_LENGTH`; a missing file is `PATH_NOT_FOUND` on the
+CLI, `COPPER_CHECK_INPUT_NOT_FOUND` on MCP).
+
+Parity: on the Bench1 r3b board the pair lengths, coupled/uncoupled lengths and skew match the `signal.py` reference to
+0.001 mm, and mask, hole-to-hole, unrouted and clearance counts agree. `signal.py` skips power nets, so a power-net via
+in an SMD pad shows up only here. A native DRC export of the same board is the reference for the remaining classes.

@@ -84,6 +84,10 @@ which always share one version number.
   sha256 + state copy, last 10) beside the state file; new `etch rollback-copper --state` / `etch_rollback_copper`
   rolls board copper and state back to the last (or a named) checkpoint, hash-verified, refusing a board changed
   outside etch unless forced. New error codes `COPPER_CHECKPOINT_*`.
+- Offline copper check ([docs/COPPER-WORKFLOW.md](docs/COPPER-WORKFLOW.md#copper-check)): `etch copper check`
+  / `etch_copper_check` check pulled copper without Altium and name rows as native DRC kinds (Clearance,
+  ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DanglingVia, DiffPairsRouting with a
+  pad-to-pad through-path uncoupled length); lengths need units; capped rows, `--out` for all; exit 0/1/2.
 - Offline routing context (`etch copper`, [docs/CLI-REFERENCE.md](docs/CLI-REFERENCE.md)): `etch copper digest`
   prints a ~2 kB board digest from a saved `pcb.routing.context` reply (+ optional pull-copper reply); `--nets`,
   `--parts`, `--region` print capped rows (`--limit`, `--page N` with a `next: --page` hint on a cut);

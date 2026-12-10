@@ -45,7 +45,7 @@ Ask the design:
   snapshot          Read a project once; answer later without Altium
   result            Page through a result too large to print
   pcb               Copper queries: gaps, clearance, pairs, one net, parts
-  copper            Offline routing context: board digest, freemap
+  copper            Offline copper: board digest, freemap, DRC-style check
 
 Setup and health:
   setup             Install or repair the plugin; configure this client
