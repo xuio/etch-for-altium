@@ -42,11 +42,9 @@ internal static class VariantDeleteActions
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "project_path"));
         var targetUid = Required(parameters, "variant_uid");
-        var expected = Required(parameters, "expected_project_sha256");
-        RequireQualified(expected, "expected_project_sha256");
+        var expected = Qualify(Required(parameters, "expected_project_sha256"), "expected_project_sha256");
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
-        var expectedPlan = Required(parameters, "expected_plan_hash");
-        RequireQualified(expectedPlan, "expected_plan_hash");
+        var expectedPlan = Qualify(Required(parameters, "expected_plan_hash"), "expected_plan_hash");
         var requestPath = config.RequireAllowedPath(Required(parameters, "approval_request_path"));
         var ledgerPath = config.RequireAllowedPath(Required(parameters, "approval_ledger_path"));
         int? hint = parameters.TryGetProperty("navigation_right_keys", out var hintValue) && hintValue.ValueKind != JsonValueKind.Null ? hintValue.GetInt32() : null;
@@ -210,8 +208,7 @@ internal static class VariantDeleteActions
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "project_path"));
         var targetUid = Required(parameters, "variant_uid");
-        var expected = Required(parameters, "expected_project_sha256");
-        RequireQualified(expected, "expected_project_sha256");
+        var expected = Qualify(Required(parameters, "expected_project_sha256"), "expected_project_sha256");
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
         if (!File.Exists(path) || !path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", path);
@@ -328,10 +325,14 @@ internal static class VariantDeleteActions
         return new(request["content_hash"]!.GetValue<string>(), ledger["content_hash"]!.GetValue<string>(), ledger["approved_by"]!.GetValue<string>());
     }
 
-    private static void RequireQualified(string value, string name)
+    /// <summary>An expected hash in either printed form (bare hex or "sha256:" + hex, any case, like every other
+    /// hash-bound action) as "sha256:" + lower-case hex; anything that is not a SHA-256 is HASH_INVALID.</summary>
+    private static string Qualify(string value, string name)
     {
-        if (value.Length != 71 || !value.StartsWith("sha256:", StringComparison.Ordinal) || !value[7..].All(char.IsAsciiHexDigit))
+        var bare = Etch.ProviderData.FileSha256.Bare(value);
+        if (bare.Length != 64 || !bare.All(char.IsAsciiHexDigit))
             throw new ApiException(400, "HASH_INVALID", name);
+        return "sha256:" + bare;
     }
 
     /// <summary>Open Variant Management for the current project and drive the declared chain:

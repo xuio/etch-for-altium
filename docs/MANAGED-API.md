@@ -3926,7 +3926,7 @@ request, `org.etch.variant-approval-ledger`, and a sealed, single-use
 reproduces the approved plan; the sealed approval is the authority.
 
 1. `design.variant.delete_plan` (read-only). Params: `project`,
-   `variant_uid`, `expected_project_sha256` (**with the `sha256:` prefix**),
+   `variant_uid`, `expected_project_sha256` (bare lower-case hex or `sha256:<hex>`, normalised to `sha256:<hex>`; anything else is `HASH_INVALID`),
    `plan_path`, optional `approval_request_path`, `approval_ledger_path`,
    `approval_subject_path`, `artifact_path`. It opens and compiles the project, takes the full native
    variant census and runs every guard, then writes a plan with
@@ -3943,7 +3943,7 @@ reproduces the approved plan; the sealed approval is the authority.
    write the approved plan and its approval subject. A person approves the
    subject with `etch release approve` (`plan.review` + `plan.approve`, tier `top`).
 3. `design.variant.delete`. Params: `project`, `variant_uid`,
-   `expected_project_sha256` (`sha256:` prefix), `plan_path`,
+   `expected_project_sha256` (bare hex or `sha256:<hex>`), `plan_path`,
    `if_hash` (the plan hash; the old name `expected_plan_hash` warns `PARAM_DEPRECATED`), `approval_request_path`, `approval_ledger_path`,
    `approval_path`, `attribution_ledger_path`,
    optional `navigation_right_keys` (1..40, a hint only),
