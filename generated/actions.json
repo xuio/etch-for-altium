@@ -287,6 +287,23 @@
       }
     },
     {
+      "action": "dblib.create.apply",
+      "description": "Create a NEW local database library (.DbLib) through the public SDK: ACE OLEDB 16.0 connection to an existing Access file (if_hash), mode connect_only or export_from_intlib (records via the IntLib export calls), save, close and read back through dblib.inspect; refuses an existing .DbLib, rolls the database back byte-exact on failure. No mapping setter exists: Altium derives the field mapping.",
+      "effect": "write-design",
+      "family": "library",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "db_path": "output-path",
+        "if_hash": "handle",
+        "mode": "value",
+        "name": "value",
+        "out_dir": "design-doc",
+        "records": "value",
+        "table": "value"
+      }
+    },
+    {
       "action": "dblib.inspect",
       "description": "Read a local database library (.DbLib) through the public SDK: redacted connection string, tables (enabled, key, symbol/footprint/model fields, field->parameter mapping) and component counts; hash-checked read, no install, SVNDbLib and vault libraries refused.",
       "effect": "read",

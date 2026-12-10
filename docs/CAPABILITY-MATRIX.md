@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **419**.
+Total actions: **420**.
 
 ## connectivity
 
@@ -96,6 +96,7 @@ Total actions: **419**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `dblib.create.apply` | `available` | yes | yes | Create a NEW local database library (.DbLib) through the public SDK: ACE OLEDB 16.0 connection to an existing Access file (if_hash), mode connect_only or export_from_intlib (records via the IntLib export calls), save, close and read back through dblib.inspect; refuses an existing .DbLib, rolls the database back byte-exact on failure. No mapping setter exists: Altium derives the field mapping. |
 | `dblib.inspect` | `available` | no | yes | Read a local database library (.DbLib) through the public SDK: redacted connection string, tables (enabled, key, symbol/footprint/model fields, field->parameter mapping) and component counts; hash-checked read, no install, SVNDbLib and vault libraries refused. |
 | `ipc_footprint.batch` | `available` | yes | yes | Generate validated PcbLibs through Altium's built-in native batch generator by default; the managed single-wizard queue is an explicit fallback. |
 | `ipc_footprint.control_profile` | `available` | no | yes | Validate and report the hot-reloaded Altium IPC batch-dialog control profile. |

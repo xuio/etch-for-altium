@@ -20,6 +20,7 @@
  "cam.verify.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "change_set.apply":{"change_set":{},"if_hash":"<expected_plan_hash>"},
  "change_set.plan":{"change_set":{}},
+ "dblib.create.apply":{"out_dir":"C:\\AltiumAutomation\\canaries\\demo","name":"Parts.DbLib","db_path":"C:\\AltiumAutomation\\canaries\\demo\\Parts.mdb","if_hash":"0000000000000000000000000000000000000000000000000000000000000000","mode":"connect_only"},
  "dblib.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Parts.DbLib"},
  "design.annotation_swap.apply":{"if_hash":"<expected_plan_hash>","journal_path":"C:\\AltiumAutomation\\canaries\\demo\\journal.json","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","plan_path":"C:\\AltiumAutomation\\canaries\\demo\\plan.json","project":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PrjPcb","receipt_path":"C:\\AltiumAutomation\\canaries\\demo\\receipt.json","sync_artifact_path":"C:\\AltiumAutomation\\canaries\\demo\\artifact.json","sync_report_path":"C:\\AltiumAutomation\\canaries\\demo\\report.json"},
  "design.annotation_swap.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","project":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PrjPcb"},

@@ -1,8 +1,22 @@
-"""etch API stubs, family library (30 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family library (31 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
 from typing import Any, Literal
+
+
+# dblib.create.apply  effect=write-design
+def dblib_create_apply(
+    *,
+    db_path: str,
+    if_hash: str,
+    name: str,
+    out_dir: str,
+    mode: str = ...,
+    records: list[Any] = ...,
+    table: str = ...,
+) -> dict[str, Any]:
+    """Create a NEW local database library (.DbLib) through the public SDK: ACE OLEDB 16.0 connection to an existing Access..."""
 
 
 # dblib.inspect  effect=read

@@ -50,6 +50,16 @@ CODES: dict[str, Entry] = {
     "DBLIB_CONNECTION_FAILED": (False, None, "Altium could not read the database behind the .DbLib; check the "
                                 "connection string and that the provider exists on the host"),
     "DBLIB_MUTATED_FILE": (False, None, _INTERNAL),
+    # dblib.create (gap LB1): new local .DbLib only, database guarded by if_hash and rolled back on failure
+    "DBLIB_CREATE_PARAMS": (False, "describe", ""),
+    "DBLIB_CREATE_EXISTS": (False, None, "the .DbLib already exists; dblib.create only writes new files (choose another "
+                            "name or inspect the existing one with dblib.inspect)"),
+    "DBLIB_CREATE_HASH_MISMATCH": (False, None, "the database changed since if_hash was taken; re-hash db_path and "
+                                   "retry with the current SHA-256"),
+    "DBLIB_CREATE_FAILED": (False, None, "Altium refused a create/connect/export step; details.steps shows how far it "
+                            "got, the database was restored and the new .DbLib removed"),
+    "DBLIB_CREATE_SAVE_REJECTED": (False, None, "Altium did not save the new .DbLib; the database was restored and the "
+                                   "partial file removed"),
     "USER_STEP": (False, None, _USER),
     "DESIGN_FILE": (False, None, _USER),
     "READ_ONLY": (False, None, _USER),
