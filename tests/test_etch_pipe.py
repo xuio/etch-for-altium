@@ -51,6 +51,7 @@ def cases() -> set[str]:
 
 @pytest.mark.parametrize("case", [
     "messages: more than 64 added rows with every row captured are not a capture truncation",
+    "messages: more than 64 new errors with every row captured are all handed to the validation findings",
     "messages: added rows past the 5000-row window are a capture truncation",
     "messages: an unchanged panel reuses the snapshot (a few probe rows, no full read)",
     "messages: appended rows read only the new rows and give the full read's snapshot",
@@ -192,3 +193,10 @@ def test_validation_findings_judge_capture_not_the_inline_sample() -> None:
     body = _method(_read("Etch.Plugin/MainThreadDispatcher.cs"), "private static bool TryReportValidationFindings(")
     assert "MessageCaptureCore.CaptureIncomplete(delta)" in body
     assert "delta.AddedTruncated" not in body
+
+
+def test_validation_findings_get_every_captured_new_error_not_the_inline_sample() -> None:
+    """O03-MSGTRUNC1: the 64-row NewErrors sample made a complete capture of 67 rows read as messages_incomplete."""
+    body = _method(_read("Etch.Plugin/MainThreadDispatcher.cs"), "private static bool TryReportValidationFindings(")
+    assert "delta.CapturedNewErrors.Select(" in body
+    assert "delta.NewErrors.Select(" not in body

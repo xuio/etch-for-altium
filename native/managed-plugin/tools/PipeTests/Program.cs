@@ -30,6 +30,17 @@ try
             delta.AddedTruncated && !MessageCaptureCore.CaptureIncomplete(delta) && delta.NewErrorCount == 1 && delta.NewErrors.Count == 1, Json(delta));
     }
     {
+        // O03-MSGTRUNC1: a footprint-comparison run adds more new error rows than the inline sample holds; every row
+        // is captured, so the validation findings get all of them (the fatal row included), not the 64-row sample.
+        var panel = new FakePanel(Panel(Enumerable.Range(0, 100).Select(index => "I" + index)), 0);
+        var before = MessageCaptureCore.ReadFull(panel);
+        panel.Append(Panel(Enumerable.Range(0, 67).Select(index => "Efpc" + index)).Select(row => row!), 2);
+        var delta = MessageCaptureCore.Delta(before, MessageCaptureCore.ReadFull(panel)).Delta;
+        Case("messages: more than 64 new errors with every row captured are all handed to the validation findings",
+            !MessageCaptureCore.CaptureIncomplete(delta) && delta.NewErrorCount == 67 && delta.NewErrors.Count == MessageCaptureCore.InlineDeltaSample
+            && delta.CapturedNewErrors.Count == 67 && delta.CapturedNewErrors[0].Text == "Efpc0" && !Json(delta).Contains("CapturedNewErrors", StringComparison.Ordinal), Json(delta));
+    }
+    {
         var panel = new FakePanel(Panel(Enumerable.Range(0, 10).Select(index => "I" + index)), 0);
         var before = MessageCaptureCore.ReadFull(panel);
         panel.Append(Panel(Enumerable.Range(0, 5100).Select(index => "Ewin" + index)).Select(row => row!), 2);

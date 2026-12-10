@@ -51,7 +51,11 @@ internal sealed record MessageDelta(
     IReadOnlyList<NativeMessage> CurrentErrors,
     IReadOnlyList<NativeMessage> CurrentWarnings,
     bool RequiresAttention,
-    string Authority);
+    string Authority,
+    // Every captured new error row (NewErrors is only the inline sample of the last InlineDeltaSample rows). Not
+    // serialized: the validation findings judge all captured rows, so a complete capture of more rows than the
+    // sample holds is not read as incomplete (O03 footprint-comparison run: 67 rows, the fatal one outside the sample).
+    [property: JsonIgnore] IReadOnlyList<NativeMessage> CapturedNewErrors);
 
 internal sealed record MessageArtifact(string Path, long Bytes, string Sha256, string MediaType);
 internal sealed record JobMessageDiagnostics(MessagePanelSnapshot Before, MessagePanelSnapshot After, MessageDelta Delta, MessageArtifact? Artifact);
@@ -203,13 +207,13 @@ internal static class MessageCaptureCore
             addedCount > added.Count || after.Truncated, Sample(added, InlineDeltaSample), newErrors.Length, newWarnings.Length, currentErrors.Length, currentWarnings.Length, after.Truncated,
             Sample(newErrors, InlineDeltaSample), Sample(newWarnings, InlineDeltaSample), Sample(currentErrors, InlineDeltaSample), Sample(currentWarnings, InlineDeltaSample),
             after.MaxErrorLevel > 0 || currentErrors.Length > 0 || newErrors.Length > 0,
-            "AD26 typed IDXPMessagesManager snapshots (incremental when provably unchanged or appended, else full); multiset delta; bounded inline samples; full captured diagnostics spill to a job artifact when messages changed; severity parsed from raw class/text/image metadata");
+            "AD26 typed IDXPMessagesManager snapshots (incremental when provably unchanged or appended, else full); multiset delta; bounded inline samples; full captured diagnostics spill to a job artifact when messages changed; severity parsed from raw class/text/image metadata", newErrors);
     }
 
     /// <summary>The delta of a host-only job: nothing was read, nothing changed.</summary>
     internal static MessageDelta SkippedDelta() => new(0, 0, false, 0, false,
         new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { { "error", 0 }, { "warning", 0 }, { "info", 0 }, { "unknown", 0 } }, false, [], 0, 0, 0, 0, false, [], [], [], [], false,
-        "Host-only action: Altium was not called, so the Messages panel was not read.");
+        "Host-only action: Altium was not called, so the Messages panel was not read.", []);
 
     /// <summary>The job message artifact is written only when the panel changed during the job (messages added or
     /// removed, a panel reset or new errors) and the inline samples cannot hold it (the size conditions).</summary>
