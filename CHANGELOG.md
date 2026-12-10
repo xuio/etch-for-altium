@@ -505,6 +505,9 @@ which always share one version number.
   <name>`; at most 20) with `failed_row_count` and `failed_rows_omitted`, read by the public
   `PcbEcoActions.FailedModificationRows` (IModification2); was: only the code and per-row status.
 - `schematic.apply` (also inside a `sheets apply` rollback journal): a `SCHEMATIC_READBACK_MISMATCH` now lists every mismatched id instead of the first one only. Each entry carries `id`, `kind`, `action`, `expected`, `found_native_id` and `found_object`: the read-back object with the planned UniqueId, else the one at the planned location (planned kind first). The list is capped at 20; `mismatches_omitted` counts the rest. `operation` and `actual` still describe the first mismatch.
+- `design.pcb` apply with a managed layer stack (for example 2 layers to S-G-G-S) no longer rolls back with
+  `DESIGN_CONVERGENCE_FAILED` (`ADOPT_NOT_STORABLE` on `layer-stack`): the layer stack joins component and polygon as a
+  declared-ownership family. "managed" authorizes the write; the layers still compare by value after save.
 - `etch device-sheet apply` is routed to the bridge (it stopped with `AssertionError(device-sheet apply)`).
 
 - Generators (GEN-REGEN-3PASS): `scripts/generate_action_schemas.py` read `generated/action-params.json`, which

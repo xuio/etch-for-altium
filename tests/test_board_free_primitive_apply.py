@@ -36,7 +36,8 @@ def _row(family: str, x_nm: int, *, union_index: int = 0, unique_id: str = "", n
             "geometry": _geometry(family, x_nm)}
 
 
-def _snapshot(rows: list[dict], components: list[dict] | None = None, polygons: list[dict] | None = None) -> dict:
+def _snapshot(rows: list[dict], components: list[dict] | None = None, polygons: list[dict] | None = None,
+              layers: list[dict] | None = None) -> dict:
     snapshot = {"schema": SNAPSHOT_SCHEMA, "version": VERSION, "path": "C:/lab/board.PcbDoc", "document_id": "lab-board",
                 "native_sha256": qualified_hash({"rows": rows, "components": components, "polygons": polygons}),
                 "provider_fingerprint": qualified_hash({"provider": 1}), "free_primitives": rows}
@@ -44,6 +45,8 @@ def _snapshot(rows: list[dict], components: list[dict] | None = None, polygons: 
         snapshot["components"] = components
     if polygons:
         snapshot["polygons"] = polygons
+    if layers:
+        snapshot["layers"] = layers
     return snapshot
 
 
@@ -66,16 +69,16 @@ class Twin:
         return self.tmp / f"{self.count:02d}-{name}"
 
     def pull(self, rows: list[dict], prior: Path | None = None, components: list[dict] | None = None,
-             polygons: list[dict] | None = None) -> Path:
+             polygons: list[dict] | None = None, layers: list[dict] | None = None) -> Path:
         out = self._dir("observed")
         if not self.cli:
             prior_collections = json.loads((prior / "source.json").read_text())["collections"] if prior is not None else None
-            source = project(_snapshot(rows, components, polygons), prior_collections)["bundle_input"]
+            source = project(_snapshot(rows, components, polygons, layers), prior_collections)["bundle_input"]
             build_bundle(source, out)
             (out / "source.json").write_text(json.dumps(source))
             return out
         snapshot = self.tmp / f"snapshot-{self.count}.json"
-        snapshot.write_text(json.dumps(_snapshot(rows, components, polygons)))
+        snapshot.write_text(json.dumps(_snapshot(rows, components, polygons, layers)))
         args = ["project-pcb-snapshot", "--snapshot", snapshot, "--output", out]
         if prior is not None:
             args += ["--prior-manifest", prior / "manifest.json", "--prior-objects", prior]
@@ -272,6 +275,62 @@ def test_a_declared_managed_polygon_edit_is_an_update_not_an_adopt_blocker(twin:
     assert [(op["address"], op["action"], [c["path"] for c in op["changes"]]) for op in plan["operations"]] \
         == [(polygon["address"], "update", ["/spec/locked"])]
     assert not any("ADOPT_NOT_STORABLE" in row["reason"] for row in plan["blockers"])
+
+
+def _layer(index: int, layer_id: int, name: str, role: str) -> dict:
+    return {"index": index, "layer_id": layer_id, "name": name, "role": role, "copper_thickness_nm": 35_560,
+            "plane_net_name": "", "dielectric": {"material": "FR-4", "height_nm": 200_000, "dielectric_constant_ppm": 4_200_000,
+                                                 "loss_tangent_ppb": 0, "type": 0, "is_stiffener": False}}
+
+
+_TWO_LAYER = [_layer(0, 1, "Top Layer", "signal"), _layer(1, 32, "Bottom Layer", "signal")]
+_SGGS = [_layer(0, 1, "Top Layer", "signal"), _layer(1, 39, "GND1", "internal-plane"),
+         _layer(2, 40, "GND2", "internal-plane"), _layer(3, 32, "Bottom Layer", "signal")]
+
+
+def test_a_declared_managed_layer_stack_with_no_change_is_converged_not_an_adopt(twin: Twin):
+    # STACKUP-FIX1 (B10): the pull reads the layer stack as observe (no native field stores the ownership key), so
+    # "managed" on it is declared per plan; with nothing else changed the plan is empty, not an ADOPT_NOT_STORABLE blocker.
+    observed = twin.pull([], layers=_TWO_LAYER)
+    stack = next(row for rows in twin.collections(observed).values() for row in rows if row["resource_type"] == "layer-stack")
+    assert stack["ownership"] == "observe"
+
+    def edit(collections):
+        for rows in collections.values():
+            for row in rows:
+                if row["resource_type"] == "layer-stack":
+                    row["ownership"] = "managed"
+    plan = twin.plan(twin.desired(observed, edit), observed)
+    assert (plan["operations"], plan["blockers"]) == ([], [])
+
+
+def test_a_managed_two_to_four_layer_stack_update_converges_after_readback(twin: Twin):
+    # STACKUP-FIX1 (B10): 2 -> S-G-G-S is an update; after the writer's save the re-pull (observe, 4 layers) must give
+    # an empty second plan. A leftover value difference still fails: ownership is declared, layers compare by value.
+    from etch_for_altium.design_plan import converged_after_create
+    observed = twin.pull([], layers=_TWO_LAYER)
+
+    def edit(collections):
+        for rows in collections.values():
+            for row in rows:
+                if row["resource_type"] == "layer-stack":
+                    row["ownership"] = "managed"
+                    row["spec"]["layers"] = deepcopy(next(
+                        r for rs in twin.collections(written).values() for r in rs
+                        if r["resource_type"] == "layer-stack")["spec"]["layers"])
+    written = twin.pull([], layers=_SGGS)
+    desired = twin.desired(observed, edit)
+    first = twin.plan(desired, observed)
+    assert [(op["address"], op["action"]) for op in first["operations"]] == [("pcb/layer-stack/physical", "update")]
+    assert not any("ADOPT_NOT_STORABLE" in row["reason"] for row in first["blockers"])
+    second = twin.plan(desired, written)
+    assert (second["operations"], second["blockers"]) == ([], [])
+    assert converged_after_create(first, second)
+    # Honest ownership: a stack that came back with only 3 layers is still a change, so the apply cannot converge.
+    short = twin.pull([], layers=[_SGGS[0], _SGGS[1], _SGGS[3]])
+    third = twin.plan(desired, short)
+    assert [(op["address"], op["action"]) for op in third["operations"]] == [("pcb/layer-stack/physical", "update")]
+    assert not converged_after_create(first, third)
 
 
 def test_adopt_writes_only_the_union_index_not_the_geometry():
