@@ -633,13 +633,27 @@ internal static partial class RoomActions
 
     /// <summary>The typed setters of <see cref="CreateGeometry"/> on an existing primitive of that family (layer, geometry, net,
     /// lock). An in-place update keeps everything the props do not name (UniqueID, font, mirror, justification).</summary>
-    /// <summary>TENT-FIX1B: re-sets requested via tenting on a via already on the board, inside BeginModify/EndModify
-    /// (an IsTenting set on the factory via before AddPCBObject did not survive save/reopen on AD 26.10).</summary>
+    /// <summary>TENT-FIX1B/1C: sets requested via tenting on a via already on the board, inside BeginModify/EndModify.
+    /// In Rule mode AD 26.10 takes tenting from the Solder Mask Expansion rule and ignores SetState_IsTenting_*
+    /// (par4 trace: false from 'configured' on). A request that does not read back moves the via to Manual mode with
+    /// the expansion the rule gives it now (same opening), as the in-memory via seed does, then sets tenting.</summary>
     internal static void ReassertViaTenting(PCB.IPCB_Via via, bool? top, bool? bottom)
     {
+        if ((top is null || via.GetState_IsTenting_Top() == top) && (bottom is null || via.GetState_IsTenting_Bottom() == bottom))
+            return;
         via.BeginModify();
         try
         {
+            var primitive2 = (PCB.IPCB_Primitive2)via;
+            if (PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode(primitive2) != AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"))
+            {
+                var expansion = primitive2.GetState_SolderMaskExpansion();
+                var cache = PCB.IPCB_ViaHelper.GetState_Cache(via);
+                cache.SolderMaskExpansion = expansion;
+                cache.SolderMaskExpansionValid = AltiumEnum.Value<PCB.TCacheState>("eCacheManual");
+                PCB.IPCB_ViaHelper.SetState_Cache(via, cache);
+                primitive2.SetState_SolderMaskExpansionMode((int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"));
+            }
             if (top is { } t)
                 via.SetState_IsTenting_Top(t);
             if (bottom is { } b)
@@ -695,12 +709,10 @@ internal static partial class RoomActions
                 via.SetState_HoleSize(NativeUnits.NanometersToCoord(RequiredInteger(props, "hole_diameter_nm")));
                 SetViaSpan(board, via, JsonFields.String(props, "start_layer") ?? "Top Layer", JsonFields.String(props, "stop_layer") ?? "Bottom Layer");
                 // TENT-1: copper IR tenting through the via object API; an absent field leaves Altium's default.
-                // TENT-FIX1B: as the proven via mask writers do, the mask mode goes first (a mode change rebuilds
-                // the projected tenting fields), then tenting; the caller re-asserts after the board add.
+                // TENT-FIX1C: no mode is forced here; on the board ReassertViaTenting moves a via whose rule-mode
+                // tenting does not match to Manual mode (the rule expansion needs the board).
                 var tentTopValue = props.TryGetProperty("tent_top", out var tentTop) ? tentTop.GetBoolean() : (bool?)null;
                 var tentBottomValue = props.TryGetProperty("tent_bottom", out var tentBottom) ? tentBottom.GetBoolean() : (bool?)null;
-                if (tentTopValue is not null || tentBottomValue is not null)
-                    ((PCB.IPCB_Primitive2)via).SetState_SolderMaskExpansionMode((int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule"));
                 if (tentTopValue is { } top)
                     via.SetState_IsTenting_Top(top);
                 if (tentBottomValue is { } bottom)

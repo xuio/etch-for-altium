@@ -115,3 +115,19 @@ def test_csharp_apply_traces_and_reasserts_tenting_after_board_add():
     assert add_at < apply.index("RoomActions.ReassertViaTenting(", add_at)
     for stage in ("configured", "added", "reasserted", "post_process", "persisted"):
         assert f'"{stage}"' in apply
+
+
+def test_csharp_tenting_switches_rule_mask_to_manual_keeping_expansion():
+    """TENT-FIX1C: in Rule mode Altium takes via tenting from the Solder Mask Expansion rule and ignores
+    SetState_IsTenting_* (par4 trace: false at every stage, from 'configured' on). A tent that does not read back
+    moves the via to Manual mode with the rule's expansion (same opening), then sets tenting; ConfigureGeometry
+    no longer forces Rule mode."""
+    create = (PLUGIN / "RoomActions.cs").read_text(encoding="utf-8")
+    body = create[create.index("internal static void ReassertViaTenting("):]
+    body = body[: body.index("internal static System.Text.Json.Nodes.JsonObject ViaTentState(")]
+    expansion = body.index("GetState_SolderMaskExpansion()")
+    manual = body.index('SetState_SolderMaskExpansionMode((int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"))')
+    assert body.index("BeginModify()") < expansion < body.index("eCacheManual") < manual < body.index("SetState_IsTenting_Top(")
+    configure = create[create.index("internal static void ConfigureGeometry("):]
+    configure = configure[: configure.index('case "testpoint":')]
+    assert '"eMaskExpansionMode_Rule"' not in configure
