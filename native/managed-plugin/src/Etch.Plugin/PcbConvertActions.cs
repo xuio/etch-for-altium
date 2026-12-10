@@ -266,7 +266,7 @@ internal static class PcbConvertActions
             {
                 JsonFields.Only(op, kind, "kind", "unique_id", "guid", "fingerprint");
                 // Cast to the group only for a group family: an interface cast of another primitive raises in AD26.
-                var children = family is "eComponentObject" or "ePolygonObject" ? GroupChildren((PCB.IPCB_Group)source) : Array.Empty<PCB.IPCB_Primitive>();
+                var children = family is "eComponentObject" or "ePolyObject" ? GroupChildren((PCB.IPCB_Group)source) : Array.Empty<PCB.IPCB_Primitive>();
                 string group;
                 try { group = NetEditRulesCore.ExplodeSource(kind, family ?? "", !source.GetState_Moveable(), children.Length); }
                 catch (NetEditRulesCore.RuleException error) { throw new ApiException(409, error.Code, $"{id}: {error.Message}", new { family }); }

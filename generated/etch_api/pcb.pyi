@@ -209,7 +209,7 @@ def pcb_convert_apply(
 
 # pcb.convert.plan  effect=read
 def pcb_convert_plan(*, expected_sha256: str, operations: list[Any], path: str) -> dict[str, Any]:
-    """Hash-bound plan for object conversions: pad-to-via (free through-hole pads), via-to-pad and outline (tracks or a..."""
+    """Hash-bound plan for object conversions: pad-to-via (free through-hole pads), via-to-pad, outline (tracks or a circle..."""
 
 
 # pcb.cutouts.apply  effect=write-design

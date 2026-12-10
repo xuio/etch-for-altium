@@ -78,7 +78,7 @@ public static class NetEditRulesCore
         var expected = kind switch
         {
             "explode-component" => "eComponentObject",
-            "explode-polygon" => "ePolygonObject",
+            "explode-polygon" => "ePolyObject",
             _ => throw new RuleException("CONVERT_OPERATION_UNKNOWN", kind)
         };
         var group = expected == "eComponentObject" ? "component" : "polygon";

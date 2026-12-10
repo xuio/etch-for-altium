@@ -2742,7 +2742,7 @@
     },
     {
       "action": "pcb.convert.apply",
-      "description": "Apply a pcb.convert plan on the object API with safe-save, close/reopen readback of created and removed objects and byte-exact rollback. A plan where every operation is already applied writes nothing (status unchanged). via-to-pad receipts carry the via's via_mask; pass it to pad-to-via to restore the mask and tenting.",
+      "description": "Apply a pcb.convert plan on the object API with safe-save, close/reopen readback of created and removed objects and byte-exact rollback. A plan where every operation is already applied writes nothing (status unchanged). via-to-pad receipts carry the via's via_mask; pass it to pad-to-via to restore the mask and tenting. explode-* readback counts the freed primitives per geometry key after reopen.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
@@ -2756,7 +2756,7 @@
     },
     {
       "action": "pcb.convert.plan",
-      "description": "Hash-bound plan for object conversions: pad-to-via (free through-hole pads), via-to-pad and outline (tracks or a circle around a primitive on a chosen layer); each operation names its source by unique_id, guid or fingerprint (pcb.query locator fields; fingerprint_sha256 is the reopen-stable identity of vias and other free primitives, whose guid regenerates per open); lists every created and removed object; a re-plan after apply is an empty no-op.",
+      "description": "Hash-bound plan for object conversions: pad-to-via (free through-hole pads), via-to-pad, outline (tracks or a circle around a primitive on a chosen layer), explode-component and explode-polygon (IPCB_Group.FreePrimitives: the freed primitives are listed, the empty group is removed); each operation names its source by unique_id, guid or fingerprint (pcb.query locator fields; fingerprint_sha256 is the reopen-stable identity of vias and other free primitives, whose guid regenerates per open); lists every created and removed object; a re-plan after apply is an empty no-op.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",

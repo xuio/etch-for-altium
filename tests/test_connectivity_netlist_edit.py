@@ -284,11 +284,11 @@ def test_convert_explode_source_refuses_wrong_kind_locked_and_empty(tmp_path: Pa
     def source(kind, family, locked=False, children=3):
         return rules(tmp_path, {"op": "explode-source", "kind": kind, "family": family, "locked": locked, "children": children})
     assert source("explode-component", "eComponentObject") == {"group": "component"}
-    assert source("explode-polygon", "ePolygonObject") == {"group": "polygon"}
-    assert source("explode-component", "ePolygonObject") == {"error": "CONVERT_SOURCE_KIND"}
+    assert source("explode-polygon", "ePolyObject") == {"group": "polygon"}
+    assert source("explode-component", "ePolyObject") == {"error": "CONVERT_SOURCE_KIND"}
     assert source("explode-polygon", "eRegionObject") == {"error": "CONVERT_SOURCE_KIND"}
     assert source("explode-component", "eComponentObject", locked=True) == {"error": "CONVERT_SOURCE_LOCKED"}
-    assert source("explode-polygon", "ePolygonObject", children=0) == {"error": "CONVERT_GROUP_EMPTY"}
+    assert source("explode-polygon", "ePolyObject", children=0) == {"error": "CONVERT_GROUP_EMPTY"}
     assert source("explode-region", "eRegionObject") == {"error": "CONVERT_OPERATION_UNKNOWN"}
 
 
@@ -316,3 +316,33 @@ def test_convert_explode_component_and_polygon_are_promoted_on_free_primitives()
     assert apply.index("FreeKeyCounts(ConnectivityActions.Objects(board)") < apply.index("server.PreProcess();")
     plan = CONVERT[CONVERT.index("internal static object Plan("):CONVERT.index("internal static object Apply(")]
     assert "freed_count" in plan
+
+
+def test_convert_explode_window_fails_closed_through_the_global_monitor_with_class_and_title() -> None:
+    # explode-* runs no process command and starts no ActionDialogPolicy (an empty allow-list is invalid);
+    # a modal raised inside FreePrimitives is therefore an unknown window for the global monitor.
+    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
+    monitor = (plugin / "DialogPolicyMonitor.cs").read_text(encoding="utf-8")
+    dispatcher = (plugin / "MainThreadDispatcher.cs").read_text(encoding="utf-8")
+    assert "ActionDialogPolicy" not in CONVERT
+    # unknown blocking window -> incident receipt + hard stop carrying the raw class and the public title
+    assert 'Block("DIALOG_POLICY_UNKNOWN", receipt, fingerprint,' in monitor
+    block = monitor[monitor.index("private static void Block("):monitor.index("private static DialogIncidentSummary WriteIncident(")]
+    assert "Volatile.Write(ref _hardStop, 1);" in block
+    assert "_dispatcher?.EnterDialogHardStop(code, reason, receipt?.ReceiptPath, fingerprint?.ClassName," in block
+    assert "DialogPrivacy.PublicText(fingerprint.Title)" in block
+    # every queued job fails with dialog_class + dialog_title; the health event carries both
+    stop = dispatcher[dispatcher.index("internal void EnterDialogHardStop("):dispatcher.index("internal void SampleUiState(")]
+    assert '"health.dialog.operator_attention"' in stop and stop.count("dialog_class = dialogClass") == 2
+    assert stop.count("dialog_title = dialogTitle") == 2 and 'JobJournal.Persist(job, "failed")' in stop
+    # and no new job is admitted until the operator clears it
+    admit = dispatcher[dispatcher.index("private static ActionCapability AdmitAction("):]
+    assert admit.index('"DIALOG_OPERATOR_ATTENTION"') < admit.index("NativeProcessPolicy.RequireActionAllowed(")
+
+
+def test_convert_explode_polygon_uses_the_sdk_tobjectid_name() -> None:
+    # PCB.TObjectId names the polygon ePolyObject; "ePolygonObject" made the AltiumSurface check hide
+    # pcb.convert.* (CAPABILITY_NOT_PROMOTED, enum-member-missing) on par2.
+    core = (ROOT / "native/managed-plugin/src/Etch.ProviderData/NetEditRulesCore.cs").read_text(encoding="utf-8")
+    assert "ePolygonObject" not in CONVERT and "ePolygonObject" not in core
+    assert '"explode-polygon" => "ePolyObject"' in core and 'or "ePolyObject" ? GroupChildren(' in CONVERT
