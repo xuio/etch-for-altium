@@ -63,9 +63,9 @@ internal static class SchematicActions
                 designator = "U?",
                 at_internal = new[] { point.X, point.Y }
             }, JsonOptions.Default);
-            ValidateProperties("component", properties);
+            ValidateProperties("component", properties, false);
             var index = Objects(schematic).Where(value => !string.IsNullOrWhiteSpace(value.GetState_UniqueId())).ToDictionary(value => value.GetState_UniqueId(), StringComparer.OrdinalIgnoreCase);
-            _ = ApplyOperation(client, server, schematic, new Operation("create", stableId, "component", properties), index);
+            _ = ApplyOperation(client, server, schematic, new Operation("create", stableId, "component", properties), index, out _);
             created = index[stableId];
             var component = (SCH.ISch_Component)created;
             AssertPinsInsideOwnerBounds(component);
@@ -259,8 +259,14 @@ internal static class SchematicActions
             phase = "index-existing";
             var byStableId = Objects(schematic).Where(value => !string.IsNullOrWhiteSpace(value.GetState_UniqueId())).ToDictionary(value => value.GetState_UniqueId(), StringComparer.OrdinalIgnoreCase);
             phase = "apply-operations";
+            var effectiveOperations = new List<Operation>();
             foreach (var operation in request.Operations)
-                applied.Add(ApplyOperation(client, server, schematic, operation, byStableId));
+            {
+                applied.Add(ApplyOperation(client, server, schematic, operation, byStableId, out var effective));
+                effectiveOperations.Add(effective);
+            }
+            // The readback checks what was written: a component update carries its kept (merged) fields.
+            request = request with { Operations = [.. effectiveOperations] };
             phase = "set-modified";
             document.SetModified(true);
             phase = "save";
@@ -409,7 +415,8 @@ internal static class SchematicActions
     private static void PreflightComponentLibraries(Request request)
     {
         var bindings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var operation in request.Operations.Where(operation => operation.Kind == "component" && operation.Action != "delete"))
+        // An update that names no library re-copies the placed part itself (SchematicComponentUpdate.FromLibrary).
+        foreach (var operation in request.Operations.Where(operation => operation.Kind == "component" && operation.Action != "delete" && operation.Properties.TryGetProperty("library_path", out _)))
         {
             var path = ServerConfig.Load().RequireAllowedPath(RequiredString(operation.Properties, "library_path"));
             var expected = operation.Properties.TryGetProperty("library_sha256", out _) ? RequiredString(operation.Properties, "library_sha256") : null;
@@ -445,9 +452,12 @@ internal static class SchematicActions
         }
     }
 
-    private static object ApplyOperation(IClient client, SCH.ISch_ServerInterface server, SCH.ISch_Document schematic, Operation operation, Dictionary<string, SCH.ISch_BasicContainer> byStableId)
+    private static object ApplyOperation(IClient client, SCH.ISch_ServerInterface server, SCH.ISch_Document schematic, Operation operation, Dictionary<string, SCH.ISch_BasicContainer> byStableId, out Operation effective)
     {
+        effective = operation;
         byStableId.TryGetValue(operation.StableId, out var existing);
+        SCH.ISch_Component? selfCopy = null;
+        SCH.ISch_Component? placedComponent = null;
         if (operation.Action == "create" && existing is not null)
             throw new ApiException(409, "RESOURCE_EXISTS", operation.StableId);
         if (operation.Action is "update" or "delete")
@@ -460,6 +470,17 @@ internal static class SchematicActions
                     requested = operation.Kind,
                     actual_object_id = existing.Internal_GetState_ObjectId()
                 });
+            if (operation.Action == "update" && operation.Kind == "component")
+            {
+                // APPLY-KEEPLOC: every field the update does not name keeps its placed value (location, rotation,
+                // mirror, designator/comment and their text offsets). Without library_path/lib_reference the placed
+                // part is re-copied from itself, so its parameters and model links stay as they are.
+                placedComponent = (SCH.ISch_Component)existing;
+                operation = operation with { Properties = SchematicComponentUpdate.Merge(operation.Properties, PlacedComponent(placedComponent)) };
+                effective = operation;
+                if (!SchematicComponentUpdate.FromLibrary(operation.Properties))
+                    selfCopy = SCH.ISch_BasicContainerHelper.Replicate(existing) as SCH.ISch_Component ?? throw new ApiException(422, "SCHEMATIC_COMPONENT_CREATE_FAILED", operation.StableId);
+            }
             schematic.UnRegisterSchObjectFromContainer(existing);
             byStableId.Remove(operation.StableId);
             if (operation.Action == "delete")
@@ -473,7 +494,12 @@ internal static class SchematicActions
         var objectId = ObjectId(operation.Kind);
         SCH.ISch_BasicContainer primitive;
         SCH.ISch_Component? sourceComponent = null;
-        if (operation.Kind == "component")
+        if (selfCopy is not null)
+        {
+            primitive = selfCopy;
+            sourceComponent = placedComponent;
+        }
+        else if (operation.Kind == "component")
         {
             var step = "resolve-library";
             try
@@ -542,8 +568,10 @@ internal static class SchematicActions
                 FinalizeHarness((SCH.ISch_HarnessConnector)primitive, operation.Properties);
             if (operation.Kind == "port")
                 RefreshPortAutoSize((SCH.ISch_Port)primitive, schematic);
-            if (operation.Kind == "component" && operation.Properties.TryGetProperty("at_internal", out var at))
+            // A create names at_internal (FIELD_REQUIRED); an update carries the kept location (Merge).
+            if (operation.Kind == "component" && sourceComponent is not null)
             {
+                var at = operation.Properties.GetProperty("at_internal");
                 // AD26 rebuilds a replicated component's child transform cache
                 // when it is registered. Applying mirror before registration
                 // leaves GetState_IsMirrored=true on the owner while its pins
@@ -916,11 +944,15 @@ internal static class SchematicActions
                 break;
             case "component":
                 var component = (SCH.ISch_Component)primitive;
-                var libraryPath = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path"));
-                component.SetState_LibraryPath(libraryPath);
-                component.SetState_SourceLibraryName(Path.GetFileName(libraryPath));
-                component.SetState_LibReference(RequiredString(properties, "lib_reference"));
-                SCH.ISch_ComponentHelper.GetState_SchDesignator(component).SetState_Text(RequiredString(properties, "designator"));
+                if (SchematicComponentUpdate.FromLibrary(properties))
+                {
+                    var libraryPath = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path"));
+                    component.SetState_LibraryPath(libraryPath);
+                    component.SetState_SourceLibraryName(Path.GetFileName(libraryPath));
+                    component.SetState_LibReference(RequiredString(properties, "lib_reference"));
+                }
+                if (properties.TryGetProperty("designator", out _))
+                    SCH.ISch_ComponentHelper.GetState_SchDesignator(component).SetState_Text(RequiredString(properties, "designator"));
                 if (properties.TryGetProperty("part_id", out _))
                     component.SetState_CurrentPartID(Int(properties, "part_id", 1));
                 // Orientation and mirror are intentionally deferred until the
@@ -939,22 +971,33 @@ internal static class SchematicActions
         // ISch_GraphicalObject.Mirror updates the owned pins/graphics and the
         // component's mirrored state together. The axis is the component's
         // current reference location, before MoveToXY translates the result.
-        if (properties.TryGetProperty("mirrored", out _) && Bool(properties, "mirrored", false))
+        var currentRotation = (int)SCH.ISch_ComponentHelper.GetState_Orientation(component) * 90;
+        var wantMirror = properties.TryGetProperty("mirrored", out _) ? Bool(properties, "mirrored", false) : component.GetState_IsMirrored();
+        var wantRotation = properties.TryGetProperty("rotation", out _) ? Int(properties, "rotation", 0) : currentRotation;
+        var steps = SchematicComponentUpdate.TransformPlan(currentRotation, component.GetState_IsMirrored(), wantRotation, wantMirror);
+        if (steps.Count == 0)
+            return;
+        var graphical = (SCH.ISch_GraphicalObject)component;
+        var axis = SCH.ISch_GraphicalObjectHelper.GetState_Location(graphical);
+        // A part re-copied from its placed self (APPLY-KEEPLOC) may already be rotated or mirrored: the plan returns it
+        // to the canonical frame (rotation 0, unmirrored) first, then runs the proven order. Altium's placed geometry is
+        // counter-clockwise rotation first, then the X flip (SCH-LINT1B: 80/80 native pin ends); Mirror followed by
+        // SetState_Orientation yields exactly that, and the attached-text offsets in ApplyAttachedText follow it.
+        foreach (var step in steps)
         {
-            var graphical = (SCH.ISch_GraphicalObject)component;
-            var axis = SCH.ISch_GraphicalObjectHelper.GetState_Location(graphical);
+            if (step.Kind == "orient")
+            {
+                SCH.ISch_ComponentHelper.SetState_Orientation(component, RotationBy90(step.Rotation));
+                continue;
+            }
             SCH.ISch_GraphicalObjectHelper.Mirror(graphical, axis);
-            if (!component.GetState_IsMirrored())
+            if (component.GetState_IsMirrored() != step.MirroredAfter)
                 throw new ApiException(422, "SCHEMATIC_COMPONENT_MIRROR_FAILED", component.GetState_UniqueId());
         }
-        else if (properties.TryGetProperty("mirrored", out _))
-            component.SetState_IsMirrored(false);
-        // Altium's placed geometry is counter-clockwise rotation first, then the X flip (SCH-LINT1B: 80/80 native
-        // pin ends); Mirror followed by SetState_Orientation yields exactly that, and the attached-text offsets in
-        // ApplyAttachedText follow the same order.
-        if (properties.TryGetProperty("rotation", out _))
-            SCH.ISch_ComponentHelper.SetState_Orientation(component, (SCH.TRotationBy90)(Int(properties, "rotation", 0) / 90));
     }
+
+    // Degrees (multiple of 90) to Altium's quarter-turn orientation, the mapping the rotation paths above already use.
+    private static SCH.TRotationBy90 RotationBy90(int degrees) => (SCH.TRotationBy90)(degrees / 90);
 
     private static void AssertPinsInsideOwnerBounds(SCH.ISch_Component component)
     {
@@ -1446,6 +1489,25 @@ internal static class SchematicActions
             autoposition
         };
     }
+    /// <summary>The placed state a component update keeps for every field it does not name.</summary>
+    private static SchematicComponentUpdate.Existing PlacedComponent(SCH.ISch_Component component)
+    {
+        static SchematicComponentUpdate.Text? PlacedText(SCH.ISch_BasicContainer? value)
+        {
+            if (value is not SCH.ISch_GraphicalObject graphical)
+                return null;
+            var location = SCH.ISch_GraphicalObjectHelper.GetState_Location(graphical);
+            var hidden = value is SCH.ISch_ComplexText text && text.GetState_IsHidden();
+            var parameter = AltiumCast.Sch<SCH.ISch_Parameter>(value, AttachedTextKinds);
+            var rotation = parameter?.Internal_GetState_Orientation() ?? 0;
+            return new(location.X, location.Y, (int)rotation * 90, !hidden, parameter?.GetState_Autoposition());
+        }
+        var origin = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)component);
+        var designator = SCH.ISch_ComponentHelper.GetState_SchDesignator(component);
+        var comment = SCH.ISch_ComponentHelper.GetState_SchComment(component);
+        return new(origin.X, origin.Y, (int)SCH.ISch_ComponentHelper.GetState_Orientation(component) * 90, component.GetState_IsMirrored(),
+            designator?.GetState_Text(), comment?.GetState_Text(), component.GetState_CurrentPartID(), PlacedText(designator), PlacedText(comment));
+    }
     private static void FinalizeComponent(SCH.ISch_Component component, JsonElement properties, DXP.Point origin)
     {
         ApplyAttachedText(SCH.ISch_ComponentHelper.GetState_SchDesignator(component), properties, "designator_text", origin, component);
@@ -1463,18 +1525,13 @@ internal static class SchematicActions
             return;
         // Symbol-frame offset -> placed frame in Altium's order: counter-clockwise rotation first, then X flip.
         var local = Point(offset, 0);
-        var x = local.X;
-        var y = local.Y;
         var rotation = properties.TryGetProperty("rotation", out _) ? Int(properties, "rotation", 0) : 0;
-        var rotated = rotation switch
-        {
-            90 => (-y, x),
-            180 => (-x, -y),
-            270 => (y, -x),
-            _ => (x, y)
-        };
-        var placedX = component.GetState_IsMirrored() ? -rotated.Item1 : rotated.Item1;
-        graphical.SetState_Location(new DXP.Point { X = origin.X + placedX, Y = origin.Y + rotated.Item2 });
+        var placed = SchematicComponentUpdate.Placed(local.X, local.Y, rotation, component.GetState_IsMirrored());
+        // An explicit offset is a manual position: Autoposition off, or a later native rotate/mirror moves the text
+        // to Altium's automatic spot (SCHMIRROR-LIVE UN90/UN270). A kept offset keeps the placed text's flag.
+        if (AltiumCast.Sch<SCH.ISch_Parameter>(value, AttachedTextKinds) is { } manual)
+            manual.SetState_Autoposition(SchematicComponentUpdate.Autoposition(spec));
+        graphical.SetState_Location(new DXP.Point { X = origin.X + placed.X, Y = origin.Y + placed.Y });
     }
     private static object RectangleDetail(string kind, SCH.ISch_Rectangle value) => new { kind, corner = SCH.ISch_RectangleHelper.GetState_Corner(value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth(value), solid = value.GetState_IsSolid(), transparent = value.GetState_Transparent() };
     private static SCH.ISch_BasicContainer[] Objects(SCH.ISch_Document schematic)
@@ -1670,8 +1727,12 @@ internal static class SchematicActions
                 }
                 break;
             case "component":
-                if (specific.GetProperty("designator").GetString() != RequiredString(properties, "designator") || specific.GetProperty("lib_reference").GetString() != RequiredString(properties, "lib_reference") || !string.Equals(specific.GetProperty("library_path").GetString(), ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path")), StringComparison.OrdinalIgnoreCase) || properties.TryGetProperty("part_id", out _) && specific.GetProperty("part_id").GetInt32() != Int(properties, "part_id", 1) || properties.TryGetProperty("comment", out _) && specific.GetProperty("comment").GetString() != RequiredString(properties, "comment") || properties.TryGetProperty("rotation", out _) && specific.GetProperty("rotation").GetInt32() != Int(properties, "rotation", 0) || properties.TryGetProperty("mirrored", out _) && specific.GetProperty("mirrored").GetBoolean() != Bool(properties, "mirrored", false))
+                // An update may name neither the designator nor the library (APPLY-KEEPLOC): only named fields are compared.
+                var fromLibrary = SchematicComponentUpdate.FromLibrary(properties);
+                if (properties.TryGetProperty("designator", out _) && specific.GetProperty("designator").GetString() != RequiredString(properties, "designator") || fromLibrary && (specific.GetProperty("lib_reference").GetString() != RequiredString(properties, "lib_reference") || !string.Equals(specific.GetProperty("library_path").GetString(), ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path")), StringComparison.OrdinalIgnoreCase)) || properties.TryGetProperty("part_id", out _) && specific.GetProperty("part_id").GetInt32() != Int(properties, "part_id", 1) || properties.TryGetProperty("comment", out _) && specific.GetProperty("comment").GetString() != RequiredString(properties, "comment") || properties.TryGetProperty("rotation", out _) && specific.GetProperty("rotation").GetInt32() != Int(properties, "rotation", 0) || properties.TryGetProperty("mirrored", out _) && specific.GetProperty("mirrored").GetBoolean() != Bool(properties, "mirrored", false))
                     return false;
+                if (!fromLibrary)
+                    break;
                 var expectedComponent = LibraryComponent(properties);
                 if (specific.GetProperty("pin_count").GetInt32() != ComponentChildCount(expectedComponent, true))
                     return false;
@@ -1716,7 +1777,7 @@ internal static class SchematicActions
             });
         return matches.Count == 1 ? matches[0] : default;
     }
-    private static void ValidateProperties(string kind, JsonElement properties)
+    private static void ValidateProperties(string kind, JsonElement properties, bool update)
     {
         JsonFields.Only(properties, $"{kind} schematic properties", PropertyFields(kind));
         if (properties.TryGetProperty("at_internal", out var at))
@@ -1877,17 +1938,25 @@ internal static class SchematicActions
                 ValidateNoErcProperties(properties);
                 break;
             case "component":
-                var libraryPath = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path"));
-                if (!File.Exists(libraryPath) || !libraryPath.EndsWith(".SchLib", StringComparison.OrdinalIgnoreCase))
-                    throw new ApiException(404, "SCHLIB_NOT_FOUND", libraryPath);
+                // An update of a placed part needs no library: unnamed fields keep their values (APPLY-KEEPLOC).
+                // library_path and lib_reference still come as a pair; library_sha256 binds a named library only.
+                if (!update || SchematicComponentUpdate.FromLibrary(properties))
+                {
+                    var libraryPath = ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path"));
+                    if (!File.Exists(libraryPath) || !libraryPath.EndsWith(".SchLib", StringComparison.OrdinalIgnoreCase))
+                        throw new ApiException(404, "SCHLIB_NOT_FOUND", libraryPath);
+                    RequiredString(properties, "lib_reference");
+                }
+                else if (properties.TryGetProperty("library_sha256", out _))
+                    throw new ApiException(400, "FIELD_REQUIRED", "library_path");
                 if (properties.TryGetProperty("library_sha256", out _))
                 {
                     var sha = RequiredString(properties, "library_sha256");
                     if (sha.Length != 64 || sha.Any(character => !Uri.IsHexDigit(character)) || sha.Any(char.IsUpper))
                         throw new ApiException(400, "INVALID_LIBRARY_SHA256", sha);
                 }
-                RequiredString(properties, "lib_reference");
-                RequiredString(properties, "designator");
+                if (!update || properties.TryGetProperty("designator", out _))
+                    RequiredString(properties, "designator");
                 if (properties.TryGetProperty("part_id", out _) && Int(properties, "part_id", 1) < 1)
                     throw new ApiException(400, "INVALID_COMPONENT_PART_ID", "part_id must be positive.");
                 if (properties.TryGetProperty("rotation", out _) && Int(properties, "rotation", 0) is not (0 or 90 or 180 or 270))
@@ -1932,7 +2001,7 @@ internal static class SchematicActions
             if (action == "delete" && value.TryGetProperty("properties", out _))
                 throw new ApiException(400, "DELETE_PAYLOAD_FORBIDDEN", "Delete operations do not accept properties.");
             if (action != "delete")
-                ValidateProperties(kind, properties);
+                ValidateProperties(kind, properties, action == "update");
             operations.Add(new(action, stableId, kind, properties));
         }
         return new(path, expected, [.. operations], JsonFields.Bool(parameters, "allow_delete", false), JsonFields.Bool(parameters, "compare", false));

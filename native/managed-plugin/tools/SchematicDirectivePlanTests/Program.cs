@@ -223,6 +223,84 @@ Case("port_auto_size_default_and_floor_seed", () => PortGeometry(null, null, nul
 Case("port_auto_size_wide_seed_refused", () => Code(() => PortGeometry(true, 30_000_000, null)) == "PORT_WIDTH_IGNORED_BY_AUTO_SIZE");
 Case("port_dimension_positive", () => Code(() => PortGeometry(false, 0, null)) == "INVALID_PRIMITIVE_DIMENSION" && Code(() => PortGeometry(null, 5, -1)) == "INVALID_PRIMITIVE_DIMENSION");
 
+// APPLY-KEEPLOC: component `update` keeps every field it does not name (SchematicComponentUpdate).
+JsonElement Props(string json) => JsonDocument.Parse(json).RootElement.Clone();
+var keepText = new SchematicComponentUpdate.Text(6300, 4200, 0, true, false);
+var keepComment = new SchematicComponentUpdate.Text(6290, 4350, 0, false, true);
+var placed = new SchematicComponentUpdate.Existing(6000, 4000, 90, true, "R9", "10k", 1, keepText, keepComment);
+Case("keeploc_update_without_at_keeps_place", () =>
+{
+    var merged = SchematicComponentUpdate.Merge(Props("""{"comment":"22k"}"""), placed);
+    return merged.GetProperty("at_internal")[0].GetInt32() == 6000 && merged.GetProperty("at_internal")[1].GetInt32() == 4000
+        && merged.GetProperty("rotation").GetInt32() == 90 && merged.GetProperty("mirrored").GetBoolean()
+        && merged.GetProperty("designator").GetString() == "R9" && merged.GetProperty("comment").GetString() == "22k" && merged.GetProperty("part_id").GetInt32() == 1;
+});
+Case("keeploc_named_fields_win", () =>
+{
+    var merged = SchematicComponentUpdate.Merge(Props("""{"at_internal":[100,200],"rotation":0,"mirrored":false,"designator":"R10"}"""), placed);
+    return merged.GetProperty("at_internal")[0].GetInt32() == 100 && merged.GetProperty("rotation").GetInt32() == 0 && !merged.GetProperty("mirrored").GetBoolean() && merged.GetProperty("designator").GetString() == "R10";
+});
+Case("keeploc_text_offset_round_trips", () => new[] { 0, 90, 180, 270 }.All(rotation => new[] { false, true }.All(mirrored =>
+{
+    var offset = SchematicComponentUpdate.SymbolOffset(SchematicComponentUpdate.Placed(300, 200, rotation, mirrored), rotation, mirrored);
+    return offset == (300, 200);
+})));
+Case("keeploc_placed_matches_schmirror_live", () => SchematicComponentUpdate.Placed(300, 200, 90, true) == (200, 300) && SchematicComponentUpdate.Placed(300, 200, 270, true) == (-200, -300));
+Case("keeploc_text_offset_and_flags_kept", () =>
+{
+    var merged = SchematicComponentUpdate.Merge(Props("""{"comment":"22k"}"""), placed);
+    var text = merged.GetProperty("designator_text");
+    var offset = text.GetProperty("offset_internal");
+    var expected = SchematicComponentUpdate.SymbolOffset((300, 200), 90, true);
+    var comment = merged.GetProperty("comment_text");
+    return offset[0].GetInt32() == expected.X && offset[1].GetInt32() == expected.Y && !text.GetProperty("autoposition").GetBoolean()
+        && text.GetProperty("visible").GetBoolean() && text.GetProperty("rotation").GetInt32() == 0
+        && !comment.GetProperty("visible").GetBoolean() && comment.GetProperty("autoposition").GetBoolean();
+});
+Case("keeploc_named_text_offset_wins", () =>
+{
+    var merged = SchematicComponentUpdate.Merge(Props("""{"designator_text":{"offset_internal":[10,20]}}"""), placed);
+    var text = merged.GetProperty("designator_text");
+    return text.GetProperty("offset_internal")[0].GetInt32() == 10 && text.GetProperty("offset_internal")[1].GetInt32() == 20 && !text.TryGetProperty("autoposition", out _) && text.GetProperty("visible").GetBoolean();
+});
+Case("keeploc_autoposition_text_follows_altium_on_new_transform", () =>
+{
+    var merged = SchematicComponentUpdate.Merge(Props("""{"rotation":180}"""), placed);
+    var manual = merged.GetProperty("designator_text");
+    var auto = merged.GetProperty("comment_text");
+    return manual.TryGetProperty("offset_internal", out _) && !manual.TryGetProperty("rotation", out _)
+        && !auto.TryGetProperty("offset_internal", out _) && !auto.TryGetProperty("rotation", out _) && !auto.GetProperty("visible").GetBoolean();
+});
+Case("keeploc_library_named_only_when_given", () => !SchematicComponentUpdate.FromLibrary(Props("""{"comment":"x"}""")) && SchematicComponentUpdate.FromLibrary(Props("""{"library_path":"C:\\a.SchLib","lib_reference":"R"}""")));
+Case("keeploc_library_path_and_reference_together", () => Code(() => SchematicComponentUpdate.FromLibrary(Props("""{"library_path":"C:\\a.SchLib"}"""))) == "FIELD_REQUIRED" && Code(() => SchematicComponentUpdate.FromLibrary(Props("""{"lib_reference":"R"}"""))) == "FIELD_REQUIRED");
+Case("keeploc_explicit_offset_turns_autoposition_off", () => !SchematicComponentUpdate.Autoposition(Props("""{"offset_internal":[1,2]}""")) && SchematicComponentUpdate.Autoposition(Props("""{"offset_internal":[1,2],"autoposition":true}""")));
+
+// The transform plan run on a toggle Mirror reaches every wanted state from every placed state (incl. an already
+// mirrored part), and a set-only Mirror (never un-mirrors) is caught by a step's MirroredAfter check.
+static (int Rotation, bool Mirrored, bool Failed) RunPlan(int rotation, bool mirrored, IReadOnlyList<SchematicComponentUpdate.TransformStep> steps, bool toggle)
+{
+    foreach (var step in steps)
+    {
+        if (step.Kind == "orient") { rotation = step.Rotation; continue; }
+        mirrored = toggle ? !mirrored : true;
+        if (mirrored != step.MirroredAfter) return (rotation, mirrored, true);
+    }
+    return (rotation, mirrored, false);
+}
+Case("keeploc_transform_plan_reaches_every_state", () => new[] { 0, 90, 180, 270 }.All(pr => new[] { false, true }.All(pm =>
+    new[] { 0, 90, 180, 270 }.All(wr => new[] { false, true }.All(wm =>
+        RunPlan(pr, pm, SchematicComponentUpdate.TransformPlan(pr, pm, wr, wm), toggle: true) == (wr, wm, false))))));
+Case("keeploc_transform_plan_unmirrors_a_mirrored_part_first", () =>
+{
+    var steps = SchematicComponentUpdate.TransformPlan(90, true, 270, true);
+    return steps.Count == 4 && steps[0] == new SchematicComponentUpdate.TransformStep("orient", 0, true)
+        && steps[1] == new SchematicComponentUpdate.TransformStep("mirror", 0, false)
+        && steps[2] == new SchematicComponentUpdate.TransformStep("mirror", 0, true)
+        && steps[3] == new SchematicComponentUpdate.TransformStep("orient", 270, true);
+});
+Case("keeploc_transform_plan_unchanged_is_empty", () => SchematicComponentUpdate.TransformPlan(180, true, 180, true).Count == 0);
+Case("keeploc_transform_plan_set_only_mirror_fails_closed", () => RunPlan(90, true, SchematicComponentUpdate.TransformPlan(90, true, 0, false), toggle: false).Failed);
+
 Console.WriteLine(string.Join("\n", failed.Select(f => "FAILED " + f)));
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed }));
 return failed.Count == 0 ? 0 : 1;

@@ -46,6 +46,12 @@ def plan_cases():
     "port_width_without_auto_size_is_fixed", "port_fixed_size_defaults_native_height", "port_auto_size_default_and_floor_seed",
     "port_auto_size_wide_seed_refused", "port_dimension_positive",
     "device_sheet_expected_mode", "device_sheet_read_as_hierarchical_differs", "readback_mode_from_symbol_type",
+    "keeploc_update_without_at_keeps_place", "keeploc_named_fields_win", "keeploc_text_offset_round_trips",
+    "keeploc_placed_matches_schmirror_live", "keeploc_text_offset_and_flags_kept", "keeploc_named_text_offset_wins",
+    "keeploc_autoposition_text_follows_altium_on_new_transform", "keeploc_library_named_only_when_given",
+    "keeploc_library_path_and_reference_together", "keeploc_explicit_offset_turns_autoposition_off",
+    "keeploc_transform_plan_reaches_every_state", "keeploc_transform_plan_unmirrors_a_mirrored_part_first",
+    "keeploc_transform_plan_unchanged_is_empty", "keeploc_transform_plan_set_only_mirror_fails_closed",
 ])
 def test_schematic_directive_plan_case_passed(plan_cases, case):
     assert case in plan_cases
