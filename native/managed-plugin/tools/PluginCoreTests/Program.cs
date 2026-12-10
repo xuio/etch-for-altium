@@ -667,6 +667,23 @@ Case("schdoc_content_hash_not_cfb_is_null", () =>
     return SchDocContentHash.TrySha256(path) is null && SchDocContentHash.TrySha256(path + ".missing") is null;
 });
 
+// HARNESS-TYPE-LOC1: harness-connector type label placement (Altium-free plan core).
+Case("harness_type_label_default_sits_above_top_left_with_autoposition", () =>
+    HarnessTypeLabelPlan.Resolve(30_000_000, 60_000_000, null, null) == new HarnessTypeLabelPlan.Placement(30_000_000, 60_000_000 + HarnessTypeLabelPlan.DefaultGapInternal, true, "default"));
+Case("harness_type_label_explicit_ir_location_wins", () =>
+    HarnessTypeLabelPlan.Resolve(30_000_000, 60_000_000, (1_000_000, 2_000_000), new(0, 0, 5, 5, true)) == new HarnessTypeLabelPlan.Placement(1_000_000, 2_000_000, false, "ir"));
+Case("harness_type_label_update_keeps_offset_and_autoposition", () =>
+    HarnessTypeLabelPlan.Resolve(31_000_000, 59_000_000, null, new(30_000_000, 60_000_000, 30_500_000, 60_200_000, false)) == new HarnessTypeLabelPlan.Placement(31_500_000, 59_200_000, false, "kept")
+    && HarnessTypeLabelPlan.Resolve(30_000_000, 60_000_000, null, new(30_000_000, 60_000_000, 30_000_000, 60_100_000, true)).Source == "kept");
+Case("harness_type_label_update_repairs_factory_origin_label", () =>
+    HarnessTypeLabelPlan.Resolve(30_000_000, 60_000_000, null, new(30_000_000, 60_000_000, 0, 0, true)).Source == "default"
+    && HarnessTypeLabelPlan.Resolve(0, 0, null, new(0, 0, 0, 0, false)).Source == "kept");
+Case("harness_type_label_with_location_adds_only_missing_at", () =>
+{
+    var added = HarnessTypeLabelPlan.WithLocation(JsonDocument.Parse("""{"name": "I2C", "entries": []}""").RootElement, 7, 8);
+    return added.GetProperty("at_internal")[0].GetInt32() == 7 && added.GetProperty("at_internal")[1].GetInt32() == 8 && added.GetProperty("name").GetString() == "I2C";
+});
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
 

@@ -458,6 +458,7 @@ internal static class SchematicActions
         byStableId.TryGetValue(operation.StableId, out var existing);
         SCH.ISch_Component? selfCopy = null;
         SCH.ISch_Component? placedComponent = null;
+        HarnessTypeLabelPlan.Kept? keptLabel = null;
         if (operation.Action == "create" && existing is not null)
             throw new ApiException(409, "RESOURCE_EXISTS", operation.StableId);
         if (operation.Action is "update" or "delete")
@@ -480,6 +481,18 @@ internal static class SchematicActions
                 effective = operation;
                 if (!SchematicComponentUpdate.FromLibrary(operation.Properties))
                     selfCopy = SCH.ISch_BasicContainerHelper.Replicate(existing) as SCH.ISch_Component ?? throw new ApiException(422, "SCHEMATIC_COMPONENT_CREATE_FAILED", operation.StableId);
+            }
+            if (operation.Action == "update" && operation.Kind == "harness-connector")
+            {
+                // HARNESS-TYPE-LOC1: the update replaces the connector (entries are added once, on the new
+                // owner); it keeps the placed connector location when it names none and the type label's
+                // offset from the connector (HarnessTypeLabelPlan).
+                var placedAt = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)existing);
+                var placedLabel = ((SCHInterfaces.ISchHarnessConnector)existing).GetState_HarnessConnectorType();
+                var placedLabelAt = placedLabel.GetState_Location();
+                keptLabel = new HarnessTypeLabelPlan.Kept(placedAt.X, placedAt.Y, placedLabelAt.X, placedLabelAt.Y, placedLabel.GetState_Autoposition());
+                operation = operation with { Properties = HarnessTypeLabelPlan.WithLocation(operation.Properties, placedAt.X, placedAt.Y) };
+                effective = operation;
             }
             schematic.UnRegisterSchObjectFromContainer(existing);
             byStableId.Remove(operation.StableId);
@@ -565,7 +578,10 @@ internal static class SchematicActions
                 primitive.SetState_UniqueId(operation.StableId);
             finalizeStep = "finalize";
             if (operation.Kind == "harness-connector")
+            {
                 FinalizeHarness((SCH.ISch_HarnessConnector)primitive, operation.Properties);
+                PlaceHarnessTypeLabel((SCH.ISch_HarnessConnector)primitive, operation.Properties, keptLabel);
+            }
             if (operation.Kind == "port")
                 RefreshPortAutoSize((SCH.ISch_Port)primitive, schematic);
             // A create names at_internal (FIELD_REQUIRED); an update carries the kept location (Merge).
@@ -643,6 +659,24 @@ internal static class SchematicActions
         // then gives entry wires temporary NetR* names. Set the native contact
         // coordinate after registration, when the owner layout is final.
         typed.SetState_PrimaryConnectionPosition(PrimaryConnectionPosition(properties));
+    }
+
+    /// <summary>HARNESS-TYPE-LOC1: place the type label through its own native interface after the
+    /// connector layout is final (the factory leaves it at the sheet origin).</summary>
+    private static void PlaceHarnessTypeLabel(SCH.ISch_HarnessConnector harness, JsonElement properties, HarnessTypeLabelPlan.Kept? kept)
+    {
+        var at = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)harness);
+        (int X, int Y)? explicitAt = null;
+        if (properties.TryGetProperty("type_label_at_internal", out _))
+        {
+            var point = Point(properties, "type_label_at_internal");
+            explicitAt = (point.X, point.Y);
+        }
+        var placement = HarnessTypeLabelPlan.Resolve(at.X, at.Y, explicitAt, kept);
+        var label = ((SCHInterfaces.ISchHarnessConnector)harness).GetState_HarnessConnectorType();
+        label.SetState_Autoposition(placement.Autoposition);
+        label.SetState_Location(new rt_basic.TLocation { X = placement.X, Y = placement.Y });
+        label.GraphicallyInvalidate();
     }
 
     /// <summary>The connector's own native side: the edge the harness leaves from, opposite its entries
@@ -1237,6 +1271,8 @@ internal static class SchematicActions
         var group = (SCH.ISch_RectangularGroup)value;
         var typed = (SCHInterfaces.ISchHarnessConnector)value;
         var master = SCH.ISch_HarnessConnectorHelper.GetState_MasterEntryLocation(value);
+        var typeLabel = typed.GetState_HarnessConnectorType();
+        var typeLabelAt = typeLabel.GetState_Location();
         return new
         {
             kind = "harness-connector",
@@ -1251,6 +1287,11 @@ internal static class SchematicActions
             {
                 master.X,
                 master.Y
+            },
+            type_label = new
+            {
+                location = new { typeLabelAt.X, typeLabelAt.Y },
+                autoposition = typeLabel.GetState_Autoposition()
             },
             entries = entries.OrderBy(entry => JsonSerializer.Serialize(entry, JsonOptions.Default), StringComparer.Ordinal).ToArray()
         };
@@ -1701,6 +1742,8 @@ internal static class SchematicActions
                 if (!string.Equals(RequiredString(properties, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal) || !string.Equals(RequiredString(properties, "name"), specific.GetProperty("harness_type").GetString(), StringComparison.Ordinal) || !IntMatches("width_internal", "width_internal") || !IntMatches("height_internal", "height_internal") || !IntMatches("line_width", "line_width") || properties.TryGetProperty("primary_connection_position_internal", out _) && specific.GetProperty("primary_connection_position_internal").GetInt32() != PrimaryConnectionPosition(properties)
                     || specific.TryGetProperty("connector_side", out var connectorSide) && connectorSide.GetInt32() != HarnessExitSide(properties))
                     return false;
+                if (properties.TryGetProperty("type_label_at_internal", out var typeLabelAt) && (!specific.TryGetProperty("type_label", out var typeLabel) || !PointMatches(typeLabelAt, typeLabel.GetProperty("location"))))
+                    return false;
                 var expectedEntries = properties.GetProperty("entries").EnumerateArray().ToArray();
                 var actualEntries = specific.GetProperty("entries").EnumerateArray().ToArray();
                 if (expectedEntries.Length != actualEntries.Length)
@@ -1919,6 +1962,8 @@ internal static class SchematicActions
                 break;
             case "harness-connector":
                 RequiredString(properties, "name");
+                if (properties.TryGetProperty("type_label_at_internal", out _))
+                    Point(properties, "type_label_at_internal");
                 if (Int(properties, "width_internal", 0) <= 0 || Int(properties, "height_internal", 0) <= 0)
                     throw new ApiException(400, "INVALID_PRIMITIVE_DIMENSION", "harness connector dimensions must be positive.");
                 JsonFields.Int(properties, "line_width", 0);
@@ -2033,7 +2078,7 @@ internal static class SchematicActions
             "signal-harness" => ["vertices_internal", "line_width", "harness_type"],
             "blanket" => ["vertices_internal", "line_width", "collapsed", "line_style"],
             "parameter-set" or "directive" or "differential-pair" => ["name", "orientation", "style", "parameters"],
-            "harness-connector" => ["name", "width_internal", "height_internal", "line_width", "primary_connection_position_internal", "entries"],
+            "harness-connector" => ["name", "width_internal", "height_internal", "line_width", "primary_connection_position_internal", "type_label_at_internal", "entries"],
             "no-connect" or "no_erc" => ["active", "suppress_all", "error_kinds", "connection_pairs", "symbol", "rotation"],
             "component" => ["library_path", "library_sha256", "lib_reference", "designator", "part_id", "comment", "rotation", "mirrored", "designator_text", "comment_text"],
             _ => throw new ApiException(400, "UNSUPPORTED_SCHEMATIC_PRIMITIVE", kind)

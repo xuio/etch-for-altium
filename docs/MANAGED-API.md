@@ -3744,6 +3744,12 @@ reads the first layer's width only.
 `silk-to-silk-clearance` (`gap_nm`). Each is a native rule object of that kind, read back after close/reopen. A new
 rule takes the top priority of its kind, so a scoped rule (for example a 4 mil sliver for one fine-pitch connector)
 overrides the board-wide default; a rule edited in place keeps its priority.
+
+`pcb.rules.apply` writes Board Outline Clearance as kind `board-outline-clearance` (Altium `eRule_BoardOutlineClearance`,
+Manufacturing > Board Outline Clearance) with `gap_nm`, the clearance from the board outline and cutouts to the objects
+in `scope1` (B14). The value goes through the typed `RT_PCB.IPCB_BoardOutlineClearanceConstraint.SetState_Gap` (the
+`PCB.*` wrapper has a getter only) and is read back with the public `GetState_Gap` after close/reopen; the pulled rule
+re-applies unchanged. Only the single gap is written; per-object-type clearances (`SetClearance`) are not authored.
 Scope lengths (B24): a `mil` value with at most 4 decimals is an exact Altium coordinate (1/10000 mil) and is accepted
 (converted to nm by the U1 rounding rule); finer `mil` values stay refused. The board pull (`etch board pull`)
 returns scope lengths with an explicit `mil` suffix in that form, so pull -> apply is identity on the stored text.
@@ -3754,7 +3760,8 @@ It also writes the manufacturing (DFM) rules: `minimum-annular-ring` (`min_nm`),
 0 to 180, track corners sharper than it are acid traps; optional `check_tracks_only`). Scope expressions, in-place edits,
 removal, close/reopen readback and `batch_check` work as for the other kinds, and `etch board pull`/`apply` carry them
 under Altium's names (`MinimumAnnularRing`, `HoleToHoleClearance`, `NetAntennae`, `AcuteAngle`). Board Outline Clearance
-has no public setter, so it stays a read-only (`unmanaged_rules`) rule.
+(`board-outline-clearance`, `gap_nm`) is written too since B14 (see the rules paragraph above) and carried as
+`BoardOutlineClearance`.
 Via and plane rules: `routing-via-style` (`min/max/preferred_diameter_nm`, `min/max/preferred_hole_nm`, `via_style`
 through-hole / blind-buried-pair / blind-buried-any / none), `plane-connect` (`connect_style` relief / direct / none,
 optional `expansion_nm`, `relief_width_nm`, `relief_entries`, `air_gap_nm`) and `plane-clearance` (`gap_nm`, the

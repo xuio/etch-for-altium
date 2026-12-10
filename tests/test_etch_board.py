@@ -204,6 +204,19 @@ def test_mask_and_silk_rules_pull_with_altium_kind_names_and_round_trip():
         assert etch_board.expand({"rules": [{"name": "S", "kind": spelling}]})["rules"][0]["kind"] == "minimum-solder-mask-sliver"
 
 
+def test_board_outline_clearance_pulls_and_round_trips():
+    # B14: the pulled rule (pcb.rules.apply shape) compacts to the Altium kind name and expands back unchanged.
+    current = copy.deepcopy(CURRENT)
+    current["rules"] = [
+        {"name": "BoardOutline", "kind": "board-outline-clearance", "scope1": "All", "scope2": "All", "enabled": True,
+         "comment": "", "properties": {"gap_nm": 250000}}]
+    short = etch_board.compact(current)
+    assert short["rules"][0]["kind"] == "BoardOutlineClearance"
+    assert short["rules"][0]["properties"] == {"gap": "0.25mm"}
+    assert etch_board.expand(short, current)["rules"] == current["rules"]
+    for spelling in ("eRule_BoardOutlineClearance", "board-outline-clearance", "Board Outline Clearance"):
+        assert etch_board.expand({"rules": [{"name": "B", "kind": spelling}]})["rules"][0]["kind"] == "board-outline-clearance"
+
 def _book_with(section: str, field: str, value) -> dict:
     if section == "rules":
         return {"rules": [{"name": "C", "kind": "Clearance", "properties": {field: value}}]}

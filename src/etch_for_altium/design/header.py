@@ -36,7 +36,7 @@ write, see ``gaps``), ``ignored`` (applied placeholder, see Stackup).
 Refusals (DesignError codes): HEADER_UNIT_MISSING (header items without ``unit``), HEADER_UNIT_LATE (``unit``
 declared after another header item), HEADER_UNIT_INVALID (not mm|mil), HEADER_ITEM_INVALID (wrong type or
 shape), HEADER_RULE_KIND_UNKNOWN (kind not in ``RULE_KINDS``). Kinds in ``RULE_KINDS_NO_WRITE`` compile and
-are listed in ``header.gaps`` up front (register gaps such as B14), so a plan cannot silently skip them.
+are listed in ``header.gaps`` up front (register gaps; none since B14), so a plan cannot silently skip them.
 """
 from __future__ import annotations
 
@@ -59,9 +59,10 @@ RULE_KINDS = {
     "max-min-hole-size": "eRule_MaxMinHoleSize", "silk-to-silk-clearance": "eRule_SilkToSilkClearance",
     "silk-to-solder-mask-clearance": "eRule_SilkToSolderMaskClearance",
     "minimum-solder-mask-sliver": "eRule_MinimumSolderMaskSliver", "max-min-height": "eRule_MaxMinHeight",
+    "board-outline-clearance": "eRule_BoardOutlineClearance",
 }
-#: declared kinds etch cannot write yet (register gap id); compiled, then listed in header.gaps.
-RULE_KINDS_NO_WRITE = {"board-outline-clearance": ("B14", "eRule_BoardOutlineClearance")}
+#: declared kinds etch cannot write yet (register gap id); compiled, then listed in header.gaps. Empty since B14.
+RULE_KINDS_NO_WRITE: dict[str, tuple[str, str]] = {}
 
 LENGTH_KEYS = {
     "clearance": {"gap"}, "plane-clearance": {"gap"}, "hole-to-hole-clearance": {"gap"},
