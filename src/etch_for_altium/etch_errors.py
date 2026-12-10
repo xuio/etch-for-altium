@@ -59,6 +59,12 @@ CODES: dict[str, Entry] = {
     # COPPER-MAP2 (B28): plan-copper inputs named, never a traceback
     "COPPER_INPUT_NOT_FOUND": (False, None, "no file at the resolved path (relative paths resolve against the working "
                                "directory); pass an absolute path"),
+    # etch copper digest / freemap (DIGEST-1): offline board context, refused before any output
+    "DIGEST_INPUT_INVALID": (False, None, "pass the pcb.routing.context reply (and the pull-copper reply) as written"),
+    "DIGEST_UNKNOWN_NET": (False, None, "a --nets name is not on the board; use a name from the digest"),
+    "DIGEST_UNKNOWN_PART": (False, None, "a --parts designator is not on the board; use one from the digest"),
+    "DIGEST_UNKNOWN_LAYER": (False, None, "--layer is not in the context's layer stack; use a listed layer"),
+    "DIGEST_REGION_TOO_LARGE": (False, None, "the freemap would exceed its row cap; raise --step or shrink --region"),
     "COPPER_INPUT_INVALID": (False, None, "not copper resources; pass {resources}, the pull-copper reply as written "
                              "or a resource list"),
     "COPPER_RESTORE_RECEIPT_INVALID": (False, None, "the receipt is unreadable or names no backup; pass receipt_path "
