@@ -611,11 +611,13 @@ internal static class SchematicActions
 
     private static int PrimaryConnectionPosition(JsonElement properties)
     {
-        // The primary contact sits on the edge opposite the entries: along the width for left/right entries,
-        // along the height for top/bottom entries; by default at the far end from the entry edge.
+        // The primary contact sits on the exit edge opposite the entries and AD measures it along that edge:
+        // along the height for left/right entries, along the width for top/bottom entries (live AD 26.12,
+        // BENCH1 B4: position 3800000 on a left-entry connector put the tip 380 mil below its top edge).
+        // By default it sits mid-edge, where a book starts its signal harness.
         var side = ConnectorSide(properties);
-        var span = side < 2 ? Int(properties, "width_internal", 0) : Int(properties, "height_internal", 0);
-        var derived = side is 0 or 2 ? span : 0;
+        var span = side < 2 ? Int(properties, "height_internal", 0) : Int(properties, "width_internal", 0);
+        var derived = span / 2;
         var position = Int(properties, "primary_connection_position_internal", derived);
         if (position < 0 || position > span)
             throw new ApiException(400, "INVALID_HARNESS_PRIMARY_CONNECTION_POSITION", "Primary contact must lie on the connector's edge opposite the entries.", new { side, span });
@@ -968,14 +970,17 @@ internal static class SchematicActions
         DXP.Point? location = null;
         int? color = null;
         int? areaColor = null;
+        // Signal harness getters run one by one through SignalHarnessRead (SCH-HARNESS-READ1): a getter that
+        // throws is named in specific.read_errors instead of aborting the sheet census (BENCH1 B2).
+        List<string>? readErrors = null;
         if (id == (int)AltiumEnum.Value<SCH.TObjectId>("eSignalHarness"))
         {
             if (value is not SCHInterfaces.IGraphicalObject signalGraphical)
                 throw new ApiException(409, "SIGNAL_HARNESS_GRAPHICAL_INTERFACE_UNAVAILABLE", "Native signal harness lacks the typed SCHInterfaces graphical interface.");
-            var point = signalGraphical.GetState_Location();
-            location = new DXP.Point { X = point.X, Y = point.Y };
-            color = unchecked((int)signalGraphical.GetState_Color());
-            areaColor = unchecked((int)signalGraphical.GetState_AreaColor());
+            readErrors = [];
+            location = SignalHarnessRead(readErrors, "GetState_Location", () => { var point = signalGraphical.GetState_Location(); return (DXP.Point?)new DXP.Point { X = point.X, Y = point.Y }; });
+            color = SignalHarnessRead(readErrors, "GetState_Color", () => (int?)unchecked((int)signalGraphical.GetState_Color()));
+            areaColor = SignalHarnessRead(readErrors, "GetState_AreaColor", () => (int?)unchecked((int)signalGraphical.GetState_AreaColor()));
         }
         else
             try
@@ -989,6 +994,9 @@ internal static class SchematicActions
                 }
             }
             catch (Exception) { }
+        var identifier = readErrors is null ? value.GetState_IdentifierString() : SignalHarnessRead(readErrors, "GetState_IdentifierString", value.GetState_IdentifierString);
+        var description = readErrors is null ? value.GetState_DescriptionString() : SignalHarnessRead(readErrors, "GetState_DescriptionString", value.GetState_DescriptionString);
+        var uniqueId = readErrors is null ? value.GetState_UniqueId() : SignalHarnessRead(readErrors, "GetState_UniqueId", value.GetState_UniqueId);
         object specific = AltiumEnum.NameOf((SCH.TObjectId)id) switch
         {
             "eWire" or "eBus" => Polyline((SCH.ISch_Polygon)value),
@@ -1003,7 +1011,7 @@ internal static class SchematicActions
             "eNetLabel" => new { kind = "net-label", text = value.GetState_Text(), orientation = (int)SCH.ISch_LabelHelper.GetState_Orientation((SCH.ISch_Label)value) * 90 },
             "ePowerObject" => new { kind = "power-port", name = value.GetState_Text(), style = (int)SCH.ISch_PowerObjectHelper.GetState_Style((SCH.ISch_PowerObject)value), style_name = PowerStyleName((int)SCH.ISch_PowerObjectHelper.GetState_Style((SCH.ISch_PowerObject)value)), orientation = (int)SCH.ISch_LabelHelper.GetState_Orientation((SCH.ISch_Label)value) * 90 },
             "ePort" => new { kind = "port", name = ((SCH.ISch_Port)value).GetState_Name(), width_internal = ((SCH.ISch_Port)value).GetState_Width(), height_internal = ((SCH.ISch_Port)value).GetState_Height(), auto_size = ((SCH.ISch_Port)value).GetState_AutoSize(), harness_type = ReadHarnessType(value) },
-            "eSignalHarness" => SignalHarnessDetail(value),
+            "eSignalHarness" => SignalHarnessDetail(value, readErrors ?? []),
             "eBlanket" => BlanketDetail((SCH.ISch_Blanket)value),
             "eParameterSet" => ParameterSetDetail((SCH.ISch_ParameterSet)value),
             "eHarnessConnector" => HarnessDetail((SCH.ISch_HarnessConnector)value, includeNative),
@@ -1012,13 +1020,13 @@ internal static class SchematicActions
             _ => new { kind = "other" }
         };
         var nativeParameters = includeNative && AltiumEnum.NameOf((SCH.TObjectId)id) is "eHarnessConnector" or "eWire" or "eSignalHarness"
-            ? value.ExportToParameters() : null;
+            ? readErrors is null ? value.ExportToParameters() : SignalHarnessRead(readErrors, "ExportToParameters", value.ExportToParameters) : null;
         var row = new
         {
             object_id = id,
-            identifier = value.GetState_IdentifierString(),
-            description = value.GetState_DescriptionString(),
-            unique_id = value.GetState_UniqueId(),
+            identifier,
+            description,
+            unique_id = uniqueId,
             location,
             color,
             area_color = areaColor,
@@ -1040,17 +1048,68 @@ internal static class SchematicActions
         vertices = Enumerable.Range(1, value.GetState_VerticesCount()).Select(index => SCH.ISch_PolygonHelper.GetState_Vertex(value, index)).ToArray(),
         line_width = (int)SCH.ISch_PolygonHelper.GetState_LineWidth(value)
     };
-    private static object SignalHarnessDetail(SCH.ISch_BasicContainer value)
+    private static object SignalHarnessDetail(SCH.ISch_BasicContainer value, List<string> readErrors)
     {
         if (value is not SCHInterfaces.ISchSignalHarness signal)
             throw new ApiException(409, "SIGNAL_HARNESS_INTERFACE_UNAVAILABLE", "Native signal harness does not implement the typed SCHInterfaces interface.");
+        var vertices = SignalHarnessVertices(signal, readErrors).Select(vertex => new { X = vertex.X, Y = vertex.Y }).ToArray();
+        var lineWidth = SignalHarnessRead(readErrors, "GetState_LineWidth", () => (int?)signal.GetState_LineWidth());
+        var harnessType = SignalHarnessType(signal);
         return new
         {
             kind = "signal-harness",
-            vertices = Enumerable.Range(1, signal.GetState_VerticesCount()).Select(index => { var vertex = signal.GetState_Vertex(index); return new { X = vertex.X, Y = vertex.Y }; }).ToArray(),
-            line_width = (int)signal.GetState_LineWidth(),
-            harness_type = signal.GetState_HarnessType()
+            vertices,
+            line_width = lineWidth,
+            harness_type = harnessType.Type,
+            harness_type_source = harnessType.Source,
+            harness_type_absent = harnessType.Absent,
+            read_errors = readErrors
         };
+    }
+
+    // Harness type of a signal harness. SCHInterfaces.ISchSignalHarness.GetState_HarnessType threw 0x8000FFFF
+    // E_UNEXPECTED on a freshly applied sheet (SCH-HARNESS-READ1, par4 B2e). The SDK IHarnessTypeHolder getter
+    // failed live there too (COMException 0x00000000) and is not tried: a C# type test on a COM object always
+    // succeeds, so it cannot pick the route. When the getter fails, the type is absent and the reason names both
+    // failed routes (AD infers a signal harness's type from its connector on compile; the create path sets none).
+    internal const string HarnessTypeHolderLiveFailure = "IHarnessTypeHolder.GetState_HarnessType: failed live (COMException 0x00000000, SCH-HARNESS-READ1), not tried";
+
+    internal static (string? Type, string? Source, string? Absent) SignalHarnessType(SCHInterfaces.ISchSignalHarness signal)
+    {
+        var errors = new List<string>();
+        var typed = SignalHarnessRead(errors, "ISchSignalHarness.GetState_HarnessType", () => (Ok: true, Value: signal.GetState_HarnessType()));
+        if (typed.Ok)
+            return (typed.Value, "ISchSignalHarness.GetState_HarnessType", null);
+        errors.Add(HarnessTypeHolderLiveFailure);
+        return (null, null, string.Join("; ", errors));
+    }
+
+    // Vertices 1..count; a failing count or vertex read is recorded once and ends the list there.
+    internal static List<(int X, int Y)> SignalHarnessVertices(SCHInterfaces.ISchSignalHarness signal, List<string> readErrors)
+    {
+        var vertices = new List<(int X, int Y)>();
+        var count = SignalHarnessRead(readErrors, "GetState_VerticesCount", () => (int?)signal.GetState_VerticesCount()) ?? 0;
+        for (var index = 1; index <= count; index++)
+        {
+            var vertex = SignalHarnessRead(readErrors, "GetState_Vertex", () => { var point = signal.GetState_Vertex(index); return ((int X, int Y)?)(point.X, point.Y); });
+            if (vertex is null)
+                break;
+            vertices.Add(vertex.Value);
+        }
+        return vertices;
+    }
+
+    // One native signal-harness getter (SCH-HARNESS-READ1, BENCH1 B2: a reopened sheet threw 0x8000FFFF
+    // E_UNEXPECTED out of the census). A COM/cast failure is recorded as "<getter>: <type> 0x<hresult>" and the
+    // field stays empty; the caller reports read_errors, so readback names the getter instead of aborting.
+    internal static T SignalHarnessRead<T>(List<string> errors, string getter, Func<T> read)
+    {
+        try { return read(); }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidCastException or NotImplementedException or NotSupportedException)
+        {
+            errors.Add($"{getter}: {e.GetType().Name} 0x{e.HResult:X8}");
+            return default!;
+        }
     }
     // Sheet-plan power-port style names -> AD26 TPowerObjectStyle, resolved by enum name (the numeric
     // order is Circle, Arrow, Bar, Wave, GndPower, GndSignal, GndEarth; an earlier hand-written table was
