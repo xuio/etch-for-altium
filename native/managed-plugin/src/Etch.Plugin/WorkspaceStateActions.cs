@@ -71,6 +71,14 @@ internal static class WorkspaceStateActions
         var projectHashes = MemberHashes(desired);
         var active = LiveWorkspace();
         var activePathBefore = active.DM_WorkspaceFullPath();
+        // OPERATOR_WORKSPACE_UNSAVED (P10-FIX1 ruling): an operator workspace without its own file on disk has no original
+        // path to reopen, and restoring from the journal backup copy would leave that copy as Altium's current workspace.
+        // Refused here, before the job's first write (journal directory, backups, staged input, operator export).
+        if (OperatorWorkspaceUnsaved(activePathBefore))
+            throw new ApiException(409, "OPERATOR_WORKSPACE_UNSAVED", "The current Altium workspace has no saved file; save or reopen a workspace file before design.workspace.apply.", new
+            {
+                active_workspace_has_path = !string.IsNullOrWhiteSpace(activePathBefore)
+            });
         var focusedBefore = IWorkspaceHelper.DM_FocusedDocument((EDP.IWorkspace)(object)active)?.DM_FullPath();
         var focusedRestoreEligible = IsAllowedFocusPath(focusedBefore);
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
@@ -90,7 +98,7 @@ internal static class WorkspaceStateActions
         // The operator workspace is reopened from its ORIGINAL file (WORKSPACE-APPLY-OPERATOR-RESTORE): importing the backup
         // copy would make the copy Altium's current workspace (process-local filename under out_dir) and leave the original
         // reported as closed by the job lifecycle. The backup copy is the content reference only, and the restore source
-        // when the operator workspace has no file on disk or that file changed during the job.
+        // when that file changed during the job (no file on disk is refused above: OPERATOR_WORKSPACE_UNSAVED).
         var operatorOriginal = OperatorOriginalPath(activePathBefore, journalPath, input.Path);
         var operatorOriginalHash = operatorOriginal is null ? null : QualifiedHash(operatorOriginal);
         var operatorSource = () => operatorOriginal is not null && QualifiedHash(operatorOriginal) == operatorOriginalHash ? operatorOriginal : operatorBackup;
@@ -225,6 +233,11 @@ internal static class WorkspaceStateActions
         }
     }
 
+    /// <summary>True when the current workspace has no rooted path with a file on disk (an unsaved/default workspace).</summary>
+    internal static bool OperatorWorkspaceUnsaved(string? activePath)
+    {
+        return string.IsNullOrWhiteSpace(activePath) || !Path.IsPathRooted(activePath) || !File.Exists(activePath);
+    }
     /// <summary>The operator workspace's own file when it exists on disk and is neither the target nor a journal artefact;
     /// else null (restore then falls back to the backup copy).</summary>
     internal static string? OperatorOriginalPath(string? activePath, string journalPath, string targetPath)

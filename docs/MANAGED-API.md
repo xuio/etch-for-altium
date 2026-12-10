@@ -4114,9 +4114,10 @@ The variant chain uses the same helper with its own code,
 target keeps the generic channel above.
 
 `design.workspace.apply` reopens the operator workspace from its own file (never from the
-journal's `.operator-workspace.DsnWrk` backup copy, which is used only when the original has no
-file or changed during the job); `OPERATOR_WORKSPACE_PATH_DRIFT` (422) when the reopen lands on
-another path. `workspace.inspect` reports Altium's current workspace as `workspace_path` when it
+journal's `.operator-workspace.DsnWrk` backup copy, which is used only when the original
+changed during the job); `OPERATOR_WORKSPACE_PATH_DRIFT` (422) when the reopen lands on
+another path. An operator workspace with no file on disk (unsaved/default) is refused before
+any change with `OPERATOR_WORKSPACE_UNSAVED` (409). `workspace.inspect` reports Altium's current workspace as `workspace_path` when it
 lies below a work root (else null) and `workspace_in_work_root`.
 
 Ordering: every generic-channel apply runs a plan-independent preflight

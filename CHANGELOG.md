@@ -144,6 +144,9 @@ which always share one version number.
   `OPERATOR_WORKSPACE_PATH_DRIFT`; receipt `operator_workspace_reopened_at_original_path`. The job lifecycle declares
   `.dsnwrk` documents, and `workspace.inspect` reports `workspace_path` (below a work root only) and
   `workspace_in_work_root`.
+- `design.workspace.apply` refuses an operator workspace without its own file on disk (P10-FIX2):
+  `OPERATOR_WORKSPACE_UNSAVED` (409) before any change, instead of restoring from the journal backup copy and
+  leaving that copy as Altium's current workspace.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

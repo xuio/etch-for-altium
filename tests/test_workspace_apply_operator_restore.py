@@ -42,3 +42,22 @@ def test_lifecycle_declares_dsnwrk_and_inspect_reports_the_current_workspace():
     inspect = (SRC / "Etch.Plugin/WorkspaceActions.cs").read_text(encoding="utf-8")
     assert "workspace_path = EtchPaths.IsInWorkRoot(workspacePath) ? workspacePath : null," in inspect
     assert "workspace_in_work_root = EtchPaths.IsInWorkRoot(workspacePath)," in inspect
+
+
+def test_unsaved_operator_workspace_is_refused_before_any_change():
+    """Ruling P10-FIX1: an operator workspace with no file on disk has no original to reopen; apply refuses at start
+    (OPERATOR_WORKSPACE_UNSAVED) instead of leaving the journal backup copy as Altium's current workspace."""
+    source = _state()
+    apply = source[source.index("var activePathBefore = active.DM_WorkspaceFullPath();"):]
+    refusal = apply.index('"OPERATOR_WORKSPACE_UNSAVED"')
+    # Refused before the first write of the job: journal directory, native backup, staged input, operator export.
+    for first_change in ("Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);", "File.Copy(input.Path, backup, true);",
+                         "File.WriteAllText(staged,", "active.Export_ToFile(operatorBackup);"):
+        assert refusal < apply.index(first_change), first_change
+    assert "if (OperatorWorkspaceUnsaved(activePathBefore))" in apply[:refusal]
+    helper = source[source.index("internal static bool OperatorWorkspaceUnsaved("):]
+    helper = helper[:helper.index("\n    }") + 6]
+    assert "string.IsNullOrWhiteSpace(activePath) || !Path.IsPathRooted(activePath) || !File.Exists(activePath)" in helper
+    params = (ROOT / "generated/action-params.json").read_text(encoding="utf-8")
+    apply_params = next(line for line in params.splitlines() if line.lstrip().startswith('"design.workspace.apply"'))
+    assert '"OPERATOR_WORKSPACE_UNSAVED":409' in apply_params
