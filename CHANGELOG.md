@@ -144,6 +144,12 @@ which always share one version number.
 
 ### Fixed
 
+- Native document create (HARNESS-RECREATE): Altium keeps the key of a harness document (`.WirDoc`, `.LdrDoc`) it
+  created, so creating the same path again in that Altium process fails "same key" and blocks every later create
+  until a restart. etch now records each harness path it creates (per instance, keyed by the Altium process id and
+  start time, so a Worker reload keeps it and a restart clears it) and refuses a re-create of a recorded path before
+  any native call with 409 `ALTIUM_DOCUMENT_LIST_STALE` (`details.reason: "path_created_this_session"`,
+  `preflight: true`, restart hint). A path that still exists keeps 409 `NATIVE_DOCUMENT_TARGET_EXISTS`.
 - Native document create (HARNESS-STALE-PREVENT): before `OpenNewDocument`, etch now walks Altium's document lists
   and refuses with 409 `ALTIUM_DOCUMENT_LIST_STALE` (`details.stale_documents`, `preflight: true`, restart hint) when a
   listed harness document or the target itself is missing on disk, instead of letting the native call fail "same key".
