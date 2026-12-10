@@ -25,6 +25,7 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- Symbol arcs: the IR uses `start_angle_deg`/`end_angle_deg` (lint L-FIELD flags `start_deg`/`end_deg`), SchLib arcs default `area_color` 12632256, sheet geometry bounds arcs exactly; BENCH1 S1 is a real push-button symbol.
 - Error and receipt friction from the benchmark lanes (UX-1). `PATH_TYPE_UNSUPPORTED` (CLI `etch pull`, MCP
   `etch_pull`) quotes the full path, lists the pullable suffixes and, for a path without a suffix, says a shell
   `echo` stops at a backslash-c (a VM path through `\ckptlive` arrived cut; etch itself accepts it). A forced

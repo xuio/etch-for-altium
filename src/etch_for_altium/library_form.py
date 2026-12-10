@@ -311,7 +311,7 @@ COLOUR_FIELDS = ("color", "area_color", "color_3d")
 _COLOUR_RE = re.compile(r"^#([0-9a-fA-F]{6})$")
 
 #: Angle fields: strings in the full form (round-trip decimals); numbers are accepted.
-ANGLE_FIELDS = ("rotation_deg", "hole_rotation_deg", "start_deg", "end_deg", "model_planar_rotation", "model_rotation")
+ANGLE_FIELDS = ("rotation_deg", "hole_rotation_deg", "start_deg", "end_deg", "start_angle_deg", "end_angle_deg", "model_planar_rotation", "model_rotation")
 
 
 def _enum_table(lib: str, kind: str, field: str) -> dict[int, str] | None:
@@ -432,7 +432,7 @@ DEFAULTS: dict[tuple[str, str], dict[str, Any]] = {
     ("SchLib", "rectangle"): {"part": 1, "display_mode": 0, "transparent": False},
     ("SchLib", "polygon"): {"part": 1, "display_mode": 0, "transparent": False},
     ("SchLib", "ellipse"): {"part": 1, "display_mode": 0, "transparent": False},
-    ("SchLib", "arc"): {"part": 1, "display_mode": 0},
+    ("SchLib", "arc"): {"part": 1, "display_mode": 0, "area_color": 12632256},
     ("SchLib", "elliptical-arc"): {"part": 1, "display_mode": 0},
     ("SchLib", "text"): {"part": 1, "display_mode": 0},
     ("SchLib", "ieee-symbol"): {"part": 1, "display_mode": 0, "orientation": 0, "mirrored": False},

@@ -97,6 +97,11 @@ def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | Non
     def issue(rule: str, message: str, severity: str = "error") -> None:
         issues.append({"symbol": name, "rule": rule, "severity": severity, "message": message})
 
+    for p in primitives:
+        wrong = [f for f in ("start_deg", "end_deg") if p.get("kind") in ("arc", "elliptical-arc") and f in p]
+        if wrong:
+            issue("L-FIELD", f"{p.get('kind')} uses {', '.join(wrong)}: a SchLib arc takes start_angle_deg and"
+                  " end_angle_deg (the host refuses the PcbLib names)")
     if not any(p.get("kind") not in ("designator", "parameter") for p in primitives):
         issue("L-EMPTY", "symbol has no pins or graphics (a placeholder?)", "warning")
         return issues

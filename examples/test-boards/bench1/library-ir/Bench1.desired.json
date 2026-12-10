@@ -2267,7 +2267,7 @@
      {
       "at": [
        "0mil",
-       "90mil"
+       "120mil"
       ],
       "autoposition": true,
       "color": "#000080",
@@ -2279,7 +2279,7 @@
      {
       "at": [
        "0mil",
-       "-150mil"
+       "-40mil"
       ],
       "autoposition": true,
       "color": "#000080",
@@ -2290,31 +2290,93 @@
       "value": "*"
      },
      {
+      "at": [
+       "-100mil",
+       "0mil"
+      ],
       "color": "#0000FF",
-      "kind": "polyline",
+      "corner": [
+       "-60mil",
+       "0mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "60mil",
+       "0mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "100mil",
+       "0mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "-50mil",
+       "0mil"
+      ],
+      "color": "#0000FF",
+      "end_angle_deg": 360,
+      "kind": "arc",
       "line_width": "small",
-      "vertices": [
-       [
-        "-100mil",
-        "-40mil"
-       ],
-       [
-        "100mil",
-        "-40mil"
-       ],
-       [
-        "100mil",
-        "40mil"
-       ],
-       [
-        "-100mil",
-        "40mil"
-       ],
-       [
-        "-100mil",
-        "-40mil"
-       ]
-      ]
+      "radius": "10mil",
+      "start_angle_deg": 0
+     },
+     {
+      "at": [
+       "50mil",
+       "0mil"
+      ],
+      "color": "#0000FF",
+      "end_angle_deg": 360,
+      "kind": "arc",
+      "line_width": "small",
+      "radius": "10mil",
+      "start_angle_deg": 0
+     },
+     {
+      "at": [
+       "-70mil",
+       "40mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "70mil",
+       "40mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "0mil",
+       "40mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "0mil",
+       "90mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
+     },
+     {
+      "at": [
+       "-30mil",
+       "90mil"
+      ],
+      "color": "#0000FF",
+      "corner": [
+       "30mil",
+       "90mil"
+      ],
+      "kind": "line",
+      "line_width": "small"
      },
      {
       "at": [

@@ -19,6 +19,7 @@ number is refused (BARE_LENGTH). Internally integer nm; ``Sheet.objects()`` writ
 """
 from __future__ import annotations
 
+import math
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -230,12 +231,35 @@ def pins(target: "Part | Symbol", at: tuple[Any, Any], rot: int = 0, mirror: boo
                 x, y = put(*p)
                 xs.append(x)
                 ys.append(y)
+        elif kind == "arc":
+            for p in _arc_extent(prim, what):
+                x, y = put(*p)
+                xs.append(x)
+                ys.append(y)
         else:
             raise DesignError("SCH_PRIMITIVE_UNKNOWN", f"{what}: kind {kind!r} has no exact geometry here; "
                                                        "the body box would be a guess")
     body = (min(xs), min(ys), max(xs), max(ys)) if xs else (ox, oy, ox, oy)
     return PlacedSymbol(owner, sym, (ox, oy), rot, bool(mirror), found, body, texts)
 
+
+
+def _arc_extent(prim: dict, what: str) -> list[Point]:
+    """Points that bound a circular arc exactly: both ends plus every axis extreme inside the counter-clockwise
+    sweep from start_angle_deg to end_angle_deg (a full circle when they are equal or 360 apart)."""
+    if "at" not in prim or "radius" not in prim:
+        raise DesignError("SCH_PRIMITIVE_UNKNOWN", f"{what}: arc needs at and radius for exact geometry; "
+                                                   "the body box would be a guess")
+    cx, cy = _sym_point(prim["at"], what)
+    r = length(prim["radius"], what).nm
+    try:
+        a0, a1 = float(prim.get("start_angle_deg", 0)), float(prim.get("end_angle_deg", 360))
+    except (TypeError, ValueError):
+        raise DesignError("SCH_PRIMITIVE_UNKNOWN", f"{what}: arc angles must be numbers in degrees") from None
+    start = a0 % 360
+    sweep = (a1 - a0) % 360 or 360
+    angles = [start, start + sweep] + [a for a in (0, 90, 180, 270, 360, 450, 540, 630) if start < a < start + sweep]
+    return [(cx + round(r * math.cos(math.radians(a))), cy + round(r * math.sin(math.radians(a)))) for a in angles]
 
 # ---------------------------------------------------------------- G2 + G3: a sheet under construction
 
