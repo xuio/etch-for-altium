@@ -124,6 +124,15 @@ which always share one version number.
 
 ### Fixed
 
+- `design.variant.delete` / `delete_plan`: `expected_project_sha256` and `expected_plan_hash` accept bare lower-case
+  hex like other actions (normalised to `sha256:<hex>`) instead of `HASH_INVALID` (VARIANT-DELETE-HASH-PREFIX).
+- `design.variant.apply` and `design.variant.delete` declare the files the native save writes: a created or changed
+  `<stem>.PrjPCBStructure` and new `History\*.Zip` files are listed in the receipt's `native_save_files`
+  (`path`, `sha256`, `rule`, `change`) instead of failing delete with `VARIANT_DELETE_UNRELATED_FILE_CHANGE`
+  (VARIANT-APPLY-STRUCTURE-FILE, VARIANT-RECEIPT-HISTORY-ZIP). Any other created, changed or removed file in the
+  project folder still fails (new for apply: `VARIANT_APPLY_UNRELATED_FILE_CHANGE`, rolled back).
+- Docs: the native save rewrites the whole `.PrjPcb` on variant apply/delete (VARIANT-ROUNDTRIP-RESERIALIZE,
+  accepted behaviour).
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
   The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
   from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes

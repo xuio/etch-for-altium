@@ -1125,6 +1125,22 @@ static int Run(string[] args)
                     RestartRollbackCore.Append(ledger,new RestartRollbackCore.Entry(item["path"]!.GetValue<string>(),item["backup"]!.GetValue<string>(),item["pre_sha256"]?.GetValue<string>(),item["post_sha256"]!.GetValue<string>()));
                 Console.WriteLine(RestartRollbackCore.Restore(ledger).ToJsonString());return 0;
             }
+            case "project-folder-snapshot":
+            {
+                // Input: {project, ignore?:[abs paths], before?:{relative path: sha256}}: without "before" print the capture,
+                // with it print the native-save comparison (declared allowed files + unrelated changed/created/removed).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var project=raw["project"]!.GetValue<string>();
+                var ignore=(raw["ignore"] as JsonArray??[]).Select(value=>value!.GetValue<string>()).ToArray();
+                if(raw["before"] is not JsonObject before)
+                {
+                    var capture=new JsonObject();
+                    foreach(var (path,hash) in ProjectFolderSnapshot.Capture(project,ignore).OrderBy(pair=>pair.Key,StringComparer.Ordinal)) capture[path]=hash;
+                    Console.WriteLine(capture.ToJsonString());return 0;
+                }
+                var outcome=ProjectFolderSnapshot.Compare(before.ToDictionary(pair=>pair.Key,pair=>pair.Value!.GetValue<string>()),project,ignore);
+                Console.WriteLine(new JsonObject{["clean"]=outcome.Clean,["declared"]=outcome.DeclaredJson(),["changed"]=new JsonArray(outcome.Changed.Select(value=>(JsonNode?)value).ToArray()),["created"]=new JsonArray(outcome.Created.Select(value=>(JsonNode?)value).ToArray()),["removed"]=new JsonArray(outcome.Removed.Select(value=>(JsonNode?)value).ToArray())}.ToJsonString());return 0;
+            }
             case "restart-rollback-track":
             {
                 // Input: {ledger, steps:[{op:"track",path,backup}|{op:"write",path,text}|{op:"seal"}|{op:"sealed",saved}]}: replay an action's

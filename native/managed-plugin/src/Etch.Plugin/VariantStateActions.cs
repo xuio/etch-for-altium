@@ -102,6 +102,9 @@ internal static class VariantStateActions
         var affected = operations.Select(value => Required(value, "address")).ToHashSet(StringComparer.Ordinal);
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
         var backup = journalPath + ".native.bak";
+        // Folder snapshot (top-level files + History\*.Zip; etch's own outputs ignored) for the native-save receipt check.
+        var etchOutputs = new[] { journalPath, backup, receiptPath, journalPath + ".applied.snapshot.json" };
+        var folderBefore = ProjectFolderSnapshot.Capture(input.ProjectPath, etchOutputs);
         { File.Copy(input.ProjectPath, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.ProjectPath, backup); }
         var journal = new JsonObject
         {
@@ -161,6 +164,9 @@ internal static class VariantStateActions
                     blockers = second["blockers"]?.DeepClone()
                 });
             RequireSourceHashes(sourceHashes);
+            var nativeSave = ProjectFolderSnapshot.Compare(folderBefore, input.ProjectPath, etchOutputs);
+            if (!nativeSave.Clean)
+                throw new ApiException(422, "VARIANT_APPLY_UNRELATED_FILE_CHANGE", "Files other than the project changed during the variant apply.", new { changed = nativeSave.Changed, created = nativeSave.Created, removed = nativeSave.Removed });
             var nativeAfter = QualifiedHash(input.ProjectPath);
             var receipt = new JsonObject
             {
@@ -177,6 +183,7 @@ internal static class VariantStateActions
                 ["current_variant_before"] = currentBefore,
                 ["current_variant_after"] = currentAfter,
                 ["source_document_churn"] = new JsonArray(),
+                ["native_save_files"] = nativeSave.DeclaredJson(),
                 ["setter_count"] = setters,
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };

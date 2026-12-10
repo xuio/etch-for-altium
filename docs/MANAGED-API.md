@@ -1862,6 +1862,23 @@ widen what a request may do.
   and `current_variant_after` (unique IDs). So an applied variant that was not
   current stays deletable with `design.variant.delete`.
 
+  Native-save files: apply snapshots the project folder (every top-level file
+  except the project, plus `History\*.Zip`; its own journal, receipt, backup
+  and applied snapshot are ignored) before the writes and compares it after the
+  re-pull. The native save may create or change `<stem>.PrjPCBStructure` (rule
+  `native-save-project-structure`) and may create new `History\*.Zip` files
+  (rule `native-save-history-zip`); both are listed in the receipt's
+  `native_save_files` as `{path, sha256, rule, change}` (folder-relative `/`
+  paths). Any other created, changed or removed file (also a rewritten existing
+  History zip) rolls the apply back with 422 `VARIANT_APPLY_UNRELATED_FILE_CHANGE`
+  (`changed`, `created`, `removed`).
+
+  Round-trip reserialisation (VARIANT-ROUNDTRIP-RESERIALIZE, accepted): the
+  native save rewrites the whole `.PrjPcb`, so `native_sha256_after` differs
+  from `native_sha256_before` by more than the variant sections (key order,
+  defaults Altium writes back). This is expected; correctness is the empty
+  second plan and the census/readback, not a byte diff limited to the variants.
+
   To build the desired bundle, pull the project (`design.variant.pull`) and run
   `python -m etch_for_altium.variant_edit --observed <pulled dir> --edit edit.json
   --output <new dir>`. The edit names the variant (`variant`, the semantic name),
@@ -3982,8 +3999,12 @@ Transaction: back up the project bytes, delete in the UI, readback (the target i
 gone and the count is −1), native standard save (`DM_SaveSingleDocument`), close
 documents, close the project, reopen, compile, then census readback. The census
 must equal the original minus the target (`VARIANT_DELETE_READBACK_MISMATCH`).
-Sibling files must be unchanged and no file may be created
-(`VARIANT_DELETE_UNRELATED_FILE_CHANGE`). Any later failure restores the project
+Sibling files must be unchanged and no file may be created or removed
+(`VARIANT_DELETE_UNRELATED_FILE_CHANGE` with `changed`, `created`, `removed`),
+except what the native save writes: a created or changed `<stem>.PrjPCBStructure`
+and new `History\*.Zip` files, listed with hashes in `native_save_files`
+(`{path, sha256, rule, change}`) of the result and the receipt; the same rules
+and the round-trip reserialisation note as for `design.variant.apply` apply. Any later failure restores the project
 bytes, moves aside any sidecar Altium created (`.PrjPcbVariants`, `.Annotation`
 → `*.etch-rollback-<time>`), reopens and verifies the census:
 `VARIANT_DELETE_ROLLED_BACK` (422), or `VARIANT_ROLLBACK_FAILED` (500).

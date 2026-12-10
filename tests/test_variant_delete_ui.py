@@ -58,7 +58,7 @@ def test_transaction_saves_natively_reopens_and_rolls_back_bytes():
     body = SOURCE[SOURCE.index('phase = "save";'):SOURCE.index("var result = new")]
     assert body.index("DM_SaveSingleDocument") < body.index("Close(client, workspace, path") < body.index("project = Open(workspace, path);") < body.index('"VARIANT_DELETE_READBACK_MISMATCH"')
     assert "RequireSiblingsUnchanged(" in body
-    rollback = SOURCE[SOURCE.index("private static object Rollback("):SOURCE.index("private static void RequireSiblingsUnchanged(")]
+    rollback = SOURCE[SOURCE.index("private static object Rollback("):SOURCE.index("private static ProjectFolderSnapshot.Outcome RequireSiblingsUnchanged(")]
     assert "File.WriteAllBytes(path, original);" in rollback and "File.Move(" in rollback and "File.Delete" not in rollback
     assert "JsonNode.DeepEquals(census, censusBefore)" in rollback
     assert '"VARIANT_DELETE_ROLLED_BACK"' in SOURCE and '"VARIANT_ROLLBACK_FAILED"' in SOURCE
