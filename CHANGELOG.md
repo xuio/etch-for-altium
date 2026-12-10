@@ -155,6 +155,8 @@ which always share one version number.
   folder and the apply failed with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED`.
 - Validation runs: a fatal row whose inline sample was trimmed now reports the fatal-row reason; only rows past the
   capture window or truncated counts mark the capture as incomplete.
+- Validation runs: a `[Fatal Error]` row now reports `fatal_error_row` even when the run wrote no report (as a
+  failing footprint comparison does); `no_fresh_report` is left for runs with neither a report nor a fatal row.
 - `FIELD_REQUIRED`, `UNKNOWN_FIELD` and `INVALID_FIELD_TYPE` name the current parameter (`outjob.run` `out_dir`), not
   its wire name, in the message and `details.missing_fields`.
 - An open harness project (`.PrjHar`) works with the job lifecycle and the workspace inventory (HARNESS-PRJ2):
