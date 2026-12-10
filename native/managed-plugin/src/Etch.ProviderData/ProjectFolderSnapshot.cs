@@ -17,6 +17,23 @@ public static class ProjectFolderSnapshot
 
     public sealed record Entry(string Path, string Sha256, string Rule, string Change);
 
+    /// <summary>Relative path to <c>sha256:&lt;hex&gt;</c>, plus the kept bytes of allowed native-save files that existed before.</summary>
+    public sealed class Snapshot : Dictionary<string, string>
+    {
+        public Snapshot() : base(StringComparer.OrdinalIgnoreCase) { }
+        public Dictionary<string, byte[]> Kept { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public sealed record RestoreResult(IReadOnlyList<string> Restored, IReadOnlyList<string> Deleted, Outcome Outcome)
+    {
+        public JsonObject ToJson() => new()
+        {
+            ["restored"] = new JsonArray(Restored.Select(value => (JsonNode?)value).ToArray()),
+            ["deleted"] = new JsonArray(Deleted.Select(value => (JsonNode?)value).ToArray()),
+            ["unrelated_clean"] = Outcome.Clean
+        };
+    }
+
     public sealed record Outcome(IReadOnlyList<Entry> Declared, IReadOnlyList<string> Changed, IReadOnlyList<string> Created, IReadOnlyList<string> Removed)
     {
         public bool Clean => Changed.Count == 0 && Created.Count == 0 && Removed.Count == 0;
@@ -31,7 +48,7 @@ public static class ProjectFolderSnapshot
     }
 
     /// <summary>Folder-relative path ('/' separators) to <c>sha256:&lt;hex&gt;</c>. <paramref name="ignore"/>: absolute paths etch itself writes (journal, receipt, backup).</summary>
-    public static Dictionary<string, string> Capture(string projectPath, IEnumerable<string>? ignore = null)
+    public static Snapshot Capture(string projectPath, IEnumerable<string>? ignore = null)
     {
         var folder = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
         var skip = new HashSet<string>((ignore ?? []).Append(projectPath).Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
@@ -39,15 +56,55 @@ public static class ProjectFolderSnapshot
         var history = Directory.GetDirectories(folder).FirstOrDefault(value => string.Equals(Path.GetFileName(value), HistoryFolder, StringComparison.OrdinalIgnoreCase));
         if (history is not null)
             files = files.Concat(Directory.GetFiles(history).Where(IsZip));
-        return files.Where(file => !skip.Contains(Path.GetFullPath(file)))
-            .ToDictionary(file => Relative(folder, file), Hash, StringComparer.OrdinalIgnoreCase);
+        var snapshot = new Snapshot();
+        foreach (var file in files.Where(file => !skip.Contains(Path.GetFullPath(file))))
+        {
+            var relative = Relative(folder, file);
+            var bytes = File.ReadAllBytes(file);
+            snapshot[relative] = Hash(bytes);
+            // Keep the bytes of an allowed native-save file that may be changed (the structure file; small) for rollback.
+            if (string.Equals(relative, StructureName(projectPath), StringComparison.OrdinalIgnoreCase))
+                snapshot.Kept[relative] = bytes;
+        }
+        return snapshot;
+    }
+
+    /// <summary>
+    /// Rollback: return every allowed native-save file to <paramref name="before"/> (restore a changed structure file from
+    /// the kept bytes, delete created ones). Unrelated changes are never touched; they stay in <see cref="RestoreResult.Outcome"/>.
+    /// Throws when an allowed native-save file is still not back to the pre snapshot.
+    /// </summary>
+    public static RestoreResult Restore(Snapshot before, string projectPath, IEnumerable<string>? ignore = null)
+    {
+        var ignored = (ignore ?? []).ToArray();
+        var folder = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
+        var restored = new List<string>();
+        var deleted = new List<string>();
+        foreach (var entry in Compare(before, projectPath, ignored).Declared)
+        {
+            var file = Path.Combine(folder, entry.Path.Replace('/', Path.DirectorySeparatorChar));
+            if (entry.Change == "created")
+            {
+                File.Delete(file);
+                deleted.Add(entry.Path);
+            }
+            else if (before.Kept.TryGetValue(entry.Path, out var bytes))
+            {
+                File.WriteAllBytes(file, bytes);
+                restored.Add(entry.Path);
+            }
+        }
+        var after = Compare(before, projectPath, ignored);
+        if (after.Declared.Count != 0)
+            throw new IOException("Native-save rollback incomplete: " + string.Join(",", after.Declared.Select(entry => entry.Path)));
+        return new RestoreResult(restored, deleted, after);
     }
 
     /// <summary>Compare the folder now with <paramref name="before"/>; allowed native-save files are declared, the rest reported.</summary>
     public static Outcome Compare(IReadOnlyDictionary<string, string> before, string projectPath, IEnumerable<string>? ignore = null)
     {
         var after = Capture(projectPath, ignore);
-        var structure = Path.GetFileNameWithoutExtension(projectPath) + ".PrjPCBStructure";
+        var structure = StructureName(projectPath);
         var declared = new List<Entry>();
         var changed = new List<string>();
         var created = new List<string>();
@@ -75,5 +132,7 @@ public static class ProjectFolderSnapshot
 
     private static string Relative(string folder, string file) => Path.GetRelativePath(folder, file).Replace('\\', '/');
 
-    private static string Hash(string file) => "sha256:" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))).ToLowerInvariant();
+    private static string StructureName(string projectPath) => Path.GetFileNameWithoutExtension(projectPath) + ".PrjPCBStructure";
+
+    private static string Hash(byte[] bytes) => "sha256:" + Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 }

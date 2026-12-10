@@ -179,7 +179,7 @@ internal static class VariantDeleteActions
         catch (Exception error)
         {
             object rollback;
-            try { rollback = Rollback(client, workspace, path, original, before, censusBefore, siblings, sidecars, folder); }
+            try { rollback = Rollback(client, workspace, path, original, before, censusBefore, siblings, sidecars, folder, folderBefore); }
             catch (Exception rollbackError)
             {
                 throw new ApiException(500, "VARIANT_ROLLBACK_FAILED", "Variant delete and its byte-exact rollback both failed.", new { phase, error = error.Message, code = (error as ApiException)?.Code, rollback_error = rollbackError.Message, backup_path = backup });
@@ -523,12 +523,15 @@ internal static class VariantDeleteActions
         return outJobs;
     }
 
-    private static object Rollback(IClient client, IWorkspace workspace, string path, byte[] original, string before, JsonArray? censusBefore, Dictionary<string, string> siblings, string[] sidecars, string folder)
+    private static object Rollback(IClient client, IWorkspace workspace, string path, byte[] original, string before, JsonArray? censusBefore, Dictionary<string, string> siblings, string[] sidecars, string folder, ProjectFolderSnapshot.Snapshot folderBefore)
     {
         Close(client, workspace, path, siblings.Keys);
         File.WriteAllBytes(path, original);
         if (Qualified(File.ReadAllBytes(path)) != before)
             throw new IOException("Restored project hash mismatch.");
+        // Native-save files back to the pre snapshot first (changed structure file from kept bytes, created structure/History
+        // zips deleted), so a save that changed an existing .PrjPCBStructure no longer fails the sibling check below.
+        var nativeSave = ProjectFolderSnapshot.Restore(folderBefore, path);
         // Never delete: a sidecar Altium created during the failed attempt is moved aside.
         var quarantined = new List<string>();
         foreach (var file in sidecars.Where(value => File.Exists(value) && !siblings.ContainsKey(value)))
@@ -543,7 +546,7 @@ internal static class VariantDeleteActions
         var censusEqual = censusBefore is null || JsonNode.DeepEquals(census, censusBefore);
         if (!censusEqual || changed.Length != 0)
             throw new IOException("Rollback verification failed: census_equal=" + censusEqual + ", changed siblings=" + string.Join(",", changed));
-        return new { rollback_verified = true, project_sha256 = before, census_equal = censusBefore is not null, quarantined, siblings_unchanged = siblings.Count };
+        return new { rollback_verified = true, project_sha256 = before, census_equal = censusBefore is not null, quarantined, siblings_unchanged = siblings.Count, native_save_rollback = nativeSave.ToJson() };
     }
 
     /// <summary>

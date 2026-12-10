@@ -114,3 +114,56 @@ def test_variant_delete_sibling_check_uses_the_snapshot_and_receipt_declares_fil
     assert "ProjectFolderSnapshot.Compare(" in check and '"VARIANT_DELETE_UNRELATED_FILE_CHANGE"' in check
     delete = DELETE[DELETE.index("var consumption = new JsonObject"):DELETE.index("ApprovalAttributionActions.Attach(consumption")]
     assert '["native_save_files"]' in delete
+
+
+# Rollback (main ruling 02:28): the snapshot keeps the bytes of the allowed native-save files that exist before the op;
+# rollback restores changed ones from those bytes and deletes the ones the op created, so the post-rollback snapshot
+# equals the pre snapshot. Unrelated changes are never touched by rollback (etch has no bytes for them) and stay reported.
+
+
+def rollback(tmp_path: Path, project: Path, steps: list[dict], ignore=()) -> dict:
+    request = tmp_path / ("rb-%d.json" % len(list(tmp_path.glob("rb-*.json"))))
+    request.write_text(json.dumps({"project": str(project), "ignore": [str(value) for value in ignore], "rollback": steps}))
+    out = subprocess.check_output(["dotnet", str(ensure_cli()), "project-folder-snapshot", "--input", str(request)], text=True)
+    return json.loads(out)
+
+
+def test_rollback_deletes_native_save_files_the_op_created(tmp_path):
+    project = folder(tmp_path)
+    structure = project.parent / "Board.PrjPCBStructure"
+    history = project.parent / "History" / "Board.~(2).PrjPcb.Zip"
+    result = rollback(tmp_path, project, [{"op": "write", "path": str(structure), "text": "structure"},
+                                          {"op": "write", "path": str(history), "text": "new history"}])
+    assert not structure.exists() and not history.exists()
+    assert sorted(result["deleted"]) == ["Board.PrjPCBStructure", "History/Board.~(2).PrjPcb.Zip"]
+    assert result["post"] == result["pre"] and result["equal"] is True
+
+
+def test_rollback_restores_a_changed_structure_file_from_the_kept_bytes(tmp_path):
+    project = folder(tmp_path)
+    structure = project.parent / "Board.PrjPCBStructure"
+    structure.write_bytes(b"structure v1\r\n")
+    result = rollback(tmp_path, project, [{"op": "write", "path": str(structure), "text": "structure v2"}])
+    assert structure.read_bytes() == b"structure v1\r\n"
+    assert result["restored"] == ["Board.PrjPCBStructure"] and result["equal"] is True
+
+
+def test_rollback_never_touches_unrelated_changes_and_reports_them(tmp_path):
+    project = folder(tmp_path)
+    sheet = project.parent / "Sheet.SchDoc"
+    result = rollback(tmp_path, project, [{"op": "write", "path": str(sheet), "text": "edited"}])
+    assert sheet.read_text() == "edited"
+    assert result["equal"] is False and result["outcome"]["changed"] == ["Sheet.SchDoc"]
+
+
+def test_variant_apply_rollback_restores_the_native_save_folder():
+    catch = APPLY[APPLY.index("File.Copy(backup, input.ProjectPath, true);"):]
+    catch = catch[:catch.index('"VARIANT_ROLLBACK_FAILED"')]
+    assert "ProjectFolderSnapshot.Restore(folderBefore, input.ProjectPath, etchOutputs)" in catch
+    assert '"native_save_rollback"' in catch
+
+
+def test_variant_delete_rollback_restores_the_native_save_folder_before_the_sibling_check():
+    body = DELETE[DELETE.index("private static object Rollback("):DELETE.index("private static ProjectFolderSnapshot.Outcome RequireSiblingsUnchanged(")]
+    assert body.index("ProjectFolderSnapshot.Restore(folderBefore, path)") < body.index("var changed = siblings")
+    assert "native_save_rollback" in body

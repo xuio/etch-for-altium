@@ -131,6 +131,11 @@ which always share one version number.
   (`path`, `sha256`, `rule`, `change`) instead of failing delete with `VARIANT_DELETE_UNRELATED_FILE_CHANGE`
   (VARIANT-APPLY-STRUCTURE-FILE, VARIANT-RECEIPT-HISTORY-ZIP). Any other created, changed or removed file in the
   project folder still fails (new for apply: `VARIANT_APPLY_UNRELATED_FILE_CHANGE`, rolled back).
+- Variant apply/delete rollback returns the native-save files to the pre-op snapshot: a changed
+  `<stem>.PrjPCBStructure` is restored from bytes kept before the op, a created one and new `History\*.Zip` files are
+  deleted (`native_save_rollback`: `restored`, `deleted`, `unrelated_clean`). Delete no longer ends in
+  `VARIANT_ROLLBACK_FAILED` when the failed save had changed an existing structure file, and a rolled-back apply
+  leaves no structure/history files behind. Unrelated changes are never touched by rollback.
 - Docs: the native save rewrites the whole `.PrjPcb` on variant apply/delete (VARIANT-ROUNDTRIP-RESERIALIZE,
   accepted behaviour).
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.

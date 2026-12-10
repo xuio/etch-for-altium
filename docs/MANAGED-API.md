@@ -1873,6 +1873,14 @@ widen what a request may do.
   History zip) rolls the apply back with 422 `VARIANT_APPLY_UNRELATED_FILE_CHANGE`
   (`changed`, `created`, `removed`).
 
+  Rollback returns the native-save files to the pre-op snapshot: the snapshot
+  keeps the bytes of an existing `<stem>.PrjPCBStructure`, a changed one is
+  restored from them, a created one and new History zips are deleted; the
+  journal records `native_save_rollback` (`restored`, `deleted`,
+  `unrelated_clean`). Unrelated changes are never touched by rollback. If an
+  allowed native-save file is still not back to the pre snapshot, the result is
+  500 `VARIANT_ROLLBACK_FAILED`.
+
   Round-trip reserialisation (VARIANT-ROUNDTRIP-RESERIALIZE, accepted): the
   native save rewrites the whole `.PrjPcb`, so `native_sha256_after` differs
   from `native_sha256_before` by more than the variant sections (key order,
@@ -4005,7 +4013,8 @@ except what the native save writes: a created or changed `<stem>.PrjPCBStructure
 and new `History\*.Zip` files, listed with hashes in `native_save_files`
 (`{path, sha256, rule, change}`) of the result and the receipt; the same rules
 and the round-trip reserialisation note as for `design.variant.apply` apply. Any later failure restores the project
-bytes, moves aside any sidecar Altium created (`.PrjPcbVariants`, `.Annotation`
+bytes, returns the native-save files to the pre-op snapshot as for apply
+(`native_save_rollback` in the rollback result), moves aside any other sidecar Altium created (`.PrjPcbVariants`, `.Annotation`
 → `*.etch-rollback-<time>`), reopens and verifies the census:
 `VARIANT_DELETE_ROLLED_BACK` (422), or `VARIANT_ROLLBACK_FAILED` (500).
 

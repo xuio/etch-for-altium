@@ -232,6 +232,8 @@ internal static class VariantStateActions
                 File.Copy(backup, input.ProjectPath, true);
                 if (QualifiedHash(input.ProjectPath) != nativeBefore)
                     throw new IOException("Restored project hash mismatch.");
+                // Native-save files back to the pre snapshot: changed structure file from kept bytes, created ones deleted.
+                journal["native_save_rollback"] = ProjectFolderSnapshot.Restore(folderBefore, input.ProjectPath, etchOutputs).ToJson();
                 _ = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
                 {
                     project_path = input.ProjectPath
