@@ -450,6 +450,7 @@ ACTIONS: dict[str, dict] = {
         "transforms": "value", "views": "value", "width": "value", "zooms": "value",
     }),
     'dblib.inspect': _d('read', {"count_components": "value", "path": "design-doc"}),
+    'dblink.inspect': _d('read', {"path": "design-doc"}),
     'library.package.compile': _d('write-design', {"output_path": "output-path", "project_path": "design-doc"}),
     'library.pad_mask.probe': _d('read', {"source_path": "design-doc"}),
     'library.plan': _d('read', {

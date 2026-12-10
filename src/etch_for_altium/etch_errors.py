@@ -50,6 +50,13 @@ CODES: dict[str, Entry] = {
     "DBLIB_CONNECTION_FAILED": (False, None, "Altium could not read the database behind the .DbLib; check the "
                                 "connection string and that the provider exists on the host"),
     "DBLIB_MUTATED_FILE": (False, None, _INTERNAL),
+    # dblink.inspect (gap LB1): local .DbLink files only, read-only
+    "DBLINK_FILE_REQUIRED": (False, "describe", ""),
+    "DBLINK_NOT_AVAILABLE": (False, None, "Altium returned no database link document for the path; check that "
+                             "the .DbLink opens in Altium"),
+    "DBLINK_CONNECTION_FAILED": (False, None, "Altium could not read the database behind the .DbLink; check the "
+                                 "connection string and that the provider exists on the host"),
+    "DBLINK_MUTATED_FILE": (False, None, _INTERNAL),
     "USER_STEP": (False, None, _USER),
     "DESIGN_FILE": (False, None, _USER),
     "READ_ONLY": (False, None, _USER),

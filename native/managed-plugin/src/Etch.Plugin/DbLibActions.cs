@@ -150,7 +150,7 @@ internal static class DbLibActions
 
     internal static string Redact(string connection) => Secret.Replace(connection, m => m.Value[..(m.Value.IndexOf('=') + 1)] + "***");
 
-    private static void CloseDocument(IClient client, string path)
+    internal static void CloseDocument(IClient client, string path)
     {
         for (var i = 0; i < 3; i++)
         {
@@ -162,7 +162,7 @@ internal static class DbLibActions
         }
     }
 
-    private static string Hash(string path)
+    internal static string Hash(string path)
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();

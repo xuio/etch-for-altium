@@ -1,4 +1,4 @@
-"""etch API stubs, family library (30 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family library (31 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -8,6 +8,11 @@ from typing import Any, Literal
 # dblib.inspect  effect=read
 def dblib_inspect(*, path: str, count_components: Any = ...) -> dict[str, Any]:
     """Read a local database library (.DbLib) through the public SDK: redacted connection string, tables (enabled, key..."""
+
+
+# dblink.inspect  effect=read
+def dblink_inspect(*, path: str = ...) -> dict[str, Any]:
+    """Read a local database link file (.DbLink) through the public SDK: redacted connection string and per table the field..."""
 
 
 # ipc_footprint.batch  effect=write-design

@@ -22,6 +22,7 @@
     "change_set.apply",
     "change_set.plan",
     "dblib.inspect",
+    "dblink.inspect",
     "design.annotation_swap.apply",
     "design.annotation_swap.inspect",
     "design.annotation_swap.plan",

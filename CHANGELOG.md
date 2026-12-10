@@ -11,6 +11,11 @@ which always share one version number.
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and
   after (`DBLIB_MUTATED_FILE`); SVNDbLib (`DBLIB_SVN_REFUSED`) and Workspace/vault (`DBLIB_VAULT_REFUSED`) refused.
   The mapping has no public setter, so creating a mapped DbLib stays out of scope.
+- `dblink.inspect` (gap LB1, database links): reads a local .DbLink through the public SDK (client document
+  `RT_Workspace.IDatabaseLinkDocument`, closed again): redacted connection string and per table link the field links
+  (key/normal, parameter, add/remove/update modes, lookup value); SHA-256 before and after (`DBLINK_MUTATED_FILE`);
+  SVNDbLib and vault refused with the dblib codes. No count call exists, so the linked-component count is reported
+  as unavailable; the interface has no setter, so creating a configured DbLink stays UI-only.
 
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the

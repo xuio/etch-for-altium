@@ -299,6 +299,17 @@
       }
     },
     {
+      "action": "dblink.inspect",
+      "description": "Read a local database link file (.DbLink) through the public SDK: redacted connection string and per table the field links (key/normal field, parameter, add/remove/update modes, lookup value); hash-checked read, no setter, SVNDbLib and vault refused.",
+      "effect": "read",
+      "family": "library",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "design.annotation_swap.apply",
       "description": "Apply declared annotation moves through Altium's native engines. Candidate pin swaps use the exact-provider native manual swapper with native-derived pad coordinates and bounded, fully receipted foreground input; immutable pad/net, compiled-delta, reverse-ECO, directional-sync, DRC and byte-exact rollback gates remain mandatory. Production foreground input requires a separate operator decision. sync_artifact_path (and its .preflight.json) always receives the typed difference set; sync_report_path (and its .preflight.txt) is Altium's native comparator report, which Altium writes only when differences exist, so a converged apply leaves no file there.",
       "effect": "write-design",

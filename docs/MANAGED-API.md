@@ -653,6 +653,10 @@ widen what a request may do.
 - `library.inspect`: bounded SchLib/PcbLib summaries and primitive-level typed
   dimensions for one named resource. Detailed extraction without a component
   selector is rejected to prevent unbounded COM traversal and response growth.
+- `dblib.inspect` / `dblink.inspect`: hash-checked read of a local .DbLib /
+  .DbLink through the public SDK (connection string redacted; tables, keys,
+  field->parameter mappings). No install, no setter; SVNDbLib and vault
+  libraries are refused (`DBLIB_SVN_REFUSED`, `DBLIB_VAULT_REFUSED`).
 - `library.model.normalize`: let Altium import a STEP into a detached component
   body and write it back out (`SaveModelToFile`) until its STEP identity stops
   changing (at most 3 rounds, else `MODEL_NORMALIZE_NOT_STABLE`). Returns
