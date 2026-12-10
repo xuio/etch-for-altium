@@ -112,6 +112,9 @@ CODES: dict[str, Entry] = {
     "IPC_CSV_UNTERMINATED_QUOTE": (False, "describe", ""),
     "FENCE_SITES_SKIPPED": (False, None, "strict: some fence sites fail the clearance or outline check; read details.changes, "
                             "or call without strict to place only the passing sites"),
+    "SCRIPT_RUNTIME_ERROR": (False, None, "the script raised a run-time error after it started (Altium's Error message "
+                             "was acknowledged with OK); read details.receipt_path (documents = partial side effects), "
+                             "fix the script, then re-plan and re-approve"),
     "CONSTRAINT_DELETE_VALUES_FORBIDDEN": (False, None, "op delete removes the whole rule; send it without "
                                            "params.values (params.kind is optional and only checked)"),
     "CONSTRAINT_DELETE_CM_UNSUPPORTED": (False, None, "the public API cannot remove a rule from a Constraint Manager "

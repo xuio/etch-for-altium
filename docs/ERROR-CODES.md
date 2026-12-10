@@ -154,6 +154,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SCHEMATIC_CONSTRAINT_NET_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `SCHEMATIC_PIN_SWAP_CROSS_PART` | no | none: the pin update method checks pin swaps within one part; plan a swap whose two pins are on the same part, or use the default update method |
 | `SCHEMATIC_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
+| `SCRIPT_RUNTIME_ERROR` | no | none: the script raised a run-time error after it started (Altium's Error message was acknowledged with OK); read details.receipt_path (documents = partial side effects), fix the script, then re-plan and re-approve |
 | `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `SWAP_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `SWAP_OPTIMIZER_CONFIGURATION_DIALOG` | no | none: Altium opened its pin-swap configuration dialog; etch cancelled it and rolled the run back; configure swap information first |

@@ -4352,7 +4352,21 @@ gives `SCRIPT_NOT_ALLOWLISTED`.
    longer runs), then the sealed approval. Every target needs the approval; the
    candidate-folder exception does not apply to scripts. Then it runs the entry
    through Altium's scripting-system process (`ScriptingSystem:RunScript` with
-   `ProjectName` and `ProcName`), with no UI input. The receipt (`etch.system.script.apply.receipt/v1`)
+   `ProjectName` and `ProcName`). A standalone script (no `script_project_path`)
+   runs as the only member of a temporary `.PrjScr` written into the run's own
+   scratch folder (`<work root>\_script-runs\run-<32 hex>\EtchRun-<12 hex>.PrjScr`,
+   CRLF, absolute `DocumentPath` to the script; nothing is written into the
+   script's folder); the wrapper is closed (never saved) and deleted after the
+   run, also on failure, the emptied job folder with it, and named in
+   the receipt's `script_wrapper` (RunScript on a bare script raised Altium's
+   `Error` message and hung the job). The run is guarded by one dialog policy:
+   only Altium's one-button `Error` message (`TMessageForm`, structural alias
+   `sha256:f54db8d2...`) is answered, by pressing `OK` (`BM_CLICK`); that is a
+   run-time error in the script and answers 422 `SCRIPT_RUNTIME_ERROR` after the
+   receipt is written (`process_error` set, `runtime_error_dialog` names the
+   window and control, `documents` shows the partial side effects on the
+   targeted documents; details carry `receipt_path` and `documents`). Any other
+   window fails closed as before. The receipt (`etch.system.script.apply.receipt/v1`)
    carries the plan hash, script hash, entry, any process error and a diff of
    the targeted projects' open documents before and after (`changed`,
    `opened`, `closed`, `unchanged`). Each document row holds `sha256`,

@@ -790,6 +790,10 @@ static int Run(string[] args)
                 var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
                 Console.WriteLine(FpgaPinCompareCore.Compare(spec["designator"]!.GetValue<string>(), parsed, spec["pins"]!.AsArray(), spec["net_map"] as JsonObject).ToJsonString()); return 0;
             }
+            case "script-wrapper":
+                // system.script.apply temporary single-member .PrjScr (ScriptReceiptCore.WrapperProject) for --script-file <name>.
+                Console.WriteLine(new JsonObject { ["text"] = Etch.ProviderData.ScriptReceiptCore.WrapperProject(Required(options, "script-file")) }.ToJsonString());
+                return 0;
             case "script-receipt-diff":
             {
                 // system.script.apply Pull rows + Diff (ScriptReceiptCore) for {before|after: [{path, sha256, modified, primitives?: [key] | sch_objects?: [{object_id, unique_id, x, y, identifier, raw_text, vertices?: [[x, y]], scalars?: [n]}]}]}.
