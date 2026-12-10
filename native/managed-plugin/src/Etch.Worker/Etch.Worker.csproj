@@ -287,6 +287,7 @@
     <Compile Include="..\Etch.Plugin\VisualInspectionActions.cs" Link="VisualInspectionActions.cs" />
     <Compile Include="..\Etch.Plugin\WorkspaceActions.cs" Link="WorkspaceActions.cs" />
     <Compile Include="..\Etch.Plugin\WorkspaceMirrorActions.cs" Link="WorkspaceMirrorActions.cs" />
+    <Compile Include="..\Etch.Plugin\WorkspaceProjectGroupActions.cs" Link="WorkspaceProjectGroupActions.cs" />
     <Compile Include="..\Etch.Plugin\WorkspaceStateActions.cs" Link="WorkspaceStateActions.cs" />
     <Compile Include="..\Etch.Plugin\ActionDialogPolicy.cs" Link="ActionDialogPolicy.cs" />
     <Compile Include="..\Etch.Plugin\DialogAutomationCapture.cs" Link="DialogAutomationCapture.cs" />

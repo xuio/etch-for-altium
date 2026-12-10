@@ -6295,6 +6295,29 @@
       }
     },
     {
+      "action": "workspace.project_group.export",
+      "description": "Save the current project group to a new .DsnWrk (or in place with if_hash) natively, reopen and read back path and members.",
+      "effect": "write-design",
+      "family": "workspace",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "if_hash": "handle",
+        "out_path": "design-doc"
+      }
+    },
+    {
+      "action": "workspace.project_group.import",
+      "description": "Open a saved project group (.DsnWrk) as the current workspace natively; refuses unsaved changes; reads back path and members.",
+      "effect": "write-host",
+      "family": "workspace",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "workspace.save_manually_edited_sheet",
       "description": "Save an operator-edited sheet: One-time candidate-only native save of the operator-edited Top or Digital sheet with exact disk-hash preflight and byte-exact backup.",
       "effect": "write-design",

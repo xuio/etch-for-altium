@@ -6006,3 +6006,20 @@ if not empty). Refusals: `MECHANICAL_LAYER_NOT_FOUND`, `MECHANICAL_LAYER_NOT_CRE
 configuration) are not part of this action: they are `layer-set` resources of `design.pcb` (pull/plan/apply). A layer
 given a `mlAssemblyTop`/`mlAssemblyBottom` kind is what `pcb.assembly_designators.apply` finds when no `layer_top` /
 `layer_bottom` is named.
+
+## Project groups (`workspace.project_group.import`, `workspace.project_group.export`)
+
+Both actions work on the live native workspace (`IWSM_Workspace`): no click input, no text writes.
+
+`workspace.project_group.import` `{path}` opens a saved `.DsnWrk` as Altium's current workspace
+(`Import_FromFile(path, true)`), then checks `DM_WorkspaceFullPath` equals `path` and returns `members`
+(member project paths, sorted). It refuses with 409 `PROJECT_GROUP_UNSAVED_CHANGES` (`unsaved` lists them) when an
+open document is modified, the current workspace has no saved file, or its live members differ from its file.
+Other codes: 400 `PROJECT_GROUP_PATH_REQUIRED` / `PROJECT_GROUP_EXTENSION_INVALID`, 404 `PROJECT_GROUP_NOT_FOUND`,
+422 `PROJECT_GROUP_OPEN_PATH_DRIFT`, 500 `PROJECT_GROUP_MUTATED_FILE` (the file's bytes changed during the open).
+
+`workspace.project_group.export` `{out_path, if_hash?}` writes the current workspace with `Export_ToFile(out_path)`,
+reopens it with `Import_FromFile(out_path, true)` (it becomes the current workspace: Save As semantics) and compares
+path and members with the state before. `if_hash` is the sha256 of the current workspace file; a mismatch is 409
+`PROJECT_GROUP_HASH_STALE`. An existing `out_path` is refused (409 `PROJECT_GROUP_OUT_EXISTS`) unless it is the
+current workspace and `if_hash` is given. Readback differences are 422 `PROJECT_GROUP_READBACK_MISMATCH`.

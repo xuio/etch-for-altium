@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **418**.
+Total actions: **420**.
 
 ## connectivity
 
@@ -560,5 +560,7 @@ Total actions: **418**.
 | `workspace.close_project` | `available` | yes | yes | Close an explicit project through the native workspace and verify it is no longer loaded. |
 | `workspace.inspect` | `available` | no | yes | Focused project and document inventory. |
 | `workspace.open_project` | `available` | no | yes | Open a project the way an operator does (shown, schematic and PCB documents loaded, optionally compiled) and keep it open after the job for later read actions; explicit operator-visibility action. |
+| `workspace.project_group.export` | `available` | yes | yes | Save the current project group to a new .DsnWrk (or in place with if_hash) natively, reopen and read back path and members. |
+| `workspace.project_group.import` | `available` | no | yes | Open a saved project group (.DsnWrk) as the current workspace natively; refuses unsaved changes; reads back path and members. |
 | `workspace.save_manually_edited_sheet` | `available` | yes | yes | Save an operator-edited sheet: One-time candidate-only native save of the operator-edited Top or Digital sheet with exact disk-hash preflight and byte-exact backup. |
 | `workspace.show_document` | `available` | no | yes | Explicitly show and focus one allowlisted document for operator visibility; never a state-critical precondition. |

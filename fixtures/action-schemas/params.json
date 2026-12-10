@@ -413,6 +413,8 @@
  "workspace.messages":{},
  "workspace.messages.clear":{},
  "workspace.open_project":{"project":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PrjPcb"},
+ "workspace.project_group.import":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.DsnWrk"},
+ "workspace.project_group.export":{"if_hash":"0000000000000000000000000000000000000000000000000000000000000000","out_path":"C:\\AltiumAutomation\\canaries\\demo\\Saved.DsnWrk"},
  "workspace.save_manually_edited_sheet":{"expected_disk_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.SchDoc"},
  "workspace.show_document":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"}
 }

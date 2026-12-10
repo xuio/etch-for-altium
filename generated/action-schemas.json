@@ -3,7 +3,7 @@
  "version": "1.0.0",
  "dialect": "https://json-schema.org/draft/2020-12/schema",
  "note": "params generated from generated/action-params.json (handler-source reading); verbs from the client argparse definitions (the rows etch_describe lists); results generated from recorded replies (etch_schemas.RESULTS). A null param schema = not derivable from the source.",
- "counts": {"params":416,"params_missing":["system.worker.reload","system.worker.status"],"verbs":100,"results":78,"results_need_capture":["design.outjob.pull","design.variant.pull","design.variant.query","etch_erc_config","etch_pull","variant.inspect"]},
+ "counts": {"params":418,"params_missing":["system.worker.reload","system.worker.status"],"verbs":100,"results":78,"results_need_capture":["design.outjob.pull","design.variant.pull","design.variant.query","etch_erc_config","etch_pull","variant.inspect"]},
  "params": {
  "altium.selection.get":{"type":"object","properties":{"page":{"type":"integer","default":0},"page_size":{"type":"integer","default":200},"snapshot_id":{"type":"string"},"limit":{"type":"integer","description":"shared paging name: alias of page_size"}},"additionalProperties":false},
  "altium.selection.validate":{"type":"object","properties":{"objects":{"type":"string"},"snapshot_id":{"type":"string"}},"additionalProperties":false},
@@ -421,6 +421,8 @@
  "workspace.messages":{"type":"object","properties":{"artifact_path":{"type":"string"},"document":{"type":"string"},"errors_only":{"type":"boolean","default":false},"message_class":{"type":"string"},"page_limit":{"type":"integer"},"page_offset":{"type":"integer","default":0},"severity":{"type":"string"},"text_contains":{"type":"string"},"limit":{"type":"integer","description":"shared paging name: alias of page_limit"},"page":{"type":"integer","description":"shared paging name: alias of page_offset"}},"additionalProperties":false},
  "workspace.messages.clear":{"type":"object","properties":{},"additionalProperties":false},
  "workspace.open_project":{"type":"object","properties":{"compile":{"type":"boolean","default":true},"project":{"type":"string"},"project_path":{"type":"string","deprecated":true,"description":"old name of project (PARAM_DEPRECATED, removed in the next minor release)"}},"required":["project"],"allOf":[{"not":{"required":["project","project_path"]}}],"additionalProperties":false},
+ "workspace.project_group.export":{"type":"object","properties":{"if_hash":{"type":"string"},"out_path":{"type":"string","pattern":"\\.[dD][sS][nN][wW][rR][kK]$"}},"additionalProperties":false},
+ "workspace.project_group.import":{"type":"object","properties":{"path":{"type":"string","pattern":"\\.[dD][sS][nN][wW][rR][kK]$"}},"additionalProperties":false},
  "workspace.save_manually_edited_sheet":{"type":"object","properties":{"expected_disk_sha256":{"type":"string"},"path":{"type":"string"}},"required":["expected_disk_sha256","path"],"additionalProperties":false},
  "workspace.show_document":{"type":"object","properties":{"kind":{"type":"string"},"path":{"type":"string"}},"required":["path"],"additionalProperties":false}
  },

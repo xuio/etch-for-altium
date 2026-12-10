@@ -1349,6 +1349,8 @@ ACTIONS: dict[str, dict] = {
     }),
     'workspace.messages.clear': _d('write-host', {}),
     'workspace.open_project': _d('write-host', {"compile": "value", "project_path": "design-doc"}),
+    'workspace.project_group.import': _d('write-host', {"path": "design-doc"}),
+    'workspace.project_group.export': _d('write-design', {"if_hash": "handle", "out_path": "design-doc"}),
     'workspace.save_manually_edited_sheet': _d('write-design', {
         "expected_disk_sha256": "handle", "path": "design-doc",
     }),

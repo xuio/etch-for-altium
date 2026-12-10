@@ -405,6 +405,8 @@
     "workspace.messages",
     "workspace.messages.clear",
     "workspace.open_project",
+    "workspace.project_group.export",
+    "workspace.project_group.import",
     "workspace.save_manually_edited_sheet",
     "workspace.show_document"
   ],
