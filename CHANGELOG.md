@@ -20,7 +20,10 @@ which always share one version number.
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
   (`matched_by` `declared-allow-list`); `design.swap_optimizer.run` journal and receipt list `governed_dialogs` with
   each dialog's `invoked_control`, so the Results "OK" answer is quotable.
-- `etch job <id>` (GET /v1/jobs/{id}) of a job interrupted by a host restart now shows its restart rollback as `restart_rollback` {status: restored | needs_attention | none, reason (e.g. changed_since_write, save_unconfirmed, ledger_unreadable), restored_paths}; GET /v1/recovery lists the same reason and restored_paths per job. New read-only `etch recovery` prints GET /v1/recovery (the CLI twin of the etch_recovery MCP tool; also `etch host recovery`).
+- `etch job <id>` (GET /v1/jobs/{id}) of a job interrupted by a host restart now shows its restart rollback as
+  `restart_rollback` {status: restored | needs_attention | none, reason (e.g. changed_since_write, save_unconfirmed,
+  ledger_unreadable), restored_paths}; GET /v1/recovery lists the same reason and restored_paths per job. New read-only
+  `etch recovery` prints GET /v1/recovery (the CLI twin of the etch_recovery MCP tool; also `etch host recovery`).
 - Worker build identity (WORKER-BUILD-SHA): `system.ping` `result.worker.build` and `/v1/health` `worker.build` report
   `commit` (full SHA, null when unknown), `dirty`, `kind` (`dev-reload`, `host-install`, `ci`, `release`, `unknown`)
   and `built_at`, stamped at build time as AssemblyMetadata (`BuildIdentity.targets`; `build-plugin.ps1 -BuildKind`,
