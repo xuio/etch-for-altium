@@ -149,7 +149,8 @@ etch rollback-copper --state <state> --list
 pre-write backups every later apply already left (each recorded with its hash): the newest backup that hashes to the
 checkpoint is copied back through the same hash-checked native restore, the board is re-pulled and its hash compared,
 then the state copy is put back and its hash compared. The reply has `board` (`restored` or `unchanged` when the board
-already is at the checkpoint), `board_sha256`, `state_sha256`, `backup`, `forced`. Refusals leave board and state as
+already is at the checkpoint), `board_sha256`, `state_sha256`, `backup`, `forced` (a forced rollback that
+discarded a hand edit also names the overwritten board as `discarded_sha256`). Refusals leave board and state as
 they are: `COPPER_CHECKPOINT_BOARD_DIRTY` (the board changed since the last etch copper step; `--force` discards
 that change), `COPPER_CHECKPOINT_BYTES_MISSING`, `COPPER_CHECKPOINT_NONE`, `COPPER_CHECKPOINT_NOT_FOUND`.
 `restore-copper` keeps the checkpoint index in step.

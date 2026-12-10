@@ -173,5 +173,9 @@ def rollback(bridge: copper_apply.Bridge, state_path: str, *, checkpoint: str | 
                                {"state_sha256": target["state_sha256"]})
     index["board_sha256"] = want
     copper_apply._write_json(_index_path(state_path), index)
-    return {"status": "rolled_back", "path": path, "checkpoint": target, "board": "restored" if backup else "unchanged",
-            "board_sha256": want, "state_sha256": target["state_sha256"], "backup": backup, "forced": bool(force and dirty)}
+    reply = {"status": "rolled_back", "path": path, "checkpoint": target, "board": "restored" if backup else "unchanged",
+             "board_sha256": want, "state_sha256": target["state_sha256"], "backup": backup, "forced": bool(force and dirty)}
+    if force and dirty:
+        # Name what --force overwrote, as the COPPER_CHECKPOINT_BOARD_DIRTY refusal names it (actual_sha256).
+        reply["discarded_sha256"] = current
+    return reply

@@ -884,7 +884,8 @@ def _etch_pull(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
             "design.workspace.pull" if lower.endswith(".dsnwrk") else None
         )
         if action is None:
-            raise etch_daily.InputError("PATH_TYPE_UNSUPPORTED", f"unsupported etch_pull path: {arguments['path']}")
+            raise etch_daily.unsupported_path(arguments["path"], "etch_pull", (".PcbDoc", ".PcbLib", ".SchLib", ".MbaDoc",
+                                                                                ".OutJob", ".PcbDwf", ".DsnWrk"))
         from . import copper_ir, design_sparse
         selectors = _strings(arguments.get("select"))
         if (selectors or arguments.get("only")) and action != "design.pcb.pull":
