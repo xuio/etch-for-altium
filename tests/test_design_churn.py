@@ -110,7 +110,7 @@ def test_detail_is_bounded(tmp_path):
 
 def test_plugin_wires_the_core_and_tags_footprint_segments():
     apply = (NATIVE / "Etch.Plugin/DesignPcbStateActions.cs").read_text(encoding="utf-8")
-    assert "DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, RetentionHash)" in apply
+    assert "DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, movedPads, RetentionHash)" in apply
     assert "DesignChurnCore.Describe(unrelated, observedIndex, afterIndex, RetentionHash)" in apply
     assert '["component_footprint_changes"]' in apply
     mirror = (NATIVE / "Etch.Plugin/PcbMirrorActions.cs").read_text(encoding="utf-8")
@@ -281,3 +281,90 @@ def test_component_lock_refusals_are_not_retryable():
         annotated = etch_errors.annotate_error({"code": code, "message": "R1"})
         assert annotated["retryable"] is False and "next" not in annotated
     assert etch_errors.resolve("HOST_DOCUMENT_LOCKED")[0] is True
+
+
+# CHURN-1: Altium drags and re-IDs the board tracks on a moved component's own pad nets. Those changes are expected
+# when the segment geometry multiset is unchanged (re-ID) or every added/removed segment touches a moved pad (old or
+# new position, pad shape + 0.01 mm); anything else stays UNRELATED_BOARD_CHURN. Expected ones are listed, never silent.
+def pad(x: int, y: int, net: str = "GND", owner: str = "source-uid:NT1", layer: str = "Top Layer") -> dict:
+    return {"component_key": owner, "net_name": net, "layer": layer, "x_nm": x, "y_nm": y,
+            "size_x_nm": 1_000_000, "size_y_nm": 600_000, "rotation_deg": 0}
+
+
+MOVED_PADS = [pad(5_000_000, 3_000_000), pad(15_000_000, 3_000_000)]
+
+
+def padnet_churn(tmp_path: Path, before: dict, after: dict, pads=MOVED_PADS, operations=(COMPONENT,)) -> dict:
+    cli = ensure_cli()
+    path = tmp_path / "churn.json"
+    path.write_text(json.dumps({"before": before, "after": after, "operations": list(operations), "pads": pads}), encoding="utf-8")
+    result = subprocess.run(["dotnet", str(cli), "design-churn", "--input", str(path)], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def with_segments(state: dict, *extra: dict, address: str = ROUTE) -> dict:
+    state = copy.deepcopy(state)
+    state[address]["segments"].extend(copy.deepcopy(list(extra)))
+    return state
+
+
+def test_padnet_pure_re_id_is_expected_and_listed(tmp_path):
+    before = with_segments(board(), segment("s-a", [1_000_000, 3_000_000], [3_000_000, 3_000_000]))
+    after = with_segments(board(dx=10_000_000), segment("s-a2", [1_000_000, 3_000_000], [3_000_000, 3_000_000]))
+    for item in after[ROUTE]["segments"]:
+        if item["id"] == "s-board":
+            item["id"] = "s-board-re"
+    out = padnet_churn(tmp_path, before, after)
+    assert out["unrelated"] == [] and out["expected"] == [ROUTE]
+    assert out["pad_net_changes"] == [{"address": ROUTE, "net_name": "GND", "reidentified": 2, "added": 0, "removed": 0}]
+
+
+def test_padnet_dragged_track_touching_the_moved_pad_is_expected(tmp_path):
+    before = with_segments(board(), segment("s-drag", [1_000_000, 3_000_000], [5_000_000, 3_000_000]))
+    after = with_segments(board(dx=10_000_000), segment("s-drag", [1_000_000, 3_000_000], [15_000_000, 3_000_000]))
+    out = padnet_churn(tmp_path, before, after)
+    assert out["unrelated"] == [] and out["expected"] == [ROUTE]
+    assert out["pad_net_changes"][0]["added"] == 1 and out["pad_net_changes"][0]["removed"] == 1
+
+
+def test_padnet_change_away_from_the_pads_is_unrelated(tmp_path):
+    before = with_segments(board(), segment("s-drag", [1_000_000, 3_000_000], [5_000_000, 3_000_000]))
+    after = with_segments(board(dx=10_000_000, board_track_end=12_000_000), segment("s-drag", [1_000_000, 3_000_000], [15_000_000, 3_000_000]))
+    out = padnet_churn(tmp_path, before, after)
+    assert out["unrelated"] == [ROUTE] and out["pad_net_changes"] == []
+    # 0.01 mm beyond the pad edge (x half 0.5 mm + 10 um) still touches; 20 um beyond does not.
+    near = with_segments(board(dx=10_000_000), segment("s-drag", [1_000_000, 3_000_000], [15_000_000 - 510_000, 3_000_000]))
+    far = with_segments(board(dx=10_000_000), segment("s-drag", [1_000_000, 3_000_000], [15_000_000 - 520_000, 3_000_000]))
+    assert padnet_churn(tmp_path, before, near)["unrelated"] == []
+    assert padnet_churn(tmp_path, before, far)["unrelated"] == [ROUTE]
+
+
+def test_padnet_rule_does_not_cover_other_nets_or_layers(tmp_path):
+    vcc = "pcb/route/n-vcc"
+    def extra(state: dict, end: int) -> dict:
+        state = copy.deepcopy(state)
+        state["pcb/net/n-vcc"] = {"schema": "org.etch.pcb-resource", "address": "pcb/net/n-vcc", "resource_type": "net", "spec": {"net_name": "VCC"}}
+        state[vcc] = {"schema": "org.etch.pcb-route-geometry", "address": vcc, "ownership": "observe",
+                      "segments": [segment("s-v", [1_000_000, 3_000_000], [end, 3_000_000])]}
+        return state
+    out = padnet_churn(tmp_path, extra(board(), 5_000_000), extra(board(dx=10_000_000), 15_000_000))
+    assert out["unrelated"] == [vcc]
+    bottom = [pad(5_000_000, 3_000_000, layer="Bottom Layer"), pad(15_000_000, 3_000_000, layer="Bottom Layer")]
+    before = with_segments(board(), segment("s-drag", [1_000_000, 3_000_000], [5_000_000, 3_000_000]))
+    after = with_segments(board(dx=10_000_000), segment("s-drag", [1_000_000, 3_000_000], [15_000_000, 3_000_000]))
+    assert padnet_churn(tmp_path, before, after, pads=bottom)["unrelated"] == [ROUTE]
+
+
+def test_padnet_of_a_component_that_did_not_move_is_unrelated(tmp_path):
+    before = with_segments(board(), segment("s-drag", [1_000_000, 3_000_000], [5_000_000, 3_000_000]))
+    after = with_segments(board(dx=10_000_000), segment("s-drag", [1_000_000, 3_000_000], [15_000_000, 3_000_000]))
+    other = [pad(5_000_000, 3_000_000, owner="source-uid:R9"), pad(15_000_000, 3_000_000, owner="source-uid:R9")]
+    assert padnet_churn(tmp_path, before, after, pads=other)["unrelated"] == [ROUTE]
+    assert padnet_churn(tmp_path, before, after, operations=())["unrelated"] == [COMPONENT, ROUTE]
+
+
+def test_plugin_captures_moved_pads_and_lists_pad_net_changes_in_the_receipt():
+    text = (NATIVE / "Etch.Plugin/DesignPcbStateActions.cs").read_text(encoding="utf-8")
+    assert "CaptureMovedPads(" in text and "movedPads" in text
+    assert '["pad_net_changes"]' in text

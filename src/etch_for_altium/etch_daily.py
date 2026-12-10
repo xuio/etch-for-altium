@@ -332,6 +332,21 @@ class InputError(ValueError):
         self.code = code
 
 
+def unsupported_path(path: str, what: str, suffixes: tuple[str, ...]) -> InputError:
+    """PATH_TYPE_UNSUPPORTED with the whole path (quoted, so a cut or padded path shows) and a hint.
+
+    A path without a known suffix is often cut by the shell before etch saw it: POSIX sh/zsh ``echo`` treats a
+    backslash-c as "stop output", so a VM path through ``...\\work\\ckptlive\\...`` arrives as ``...\\work``
+    (CHECKPOINT-LIVE)."""
+    listed = ", ".join(suffixes)
+    text = f'unsupported {what} path "{path}": expected one of {listed}'
+    name = path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if "." not in name:
+        text += ("; the path has no file suffix: if it was built with a shell echo, a backslash-c in it (e.g. \\ckpt) "
+                 "ends the output there; build it with printf '%s' or pass the path literally")
+    return InputError("PATH_TYPE_UNSUPPORTED", text)
+
+
 def require_host_path(value: str | None, name: str) -> None:
     """Inputs passed to the plugin unchanged (nothing is staged) must be absolute host paths.
 

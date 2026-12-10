@@ -117,6 +117,7 @@ def test_dirty_board_refuses_unless_forced(tmp_path):
     assert bridge.sha() == dirty and sha_file(tmp_path / "state.json") == state_before
     reply = copper_checkpoint.rollback(bridge, str(tmp_path / "state.json"), force=True)
     assert reply["forced"] is True and bridge.sha() == ck["board_sha256"]
+    assert reply["discarded_sha256"] == dirty                              # UX-1: names what --force overwrote
     assert sha_file(tmp_path / "state.json") == ck["state_sha256"]
 
 
