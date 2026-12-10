@@ -2435,6 +2435,24 @@ static int Run(string[] args)
                 catch (IOException error) { Console.WriteLine(new JsonObject { ["code"] = "ROLLBACK_FAILED", ["error"] = error.Message }.ToJsonString()); }
                 return 0;
             }
+            case "cross-junctions-plan":
+            {
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(SchCrossJunctionCore.Plan(spec).ToJsonString());
+                return 0;
+            }
+            case "cross-junctions-decide":
+            {
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(SchCrossJunctionCore.Decide(spec).ToJsonString());
+                return 0;
+            }
+            case "cross-junctions-verify":
+            {
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(SchCrossJunctionCore.Verify(spec).ToJsonString());
+                return 0;
+            }
             case "hash-document":
             {
                 var path = Required(options, "input");
