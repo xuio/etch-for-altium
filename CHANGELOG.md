@@ -125,6 +125,12 @@ which always share one version number.
 
 ### Fixed
 
+- An open harness project (`.PrjHar`) works with the job lifecycle and the workspace inventory (HARNESS-PRJ2):
+  `workspace.close_project` on a `.PrjHar` no longer ends in `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`
+  (`.prjhar` is now a declared lifecycle extension, so closing it is an intentional release), and
+  `workspace.inspect` no longer fails with a 500 "not implemented" while one is open: the two document fields
+  Altium's harness document adapter does not implement (`primary_implementation`, `harness_connector_count`)
+  read null. Docs: wiring a WirDoc that an open `.PrjHar` owns is supported; a `.PrjPcb` stays 422 with the reason.
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
   The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
   from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes

@@ -693,11 +693,11 @@ internal static class WorkspaceActions
                     file_name = document.DM_FileName(),
                     kind = document.DM_DocumentKind(),
                     loaded = document.DM_DocumentIsLoaded(),
-                    primary_implementation = document.DM_IsPrimaryImplementationDocument(),
+                    primary_implementation = NotImplementedField(document.DM_IsPrimaryImplementationDocument),
                     component_count = document.DM_ComponentCount(),
                     net_count = document.DM_NetCount(),
                     port_count = document.DM_PortCount(),
-                    harness_connector_count = document.DM_HarnessConnectorCount()
+                    harness_connector_count = NotImplementedField(document.DM_HarnessConnectorCount)
                 });
             }
             projects.Add(new
@@ -724,6 +724,21 @@ internal static class WorkspaceActions
             focused_document = EtchPaths.IsInWorkRoot(focusedDocumentPath) ? focusedDocumentPath : null,
             projects
         };
+    }
+
+    /// <summary>PRJHAR-INSPECT-NIE: documents of an open harness project (.PrjHar) come from Altium's Har.Core
+    /// DocumentAdapterBase, which throws NotImplementedException for DM_IsPrimaryImplementationDocument and
+    /// DM_HarnessConnectorCount. Such a field reads null instead of failing the whole inventory with a 500.</summary>
+    private static T? NotImplementedField<T>(Func<T> read) where T : struct
+    {
+        try
+        {
+            return read();
+        }
+        catch (NotImplementedException)
+        {
+            return null;
+        }
     }
 
     private sealed record CompileSourceGuard(string Path, string DiskSha256, JsonArray Primitives, bool OpenBeforeCompile, bool ModifiedBeforeNativeCompile);
