@@ -294,7 +294,7 @@ public static class SheetDrawingPlanV2Core
             "bus_entry" => ["kind", "id", "bus_at", "wire_at"],
             "harness_connector" => ["kind", "id", "name", "harness_type", "at", "size", "side", "entries"],
             "net_class_directive" => ["kind", "id", "class_name", "net", "at"],
-            "differential_pair_directive" => ["kind", "id", "pair_name", "positive_net", "negative_net", "at"],
+            "differential_pair_directive" => ["kind", "id", "pair_name", "positive_net", "negative_net", "at", "negative_at"],
             _ => []
         };
         var allowed = required.Append("meta").ToHashSet(StringComparer.Ordinal);
@@ -335,6 +335,10 @@ public static class SheetDrawingPlanV2Core
         if (kind is "sheet_symbol" or "harness_connector" or "net_class_directive" or "differential_pair_directive")
             if (!Point(item["at"], out var at) || !OnGrid(at))
                 add("GRID_VIOLATION", "Object at must be an on-grid point.", sheet.PageKey, id);
+        // Altium needs a Differential Pair directive on each net of the pair:
+        // at sits on the positive net, negative_at on the negative net.
+        if (kind == "differential_pair_directive" && (!Point(item["negative_at"], out var negativeAt) || !OnGrid(negativeAt)))
+            add("GRID_VIOLATION", "Differential pair negative_at must be an on-grid point.", sheet.PageKey, id);
         if (kind == "sheet_symbol")
         {
             if (!Size(item["size"], out var w, out var h) || w <= 0 || h <= 0 || w % Grid != 0 || h % Grid != 0)

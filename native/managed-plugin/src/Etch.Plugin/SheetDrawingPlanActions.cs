@@ -364,6 +364,11 @@ internal static class SheetDrawingPlanActions
         var missing = state["managed_addresses"]!.AsArray().Select(row => row!.GetValue<string>())
             .Where(address => desiredNoErc.TryGetValue(address, out var point) ? !actualNoErc.Contains(point) : !ids.Contains(address))
             .OrderBy(value => value, StringComparer.Ordinal).ToArray();
+        var desiredNegative = sourcePlan["objects"]!.AsArray().OfType<JsonObject>().Where(row => row["kind"]!.GetValue<string>() == "differential_pair_directive")
+            .Select(row => SheetDrawingPlanCore.ObjectAddress(row)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        missing = missing.Concat(state["managed_addresses"]!.AsArray().Select(row => row!.GetValue<string>())
+                .Where(address => desiredNegative.Contains(address) && !ids.Contains(DifferentialPairNegativeId(address))).Select(DifferentialPairNegativeId))
+            .OrderBy(value => value, StringComparer.Ordinal).ToArray();
         if (missing.Length > 0)
             throw new ApiException(422, "APPLY_FAULT", "Managed sheet objects are missing from native readback.", new
             {
@@ -587,7 +592,27 @@ internal static class SheetDrawingPlanActions
             if (action != "delete")
                 row["properties"] = NativeProperties(operation["after"]!.AsObject(), libraryPath, librarySha256);
             result.Add(row);
+            // Altium forms a schematic differential pair only when each of the two nets
+            // carries its own directive: the plan object lowers to a second native row on
+            // the negative net, addressed <address>:negative.
+            if (operation["kind"]!.GetValue<string>() == "differential_pair_directive")
+            {
+                var negative = new JsonObject { ["action"] = action, ["stable_id"] = DifferentialPairNegativeId(operation["address"]!.GetValue<string>()), ["kind"] = row["kind"]!.GetValue<string>() };
+                if (action != "delete")
+                    negative["properties"] = DifferentialPairNegativeProperties(operation["after"]!.AsObject(), row["properties"]!.AsObject());
+                result.Add(negative);
+            }
         }
+        return result;
+    }
+
+    internal static string DifferentialPairNegativeId(string address) => address + ":negative";
+
+    private static JsonObject DifferentialPairNegativeProperties(JsonObject item, JsonObject positive)
+    {
+        var result = positive.DeepClone().AsObject();
+        var point = item["negative_at"]?.AsObject() ?? throw new ApiException(400, "PLAN_INVALID", "differential_pair_directive needs negative_at, a point on the negative net.");
+        result["at_internal"] = new JsonArray(CheckedInt(point["x"]!), CheckedInt(point["y"]!));
         return result;
     }
 
@@ -601,6 +626,7 @@ internal static class SheetDrawingPlanActions
         // boundary and map it explicitly instead of the generic underscore
         // to hyphen normalization (which produced the unsupported no-erc).
         "no_erc" => "no-connect",
+        "differential_pair_directive" => "differential-pair",
         _ => kind.Replace('_', '-')
     };
 
@@ -693,6 +719,15 @@ internal static class SheetDrawingPlanActions
                 break;
             case "no_erc":
                 result["at_internal"] = at;
+                break;
+            case "differential_pair_directive":
+                // Native Differential Pair directive: a parameter set whose hotspot sits on
+                // the net's wire. at is the positive net; NativeOperations adds the negative.
+                result["at_internal"] = at;
+                result["name"] = item["pair_name"]!.GetValue<string>();
+                result["orientation"] = 0;
+                result["style"] = 0;
+                result["parameters"] = new JsonObject { ["DifferentialPair"] = "True" };
                 break;
             case "text":
                 var value = item["value"]!.GetValue<string>();

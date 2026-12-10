@@ -1247,7 +1247,9 @@ internal static class SheetDrawingBookActions
                     catch (ApiException error) { blockers.Add(Blocker(error.Code, $"{page}/{address}: {error.Message}")); }
                     continue;
                 }
-                if (kind is "net_class_directive" or "differential_pair_directive")
+                // A differential pair directive lowers to native parameter sets (schematic.apply
+                // differential-pair rows, DifferentialPair=True) through NativeOperations below.
+                if (kind == "net_class_directive")
                 {
                     blockers.Add(Blocker("DIRECTIVE_NATIVE_NOT_PROMOTED", $"Native directive round-trip is not proven: {page}/{address}."));
                     continue;
