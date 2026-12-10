@@ -143,6 +143,7 @@ internal static class SchematicUnionActions
                 backup,
                 input_sha256 = expected,
                 output_sha256 = Hash(path),
+                output_content_sha256 = SchDocContentHash.TrySha256(path),
                 plan = SchematicUnionPlanCore.ToJson(plan),
                 route = routesUsed,
                 authority = $"typed {routesUsed}, safe-save, close/reopen ExportToParameters readback and byte-exact rollback"

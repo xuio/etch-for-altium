@@ -64,6 +64,7 @@ internal static class SchematicDocumentActions
                 backup,
                 input_sha256 = actual,
                 output_sha256 = HashFile(path),
+                output_content_sha256 = SchDocContentHash.TrySha256(path),
                 sheet = described,
                 authority = "ISch_DocumentHelper.SetState_SheetStyle/Orientation plus UseCustomSheet; native border generator stays authoritative"
             };
@@ -211,6 +212,7 @@ internal static class SchematicDocumentActions
                 backup,
                 input_sha256 = actual,
                 output_sha256 = HashFile(path),
+                output_content_sha256 = SchDocContentHash.TrySha256(path),
                 title_block_on = placeLabels,
                 parameters,
                 labels = shown,

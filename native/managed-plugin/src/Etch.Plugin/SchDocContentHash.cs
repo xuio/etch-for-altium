@@ -12,8 +12,9 @@ namespace Etch.Plugin;
 /// same op give different file bytes; this hash masks exactly those volatile fields and nothing else: the CFB root
 /// entry CLSID (the container id), the UniqueID of the FileHeader document header record, and the UniqueID of every
 /// RECORD=41 parameter named PinUniqueId. Every other stream byte and every other directory field is hashed.
-/// It is a reproducibility/benchmark figure only: never an observe source and never a write guard (if_hash and
-/// expected_sha256 stay the raw file SHA-256, which also guards against concurrent edits).
+/// Reported only; never an observe source, write guard or change detector. Receipts carry it as output_content_sha256
+/// next to the raw output_sha256; if_hash and expected_sha256 stay the raw file SHA-256 (which also guards against
+/// concurrent edits), and nothing reads this value back to decide a write.
 /// </summary>
 internal static class SchDocContentHash
 {

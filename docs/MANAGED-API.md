@@ -3843,9 +3843,18 @@ for restart rollback), moves components with `ISchComponent.MoveToXY` (pins foll
 power objects with `SetState_Location` and wire vertices with `SetState_Vertex`, safe-saves (`SCHDOC_SAVE_REJECTED`),
 closes, reopens and checks every target plus no remaining off-grid coordinate (`ROUND_READBACK_MISMATCH`). Any
 failure restores the backup and proves the hash equals `if_hash` (422 `ROUND_APPLY_ROLLED_BACK`, else 500
-`ROLLBACK_FAILED`). The reply (and `out_dir/round-receipt.json`) carries `input_sha256`, `output_sha256`, `backup`,
-`grid` and `moved`. Test-only `fault_after` `save`|`readback` (or env `ETCH_FAULT_ROUND_AFTER_SAVE=1`) raises
+`ROLLBACK_FAILED`). The reply (and `out_dir/round-receipt.json`) carries `input_sha256`, `output_sha256`, `output_content_sha256`,
+`backup`, `grid` and `moved`. Test-only `fault_after` `save`|`readback` (or env `ETCH_FAULT_ROUND_AFTER_SAVE=1`) raises
 `ROUND_FAULT_INJECTED` to prove the rollback. Status: built and unit-tested (core); not live-proven.
+
+Schematic save receipts (SAVE-HASH): every SchDoc write receipt that reports `output_sha256` (`schematic.apply`,
+the schematic document, union, pin-swap-group, component-link, annotate, coords-round, junctions-cross, sheet drawing
+plan and reusable-block applies) also reports `output_content_sha256`. It is the SHA-256 of the compound file with
+only the volatile ids Altium rewrites on every save masked: the CFB root CLSID (container id), the FileHeader
+document `UniqueID` and the `UniqueID` of each `PinUniqueId` parameter record. Two saves of the same op give the
+same value; any other change gives a different one. It is `null` when the file is missing or not a compound file.
+The value is reported only; it is never an observe source, write guard or change detector: `if_hash`,
+`expected_sha256` and stale checks keep using the raw file SHA-256 (`output_sha256`).
 
 Cross junctions (document mode; SettingsUmbrella has no typed Convert Cross-Junctions key):
 `schematic.junctions.cross.plan` {`path`} reads wire vertices and junction locations through the typed SCH API and
