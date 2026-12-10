@@ -2463,6 +2463,11 @@ widen what a request may do.
     A wiring diagram attaches only to a `.PrjHar`: any other `project_path`
     is refused before any write with 422 `HARNESS_WIRING_PROJECT_UNSUPPORTED`
     (leave `project_path` out to keep it a free document).
+    Re-creating a harness path that this Altium process already created (and
+    that was deleted since) is refused before any native call with 409
+    `ALTIUM_DOCUMENT_LIST_STALE`, `details.reason: "path_created_this_session"`:
+    Altium keeps the old key until the instance restarts; use another path or
+    restart the instance.
   - `harness.document.inspect` reads the sheet, object counts and `content`:
     connectors (harness components) with their pins (designator, name, electrical
     end, connected wire ids), wires (vertices, label, primary colour name, the

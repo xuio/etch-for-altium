@@ -45,7 +45,9 @@ internal static class HarnessDocumentActions
             }
             catch
             {
-                File.Delete(path);   // the new document is this call's own; the project was rolled back by AddDocuments
+                // the new document is this call's own; the project was rolled back by AddDocuments. Close through Altium
+                // before the delete: a listed-but-missing document poisons native create (HARNESS-STALE-PREVENT).
+                _ = ProjectScaffoldActions.DeleteCreatedDocument(client, path);
                 throw;
             }
         }

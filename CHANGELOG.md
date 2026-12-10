@@ -222,6 +222,17 @@ which always share one version number.
   adapter, `system.dialog.dismiss` and `dismiss-altium-dialog.ps1` accept an empty title only for the exact classes
   in one shared list (now `TGoldenHintForm`, Altium's hint popup that latched a host as an unknown dialog); every
   other untitled dialog is still refused, and the adapter now also refuses a whitespace-only title like the plugin.
+- Native document create (HARNESS-RECREATE): Altium keeps the key of a harness document (`.WirDoc`, `.LdrDoc`) it
+  created, so creating the same path again in that Altium process fails "same key" and blocks every later create
+  until a restart. etch now records each harness path it creates (per instance, keyed by the Altium process id and
+  start time, so a Worker reload keeps it and a restart clears it) and refuses a re-create of a recorded path before
+  any native call with 409 `ALTIUM_DOCUMENT_LIST_STALE` (`details.reason: "path_created_this_session"`,
+  `preflight: true`, restart hint). A path that still exists keeps 409 `NATIVE_DOCUMENT_TARGET_EXISTS`.
+- Native document create (HARNESS-STALE-PREVENT): before `OpenNewDocument`, etch now walks Altium's document lists
+  and refuses with 409 `ALTIUM_DOCUMENT_LIST_STALE` (`details.stale_documents`, `preflight: true`, restart hint) when a
+  listed harness document or the target itself is missing on disk, instead of letting the native call fail "same key".
+  The `harness.document.create` rollback closes the new document through Altium before deleting it and keeps the file
+  while Altium still lists it, so etch no longer creates the stale entry itself.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

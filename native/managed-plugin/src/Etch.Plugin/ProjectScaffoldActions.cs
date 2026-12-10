@@ -18,7 +18,10 @@ internal static class ProjectScaffoldActions
     {
         if (File.Exists(path))
             throw new ApiException(409, "NATIVE_DOCUMENT_TARGET_EXISTS", path);
+        RequireNotCreatedThisProcess(path);
+        RequireNoStaleListedDocument(client, path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        RecordCreatedDocument(path);
         try { client.StartServer(server); } catch (Exception) { /* already running; OpenNewDocument reports a real failure */ }
         IServerDocument? opened;
         try { opened = IClientHelper.OpenNewDocument(client, kind, Path.GetFileName(path), path, false); }
@@ -38,6 +41,77 @@ internal static class ProjectScaffoldActions
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null)
             IClientHelper.CloseDocument(client, open);
+    }
+
+    /// <summary>File names of every document in Altium's server-module document lists (read-only walk, no native create).</summary>
+    internal static List<string> ListedDocumentPaths(IClient client)
+    {
+        var paths = new List<string>();
+        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+        {
+            var module = client.GetServerModule(moduleIndex);
+            for (var documentIndex = 0; module is not null && documentIndex < module.GetDocumentCount(); documentIndex++)
+                if (module.GetDocuments(documentIndex)?.GetFileName() is { Length: > 0 } name)
+                    paths.Add(name);
+        }
+        return paths;
+    }
+
+    /// <summary>HARNESS-STALE-PREVENT preflight: a listed document whose file is gone would make OpenNewDocument fail
+    /// "same key" (and keep failing); refuse before that native call with the same 409 and restart hint.</summary>
+    internal static void RequireNoStaleListedDocument(IClient client, string path)
+    {
+        var stale = Etch.ProviderData.StaleDocumentCore.ListedButMissing(ListedDocumentPaths(client), path, File.Exists);
+        if (stale.Length > 0)
+            throw new ApiException(409, "ALTIUM_DOCUMENT_LIST_STALE",
+                $"Altium still lists {stale.Length} document(s) whose file is missing, so creating {path} would fail; restart the Altium instance and retry.",
+                new { path, stale_documents = stale, preflight = true, hint = "restart the instance (etch --instance-ctl stop, then start)" });
+    }
+
+    private static readonly long ProcessStartedTicks = System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks;
+
+    /// <summary>HARNESS-RECREATE registry of this Altium process: harness paths etch created natively, one normalised key
+    /// per line, under the instance's state root (never the client cache). Keyed by the X2 process id and start time:
+    /// a Worker reload keeps it, a new process starts empty.</summary>
+    internal static string CreatedDocumentsFile => Path.Combine(InstanceConfiguration.Root, "created-documents", Etch.ProviderData.CreatedDocumentRegistryCore.FileName(Environment.ProcessId, ProcessStartedTicks));
+
+    /// <summary>HARNESS-RECREATE preflight: a harness path already created in this Altium process (and since deleted) makes
+    /// OpenNewDocument fail "same key" and poisons every later create; refuse before any native call.</summary>
+    internal static void RequireNotCreatedThisProcess(string path)
+    {
+        if (!Etch.ProviderData.CreatedDocumentRegistryCore.IsHarnessPath(path) || !File.Exists(CreatedDocumentsFile))
+            return;
+        if (Etch.ProviderData.CreatedDocumentRegistryCore.WasCreated(File.ReadLines(CreatedDocumentsFile), path))
+            throw new ApiException(409, "ALTIUM_DOCUMENT_LIST_STALE",
+                $"{path} was already created in this Altium process; Altium keeps its key, so creating it again would fail and block every later create. Restart the Altium instance and retry, or use another path.",
+                new { path, reason = "path_created_this_session", preflight = true, process_id = Environment.ProcessId, hint = "restart the instance (etch --instance-ctl stop, then start), or create under another path" });
+    }
+
+    /// <summary>Records a harness path before its native create (a failed create may still leave Altium's key behind).
+    /// Removes the files of earlier processes. A write failure fails the call before any native change.</summary>
+    internal static void RecordCreatedDocument(string path)
+    {
+        if (!Etch.ProviderData.CreatedDocumentRegistryCore.IsHarnessPath(path))
+            return;
+        var file = CreatedDocumentsFile;
+        var folder = Path.GetDirectoryName(file)!;
+        Directory.CreateDirectory(folder);
+        foreach (var obsolete in Etch.ProviderData.CreatedDocumentRegistryCore.Obsolete(Directory.GetFiles(folder).Select(Path.GetFileName), Path.GetFileName(file)))
+            try { File.Delete(Path.Combine(folder, obsolete)); } catch (IOException) { /* best effort; a stale file is never read */ }
+        File.AppendAllText(file, Etch.ProviderData.CreatedDocumentRegistryCore.Key(path) + Environment.NewLine);
+    }
+
+    /// <summary>Deletes a document this call created: closes it through Altium first and keeps the file when Altium still
+    /// lists it (a listed-but-missing document poisons native create). False when the file was kept.</summary>
+    internal static bool DeleteCreatedDocument(IClient client, string path)
+    {
+        if (IClientHelper.GetDocumentByPath(client, path) is { } open)
+            IClientHelper.CloseDocument(client, open);
+        if (Etch.ProviderData.StaleDocumentCore.IsListed(ListedDocumentPaths(client), path))
+            return false;
+        if (File.Exists(path))
+            File.Delete(path);
+        return true;
     }
 
     /// <summary>etch's own template location (C:\Etch\templates): a relative <c>template</c> name resolves here, never
