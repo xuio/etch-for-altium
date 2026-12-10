@@ -94,14 +94,16 @@ internal static class PcbConvertActions
                 for (var i = 0; i < operations.Length; i++)
                 {
                     phase = ConnectivityActions.RequiredString(operations[i], "kind");
-                    Execute(server, board, operations[i], effects[i], touchedNets);
+                    Execute(server, board, operations[i], effects[i], touchedNets, ref phase);
                 }
                 phase = "connectivity";
                 PcbConnectionLines.ValidateNetsForSave(board, touchedNets);
                 server.PostProcess();
                 preprocessed = false;
             }
-            catch { if (preprocessed) server.PostProcess(); throw; }
+            // After a failed explode the live board is not touched again (no PostProcess connectivity rebuild): the
+            // rollback closes it unsaved and reopens the pre-job backup.
+            catch { if (preprocessed && !phase.StartsWith("explode", StringComparison.Ordinal)) server.PostProcess(); throw; }
             phase = "save";
             document.SetModified(true);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
@@ -163,16 +165,26 @@ internal static class PcbConvertActions
         }
         catch (Exception error)
         {
-            try
-            {
-                ConnectivityActions.Close(client, path);
-                File.Copy(backup, path, true);
-                if (!ConnectivityActions.HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("restored hash mismatch");
-            }
-            catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Convert apply failed and rollback verification failed.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
-            throw new ApiException(422, "CONVERT_APPLY_ROLLED_BACK", "Convert apply failed; original PcbDoc restored.", new { phase, error = error.Message, error_type = error.GetType().Name, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
+            string reopened;
+            try { reopened = RollbackFromBackup(client, path, backup, inputHash); }
+            catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Convert apply failed and rollback verification failed.", new { phase, apply_error = error.Message, error_type = error.GetType().Name, rollback_error = rollback.Message, rollback_error_type = rollback.GetType().Name, backup }); }
+            throw new ApiException(422, "CONVERT_APPLY_ROLLED_BACK", "Convert apply failed; original PcbDoc restored.", new { phase, error = error.Message, error_type = error.GetType().Name, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup, reopened_from_backup = reopened });
         }
+    }
+
+    /// <summary>File-level rollback: never repairs live objects. Clears the modified flag so the close cannot save, closes,
+    /// restores the pre-job backup bytes, checks the hash, reopens the restored file and checks the hash again.</summary>
+    private static string RollbackFromBackup(IClient client, string path, string backup, string inputHash)
+    {
+        IClientHelper.GetDocumentByPath(client, path)?.SetModified(false);
+        ConnectivityActions.Close(client, path);
+        File.Copy(backup, path, true);
+        if (!ConnectivityActions.HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("restored hash mismatch");
+        _ = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new IOException("restored PcbDoc did not reopen");
+        if (!ConnectivityActions.HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("reopened hash mismatch");
+        return path;
     }
 
     private sealed record Created(string unique_id, string family, string? layer, string? net, long x_nm, long y_nm, long size_nm, long hole_nm, long width_nm, long? x2_nm = null, long? y2_nm = null);
@@ -283,7 +295,7 @@ internal static class PcbConvertActions
         }
     }
 
-    private static void Execute(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, JsonElement effect, HashSet<string> touchedNets)
+    private static void Execute(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, JsonElement effect, HashSet<string> touchedNets, ref string phase)
     {
         var objects = ConnectivityActions.Objects(board);
         if (effect.TryGetProperty("already_applied", out _))
@@ -292,15 +304,21 @@ internal static class PcbConvertActions
         if (effect.TryGetProperty("freed", out var freedList))
         {
             var group = (PCB.IPCB_Group)source;
+            var kind = phase;
+            var sourceUid = source.GetState_UniqueId();
+            var sourceKind = source.Internal_GetState_ObjectID();
             foreach (var f in freedList.EnumerateArray())
                 if (f.TryGetProperty("net", out var n) && n.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(n.GetString()))
                     touchedNets.Add(n.GetString()!);
+            phase = kind + ":free-primitives";
             group.FreePrimitives();
             if (GroupChildren(group).Length > 0)
                 throw new ApiException(422, "CONVERT_EXPLODE_INCOMPLETE", "IPCB_Group.FreePrimitives left child primitives in the group.");
-            // The emptied group goes; if FreePrimitives already dropped it, the reopen readback (removed key) proves it.
-            try { board.RemovePCBObject(source); }
-            catch (COMException) { }
+            // The emptied group goes only if FreePrimitives left it on the board; the reopen readback (removed key) proves it.
+            phase = kind + ":remove-group";
+            if (StillOnBoard(board, sourceUid, sourceKind))
+                board.RemovePCBObject(source);
+            phase = kind;
             return;
         }
         var net = source.Internal_GetState_Net() as PCB.IPCB_Net;
@@ -398,6 +416,9 @@ internal static class PcbConvertActions
             throw new ApiException(409, "PRIMITIVE_ID_AMBIGUOUS", sourceRef.Key, new { field = sourceRef.Field });
         return (matches.FirstOrDefault(), sourceRef);
     }
+
+    private static bool StillOnBoard(PCB.IPCB_Board board, string uniqueId, int objectId) =>
+        ConnectivityActions.Objects(board).Any(v => v.Internal_GetState_ObjectID() == objectId && v.GetState_UniqueId() == uniqueId);
 
     /// <summary>The child primitives of a component or polygon (IPCB_GroupIterator, all object kinds).</summary>
     private static PCB.IPCB_Primitive[] GroupChildren(PCB.IPCB_Group group)

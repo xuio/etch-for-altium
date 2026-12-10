@@ -9,7 +9,9 @@ which always share one version number.
 - `pcb.convert.plan`/`apply` (coverage C06): `explode-component` and `explode-polygon` free a component's or a
   polygon's primitives on the typed `IPCB_Group.FreePrimitives` and remove the emptied group; the plan lists the freed
   primitives (`freed`, `freed_count`, polygon `pour_style`), the reopen readback checks them per geometry key; wrong
-  kind, locked or empty groups are refused (`CONVERT_SOURCE_KIND`, `CONVERT_SOURCE_LOCKED`, `CONVERT_GROUP_EMPTY`).
+  kind, locked or empty groups are refused (`CONVERT_SOURCE_KIND`, `CONVERT_SOURCE_LOCKED`, `CONVERT_GROUP_EMPTY`). The
+  emptied group is removed only if `FreePrimitives` left it on the board; a failed apply rolls back at file level
+  (close unsaved, restore the backup, hash-check, reopen; no PostProcess after a failed explode; `phase` names the step).
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
   manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and

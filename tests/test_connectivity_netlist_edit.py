@@ -346,3 +346,31 @@ def test_convert_explode_polygon_uses_the_sdk_tobjectid_name() -> None:
     core = (ROOT / "native/managed-plugin/src/Etch.ProviderData/NetEditRulesCore.cs").read_text(encoding="utf-8")
     assert "ePolygonObject" not in CONVERT and "ePolygonObject" not in core
     assert '"explode-polygon" => "ePolyObject"' in core and 'or "ePolyObject" ? GroupChildren(' in CONVERT
+
+
+def test_convert_explode_removes_the_group_only_if_free_primitives_left_it() -> None:
+    # Live par2 (job 49aad1a4): FreePrimitives then an unconditional RemovePCBObject of the component raised
+    # "Dead primitive is found in the connectivity graph". The group goes only if it is still on the board.
+    execute = CONVERT[CONVERT.index("private static void Execute("):CONVERT.index("private static (PCB.IPCB_Primitive? Source")]
+    explode = execute[execute.index('effect.TryGetProperty("freed"'):execute.index("var net = source.Internal_GetState_Net()")]
+    assert explode.index("var sourceUid = source.GetState_UniqueId();") < explode.index(".FreePrimitives()")
+    assert 'phase = kind + ":free-primitives";' in explode and 'phase = kind + ":remove-group";' in explode
+    assert explode.index("if (StillOnBoard(board, sourceUid, sourceKind))") < explode.index("board.RemovePCBObject(source);")
+    assert "catch (COMException)" not in explode  # a failed removal is an apply failure (rollback), never swallowed
+    assert "ref string phase" in execute
+
+
+def test_convert_apply_rollback_reopens_from_the_backup_without_touching_live_objects() -> None:
+    apply = CONVERT[CONVERT.index("internal static object Apply("):CONVERT.index("private sealed record Created(")]
+    # no PostProcess (connectivity rebuild over the live board) after a failed explode
+    assert 'catch { if (preprocessed && !phase.StartsWith("explode", StringComparison.Ordinal)) server.PostProcess(); throw; }' in apply
+    assert "RollbackFromBackup(client, path, backup, inputHash)" in apply
+    assert '"ROLLBACK_FAILED"' in apply and "error_type = error.GetType().Name, rollback_error = rollback.Message" in apply
+    rollback = CONVERT[CONVERT.index("private static string RollbackFromBackup("):]
+    rollback = rollback[:rollback.index("\n    }\n") + 6]
+    # close without save (modified flag cleared first), restore the backup bytes, hash-check, reopen, hash-check again
+    steps = ["SetModified(false)", "ConnectivityActions.Close(client, path)", "File.Copy(backup, path, true)",
+             "restored hash mismatch", "IClientHelper.OpenDocument(client, \"PCB\", path)", "reopened hash mismatch"]
+    positions = [rollback.index(s) for s in steps]
+    assert positions == sorted(positions)
+    assert "RemovePCBObject" not in rollback and "PostProcess" not in rollback and "AddPCBObject" not in rollback
