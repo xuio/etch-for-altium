@@ -75,6 +75,7 @@ GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     )),
     ("Advanced", (
         ("job", "Show, follow or cancel a host job"),
+        ("recovery", "Startup recovery: interrupted jobs and their restart rollback"),
         ("actions", "List the plugin's actions"),
         ("search", "Find verbs, actions and host tools by words"),
         ("describe", "Parameters and an example call for one verb, action or tool"),
@@ -169,6 +170,7 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
     "clean": ("etch clean", "etch clean --older-than 30 --yes"),
     "uninstall": ("etch uninstall --dry-run",),
     "job": ("etch job JOB_ID --wait", "etch job JOB_ID --cancel"),
+    "recovery": ("etch recovery",),
     "actions": ("etch actions pcb",),
     "search": ("etch search drc --kind action", "etch search --kind tool --json"),
     "describe": ("etch describe pcb.query", "etch describe check --verbose --json"),

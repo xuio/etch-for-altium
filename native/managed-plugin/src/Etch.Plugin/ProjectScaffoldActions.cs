@@ -20,7 +20,16 @@ internal static class ProjectScaffoldActions
             throw new ApiException(409, "NATIVE_DOCUMENT_TARGET_EXISTS", path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         try { client.StartServer(server); } catch (Exception) { /* already running; OpenNewDocument reports a real failure */ }
-        var created = IClientHelper.OpenNewDocument(client, kind, Path.GetFileName(path), path, false) ?? throw new ApiException(422, "NATIVE_DOCUMENT_CREATE_FAILED", path, new { kind });
+        IServerDocument? opened;
+        try { opened = IClientHelper.OpenNewDocument(client, kind, Path.GetFileName(path), path, false); }
+        catch (ArgumentException error) when (error.Message.Contains("same key", StringComparison.Ordinal))
+        {
+            // Altium's own open-document list holds a stale entry (HARNESS-DUPKEY); only an instance restart clears it.
+            throw new ApiException(409, "ALTIUM_DOCUMENT_LIST_STALE",
+                $"Altium's open-document list holds a stale entry, so it cannot create {path}; restart the Altium instance and retry.",
+                new { kind, path, native_message = error.Message, exception_type = error.GetType().FullName, hint = "restart the instance (etch --instance-ctl stop, then start)" });
+        }
+        var created = opened ?? throw new ApiException(422, "NATIVE_DOCUMENT_CREATE_FAILED", path, new { kind });
         created.SetModified(true);
         if (!created.DoSafeChangeFileNameAndSave(path, ""))
             throw new ApiException(422, "NATIVE_DOCUMENT_SAVE_REJECTED", path, new { kind, native_filename = created.GetFileName() });

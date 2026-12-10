@@ -18,16 +18,19 @@ internal sealed record WorkerBriefStatus(bool ready, long generation, string? sh
 /// retires (renames) such dev workers. The installer also copies the release worker into the default instance's
 /// <c>worker\current</c>: a staged worker whose SHA-256 equals the release worker's next to the host plugin is the
 /// release, not a dev build.</summary>
-internal sealed record WorkerBuild(string? worker_version, string? host_version, string source, bool older_than_host)
+/// <c>commit</c>/<c>dirty</c>/<c>kind</c>/<c>built_at</c>: the loaded worker's build identity (<see cref="BuildIdentity"/>).
+internal sealed record WorkerBuild(string? worker_version, string? host_version, string source, bool older_than_host,
+    string? commit = null, bool? dirty = null, string kind = "unknown", string? built_at = null)
 {
     internal static WorkerBuild Describe(string? workerVersion, string? hostVersion, string? sourcePath, string stagedPath,
-        string? workerSha256 = null, string? releaseSha256 = null)
+        string? workerSha256 = null, string? releaseSha256 = null, BuildIdentity? identity = null)
     {
         var staged = sourcePath is not null && string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(stagedPath), StringComparison.OrdinalIgnoreCase);
         var sameAsRelease = !string.IsNullOrEmpty(workerSha256) && string.Equals(workerSha256, releaseSha256, StringComparison.OrdinalIgnoreCase);
         var dev = staged && !sameAsRelease;
         var older = dev && System.Version.TryParse(workerVersion, out var worker) && System.Version.TryParse(hostVersion, out var host) && worker < host;
-        return new(workerVersion, hostVersion, dev ? "instance-dev" : "release", older);
+        return new(workerVersion, hostVersion, dev ? "instance-dev" : "release", older,
+            identity?.commit, identity?.dirty, identity?.kind ?? "unknown", identity?.built_at);
     }
 }
 
@@ -187,7 +190,7 @@ internal static class ReloadableWorkerHost
             var budget = EffectiveReloadBudget();
             return new(_active is not null, _active?.Generation ?? 0, _active?.Sha256, _active?.Version, !ReloadCeilingDisabled && retained >= budget, retained, budget, ReloadCeilingDisabled, ReloadEnabled,
                 WorkerBuild.Describe(_active?.Version, typeof(ReloadableWorkerHost).Assembly.GetName().Version?.ToString(), _active?.SourcePath ?? SourcePath(), StagedWorkerPath(),
-                    _active?.Sha256, ReleaseWorkerSha256()));
+                    _active?.Sha256, ReleaseWorkerSha256(), _active?.Identity));
         }
     }
 
@@ -388,7 +391,30 @@ internal static class ReloadableWorkerHost
         var code = error.TryGetProperty("code", out var codeValue) ? codeValue.GetString() ?? "ALTIUM_OPERATION_FAILED" : "ALTIUM_OPERATION_FAILED";
         var message = error.TryGetProperty("message", out var messageValue) ? messageValue.GetString() ?? code : code;
         object? details = error.TryGetProperty("details", out var detailsValue) ? detailsValue.Clone() : null;
+        if (error.TryGetProperty("exception_type", out var typeValue) && typeValue.ValueKind == JsonValueKind.String)
+            details = WithExceptionType(details, typeValue.GetString()!);
         throw new ApiException(status, code, message, details);
+    }
+
+    /// <summary>A foreign (native or runtime) exception is diagnosable only by its type, so the Worker's
+    /// <c>exception_type</c> goes into the error details; etch's own <see cref="ApiException"/> is typed by its code.
+    /// Object or missing details get the field; other details stay as they are.</summary>
+    private static object? WithExceptionType(object? details, string exceptionType)
+    {
+        if (exceptionType == "Etch.Plugin.ApiException")
+            return details;
+        var merged = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (details is JsonElement element)
+        {
+            if (element.ValueKind != JsonValueKind.Object)
+                return details;
+            foreach (var property in element.EnumerateObject())
+                merged[property.Name] = property.Value.Clone();
+        }
+        else if (details is not null)
+            return details;
+        merged.TryAdd("exception_type", exceptionType);
+        return merged;
     }
 
     private static ActionCapability[] ParseCapabilities(string json)
@@ -568,6 +594,7 @@ internal static class ReloadableWorkerHost
         internal ActionCapability[] CapabilityList { get; } = capabilityList;
         internal DateTimeOffset LoadedUtc { get; } = loadedUtc;
         internal Stream? Resource(string name) => _entryType?.Assembly.GetManifestResourceStream(name);
+        internal BuildIdentity? Identity => _entryType is null ? null : BuildIdentity.Read(_entryType.Assembly);
         internal object? Invoke(string method, params object?[] arguments)
         {
             var type = _entryType ?? throw new ObjectDisposedException(nameof(WorkerGeneration));

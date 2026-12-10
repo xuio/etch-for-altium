@@ -58,6 +58,8 @@ def test_harness_creates_the_wiring_diagram_once_and_reuses_an_existing_one():
     system, calls = _system()
     system.harness()
     assert [action for action, _ in calls] == ["harness.document.create", "harness.wiring.apply", "harness.document.inspect"]
+    # A free document: Altium connects harness wire ends only in a .PrjHar or in Free Documents, not in a .PrjPcb.
+    assert calls[0] == ("harness.document.create", wir)
     system, calls = _system(existing={wir})
     system.harness()
     assert [action for action, _ in calls] == ["harness.wiring.apply", "harness.document.inspect"]

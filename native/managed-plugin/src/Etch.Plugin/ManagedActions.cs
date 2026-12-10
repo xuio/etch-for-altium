@@ -90,7 +90,8 @@ internal static class ManagedActions
             process_name = Environment.ProcessPath is null ? "X2" : Path.GetFileNameWithoutExtension(Environment.ProcessPath),
             ui_thread_id = Environment.CurrentManagedThreadId,
             timestamp_utc = DateTimeOffset.UtcNow,
-            native_units = NativeUnits.Contract()
+            native_units = NativeUnits.Contract(),
+            worker = new { build = BuildIdentity.Read(typeof(ManagedActions).Assembly) }
         }),
         "system.fault_canary" => NoParams(parameters, "system.fault_canary", () => throw new InvalidOperationException("Deliberate managed HTTP fault-containment canary.")),
         "system.messages_canary" => WorkspaceActions.MessagesCanary(parameters),

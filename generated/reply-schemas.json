@@ -17068,6 +17068,9 @@
       "type": "string"
      },
      "status": {
+      "enum": [
+       "ok"
+      ],
       "type": "string"
      },
      "timestamp_utc": {
@@ -17075,6 +17078,37 @@
      },
      "ui_thread_id": {
       "type": "integer"
+     },
+     "worker": {
+      "properties": {
+       "build": {
+        "properties": {
+         "built_at": {
+          "type": "string"
+         },
+         "commit": {
+          "type": "string"
+         },
+         "dirty": {
+          "type": "boolean"
+         },
+         "kind": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "built_at",
+         "commit",
+         "dirty",
+         "kind"
+        ],
+        "type": "object"
+       }
+      },
+      "required": [
+       "build"
+      ],
+      "type": "object"
      }
     },
     "required": [
@@ -17087,7 +17121,7 @@
     ],
     "type": "object"
    },
-   "source": "c08cddd6c3bebbd7e7da13def51529664fc7587a0acbf1d39ba8e499ec6ddf05"
+   "source": "e05534c25df78fbccb4f58f21505df1fc453462242ce8276c15226dc06981ff1"
   },
   "system.upgrade_gate.status": {
    "result": {
