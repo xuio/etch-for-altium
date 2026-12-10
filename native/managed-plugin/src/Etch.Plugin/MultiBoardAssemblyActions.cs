@@ -134,8 +134,9 @@ internal static partial class MultiBoardAssemblyActions
         var sdk = (MBA2.IMBA2_SDK_Document)context.Document;
         WaitLoaded(sdk);
         var requested = IntArray(parameters, "part_ids").ToHashSet();
-        var radius = JsonFields.Double(parameters, "ray_radius", 1.0);
-        if (radius <= 0)
+        var radiusNm = JsonFields.LengthString(parameters, "ray_radius")?.Nm ?? 1_000_000;      // H170: unit string, default 1mm
+        var radius = radiusNm / 1e6;                                                             // MBA SDK lengths are mm
+        if (radiusNm <= 0)
             throw new ApiException(400, "MBA_RAY_RADIUS_INVALID", "");
         var rows = new List<object>();
         for (var index = 0; index < sdk.GetPartCount(); index++)
@@ -171,7 +172,7 @@ internal static partial class MultiBoardAssemblyActions
                         face_glyph_index = item.GetFaceGlyphIndex(),
                         ray_origin = Vector(ray.Item2),
                         ray_direction = Vector(ray.Item3),
-                        ray_radius = radius
+                        ray_radius = LengthCore.FormatLength(radiusNm, "mm")
                     });
                 }
                 catch { }
@@ -870,7 +871,7 @@ internal static partial class MultiBoardAssemblyActions
             _ = glyph.GetInt32();
         VectorValue(value.GetProperty("ray_origin"));
         VectorValue(value.GetProperty("ray_direction"));
-        if (JsonFields.Double(value, "ray_radius", 0) <= 0)
+        if (MateRadiusMm(value) <= 0)
             throw new ApiException(400, "MBA_RAY_RADIUS_INVALID", "");
     }
     private static MBA2.IMBA2_SDK_MatingItem ResolveMateItem(MBA2.IMBA2_SDK_Document sdk, JsonElement value)
@@ -887,10 +888,10 @@ internal static partial class MultiBoardAssemblyActions
             componentId = componentValue.GetInt32();
             var components = part.GetComponents();
             var component = Enumerable.Range(0, components.GetCount()).Select(i => components.GetItems(i)).OfType<MBA2.IMBA2_SDK_Component>().SingleOrDefault(c => c.GetComponentId() == componentId) ?? throw new ApiException(404, "MBA_COMPONENT_NOT_FOUND", componentId.Value.ToString());
-            face = sdk.FindFaceOfComponentByRay(component, origin, direction, JsonFields.Double(value, "ray_radius", 0));
+            face = sdk.FindFaceOfComponentByRay(component, origin, direction, MateRadiusMm(value));
         }
         else
-            face = sdk.FindFaceOfPartByRay(part, origin, direction, JsonFields.Double(value, "ray_radius", 0));
+            face = sdk.FindFaceOfPartByRay(part, origin, direction, MateRadiusMm(value));
         if (face is null || face.GetFaceId() != value.GetProperty("face_id").GetInt32())
             throw new ApiException(409, "MBA_FACE_IDENTITY_STALE", "Ray no longer resolves the reviewed native face.", new
             {
@@ -1095,6 +1096,8 @@ internal static partial class MultiBoardAssemblyActions
             throw new ApiException(400, "MBA_MATRIX_INVALID", "Part transforms are affine with translation in m30/m31/m32; m03/m13/m23 must be 0 and m33 must be 1.");
         return new MBA2.TMBAMat4 { M00 = V("m00"), M01 = V("m01"), M02 = V("m02"), M03 = V("m03"), M10 = V("m10"), M11 = V("m11"), M12 = V("m12"), M13 = V("m13"), M20 = V("m20"), M21 = V("m21"), M22 = V("m22"), M23 = V("m23"), M30 = V("m30"), M31 = V("m31"), M32 = V("m32"), M33 = V("m33") };
     }
+    /// <summary>A mate item's ray_radius (H170 unit string, as the mating_candidates reply gives it) in MBA SDK mm; 0 when absent.</summary>
+    private static double MateRadiusMm(JsonElement value) => (JsonFields.LengthString(value, "ray_radius")?.Nm ?? 0) / 1e6;
     private static MBA2.TMBAVec3 VectorValue(JsonElement value)
     {
         if (value.ValueKind != JsonValueKind.Object)

@@ -52,6 +52,10 @@ CODES: dict[str, Entry] = {
     "COPPER_DRC_ALLOWED_INVALID": (False, None, "drc_allowed_new must be an integer >= 0"),
     "COPPER_ACCEPTED_INVALID": (False, None, "every accepted_drc entry in the IR needs rule, reason and address or "
                                 "object; fix the IR"),
+    # COPPER-MAP (B26/B27): accepted object entries counted natively on the after-write DRC; member pulls only
+    "COPPER_DRC_ACCEPTED_INVALID": (False, None, "drc_accepted is a list of {rule, object} strings; fix the entries"),
+    "COPPER_PULL_SUMMARY_ONLY": (False, None, "the actual copper is a summaries-only pull; pull again with --members "
+                                 "and re-run plan-copper"),
     "COPPER_RESTORE_RECEIPT_INVALID": (False, None, "the receipt is unreadable or names no backup; pass receipt_path "
                                        "of an apply that wrote the board"),
     "COPPER_RESTORE_BOARD_CHANGED": (False, None, "the board changed since that apply (hand edit or later apply); "

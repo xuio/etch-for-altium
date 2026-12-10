@@ -7,7 +7,9 @@ the next pull + plan shows those edits.
 
 ## The loop
 
-1. Pull the copper of the nets you manage: `etch pull <board> --select 'pcb.copper.net["GND"]' ...` (scoped pull).
+1. Pull the copper of the nets you manage, with members: `etch pull <board> --members --select 'pcb.copper.net["GND"]' ...`
+   (scoped pull). A pull without `--members` has per-net summaries only; plan-copper refuses it at input with
+   `COPPER_PULL_SUMMARY_ONLY`.
 2. Plan: `etch plan-copper --desired D.json --actual A.json --prior-state L.json --output P.json` (MCP
    `etch_plan_copper`). The plan lists per net `add`, `update`, `remove` or `drift`; it is applicable only when every
    drift has a resolution (`adopt` or `revert`).
@@ -40,11 +42,18 @@ Reply shape (`report`, one new row):
 "drc": {"mode": "report", "before": 12, "after": 13, "added_count": 1, "status": "new_violations",
         "by_rule": [{"rule": "Clearance", "count": 1, "accepted": 0,
                      "rows": [{"descriptor": "Clearance Constraint: ... Track (10 mm,5 mm) ...",
-                               "members": [{"object": "Track (10 mm,5 mm)", "address": "pcb.copper.net[\"GND\"]",
+                               "members": [{"object": "track", "address": "pcb.copper.net[\"GND\"]",
                                             "member_id": "pcb.copper.net[\"GND\"]/track:0123456789ab"}],
                                "accepted": false}]}],
         "unaccepted_count": 1, "complete": true, "capped": false, "accepted": [], "accepted_unmatched": []}
 ```
+
+Row members: each new row names the IR members it hits among the members this apply added. The native row carries
+its objects (violation primitive 1/2: kind, net, bounds), so a row without coordinates (`Clearance ... Between Track
+on TopLayer And Pad on TopLayer`) still maps to the track; without objects the coordinates the descriptor prints are
+used (both ends of a `Track (x,y)(x,y)`, or the one end of an un-routed `Track on layer TopLayer (x,y)`). A row that
+maps to nothing has `members: []` plus `unmapped`: `no_object_geometry` (neither objects nor coordinates) or
+`objects_not_written` (it names objects this apply did not add, for example a pad or older copper).
 
 In `gate` mode the same block also carries `allowed_new`, and a refusal is `COPPER_DRC_REGRESSION` with
 `details: {"drc": {...}, "rollback": {"status": "rolled_back", ...}}`.
@@ -62,8 +71,10 @@ Rows that are known and fine (for example silkscreen/soldermask classes on a ben
 
 Each entry needs `rule`, `reason` and either `address` (a net address or a member id) or `object` (a substring of
 the row's object descriptor, or `"*"` for every row of the rule); otherwise `COPPER_ACCEPTED_INVALID`. Accepted rows
-are counted per rule in both modes; entries that matched no row are listed in `drc.accepted_unmatched` so stale
-entries can be removed.
+are counted per rule in both modes. Each entry in `drc.accepted` reports `matched` (new rows it accepts) and
+`present` (rows of the after-write DRC it matches, including rows the board already had; `null` for address entries,
+which match new rows only). `drc.accepted_unmatched` lists entries with no new and no present row: those are stale
+and can be removed. A present pre-existing row never accepts a new row of another object.
 
 ## Restore
 

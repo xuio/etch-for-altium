@@ -15,6 +15,14 @@ which always share one version number.
 - Rules export kinds (B19): `pcb.rules.export` failed `RULES_EXPORT_UNREADABLE` on `ViasUnderSMD`. One kind table now
   qualifies every rule kind the board pull knows; a kind missing from it fails `RULES_EXPORT_KIND_UNQUALIFIED` with
   `details.kinds`.
+- Copper apply DRC mapping (COPPER-MAP, B25-B27): new DRC rows map to the IR members they hit from the native
+  row objects (`design.pcb.copper.apply` receipt rows carry `primitives`: kind, net, bounds), so a Track-vs-Pad
+  clearance row maps to the track; descriptor coordinates stay the fallback and now read the one end of an
+  un-routed `Track on layer ... (x,y)`. A row that maps to nothing says why (`unmapped`). accepted_drc object
+  entries are counted on the whole after-write DRC (new param `drc_accepted`, receipt `accepted_present`): an entry
+  for a pre-existing row reports `present` and is no longer in `accepted_unmatched`. plan-copper refuses a
+  summaries-only pull at input with `COPPER_PULL_SUMMARY_ONLY` (pull with `--members`). New codes
+  `COPPER_DRC_ACCEPTED_INVALID`, `COPPER_PULL_SUMMARY_ONLY`.
 - Copper apply verify (B23): `design.pcb.copper.apply` no longer fails `COPPER_APPLY_VERIFY_FAILED` on every
   net whose sizes are not whole AD26 coords (0.4 mm reads back as 399999 nm). Canonical copper members now
   grid-round `width_nm`, `diameter_nm` and `hole_diameter_nm` like coordinates; the native remove match accepts a
@@ -532,6 +540,11 @@ which always share one version number.
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
 ### Changed
+- Action and MCP lengths need units (H170 U6): `schematic.coords.round.plan`/`.apply` and
+  `schematic.junctions.cross.apply` `grid`, `multiboard.assembly.mating_candidates` `ray_radius` and the mate
+  items' `ray_radius` (the candidates reply now gives it as `"1mm"`), and the MCP `etch_spatial` `margin`/`within`/
+  `coupled_within` and `etch_render` `margin` take unit strings (`"100mil"`, `"0.5mm"`); any JSON number is refused
+  with `BARE_LENGTH`. Pixel width/height stay px.
 - CLI lengths need units (H170): every CLI length option (`--width`, `--max-escape`, `--margin`, `--grid`,
   `--region`, `--within`, `--search`, `--step`, `--coupled-within`, `--resolution`, `pcb route --from/--to/--via/--area`,
   `model --zoom`) and the MCP render `region` take unit strings (e.g. `0.2mm`, `8mil`, `0mm,0mm,20mm,10mm`); a bare

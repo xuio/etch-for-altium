@@ -52,9 +52,11 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
 | `COORD_UNREPRESENTABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `COPPER_ACCEPTED_INVALID` | no | none: every accepted_drc entry in the IR needs rule, reason and address or object; fix the IR |
+| `COPPER_DRC_ACCEPTED_INVALID` | no | none: drc_accepted is a list of {rule, object} strings; fix the entries |
 | `COPPER_DRC_ALLOWED_INVALID` | no | none: drc_allowed_new must be an integer >= 0 |
 | `COPPER_DRC_MODE_CONFLICT` | no | none: drc_allowed_new is a gate-only alias; pass drc_mode gate or list the rows in the IR's accepted_drc |
 | `COPPER_DRC_MODE_INVALID` | no | none: drc_mode is report (default, keeps the write) or gate; fix the value |
+| `COPPER_PULL_SUMMARY_ONLY` | no | none: the actual copper is a summaries-only pull; pull again with --members and re-run plan-copper |
 | `COPPER_RESTORE_BOARD_CHANGED` | no | none: the board changed since that apply (hand edit or later apply); pull + plan-copper to see the diff, or restore the later receipt first |
 | `COPPER_RESTORE_RECEIPT_INVALID` | no | none: the receipt is unreadable or names no backup; pass receipt_path of an apply that wrote the board |
 | `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |

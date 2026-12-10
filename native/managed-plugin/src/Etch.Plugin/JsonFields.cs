@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -127,5 +129,27 @@ internal static class JsonFields
         return item.GetString();
     }
 
+    /// <summary>A length param with its unit (H170): a string such as "0.25mm" or "100mil", parsed by the shared
+    /// <see cref="LengthCore"/> into integer nm; null when absent. A bare number is 400 BARE_LENGTH (no default unit);
+    /// other refusals carry the LengthCore codes (LENGTH_SYNTAX, LENGTH_UNIT_UNKNOWN, QUANTITY_PRECISION, ...).</summary>
+    internal static LengthValue? LengthString(JsonElement value, string name)
+    {
+        if (!value.TryGetProperty(name, out var item))
+            return null;
+        if (item.ValueKind == JsonValueKind.Number)      // any JSON number has no unit, int or float (U3 ruling a)
+            throw new ApiException(400, "BARE_LENGTH", $"{name}: {item.GetRawText()} has no unit; write e.g. '{item.GetRawText()}mm' or '{item.GetRawText()}mil'");
+        try
+        {
+            return new LengthValue(LengthCore.ParseLength(JsonNode.Parse(item.GetRawText()), name));
+        }
+        catch (LengthException error)
+        {
+            throw new ApiException(400, error.Code, error.Message);
+        }
+    }
+
     private static ApiException Type(string name, string expected) => new(400, "INVALID_FIELD_TYPE", $"{name} must be a {expected}.");
 }
+
+/// <summary>A parsed length param in integer nm (see <see cref="JsonFields.LengthString"/>).</summary>
+internal readonly record struct LengthValue(long Nm);

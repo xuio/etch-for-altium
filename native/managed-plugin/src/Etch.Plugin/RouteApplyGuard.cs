@@ -10,8 +10,31 @@ namespace Etch.Plugin;
 /// the RenderLayerTests table runs exactly the code the Worker runs (PcbTopologyActions feeds the native rows).</summary>
 internal static class RouteApplyGuard
 {
-    /// <summary>One DRC row: rule name and the violation's short descriptor (or description).</summary>
-    internal sealed record DrcRow(string? Rule, string? Text);
+    /// <summary>One DRC row: rule name, the violation's short descriptor (or description) and its objects (violation
+    /// primitive1/primitive2: kind, net, bounds in mm) when the run reported them. The delta key is rule + text only.</summary>
+    internal sealed record DrcRow(string? Rule, string? Text, IReadOnlyList<DrcObject>? Objects = null);
+
+    /// <summary>One object a DRC row names (COPPER-MAP B25): kind (track/arc/via/pad/... from the native object id),
+    /// net and bounding rectangle in mm, so the host maps the row to the IR member it wrote.</summary>
+    internal sealed record DrcObject(string? Kind, string? Net, double[]? BoundsMm);
+
+    /// <summary>Per accepted entry (rule + object descriptor substring, or "*" for every row of the rule): the rows of
+    /// <paramref name="rows"/> it matches (COPPER-MAP B26: an entry for a row the board already had is present, not stale).</summary>
+    internal static int[] CountAccepted(IReadOnlyList<DrcRow> rows, IReadOnlyList<(string Rule, string Object)> entries) =>
+        entries.Select(entry => rows.Count(row => string.Equals(row.Rule ?? "", entry.Rule, StringComparison.OrdinalIgnoreCase)
+            && (entry.Object == "*" || (row.Text ?? "").Contains(entry.Object, StringComparison.Ordinal)))).ToArray();
+
+    static System.Text.Json.Nodes.JsonObject RowNode(DrcRow row)
+    {
+        var node = new System.Text.Json.Nodes.JsonObject { ["rule"] = row.Rule, ["descriptor"] = row.Text };
+        if (row.Objects is { Count: > 0 } objects)
+            node["primitives"] = new System.Text.Json.Nodes.JsonArray(objects.Select(o => (System.Text.Json.Nodes.JsonNode?)new System.Text.Json.Nodes.JsonObject
+            {
+                ["kind"] = o.Kind, ["net"] = o.Net,
+                ["bounds_mm"] = o.BoundsMm is null ? null : new System.Text.Json.Nodes.JsonArray(o.BoundsMm.Select(v => (System.Text.Json.Nodes.JsonNode?)v).ToArray())
+            }).ToArray());
+        return node;
+    }
 
     /// <summary>One pour on the board: its index in the caller's list, net, layer name and bounding box (nm).</summary>
     internal sealed record Pour(int Index, string? Net, string? Layer, long[] Box);
@@ -110,7 +133,7 @@ internal static class RouteApplyGuard
     {
         ["before"] = delta.Before, ["after"] = delta.After, ["added_count"] = delta.Added.Count, ["removed_count"] = delta.RemovedCount,
         ["allowed_new"] = allowed, ["added_by_rule"] = JsonSerializer.SerializeToNode(delta.AddedByRule),
-        ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(rowLimit).Select(row => new { rule = row.Rule, descriptor = row.Text })),
+        ["added"] = new System.Text.Json.Nodes.JsonArray(delta.Added.Take(rowLimit).Select(row => (System.Text.Json.Nodes.JsonNode?)RowNode(row)).ToArray()),
         ["unrouted_total"] = new System.Text.Json.Nodes.JsonArray(delta.UnroutedBefore, delta.UnroutedAfter),
         ["max_violations"] = maxViolations, ["capped"] = delta.Capped, ["excluded_count"] = delta.ExcludedCount
     };

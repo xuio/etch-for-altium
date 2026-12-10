@@ -309,6 +309,18 @@ def _delta(source: dict[str, Any] | None, target: dict[str, Any] | None) -> dict
             "remove_members": [json.loads(k) for k in sorted((have - want).elements())]}
 
 
+def _refuse_summary_only(actual: Any) -> None:
+    """B27: the actual side must be a member pull. A pull without --members carries per-net summaries only and
+    cannot be diffed; refuse it by name before any desired/state reading."""
+    rows = actual.get("resources") if isinstance(actual, dict) and "resources" in actual else actual
+    rows = list(rows.values()) if isinstance(rows, dict) else rows
+    bare = [r.get("address") for r in rows or [] if isinstance(r, dict) and "summary" in r and "members" not in r]
+    if bare:
+        raise CopperInputError("COPPER_PULL_SUMMARY_ONLY",
+                               f"the actual copper is a summaries-only pull ({len(bare)} net(s), first {bare[0]}); "
+                               "pull again with --members")
+
+
 def plan(desired: Any, actual: Any, last_applied: Any = None,
          resolutions: dict[str, str] | None = None) -> dict[str, Any]:
     """Three-way copper plan. Output only; no write happens here.
@@ -317,6 +329,7 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
     from last applied (out-of-band edit) or that was never applied is a ``drift`` op with choices adopt
     (desired := actual) or revert (Altium := desired); it is never silent, and the plan is not applicable while
     a drift op has no resolution."""
+    _refuse_summary_only(actual)
     d, a, last = _index(desired), _index(actual), _index(last_applied)
     resolutions = dict(resolutions or {})
     for key, value in resolutions.items():

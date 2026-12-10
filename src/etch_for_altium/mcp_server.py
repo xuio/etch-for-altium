@@ -18,7 +18,7 @@ import time
 from typing import Any, Callable
 
 from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
-from . import etch_async, etch_errors, etch_mcp_catalog, etch_mcp_cli_schema, etch_naming, etch_paging, etch_platform, etch_schemas
+from . import etch_async, etch_errors, etch_lengths, etch_mcp_catalog, etch_mcp_cli_schema, etch_naming, etch_paging, etch_platform, etch_schemas
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -264,9 +264,9 @@ DAILY_TOOLS = [
      "inputSchema": _schema({"query": {"enum": list(etch_spatial.QUERIES)},
                              "source": {"description": ".PcbDoc (host or local) or saved pcb.copper.inspect .json"},
                              "part": _STRINGS, "layers": _STRINGS,
-                             "margin": {"description": "under: mm around each part box (default 0)"},
+                             "margin": {"description": "under: length with unit around each part box, e.g. \"0.5mm\" (default 0)"},
                              "net": {},
-                             "within": {"description": "near: mm edge to edge"},
+                             "within": {"description": "near: length with unit edge to edge, e.g. \"0.2mm\""},
                              "plan_view": {"description": "near: also copper on other layers, projected"},
                              "kinds": {"type": "array", "items": {"enum": sorted(etch_spatial.NEAR_KINDS)},
                                        "description": "near: only these neighbour kinds"},
@@ -274,7 +274,7 @@ DAILY_TOOLS = [
                              "from_pad": {"description": "distance: DESIGNATOR-PIN"},
                              "to_pad": {"description": "distance: DESIGNATOR-PIN"},
                              "nets": _STRINGS,
-                             "coupled_within": {"description": "pair: mm edge gap counted as coupled"},
+                             "coupled_within": {"description": "pair: length with unit, edge gap counted as coupled, e.g. \"0.2mm\""},
                              "reference_nets": _STRINGS,
                              "design": {"description": "clearance: saved export .json for island:/class: selectors"},
                              "r_bridge": {"description": "island: selectors: resistor bridge threshold (default 1M)"},
@@ -354,7 +354,7 @@ DAILY_TOOLS = [
          "only": {}, "strict": {}, "overwrite_host": {},
          "part": {}, "net": {}, "region": {}, "region_absolute": {},
          "layers": {}, "size": {}, "all_sheets": {}, "pdf": {},
-         "force": {}, "margin": {},
+         "force": {}, "margin": {"description": "part/net framing: length with unit around the target, e.g. \"3mm\" (default 3mm)"},
          "drc": {"description": "PcbDoc: run Altium's DRC and show its own violation markers"},
          "violation": {"description": "PcbDoc: frame DRC violation N (1-based, etch check --drc order); implies drc"},
          "projection": {"description": "3D views: Altium's own projection (default orthographic)"},
@@ -1292,6 +1292,19 @@ def _daily_describe_warning(bridge: Any, arguments: dict[str, Any], log: Log) ->
     return {"code": arguments["code"], "text": text, "exit_code": 0}
 
 
+def _length_mm(arguments: dict[str, Any], key: str, default: float | None) -> float | None:
+    """A length argument (H170: a string with its unit, e.g. "0.5mm") -> mm; a bare number is BARE_LENGTH."""
+    if arguments.get(key) is None:
+        return default
+    value = arguments[key]
+    if isinstance(value, (int, float)) and not isinstance(value, bool):      # any JSON number has no unit (U3 ruling a)
+        raise etch_daily.InputError("BARE_LENGTH", f"{key}: {value} has no unit; write e.g. '{value}mm' or '{value}mil'")
+    try:
+        return etch_lengths.parse_length(value, key) / 1_000_000
+    except etch_lengths.LengthError as exc:
+        raise etch_daily.InputError(exc.code, str(exc)) from None
+
+
 def _daily_spatial(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     query = arguments["query"]
     if query not in etch_spatial.QUERIES:
@@ -1301,6 +1314,9 @@ def _daily_spatial(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str
     params = {key: value for key, value in arguments.items() if key not in (
         "query", "source", "layers", "no_cache", "design", "snapshot", "verbose", "rules", "rules_path", "r_bridge")}
     params["layer"] = arguments.get("layers")
+    for key in ("margin", "within", "coupled_within"):      # H170: unit strings in, queries take mm
+        if params.get(key) is not None:
+            params[key] = _length_mm(arguments, key, None)
     specs = [str(t) for key in ("source_nets", "target_nets") for t in _strings(arguments.get(key))]
     verbose = bool(arguments.get("verbose"))
     if any(t.partition(":")[0].lower() in etch_spatial.SELECTOR_KINDS for spec in specs for t in spec.split(",")):
@@ -1370,7 +1386,7 @@ def _render_document(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[s
     manifest = etch_render_doc.render_documents(
         bridge, document, arguments.get("output_directory"), size=etch_render_doc.parse_size(arguments.get("size")),
         layers=etch_render_doc.parse_layers(_strings(arguments.get("layers"))), parts=parts,
-        margin=float(arguments.get("margin", 3.0)), net=arguments.get("net"),
+        margin=_length_mm(arguments, "margin", 3.0), net=arguments.get("net"),
         region=etch_render_doc.parse_region(arguments.get("region"), "region"), region_absolute=bool(arguments.get("region_absolute")),
         all_sheets=bool(arguments.get("all_sheets")), pdf=bool(arguments.get("pdf")), force=bool(arguments.get("force")),
         overwrite_host=bool(arguments.get("overwrite_host")), log=log, drc=bool(arguments.get("drc")),
