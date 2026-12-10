@@ -857,19 +857,19 @@ widen what a request may do.
     }
   }
   ```
-- `library.cmplib.create.apply`: `canary-required` until its live proof. Writes a new
-  local `.CmpLib` through the public SDK on a detached component set (no document,
-  no UI): `CreateComponentSet`, optional component definitions with string
-  parameters, `SaveToFile` to a unique temp file `<stem>.etch-tmp-<12hex>.CmpLib`
-  in `out_dir`, reload into a fresh set and compare, then an atomic move to
-  `<out_dir>/<name>`. Params: `out_dir`, `name` (plain file name ending in
-  `.CmpLib`), optional `if_absent` (only `true`; v1 never replaces), optional
-  `components` [{`id`, `parameters`}] (at most 100, 200
-  parameters each). An existing target is `OUTPUT_EXISTS` (409); save failure is
-  `LIBRARY_CMPLIB_SAVE_FAILED`, a readback difference is
-  `LIBRARY_CMPLIB_READBACK_MISMATCH` (temp file deleted, target untouched).
-  Workspace/vault targets are refused (`LIBRARY_CMPLIB_VAULT_REFUSED`); vault and
-  GUID setters are never called.
+- `library.cmplib.create.apply`: `canary-required`; refuses every request before any
+  native save with `LIBRARY_CMPLIB_SAVE_UNAVAILABLE` (422): no CmpLib save route
+  works without the Workspace connection (detached `SaveToFile` returns false, the
+  manager-made document save faults, and a client-registered CmpLib document opens
+  the Workspace "Connection" window, which etch never triggers). The request is
+  still validated first: `out_dir` (allowed path), `name` (plain file name ending
+  in `.CmpLib`), optional `if_absent` (only `true`), optional `components`
+  [{`id`, `parameters`}] (at most 100, 200 parameters each); Workspace/vault
+  targets are `LIBRARY_CMPLIB_VAULT_REFUSED`. The refusal's details are the plan:
+  `reason` (`workspace_connection_required`) and `plan` {`out_dir`,
+  `out_dir_exists`, `name`, `target`, `target_exists`, `components` [{`id`,
+  `parameters` (count)}]}; nothing is written. Use it to create the library by
+  hand in Altium; `library.cmplib.inspect` reads the result.
 - `library.model_transform.inspect`: inspect
   every embedded PcbLib body through typed `IPCB_Model` state, export the exact
   STEP payload, and expose its complete stored transform. The legacy Python

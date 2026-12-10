@@ -143,6 +143,8 @@ CODES: dict[str, Entry] = {
     "LIBRARY_CMPLIB_SAVE_NO_FILE": (False, None, "IComponentSet.SaveToFile reported success but no file exists at the "
                                     "temp path named in the message; nothing was published"),
     "LIBRARY_CMPLIB_READBACK_MISMATCH": (False, None, _INTERNAL),
+    "LIBRARY_CMPLIB_SAVE_UNAVAILABLE": (False, None, "no CmpLib save route without the Workspace connection; nothing was "
+                                        "written; details.plan is the validated request: create the library in Altium by hand"),
     "LIBRARY_PASTE_PERCENT_PAD_ONLY": (False, None, "Altium keeps a paste-mask percent on pads only; on a fill, region "
                                        "or track use paste_mask_expansion_mode manual or rule (details.unique_id)"),
     "ADOPT_UNION_FOREIGN": (False, None, "the keepout/dimension to adopt belongs to a union etch does not own (a user "

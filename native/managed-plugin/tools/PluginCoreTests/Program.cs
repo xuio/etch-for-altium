@@ -396,6 +396,25 @@ Case("cmplib_create_save_failed_names_the_stage", () =>
         && falseStage == "save"
         && Directory.GetFileSystemEntries(output).Length == 0;
 });
+Case("cmplib_create_save_plan_reads_only", () =>
+{
+    // CMPLIB-CODEONLY: apply refuses with LIBRARY_CMPLIB_SAVE_UNAVAILABLE; details carry the validated plan, no write.
+    var output = Fresh("cmp");
+    File.WriteAllText(Path.Combine(output, "Old.CmpLib"), "owner");
+    var specs = CmpSpecs(("R1K", "Value", "1k"), ("R1K", "Tolerance", "1%"), ("C1", "", ""));
+    var fresh = JsonSerializer.SerializeToElement(CmpLibCreateCore.SavePlan(output, "New.CmpLib", specs));
+    var existing = JsonSerializer.SerializeToElement(CmpLibCreateCore.SavePlan(output, "Old.CmpLib", specs)).GetProperty("plan");
+    var missing = JsonSerializer.SerializeToElement(CmpLibCreateCore.SavePlan(Path.Combine(output, "gone"), "New.CmpLib", specs)).GetProperty("plan");
+    var plan = fresh.GetProperty("plan");
+    var components = plan.GetProperty("components");
+    return fresh.GetProperty("reason").GetString() == "workspace_connection_required"
+        && plan.GetProperty("target").GetString() == Path.Combine(output, "New.CmpLib") && plan.GetProperty("name").GetString() == "New.CmpLib"
+        && plan.GetProperty("out_dir_exists").GetBoolean() && !plan.GetProperty("target_exists").GetBoolean()
+        && components.GetArrayLength() == 2 && components[0].GetProperty("id").GetString() == "R1K" && components[0].GetProperty("parameters").GetInt32() == 2
+        && components[1].GetProperty("parameters").GetInt32() == 0
+        && existing.GetProperty("target_exists").GetBoolean() && !missing.GetProperty("out_dir_exists").GetBoolean()
+        && OnlyEntry(output, "Old.CmpLib") && File.ReadAllText(Path.Combine(output, "Old.CmpLib")) == "owner";
+});
 Case("cmplib_create_load_failed_deletes_temp", () =>
 {
     var output = Fresh("cmp");

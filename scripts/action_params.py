@@ -683,8 +683,7 @@ def _codes(body: str) -> dict[str, int]:
 #: Shared annotate transaction classes (plugin wrapper and ProviderData cores). Every method of them an action
 #: calls is followed, transitively (each method once per action); a ``[ErrorStatus(N)] string code`` parameter takes the literal
 #: passed at the action's call site; a code thrown in them that reaches no action fails generation.
-FOLLOW_CLASSES = ("AnnotateTransaction", "AnnotateApply", "ReannotateCore", "SchematicAnnotationCore",
-                  "CmpLibCreateCore")
+FOLLOW_CLASSES = ("AnnotateTransaction", "AnnotateApply", "ReannotateCore", "SchematicAnnotationCore")
 #: Followed codes that never reach a caller as the top-level error (they still count as reached): listed only when
 #: the action throws them itself.
 FOLLOW_WARNING_ONLY = {

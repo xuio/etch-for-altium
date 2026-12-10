@@ -109,6 +109,32 @@ internal static class CmpLibCreateCore
     internal static string TempPath(string target) =>
         Path.Combine(Path.GetDirectoryName(target)!, "etchtmp" + Guid.NewGuid().ToString("N")[..12] + ".CmpLib");
 
+    /// <summary>CMPLIB-CODEONLY (main 06:40): why library.cmplib.create.apply refuses before any native save.</summary>
+    internal const string SaveUnavailableReason = "no CmpLib save route without the Workspace connection: the CmpLib editor "
+        + "path opens the Workspace Connection window and the SDK set/document saves fail; nothing was written. "
+        + "details.plan is the validated request; create the library in Altium by hand";
+
+    /// <summary>The validated request that library.cmplib.create.apply refuses to save (LIBRARY_CMPLIB_SAVE_UNAVAILABLE
+    /// details): target path, whether it or out_dir exists, and each component id with its parameter count. Reads the
+    /// file system only (no write, no SDK).</summary>
+    internal static object SavePlan(string outDir, string name, IReadOnlyList<CmpLibComponentSpec> requested)
+    {
+        var target = Path.Combine(outDir, ValidateName(name));
+        return new
+        {
+            reason = "workspace_connection_required",
+            plan = new
+            {
+                out_dir = outDir,
+                out_dir_exists = Directory.Exists(outDir),
+                name = Path.GetFileName(target),
+                target,
+                target_exists = File.Exists(target) || Directory.Exists(target),
+                components = requested.Select(spec => new { id = spec.Id, parameters = spec.Parameters.Count }).ToArray(),
+            },
+        };
+    }
+
     internal static object Publish(string outDir, string name, IReadOnlyList<CmpLibComponentSpec> requested,
         Func<string, bool> save, Func<string, IReadOnlyList<CmpLibComponentSpec>?> readBack) =>
         Publish(outDir, name, requested, (temp, _) => save(temp), readBack);

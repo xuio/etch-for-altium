@@ -83,7 +83,7 @@ def library_cmplib_create_apply(
     components: list[Any] = ...,
     if_absent: Any = ...,
 ) -> dict[str, Any]:
-    """Create a local CmpLib via the SDK, read back; no overwrite"""
+    """Refuses (no save w/o Workspace); plan in error details"""
 
 
 # library.cmplib.inspect  effect=read

@@ -1368,7 +1368,7 @@
     },
     {
       "action": "library.cmplib.create.apply",
-      "description": "Create a local CmpLib via the SDK, read back; no overwrite",
+      "description": "Refuses (no save w/o Workspace); plan in error details",
       "effect": "write-design",
       "family": "library",
       "maturity": "canary-required",
