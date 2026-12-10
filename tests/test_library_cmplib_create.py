@@ -13,7 +13,8 @@ SRC = ROOT / "native/managed-plugin/src"
 ACTION_FILE = SRC / "Etch.Plugin/CmpLibCreateActions.cs"
 CORE_FILE = SRC / "Etch.Plugin/CmpLibCreateCore.cs"
 CODES = ("LIBRARY_CMPLIB_FILE_REQUIRED", "LIBRARY_CMPLIB_VAULT_REFUSED", "LIBRARY_CMPLIB_NOT_AVAILABLE",
-         "LIBRARY_CMPLIB_LOAD_FAILED", "LIBRARY_CMPLIB_SAVE_FAILED", "LIBRARY_CMPLIB_READBACK_MISMATCH", "OUTPUT_EXISTS")
+         "LIBRARY_CMPLIB_LOAD_FAILED", "LIBRARY_CMPLIB_SAVE_FAILED", "LIBRARY_CMPLIB_SAVE_NO_FILE", "LIBRARY_CMPLIB_READBACK_MISMATCH",
+         "OUTPUT_EXISTS")
 
 
 def test_cmplib_create_registered_as_canary_write() -> None:
@@ -69,3 +70,20 @@ def test_cmplib_create_codes_declared() -> None:
         assert f'"{code}"' in source, code
         assert etch_errors.resolve(code) is not None, code
         assert code == "OUTPUT_EXISTS" or code in reference, code
+
+
+def test_cmplib_create_save_outcomes_split() -> None:
+    """CMPLIB-SAVE1: SaveToFile returning false and returning true without a file are two codes; the temp name is
+    plain (no extra dots) and named in the no-file message so a misplaced file can be searched for."""
+    core = CORE_FILE.read_text(encoding="utf-8")
+    assert re.search(r'if \(!saved\)\s*throw new ApiException\(422, "LIBRARY_CMPLIB_SAVE_FAILED"', core)
+    assert re.search(r'if \(!File\.Exists\(temp\)\)\s*throw new ApiException\(422, "LIBRARY_CMPLIB_SAVE_NO_FILE"[^;]*temp', core)
+    assert ".etch-tmp-" not in core and '"etchtmp"' in core
+
+
+def test_cmplib_create_derived_errors_complete() -> None:
+    params = json.loads((ROOT / "generated/action-params.json").read_text(encoding="utf-8"))
+    errors = params["actions"]["library.cmplib.create.apply"]["errors"]
+    for code, status in (("OUTPUT_EXISTS", 409), ("LIBRARY_CMPLIB_SAVE_FAILED", 422), ("LIBRARY_CMPLIB_SAVE_NO_FILE", 422),
+                         ("LIBRARY_CMPLIB_LOAD_FAILED", 422), ("LIBRARY_CMPLIB_READBACK_MISMATCH", 500)):
+        assert errors.get(code) == status, (code, errors.get(code))

@@ -364,7 +364,16 @@ Case("cmplib_create_save_true_without_file_fails", () =>
 {
     var output = Fresh("cmp");
     var code = ApiCode(() => CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(), temp => true, temp => CmpSpecs()));
-    return code == "LIBRARY_CMPLIB_SAVE_FAILED" && Directory.GetFileSystemEntries(output).Length == 0;
+    return code == "LIBRARY_CMPLIB_SAVE_NO_FILE" && Directory.GetFileSystemEntries(output).Length == 0;
+});
+Case("cmplib_create_save_false_fails", () =>
+{
+    var output = Fresh("cmp");
+    var seen = "";
+    var code = ApiCode(() => CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(), temp => { seen = temp; return false; }, temp => CmpSpecs()));
+    var name = Path.GetFileName(seen);
+    return code == "LIBRARY_CMPLIB_SAVE_FAILED" && Directory.GetFileSystemEntries(output).Length == 0
+        && name.StartsWith("etchtmp", StringComparison.Ordinal) && name.Count(c => c == '.') == 1;
 });
 Case("cmplib_create_load_failed_deletes_temp", () =>
 {

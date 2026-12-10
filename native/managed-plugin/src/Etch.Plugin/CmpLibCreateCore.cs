@@ -104,10 +104,10 @@ internal static class CmpLibCreateCore
         return null;
     }
 
-    /// <summary>Temp file next to the target, unique per call, still ending in .CmpLib so the SDK sees the format.</summary>
+    /// <summary>Temp file next to the target, unique per call, a plain name (no extra dots) ending in .CmpLib so the
+    /// SDK sees the format.</summary>
     internal static string TempPath(string target) =>
-        Path.Combine(Path.GetDirectoryName(target)!,
-            Path.GetFileNameWithoutExtension(target) + ".etch-tmp-" + Guid.NewGuid().ToString("N")[..12] + ".CmpLib");
+        Path.Combine(Path.GetDirectoryName(target)!, "etchtmp" + Guid.NewGuid().ToString("N")[..12] + ".CmpLib");
 
     internal static object Publish(string outDir, string name, IReadOnlyList<CmpLibComponentSpec> requested,
         Func<string, bool> save, Func<string, IReadOnlyList<CmpLibComponentSpec>?> readBack)
@@ -127,8 +127,10 @@ internal static class CmpLibCreateCore
             {
                 throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": " + error.Message);
             }
-            if (!saved || !File.Exists(temp))
-                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": SaveToFile wrote no file");
+            if (!saved)
+                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": SaveToFile returned false");
+            if (!File.Exists(temp))
+                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_NO_FILE", target + ": SaveToFile returned true but wrote no file at " + temp);
             var actual = readBack(temp)
                 ?? throw new ApiException(422, "LIBRARY_CMPLIB_LOAD_FAILED", "the saved library did not load back: " + target);
             var difference = Difference(requested, actual);

@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `library.cmplib.create.apply` save outcomes split (CMPLIB-SAVE1): `LIBRARY_CMPLIB_SAVE_FAILED` (422) now means SaveToFile
+  returned false or raised; new `LIBRARY_CMPLIB_SAVE_NO_FILE` (422) means it returned true but no file exists at the temp path
+  (named in the message). The temp name is plain (`etchtmp<id>.CmpLib`). The derived error list now includes the publish
+  codes (`OUTPUT_EXISTS` 409, `LIBRARY_CMPLIB_LOAD_FAILED` 422, `LIBRARY_CMPLIB_READBACK_MISMATCH` 500).
 - `library.cmplib.create.apply` (gap LB2, component libraries): writes a new local .CmpLib through the public SDK on a
   detached component set (`CreateComponentSet` -> `SaveToFile` to a unique temp file in `out_dir` -> reload into a fresh
   set and compare -> atomic move); params `out_dir`, `name` (*.CmpLib), optional `if_absent` (true only), optional `components` (id + string parameters);
