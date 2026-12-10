@@ -13,7 +13,7 @@ which always share one version number.
   and every member (`PACKAGE_NATIVE_INCOMPLETE`, `PACKAGE_NATIVE_ENTRY_UNSAFE`). The etch zip stays the default.
   Altium gets the archive name only (the zip is moved to `archive_path`); a 90 s watchdog aborts a hanging call
   (504 `PACKAGE_NATIVE_TIMEOUT`, windows closed, archive removed) and the receipt/error list the config getters
-  Altium called. Opt-in; one name-only native call completed on a rig (5-member zip, about 2 s, 9 config getters).
+  Altium called. Opt-in; one name-only native call completed live (5-member zip, about 2 s, 9 config getters).
 - `release.run` `expected_paths` entries may be `{"path", "allow_empty": true}`: that zero-byte artifact is recorded
   as `declared_empty` in the ledger (the verifier accepts zero bytes only with the flag); any other empty file still
   fails. A failed `release.run` now closes every document it opened (no `STALE_OPEN_DOCUMENT` afterwards). The

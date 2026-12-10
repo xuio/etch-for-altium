@@ -1054,8 +1054,8 @@ ACTIONS: dict[str, dict] = {
     }),
     'project.snapshot': _d('read', {"artifact_path": "output-path", "compile": "value", "project_path": "design-doc"}),
     'project.package.apply': _d('write-artifact', {
-        "archive_path": "output-path", "library_paths": "design-doc", "outputs_directory": "design-doc",
-        "project_path": "design-doc",
+        "archive_path": "output-path", "engine": "value", "library_paths": "design-doc",
+        "outputs_directory": "design-doc", "project_path": "design-doc",
     }),
     'project.package.unpack': _d('write-artifact', {
         "archive_path": "design-doc", "destination": "output-path",

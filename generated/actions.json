@@ -4651,6 +4651,7 @@
       "mutating": true,
       "params": {
         "archive_path": "output-path",
+        "engine": "value",
         "library_paths": "design-doc",
         "outputs_directory": "design-doc",
         "project_path": "design-doc"
