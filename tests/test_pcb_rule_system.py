@@ -460,7 +460,7 @@ def test_schematic_probe_remove_restores_the_pre_add_project_from_adds_snapshot(
     assert write.index("SaveRestoredProjectDocuments(project, projectPath, documentsRemoved);") < write.index("RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!, openAtJobStart)")
     saving = _between(SOURCE, "internal static string[] SaveRestoredProjectDocuments(", "internal static string[] SavedProjectDocuments(")
     assert "stale.Length > 0" not in saving
-    restore = _between(SOURCE, "internal static (string Path, IProject Project) RestorePreAddProject(", "/// <summary>pcb.constraints.schematic_probe.apply (mutating")
+    restore = _between(SOURCE, "internal static (string Path, IProject Project, string[] Reopened) RestorePreAddProject(", "/// <summary>pcb.constraints.schematic_probe.apply (mutating")
     close = restore.index("WorkspaceActions.CloseProject(client, ")
     copy = restore.index("File.Copy(baseline.ProjectSnapshot, projectPath, true);")
     reopen = restore.index("WorkspaceActions.ResolveProject(")
@@ -478,7 +478,7 @@ def test_schematic_probe_restore_reopens_the_operator_documents_it_closed():
     apply = _between(SOURCE, "internal static object SchematicProbeApply(", "internal static object Migrate(")
     assert apply.index("var openAtJobStart = WorkActions.OpenDocumentPaths(client);") < apply.index("Directory.CreateDirectory(backup);")
     assert "RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!, openAtJobStart)" in apply
-    restore = _between(SOURCE, "internal static (string Path, IProject Project) RestorePreAddProject(", "/// <summary>pcb.constraints.schematic_probe.apply (mutating")
+    restore = _between(SOURCE, "internal static (string Path, IProject Project, string[] Reopened) RestorePreAddProject(", "/// <summary>pcb.constraints.schematic_probe.apply (mutating")
     record = restore.index("ProjectReopenSet.DocumentsToReopen(WorkActions.OpenDocumentPaths(client), openAtJobStart")
     close = restore.index("WorkspaceActions.CloseProject(client, ")
     resolve = restore.index("WorkspaceActions.ResolveProject(")

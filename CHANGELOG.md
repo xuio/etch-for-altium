@@ -7,6 +7,10 @@ which always share one version number.
 
 ### Added
 
+- `pcb.constraints.schematic.plan` / `pcb.constraints.schematic.apply`: a user-facing plan/apply for the schematic
+  constraints etch manages (Width rows per constraint net, comment `etch-schematic-constraint`), with `if_hash`, folder
+  backup, same-manager re-plan readback, byte-exact rollback and the pre-add project restore on an empty set; the
+  reply lists `reopened` documents. `pcb.constraints.schematic_probe.apply` replies list `reopened` as well.
 - `pcb.constraints.schematic_probe.apply` (mutating write probe for schematic constraints, scratch copies): mode
   `add_width` adds one Width constraint to the flattened document's schematic constraint manager in the host
   exporter's order and saves it, mode `remove` deletes the constraints the probe added; needs `project` (the PrjPcb; canonical name, no `project_path` alias) with a matching

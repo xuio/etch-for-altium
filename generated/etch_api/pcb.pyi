@@ -1,4 +1,4 @@
-"""etch API stubs, family pcb (54 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb (56 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -178,6 +178,23 @@ def pcb_constraints_rule_plan(
     **extra: Any,
 ) -> dict[str, Any]:
     """Plan a Constraint Manager rule write: reads the named rule of a Constraint Manager board (clearance, width, routing..."""
+
+
+# pcb.constraints.schematic.apply  effect=write-design
+def pcb_constraints_schematic_apply(
+    *,
+    constraints: list[Any],
+    path: str,
+    project_path: str,
+    baseline: dict[str, Any] = ...,
+    if_hash: str = ...,
+) -> dict[str, Any]:
+    """Apply a schematic constraint plan: if_hash must equal the plan's state_hash; folder backup, one manager transaction..."""
+
+
+# pcb.constraints.schematic.plan  effect=read
+def pcb_constraints_schematic_plan(*, constraints: list[Any], path: str, project_path: str) -> dict[str, Any]:
+    """Plan schematic constraints etch manages: diffs the flattened manager's etch-commented Width rows per net against..."""
 
 
 # pcb.constraints.schematic_probe.apply  effect=write-design

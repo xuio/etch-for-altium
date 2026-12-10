@@ -32,6 +32,14 @@ internal static class ProjectReopenSet
     internal static bool IsProjectFile(string path) =>
         path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The paths of <paramref name="expected"/> that are open in <paramref name="openAfter"/>, in order: the
+    /// reopened[] of a success reply (CSTRSCH30).</summary>
+    internal static string[] Reopened(IEnumerable<string> expected, IEnumerable<string> openAfter)
+    {
+        var open = new HashSet<string>(openAfter, StringComparer.OrdinalIgnoreCase);
+        return expected.Where(path => open.Contains(path)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
     /// <summary>The paths of <paramref name="expected"/> that are not open in <paramref name="openAfter"/>, in order.</summary>
     internal static string[] NotReopened(IEnumerable<string> expected, IEnumerable<string> openAfter)
     {

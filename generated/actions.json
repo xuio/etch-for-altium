@@ -2685,6 +2685,34 @@
       }
     },
     {
+      "action": "pcb.constraints.schematic.apply",
+      "description": "Apply a schematic constraint plan: if_hash must equal the plan's state_hash; folder backup, one manager transaction, re-plan readback must be empty, byte-exact restore on failure; an empty set with the first apply's baseline removes the Constraints.xml etch created; reopened[] lists restored documents.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "baseline": "value",
+        "constraints": "value",
+        "if_hash": "handle",
+        "path": "design-doc",
+        "project_path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.constraints.schematic.plan",
+      "description": "Plan schematic constraints etch manages: diffs the flattened manager's etch-commented Width rows per net against params.constraints (add, change, remove, keep) and returns state_hash for the apply.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "constraints": "value",
+        "path": "design-doc",
+        "project_path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.constraints.schematic_probe.apply",
       "description": "Schematic write probe: add_width adds one Width constraint to the flattened document and returns a baseline, remove deletes it (and the Constraints.xml etch created, only with that baseline); hash-checked, folder backup and restore on failure.",
       "effect": "write-design",

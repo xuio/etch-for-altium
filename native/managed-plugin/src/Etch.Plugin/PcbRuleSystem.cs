@@ -172,7 +172,7 @@ internal static class PcbRuleSystem
     /// opens it with Altium's own registered command on the project's first sheet, reads every logical document's
     /// manager again, closes the views it opened and checks that no file in the project folder changed. No dialog is
     /// admitted: any dialog fails the action and is closed without pressing anything.</summary>
-    internal static object SchematicManagerOpen(IClient client, IProject project, string projectPath, string? writeProbe = null, PCB.IPCB_Board? board = null, string? action = null, WriteProbeLedger? ledger = null, string? net = null)
+    internal static object SchematicManagerOpen(IClient client, IProject project, string projectPath, string? writeProbe = null, PCB.IPCB_Board? board = null, string? action = null, WriteProbeLedger? ledger = null, string? net = null, Func<object>? step = null, bool stepWrites = false)
     {
         if (ProjectRuleSystem(project) != ConstraintManager)
             throw new ApiException(409, "PROJECT_NOT_CONSTRAINT_MANAGER",
@@ -217,6 +217,11 @@ internal static class PcbRuleSystem
                 phase = "write";
                 write = SchematicConstraintWriteProbe(client, project, board, writeProbe, ledger, net);
             }
+            else if (step is not null)
+            {
+                phase = stepWrites ? "write" : "plan";
+                write = step();
+            }
             phase = "read";
             readback = ProjectReadback(project);
             phase = "close";
@@ -225,7 +230,7 @@ internal static class PcbRuleSystem
                 if (view.GetModified())
                 {
                     // A write probe may leave the view modified; it stays open (closing it could ask to save).
-                    if (writeProbe is null)
+                    if (writeProbe is null && !stepWrites)
                         throw new ApiException(422, "SCHEMATIC_CONSTRAINT_VIEW_MODIFIED", view.GetFileName() ?? "");
                     modifiedViews.Add(ViewKey(view));
                     continue;
@@ -243,7 +248,7 @@ internal static class PcbRuleSystem
         var changed = filesBefore.Keys.Union(filesAfter.Keys, StringComparer.OrdinalIgnoreCase)
             .Where(name => !filesBefore.TryGetValue(name, out var a) || !filesAfter.TryGetValue(name, out var b) || a != b)
             .OrderBy(name => name, StringComparer.Ordinal).ToArray();
-        if (changed.Length != 0 && writeProbe is null)
+        if (changed.Length != 0 && writeProbe is null && !stepWrites)
             throw new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", projectPath, new { files_changed = changed, opened });
         return new
         {
@@ -887,10 +892,10 @@ internal static class PcbRuleSystem
     /// CSTRSCH28 (ruling main 06:10): the close drops the operator's open project documents, so the ones open before the
     /// close that were already open at job start are recorded in order and reopened after the reload; documents the job
     /// opened stay closed, and one that stays closed fails the restore with its path.</summary>
-    internal static (string Path, IProject Project) RestorePreAddProject(IClient client, IProject project, string projectPath, string constraintsXml, WriteProbeBaseline baseline, string[] openAtJobStart)
+    internal static (string Path, IProject Project, string[] Reopened) RestorePreAddProject(IClient client, IProject project, string projectPath, string constraintsXml, WriteProbeBaseline baseline, string[] openAtJobStart)
     {
         if (Sha256(projectPath) == baseline.ProjectSha256 && !File.Exists(constraintsXml))
-            return ("native_remove", project);
+            return ("native_remove", project, []);
         var projectFiles = Enumerable.Range(0, project.DM_LogicalDocumentCount())
             .Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
             .OfType<string>().Append(projectPath).ToArray();
@@ -925,7 +930,7 @@ internal static class PcbRuleSystem
         if (notReopened.Length > 0)
             throw new ApiException(422, "PROJECT_RESTORE_REOPEN_FAILED", notReopened[0],
                 new { not_reopened = notReopened, reopened_documents = reopenedDocuments, operator_open_before_close = operatorOpen });
-        return ("backup_restore", reopened);
+        return ("backup_restore", reopened, ProjectReopenSet.Reopened(operatorOpen, WorkActions.OpenDocumentPaths(client)));
     }
 
     /// <summary>pcb.constraints.schematic_probe.apply (mutating; scratch copies): runs the schematic constraint write
@@ -1002,6 +1007,7 @@ internal static class PcbRuleSystem
         var constraintsXmlDeleted = false;
         string? projectRestore = null;
         string[] staleAfterSave = [];
+        string[] reopened = [];
         try
         {
             result = SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction, ledger, net);
@@ -1020,7 +1026,7 @@ internal static class PcbRuleSystem
                 DeleteConstraintsXml(client, constraintsXml);
                 constraintsXmlDeleted = true;
                 staleAfterSave = SaveRestoredProjectDocuments(project, projectPath, documentsRemoved);
-                (projectRestore, project) = RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!, openAtJobStart);
+                (projectRestore, project, reopened) = RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!, openAtJobStart);
             }
         }
         catch (Exception error)
@@ -1063,11 +1069,299 @@ internal static class PcbRuleSystem
             project_documents_removed = documentsRemoved,
             project_documents_stale_after_save = staleAfterSave,
             project_restore = projectRestore,
+            // CSTRSCH30: the operator documents the restore reopened (empty when no project close happened).
+            reopened,
             constraints_xml = new { path = constraintsXml, existed_before = filesBefore.ContainsKey(SchematicConstraintsXml), exists = File.Exists(constraintsXml), deleted = constraintsXmlDeleted,
                 reason = KeepReason(mode, baseline, ledger, constraintsXmlDeleted, File.Exists(constraintsXml)) },
             files_changed = filesAfter.Where(pair => !filesBefore.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             files_removed = filesBefore.Keys.Where(key => !filesAfter.ContainsKey(key)).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             backup,
+            authority = "ConstraintsManager2:OpenSchConstraintsManager, flattened IDocument.DM_GetSchConstraintsManager, host exporter order (SchRuleExporterService); folder backup and byte-exact restore on failure"
+        };
+    }
+
+    internal const string SchematicPlanAction = "pcb.constraints.schematic.plan";
+    internal const string SchematicApplyAction = "pcb.constraints.schematic.apply";
+
+    /// <summary>The Width constraint the writer stores (the probe route's host exporter order): the board's default
+    /// MaxMinWidth rule exported to parameters, non-required names removed.</summary>
+    internal static (RT_PCB.TRuleKind Kind, string Name, string Description, string Attributes) WidthConstraintSpec(PCB.IPCB_Board board)
+    {
+        var pcbServer = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is not running.");
+        var serverModule = (PCBInterfaces.IPCBServerModule)(object)pcbServer;
+        var kind = (RT_PCB.TRuleKind)(int)AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinWidth");
+        var board4 = (PCBInterfaces.IPCB_Board4)(object)board;
+        var rule = board4.CreateRuleObject(kind) ?? throw new ApiException(422, "RULE_CREATE_FAILED", "IPCB_Board4.CreateRuleObject returned null.");
+        rule.SetState_Board(board4);
+        var list = serverModule.CreateParameterList() ?? throw new ApiException(422, "PARAMETER_LIST_UNAVAILABLE", "IPCBServerModule.CreateParameterList returned null.");
+        ((RT_PCB.IPCB_PrimitiveSerialize)(object)rule).ExportToParameters(list);
+        if (!list.GetState_Parameter("Description", out var description) || description is null)
+            description = "";
+        foreach (var name in NonRequiredParameterNames)
+            list.SetState_RemoveParameter(name);
+        return (kind, "Schematic " + RT_PCB.Consts.cRuleStrings[kind], description, list.AsWideString() ?? "");
+    }
+
+    internal sealed record ManagedRow(SchematicConstraintPlan.Row Row, RT_SchConstraintsManager.ISchConstraintObject Owner, RT_SchConstraintsManager.ISchConstraint Constraint);
+
+    /// <summary>The constraint-net rows etch manages (comment SchematicConstraintPlan.ManagedComment).</summary>
+    internal static List<ManagedRow> ManagedRows(RT_SchConstraintsManager.ISchConstraintsManager manager, (RT_PCB.TRuleKind Kind, string Name, string Description, string Attributes) spec)
+    {
+        var rows = new List<ManagedRow>();
+        for (var index = 0; index < manager.GetConstraintNetCount(); index++)
+        {
+            if (manager.GetConstraintNet(index) is not { } named)
+                continue;
+            var owner = (RT_SchConstraintsManager.ISchConstraintObject)(object)named;
+            for (var row = 0; row < owner.GetConstraintCount(); row++)
+                if (owner.GetConstraint(row) is { } constraint && constraint.GetComment() == SchematicConstraintPlan.ManagedComment)
+                {
+                    var kind = Convert.ToInt32(constraint.GetKind()) == (int)spec.Kind ? "width" : "kind-" + constraint.GetKind();
+                    var current = kind == "width" && SchematicConstraintPlan.SameAttributes(constraint.GetAttributesString(), spec.Attributes);
+                    rows.Add(new ManagedRow(new SchematicConstraintPlan.Row(owner.GetName() ?? "", kind, constraint.GetUniqueId() ?? "", current), owner, constraint));
+                }
+        }
+        return rows;
+    }
+
+    private static Dictionary<string, RT_SchConstraintsManager.ISchConstraintObject> ConstraintNets(RT_SchConstraintsManager.ISchConstraintsManager manager)
+    {
+        var nets = new Dictionary<string, RT_SchConstraintsManager.ISchConstraintObject>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < manager.GetConstraintNetCount(); index++)
+            if (manager.GetConstraintNet(index) is { } named && (RT_SchConstraintsManager.ISchConstraintObject)(object)named is var owner)
+                nets.TryAdd(owner.GetName() ?? "", owner);
+        return nets;
+    }
+
+    private static object StepRecord(SchematicConstraintPlan.Step step) => new { op = step.Op, net = step.Net, kind = step.Kind, unique_id = step.UniqueId };
+
+    internal static List<SchematicConstraintPlan.Desired> ReadDesired(JsonElement parameters, string action)
+    {
+        if (!parameters.TryGetProperty("constraints", out var items) || items.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "CONSTRAINTS_REQUIRED", action + " requires params.constraints (the full desired set of etch-managed rows; [] removes them all).");
+        var desired = new List<SchematicConstraintPlan.Desired>();
+        foreach (var item in items.EnumerateArray())
+        {
+            JsonFields.Only(item, action + " params.constraints[]", "net", "kind");
+            desired.Add(new SchematicConstraintPlan.Desired(JsonFields.String(item, "net") ?? "", JsonFields.String(item, "kind") ?? "width"));
+        }
+        if (SchematicConstraintPlan.InvalidDesired(desired) is { } invalid)
+            throw new ApiException(400, invalid, "Each params.constraints[] row needs a net and kind width (the kinds the schematic write route stores).", new { kinds = SchematicConstraintPlan.Kinds });
+        return desired;
+    }
+
+    private static string SchematicStateHash(string projectPath, string constraintsXml) =>
+        SchematicConstraintPlan.StateHash(Sha256(projectPath), File.Exists(constraintsXml) ? Sha256(constraintsXml) : null);
+
+    private static (string Path, string ProjectPath, IProject Project, PCB.IPCB_Board Board, string ConstraintsXml, string[] Pcbs) OpenSchematicTarget(IClient client, JsonElement parameters, string action, bool lease)
+    {
+        var config = ServerConfig.Load();
+        var path = config.RequireAllowedPath(JsonFields.String(parameters, "path")
+            ?? throw new ApiException(400, "PATH_REQUIRED", action + " requires params.path (a PcbDoc of the project)."));
+        var projectPath = config.RequireAllowedPath(JsonFields.String(parameters, "project_path")
+            ?? throw new ApiException(400, "PROJECT_REQUIRED", action + " requires params.project_path."));
+        if (!File.Exists(path))
+            throw new ApiException(404, "FILE_NOT_FOUND", path);
+        if (!File.Exists(projectPath))
+            throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", projectPath);
+        var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+        var pcbs = PcbPaths(project);
+        var constraintsXml = Path.Combine(Path.GetDirectoryName(projectPath)!, SchematicConstraintsXml);
+        if (lease)
+            AutomationModule.LeaseDocumentPaths([projectPath, path, constraintsXml, .. pcbs]);
+        foreach (var pcb in pcbs)
+            if (IClientHelper.GetDocumentByPath(client, pcb) is { } open && open.GetModified())
+                throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", pcb);
+        if (IClientHelper.GetDocumentByPath(client, path) is null && IClientHelper.OpenDocument(client, "PCB", path) is null)
+            throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path)
+            ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
+        return (path, projectPath, project, board, constraintsXml, pcbs);
+    }
+
+    /// <summary>pcb.constraints.schematic.plan (read-only): diffs the etch-managed schematic constraint rows of the
+    /// flattened manager (opened as in pcb.constraints.schematic_probe.apply) against params.constraints and returns the
+    /// steps plus state_hash, the apply's if_hash.</summary>
+    internal static object SchematicPlan(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, SchematicPlanAction + " params", "path", "project_path", "constraints");
+        var desired = ReadDesired(parameters, SchematicPlanAction);
+        var target = OpenSchematicTarget(client, parameters, SchematicPlanAction, lease: false);
+        var state = SchematicStateHash(target.ProjectPath, target.ConstraintsXml);
+        object? plan = null;
+        var manager = SchematicManagerOpen(client, target.Project, target.ProjectPath, step: () =>
+        {
+            var flattened = FlattenedManager(target.Project);
+            var rows = ManagedRows(flattened, WidthConstraintSpec(target.Board));
+            var nets = ConstraintNets(flattened);
+            var steps = SchematicConstraintPlan.Diff(rows.Select(row => row.Row).ToList(), desired);
+            plan = new
+            {
+                current = rows.Select(row => new { net = row.Row.Net, kind = row.Row.Kind, unique_id = row.Row.UniqueId, attributes_current = row.Row.AttributesCurrent }).ToArray(),
+                steps = steps.Select(StepRecord).ToArray(),
+                writes = SchematicConstraintPlan.Writes(steps).Length,
+                missing_nets = steps.Where(step => step.Op == "add" && !nets.ContainsKey(step.Net)).Select(step => step.Net).ToArray()
+            };
+            return plan;
+        }, stepWrites: false);
+        if (SchematicStateHash(target.ProjectPath, target.ConstraintsXml) != state)
+            throw new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", target.ProjectPath);
+        return new
+        {
+            schema = "org.etch.pcb-constraints-schematic-plan",
+            version = "1.0.0",
+            path = target.Path,
+            project_path = target.ProjectPath,
+            state_hash = state,
+            plan,
+            managed_comment = SchematicConstraintPlan.ManagedComment,
+            schematic_manager = manager,
+            authority = "ConstraintsManager2:OpenSchConstraintsManager, flattened IDocument.DM_GetSchConstraintsManager; read-only"
+        };
+    }
+
+    /// <summary>pcb.constraints.schematic.apply (mutating): applies the plan for params.constraints when params.if_hash
+    /// equals the plan's state_hash; backs up the project folder, writes in one manager transaction in the host exporter
+    /// order, re-plans on the same manager (must be empty), saves the project, and with a baseline from an earlier apply
+    /// restores the pre-add project (Constraints.xml removed) when the managed set returns to empty. Any failure restores
+    /// the folder byte-exact.</summary>
+    internal static object SchematicApply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, SchematicApplyAction + " params", "path", "project_path", "constraints", "if_hash", "baseline");
+        var desired = ReadDesired(parameters, SchematicApplyAction);
+        var ifHash = JsonFields.String(parameters, "if_hash");
+        var openAtJobStart = WorkActions.OpenDocumentPaths(client);
+        var projectArgument = JsonFields.String(parameters, "project_path") ?? "";
+        var earlyState = File.Exists(projectArgument)
+            ? SchematicStateHash(projectArgument, Path.Combine(Path.GetDirectoryName(projectArgument)!, SchematicConstraintsXml)) : "";
+        if (SchematicConstraintPlan.IfHashRefusal(ifHash, earlyState) is { } refusal)
+            throw new ApiException(refusal == "IF_HASH_REQUIRED" ? 400 : 409, refusal, "params.if_hash must be the state_hash of a pcb.constraints.schematic.plan on the current files; nothing was written.",
+                new { if_hash = ifHash, state_hash = earlyState });
+        var baseline = ReadBaseline(parameters);
+        var target = OpenSchematicTarget(client, parameters, SchematicApplyAction, lease: true);
+        var (path, projectPath, project, board, constraintsXml, pcbs) = target;
+        var folder = Path.GetDirectoryName(projectPath)!;
+        var actual = Sha256(projectPath);
+        var filesBefore = Files(folder);
+        var documentsBefore = ProjectDocuments(project);
+        if (baseline is not null)
+        {
+            var backups = Path.GetFullPath(Path.Combine(folder, EtchSidecars.Backups)) + Path.DirectorySeparatorChar;
+            var snapshot = Path.GetFullPath(baseline.ProjectSnapshot);
+            if (baseline.ProjectDocuments.Any(name => !documentsBefore.Contains(name, StringComparer.OrdinalIgnoreCase))
+                || !snapshot.StartsWith(backups, StringComparison.OrdinalIgnoreCase) || !File.Exists(snapshot) || Sha256(snapshot) != baseline.ProjectSha256)
+                throw new ApiException(409, "SCHEMATIC_PROBE_BASELINE_MISMATCH", "params.baseline is not an earlier apply's unchanged pre-add state of this project; nothing was written.",
+                    new { baseline.ProjectSnapshot, baseline.ProjectSha256, baseline_project_documents = baseline.ProjectDocuments, project_documents = documentsBefore });
+        }
+        var backup = Path.Combine(folder, EtchSidecars.Backups, "schematic-apply-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff"));
+        Directory.CreateDirectory(backup);
+        foreach (var file in filesBefore.Keys)
+            File.Copy(Path.Combine(folder, file), Path.Combine(backup, file), false);
+        var ledger = new WriteProbeLedger();
+        object? applied = null;
+        object manager;
+        string? projectRestore = null;
+        string[] reopened = [], documentsRemoved = [];
+        var deleted = false;
+        try
+        {
+            manager = SchematicManagerOpen(client, project, projectPath, step: () =>
+            {
+                var flattened = FlattenedManager(project);
+                ledger.KeysBefore = ManagerConstraintKeys(flattened);
+                var spec = WidthConstraintSpec(board);
+                var rows = ManagedRows(flattened, spec);
+                var nets = ConstraintNets(flattened);
+                var steps = SchematicConstraintPlan.Diff(rows.Select(row => row.Row).ToList(), desired);
+                var writes = SchematicConstraintPlan.Writes(steps);
+                var missing = writes.Where(step => step.Op == "add" && !nets.ContainsKey(step.Net)).Select(step => step.Net).ToArray();
+                if (missing.Length > 0)
+                    throw new ApiException(422, "SCHEMATIC_CONSTRAINT_NET_NOT_FOUND", "params.constraints names nets the flattened manager does not have.", new { missing_nets = missing });
+                if (writes.Length > 0)
+                {
+                    flattened.StartTransaction(false);
+                    try
+                    {
+                        foreach (var step in writes)
+                        {
+                            if (step.Op is "remove" or "change")
+                            {
+                                var hit = rows.First(row => row.Row.UniqueId == step.UniqueId);
+                                hit.Owner.RemoveConstraint(hit.Constraint);
+                                ledger.Removed++;
+                            }
+                            if (step.Op is "add" or "change")
+                            {
+                                var owner = nets[step.Net];
+                                _ = owner.AddOrUpdateConstraint("", (int)spec.Kind, spec.Name, spec.Description, "InNet('" + owner.GetName() + "')", "All",
+                                    SchematicConstraintPlan.ManagedComment, spec.Attributes, false);
+                                ledger.Added++;
+                            }
+                        }
+                        flattened.BeforeConstraintsXmlSave();
+                    }
+                    finally { flattened.FinishTransaction(); }
+                    flattened.SaveConstraintsXml();
+                }
+                ledger.KeysAfter = ManagerConstraintKeys(flattened);
+                var after = SchematicConstraintPlan.Diff(ManagedRows(flattened, spec).Select(row => row.Row).ToList(), desired);
+                if (SchematicConstraintPlan.Writes(after).Length != 0)
+                    throw new ApiException(500, "SCHEMATIC_APPLY_READBACK_MISMATCH", "Re-planning on the written manager is not empty.", new { readback_steps = after.Select(StepRecord).ToArray() });
+                applied = new { steps = steps.Select(StepRecord).ToArray(), writes = writes.Length, readback_steps = after.Select(StepRecord).ToArray() };
+                return applied;
+            }, stepWrites: true);
+            if (!ledger.Consistent)
+                throw new ApiException(500, "SCHEMATIC_PROBE_ROW_COUNT_MISMATCH", "The constraint manager row count after the write is not total_before + added - removed.",
+                    new { total_before = ledger.KeysBefore.Length, total_after = ledger.KeysAfter.Length, added = ledger.Added, removed = ledger.Removed });
+            SaveProjectAfterWrite(project, projectPath);
+            if (desired.Count == 0 && MayDeleteConstraintsXml(baseline, ledger) && File.Exists(constraintsXml))
+            {
+                documentsRemoved = RestoreProjectDocuments(project, projectPath, baseline!.ProjectDocuments);
+                DeleteConstraintsXml(client, constraintsXml);
+                deleted = true;
+                _ = SaveRestoredProjectDocuments(project, projectPath, documentsRemoved);
+                (projectRestore, project, reopened) = RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!, openAtJobStart);
+            }
+        }
+        catch (Exception error)
+        {
+            Restore(client, folder, backup, filesBefore, pcbs);
+            var api = error as ApiException;
+            throw new ApiException(422, "SCHEMATIC_APPLY_ROLLED_BACK", "The schematic constraint apply failed; the project folder was restored.",
+                new { error = error.Message, code = api?.Code, details = api?.Details });
+        }
+        var filesAfter = Files(folder);
+        return new
+        {
+            schema = "org.etch.pcb-constraints-schematic-apply",
+            version = "1.0.0",
+            path,
+            project_path = projectPath,
+            project_sha256_before = actual,
+            project_sha256_after = Sha256(projectPath),
+            state_hash_after = SchematicStateHash(projectPath, constraintsXml),
+            applied,
+            counter_consistent = ledger.Consistent,
+            constraints_sha256_after = ConstraintKeysDigest(ledger.KeysAfter),
+            // Hand this back as params.baseline to the apply that empties the managed set (Constraints.xml etch created is removed).
+            baseline = !filesBefore.ContainsKey(SchematicConstraintsXml) ? new
+            {
+                constraints_xml_existed = false,
+                project_documents = documentsBefore,
+                constraints_sha256 = ConstraintKeysDigest(ledger.KeysBefore),
+                constraints_count = ledger.KeysBefore.Length,
+                project_sha256 = actual,
+                project_snapshot = Path.Combine(backup, Path.GetFileName(projectPath))
+            } : null,
+            remaining_equals_pre_add_baseline = baseline is not null && ledger.KeysAfter.Length == baseline.ConstraintsCount && ConstraintKeysDigest(ledger.KeysAfter) == baseline.ConstraintsSha256,
+            project_restore = projectRestore,
+            project_documents_removed = documentsRemoved,
+            reopened,
+            constraints_xml = new { path = constraintsXml, existed_before = filesBefore.ContainsKey(SchematicConstraintsXml), exists = File.Exists(constraintsXml), deleted },
+            files_changed = filesAfter.Where(pair => !filesBefore.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
+            files_removed = filesBefore.Keys.Where(key => !filesAfter.ContainsKey(key)).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
+            backup,
+            schematic_manager = manager,
             authority = "ConstraintsManager2:OpenSchConstraintsManager, flattened IDocument.DM_GetSchConstraintsManager, host exporter order (SchRuleExporterService); folder backup and byte-exact restore on failure"
         };
     }

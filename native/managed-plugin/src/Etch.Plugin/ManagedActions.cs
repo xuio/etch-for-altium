@@ -422,6 +422,8 @@ internal static class ManagedActions
         "pcb.constraints.inspect" => PcbRuleSystem.Inspect(client, parameters),
         "project.constraint_manager.migrate" => PcbRuleSystem.Migrate(client, parameters),
         "pcb.constraints.schematic_probe.apply" => PcbRuleSystem.SchematicProbeApply(client, parameters),
+        "pcb.constraints.schematic.plan" => PcbRuleSystem.SchematicPlan(client, parameters),
+        "pcb.constraints.schematic.apply" => PcbRuleSystem.SchematicApply(client, parameters),
         "pcb.constraints.clearance.plan" => PcbConstraintRuleWrite.Plan(client, parameters),
         "pcb.constraints.clearance.apply" => PcbConstraintRuleWrite.Apply(client, parameters),
         "pcb.constraints.rule.plan" => PcbConstraintRuleWrite.RulePlan(client, parameters),

@@ -79,6 +79,7 @@
     <Compile Include="..\Etch.Plugin\BomActions.cs" Link="BomActions.cs" />
     <Compile Include="..\Etch.Plugin\BomFileHash.cs" Link="BomFileHash.cs" />
     <Compile Include="..\Etch.Plugin\ProjectReopenSet.cs" Link="ProjectReopenSet.cs" />
+    <Compile Include="..\Etch.Plugin\SchematicConstraintPlan.cs" Link="SchematicConstraintPlan.cs" />
     <Compile Include="..\Etch.Plugin\BomTableReader.cs" Link="BomTableReader.cs" />
     <Compile Include="..\Etch.Plugin\BomValidationActions.cs" Link="BomValidationActions.cs" />
     <Compile Include="..\Etch.Plugin\CamBitmapDialogDriver.cs" Link="CamBitmapDialogDriver.cs" />

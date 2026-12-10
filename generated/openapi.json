@@ -280,6 +280,8 @@
               "pcb.constraints.inspect",
               "pcb.constraints.rule.apply",
               "pcb.constraints.rule.plan",
+              "pcb.constraints.schematic.apply",
+              "pcb.constraints.schematic.plan",
               "pcb.constraints.schematic_probe.apply",
               "pcb.construction.apply",
               "pcb.convert.apply",
