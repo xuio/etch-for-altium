@@ -1612,8 +1612,9 @@ VERBS: dict[str, dict] = {
         "index": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"], ["/capture_directory", "cwd"]]}, "output": "output-path", "policy_file": "input-path", "report": "input-path",
     }),
     'restore-copper': _d('write-design', {"receipt": "input-path"}),
+    'rollback-copper': _d('write-design', {"checkpoint": "value", "force": "value", "list": "value", "state": "output-path"}),
     'apply-copper': _d('write-design', {
-        "desired": "input-path", "drc_allowed_new": "value", "drc_mode": "value", "no_drc": "value", "partial": "value", "path": "design-doc",
+        "checkpoint_keep": "value", "desired": "input-path", "drc_allowed_new": "value", "drc_mode": "value", "no_drc": "value", "partial": "value", "path": "design-doc",
         "plan": "input-path", "plan_hash": "value", "state": "output-path", "work_dir": "output-path",
     }),
     'plan-copper': _d('read', {
@@ -1910,8 +1911,9 @@ TOOLS: dict[str, dict] = {
         "name": "value", "previous_report_path": "input-path", "report_path": "input-path",
     }),
     'etch_restore_copper': _d('write-design', {"receipt": "input-path"}),
+    'etch_rollback_copper': _d('write-design', {"checkpoint": "value", "force": "value", "list": "value", "state": "output-path"}),
     'etch_apply_copper': _d('write-design', {
-        "desired": "input-path", "drc": "value", "drc_allowed_new": "value", "drc_mode": "value", "partial": "value", "path": "design-doc",
+        "checkpoint_keep": "value", "desired": "input-path", "drc": "value", "drc_allowed_new": "value", "drc_mode": "value", "partial": "value", "path": "design-doc",
         "plan": "input-path", "plan_hash": "value", "state": "output-path", "work_dir": "output-path",
     }),
     'etch_plan_copper': _d('read', {

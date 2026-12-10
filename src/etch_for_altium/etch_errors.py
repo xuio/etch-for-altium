@@ -67,6 +67,18 @@ CODES: dict[str, Entry] = {
                                        "of an apply that wrote the board"),
     "COPPER_RESTORE_BOARD_CHANGED": (False, None, "the board changed since that apply (hand edit or later apply); "
                                      "pull + plan-copper to see the diff, or restore the later receipt first"),
+    # CHECKPOINT-1 (H182 item 3): rollback-copper
+    "COPPER_CHECKPOINT_NONE": (False, None, "no checkpoint yet; checkpoints are kept after clean apply-copper steps "
+                               "run with --state"),
+    "COPPER_CHECKPOINT_NOT_FOUND": (False, None, "no checkpoint with that id; rollback-copper --list shows the kept ones"),
+    "COPPER_CHECKPOINT_BOARD_DIRTY": (False, None, "the board changed since the last etch copper step; pull + "
+                                      "plan-copper to see the diff, or pass force to discard the change"),
+    "COPPER_CHECKPOINT_BYTES_MISSING": (False, None, "no native backup holds that checkpoint's board bytes (the board "
+                                        "was edited outside etch after it); pull + plan-copper instead"),
+    "COPPER_CHECKPOINT_STATE_INVALID": (False, None, "the checkpoint index or state copy is unreadable or changed; "
+                                        "list the checkpoints and pick another, or re-pull and re-plan"),
+    "COPPER_CHECKPOINT_VERIFY_FAILED": (False, None, "the rolled-back board or state does not hash to the checkpoint; "
+                                        "pull + plan-copper and report it"),
     # etch design compile (IR-2A)
     "DESIGN_SOURCE_UNREADABLE": (False, None, "the design source could not be read or imported; fix the path or the Python"),
     # etch_for_altium.design.header (IR-3): board header as declared resources

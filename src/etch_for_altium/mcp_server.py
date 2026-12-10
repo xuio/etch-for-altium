@@ -487,8 +487,14 @@ TOOLS = [
      "inputSchema": _schema({"path": {"type": "string"}, "plan": {"type": "string"}, "plan_hash": {"type": "string"},
                              "desired": {"type": "string"}, "state": {"type": "string"}, "work_dir": {"type": "string"},
                              "drc": {"type": "boolean"}, "drc_mode": {"type": "string", "enum": ["report", "gate"]},
-                             "drc_allowed_new": {"type": "integer"}, "partial": {"type": "boolean"}},
+                             "drc_allowed_new": {"type": "integer"}, "partial": {"type": "boolean"},
+                             "checkpoint_keep": {"type": "integer"}},
                             ["path", "plan", "plan_hash", "desired"])},
+    {"name": "etch_rollback_copper", "description": "Roll board copper and the last-applied state back to the last clean "
+     "checkpoint (or checkpoint id) kept by etch_apply_copper with a state file: hash-checked native restore + re-pull "
+     "verify; a board changed outside etch is refused (COPPER_CHECKPOINT_BOARD_DIRTY) unless force. list: show checkpoints.",
+     "inputSchema": _schema({"state": {"type": "string"}, "checkpoint": {"type": "string"}, "force": {"type": "boolean"},
+                             "list": {"type": "boolean"}}, ["state"])},
     {"name": "etch_restore_copper", "description": "Undo one etch_apply_copper from its receipt (reply receipt_path): native "
      "restore of the sidecar backup only while the board still has the written bytes (else COPPER_RESTORE_BOARD_CHANGED), "
      "then the last-applied state goes back to its prior content.",
@@ -759,7 +765,17 @@ def _etch_apply_copper(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict
                                     state=arguments.get("state"), work_dir=arguments.get("work_dir"),
                                     drc=arguments.get("drc", True), drc_mode=arguments.get("drc_mode", "report"),
                                     drc_allowed_new=None if arguments.get("drc_allowed_new") is None else int(arguments["drc_allowed_new"]),
-                                    partial=bool(arguments.get("partial", False)))
+                                    partial=bool(arguments.get("partial", False)),
+                                    checkpoint_keep=int(arguments.get("checkpoint_keep", 10)))
+
+
+def _etch_rollback_copper(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Twin of `etch rollback-copper` (same functions, same reply)."""
+    from . import copper_checkpoint
+    if arguments.get("list"):
+        return copper_checkpoint.listing(arguments["state"])
+    return copper_checkpoint.rollback(bridge, arguments["state"], checkpoint=arguments.get("checkpoint"),
+                                      force=bool(arguments.get("force", False)))
 
 
 def _etch_restore_copper(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -2360,6 +2376,7 @@ class McpServer:
             "etch_plan_copper": lambda: _offline_report(lambda: _etch_plan_copper(arguments)),
             "etch_apply_copper": lambda: _etch_apply_copper(self.bridge, arguments),
             "etch_restore_copper": lambda: _etch_restore_copper(self.bridge, arguments),
+            "etch_rollback_copper": lambda: _etch_rollback_copper(self.bridge, arguments),
             "etch_cross_probe": lambda: self.bridge.call("design.cross_probe.inspect", _host_paths(
                 {key: value for key, value in arguments.items() if value is not None}, "project_path", "pcb_path")),
             "etch_process_policy_inspect": lambda: self.bridge.call("system.process_policy.inspect", arguments),

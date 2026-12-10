@@ -2196,6 +2196,14 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     copper_a.add_argument("--drc-allowed-new", type=int, default=None, help="gate only: uncovered new rows still accepted")
     copper_a.add_argument("--partial", action="store_true", help="Land the nets that pass; failing nets come back as failed_nets (board-level failures still roll back)")
 
+    copper_a.add_argument("--checkpoint-keep", type=int, default=10, help="Checkpoints kept beside --state after clean steps (0: none)")
+
+    copper_k = sub.add_parser("rollback-copper", help="Roll copper + state back to the last clean checkpoint (hash-verified)")
+    copper_k.add_argument("--state", required=True, help="Last-applied copper state file the checkpoints belong to")
+    copper_k.add_argument("--checkpoint", help="Checkpoint id (default: the last one)")
+    copper_k.add_argument("--force", action="store_true", help="Discard a board change made outside etch since the last step")
+    copper_k.add_argument("--list", action="store_true", help="List the kept checkpoints; no board call")
+
     copper_r = sub.add_parser("restore-copper", help="Undo one apply-copper from its receipt (hash-checked backup restore + state reset)")
     copper_r.add_argument("--receipt", required=True, help="Receipt file of the apply (reply receipt_path)")
 
@@ -2999,7 +3007,17 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 value = copper_apply.apply_files(bridge, args.path, args.plan, args.plan_hash, args.desired, state=args.state,
                                                  work_dir=args.work_dir, drc=not args.no_drc,
                                                  drc_mode=args.drc_mode, drc_allowed_new=args.drc_allowed_new,
-                                                 partial=args.partial)
+                                                 partial=args.partial, checkpoint_keep=args.checkpoint_keep)
+            except copper_apply.CopperApplyError as exc:
+                ux.emit_error({"error": {"code": exc.code, "message": str(exc), "details": exc.details}})
+                return 2
+            _print(value)
+            return 0
+        if args.command == "rollback-copper":
+            from . import copper_apply, copper_checkpoint
+            try:
+                value = copper_checkpoint.listing(args.state) if args.list else \
+                    copper_checkpoint.rollback(bridge, args.state, checkpoint=args.checkpoint, force=args.force)
             except copper_apply.CopperApplyError as exc:
                 ux.emit_error({"error": {"code": exc.code, "message": str(exc), "details": exc.details}})
                 return 2

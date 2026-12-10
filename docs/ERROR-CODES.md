@@ -52,6 +52,12 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
 | `COORD_UNREPRESENTABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `COPPER_ACCEPTED_INVALID` | no | none: every accepted_drc entry in the IR needs rule, reason and address or object; fix the IR |
+| `COPPER_CHECKPOINT_BOARD_DIRTY` | no | none: the board changed since the last etch copper step; pull + plan-copper to see the diff, or pass force to discard the change |
+| `COPPER_CHECKPOINT_BYTES_MISSING` | no | none: no native backup holds that checkpoint's board bytes (the board was edited outside etch after it); pull + plan-copper instead |
+| `COPPER_CHECKPOINT_NONE` | no | none: no checkpoint yet; checkpoints are kept after clean apply-copper steps run with --state |
+| `COPPER_CHECKPOINT_NOT_FOUND` | no | none: no checkpoint with that id; rollback-copper --list shows the kept ones |
+| `COPPER_CHECKPOINT_STATE_INVALID` | no | none: the checkpoint index or state copy is unreadable or changed; list the checkpoints and pick another, or re-pull and re-plan |
+| `COPPER_CHECKPOINT_VERIFY_FAILED` | no | none: the rolled-back board or state does not hash to the checkpoint; pull + plan-copper and report it |
 | `COPPER_DRC_ACCEPTED_INVALID` | no | none: drc_accepted is a list of {rule, object} strings; fix the entries |
 | `COPPER_DRC_ALLOWED_INVALID` | no | none: drc_allowed_new must be an integer >= 0 |
 | `COPPER_DRC_MODE_CONFLICT` | no | none: drc_allowed_new is a gate-only alias; pass drc_mode gate or list the rows in the IR's accepted_drc |
