@@ -29,25 +29,32 @@ internal static class CmpLibCreateActions
         var manager = ComponentLib.GlobalVars.CmplibManager
             ?? throw new ApiException(422, "LIBRARY_CMPLIB_NOT_AVAILABLE", "the component library manager is not loaded in this Altium instance");
         return CmpLibCreateCore.Publish(outDir, name, requested,
-            temp => Save(client, manager, requested, temp),
+            (temp, stage) => Save(client, manager, requested, temp, stage),
             temp => ReadBack(manager, temp));
     }
 
     // Route (b), main 05:25: SaveToFile on a detached set returned false on par3 (CMPLIB-SAVE2). Create a component-library
     // document with the explicit temp file name, attach the populated set, save it under that same name (no Save As
     // dialog), and always close the document afterwards. The document owns the set, so it is not destroyed here.
-    private static bool Save(IClient client, IComponentLibraryManager manager, IReadOnlyList<CmpLibComponentSpec> requested, string temp)
+    // CMPLIB-SAVE4: each native step enters a named stage so a native fault names the step in details.stage.
+    private static bool Save(IClient client, IComponentLibraryManager manager, IReadOnlyList<CmpLibComponentSpec> requested, string temp,
+        CmpLibSaveStage stage)
     {
+        stage.Enter("create document");
         var document = manager.CreateComponentLibrary(temp)
             ?? throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", "CreateComponentLibrary returned no document: " + temp);
         try
         {
+            stage.Enter("get component set");
             var set = document.GetComponentSet();
             var attach = set is null;
+            if (attach)
+                stage.Enter("create component set");
             set ??= manager.CreateComponentSet()
                 ?? throw new ApiException(422, "LIBRARY_CMPLIB_NOT_AVAILABLE", "CreateComponentSet returned no set");
             if (requested.Count > 0)
             {
+                stage.Enter("add components");
                 var top = set.TopGroup()
                     ?? throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", "the new component set has no top group");
                 var required = set.RequiredParameters()
@@ -56,16 +63,29 @@ internal static class CmpLibCreateActions
                     AddDefinition(manager, top, required, spec);
             }
             if (attach)
+            {
+                stage.Enter("set component set");
                 document.SetComponentSet(set);
+            }
+            stage.Enter("save");
             return document.DoSafeChangeFileNameAndSave(temp, "");
         }
         finally
         {
-            CloseCreated(client, document, temp);
+            CloseCreated(client, document, temp, stage);
         }
     }
 
-    private static void CloseCreated(IClient client, IComponentLibraryDocument document, string temp)
+    // A fault while closing reports stage "close"; a clean close restores the stage of the step that ran before it.
+    private static void CloseCreated(IClient client, IComponentLibraryDocument document, string temp, CmpLibSaveStage stage)
+    {
+        var before = stage.Name;
+        stage.Enter("close");
+        CloseOpen(client, document, temp);
+        stage.Enter(before);
+    }
+
+    private static void CloseOpen(IClient client, IComponentLibraryDocument document, string temp)
     {
         try { IClientHelper.CloseDocument(client, document); } catch (Exception) { /* not registered with the client */ }
         for (var i = 0; i < 3; i++)

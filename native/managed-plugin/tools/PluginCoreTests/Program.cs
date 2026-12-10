@@ -375,6 +375,26 @@ Case("cmplib_create_save_false_fails", () =>
     return code == "LIBRARY_CMPLIB_SAVE_FAILED" && Directory.GetFileSystemEntries(output).Length == 0
         && name.StartsWith("etchtmp", StringComparison.Ordinal) && name.Count(c => c == '.') == 1;
 });
+Case("cmplib_create_save_failed_names_the_stage", () =>
+{
+    var output = Fresh("cmp");
+    ApiException? thrown = null;
+    try
+    {
+        CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(("A", "Value", "1")),
+            (temp, stage) => { stage.Enter("set component set"); throw new InvalidOperationException("Access violation"); },
+            temp => CmpSpecs());
+    }
+    catch (ApiException error) { thrown = error; }
+    var details = thrown is null ? default : JsonSerializer.SerializeToElement(thrown.Details);
+    var falseStage = "";
+    try { CmpLibCreateCore.Publish(output, "Parts.CmpLib", CmpSpecs(), (temp, stage) => { stage.Enter("save"); return false; }, temp => CmpSpecs()); }
+    catch (ApiException error) { falseStage = JsonSerializer.SerializeToElement(error.Details).GetProperty("stage").GetString() ?? ""; }
+    return thrown?.Code == "LIBRARY_CMPLIB_SAVE_FAILED" && thrown.Message.Contains("stage set component set", StringComparison.Ordinal)
+        && thrown.Message.Contains("Access violation", StringComparison.Ordinal)
+        && details.GetProperty("stage").GetString() == "set component set" && falseStage == "save"
+        && Directory.GetFileSystemEntries(output).Length == 0;
+});
 Case("cmplib_create_load_failed_deletes_temp", () =>
 {
     var output = Fresh("cmp");

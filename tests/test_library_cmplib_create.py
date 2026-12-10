@@ -91,9 +91,25 @@ def test_cmplib_create_document_route_names_saves_and_closes() -> None:
                    'document.DoSafeChangeFileNameAndSave(temp, "")', "IClientHelper.CloseDocument(client, document)",
                    "IClientHelper.GetDocumentByPath(client, temp)"):
         assert member in action, member
-    assert re.search(r"finally\s*\{\s*CloseCreated\(client, document, temp\);", action)
+    assert re.search(r"finally\s*\{\s*CloseCreated\(client, document, temp, stage\);", action)
     assert '"library.cmplib.create.apply" => CmpLibCreateActions.Create(client, parameters)' in (ACTION_FILE.parent / "ManagedActions.cs").read_text(encoding="utf-8")
     assert "SaveToFile" not in core and "cmplib_manager_document" in core
+
+
+def test_cmplib_create_save_failed_names_the_native_stage() -> None:
+    """CMPLIB-SAVE4 (main 05:54): route (b) raised an access violation in UnifiedComponent.DLL on par3 with no clue
+    which native step failed. Every native step of the save path enters a named stage; LIBRARY_CMPLIB_SAVE_FAILED
+    carries it in details.stage and in the message."""
+    action = ACTION_FILE.read_text(encoding="utf-8")
+    core = CORE_FILE.read_text(encoding="utf-8")
+    stages = ("create document", "get component set", "create component set", "add components",
+              "set component set", "save", "close")
+    for stage in stages:
+        assert f'stage.Enter("{stage}")' in action, stage
+    assert action.index('stage.Enter("create document")') < action.index("manager.CreateComponentLibrary(temp)")
+    assert action.index('stage.Enter("save")') < action.index('document.DoSafeChangeFileNameAndSave(temp, "")')
+    assert "internal sealed class CmpLibSaveStage" in core
+    assert re.search(r'"LIBRARY_CMPLIB_SAVE_FAILED",[^;]*stage\.Name[^;]*new \{ stage = stage\.Name \}', core)
 
 
 def test_cmplib_create_derived_errors_complete() -> None:

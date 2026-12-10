@@ -110,7 +110,13 @@ internal static class CmpLibCreateCore
         Path.Combine(Path.GetDirectoryName(target)!, "etchtmp" + Guid.NewGuid().ToString("N")[..12] + ".CmpLib");
 
     internal static object Publish(string outDir, string name, IReadOnlyList<CmpLibComponentSpec> requested,
-        Func<string, bool> save, Func<string, IReadOnlyList<CmpLibComponentSpec>?> readBack)
+        Func<string, bool> save, Func<string, IReadOnlyList<CmpLibComponentSpec>?> readBack) =>
+        Publish(outDir, name, requested, (temp, _) => save(temp), readBack);
+
+    /// <summary>CMPLIB-SAVE4: the save callback enters a named stage before each native step; a failed save reports
+    /// that stage in LIBRARY_CMPLIB_SAVE_FAILED details.stage and in the message.</summary>
+    internal static object Publish(string outDir, string name, IReadOnlyList<CmpLibComponentSpec> requested,
+        Func<string, CmpLibSaveStage, bool> save, Func<string, IReadOnlyList<CmpLibComponentSpec>?> readBack)
     {
         if (!Directory.Exists(outDir))
             throw new ApiException(404, Code, "out_dir does not exist: " + outDir);
@@ -122,13 +128,18 @@ internal static class CmpLibCreateCore
         try
         {
             bool saved;
-            try { saved = save(temp); }
+            var stage = new CmpLibSaveStage();
+            try { saved = save(temp, stage); }
+            catch (ApiException error) when (error.Code == "LIBRARY_CMPLIB_SAVE_FAILED" && error.Details is null)
+            {
+                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": stage " + stage.Name + ": " + error.Message, new { stage = stage.Name });
+            }
             catch (Exception error) when (error is not ApiException)
             {
-                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": " + error.Message);
+                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": stage " + stage.Name + ": " + error.Message, new { stage = stage.Name });
             }
             if (!saved)
-                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": the native save returned false");
+                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": stage " + stage.Name + ": the native save returned false", new { stage = stage.Name });
             if (!File.Exists(temp))
                 throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_NO_FILE", target + ": the native save returned true but wrote no file at " + temp);
             var actual = readBack(temp)
@@ -165,4 +176,12 @@ internal static class CmpLibCreateCore
             authority = "AD26 ComponentLib.IComponentLibraryManager.CreateComponentLibrary(temp) + SetComponentSet + IServerDocument.DoSafeChangeFileNameAndSave(temp), document closed; reloaded with LoadFromFile on a fresh set and compared before an atomic move (no overwrite)"
         };
     }
+}
+
+/// <summary>The native step of the CmpLib save path that is running (CMPLIB-SAVE4); "none" before the first step.</summary>
+internal sealed class CmpLibSaveStage
+{
+    internal string Name { get; private set; } = "none";
+
+    internal void Enter(string name) => Name = name;
 }
