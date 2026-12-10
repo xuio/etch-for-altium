@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
-from . import drawing_profile
+from . import drawing_profile, sch_layout_lint
 from .drawing_profile import DrawingProfile
 
 MIL = 10_000
@@ -189,7 +189,8 @@ def passive_visible_parameters(prefix: str, parameters: dict[str, str], profile:
 
 
 def lint(primitives: list[dict], svg_text: str | None = None, *, title_fields: tuple[str, ...] | None = None,
-         profile: DrawingProfile | None = None) -> dict:
+         profile: DrawingProfile | None = None, symbols: dict[str, dict] | None = None, sheet_name: str = "") -> dict:
+    """Sheet layout contract; ``advisory`` adds the SCH-LINT2B layout rows (never counted, never blocking)."""
     p = profile or drawing_profile.active()
     sheet = p.get("sheet")
     grid = int(sheet["grid_mil"]) * MIL
@@ -271,14 +272,18 @@ def lint(primitives: list[dict], svg_text: str | None = None, *, title_fields: t
     errors = sum(1 for finding in findings if finding.severity == "error")
     return {"status": "clean" if errors == 0 else "violations", "errors": errors,
             "warnings": len(findings) - errors, "findings": [finding.as_dict() for finding in findings],
+            "advisory": sch_layout_lint.advisory(primitives, symbols, sheet=sheet_name, profile=p),
             "profile": p.identity()}
 
 
 def format_findings(report: dict) -> list[str]:
     lines = [f"{finding['severity']}: {finding['rule']} {finding['message']} ({', '.join(finding['objects'])})"
              for finding in report["findings"]]
+    lines += [f"advisory: {row['kind']} {row['message']} at ({row['location']['x_mil']:g}, {row['location']['y_mil']:g}) mil; "
+              f"fix: {row['fix']}" for row in report.get("advisory") or []]
     checks = "" if report.get("text_checks", True) else " (no --svg: text checks skipped)"
     profile = report.get("profile") or {}
     rules_used = f" [drawing profile {profile['name']} {profile['hash'][:12]}]" if profile else ""
-    lines.append(f"{report['errors']} error(s), {report['warnings']} warning(s){checks}{rules_used}")
+    advisory = f", {len(report['advisory'])} advisory row(s)" if report.get("advisory") else ""
+    lines.append(f"{report['errors']} error(s), {report['warnings']} warning(s){advisory}{checks}{rules_used}")
     return lines

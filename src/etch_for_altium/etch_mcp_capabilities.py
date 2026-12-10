@@ -1702,7 +1702,7 @@ VERBS: dict[str, dict] = {
     'release verify': _d('read', {"bundle": "input-path"}),
     'evidence sync-verify': _d('read', {"artifact": "input-path"}),
     'lint': _d('write-design', {"drawing_profile": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
-                                "path": "input-path", "svg": "input-path"}),
+                                "path": "input-path", "svg": "input-path", "symbols": "input-path"}),
     'ibis-check': _d('read', {"component": "value", "file": "input-path", "pins": "value"}),
     'cam compare': _d('read', {"fab": "input-path", "ipc356": "input-path", "no_cache": "value", "resolution_nm": "value",
                                "source": "input-path"}),
