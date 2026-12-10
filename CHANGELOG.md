@@ -240,6 +240,16 @@ which always share one version number.
   `workspace.inspect` no longer fails with a 500 "not implemented" while one is open: the two document fields
   Altium's harness document adapter does not implement (`primary_implementation`, `harness_connector_count`)
   read null. Docs: wiring a WirDoc that an open `.PrjHar` owns is supported; a `.PrjPcb` stays 422 with the reason.
+- `pcb.connectivity.apply` `assign-copper-nets` keeps free route copper without a unique id (B11-ASSIGN-READBACK): the
+  re-net added such tracks to the net's member list (`net.AddPCBObject`) and the save dropped them, so the apply rolled
+  back with CONNECTIVITY_READBACK_MISMATCH (no shape near the planned key after reopen); with `SetState_Net` alone the
+  track survived but lost its net on save, also with a minted unique id plus net member. Such copper
+  (`NetEditRulesCore.RecreateForNet`) (free tracks and arcs) is now replaced by a new object of the same geometry whose net is set before `board.AddPCBObject`; pads and
+  identified primitives still take `SetState_Net` plus net member (`NetEditRulesCore.AddToNetMembers`). The receipt lists
+  each re-netted primitive (`renetted`: old and new identity keys, net in memory before the save).
+  AD26 splits such a replica where another track ends on it (live B11-FIX4): the readback accepts a planned straight
+  track whose collinear pieces tile its rectangle and all carry the net (`NetEditRulesCore.SplitPieces`); a rolled-back
+  apply's `memory_before_save` lists the copper found in each re-netted object's rectangle (`in_rect`).
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
   The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
   from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes

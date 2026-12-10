@@ -323,7 +323,7 @@ internal static class PcbConvertActions
             board.AddPCBObject(value);
             if (family is ("via" or "pad") && net is not null)
             {
-                ConnectivityActions.Reassign(value, net);
+                ConnectivityActions.Reassign(board, value, net, []);
                 touchedNets.Add(net.GetState_Name());
             }
         }

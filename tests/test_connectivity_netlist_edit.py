@@ -270,6 +270,50 @@ def test_assign_copper_nets_assigns_tracks_vias_and_pads_only(tmp_path: Path) ->
     assert [supported(f) for f in ("arc", "fill", "region", "")] == [False, False, False, False]
 
 
+def test_reassign_adds_only_identified_or_component_primitives_to_net_members(tmp_path: Path) -> None:
+    # Live B11-ASSIGN-READBACK (PCB-LIVE2): net.AddPCBObject on free route copper without a unique id (outline tracks)
+    # made the save drop the tracks; the reopened board had no shape within 1000 coords. Such copper keeps its net by
+    # SetState_Net alone; pads (component members, #60) and identified primitives still join the member list.
+    def add(has_uid, in_component, member):
+        return rules(tmp_path, {"op": "net-member-add", "has_unique_id": has_uid, "in_component": in_component, "member": member})["add"]
+    assert add(False, False, False) is False
+    assert add(True, False, False) is True
+    assert add(False, True, False) is True
+    assert add(True, True, False) is True
+    assert [add(u, c, True) for u in (False, True) for c in (False, True)] == [False] * 4
+
+
+def test_reassign_recreates_free_copper_without_a_unique_id(tmp_path: Path) -> None:
+    # Live B11-FIX1/FIX2: free route copper without a unique id kept its geometry but lost the net on save, with
+    # SetState_Net alone and with a minted id plus net member (Idea B, refuted). B11-FIX3 (Idea A): such copper is
+    # replaced by a replica whose net is set before board.AddPCBObject (the canonical creation order).
+    def recreate(has_uid, in_component):
+        return rules(tmp_path, {"op": "net-member-recreate", "has_unique_id": has_uid, "in_component": in_component})["recreate"]
+    assert recreate(False, False) is True
+    assert recreate(True, False) is False and recreate(False, True) is False and recreate(True, True) is False
+    conn = (ROOT / "native/managed-plugin/src/Etch.Plugin/ConnectivityActions.cs").read_text(encoding="utf-8")
+    assert "MintUniqueId" not in conn and "board.RemovePCBObject(primitive);" in conn
+
+
+def test_readback_accepts_a_track_split_into_collinear_pieces(tmp_path: Path) -> None:
+    # Live B11-FIX4 (par4): the replica of a straight track that another track ends on came back from
+    # board.AddPCBObject as two collinear tracks split at that point, both with the assigned net; the readback looked
+    # for the planned single-track key and failed. Pieces that tile the planned rectangle (same minor-axis bounds,
+    # inside it, no gap) stand in for it; a diagonal track, a gap or an off-axis piece do not.
+    tid = "track@1:42194253,48650945,42667953,48690315"
+    def pieces(rects, id=tid):
+        return rules(tmp_path, {"op": "split-pieces", "id": id, "rects": rects})["pieces"]
+    left, right = [42194253, 48650945, 42450788, 48690315], [42411418, 48650945, 42667953, 48690315]
+    assert pieces([left, right]) == [0, 1]
+    assert pieces([[42381103, 48424410, 42481103, 48720630], right, left]) == [1, 2]
+    assert pieces([left]) is None and pieces([right]) is None
+    assert pieces([left, [42460000, 48650945, 42667953, 48690315]]) is None
+    assert pieces([left, [42411418, 48650900, 42667953, 48690315]]) is None
+    assert pieces([[0, 0, 50, 50], [40, 40, 100, 100]], "track@1:0,0,100,100") is None
+    conn = (ROOT / "native/managed-plugin/src/Etch.Plugin/ConnectivityActions.cs").read_text(encoding="utf-8")
+    assert "ProviderData.NetEditRulesCore.SplitPieces(" in conn
+
+
 def test_apply_refuses_free_shape_assignments_before_any_write() -> None:
     conn = (ROOT / "native/managed-plugin/src/Etch.Plugin/ConnectivityActions.cs").read_text(encoding="utf-8")
     assert "unsupported_free_shape = rows.Where(v => !ProviderData.NetEditRulesCore.AssignSupported(v.family))" in conn

@@ -372,6 +372,8 @@ internal static class ConnectivityActions
             var applied = new List<object>();
             var touchedNets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var reanalyzedNets = Array.Empty<string>();
+            var renetted = new List<Renetted>();
+            var memory = Array.Empty<object>();
             var preprocessed = false;
             try
             {
@@ -382,7 +384,7 @@ internal static class ConnectivityActions
                 {
                     var operation = operations[index];
                     phase = RequiredString(operation, "kind");
-                    ApplyOperation(server, board, operation, touchedNets, effects[index]);
+                    ApplyOperation(server, board, operation, touchedNets, effects[index], renetted);
                     applied.Add(new
                     {
                         kind = phase,
@@ -396,6 +398,8 @@ internal static class ConnectivityActions
                 // (PcbConnectionLines.ValidateNetsForSave analyses the touched nets and every net that owns a connection object).
                 phase = "connectivity";
                 reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets);
+                // In-memory readback before the save (B11-FIX3): does each re-netted primitive still carry its net here?
+                memory = MemoryReadback(board, renetted);
                 phase = "postprocess";
                 server.PostProcess();
                 preprocessed = false;
@@ -409,7 +413,11 @@ internal static class ConnectivityActions
             phase = "reopen";
             _ = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", path);
             phase = "readback";
-            ValidatePostconditions(Objects(Board(path)), operations, effects);
+            try { ValidatePostconditions(Objects(Board(path)), operations, effects); }
+            catch (ApiException mismatch) when (mismatch.Code == "CONNECTIVITY_READBACK_MISMATCH")
+            {
+                throw new ApiException(mismatch.HttpStatus, mismatch.Code, mismatch.Message, new { readback = mismatch.Details, memory_before_save = memory }, mismatch);
+            }
             return new
             {
                 status = "applied",
@@ -421,6 +429,7 @@ internal static class ConnectivityActions
                 applied_count = applied.Count,
                 applied,
                 reanalyzed_nets = reanalyzedNets,
+                renetted = memory,
                 authority = "AD26 typed mutation, connectivity rebuild, safe-save, close/reopen readback and rollback"
             };
         }
@@ -769,7 +778,7 @@ internal static class ConnectivityActions
                     break;
             }
     }
-    private static void ApplyOperation(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, HashSet<string> touchedNets, JsonElement effect)
+    private static void ApplyOperation(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, HashSet<string> touchedNets, JsonElement effect, List<Renetted> renetted)
     {
         var objects = Objects(board);
         var kind = RequiredString(op, "kind");
@@ -783,7 +792,7 @@ internal static class ConnectivityActions
                 if (Nets(objects).SingleOrDefault(v => string.Equals(v.GetState_Name(), name, StringComparison.OrdinalIgnoreCase)) is not { } from)
                     continue;
                 foreach (var member in objects.Where(v => v.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject") && string.Equals(NetName(v), from.GetState_Name(), StringComparison.OrdinalIgnoreCase)).ToArray())
-                    Reassign(member, into);
+                    Reassign(board, member, into, renetted);
                 touchedNets.Remove(from.GetState_Name());
                 board.RemovePCBObject(from);
             }
@@ -808,7 +817,7 @@ internal static class ConnectivityActions
                 var net = FindNet(objects, row.GetProperty("net").GetString()!);
                 touchedNets.Add(net.GetState_Name());
                 foreach (var primitive in byId.TryGetValue(row.GetProperty("id").GetString()!, out var list) ? list : throw new ApiException(404, "PRIMITIVE_NOT_FOUND", row.GetProperty("id").GetString() ?? ""))
-                    Reassign(primitive, net);
+                    Reassign(board, primitive, net, renetted);
             }
             return;
         }
@@ -843,7 +852,7 @@ internal static class ConnectivityActions
             if (NetName(primitive) is { Length: > 0 } previous)
                 touchedNets.Add(previous);
             touchedNets.Add(net.GetState_Name());
-            Reassign(primitive, net);
+            Reassign(board, primitive, net, renetted);
             return;
         }
         if (kind is "upsert-net-class" or "upsert-component-class")
@@ -1013,7 +1022,16 @@ internal static class ConnectivityActions
                     // A shape keyed by geometry at plan time can carry a unique id after save/reopen: find it by family, layer and
                     // bounding rectangle (unique match within 4 coords).
                     var shape = byId.TryGetValue(id, out var list) ? list : ProviderData.NetEditRulesCore.ShapeGeometry(id) is { } key ? ShapesAt(objects, key, 4) : [];
-                    var actual = shape.Count == 1 ? shape.Select(NetName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : [];
+                    // A straight track the apply split into collinear pieces (B11-FIX4) reads back through its pieces.
+                    var split = false;
+                    if (shape.Count != 1 && ProviderData.NetEditRulesCore.ShapeGeometry(id) is { Family: "track" } planned)
+                    {
+                        var tracks = objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject") && v.Internal_GetState_Layer() == planned.Layer).ToArray();
+                        var rects = tracks.Select(v => PCB.IPCB_PrimitiveHelper.BoundingRectangle(v) is var r ? new long[] { r.X1, r.Y1, r.X2, r.Y2 } : []).ToList();
+                        if (ProviderData.NetEditRulesCore.SplitPieces(planned, rects) is { } pieces)
+                            (shape, split) = (pieces.Select(i => tracks[i]).ToList(), true);
+                    }
+                    var actual = shape.Count == 1 || split ? shape.Select(NetName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : [];
                     if (actual.Length != 1 || !string.Equals(actual[0], row.GetProperty("net").GetString(), StringComparison.OrdinalIgnoreCase))
                         throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new
                         {
@@ -1098,33 +1116,101 @@ internal static class ConnectivityActions
         return array.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()! : throw new ApiException(400, "STRING_ARRAY_REQUIRED", name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
     private static string OperationTarget(JsonElement op) => JsonFields.String(op, "name") ?? JsonFields.String(op, "designator") ?? JsonFields.String(op, "primitive_unique_id") ?? JsonFields.String(op, "into") ?? JsonFields.String(op, "from") ?? "";
-    /// <summary>Re-nets one primitive. AD26 writes a primitive's net from the nets' member lists: SetState_Net alone on a pad
+    /// <summary>A primitive re-netted by an apply: its identity key before, the object that now carries the net (the
+    /// replica when it was recreated) and the net it should have.</summary>
+    internal sealed record Renetted(string? Old, PCB.IPCB_Primitive Value, string Net, bool Recreated);
+
+    /// <summary>Re-nets one primitive. AD26 writes a pad's net from the nets' member lists: SetState_Net alone on a pad
     /// that had no net leaves it outside every net, the save drops the net and the reopened pad has none
     /// (CONNECTIVITY_READBACK_MISMATCH). The net's own AddPCBObject makes it a member, as the footprint update does when it
-    /// restores pad nets. Route copper often has no unique id: membership is then checked by reference.</summary>
-    internal static void Reassign(PCB.IPCB_Primitive primitive, PCB.IPCB_Net net)
+    /// restores pad nets. Free copper without a unique id (NetEditRulesCore.RecreateForNet) is replaced instead: live
+    /// B11-FIX1/FIX2 such a track lost its net on save with SetState_Net alone and with a minted id plus net member, and
+    /// was dropped after AddPCBObject without an id. The replica gets its net before board.AddPCBObject, the canonical
+    /// creation order of new copper. Returns the object that carries the net.</summary>
+    internal static PCB.IPCB_Primitive Reassign(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, PCB.IPCB_Net net, List<Renetted> renetted)
     {
+        var inComponent = primitive.GetState_InComponent();
+        var hasUniqueId = !string.IsNullOrEmpty(primitive.GetState_UniqueId());
+        var old = ProviderData.NetEditRulesCore.MemberKey(primitive.GetState_UniqueId(), PcbConvertActions.GeoKey(primitive));
+        if (ProviderData.NetEditRulesCore.RecreateForNet(hasUniqueId, inComponent) && Replica(primitive) is { } copy)
+        {
+            copy.SetState_Net(net);
+            board.RemovePCBObject(primitive);
+            board.AddPCBObject(copy);
+            renetted.Add(new Renetted(old, copy, net.GetState_Name(), true));
+            return copy;
+        }
         primitive.BeginModify();
         primitive.SetState_Net(net);
         primitive.EndModify();
-        if (!(string.IsNullOrEmpty(primitive.GetState_UniqueId()) ? IsNetMemberByReference(net, primitive) : IsNetMember(net, primitive)))
+        if (ProviderData.NetEditRulesCore.AddToNetMembers(hasUniqueId, inComponent, (hasUniqueId || inComponent) && IsNetMember(net, primitive)))
             ((PCB.IPCB_Group)net).AddPCBObject(primitive);
-    }
-    private static bool IsNetMemberByReference(PCB.IPCB_Net net, PCB.IPCB_Primitive primitive)
-    {
-        var group = (PCB.IPCB_Group)net;
-        var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create(group) ?? throw new ApiException(422, "NET_MEMBER_ITERATOR_UNAVAILABLE", net.GetState_Name());
-        try
-        {
-            iterator.SetState_FilterAll();
-            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                if (ReferenceEquals(value, primitive))
-                    return true;
-        }
-        finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
-        return false;
+        renetted.Add(new Renetted(old, primitive, net.GetState_Name(), false));
+        return primitive;
     }
 
+    /// <summary>A new free track or arc with the geometry, layer and width of <paramref name="primitive"/>, not yet on the
+    /// board; null for other kinds (they keep the in-place path).</summary>
+    private static PCB.IPCB_Primitive? Replica(PCB.IPCB_Primitive primitive)
+    {
+        var id = primitive.Internal_GetState_ObjectID();
+        var isTrack = id == (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject");
+        if (!isTrack && id != (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject"))
+            return null;
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
+        var value = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, isTrack ? AltiumEnum.Value<PCB.TObjectId>("eTrackObject") : AltiumEnum.Value<PCB.TObjectId>("eArcObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default"))
+            ?? throw new ApiException(422, "PRIMITIVE_RECREATE_FAILED", isTrack ? "track" : "arc");
+        value.SetState_Layer(primitive.Internal_GetState_Layer());
+        if (isTrack)
+        {
+            var (from, to) = ((PCB.IPCB_Track)primitive, (PCB.IPCB_Track)value);
+            to.SetState_X1(from.GetState_X1()); to.SetState_Y1(from.GetState_Y1());
+            to.SetState_X2(from.GetState_X2()); to.SetState_Y2(from.GetState_Y2());
+            to.SetState_Width(from.GetState_Width());
+        }
+        else
+        {
+            var (from, to) = ((PCB.IPCB_Arc)primitive, (PCB.IPCB_Arc)value);
+            to.SetState_CenterX(from.GetState_CenterX()); to.SetState_CenterY(from.GetState_CenterY());
+            to.SetState_Radius(from.GetState_Radius()); to.SetState_LineWidth(from.GetState_LineWidth());
+            to.SetState_StartAngle(from.GetState_StartAngle()); to.SetState_EndAngle(from.GetState_EndAngle());
+        }
+        return value;
+    }
+
+    /// <summary>Per re-netted primitive: old and new identity keys, the net it carries in memory and whether the board
+    /// iteration finds copper at its geometry with the expected net (read right after ValidateNetsForSave, before save).</summary>
+    private static object[] MemoryReadback(PCB.IPCB_Board board, List<Renetted> renetted)
+    {
+        if (renetted.Count == 0) return [];
+        var keys = renetted.Select(r => PcbConvertActions.GeoKey(r.Value)).ToHashSet(StringComparer.Ordinal);
+        var all = Objects(board);
+        var found = all.Select(v => (key: PcbConvertActions.GeoKey(v), net: NetName(v))).Where(v => keys.Contains(v.key)).ToArray();
+        return renetted.Select(r =>
+        {
+            var key = PcbConvertActions.GeoKey(r.Value);
+            var rect = PCB.IPCB_PrimitiveHelper.BoundingRectangle(r.Value);
+            // What the board iteration returns in the re-netted object's rectangle (B11-FIX4): dropped, merged or moved?
+            var near = all.Where(v => v.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject"))
+                .Select(v => (v, b: PCB.IPCB_PrimitiveHelper.BoundingRectangle(v)))
+                .Where(t => t.b.X1 <= rect.X2 && t.b.X2 >= rect.X1 && t.b.Y1 <= rect.Y2 && t.b.Y2 >= rect.Y1 && t.v.Internal_GetState_Layer() == r.Value.Internal_GetState_Layer())
+                .Take(8)
+                .Select(t => new { kind = t.v.Internal_GetState_ObjectID(), key = PcbConvertActions.GeoKey(t.v), net = NetName(t.v), uid = t.v.GetState_UniqueId(), same = ReferenceEquals(t.v, r.Value) || t.v.Equals(r.Value) })
+                .ToArray();
+            var track = AltiumCast.Pcb<PCB.IPCB_Track>(r.Value, "eTrackObject");
+            return (object)new
+            {
+                old = r.Old,
+                @new = ProviderData.NetEditRulesCore.MemberKey(r.Value.GetState_UniqueId(), key),
+                recreated = r.Recreated,
+                expected_net = r.Net,
+                net = NetName(r.Value),
+                on_board_with_net = found.Any(v => v.key == key && string.Equals(v.net, r.Net, StringComparison.OrdinalIgnoreCase)),
+                geometry = track is null ? null : new[] { track.GetState_X1(), track.GetState_Y1(), track.GetState_X2(), track.GetState_Y2(), track.GetState_Width() },
+                in_rect = near,
+            };
+        }).ToArray();
+    }
     /// <summary>What a whole-board operation changes, computed on the board as planned and bound into the plan hash
     /// (merge-nets: moved primitive count; remove-empty-nets: the nets; assign-copper-nets: every assignment and conflict).</summary>
     private static object? Effect(PCB.IPCB_Primitive[] objects, JsonElement op)

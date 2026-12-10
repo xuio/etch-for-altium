@@ -120,6 +120,19 @@ public static class NetEditRulesCore
     /// job (<c>ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED</c>): live NETEDIT5, a netted outline arc was gone after save/reopen.</summary>
     public static bool AssignSupported(string family) => family is "track" or "via" or "pad";
 
+    /// <summary>Whether a re-netted primitive is also added to its net's member list. A component's pad that had no net
+    /// needs it (SetState_Net alone leaves it outside every net and the save drops the net, #60), and so does an identified
+    /// primitive that is not yet a member. Free copper without a unique id (route tracks, outline tracks) must not be added:
+    /// live B11-ASSIGN-READBACK, the save dropped such tracks after net.AddPCBObject and the reopened board had no shape
+    /// within 1000 coords of them; their membership cannot be checked by identity either (no unique id). SetState_Net
+    /// alone keeps their net, as the reconnect actions do.</summary>
+    public static bool AddToNetMembers(bool hasUniqueId, bool inComponent, bool member) => !member && (hasUniqueId || inComponent);
+
+    /// <summary>Whether a re-netted primitive is replaced by a replica that gets its net before board.AddPCBObject: free
+    /// copper without a unique id (outside components). Live B11-FIX1/FIX2: such copper lost its net on save with
+    /// SetState_Net alone and with a minted id plus net member, and net.AddPCBObject dropped it.</summary>
+    public static bool RecreateForNet(bool hasUniqueId, bool inComponent) => !hasUniqueId && !inComponent;
+
     /// <summary>Geometry of a free-copper shape id from the assign-copper-nets plan (<c>family@layer:x1,y1,x2,y2</c>, optional
     /// <c>#n</c> suffix); null for a unique-id key. Readback uses it when the key is gone after save/reopen (live NETEDIT5: a
     /// free arc keyed by geometry at plan time did not resolve after reopen).</summary>
@@ -136,6 +149,32 @@ public static class NetEditRulesCore
         if (!int.TryParse(id[(at + 1)..colon], out var layer) || box.Length != 4 || !box.All(v => long.TryParse(v, out _)))
             return null;
         return new(id[..at], layer, long.Parse(box[0]), long.Parse(box[1]), long.Parse(box[2]), long.Parse(box[3]));
+    }
+
+    /// <summary>Indices of the rectangles that tile the planned straight track <paramref name="key"/> as two or more collinear
+    /// pieces (same minor-axis bounds within <paramref name="tolerance"/>, inside it along the major axis, no gap); null
+    /// otherwise. Live B11-FIX4: AD26 board.AddPCBObject split a re-netted track's replica where another track ends on it,
+    /// so the planned single-track key is gone and its pieces carry the net. A diagonal track (its pieces' rectangles are
+    /// smaller on both axes) never matches.</summary>
+    public static int[]? SplitPieces(ShapeKey key, IReadOnlyList<long[]> rects, long tolerance = 4)
+    {
+        var alongX = key.X2 - key.X1 >= key.Y2 - key.Y1;
+        (long lo, long hi, long minLo, long minHi) Axes(long x1, long y1, long x2, long y2) => alongX ? (x1, x2, y1, y2) : (y1, y2, x1, x2);
+        var want = Axes(key.X1, key.Y1, key.X2, key.Y2);
+        var pieces = rects.Select((r, i) => (i, a: Axes(r[0], r[1], r[2], r[3])))
+            .Where(t => Math.Abs(t.a.minLo - want.minLo) <= tolerance && Math.Abs(t.a.minHi - want.minHi) <= tolerance
+                && t.a.lo >= want.lo - tolerance && t.a.hi <= want.hi + tolerance)
+            .OrderBy(t => t.a.lo).ToArray();
+        if (pieces.Length < 2)
+            return null;
+        var reach = want.lo;
+        foreach (var (_, a) in pieces)
+        {
+            if (a.lo > reach + tolerance)
+                return null;
+            reach = Math.Max(reach, a.hi);
+        }
+        return reach >= want.hi - tolerance ? pieces.Select(t => t.i).Order().ToArray() : null;
     }
 
     /// <summary>Same family and layer and every rectangle edge within <paramref name="tolerance"/> coords.</summary>

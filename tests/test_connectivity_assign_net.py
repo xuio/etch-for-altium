@@ -23,14 +23,20 @@ def test_assign_makes_the_primitive_a_net_member():
     order = [body.index(step) for step in (
         "touchedNets.Add(previous);",
         "touchedNets.Add(net.GetState_Name());",
-        "Reassign(primitive, net);",
+        "Reassign(board, primitive, net, renetted);",
     )]
     assert order == sorted(order)
-    helper = _section(source, "internal static void Reassign(", "private static bool IsNetMemberByReference(")
+    helper = _section(source, "internal static PCB.IPCB_Primitive Reassign(", "private static object? Effect(")
     order = [helper.index(step) for step in (
+        "NetEditRulesCore.RecreateForNet(",
+        "Replica(primitive) is { } copy",
+        "copy.SetState_Net(net);",
+        "board.RemovePCBObject(primitive);",
+        "board.AddPCBObject(copy);",
         "primitive.BeginModify();",
         "primitive.SetState_Net(net);",
         "primitive.EndModify();",
+        "NetEditRulesCore.AddToNetMembers(",
         "IsNetMember(net, primitive)",
         "((PCB.IPCB_Group)net).AddPCBObject(primitive);",
     )]
