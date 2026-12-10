@@ -43,3 +43,26 @@ def main(args: argparse.Namespace) -> int:
         return 2
     print(text)
     return 0
+
+
+CHECK_OPTIONS = ("clearance", "hole_gap", "mask_sliver", "mask_expansion", "via_mask_expansion", "pair_gap",
+                 "pair_max_uncoupled", "tented", "plane_net", "pair", "pair_end", "pair_total", "pad_pairs",
+                 "via_in_pad_ok", "net")
+
+
+def check_main(args: argparse.Namespace) -> int:
+    """`etch copper check`: exit 0 clean, 1 blocking rows, 2 refused input (twin: etch_copper_check)."""
+    import json
+    from . import copper_check
+    from .etch_lengths import LengthError
+    try:
+        value = copper_check.check_files(args.copper, args.context, top=args.top, out=args.out,
+                                         **{k: getattr(args, k) for k in CHECK_OPTIONS})
+    except (copper_check.CopperCheckError, LengthError) as exc:
+        ux.emit_error({"error": {"code": exc.code, "message": str(exc)}})
+        return 2
+    except OSError as exc:
+        ux.emit_error({"error": {"code": "COPPER_CHECK_INPUT_INVALID", "message": str(exc)}})
+        return 2
+    print(json.dumps(value, indent=1))
+    return 0 if value["ok"] else 1

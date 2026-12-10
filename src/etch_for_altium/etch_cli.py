@@ -857,7 +857,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
-                "pcb copper-at": ("input",), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
+                "pcb copper-at": ("input",), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
                 "import": ("path",), "adopt": ("path",), "release verify": ("bundle",), "release review-plan": ("plan",),
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
@@ -1543,8 +1543,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
 
     copper_grp = sub.add_parser("copper", help="Offline copper context for routing lanes: board digest, capped queries, freemap")
     copper_sub = copper_grp.add_subparsers(dest="copper_command", required=True)
-    ctx_help = "pcb.routing.context reply as written (JSON)"
-    cu_help = "etch pull --scope pcb.copper --members reply as written (tracks, arcs, vias)"
+    ctx_help = "Routing context reply as written (JSON: pads, layers, rules)"
+    cu_help = "Copper pull reply with --members, as written (tracks, arcs, vias)"
     digest_p = copper_sub.add_parser("digest", help="~2 kB board digest (layers, rules, parts, nets) or a capped query; no host")
     digest_p.add_argument("context", help=ctx_help)
     digest_p.add_argument("--copper", metavar="COPPER_JSON", help=cu_help)
@@ -1571,6 +1571,33 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     freemap_p.add_argument("--step", dest="step_nm", type=_length_arg("--step"), metavar="LENGTH",
                            help="Row step with a unit; default fits the region in 12 rows")
     freemap_p.add_argument("--out", metavar="FILE", help="Also write the map here")
+    check_p = copper_sub.add_parser("check", help="Offline copper check (native DRC kinds): clearance, via in SMD pad, "
+                                    "hole-to-hole, mask slivers, unrouted nets, diff pairs; capped rows; no host")
+    check_p.add_argument("copper", nargs="+", metavar="COPPER_JSON", help=cu_help + " or a copper IR bundle")
+    check_p.add_argument("--context", action="append", default=[], metavar="JSON",
+                         help="Routing context and/or via-sites reply (pads, layers, rules, mask); repeatable")
+    for flag, what in (("--clearance", "Clearance for every pair (default: per-net context rules, else 0.254mm)"),
+                       ("--hole-gap", "Minimum hole-to-hole gap (default 0.254mm)"),
+                       ("--mask-sliver", "Minimum solder mask sliver (default: context, else 0.254mm)"),
+                       ("--mask-expansion", "Pad mask expansion (default: context, else 0.1016mm)"),
+                       ("--via-mask-expansion", "Via mask expansion (default: context, else the pad expansion)"),
+                       ("--pair-gap", "Diff-pair edge gap counted as coupled (default: the clearance)"),
+                       ("--pair-max-uncoupled", "Max uncoupled length of a pair (through-path)")):
+        check_p.add_argument(flag, metavar="LENGTH", help=what + "; a length with a unit, e.g. 0.15mm")
+    check_p.add_argument("--tented", action=argparse.BooleanOptionalAction, default=None,
+                         help="Treat every via as tented (default: the context's mask.tented; per-via tent_top/bottom)")
+    check_p.add_argument("--plane-net", action="append", default=[], metavar="NET",
+                         help="Net joined by a plane: its drilled objects count as connected; repeatable")
+    check_p.add_argument("--pair", action="append", default=[], metavar="P,N", help="Diff pair to measure; repeatable")
+    check_p.add_argument("--pair-end", action="append", default=[], metavar="NET=PAD_A,PAD_B",
+                         help="Through-path end pads of a pair net (default: the farthest pad pair); repeatable")
+    check_p.add_argument("--pair-total", action="store_true", help="Also report uncoupled over the total length")
+    check_p.add_argument("--pad-pairs", action="store_true", help="Also check pad-to-pad pairs (footprint pads)")
+    check_p.add_argument("--via-in-pad-ok", action="append", default=[], metavar="PAD",
+                         help="Pad whose vias are intended (EP via array): ViasUnderSMD rows non-blocking; repeatable")
+    check_p.add_argument("--net", action="append", default=[], metavar="NET", help="Only these nets; repeatable")
+    check_p.add_argument("--top", type=int, default=5, help="Rows in the reply (default 5, max 50); cut marked")
+    check_p.add_argument("--out", metavar="FILE", help="Also write every row here (JSON)")
     cam_compare_p = cam_sub.add_parser(
         "compare", help="Netlist compare: copper (the fab package's Gerber + NC drill, or the board database) against the "
                         "board's pads or an IPC-D-356 file; lists opens, shorts and pads without copper. Read-only",
@@ -2514,6 +2541,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     try:
         if args.command == "view":
             return _view(args)
+        if args.command == "copper check":
+            from . import etch_copper_digest_cli
+            return etch_copper_digest_cli.check_main(args)
         if args.command in ("copper digest", "copper freemap"):
             from . import etch_copper_digest_cli
             return etch_copper_digest_cli.main(args)

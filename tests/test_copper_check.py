@@ -183,3 +183,37 @@ def test_missing_and_bad_inputs(tmp_path):
     with pytest.raises(copper_check.CopperCheckError) as e:
         copper_check.check_files([])
     assert e.value.code == "COPPER_CHECK_INPUT_INVALID"
+
+
+def _blocking_files(tmp_path):
+    nets = clean_nets()
+    nets["B"] = [tr((2, 2), (2, 0.3)), tr((2, 0.3), (3, 0.3)), tr((3, 0.3), (3, 2))]
+    return write(tmp_path, nets, [pad("A1", "A", 0, 0), pad("A2", "A", 5, 0), pad("B1", "B", 2, 2), pad("B2", "B", 3, 2)])
+
+
+def test_cli_and_mcp_twin_share_reply_and_exit(tmp_path, capsys):
+    """`etch copper check` and etch_copper_check: same reply; CLI exit 0 clean, 1 blocking, 2 refused."""
+    from test_mcp_server import call, daily_server
+    from etch_for_altium import etch_cli
+    server = daily_server(object())[0]
+
+    def first_json(text):
+        return json.JSONDecoder().raw_decode(text[text.index("{"):])[0]
+
+    clean = write(tmp_path, clean_nets(), CLEAN_PADS, name="ok")
+    bad = _blocking_files(tmp_path)
+    for (cp, xp), rc in ((clean, 0), (bad, 1)):
+        mcp = call(server, "etch_copper_check", {"copper": [cp], "context": [xp]})
+        assert not mcp.get("isError") and mcp["value"]["ok"] is (rc == 0)
+        assert etch_cli.main(["copper", "check", cp, "--context", xp]) == rc
+        assert first_json(capsys.readouterr().out) == mcp["value"]
+    cp, xp = bad
+    refused = call(server, "etch_copper_check", {"copper": [cp], "context": [xp], "clearance": "0.15"})
+    assert refused.get("isError") and refused["value"]["error"]["code"] == "BARE_LENGTH"
+    assert etch_cli.main(["copper", "check", cp, "--context", xp, "--clearance", "0.15"]) == 2
+    assert "BARE_LENGTH" in "".join(capsys.readouterr())
+    missing = str(tmp_path / "missing.json")
+    refused = call(server, "etch_copper_check", {"copper": [missing], "context": [xp]})
+    assert refused.get("isError") and refused["value"]["error"]["code"] == "COPPER_CHECK_INPUT_NOT_FOUND"
+    assert etch_cli.main(["copper", "check", missing, "--context", xp]) == 2
+    assert "PATH_NOT_FOUND" in "".join(capsys.readouterr())  # CLI input-path pre-check, as for digest/freemap

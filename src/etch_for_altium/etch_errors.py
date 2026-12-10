@@ -60,6 +60,10 @@ CODES: dict[str, Entry] = {
     "COPPER_INPUT_NOT_FOUND": (False, None, "no file at the resolved path (relative paths resolve against the working "
                                "directory); pass an absolute path"),
     # etch copper digest / freemap (DIGEST-1): offline board context, refused before any output
+    # etch copper check (CHECK-1B): offline copper checker inputs
+    "COPPER_CHECK_INPUT_NOT_FOUND": (False, None, "no copper/context file at the path; pass the replies as written"),
+    "COPPER_CHECK_INPUT_INVALID": (False, None, "pass a pull-copper --members reply (or copper IR) and mm contexts; "
+                                   "pair ends as NET=PAD_A,PAD_B"),
     "DIGEST_INPUT_INVALID": (False, None, "pass the pcb.routing.context reply (and the pull-copper reply) as written"),
     "DIGEST_UNKNOWN_NET": (False, None, "a --nets name is not on the board; use a name from the digest"),
     "DIGEST_UNKNOWN_PART": (False, None, "a --parts designator is not on the board; use one from the digest"),

@@ -67,6 +67,10 @@ which always share one version number.
   in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
 
 ### Added
+- Offline copper check ([docs/COPPER-WORKFLOW.md](docs/COPPER-WORKFLOW.md#copper-check)): `etch copper check`
+  / `etch_copper_check` check pulled copper without Altium and name rows as native DRC kinds (Clearance,
+  ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DanglingVia, DiffPairsRouting with a
+  pad-to-pad through-path uncoupled length); lengths need units; capped rows, `--out` for all; exit 0/1/2.
 - Iterative copper apply (H172, [docs/COPPER-WORKFLOW.md](docs/COPPER-WORKFLOW.md)): `etch apply-copper` /
   `etch_apply_copper` take `--drc-mode report|gate` (default `report`: a new DRC row keeps the write and the reply
   lists the new rows per rule with object, net address and member id; `gate` rolls back on rows outside the IR's
