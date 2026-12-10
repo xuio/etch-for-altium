@@ -202,3 +202,48 @@ def test_mask_and_silk_rules_pull_with_altium_kind_names_and_round_trip():
     assert restored["rules"] == current["rules"]
     for spelling in ("eRule_MinimumSolderMaskSliver", "minimum-solder-mask-sliver", "Minimum Solder Mask Sliver"):
         assert etch_board.expand({"rules": [{"name": "S", "kind": spelling}]})["rules"][0]["kind"] == "minimum-solder-mask-sliver"
+
+
+def _book_with(section: str, field: str, value) -> dict:
+    if section == "rules":
+        return {"rules": [{"name": "C", "kind": "Clearance", "properties": {field: value}}]}
+    if section == "stackup":
+        if field == "thickness":
+            return {"stackup": [{"name": "Core", "dielectric": {"material": "FR-4", "thickness": value}}]}
+        return {"stackup": [{"name": "Top Layer", field: value}]}
+    return {"impedance_profiles": [{"name": "P", field: value}]}
+
+
+BOOK_LENGTHS = ([("rules", name) for name in sorted(etch_board._RULE_LENGTHS)]
+                + [("impedance_profiles", name) for name in sorted(etch_board._PROFILE_LENGTHS)]
+                + [("stackup", "copper_thickness"), ("stackup", "thickness")])
+
+
+@pytest.mark.parametrize("section,field", BOOK_LENGTHS)
+@pytest.mark.parametrize("bare", [0.2, 35, "0.2", " 8 "])
+def test_board_book_refuses_bare_lengths_with_the_field_path(section, field, bare):
+    """H170: every book length is a string with a unit; a bare number is BARE_LENGTH, never an implicit mm."""
+    with pytest.raises(ValueError, match=rf"{field}\b.*has no unit") as caught:
+        etch_board.expand(_book_with(section, field, bare))
+    assert caught.value.code == "BARE_LENGTH"
+
+
+@pytest.mark.parametrize("section,field", BOOK_LENGTHS)
+def test_board_book_reads_unit_strings_as_nm_on_the_altium_grid(section, field):
+    for text, nm in (("0.2mm", 200000), ("8mil", 203200), ("0.0508mm", 50800), ("35um", 35001)):
+        expanded = etch_board.expand(_book_with(section, field, text))
+        row = (expanded["rules"][0]["properties"] if section == "rules" else expanded[section][0])
+        got = row["dielectric"]["height_nm"] if field == "thickness" else row[field + "_nm"]
+        assert got == nm, (field, text, got)
+
+
+@pytest.mark.parametrize("value,code", [(True, "LENGTH_SYNTAX"), ("1e-3mm", "LENGTH_SYNTAX"), ("2ft", "LENGTH_UNIT_UNKNOWN"),
+                                        ("0.0001mil", "QUANTITY_PRECISION"), ("0.2 mm", None)])
+def test_board_book_length_codes(value, code):
+    book = _book_with("rules", "gap", value)
+    if code is None:
+        assert etch_board.expand(book)["rules"][0]["properties"] == {"gap_nm": 200000}
+        return
+    with pytest.raises(ValueError, match=r"rules\[0\]\.properties\.gap \(rule 'C'\)") as caught:
+        etch_board.expand(book)
+    assert caught.value.code == code

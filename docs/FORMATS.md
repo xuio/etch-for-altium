@@ -24,7 +24,7 @@ nanometres). The desired-state graph `org.etch.desired-state` 1.0.0 (`pcb-ir.sch
 
 | Where | Written | Accepted on input |
 |---|---|---|
-| Editable files, PCB side (footprints, board setup, `board.json`) | `"0.3mm"`: the shortest mm decimal that is exactly Altium's value | `mm`, `mil`, `in` (`"12mil"`, `"0.1in"`); a bare number is mm except in library bundles, where it is refused (`BARE_LENGTH`); the integer fields whose name states the unit (`*_internal`/`*_coord` Altium coordinates, `*_nm`) |
+| Editable files, PCB side (footprints, board setup, `board.json`) | `"0.3mm"`: the shortest mm decimal that is exactly Altium's value | `mm`, `mil`, `in` (`"12mil"`, `"0.1in"`); a bare number is refused in board setup and library bundles (`BARE_LENGTH`) and read as mm elsewhere; the integer fields whose name states the unit (`*_internal`/`*_coord` Altium coordinates, `*_nm`) |
 | Editable files, schematic side (symbols, scaffold sheets) | `"200mil"` (Altium's schematic grid) | the same as above |
 | Read-only reports (`etch export`, `view`, `diff`, `check`) | plain numbers with the unit in the name: `_mm` on the board, `_mil` for schematic sheet positions | — |
 | Angles | degrees (`"90"` in the library bundle, `rotation_deg` numbers in reports) | numbers or strings |
