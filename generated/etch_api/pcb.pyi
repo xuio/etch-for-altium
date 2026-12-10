@@ -188,6 +188,7 @@ def pcb_constraints_schematic_probe_apply(
     project: str,
     baseline: dict[str, Any] = ...,
     mode: str = ...,
+    net: str = ...,
 ) -> dict[str, Any]:
     """Schematic write probe: add_width adds one Width constraint to the flattened document and returns a baseline, remove..."""
 

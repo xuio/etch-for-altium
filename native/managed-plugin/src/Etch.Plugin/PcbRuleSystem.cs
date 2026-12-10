@@ -172,7 +172,7 @@ internal static class PcbRuleSystem
     /// opens it with Altium's own registered command on the project's first sheet, reads every logical document's
     /// manager again, closes the views it opened and checks that no file in the project folder changed. No dialog is
     /// admitted: any dialog fails the action and is closed without pressing anything.</summary>
-    internal static object SchematicManagerOpen(IClient client, IProject project, string projectPath, string? writeProbe = null, PCB.IPCB_Board? board = null, string? action = null, WriteProbeLedger? ledger = null)
+    internal static object SchematicManagerOpen(IClient client, IProject project, string projectPath, string? writeProbe = null, PCB.IPCB_Board? board = null, string? action = null, WriteProbeLedger? ledger = null, string? net = null)
     {
         if (ProjectRuleSystem(project) != ConstraintManager)
             throw new ApiException(409, "PROJECT_NOT_CONSTRAINT_MANAGER",
@@ -215,7 +215,7 @@ internal static class PcbRuleSystem
             if (writeProbe is not null && board is not null)
             {
                 phase = "write";
-                write = SchematicConstraintWriteProbe(client, project, board, writeProbe, ledger);
+                write = SchematicConstraintWriteProbe(client, project, board, writeProbe, ledger, net);
             }
             phase = "read";
             readback = ProjectReadback(project);
@@ -552,7 +552,7 @@ internal static class PcbRuleSystem
     /// StartTransaction, ISchConstraintObject.AddOrUpdateConstraint, BeforeConstraintsXmlSave, FinishTransaction,
     /// SaveConstraintsXml). Target: the first constraint net, else the "All Nets" class (reported as a fallback).
     /// Mode remove deletes the target's constraints that carry the probe comment, in a transaction, and saves.</summary>
-    internal static object SchematicConstraintWriteProbe(IClient client, IProject project, PCB.IPCB_Board board, string mode, WriteProbeLedger? ledger = null)
+    internal static object SchematicConstraintWriteProbe(IClient client, IProject project, PCB.IPCB_Board board, string mode, WriteProbeLedger? ledger = null, string? net = null)
     {
         var manager = FlattenedManager(project);
         // CSTRSCH15: count on the SAME loaded manager before and after the transaction (the manager read after the view
@@ -560,9 +560,28 @@ internal static class PcbRuleSystem
         var keysBefore = ManagerConstraintKeys(manager);
         RT_SchConstraintsManager.ISchConstraintObject? target = null;
         string targetKind = "net", scope = "All";
-        if (manager.GetConstraintNetCount() > 0 && manager.GetConstraintNet(0) is { } net)
+        if (net is not null)
         {
-            target = (RT_SchConstraintsManager.ISchConstraintObject)(object)net;
+            // CSTRSCH20: params.net picks a named constraint net, so two probe rows can sit on two nets and remove can
+            // take one of them while the other stays.
+            var names = new List<string>();
+            for (var index = 0; index < manager.GetConstraintNetCount() && target is null; index++)
+                if (manager.GetConstraintNet(index) is { } named)
+                {
+                    var candidate = (RT_SchConstraintsManager.ISchConstraintObject)(object)named;
+                    var name = candidate.GetName() ?? "";
+                    names.Add(name);
+                    if (string.Equals(name, net, StringComparison.OrdinalIgnoreCase))
+                        target = candidate;
+                }
+            if (target is null)
+                throw new ApiException(422, "SCHEMATIC_CONSTRAINT_NET_NOT_FOUND", "params.net names no constraint net of the flattened manager.",
+                    new { net, available = names.Take(40).ToArray(), net_count = names.Count });
+            scope = "InNet('" + target.GetName() + "')";
+        }
+        else if (manager.GetConstraintNetCount() > 0 && manager.GetConstraintNet(0) is { } firstNet)
+        {
+            target = (RT_SchConstraintsManager.ISchConstraintObject)(object)firstNet;
             scope = "InNet('" + target.GetName() + "')";
         }
         else
@@ -824,8 +843,11 @@ internal static class PcbRuleSystem
     /// Constraint Manager view is opened with Altium's own command and no dialog is admitted.</summary>
     internal static object SchematicProbeApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project", "mode", "expected_sha256", "baseline");
+        JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project", "mode", "expected_sha256", "baseline", "net");
         var config = ServerConfig.Load();
+        var net = JsonFields.String(parameters, "net");
+        if (net is not null && string.IsNullOrWhiteSpace(net))
+            throw new ApiException(400, "NET_INVALID", "params.net must name a constraint net (omit it for the first net).");
         var mode = JsonFields.String(parameters, "mode") ?? "";
         if (!WriteProbeModes.Contains(mode))
             throw new ApiException(400, "MODE_INVALID", "mode must be add_width or remove.", new { mode });
@@ -878,7 +900,7 @@ internal static class PcbRuleSystem
         var constraintsXmlDeleted = false;
         try
         {
-            result = SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction, ledger);
+            result = SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction, ledger, net);
             // CM-REMOVE-DROPS-ROWS (ruling main 03:43): a write that lost or gained other rows is rolled back byte-exact.
             if (!ledger.Consistent)
                 throw new ApiException(500, "SCHEMATIC_PROBE_ROW_COUNT_MISMATCH", "The constraint manager row count after the write is not total_before + added - removed.",

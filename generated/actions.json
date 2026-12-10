@@ -2695,6 +2695,7 @@
         "baseline": "value",
         "expected_sha256": "handle",
         "mode": "value",
+        "net": "value",
         "path": "design-doc",
         "project": "design-doc"
       }

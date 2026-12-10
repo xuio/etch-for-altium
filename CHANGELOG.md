@@ -12,6 +12,10 @@ which always share one version number.
   exporter's order and saves it, mode `remove` deletes the constraints the probe added; needs `project` (the PrjPcb; canonical name, no `project_path` alias) with a matching
   `expected_sha256`, backs up the project folder and restores it byte-exact on failure. `pcb.constraints.inspect`
   stays read-only (the CSTRSCH5 `schematic_write_probe` parameter is gone).
+- `pcb.constraints.schematic_probe.apply` takes an optional `net` (a constraint net name): `add_width` writes to and
+  `remove` deletes the probe rows of that net only, so a remove can take one of several probe rows and keep the others.
+  An unknown name fails with 422 `SCHEMATIC_CONSTRAINT_NET_NOT_FOUND` (lists the available nets); default stays the
+  first net, else the "All Nets" class.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

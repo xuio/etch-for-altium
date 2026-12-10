@@ -278,10 +278,10 @@ def test_schematic_probe_apply_is_its_own_mutating_action():
     # other applies): hash-checked project, folder backup, restore on failure, its own dialog-policy action name.
     assert 'internal const string SchematicProbeApplyAction = "pcb.constraints.schematic_probe.apply";' in SOURCE
     apply = _between(SOURCE, "internal static object SchematicProbeApply(", "internal static object Migrate(")
-    assert 'JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project", "mode", "expected_sha256", "baseline")' in apply
+    assert 'JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project", "mode", "expected_sha256", "baseline", "net")' in apply
     assert "WriteProbeModes.Contains(mode)" in apply and "NATIVE_STATE_STALE" in apply
     assert "EtchSidecars.Backups" in apply and "Restore(client, folder, backup, filesBefore, pcbs)" in apply
-    assert "SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction, ledger)" in apply
+    assert "SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction, ledger, net)" in apply
     assert "SCHEMATIC_PROBE_ROLLED_BACK" in apply
     opener = _between(SOURCE, "internal static object SchematicManagerOpen(", "internal const int SchematicManagerPollMilliseconds")
     assert "ActionDialogPolicy.Start(action ?? InspectAction," in opener
@@ -291,7 +291,7 @@ def test_schematic_probe_apply_is_its_own_mutating_action():
     assert 'new("pcb.constraints.schematic_probe.apply", "pcb", "available", true,' in catalog
     action = ACTIONS["pcb.constraints.schematic_probe.apply"]
     assert action["effect"] == "write-design"
-    assert set(action["params"]) == {"path", "project", "mode", "expected_sha256", "baseline"}
+    assert set(action["params"]) == {"path", "project", "mode", "expected_sha256", "baseline", "net"}
 
 
 def test_schematic_probe_apply_declares_constraints_xml_and_leaves_project_clean():
@@ -404,3 +404,11 @@ def test_manager_readback_lists_constraints_attached_to_nets_and_classes():
     assert "GetConstraintCount()" in objects and "GetConstraint(" in objects
     for forbidden in ("AddOrUpdate", "RemoveConstraint", "SaveConstraintsXml", "StartTransaction", "SetModified"):
         assert forbidden not in objects, forbidden
+
+
+def test_schematic_probe_apply_net_targets_one_constraint_net():
+    # CSTRSCH20: params.net picks the constraint net, so remove can take one of several probe rows and keep the rest.
+    assert 'SchematicConstraintWriteProbe(client, project, board, writeProbe, ledger, net);' in SOURCE
+    assert 'SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction, ledger, net);' in SOURCE
+    assert '"SCHEMATIC_CONSTRAINT_NET_NOT_FOUND"' in SOURCE
+    assert '"NET_INVALID"' in SOURCE
