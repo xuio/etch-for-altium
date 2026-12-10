@@ -857,7 +857,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
-                "pcb copper-at": ("input",), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
+                "pcb copper-at": ("input",), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
                 "import": ("path",), "adopt": ("path",), "release verify": ("bundle",), "release review-plan": ("plan",),
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
@@ -990,7 +990,7 @@ def main(argv: list[str] | None = None) -> int:
 
 #: Command groups whose subcommands are dispatched by their full path (`pcb gaps`, `release apply`, ...).
 _PATH_GROUPS = {"pcb": "pcb_command", "cam": "cam_command", "release": "release_command", "batch": "batch_command",
-                "device-sheet": "device_sheet_mode", "design": "design_command"}
+                "device-sheet": "device_sheet_mode", "design": "design_command", "copper": "copper_command"}
 _EVIDENCE_PATHS = {"check", "sync-verify", "sync-replay"}
 
 
@@ -1540,6 +1540,38 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
 
     cam_p = sub.add_parser("cam", help="CAM checks over the board's copper or its fab package (netlist compare)")
     cam_sub = cam_p.add_subparsers(dest="cam_command", required=True)
+
+    copper_grp = sub.add_parser("copper", help="Offline copper context for routing lanes: board digest, capped queries, freemap")
+    copper_sub = copper_grp.add_subparsers(dest="copper_command", required=True)
+    ctx_help = "Routing context reply as written by etch pcb route context (JSON)"
+    cu_help = "Copper pull reply as written (etch pull, copper scope, --members: tracks, arcs, vias)"
+    digest_p = copper_sub.add_parser("digest", help="~2 kB board digest (layers, rules, parts, nets) or a capped query; no host")
+    digest_p.add_argument("context", help=ctx_help)
+    digest_p.add_argument("--copper", metavar="COPPER_JSON", help=cu_help)
+    digest_p.add_argument("--nets", metavar="A,B", help="Query: pads, rules, open connections and copper of these nets")
+    digest_p.add_argument("--parts", nargs="?", const="", metavar="A,B", help="Query: every part (no value) or these parts' pads")
+    digest_p.add_argument("--region", dest="region_nm", type=_length_arg("--region", 4), metavar="X0,Y0,X1,Y1",
+                          help="Query: pads, tracks and vias in this box (board frame), e.g. 24mm,18mm,36mm,20mm")
+    digest_p.add_argument("--layer", help="With --region: only this layer (and Multi-Layer pads)")
+    digest_p.add_argument("--limit", type=int, default=40, help="Query row cap (default 40); a cut is marked TRUNCATED")
+    digest_p.add_argument("--page", type=int, default=1, help="Query page (1-based, --limit rows each); a cut names the next page")
+    digest_p.add_argument("--max-bytes", type=int, default=2048, help="Digest byte cap (default 2048)")
+    digest_p.add_argument("--out", metavar="FILE", help="Also write the uncapped text here")
+    freemap_p = copper_sub.add_parser("freemap", help="ASCII free-space map of a region on one layer: legal centreline "
+                                      "intervals per row for a track width + clearance; no host")
+    freemap_p.add_argument("context", help=ctx_help)
+    freemap_p.add_argument("--copper", metavar="COPPER_JSON", help=cu_help)
+    freemap_p.add_argument("--layer", required=True, help="Signal layer as in the context, e.g. 'Top Layer'")
+    freemap_p.add_argument("--region", dest="region_nm", required=True, type=_length_arg("--region", 4),
+                           metavar="X0,Y0,X1,Y1", help="Box (board frame) with units, e.g. 24mm,18mm,36mm,20mm")
+    freemap_p.add_argument("--width", dest="width_nm", required=True, type=_length_arg("--width"), metavar="LENGTH",
+                           help="Track width with a unit, e.g. 0.2mm")
+    freemap_p.add_argument("--clearance", dest="clearance_nm", type=_length_arg("--clearance"), metavar="LENGTH",
+                           help="Clearance with a unit; default the net's (else the largest) context clearance rule")
+    freemap_p.add_argument("--net", help="The net being routed: its own pads and copper do not block")
+    freemap_p.add_argument("--step", dest="step_nm", type=_length_arg("--step"), metavar="LENGTH",
+                           help="Row step with a unit; default fits the region in 12 rows")
+    freemap_p.add_argument("--out", metavar="FILE", help="Also write the map here")
     cam_compare_p = cam_sub.add_parser(
         "compare", help="Netlist compare: copper (the fab package's Gerber + NC drill, or the board database) against the "
                         "board's pads or an IPC-D-356 file; lists opens, shorts and pads without copper. Read-only",
@@ -2492,6 +2524,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     try:
         if args.command == "view":
             return _view(args)
+        if args.command in ("copper digest", "copper freemap"):
+            from . import etch_copper_digest_cli
+            return etch_copper_digest_cli.main(args)
         if args.command == "pcb copper-at":
             from . import etch_copper_at
             try:
@@ -3208,6 +3243,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 desired, named = design_sparse.resolve(args.desired, bridge)
                 value = bridge.plan_design_pcb(args.path, desired, **design_sparse.plan_options(args.desired, options))
                 design_sparse.refuse_violations(value, named)
+                if follows := design_sparse.follow_ops(args.desired):
+                    value["component_follow_ops"] = follows
             else:
                 value = (bridge.plan_design_pcb(args.path, args.desired, **options)
                      if args.path.lower().endswith(".pcbdoc")

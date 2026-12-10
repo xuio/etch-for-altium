@@ -96,6 +96,11 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DEVICE_SHEET_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `DEVICE_SHEET_PROJECT_NOT_FOUND` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `DEVICE_SHEET_RECEIPT_MISMATCH` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DIGEST_INPUT_INVALID` | no | none: pass the pcb.routing.context reply (and the pull-copper reply) as written |
+| `DIGEST_REGION_TOO_LARGE` | no | none: the freemap would exceed its row cap; raise --step or shrink --region |
+| `DIGEST_UNKNOWN_LAYER` | no | none: --layer is not in the context's layer stack; use a listed layer |
+| `DIGEST_UNKNOWN_NET` | no | none: a --nets name is not on the board; use a name from the digest |
+| `DIGEST_UNKNOWN_PART` | no | none: a --parts designator is not on the board; use one from the digest |
 | `DRAFTSMAN_ANCHOR_NOT_FOUND` | no | none: move start_mm/end_mm onto a board-view point (outline vertex, pad or hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet |
 | `DRAFTSMAN_ANGULAR_LINES_PARALLEL` | no | none: move line1_mm/line2_mm onto two board-view lines that meet at an angle (not parallel, not the same line) |
 | `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |
@@ -154,6 +159,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `MODULE_BUILT_TWICE` | no | none: an internal or integrity fault; report it with the job id |
 | `PAD_OFFSET_ONE_PER_PAD` | no | none: a pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to offset_x_internal/offset_y_internal |
 | `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
+| `PATCH_COMPONENT_LOCKED` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `PATCH_FIELD_NOT_WRITABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `PCB_FANOUT_PLAN_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
 | `PCB_JUMPERS_APPLY_ROLLED_BACK` | no | none: the jumper write failed after the backup; the PcbDoc was restored (details.byte_exact, details.rollback.native_code); read details before retrying |
@@ -220,6 +227,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SCH_WIRE_ZERO_SEGMENT` | no | none: two consecutive wire vertices are equal; drop one |
 | `SCH_X_JOIN` | no | none: four or more wire arms would meet; draw two offset T joins |
 | `SCRIPT_RUNTIME_ERROR` | no | none: the script raised a run-time error after it started (Altium's Error message was acknowledged with OK); read details.receipt_path (documents = partial side effects), fix the script, then re-plan and re-approve |
+| `SELECT_DESIGNATOR_AMBIGUOUS` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `SWAP_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `SWAP_OPTIMIZER_CONFIGURATION_DIALOG` | no | none: Altium opened its pin-swap configuration dialog; etch cancelled it and rolled the run back; configure swap information first |
