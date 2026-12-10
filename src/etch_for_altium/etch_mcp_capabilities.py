@@ -228,7 +228,7 @@ ACTIONS: dict[str, dict] = {
         "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
         "journal_path": "output-path", "migration_registry_fingerprint": "handle",
         "observed_bundle_path": "output-path", "path": "design-doc", "plan_path": "output-path",
-        "receipt_path": "output-path",
+        "receipt_path": "output-path", "import_state": "value", "state_path": "output-path",
     }),
     'design.pcb.census': _d('read', {
         "artifact_path": "output-path", "path": "design-doc", "property_sample_limit": "value",
@@ -239,6 +239,7 @@ ACTIONS: dict[str, dict] = {
         "approval_ledger_path": "output-path", "approval_request_path": "output-path", "artifact_path": "output-path",
         "desired_bundle_path": "output-path", "migration_registry_fingerprint": "handle",
         "observed_bundle_path": "output-path", "path": "design-doc", "plan_path": "output-path",
+        "import_state": "value", "state_path": "output-path",
     }),
     'design.pcb.copper.apply': _d('write-design', {
         "drc": "value", "drc_allowed_new": "value", "expected_sha256": "handle", "grid_nm": "value", "nets": "value",

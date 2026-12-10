@@ -681,6 +681,7 @@
         "desired_bundle_path": "output-path",
         "expected_plan_hash": "handle",
         "fault_after": "test-only",
+        "import_state": "value",
         "journal_path": "output-path",
         "migration_registry_fingerprint": "handle",
         "observed_bundle_path": "output-path",
@@ -688,6 +689,7 @@
         "plan_id": "handle",
         "plan_path": "output-path",
         "receipt_path": "output-path",
+        "state_path": "output-path",
         "strict": "value"
       }
     },
@@ -737,10 +739,12 @@
         "approval_request_path": "output-path",
         "artifact_path": "output-path",
         "desired_bundle_path": "output-path",
+        "import_state": "value",
         "migration_registry_fingerprint": "handle",
         "observed_bundle_path": "output-path",
         "path": "design-doc",
         "plan_path": "output-path",
+        "state_path": "output-path",
         "strict": "value"
       }
     },

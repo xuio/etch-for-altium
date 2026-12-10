@@ -17,7 +17,8 @@ internal static class DesignPcbStateActions
     internal static object Plan(JsonElement parameters)
     {
         JsonFields.Only(parameters, "design.pcb.plan params", "path", "desired_bundle_path", "observed_bundle_path",
-            "plan_path", "approval_request_path", "approval_ledger_path", "migration_registry_fingerprint", "artifact_path");
+            "plan_path", "approval_request_path", "approval_ledger_path", "migration_registry_fingerprint", "artifact_path",
+            "state_path", "import_state");
         var input = Inputs(parameters);
         var candidateTarget = input.ApprovalLedgerPath is null && ServerConfig.IsCandidateOrDaily(input.Path);
         var (plan, request) = Build(input, candidateTarget: candidateTarget);
@@ -33,6 +34,8 @@ internal static class DesignPcbStateActions
             request_hash = request["content_hash"]?.GetValue<string>(),
             summary = plan["summary"]?.DeepClone(),
             approval = candidateTarget ? "candidate-target" : "approval-ledger",
+            state_path = input.StatePath,
+            state = plan["state"]?.DeepClone(),
             altium_object_model_touched = false,
             authority = "shared .NET IR-v2 canonical planner with exact request-bound approval tuples"
         };
@@ -43,7 +46,8 @@ internal static class DesignPcbStateActions
         using var profApply = Prof.Span("design_pcb.apply");
         JsonFields.Only(parameters, "design.pcb.apply params", "path", "desired_bundle_path", "observed_bundle_path",
             "plan_path", "approval_request_path", "approval_ledger_path", "migration_registry_fingerprint",
-            "expected_plan_hash", "journal_path", "receipt_path", "approval_path", "attribution_ledger_path", "fault_after", "artifact_path");
+            "expected_plan_hash", "journal_path", "receipt_path", "approval_path", "attribution_ledger_path", "fault_after", "artifact_path",
+            "state_path", "import_state");
         // Self-test canary rule: an `etch upgrade check` job without an approval, on a board etch staged into its own canary
         // work dir (the host's grant names it; SelfTestCanaryCore), applies without the approval chain. Nowhere else.
         var selfTestCanary = !parameters.TryGetProperty("approval_path", out _)
@@ -80,9 +84,13 @@ internal static class DesignPcbStateActions
                 });
         if ((freshPlan["blockers"]?.AsArray().Count ?? 0) != 0)
             throw new ApiException(409, "DESIGN_PLAN_BLOCKED", "The exact approved plan still contains blockers.", freshPlan["blockers"]?.DeepClone());
+        // OWN-1: a board whose state-backed kinds still carry "etch:" markers and that has no state row for them is
+        // planned with the markers imported in memory; apply writes nothing until the import is explicit (import_state).
+        RefuseUnimportedState(freshPlan, input.StatePath);
         var attribution = selfTestCanary || candidateTarget ? null : ApprovalAttributionActions.Require(parameters, freshPlan);
         var operations = freshPlan["operations"]?.AsArray().OfType<JsonObject>().ToArray() ?? [];
-        if (operations.Length == 0)
+        var stateImports = freshPlan["state"]?["imported_in_memory"]?.AsArray().Count ?? 0;
+        if (operations.Length == 0 && stateImports == 0)
             return new
             {
                 status = "no-op",
@@ -114,6 +122,45 @@ internal static class DesignPcbStateActions
                 expected = freshPlan["native_sha256"]?.GetValue<string>(),
                 actual = currentHash
             });
+        // OWN-1: an adopt of a state-backed kind (or an explicit marker import) only writes ownership: the state file
+        // gets the rows and the native document is never opened.
+        if (ProjectStateCore.StateOnly(freshPlan))
+        {
+            var observedNow = Index(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
+            var adopted = ProjectStateCore.AfterApply(input.State, freshPlan, observedNow);
+            var adoptedHash = ProjectStateCore.Write(input.StatePath, adopted);
+            var stateReceipt = new JsonObject
+            {
+                ["schema"] = "org.etch.design-apply-receipt",
+                ["version"] = DesignMerkle.Version,
+                ["status"] = "state-only",
+                ["path"] = input.Path,
+                ["plan_hash"] = expectedPlanHash,
+                ["approval_request_hash"] = request["content_hash"]?.DeepClone(),
+                ["native_sha256_before"] = currentHash,
+                ["native_sha256_after"] = currentHash,
+                ["state"] = StateInfo(input.StatePath, adopted, adoptedHash),
+                ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            };
+            if (attribution is not null)
+                ApprovalAttributionActions.Attach(stateReceipt, attribution);
+            else
+                stateReceipt["approval"] = candidateTarget ? "candidate-target" : "self-test canary exemption";
+            StampWrite(receiptPath, stateReceipt);
+            if (attribution is not null)
+                ApprovalAttributionActions.Commit(attribution, receiptPath, stateReceipt["content_hash"]!.GetValue<string>());
+            return new
+            {
+                status = "state-only",
+                path = input.Path,
+                plan_hash = expectedPlanHash,
+                converged = true,
+                native_sha256 = currentHash,
+                state = StateInfo(input.StatePath, adopted, adoptedHash),
+                receipt_path = receiptPath,
+                altium_object_model_touched = false
+            };
+        }
         var open = IClientHelper.GetDocumentByPath(client, input.Path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Apply refuses to overwrite an open modified PcbDoc.", new
@@ -232,6 +279,7 @@ internal static class DesignPcbStateActions
             ["affected_addresses"] = new JsonArray(affectedAddresses.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray())
         };
         StampWrite(journalPath, journal);
+        var stateBefore = File.Exists(input.StatePath) ? File.ReadAllBytes(input.StatePath) : null;
         var faultAfter = JsonFields.String(parameters, "fault_after");
         var setters = 0;
         var polygonRepourCount = 0;
@@ -331,7 +379,10 @@ internal static class DesignPcbStateActions
             // root. After save/re-export the native hash and observed root
             // necessarily change, so convergence builds an unapproved second
             // plan and proves that it needs no operations or approvals.
-            var (secondPlan, _) = Build(input, useApprovalLedger: false);
+            // OWN-1: state-backed ownership comes from the state file; the new rows take the read-back native ids.
+            var afterIndex = Index(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
+            var stateAfter = ProjectStateCore.AfterApply(input.State, freshPlan, afterIndex);
+            var (secondPlan, _) = Build(input with { State = stateAfter, ImportState = false }, useApprovalLedger: false);
             // A created resource of a family that cannot store ownership (ADOPT_NOT_STORABLE) re-exports as observe;
             // that ownership-only adopt converges, any other operation or blocker fails (F06-PVLIB-FIX1 ruling).
             if (!Etch.ProviderData.DesignPlanCore.ConvergedAfterCreate(freshPlan, secondPlan))
@@ -344,7 +395,6 @@ internal static class DesignPcbStateActions
                     });
             // A moved component carries its own footprint copper with it: route segments tagged with the component's
             // key are expected to change; anything else outside the operation set is churn and fails the apply.
-            var afterIndex = Index(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
             var componentKeys = DesignChurnCore.OperationComponentKeys(observedIndex, operationAddresses);
             var (footprintChanges, unrelated) = DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, RetentionHash);
             if (unrelated.Length != 0)
@@ -352,11 +402,15 @@ internal static class DesignPcbStateActions
                     + string.Join(", ", unrelated.Take(3)) + (unrelated.Length > 3 ? ", ..." : "") + ".",
                     DesignChurnCore.Describe(unrelated, observedIndex, afterIndex, RetentionHash));
 
+            var stateHash = ProjectStateCore.Hash(stateAfter);
+            if (stateBefore is not null || stateHash != ProjectStateCore.Hash(input.State))
+                stateHash = ProjectStateCore.Write(input.StatePath, stateAfter);
             var receipt = new JsonObject
             {
                 ["schema"] = "org.etch.design-apply-receipt",
                 ["version"] = DesignMerkle.Version,
                 ["status"] = "converged",
+                ["state"] = StateInfo(input.StatePath, stateAfter, stateHash),
                 ["path"] = input.Path,
                 ["plan_hash"] = expectedPlanHash,
                 ["approval_request_hash"] = request["content_hash"]?.DeepClone(),
@@ -390,6 +444,7 @@ internal static class DesignPcbStateActions
                 native_sha256 = QualifiedFileHash(input.Path),
                 second_plan_hash = secondPlan["content_hash"]?.GetValue<string>(),
                 second_plan_empty = true,
+                state = StateInfo(input.StatePath, stateAfter, stateHash),
                 unrelated_resource_changes = 0,
                 component_footprint_changes = footprintChanges,
                 receipt_path = receiptPath,
@@ -405,6 +460,7 @@ internal static class DesignPcbStateActions
             Exception? rollbackError = null;
             try
             {
+                RestoreState(input.StatePath, stateBefore);
                 Close(client, input.Path);
                 File.Copy(backup, input.Path, true);
                 if (QualifiedFileHash(input.Path) != currentHash)
@@ -449,17 +505,32 @@ internal static class DesignPcbStateActions
     {
         var desiredManifest = Path.Combine(input.DesiredRoot, "manifest.json");
         var observedManifest = Path.Combine(input.ObservedRoot, "manifest.json");
-        var unapproved = DesignPlanCore.BuildPcbPlan(desiredManifest, input.DesiredRoot, observedManifest, input.ObservedRoot, input.MigrationFingerprint);
+        var unapproved = DesignPlanCore.BuildPcbPlan(desiredManifest, input.DesiredRoot, observedManifest, input.ObservedRoot, input.MigrationFingerprint,
+            state: input.State, importState: input.ImportState);
         var request = DesignPlanCore.ApprovalRequest(unapproved);
         if (useApprovalLedger && candidateTarget && input.ApprovalLedgerPath is null && ServerConfig.IsCandidateOrDaily(input.Path))
         {
             var granted = request["approvals"]?.DeepClone().AsArray() ?? [];
-            return (ApprovalInputGuard.Core(() => DesignPlanCore.BuildPcbPlan(desiredManifest, input.DesiredRoot, observedManifest, input.ObservedRoot, input.MigrationFingerprint, granted)), request);
+            return (ApprovalInputGuard.Core(() => DesignPlanCore.BuildPcbPlan(desiredManifest, input.DesiredRoot, observedManifest, input.ObservedRoot, input.MigrationFingerprint, granted,
+                input.State, input.ImportState)), request);
         }
         if (!useApprovalLedger || input.ApprovalLedgerPath is null)
             return (unapproved, request);
         var approvals = ApprovalInputGuard.Run(() => DesignPlanCore.RequireApprovalLedgerFile(input.ApprovalLedgerPath, request));
-        return (ApprovalInputGuard.Core(() => DesignPlanCore.BuildPcbPlan(desiredManifest, input.DesiredRoot, observedManifest, input.ObservedRoot, input.MigrationFingerprint, approvals)), request);
+        return (ApprovalInputGuard.Core(() => DesignPlanCore.BuildPcbPlan(desiredManifest, input.DesiredRoot, observedManifest, input.ObservedRoot, input.MigrationFingerprint, approvals,
+            input.State, input.ImportState)), request);
+    }
+
+    // Private apply step (not listed per action): a marked board without its state rows is refused before any native step.
+    private static void RefuseUnimportedState(JsonObject plan, string statePath)
+    {
+        if (plan["state"]?["import_required"]?.GetValue<bool>() == true)
+            throw new ApiException(409, "STATE_IMPORT_REQUIRED", "The board carries etch: markers the project state file does not hold yet; plan and apply again with import_state=true.",
+                new
+                {
+                    state_path = statePath,
+                    imported_in_memory = plan["state"]?["imported_in_memory"]?.DeepClone()
+                });
     }
 
     private static InputsValue Inputs(JsonElement parameters)
@@ -485,7 +556,18 @@ internal static class DesignPcbStateActions
         }
         var migration = Required(parameters, "migration_registry_fingerprint");
         RequireHash(migration, "migration_registry_fingerprint");
-        return new(path, desired, observed, planPath, requestPath, ledger, migration);
+        var statePath = JsonFields.String(parameters, "state_path");
+        statePath = string.IsNullOrWhiteSpace(statePath) ? ProjectStateCore.DefaultPath(path) : config.RequireAllowedPath(statePath);
+        return new(path, desired, observed, planPath, requestPath, ledger, migration, statePath, LoadState(statePath),
+            JsonFields.Bool(parameters, "import_state", false));
+    }
+
+    // Private step (not listed per action): an unreadable project state file is refused before any plan is built.
+    private static JsonObject LoadState(string statePath)
+    {
+        try { return ProjectStateCore.Load(statePath); }
+        catch (Exception error) when (error is InvalidDataException or System.Text.Json.JsonException)
+        { throw new ApiException(422, "PROJECT_STATE_INVALID", error.Message, new { state_path = statePath }); }
     }
 
     private static void ValidateClasses(JsonObject[] resources, Dictionary<string, JsonObject> desired)
@@ -1039,16 +1121,25 @@ internal static class DesignPcbStateActions
             var primitive = (PCB.IPCB_Primitive)component;
             var group = (PCB.IPCB_Group)component;
             var spec = resource["spec"]!.AsObject();
+            // locked = position lock (IPCB_Primitive Moveable); primitive_lock = the group's primitive lock. An IR that
+            // omits primitive_lock (written before the field existed) keeps the board's value.
+            var locked = spec["locked"]!.GetValue<bool>();
+            var primitiveLock = spec["primitive_lock"] is JsonValue primitiveValue ? primitiveValue.GetValue<bool>() : group.GetState_PrimitiveLock();
             if (Etch.ProviderData.DesignChurnCore.PlacementUnchanged(spec, prior["spec"] as JsonObject))
             {
                 // Lock/unlock only: write the flag and nothing else. Re-placing the part (rotation/layer/flip/anchor
                 // setters inside Begin/EndModify) re-routes its connected tracks and its nets get re-analysed, which
                 // re-segments board routing that no operation asked for (UNRELATED_BOARD_CHURN on pcb/route/*).
-                if (group.GetState_PrimitiveLock() != spec["locked"]!.GetValue<bool>())
-                    group.SetState_PrimitiveLock(spec["locked"]!.GetValue<bool>());
+                if (primitive.GetState_Moveable() == locked)
+                    primitive.SetState_Moveable(!locked);
+                if (group.GetState_PrimitiveLock() != primitiveLock)
+                    group.SetState_PrimitiveLock(primitiveLock);
                 setter();
                 continue;
             }
+            // Clear both locks for the move; both are written back from the spec below.
+            if (!primitive.GetState_Moveable())
+                primitive.SetState_Moveable(true);
             if (group.GetState_PrimitiveLock())
                 group.SetState_PrimitiveLock(false);
             var at = spec["at_nm"]!.AsArray();
@@ -1065,7 +1156,8 @@ internal static class DesignPcbStateActions
                 group.SetState_YLocation(NativeUnits.NanometersToCoord(at[1]!.GetValue<long>()));
             }
             finally { primitive.EndModify(); }
-            group.SetState_PrimitiveLock(spec["locked"]!.GetValue<bool>());
+            group.SetState_PrimitiveLock(primitiveLock);
+            primitive.SetState_Moveable(!locked);
             moved.Add(key);
             setter();
         }
@@ -1170,7 +1262,6 @@ internal static class DesignPcbStateActions
             {
                 rule = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, AltiumEnum.Value<PCB.TRuleKind>("eRule_ConfinementConstraint"))
                     ?? throw new ApiException(422, "ROOM_CREATE_FAILED", name);
-                rule.SetState_UniqueID("etch:" + address);
                 board.AddPCBObject(rule);
                 setter();
             }
@@ -1747,5 +1838,25 @@ internal static class DesignPcbStateActions
         if (value.Length != 71 || !value.StartsWith("sha256:", StringComparison.Ordinal) || !value[7..].All(char.IsAsciiHexDigit))
             throw new ApiException(400, "INVALID_HASH", name);
     }
-    private sealed record InputsValue(string Path, string DesiredRoot, string ObservedRoot, string PlanPath, string ApprovalRequestPath, string? ApprovalLedgerPath, string MigrationFingerprint);
+    private sealed record InputsValue(string Path, string DesiredRoot, string ObservedRoot, string PlanPath, string ApprovalRequestPath, string? ApprovalLedgerPath, string MigrationFingerprint,
+        string StatePath, JsonObject State, bool ImportState);
+
+    private static JsonObject StateInfo(string path, JsonObject state, string hash) => new()
+    {
+        ["path"] = path,
+        ["serial"] = state["serial"]?.GetValue<long>() ?? 0,
+        ["hash"] = hash
+    };
+
+    /// <summary>Rollback: the state file gets its exact previous bytes back (or is removed when there was none).</summary>
+    private static void RestoreState(string path, byte[]? before)
+    {
+        if (before is null)
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        else if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(before))
+            File.WriteAllBytes(path, before);
+    }
 }

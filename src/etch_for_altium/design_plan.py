@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from . import project_state
 from .design_merkle import VERSION, qualified_hash, read_collections, verify_bundle
 
 
@@ -24,7 +25,9 @@ PROMOTED_RULE_KINDS = {
 
 
 def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprint: str,
-                   granted_approvals: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                   granted_approvals: list[dict[str, Any]] | None = None, state: dict[str, Any] | None = None,
+                   import_state: bool = False) -> dict[str, Any]:
+    """`state` (OWN-1): the project state document (project_state.load); None plans without a state file (legacy)."""
     desired_manifest = _manifest(desired_root)
     observed_manifest = _manifest(observed_root)
     if desired_manifest.get("document_kind") != "pcbdoc" or observed_manifest.get("document_kind") != "pcbdoc":
@@ -38,6 +41,12 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
     _require_loss_complete(observed_root, "observed")
     desired = _index(read_collections(desired_root / "manifest.json", desired_root))
     observed = _index(read_collections(observed_root / "manifest.json", observed_root))
+    # OWN-1: ownership of state-backed kinds comes from the state rows; an adopt of such a kind is a state-only write.
+    imported_addresses: list[str] = []
+    declared, adoptable = DECLARED_OWNERSHIP, ADOPTABLE
+    if state is not None:
+        observed, imported_addresses = project_state.overlay(observed, project_state.validate(state))
+        declared, adoptable = DECLARED_OWNERSHIP - project_state.STATE_BACKED, ADOPTABLE | project_state.STATE_BACKED
     granted = {_approval_key(row) for row in (granted_approvals or []) if _require_tuple(row)}
     operations: list[dict[str, Any]] = []
     blockers: list[dict[str, Any]] = []
@@ -54,7 +63,7 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         # observe -> managed with nothing else changed is an adopt (ADOPT-NOOP; the C# twin DesignPlanCore agrees).
         # A declared-ownership family (component, polygon, polygon-manager, layer-stack) is never an adopt: its "managed" only authorizes this plan's writes.
         adopt = (not changes and before is not None and before.get("ownership") != "managed"
-                 and after.get("resource_type", "") not in DECLARED_OWNERSHIP)
+                 and after.get("resource_type", "") not in declared)
         if not changes and not adopt:
             continue
         if adopt:
@@ -81,7 +90,7 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         unwritable = (f"ADOPT_NOT_STORABLE: ownership of resource_type={resource_type} cannot be stored by the writer: "
                       "the family has no native per-object field for the etch ownership key (only text, fill, region, "
                       "keepout and dimension do); change the resource or leave it observe"
-                      if adopt and resource_type not in ADOPTABLE else _unwritable_change(resource_type, changes))
+                      if adopt and resource_type not in adoptable else _unwritable_change(resource_type, changes))
         code = None
         if unwritable is None and _sets_unreadable_active_layer(after):
             code, unwritable = "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ACTIVE_LAYER_UNREADABLE
@@ -142,6 +151,10 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
     codes = sorted({row["code"] for row in blockers if "code" in row})
     if codes:
         plan["summary"]["blocker_codes"] = codes
+    if state is not None:
+        plan["state"] = {"serial": state["serial"], "hash": project_state.state_hash(state),
+                         "state_backed": sorted(project_state.STATE_BACKED), "imported_in_memory": imported_addresses,
+                         "import_required": bool(imported_addresses) and not import_state}
     plan["content_hash"] = qualified_hash(plan)
     return plan
 
@@ -308,6 +321,10 @@ def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[
     # Free text/fill/region (C04) too; their net is readback only (altium.properties.net_name, never written).
     if after.get("resource_type") in {"dimension", "text", "fill", "region"}:
         ignored.add("/altium/properties")
+    # A component IR written before primitive_lock existed omits it: the writer keeps the board's primitive lock, so the
+    # omitted field is no change (the C# twin DesignPlanCore agrees). /spec/locked is the position lock.
+    if after.get("resource_type") == "component" and "primitive_lock" not in (after.get("spec") or {}):
+        ignored.add("/spec/primitive_lock")
     changes: list[dict[str, Any]] = []
     _walk("/spec", None if before is None else before.get("spec"), after.get("spec"), ignored, changes)
     _walk("/altium", None if before is None else before.get("altium"), after.get("altium"), ignored, changes)

@@ -2101,10 +2101,14 @@ static int Run(string[] args)
             }
             case "plan-design-pcb":
             {
+                // --state FILE: the project state file (a missing file is the empty state); --import-state true: the
+                // explicit import of in-memory "etch:" marker ownership (design.pcb.apply import_state).
+                var state = options.ContainsKey("state") ? ProjectStateCore.Load(Required(options, "state")) : null;
+                var importState = options.ContainsKey("import-state") && Required(options, "import-state") == "true";
                 var unapproved = DesignPlanCore.BuildPcbPlan(
                     Required(options, "desired-manifest"), Required(options, "desired-objects"),
                     Required(options, "observed-manifest"), Required(options, "observed-objects"),
-                    Required(options, "migration-fingerprint"));
+                    Required(options, "migration-fingerprint"), null, state, importState);
                 var request = DesignPlanCore.ApprovalRequest(unapproved);
                 // Same ledger read and mapping as design.pcb.plan/apply (APPROVAL_INPUT_INVALID).
                 JsonArray? approvals = options.ContainsKey("approval-ledger")
@@ -2113,11 +2117,22 @@ static int Run(string[] args)
                 var plan = approvals is null ? unapproved : ApprovalInputs.Core(() => DesignPlanCore.BuildPcbPlan(
                     Required(options, "desired-manifest"), Required(options, "desired-objects"),
                     Required(options, "observed-manifest"), Required(options, "observed-objects"),
-                    Required(options, "migration-fingerprint"), approvals));
+                    Required(options, "migration-fingerprint"), approvals, state, importState));
                 DesignMerkle.WriteBomFree(Required(options, "output"), plan, true);
                 if (options.ContainsKey("approval-request"))
                     DesignMerkle.WriteBomFree(Required(options, "approval-request"), request, true);
                 Console.WriteLine(new JsonObject { ["status"] = plan["blockers"]?.AsArray().Count == 0 ? "planned" : "blocked", ["plan_hash"] = plan["content_hash"]?.DeepClone(), ["summary"] = plan["summary"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "project-state-after-apply":
+            {
+                // The project state after an apply (ProjectStateCore.AfterApply over the read-back bundle).
+                var state = ProjectStateCore.Load(Required(options, "state"));
+                var plan = JsonNode.Parse(File.ReadAllText(Required(options, "plan"))) as JsonObject
+                    ?? throw new InvalidDataException("Invalid design plan.");
+                var after = DesignPlanCore.ReadIndex(Required(options, "observed-manifest"), Required(options, "observed-objects"));
+                var hash = ProjectStateCore.Write(Required(options, "output"), ProjectStateCore.AfterApply(state, plan, after));
+                Console.WriteLine(new JsonObject { ["status"] = "written", ["state_hash"] = hash }.ToJsonString());
                 return 0;
             }
             case "verify-approval-inputs":
@@ -2897,7 +2912,8 @@ static int Usage(int code)
     Console.Error.WriteLine("etch approve-variant-plan --request JSON --approved-by IDENTITY --output JSON");
     Console.Error.WriteLine("etch variant-approval-subject --plan VARIANT_PLAN --output JSON   (the document etch release approve seals for design.variant.apply/delete)");
     Console.Error.WriteLine("etch plan-variant-delete --observation JSON --output JSON [--approval-request JSON] [--approval-ledger JSON]");
-    Console.Error.WriteLine("etch plan-design-pcb --desired-manifest MANIFEST --desired-objects DIR --observed-manifest MANIFEST --observed-objects DIR --migration-fingerprint HASH --output PLAN [--approval-request JSON] [--approval-ledger JSON]");
+    Console.Error.WriteLine("etch plan-design-pcb --desired-manifest MANIFEST --desired-objects DIR --observed-manifest MANIFEST --observed-objects DIR --migration-fingerprint HASH --output PLAN [--approval-request JSON] [--approval-ledger JSON] [--state STATE] [--import-state true]");
+    Console.Error.WriteLine("etch project-state-after-apply --state STATE --plan PLAN --observed-manifest MANIFEST --observed-objects DIR --output STATE");
     Console.Error.WriteLine("etch approve-design-plan --request JSON --approved-by IDENTITY --output LEDGER");
     Console.Error.WriteLine("etch verify-approval-inputs --approval JSON --ledger JSON [--plan JSON]");
     Console.Error.WriteLine("etch verify-plan-input --kind " + string.Join("|", SavedPlanInputs.Kinds) + " --plan JSON [--expected-hash HASH]");

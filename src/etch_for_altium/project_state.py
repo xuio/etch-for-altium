@@ -1,0 +1,159 @@
+"""Project state file (OWN-1, owner H165): ownership of design.pcb resources lives in `<project dir>/.etch/state.json`.
+
+etch identifies a managed object by its stable address plus a state row (address -> native id, readable name,
+last-applied hash), the way Terraform does, instead of writing an "etch:" marker into the native object. Only the
+kinds in STATE_BACKED use the state; every other kind keeps its marker until OWN-6.
+
+Twin of Etch.ProviderData.ProjectStateCore.
+"""
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+from pathlib import Path
+from typing import Any
+
+from .design_merkle import qualified_hash
+
+SCHEMA = "org.etch.project-state"
+VERSION = "1.0.0"
+# Kinds whose ownership is stored in the state file only (no "etch:" UniqueID marker is written for them).
+STATE_BACKED = frozenset({"layer-stack", "room"})
+STATE_DIRECTORY = ".etch"
+STATE_FILE = "state.json"
+
+
+def default_state_path(pcbdoc_path: str | Path) -> Path:
+    """`<project dir>/.etch/state.json`: the nearest directory at or above the PcbDoc that holds a .PrjPcb (up to
+    three levels), else the PcbDoc's own directory."""
+    start = Path(pcbdoc_path).parent
+    directory = start
+    for _ in range(4):
+        if any(directory.glob("*.PrjPcb")):
+            return directory / STATE_DIRECTORY / STATE_FILE
+        if directory.parent == directory:
+            break
+        directory = directory.parent
+    return start / STATE_DIRECTORY / STATE_FILE
+
+
+def empty_state() -> dict[str, Any]:
+    return {"schema": SCHEMA, "version": VERSION, "serial": 0, "resources": []}
+
+
+def validate(state: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(state, dict) or state.get("schema") != SCHEMA or state.get("version") != VERSION:
+        raise ValueError("PROJECT_STATE_INVALID: unsupported project state schema or version")
+    if not isinstance(state.get("serial"), int) or state["serial"] < 0 or not isinstance(state.get("resources"), list):
+        raise ValueError("PROJECT_STATE_INVALID: serial must be a non-negative integer and resources a list")
+    seen: set[str] = set()
+    for row in state["resources"]:
+        address = row.get("address") if isinstance(row, dict) else None
+        if not isinstance(address, str) or not address or address in seen:
+            raise ValueError("PROJECT_STATE_INVALID: every resource row needs a unique address")
+        if row.get("resource_type") not in STATE_BACKED or row.get("ownership") != "managed":
+            raise ValueError(f"PROJECT_STATE_INVALID: row {address} must be a managed state-backed resource")
+        seen.add(address)
+    return state
+
+
+def load(path: str | Path | None) -> dict[str, Any]:
+    """The state at `path`; a missing file is the empty state (serial 0)."""
+    if path is None or not Path(path).is_file():
+        return empty_state()
+    return validate(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def canonical(state: dict[str, Any]) -> str:
+    body = {key: value for key, value in state.items() if key != "content_hash"}
+    body["resources"] = sorted(body["resources"], key=lambda row: row["address"])
+    body["content_hash"] = qualified_hash(body)
+    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
+
+
+def write(path: str | Path, state: dict[str, Any]) -> str:
+    """Writes the canonical state (temp file + replace) and returns its content hash."""
+    text = canonical(validate(state))
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.write_text(text, encoding="utf-8")
+    temporary.replace(target)
+    return json.loads(text)["content_hash"]
+
+
+def state_hash(state: dict[str, Any]) -> str:
+    return json.loads(canonical(state))["content_hash"]
+
+
+def native_id(resource: dict[str, Any]) -> str | None:
+    value = ((resource.get("altium") or {}).get("properties") or {}).get("native_unique_id")
+    return value if isinstance(value, str) and value else None
+
+
+def overlay(observed: dict[str, dict[str, Any]], state: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Observed index with ownership read from the state (state-backed kinds only).
+
+    A state row makes its observed resource managed when the native id still matches (a row without a native id,
+    such as the singleton layer stack, matches by address). A state-backed resource the pull reports managed from
+    an "etch:" marker without a state row is imported in memory: it stays managed for this plan and is listed so
+    apply can refuse until `state_import` wrote its row. Returns (index, imported addresses).
+    """
+    rows = {row["address"]: row for row in state.get("resources", [])}
+    index: dict[str, dict[str, Any]] = {}
+    imported: list[str] = []
+    for address, resource in observed.items():
+        kind = resource.get("resource_type")
+        if kind not in STATE_BACKED:
+            index[address] = resource
+            continue
+        row = rows.get(address)
+        if row is not None and (row.get("native_id") is None or row.get("native_id") == native_id(resource)):
+            if resource.get("ownership") != "managed":
+                resource = deepcopy(resource)
+                resource["ownership"] = "managed"
+        elif resource.get("ownership") == "managed":
+            imported.append(address)
+        index[address] = resource
+    return index, sorted(imported)
+
+
+def _row(resource: dict[str, Any]) -> dict[str, Any]:
+    spec = resource.get("spec") or {}
+    name = spec.get("name") if isinstance(spec.get("name"), str) else None
+    return {"address": resource["address"], "resource_type": resource["resource_type"], "ownership": "managed",
+            "native_id": native_id(resource), "name": name, "last_applied_hash": qualified_hash(resource)}
+
+
+def imported(state: dict[str, Any], observed: dict[str, dict[str, Any]], addresses: list[str]) -> dict[str, Any]:
+    """`state_import`: the state with a managed row for each marker-owned address (no native change)."""
+    result = deepcopy(state)
+    rows = {row["address"]: row for row in result["resources"]}
+    for address in addresses:
+        rows[address] = _row(observed[address])
+    result["resources"] = sorted(rows.values(), key=lambda row: row["address"])
+    result["serial"] = state.get("serial", 0) + 1
+    return result
+
+
+def after_apply(state: dict[str, Any], plan: dict[str, Any], after: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """The state after an apply: every applied operation of a state-backed kind gets a managed row from the
+    read-back resource (native id and name as found after save/reopen); plan imports are written too."""
+    result = deepcopy(state)
+    rows = {row["address"]: row for row in result["resources"]}
+    changed = False
+    for operation in plan.get("operations") or []:
+        address = operation.get("address")
+        resource = after.get(address)
+        if resource is None or resource.get("resource_type") not in STATE_BACKED:
+            continue
+        rows[address] = _row(resource)
+        changed = True
+    for address in (plan.get("state") or {}).get("imported_in_memory") or []:
+        if address in after and address not in rows:
+            rows[address] = _row(after[address])
+            changed = True
+    if changed:
+        result["resources"] = sorted(rows.values(), key=lambda row: row["address"])
+        result["serial"] = state.get("serial", 0) + 1
+    return result

@@ -33,8 +33,8 @@ public static class PlanHandleCore
     [
         new("pcb", "design.pcb.plan", "design.pcb.apply", "design.pcb.pull", "path", true,
             ["approval_ledger_path", "approval_path", "approval_request_path", "artifact_path", "attribution_ledger_path",
-             "desired_bundle_path", "expected_plan_hash", "fault_after", "journal_path", "migration_registry_fingerprint",
-             "observed_bundle_path", "path", "plan_path", "receipt_path"]),
+             "desired_bundle_path", "expected_plan_hash", "fault_after", "import_state", "journal_path", "migration_registry_fingerprint",
+             "observed_bundle_path", "path", "plan_path", "receipt_path", "state_path"]),
         new("outjob", "design.outjob.plan", "design.outjob.apply", "design.outjob.pull", "path", true,
             ["approval_path", "artifact_path", "attribution_ledger_path", "desired_bundle_path", "expected_plan_hash",
              "fault_after", "journal_path", "observed_bundle_path", "path", "plan_path", "project_path", "receipt_path"]),

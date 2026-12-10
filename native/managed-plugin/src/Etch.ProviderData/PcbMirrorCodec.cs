@@ -165,6 +165,9 @@ public static class PcbMirrorCodec
             }, "IPCB_Component", new JsonObject { ["identity"] = boardOnly ? "board-only: native board UniqueID, else designator (no schematic link)"
                 : "source correlation; volatile native UniqueID excluded" });
             componentResource["ignore_changes"] = new JsonArray("/spec/room_address", "/spec/room_addresses");
+            // locked = position lock (Moveable); primitive_lock = the group's primitive lock, only when the pull read it.
+            if (component["primitive_lock"] is JsonNode primitiveLock)
+                componentResource["spec"]!["primitive_lock"] = primitiveLock.DeepClone();
             resources.Add(componentResource);
             var designator = component["designator"]?.GetValue<string>() ?? "";
             if (designator.Length > 0 && !componentByDesignator.TryAdd(designator, address))
