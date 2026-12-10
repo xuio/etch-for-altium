@@ -65,6 +65,13 @@ CASES = [
     "swap diff: non-text kind stays a change",
     "swap diff: missing stable fingerprint stays a change",
     "swap diff: no cleanup rows -> no permitted clocks",
+    "swap diff: parameter re-owned by the reidentified template with identical text is benign",
+    "swap diff: byte-identical parameter with bounds-only change on a reidentified-template sheet is benign",
+    "swap diff: template parameter with changed raw text stays a change",
+    "swap diff: template parameter that moved or was renamed stays a change",
+    "swap diff: parameter re-owned by an unrelated object stays a change",
+    "swap diff: no reidentified template on the sheet -> parameter change stays",
+    "swap diff: non-parameter kind or changed unique id stays a change",
 ]
 
 
@@ -95,6 +102,9 @@ def test_plugin_uses_the_tested_cores():
     sheet_state = (PLUGIN / "AnnotationSwapSheetState.cs").read_text(encoding="utf-8")
     assert "CompileTransientRules.PermittedClockIds(transientCleanup)" in sheet_state
     assert "CompileTransientRules.ClockBoundsOnly(old!.Kind, old.UniqueId, old.StableFingerprint, now!.StableFingerprint, clockIds)" in sheet_state
+    # SWAP-TEMPLATE-REIDENTIFIED: the post-apply readback takes the tested template-parameter rule.
+    assert "CompileTransientRules.TemplateParameterBenign(old!.Kind, now!.Kind, old.UniqueId, now.UniqueId, old.Text, now.Text, old.OwnerUid, now.OwnerUid, old.StableNoOwner, now.StableNoOwner, reidentified)" in sheet_state
+    assert "SheetDiff(old, now, benign: benign)" in sheet_state and '{ "benign_reidentified", benign }' in sheet_state
     swap = (PLUGIN / "AnnotationSwapActions.cs").read_text(encoding="utf-8")
     assert "CompileEffect(modifiedBefore, projectDocuments, preSheets, postSheets, transientCleanup)" in swap
     worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")

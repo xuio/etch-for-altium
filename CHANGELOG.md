@@ -136,6 +136,13 @@ which always share one version number.
   `sheets[].clock_bounds_only` and not counted, only when it is a parameter or text string, the guarded compile
   permitted that unique id on that sheet as a clock-text change, and its fingerprint without bounds is equal.
 
+- `design.annotation_swap.apply` no longer rolls back as `ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE` when Altium
+  re-instantiates a sheet template on the apply's save/reopen and a parameter with byte-identical raw text comes back
+  with another fingerprint (SWAP-TEMPLATE-REIDENTIFIED). The row is benign only on a sheet with a reidentified template,
+  for the same parameter unique id, equal fingerprint without owner and bounds, and an owner that is unchanged or is
+  that template's old -> new unique id; such rows and the template rows are listed in the receipt's
+  `sheet_readback.benign_reidentified`. Every other difference still rolls back.
+
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
   The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
   from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes

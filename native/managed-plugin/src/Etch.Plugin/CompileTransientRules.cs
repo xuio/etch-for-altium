@@ -83,4 +83,20 @@ internal static class CompileTransientRules
     internal static bool ClockBoundsOnly(string kind, string? uniqueId, string? stableBefore, string? stableAfter, IReadOnlySet<string>? permittedIds) =>
         ClockTextKinds.Contains(kind) && !string.IsNullOrEmpty(uniqueId) && permittedIds is not null && permittedIds.Contains(uniqueId) &&
         stableBefore is { Length: > 0 } && stableBefore == stableAfter;
+
+    /// <summary>SWAP-TEMPLATE-REIDENTIFIED (PS-MEM-PEAK7C m4): on the apply's save/reopen Altium re-instantiates a sheet
+    /// template (same template path, new unique id; reported as "reidentified"), and a parameter on that sheet may come
+    /// back with another fingerprint although nothing about it changed. Such a "changed" row is benign only when the sheet
+    /// has at least one reidentified template, the object is a parameter before and after under the same unique id, its
+    /// raw text is byte-identical, its fingerprint without owner and bounds (kind, id, location, text, part, display mode,
+    /// name) is equal, and its owner is unchanged or is exactly that template's old -> new unique id. Everything else
+    /// (moved, renamed, other text, other owner, other kind, no template reidentified) stays a change.</summary>
+    internal static bool TemplateParameterBenign(string kindBefore, string kindAfter, string? uniqueIdBefore, string? uniqueIdAfter, string? textBefore, string? textAfter,
+        string? ownerBefore, string? ownerAfter, string? stableNoOwnerBefore, string? stableNoOwnerAfter, IReadOnlyDictionary<string, string>? reidentifiedTemplates) =>
+        kindBefore == "parameter" && kindAfter == "parameter" && !string.IsNullOrEmpty(uniqueIdBefore) && string.Equals(uniqueIdBefore, uniqueIdAfter, StringComparison.Ordinal) &&
+        textBefore is not null && string.Equals(textBefore, textAfter, StringComparison.Ordinal) &&
+        stableNoOwnerBefore is { Length: > 0 } && string.Equals(stableNoOwnerBefore, stableNoOwnerAfter, StringComparison.Ordinal) &&
+        reidentifiedTemplates is { Count: > 0 } &&
+        (string.Equals(ownerBefore, ownerAfter, StringComparison.Ordinal) ||
+         ownerBefore is not null && reidentifiedTemplates.TryGetValue(ownerBefore, out var renewed) && string.Equals(renewed, ownerAfter, StringComparison.Ordinal));
 }

@@ -112,6 +112,18 @@ Case("swap diff: permitted clock that also moved or changed raw text stays a cha
 Case("swap diff: non-text kind stays a change", !CompileTransientRules.ClockBoundsOnly("component", "GRVUSNHK", "s1", "s1", sheetA));
 Case("swap diff: missing stable fingerprint stays a change", !CompileTransientRules.ClockBoundsOnly("parameter", "GRVUSNHK", null, null, sheetA) && !CompileTransientRules.ClockBoundsOnly("parameter", "GRVUSNHK", "s1", "s1", null));
 Case("swap diff: no cleanup rows -> no permitted clocks", CompileTransientRules.PermittedClockIds(null).Count == 0 && CompileTransientRules.PermittedClockIds(JsonNode.Parse("{}")).Count == 0);
+// SWAP-TEMPLATE-REIDENTIFIED (PS-MEM-PEAK7C m4): after the apply's save/reopen Altium re-instantiated the sheet template
+// (BFTSCDFI -> FUCAQKWR, same B-6.SchDot) and parameter ADESDJUT (raw text "*") came back with another fingerprint.
+var tpl = new Dictionary<string, string>(StringComparer.Ordinal) { ["BFTSCDFI"] = "FUCAQKWR" };
+bool Tpb(string kind, string? id, string? id2, string? t1, string? t2, string? o1, string? o2, string? s1, string? s2, IReadOnlyDictionary<string, string>? map) =>
+    CompileTransientRules.TemplateParameterBenign(kind, kind, id, id2, t1, t2, o1, o2, s1, s2, map);
+Case("swap diff: parameter re-owned by the reidentified template with identical text is benign", Tpb("parameter", "ADESDJUT", "ADESDJUT", "*", "*", "BFTSCDFI", "FUCAQKWR", "n1", "n1", tpl));
+Case("swap diff: byte-identical parameter with bounds-only change on a reidentified-template sheet is benign", Tpb("parameter", "ADESDJUT", "ADESDJUT", "*", "*", "SHEETOWN", "SHEETOWN", "n1", "n1", tpl));
+Case("swap diff: template parameter with changed raw text stays a change", !Tpb("parameter", "ADESDJUT", "ADESDJUT", "*", "**", "BFTSCDFI", "FUCAQKWR", "n1", "n1", tpl) && !Tpb("parameter", "ADESDJUT", "ADESDJUT", null, null, "BFTSCDFI", "FUCAQKWR", "n1", "n1", tpl));
+Case("swap diff: template parameter that moved or was renamed stays a change", !Tpb("parameter", "ADESDJUT", "ADESDJUT", "*", "*", "BFTSCDFI", "FUCAQKWR", "n1", "n2", tpl) && !Tpb("parameter", "ADESDJUT", "ADESDJUT", "*", "*", "BFTSCDFI", "FUCAQKWR", null, null, tpl));
+Case("swap diff: parameter re-owned by an unrelated object stays a change", !Tpb("parameter", "ADESDJUT", "ADESDJUT", "*", "*", "BFTSCDFI", "OTHEROWN", "n1", "n1", tpl) && !Tpb("parameter", "ADESDJUT", "ADESDJUT", "*", "*", "OTHEROWN", "FUCAQKWR", "n1", "n1", tpl));
+Case("swap diff: no reidentified template on the sheet -> parameter change stays", !Tpb("parameter", "ADESDJUT", "ADESDJUT", "*", "*", "SHEETOWN", "SHEETOWN", "n1", "n1", new Dictionary<string, string>()) && !Tpb("parameter", "ADESDJUT", "ADESDJUT", "*", "*", "SHEETOWN", "SHEETOWN", "n1", "n1", null));
+Case("swap diff: non-parameter kind or changed unique id stays a change", !Tpb("label", "ADESDJUT", "ADESDJUT", "*", "*", "BFTSCDFI", "FUCAQKWR", "n1", "n1", tpl) && !Tpb("parameter", "ADESDJUT", "OTHERID1", "*", "*", "BFTSCDFI", "FUCAQKWR", "n1", "n1", tpl) && !Tpb("parameter", null, null, "*", "*", "BFTSCDFI", "FUCAQKWR", "n1", "n1", tpl) && !CompileTransientRules.TemplateParameterBenign("parameter", "label", "ADESDJUT", "ADESDJUT", "*", "*", "BFTSCDFI", "FUCAQKWR", "n1", "n1", tpl));
 
 // SCH IR spec: two refreshes of an unchanged sheet (CurrentTime evaluated differently) -> same spec and address.
 JsonObject ParamSpec(string evaluated) => Obj($$"""{"kind":"parameter","name":"CurrentTime","value":"*","object_id":41,"object_kind":"parameter","identifier":"{{evaluated}}","description":"Parameter {{evaluated}}","unique_id":"ABCDEFGH","x_internal":100,"y_internal":200}""");
