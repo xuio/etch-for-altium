@@ -328,6 +328,10 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/PcbCopperApplyActions.cs|is|PCB.IPCB_Via": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/PcbDiffPairActions.cs|as|PCB.IPCB_DifferentialPair": {
       "count": 1,
       "category": "single-kind-source"

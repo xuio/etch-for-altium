@@ -5103,7 +5103,7 @@ Nothing here writes Altium yet; apply comes later.
   side, boolean, default false = untented; only `true` is written, so an IR
   without them is unchanged; a tent change is an `update` op on the net and
   `design.pcb.copper.apply` sets the via's native tenting; a non-boolean or a
-  tent field on a track/arc fails with `COPPER_VIA_TENT_INVALID`). `summary` gives `length_nm` per layer, `track_count`,
+  tent field on a track/arc fails with `COPPER_VIA_TENT_INVALID`; a requested tent that does not read back after save/reopen fails with `COPPER_VIA_TENT_NOT_PERSISTED`, rolled back). `summary` gives `length_nm` per layer, `track_count`,
   `arc_count`, `via_count` and `hash` (of the members). Footprint-owned
   primitives are left out and counted in `footprint_owned_excluded`.
 - Normalization: coordinates round to `grid_nm` (default 10), arc angles to

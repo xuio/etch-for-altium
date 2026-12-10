@@ -58,10 +58,15 @@ CODES: dict[str, Entry] = {
                                  "and re-run plan-copper"),
     # TENT-1: copper IR via tenting
     "COPPER_VIA_TENT_INVALID": (False, None, "tent_top/tent_bottom are booleans on via members only; fix the IR"),
+    "COPPER_VIA_TENT_NOT_PERSISTED": (False, None, "a requested via tent did not read back after save/reopen; the write was rolled back, see details.vias[].trace"),
     # COPPER-MAP2 (B28): plan-copper inputs named, never a traceback
     "COPPER_INPUT_NOT_FOUND": (False, None, "no file at the resolved path (relative paths resolve against the working "
                                "directory); pass an absolute path"),
     # etch copper digest / freemap (DIGEST-1): offline board context, refused before any output
+    # etch copper check (CHECK-1B): offline copper checker inputs
+    "COPPER_CHECK_INPUT_NOT_FOUND": (False, None, "no copper/context file at the path; pass the replies as written"),
+    "COPPER_CHECK_INPUT_INVALID": (False, None, "pass a pull-copper --members reply (or copper IR) and mm contexts; "
+                                   "pair ends as NET=PAD_A,PAD_B"),
     "DIGEST_INPUT_INVALID": (False, None, "pass the pcb.routing.context reply (and the pull-copper reply) as written"),
     "DIGEST_UNKNOWN_NET": (False, None, "a --nets name is not on the board; use a name from the digest"),
     "DIGEST_UNKNOWN_PART": (False, None, "a --parts designator is not on the board; use one from the digest"),
@@ -73,6 +78,18 @@ CODES: dict[str, Entry] = {
                                        "of an apply that wrote the board"),
     "COPPER_RESTORE_BOARD_CHANGED": (False, None, "the board changed since that apply (hand edit or later apply); "
                                      "pull + plan-copper to see the diff, or restore the later receipt first"),
+    # CHECKPOINT-1 (H182 item 3): rollback-copper
+    "COPPER_CHECKPOINT_NONE": (False, None, "no checkpoint yet; checkpoints are kept after clean apply-copper steps "
+                               "run with --state"),
+    "COPPER_CHECKPOINT_NOT_FOUND": (False, None, "no checkpoint with that id; rollback-copper --list shows the kept ones"),
+    "COPPER_CHECKPOINT_BOARD_DIRTY": (False, None, "the board changed since the last etch copper step; pull + "
+                                      "plan-copper to see the diff, or pass force to discard the change"),
+    "COPPER_CHECKPOINT_BYTES_MISSING": (False, None, "no native backup holds that checkpoint's board bytes (the board "
+                                        "was edited outside etch after it); pull + plan-copper instead"),
+    "COPPER_CHECKPOINT_STATE_INVALID": (False, None, "the checkpoint index or state copy is unreadable or changed; "
+                                        "list the checkpoints and pick another, or re-pull and re-plan"),
+    "COPPER_CHECKPOINT_VERIFY_FAILED": (False, None, "the rolled-back board or state does not hash to the checkpoint; "
+                                        "pull + plan-copper and report it"),
     # etch design compile (IR-2A)
     "DESIGN_SOURCE_UNREADABLE": (False, None, "the design source could not be read or imported; fix the path or the Python"),
     # etch_for_altium.design.header (IR-3): board header as declared resources

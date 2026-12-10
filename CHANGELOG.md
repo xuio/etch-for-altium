@@ -15,6 +15,13 @@ which always share one version number.
 
 ### Fixed
 - Symbol arcs: the IR uses `start_angle_deg`/`end_angle_deg` (lint L-FIELD flags `start_deg`/`end_deg`), SchLib arcs default `area_color` 12632256, sheet geometry bounds arcs exactly; BENCH1 S1 is a real push-button symbol.
+- Sparse component patch: only the position lock (`locked`) refuses a move with `PATCH_COMPONENT_LOCKED`; Altium's
+  "Lock Primitives" (`primitive_lock`, on by default) no longer blocks moving a placed component (BUILD5D).
+- Copper apply via tenting persists (TENT-FIX1B/1C): Altium takes via tenting from the Solder Mask Expansion rule
+  while a via is in Rule mask mode, so a via with `tent_top`/`tent_bottom` now gets the rule's current expansion as
+  a manual value (same mask opening), Manual mask mode, then tenting. Such a via no longer follows later rule changes.
+  A requested tent that does not read back fails closed with `COPPER_VIA_TENT_NOT_PERSISTED` (422, rolled back)
+  carrying a per-stage trace (configured, added, reasserted, post_process, persisted).
 - Copper apply gate rows by class (MASK-GATE1, H177 amending H173): every new DRC row in the apply reply has a `class`
   (`silk`, `mask_cross_net`, `mask_other`, `mask_unclassified`, `rule`) and `blocks`; `drc_mode gate` now refuses
   on `blocking_count` (unaccepted rows that block, plus rows past the native cap). Silk rows and same-net / pad-pad
@@ -81,6 +88,14 @@ which always share one version number.
   in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
 
 ### Added
+- Copper checkpoints (CHECKPOINT-1, H182): every clean apply-copper step with `--state` keeps a checkpoint (board
+  sha256 + state copy, last 10) beside the state file; new `etch rollback-copper --state` / `etch_rollback_copper`
+  rolls board copper and state back to the last (or a named) checkpoint, hash-verified, refusing a board changed
+  outside etch unless forced. New error codes `COPPER_CHECKPOINT_*`.
+- Offline copper check ([docs/COPPER-WORKFLOW.md](docs/COPPER-WORKFLOW.md#copper-check)): `etch copper check`
+  / `etch_copper_check` check pulled copper without Altium and name rows as native DRC kinds (Clearance,
+  ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DanglingVia, DiffPairsRouting with a
+  pad-to-pad through-path uncoupled length); lengths need units; capped rows, `--out` for all; exit 0/1/2.
 - Offline routing context (`etch copper`, [docs/CLI-REFERENCE.md](docs/CLI-REFERENCE.md)): `etch copper digest`
   prints a ~2 kB board digest from a saved `pcb.routing.context` reply (+ optional pull-copper reply); `--nets`,
   `--parts`, `--region` print capped rows (`--limit`, `--page N` with a `next: --page` hint on a cut);
