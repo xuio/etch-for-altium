@@ -125,7 +125,7 @@ internal static class QueryActions
                 }
                 shaped.Add(Match(NullEmptyBounds(record), PcbExtra(match, packageByNet)));
             }
-            return guard.Seal(new
+            return guard.Seal(ReplyUnits.WithNm(new
             {
                 schema = PcbSchema,
                 version = Version,
@@ -143,7 +143,7 @@ internal static class QueryActions
                 units = NativeUnits.Contract(),
                 read_only = true,
                 authority = "RT_PCB.IPCB_BoardEx.GetExpressionManager: IsExpressionValid, HighlightByExpression(eHighlight_Select); selection snapshot restored"
-            });
+            }, ReplyUnits.BoardUnit(board)));
         }
     }
 

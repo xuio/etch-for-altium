@@ -5,6 +5,14 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+- Sparse PcbDoc patch: component family (OWN-7). `etch pull Board.PcbDoc --select C14 --only FILE` selects a
+  placed component by designator; the patch moves, turns or flips it (`at` as unit strings, `rotation` in degrees,
+  `side`), and `etch release plan/apply Board.PcbDoc FILE` plans one component update plus a
+  `component_follow_ops` row per footprint copper resource that moves with it. Locked components, non-placement
+  edits and ambiguous designators are refused with named codes (`PATCH_COMPONENT_LOCKED`,
+  `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
+
 ### Fixed
 - Copper apply via tenting persists (TENT-FIX1B): a created via with `tent_top`/`tent_bottom` gets the solder mask mode
   first, then tenting, and the tenting is re-set inside BeginModify/EndModify after the board add. A requested tent
@@ -560,6 +568,12 @@ which always share one version number.
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
 ### Changed
+- Replies state their units (H170 U7A): `pcb.query` and MCP `etch_spatial` replies add a top-level
+  `board_unit` (`mm`/`mil`) and an integer `<base>_nm` next to every `<base>_mm` (`pcb.copper.inspect`: `board_unit`); `library.inspect` on a
+  PcbLib adds `<base>_nm` next to every `<base>_internal` plus `internal_unit: "altium_coord"`. Existing fields
+  are unchanged. Shape change: `multiboard.assembly.mating_candidates` `ray_origin` is now `{x, y, z}` unit
+  strings (`"12.5mm"`) instead of numbers, and a mate item's `ray_origin` must be unit strings (a number is
+  `BARE_LENGTH`); `ray_direction` stays unitless.
 - Action and MCP lengths need units (H170 U6): `schematic.coords.round.plan`/`.apply` and
   `schematic.junctions.cross.apply` `grid`, `multiboard.assembly.mating_candidates` `ray_radius` and the mate
   items' `ray_radius` (the candidates reply now gives it as `"1mm"`), and the MCP `etch_spatial` `margin`/`within`/

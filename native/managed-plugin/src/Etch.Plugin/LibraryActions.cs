@@ -50,7 +50,7 @@ internal static class LibraryActions
         var page = InspectionArtifacts.Page(parameters);
         if (path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase))
         {
-            return InspectionArtifacts.Complete(parameters, InspectPcbLib(client, path, selected, includePrimitives, page.Offset, page.Limit));
+            return InspectionArtifacts.Complete(parameters, ReplyUnits.WithNm(InspectPcbLib(client, path, selected, includePrimitives, page.Offset, page.Limit), null, internalCoords: true));
         }
         if (path.EndsWith(".SchLib", StringComparison.OrdinalIgnoreCase))
         {
