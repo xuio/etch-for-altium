@@ -731,7 +731,7 @@ internal static class DocumentLifecycle
             else if (node.ValueKind == JsonValueKind.Array)
                 foreach (var item in node.EnumerateArray())
                     Walk(item, key);
-            else if (node.ValueKind == JsonValueKind.String && key?.Contains("path", StringComparison.OrdinalIgnoreCase) == true && (Path.GetExtension(node.GetString() ?? "").ToLowerInvariant() is ".schdoc" or ".schlib" or ".pcbdoc" or ".pcblib" or ".prjpcb" or ".outjob" or ".cam" or ".camdoc" or ".pcbdwf" or ".mbsdoc"))
+            else if (node.ValueKind == JsonValueKind.String && key?.Contains("path", StringComparison.OrdinalIgnoreCase) == true && (Path.GetExtension(node.GetString() ?? "").ToLowerInvariant() is ".schdoc" or ".schlib" or ".pcbdoc" or ".pcblib" or ".prjpcb" or ".prjhar" or ".outjob" or ".cam" or ".camdoc" or ".pcbdwf" or ".mbsdoc"))
                 paths.Add(node.GetString()!);
         }
     }

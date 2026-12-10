@@ -17,13 +17,23 @@ which always share one version number.
   of the apply's own long-lived sheet readback and whether each context the apply dropped is still alive). No
   collection is forced. A lifecycle report that fails verification (for example over the memory ceiling) now stays
   on the job and shows in the compact `etch job` view once the job ends and in the archived job view.
+- `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
+  stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
+  `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
+  `--family`) removes only the named records. An unknown id, or one outside the `--family` scope, is refused with
+  `ALTIUM_QUALIFICATION_RECORD` and the list of ids; without `--record` a revoke behaves as before. The same flag is
+  reachable through `etch_exec` (`upgrade`), and a selective revoke reaches the plugin as op
+  `revoke-manual-records` with `select` [{`at`, `families`, `reason`}] (older plugins refuse it).
 
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
   (`matched_by` `declared-allow-list`); `design.swap_optimizer.run` journal and receipt list `governed_dialogs` with
   each dialog's `invoked_control`, so the Results "OK" answer is quotable.
-- `etch job <id>` (GET /v1/jobs/{id}) of a job interrupted by a host restart now shows its restart rollback as `restart_rollback` {status: restored | needs_attention | none, reason (e.g. changed_since_write, save_unconfirmed, ledger_unreadable), restored_paths}; GET /v1/recovery lists the same reason and restored_paths per job. New read-only `etch recovery` prints GET /v1/recovery (the CLI twin of the etch_recovery MCP tool; also `etch host recovery`).
+- `etch job <id>` (GET /v1/jobs/{id}) of a job interrupted by a host restart now shows its restart rollback as
+  `restart_rollback` {status: restored | needs_attention | none, reason (e.g. changed_since_write, save_unconfirmed,
+  ledger_unreadable), restored_paths}; GET /v1/recovery lists the same reason and restored_paths per job. New read-only
+  `etch recovery` prints GET /v1/recovery (the CLI twin of the etch_recovery MCP tool; also `etch host recovery`).
 - Worker build identity (WORKER-BUILD-SHA): `system.ping` `result.worker.build` and `/v1/health` `worker.build` report
   `commit` (full SHA, null when unknown), `dirty`, `kind` (`dev-reload`, `host-install`, `ci`, `release`, `unknown`)
   and `built_at`, stamped at build time as AssemblyMetadata (`BuildIdentity.targets`; `build-plugin.ps1 -BuildKind`,
@@ -173,8 +183,16 @@ which always share one version number.
   folder and the apply failed with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED`.
 - Validation runs: a fatal row whose inline sample was trimmed now reports the fatal-row reason; only rows past the
   capture window or truncated counts mark the capture as incomplete.
+- Validation runs: a `[Fatal Error]` row now reports `fatal_error_row` even when the run wrote no report (as a
+  failing footprint comparison does); `no_fresh_report` is left for runs with neither a report nor a fatal row.
 - `FIELD_REQUIRED`, `UNKNOWN_FIELD` and `INVALID_FIELD_TYPE` name the current parameter (`outjob.run` `out_dir`), not
   its wire name, in the message and `details.missing_fields`.
+- An open harness project (`.PrjHar`) works with the job lifecycle and the workspace inventory (HARNESS-PRJ2):
+  `workspace.close_project` on a `.PrjHar` no longer ends in `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`
+  (`.prjhar` is now a declared lifecycle extension, so closing it is an intentional release), and
+  `workspace.inspect` no longer fails with a 500 "not implemented" while one is open: the two document fields
+  Altium's harness document adapter does not implement (`primary_implementation`, `harness_connector_count`)
+  read null. Docs: wiring a WirDoc that an open `.PrjHar` owns is supported; a `.PrjPcb` stays 422 with the reason.
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
   The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
   from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes
