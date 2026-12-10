@@ -1,0 +1,114 @@
+"""SITE-1: fanout sites (copper_fanout) on synthetic SOIC-8, QFN with EP and a 0.5 mm pitch QFP side."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from etch_for_altium import copper_check, copper_fanout
+from etch_for_altium.etch_lengths import LengthError
+
+COLS = ["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape"]
+RULES = {"clearance": {"columns": ["net", "gap", "rule"], "rows": [["GND", 0.15, "Clearance"]]},
+         "via": {"columns": ["net", "min_d", "preferred_d", "max_d", "min_hole", "preferred_hole", "max_hole", "rule"],
+                 "rows": [["GND", 0.6, 0.6, 0.6, 0.3, 0.3, 0.3, "RoutingVias"]]}}
+LAYERS = {"columns": ["name", "kind"], "rows": [["Top Layer", "signal"], ["Bottom Layer", "signal"]]}
+
+
+def ctx(rows):
+    return {"units": "mm", "layers": LAYERS, "rules": RULES, "pads": {"columns": COLS, "rows": rows}}
+
+
+def soic8(extra=()):
+    rows = []
+    for i in range(4):
+        y = 1.905 - i * 1.27
+        rows.append([f"U1.{i + 1}", f"N{i + 1}", -2.7, y, "Top Layer", 1.55, 0.6, 0, "rect"])
+        rows.append([f"U1.{8 - i}", f"N{8 - i}", 2.7, y, "Top Layer", 1.55, 0.6, 0, "rect"])
+    return ctx(rows + list(extra))
+
+
+def qfn(n=6, pitch=0.5, ep=True):
+    rows, half = [], (n - 1) * pitch / 2
+    pin = 1
+    for side, (fx, fy) in (("W", (-1, 0)), ("S", (0, -1)), ("E", (1, 0)), ("N", (0, 1))):
+        for i in range(n):
+            t = -half + i * pitch
+            x, y = (fx * 2.0, t) if fx else (t, fy * 2.0)
+            sx, sy = (0.85, 0.25) if fx else (0.25, 0.85)
+            rows.append([f"U2.{pin}", f"S{pin}", x, y, "Top Layer", sx, sy, 0, "round"]); pin += 1
+    if ep:
+        rows.append([f"U2.{pin}", "GND", 0.0, 0.0, "Top Layer", 2.6, 2.6, 0, "rect"])
+    return ctx(rows)
+
+
+def recheck(reply, context):
+    rows = copper_check.check([{"resources": reply["resources"]}], [context], via_in_pad_ok=reply["ep"])["rows"]
+    return [r for r in rows if r["class"] in copper_fanout.REFUSE_CLASSES and r.get("blocking", True)]
+
+
+def test_soic8_dogbone_all_pins_clean():
+    c = soic8()
+    reply = copper_fanout.plan([c], "U1")
+    assert reply["patterns"] == {"E": "dogbone", "W": "dogbone"}
+    assert len(reply["sites"]) == 8 and reply["refused"] == [] and reply["ok"]
+    west = [s for s in reply["sites"] if s["side"] == "W"]
+    assert all(s["via_mm"][0] < -2.7 - 0.775 for s in west)  # outward of the pad edge
+    assert recheck(reply, c) == []
+
+
+def test_qfn_ep_via_array_and_alternate_escape():
+    c = qfn()
+    reply = copper_fanout.plan([c], "U2", tent="auto")
+    assert reply["ep"] == ["U2.25"]
+    assert reply["patterns"]["EP"] == "via-array" and reply["patterns"]["W"] == "alternate"
+    ep_sites = [s for s in reply["sites"] if s["side"] == "EP"]
+    assert len(ep_sites) == 4 and all(s.get("tent_bottom") for s in ep_sites)
+    rows = [s for s in reply["sites"] if s["side"] == "W"]
+    xs = sorted({round(s["via_mm"][0], 3) for s in rows})
+    assert len(xs) == 2  # two staggered rows
+    assert recheck(reply, c) == []
+    arcs = [m for r in reply["resources"] for m in r["members"] if m["kind"] == "arc"]
+    assert arcs  # 45 degree legs joined by arcs where a leg turns (H197)
+
+
+def test_qfp_side_half_mm_pitch_one_side_only():
+    c = qfn(n=10, ep=False)
+    reply = copper_fanout.plan([c], "U2", sides=["N"])
+    assert set(reply["patterns"]) == {"N"} and reply["patterns"]["N"] == "alternate"
+    assert {s["side"] for s in reply["sites"]} == {"N"}
+    assert len(reply["sites"]) + len(reply["refused"]) == 10
+    assert recheck(reply, c) == []
+
+
+def test_refused_site_names_pin_and_rule():
+    blocker = ["R9.1", "OTHER", -4.6, 1.905, "Top Layer", 0.6, 0.6, 0, "rect"]  # where U1.1's via would go
+    c = soic8([blocker])
+    reply = copper_fanout.plan([c], "U1")
+    assert not reply["ok"]
+    (ref,) = [r for r in reply["refused"] if r["pin"] == "U1.1"]
+    assert ref["code"] == "FANOUT_SITE_REFUSED" and ref["rule"].startswith("Clearance") and ref["against"] == "R9.1"
+    assert ref["measured_mm"] < ref["required_mm"]
+    assert "U1.1" not in {s["pin"] for s in reply["sites"]}
+    assert recheck(reply, c) == []
+
+
+def test_mask_sliver_refused_or_tented():
+    blocker = ["C9.1", "OTHER", -4.15, 2.95, "Top Layer", 0.5, 0.5, 0, "rect"]
+    c = soic8([blocker])
+    hard = copper_fanout.plan([c], "U1", nets=["N1"])
+    assert [r["rule"].split()[0] for r in hard["refused"]] == ["MinimumSolderMaskSliver"]
+    soft = copper_fanout.plan([c], "U1", nets=["N1"], tent="auto")
+    assert soft["refused"] == [] and soft["sites"][0].get("tent_top")
+
+
+def test_errors_and_units(tmp_path):
+    with pytest.raises(copper_fanout.FanoutError) as exc:
+        copper_fanout.plan([soic8()], "U9")
+    assert exc.value.code == "FANOUT_PART_UNKNOWN"
+    with pytest.raises(LengthError):
+        copper_fanout.parse_options({"width": 0.2})
+    p = tmp_path / "ctx.json"; p.write_text(json.dumps(soic8()))
+    out = tmp_path / "fan.json"
+    reply = copper_fanout.plan_files([str(p)], "U1", out=str(out), width="0.25mm")
+    assert reply["ok"] and json.loads(out.read_text())["resources"][0]["members"][0]["width_nm"] == 250000
