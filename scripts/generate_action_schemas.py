@@ -1,7 +1,9 @@
-"""Write generated/action-schemas.json: a JSON Schema of every native action's params and the result schemas
-of etch_schemas.RESULTS. ``--check`` fails when it is stale. The params come from the handler source through the
-same reader scripts/generate_api_surface.py uses for generated/action-params.json (never from that file), so the
-two scripts can run in either order and one run is final (GEN-REGEN-3PASS)."""
+"""Write generated/action-schemas.json: a JSON Schema of every native action's params and its reply (result)
+schemas. ``--check`` fails when it is stale. The params come from the handler source through the same reader
+scripts/generate_api_surface.py uses for generated/action-params.json (never from that file, GEN-REGEN-3PASS); the
+results come from the recorded replies through the reader scripts/generate_reply_schemas.py uses for
+generated/reply-schemas.json (never from that bundle, GEN-ORDER2). So the generators run in any order and one run
+of each is final."""
 from __future__ import annotations
 
 import argparse
@@ -17,25 +19,38 @@ except ImportError:  # loaded by path from the tests
     from generated_io import write_if_changed
 from action_params import params_manifest
 from generate_api_surface import actions as catalogue_rows
+from generate_reply_schemas import results as reply_results
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "generated/action-schemas.json"
 
 
-def source_params() -> dict:
-    """The action-params document generate_api_surface writes, read from the handler source in this run."""
-    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
+PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
+
+
+def _rows() -> list[dict]:
     try:
-        rows = catalogue_rows(plugin / "CapabilityCatalog.cs")
+        return catalogue_rows(PLUGIN / "CapabilityCatalog.cs")
     except ValueError as error:
         raise SystemExit(f"generate_action_schemas: {error}") from None
-    return json.loads(params_manifest(plugin, rows))
+
+
+def source_params(rows: list[dict] | None = None) -> dict:
+    """The action-params document generate_api_surface writes, read from the handler source in this run."""
+    return json.loads(params_manifest(PLUGIN, _rows() if rows is None else rows))
+
+
+def source_results(rows: list[dict] | None = None) -> dict:
+    """The results generate_reply_schemas writes to generated/reply-schemas.json, built from the recorded replies
+    in this run with that script's reader (never from the bundle, so the two run in either order: GEN-ORDER2)."""
+    return reply_results({str(row["action"]) for row in (_rows() if rows is None else rows)})
 
 
 def render() -> str:
-    params = source_params()
+    rows = _rows()
+    params = source_params(rows)
     verbs = {name: etch_schemas.verb_schema(*etch_mcp_catalog.verb_schema_rows(name)) for name in etch_mcp_catalog.VERBS}
-    document = etch_schemas.build(params, etch_paging.shared_keys, verbs)
+    document = etch_schemas.build(params, etch_paging.shared_keys, verbs, source_results(rows))
     compact = {"separators": (",", ":"), "ensure_ascii": False}
     lines = ["{"]
     for index, (key, value) in enumerate(document.items()):

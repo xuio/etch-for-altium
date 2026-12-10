@@ -293,3 +293,24 @@ def test_action_schemas_take_params_from_the_handler_source_not_the_generated_fi
 
     monkeypatch.setattr(Path, "read_text", guarded)
     assert module.render() == read_text(ROOT / "generated/action-schemas.json", encoding="utf-8")
+
+
+def test_action_schemas_take_results_from_the_recorded_replies_not_the_generated_bundle(monkeypatch) -> None:
+    """GEN-ORDER2: generate_action_schemas once took its results from etch_schemas.RESULTS, i.e. from
+    generated/reply-schemas.json, which generate_reply_schemas writes (and that script took its action names
+    from generated/actions.json, which generate_api_surface writes). The results now come from the recorded
+    replies through the reply generator's own reader, so one run in any order is final."""
+    spec = importlib.util.spec_from_file_location("_gen_action_schemas2", ROOT / "scripts/generate_action_schemas.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(etch_schemas, "RESULTS", {"stale.bundle": {"type": "object"}})
+    read_text = Path.read_text
+    generated = ("generated/reply-schemas.json", "generated/actions.json", "generated/action-params.json")
+
+    def guarded(self: Path, *args, **kwargs) -> str:
+        if self.as_posix().endswith(generated):
+            raise AssertionError(f"generate_action_schemas read {self}")
+        return read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", guarded)
+    assert module.render() == read_text(ROOT / "generated/action-schemas.json", encoding="utf-8")
