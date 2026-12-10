@@ -102,6 +102,7 @@ internal static class PcbCopperActions
             var unchanged = guard.Verify();
             result["path"] = path;
             result["native_sha256"] = "sha256:" + guard.HashBefore;
+            result["board_unit"] = ReplyUnits.BoardUnit(board);   // H170 point 4: pcb.spatial replies state it
             // true, or "unverified_document_already_modified" (only the file hash is verified then).
             result["read_only_unchanged"] = unchanged;
             result["authority"] = "typed IPCB_Pad/IPCB_Via/IPCB_BoardOutline/board-cutout IPCB_Region state from the board iterator; polygons: IPCB_Polygon state + segments, poured copper = the polygon group's child IPCB_Region geometric polygons (IPCB_GroupHelper.GroupIterator_Create, read only; never repoured), shelved from IPCB_Polygon2.GetState_Shelved; regions: IPCB_Region kind/keepout/owner + IPCB_RegionHelper.GetGeometricPolygon; fills: IPCB_Fill corners X1..Y2 rotated about their centre by Rotation; per-layer pad size and shape from IPCB_Pad *OnLayer getters; tracks/arcs: IPCB_Track X1..Y2/Width, IPCB_Arc centre/radius/angles/LineWidth, owner from InPolygon/GetState_Component; components: IPCB_Component location/rotation/layer + IPCB_PrimitiveHelper.BoundingRectangle; board layer names from IPCB_Board.LayerName";
