@@ -19,7 +19,7 @@ public static class LifecycleRecovery
     /// no force_modified) or "skip-stale-modified". A document whose file is gone AND that has unsaved edits is always
     /// skipped, also with force_modified: the in-memory copy is the only copy, and closing it would lose the edits.</summary>
     public static string CloseDecision(bool modified, bool stale, bool forceModified) =>
-        !modified ? "close" : stale ? "skip-stale-modified" : forceModified ? "close" : "skip-modified";
+        !modified ? "close" : stale ? "skip-stale-modified" : forceModified ? "discard" : "skip-modified";
 
     /// <summary>True when the preflight finding refuses this action; false for the recovery actions on stale documents.</summary>
     public static bool Blocks(string finding, string action) =>

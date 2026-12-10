@@ -24,7 +24,7 @@ def test_render_document_branches_out_after_validation_and_focus():
     framing = document.index("var framing = ReadFraming(")
     assert framing < document.index("ReadResourceBinding(") < document.index("WorkspaceActions.OpenShownDocument(")
     assert document.index("var modifiedBefore = ") < document.index("WorkspaceActions.OpenShownDocument(")
-    assert document.index("ReadOnlyDocumentGuard.Begin(document, path, ") < document.index("RequireFocusedDocument(client, path);") \
+    assert document.index("var guard = guarded ? earlyGuard ?? BeginGuard(document) : null;") < document.index("RequireFocusedDocument(client, path);") \
         < document.index("return guard.Seal(RenderFramed(") < document.index("if (pcb && selected.Length > 0)")
 
 
@@ -134,3 +134,19 @@ def test_region_fit_can_zoom_in_after_the_shared_fit():
     assert "ApplyBoundsFit2D(" in region and "ZoomRegionToFit(graphical, region, width, height);" in region
     helper = source[source.index("private static void ZoomRegionToFit("):]
     assert "current.Zoom * scale" in helper and "Math.Min(1" not in helper.split("}")[0]
+
+
+def test_every_schdoc_render_runs_the_read_only_guard_and_reports_modified_documents():
+    # SCH-RENDER-DIRTY (BENCH1-SHOTS2 jobs eacc3497/194cbea6/678a7155): the plain SchDoc sheet render (focus=document)
+    # ran without the guard and left Top/MCU modified in memory. Every SchDoc render is now guarded (flag-only marks are
+    # restored by ReadOnlyJobFlags when disk bytes and the in-memory fingerprint are unchanged) and the reply lists
+    # documents_modified_after.
+    body = RENDER[RENDER.index("var guarded = "):RENDER.index("internal static IReadOnlyList<SchDocCapture> CaptureSchDocSheets(")]
+    assert "var guarded = sch || framing is not null || schRegion is not null;" in body
+    assert "var modifiedBefore = guarded && " in body
+    assert "var guard = guarded" in body
+    assert body.index("var guard = guarded") < body.index("RequireFocusedDocument(client, path);")
+    assert ".ReportingModifiedAfter();" in body and body.index("BeginGuard(loadedBefore)") < body.index("WorkspaceActions.OpenShownDocument(")
+    guard = (POC / "ReadOnlyDocumentGuard.cs").read_text(encoding="utf-8")
+    assert 'node["documents_modified_after"] = document.GetModified()' in guard
+    assert "SetModified" not in body

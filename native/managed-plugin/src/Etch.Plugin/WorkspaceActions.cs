@@ -361,6 +361,7 @@ internal static class WorkspaceActions
         var skippedModified = new List<string>();
         var skippedStaleModified = new List<object>();
         var alreadyClosed = new List<string>();
+        var discardedModified = new List<string>();
         var forceModified = JsonFields.Bool(parameters, "force_modified", false);
         foreach (var path in requested.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
         {
@@ -382,6 +383,19 @@ internal static class WorkspaceActions
                 skippedModified.Add(path);
                 continue;
             }
+            if (decision == "discard")
+            {
+                // SCH-RENDER-DIRTY (BENCH1-CLOSE job 4f180268): a plain CloseDocument on a modified document raises Altium's
+                // save prompt, which the worker's modal monitor fails closed (E_UNEXPECTED). Discard instead: clear the flag
+                // first, then close; nothing is saved. A flag that does not clear leaves the document open.
+                if (ProjectScaffoldActions.CloseDiscarding(client, document) is { } note)
+                    throw new ApiException(422, "DOCUMENT_DISCARD_FAILED", path, new { path, note, closed });
+                if (IClientHelper.GetDocumentByPath(client, path) is not null)
+                    throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
+                closed.Add(path);
+                discardedModified.Add(path);
+                continue;
+            }
             IClientHelper.CloseDocument(client, document);
             if (IClientHelper.GetDocumentByPath(client, path) is not null)
                 throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
@@ -394,6 +408,7 @@ internal static class WorkspaceActions
             closed_count = closed.Count,
             closed,
             skipped_modified = skippedModified,
+            discarded_modified = discardedModified,
             skipped_stale_modified = skippedStaleModified,
             already_closed = alreadyClosed,
             stale_count = stale.Length,
@@ -401,7 +416,7 @@ internal static class WorkspaceActions
             {
                 document_paths = closed.ToArray()
             },
-            authority = "typed Altium workspace logical-document inventory and IClient.CloseDocument; modified documents are preserved by default"
+            authority = "typed Altium workspace logical-document inventory and IClient.CloseDocument; modified documents are preserved by default, force_modified discards them unsaved (flag cleared, then closed)"
         };
     }
 

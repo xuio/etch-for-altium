@@ -56,7 +56,8 @@ def test_a_stale_document_with_unsaved_edits_survives_force_modified():
     # A stale document without edits is closed (that is the recovery); live files keep the old rule.
     assert _close(modified=False, stale=True, force=False) == "close"
     assert _close(modified=False, stale=True, force=True) == "close"
-    assert _close(modified=True, stale=False, force=True) == "close"
+    # SCH-RENDER-DIRTY: a forced modified close discards (flag cleared first), never a plain CloseDocument that prompts.
+    assert _close(modified=True, stale=False, force=True) == "discard"
     assert _close(modified=True, stale=False, force=False) == "skip-modified"
     assert _close(modified=False, stale=False, force=False) == "close"
 
@@ -78,4 +79,17 @@ def test_close_never_drops_unsaved_edits_of_a_document_whose_file_is_gone():
     assert _review_close(stale=True, modified=True, force=True) == "skip-stale-modified"
     assert _review_close(stale=True, modified=True, force=False) == "skip-stale-modified"
     assert _review_close(stale=False, modified=True, force=False) == "skip-modified"
-    assert _review_close(stale=False, modified=True, force=True) == "close"
+    assert _review_close(stale=False, modified=True, force=True) == "discard"
+
+
+def test_close_documents_discards_forced_modified_documents_without_a_save_prompt():
+    # SCH-RENDER-DIRTY (BENCH1-CLOSE job 4f180268): IClientHelper.CloseDocument on a modified SchDoc raised Altium's save
+    # prompt, which the worker's global monitor fails closed -> E_UNEXPECTED. "discard" clears the flag first.
+    close = (PLUGIN / "WorkspaceActions.cs").read_text()
+    close = close[close.index("internal static object CloseDocuments("):close.index("internal static object CloseProject(")]
+    loop = close[close.index("foreach (var path in requested.OrderBy("):]
+    assert 'if (decision == "discard")' in loop
+    assert loop.index('if (decision == "discard")') < loop.index("ProjectScaffoldActions.CloseDiscarding(client, document)") < loop.index("IClientHelper.CloseDocument(client, document)")
+    assert '"DOCUMENT_DISCARD_FAILED"' in loop
+    assert "discarded_modified = discardedModified" in close
+    assert "SaveDocument" not in close and "DoFileSave" not in close

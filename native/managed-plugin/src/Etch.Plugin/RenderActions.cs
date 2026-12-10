@@ -173,14 +173,20 @@ internal static partial class RenderActions
         if (resource is not null && !force && TryCachedResourceCaptures(path, output, resource, views, layers, width, height, out var cachedCaptures))
             return ResourceRenderResult(pcb, sch, path, sourceHash, resource, cachedCaptures, null, true);
         var editor = pcb ? "pcbdoc" : sch ? "schdoc" : "draftsman";
-        var modifiedBefore = (framing is not null || schRegion is not null) && (IClientHelper.GetDocumentByPath(client, path)?.GetModified() ?? false);
+        // Read-only guard (ReadOnlyDocumentGuard) for every SchDoc render and the framed paths: changed bytes or an edit fail
+        // RENDER_MUTATED_FILE; a flag-only mark (disk bytes and in-memory fingerprint unchanged) is restored by the guard.
+        // SCH-RENDER-DIRTY: the plain sheet render (focus=document) ran unguarded and left Top/MCU modified in memory
+        // (BENCH1-SHOTS2), so a later close_project refused. A document that is already loaded is guarded from before the
+        // show, so a mark set while showing it is covered too.
+        var guarded = sch || framing is not null || schRegion is not null;
+        var loadedBefore = guarded ? IClientHelper.GetDocumentByPath(client, path) : null;
+        var modifiedBefore = guarded && (loadedBefore?.GetModified() ?? false);
+        ReadOnlyDocumentGuard BeginGuard(IServerDocument target) => ReadOnlyDocumentGuard.Begin(target, path, "render.document",
+            static (message, details) => new ApiException(500, "RENDER_MUTATED_FILE", message, details)).ReportingModifiedAfter();
+        var earlyGuard = loadedBefore is not null ? BeginGuard(loadedBefore) : null;
         var document = WorkspaceActions.OpenShownDocument(client, pcb ? "PCB" : sch ? "SCH" : "PCBDRAWING", path);
-        // Read-only guard (ReadOnlyDocumentGuard) for the framed / sch-region paths that touch native selection: changed
-        // bytes or a flag set during the render fail RENDER_MUTATED_FILE; the flag is never reset.
-        var guard = framing is not null || schRegion is not null
-            ? ReadOnlyDocumentGuard.Begin(document, path, "render.document", static (message, details) => new ApiException(500, "RENDER_MUTATED_FILE", message, details))
-            : null;
-        if (guard is not null && !modifiedBefore && guard.InitiallyModified)
+        var guard = guarded ? earlyGuard ?? BeginGuard(document) : null;
+        if (guard is not null && (framing is not null || schRegion is not null) && !modifiedBefore && guard.InitiallyModified)
             throw new ApiException(500, "RENDER_MUTATED_FILE", "Showing the document for render.document set the document modified flag.", new { path, modified_before = false, modified_after = true });
         // PCB capture below is rendered directly from IPCB_GraphicalView into
         // an exact-size DC.  It neither reads nor requires an editor HWND, so

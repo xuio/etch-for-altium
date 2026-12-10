@@ -18,9 +18,9 @@ def test_region_is_validated_before_native_work_and_guarded_read_only():
     document = _section(RENDER, "private static object RenderDocumentCore(", "internal static IReadOnlyList<SchDocCapture> CaptureSchDocSheets(")
     assert document.index("var schRegion = ReadSchRegion(") < document.index("var framing = ReadFraming(") \
         < document.index("WorkspaceActions.OpenShownDocument(")
-    assert "var modifiedBefore = (framing is not null || schRegion is not null) &&" in document
+    assert "var guarded = sch || framing is not null || schRegion is not null;" in document and "var modifiedBefore = guarded &&" in document
     # sessionQ: guard begun for framed/sch-region renders, verified after the selection restore (finally), never reset
-    assert "var guard = framing is not null || schRegion is not null" in document
+    assert "var guard = guarded ? earlyGuard ?? BeginGuard(document) : null;" in document
     assert document.index("finally { foreach (var state in restored)") < document.index("return guard is null ? result : guard.Seal(result);")
     # calibration (Zoom_All) runs before the requested zoom, the crop replaces the resized capture
     assert document.index("schCalibration = CalibrateSchRegion(") < document.index("ZoomSchematic(nativeSch, selected.Length > 0);")
