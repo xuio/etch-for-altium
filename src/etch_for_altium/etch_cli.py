@@ -1610,10 +1610,10 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     check_p.add_argument("--via-in-pad-ok", action="append", default=[], metavar="PAD",
                          help="Pad whose vias are intended (EP via array): ViasUnderSMD rows non-blocking; repeatable")
     check_p.add_argument("--net", action="append", default=[], metavar="NET", help="Only these nets; repeatable")
-    check_p.add_argument("--rules", metavar="RUL", help="Board rules (pcb.rules.export .RUL): limits and scopes from the "
+    check_p.add_argument("--rules", metavar="RUL", help="Board rules export (.RUL): limits and scopes from the "
                          "board; coverage names rules checked natively only")
-    check_p.add_argument("--drc-options", metavar="PCB_DRC_JSON", help="pcb.drc reply: rules off in the native batch "
-                         "DRC give no rows (needs --rules)")
+    check_p.add_argument("--drc-options", metavar="PCB_DRC_JSON", help="Native DRC reply (JSON): rules off in the "
+                         "native batch DRC give no rows (needs --rules)")
     check_p.add_argument("--top", type=int, default=5, help="Rows in the reply (default 5, max 50); cut marked")
     check_p.add_argument("--out", metavar="FILE", help="Also write every row here (JSON)")
     cam_compare_p = cam_sub.add_parser(
