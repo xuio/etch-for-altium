@@ -143,12 +143,44 @@ internal static class SchematicDirectivePlan
     internal const string PortCrossRefSessionNote = "Port cross references are session-only: Altium does not keep them in the saved sheet "
         + "(after a reload they read back empty and are not drawn), so a later inspect shows none and a repeated add counts every port in changed_port_count.";
 
+    internal const string PortCrossRefProjectNote = "Port cross references are kept at project scope: Altium stores the project's cross reference "
+        + "flag in the saved project file and redraws the references after the project is reopened.";
+    internal const string PortCrossRefRemovedNote = "Port cross references are removed at project scope: after a native project save "
+        + "and a project reopen the project flag is clear and no port shows a cross reference.";
+
+    // The note must match what the readback proved: an add proven after the reopen, a remove proven after the reopen, or session only.
+    internal static string PortCrossRefNoteFor(string mode, bool persisted) =>
+        !persisted ? PortCrossRefSessionNote : PortCrossRefProcessParameters(mode) == "Action=AddToProject" ? PortCrossRefProjectNote : PortCrossRefRemovedNote;
+
     internal static string PortCrossRefProcessParameters(string mode) => mode switch
     {
         "add" => "Action=AddToProject",
         "remove" => "Action=RemoveFromProject",
         _ => throw new ApiException(400, "INVALID_PORT_CROSS_REF_MODE", mode, new { allowed = new[] { "add", "remove" } })
     };
+
+    // Project scope (S10-PORTREF-CODE1): persisted only when the project file was saved natively and a readback after a
+    // project close/reopen shows the project flag (IWSM_Project.DM_IsCrossRefAddedToProject) and the ports in the requested
+    // state: add = flag set and at least one port with a cross reference; remove = flag clear and no port with one.
+    internal static bool PortCrossRefPersisted(string mode, bool projectSaved, bool? addedAfterReload, int withCrossRefAfterReload)
+    {
+        _ = PortCrossRefProcessParameters(mode);
+        if (!projectSaved || addedAfterReload is null)
+            return false;
+        return mode == "add" ? addedAfterReload.Value && withCrossRefAfterReload > 0 : !addedAfterReload.Value && withCrossRefAfterReload == 0;
+    }
+
+    internal static string PortCrossRefScopeFor(bool persisted) => persisted ? "project" : PortCrossRefScope;
+
+    // S10-PORTREF-CODE3: a project save stays only when it carries a persisted change; otherwise the project file is
+    // restored byte-exact from the backup (only when the save changed it).
+    internal static bool PortCrossRefRestoreProject(bool persisted, string projectHashBefore, string projectHashAfter) =>
+        !persisted && !string.Equals(projectHashBefore, projectHashAfter, StringComparison.OrdinalIgnoreCase);
+
+    // Project auto cross reference setting (IProjectProperties.DM_SetAutoCrossReferences) written before the project save:
+    // add = 1, remove = 0.
+    internal static int PortCrossRefAutoTarget(string mode) =>
+        PortCrossRefProcessParameters(mode) == "Action=AddToProject" ? 1 : 0;
 
     // One digest binds every schematic sheet of the project: sorted "path|sha" lines, case-insensitive paths.
     internal static string SheetSetDigest(IEnumerable<(string Path, string Sha256)> sheets)

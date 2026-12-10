@@ -383,6 +383,20 @@ which always share one version number.
   each component id with its parameter count. The native save code is removed; the Altium-free publish protocol and its
   `details.stage` / `details.set_source` diagnostics stay in `CmpLibCreateCore` for a future route.
 
+- `schematic.port_refs.apply` now also saves the project file natively (PrjPcb only, backup + byte-exact rollback),
+  closes and reopens the project and reads the project cross reference flag and the ports back; `cross_refs_persisted`
+  and `cross_ref_scope: project` are reported only when that readback after the reopen matches the mode (add: flag
+  set and > 0 ports with a reference; remove: flag clear and 0), otherwise the scope stays `session`. New reply
+  fields `project_saved`, `project_sha256_before/after`, `with_cross_ref_after_project_reload` and the read-only
+  `project_cross_ref` state (also in `schematic.port_refs.inspect`). Live on Altium 26 (SL1 example copy): the saved
+  project file keeps the cross reference settings but not the added-to-project flag, so after the reopen an add
+  reads 0 ports and stays `session`; a remove reads 0 and reports `project` with its own note.
+- `schematic.port_refs.apply` writes the project auto cross reference setting through the typed project interface
+  (`IProjectProperties.DM_SetAutoCrossReferences`, add = 1, remove = 0) before the native project save, and restores
+  the project file byte-exact from its backup when the readback after the reopen says not persisted (a save stays only
+  when it carries a persisted change). New reply fields `project_restored`, `project_sha256_final`,
+  `auto_cross_references_target` and `auto_cross_references_set`. The project interface is reached with a typed
+  call (`AltiumCast.TryTyped`) instead of an `as` cast, without a type-test allow-list entry.
 - Leaner `etch actions` text listing (LISTING-BUDGET): rows are unindented `name [flags] summary`, the summary drops
   words the row already shows (a leading `Read-only` on `[r]` rows; a leading verb that is a segment of the action
   name, with its article) and is capped at `LISTING_SUMMARY_CHARS` (58) in the format code. Full catalogue

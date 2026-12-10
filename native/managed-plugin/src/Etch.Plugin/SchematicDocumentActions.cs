@@ -349,7 +349,37 @@ internal static class SchematicDocumentActions
             with_cross_ref = ports.Count(port => !string.IsNullOrWhiteSpace(port.CrossRef)),
             ports = ports.Select(port => new { sheet = Path.GetFileName(port.Sheet), name = port.Name, cross_ref = port.CrossRef }),
             cross_ref_scope = SchematicDirectivePlan.PortCrossRefScope,
+            project_cross_ref = PortCrossRefProjectState(WorkspaceActions.ResolveProject(parameters)),
             note = SchematicDirectivePlan.PortCrossRefSessionNote
+        };
+    }
+
+    // Saves the project file natively (ProjectSave: the file-backed server document, verified write). Only a PrjPcb: a
+    // PrjMbd container is never saved (its save raises the sign-in dialog). Returns the save route, null when not saved.
+    private static string? SaveProjectForCrossRefs(JsonElement parameters, string projectPath)
+    {
+        if (!projectPath.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return ProjectSave.Save(WorkspaceActions.ResolveProject(parameters));
+    }
+
+    // Project-level cross reference state through the typed Edp project interfaces (read-only).
+    internal static object PortCrossRefProjectState(EDP.IProject project)
+    {
+        var wsm = project as WS_Interfaces.IWSM_Project;
+        int? autoCrossReferences = null;
+        _ = AltiumCast.TryTyped(() => autoCrossReferences = ((RT_Workspace.IProjectProperties)project).DM_GetAutoCrossReferences());
+        var projectPath = project.DM_ProjectFullPath();
+        return new
+        {
+            project_path = projectPath,
+            project_sha256 = File.Exists(projectPath) ? HashFile(projectPath) : null,
+            added_to_project = wsm?.DM_IsCrossRefAddedToProject(),
+            auto_cross_references = autoCrossReferences,
+            follow_main_settings = wsm?.GetCrossRefFollowFromMainSettings(),
+            ports = wsm is null ? null : AltiumEnum.NameOf(wsm.DM_CrossRefPorts()),
+            cross_sheets = wsm?.DM_CrossRefCrossSheets(),
+            sheet_entries = wsm?.DM_CrossRefSheetEntries()
         };
     }
 
@@ -369,6 +399,11 @@ internal static class SchematicDocumentActions
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to run a project-wide port cross reference change with unsaved sheets.", new { paths = modified });
         var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
         var backups = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var projectPath = WorkspaceActions.ResolveProject(parameters).DM_ProjectFullPath();
+        var projectHashBefore = HashFile(projectPath);
+        var projectBackup = Path.Combine(Path.GetDirectoryName(projectPath)!, EtchSidecars.Backups, Path.GetFileName(projectPath) + "." + stamp + ".portref.bak");
+        Directory.CreateDirectory(Path.GetDirectoryName(projectBackup)!);
+        { File.Copy(projectPath, projectBackup, false); Etch.ProviderData.RestartRollbackCore.Track(projectPath, projectBackup); }
         foreach (var sheet in sheets)
         {
             var backupRoot = Path.Combine(Path.GetDirectoryName(sheet)!, EtchSidecars.Backups);
@@ -382,8 +417,10 @@ internal static class SchematicDocumentActions
                 _ = IClientHelper.GetDocumentByPath(client, sheet) ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
             _ = WorkspaceActions.OpenShownDocument(client, "SCH", sheets[0]);
             var portsBefore = ReadPorts(sheets);
+            var projectStateBefore = PortCrossRefProjectState(WorkspaceActions.ResolveProject(parameters));
             NativeProcessPolicy.Dispatch(client, "Sch:CrossReference", ref processParameters, IClientHelper.GetCurrentView(client));
             System.Windows.Forms.Application.DoEvents();
+            var projectStateAfterProcess = PortCrossRefProjectState(WorkspaceActions.ResolveProject(parameters));
             // Altium marks the sheets modified (also on a repeated add) and they are saved so no unsaved state is left
             // behind, but the cross references are session-only: after a reload from disk (a later job) Altium 26.12
             // returns ISch_Port.CrossRef empty and draws no cross reference (default preferences). The close/reopen below
@@ -409,6 +446,41 @@ internal static class SchematicDocumentActions
                     mode,
                     ports = ports.Select(port => new { sheet = Path.GetFileName(port.Sheet), name = port.Name, cross_ref = port.CrossRef })
                 });
+            // Project scope: the process sets the project flag in memory only; save the project natively, close and reopen
+            // it (a real reload from disk) and read the flag and the ports back. Persisted only on that readback.
+            // The project auto cross reference setting is written through the typed project interface first (add = 1,
+            // remove = 0); false when the project does not expose IProjectProperties.
+            var autoTarget = SchematicDirectivePlan.PortCrossRefAutoTarget(mode);
+            var autoSet = AltiumCast.TryTyped(() => ((RT_Workspace.IProjectProperties)WorkspaceActions.ResolveProject(parameters)).DM_SetAutoCrossReferences(autoTarget));
+            var projectSaveRoute = SaveProjectForCrossRefs(parameters, projectPath);
+            var projectSaved = projectSaveRoute is not null;
+            var projectHashAfter = HashFile(projectPath);
+            foreach (var sheet in sheets)
+                Close(client, sheet);
+            _ = WorkspaceActions.CloseProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+            _ = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+            foreach (var sheet in sheets)
+                _ = IClientHelper.GetDocumentByPath(client, sheet) ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", sheet);
+            var reloadedPorts = ReadPorts(sheets);
+            var reloadedProject = WorkspaceActions.ResolveProject(parameters);
+            var addedAfterReload = (reloadedProject as WS_Interfaces.IWSM_Project)?.DM_IsCrossRefAddedToProject();
+            var withCrossRefAfterReload = reloadedPorts.Count(port => !string.IsNullOrWhiteSpace(port.CrossRef));
+            var persisted = SchematicDirectivePlan.PortCrossRefPersisted(mode, projectSaved, addedAfterReload, withCrossRefAfterReload);
+            var projectStateAfterReload = PortCrossRefProjectState(reloadedProject);
+            // A save that carries no persisted change is undone: close the project (close never saves), restore the
+            // project file byte-exact from the backup, verify the hash and open the project again.
+            var projectRestored = false;
+            if (SchematicDirectivePlan.PortCrossRefRestoreProject(persisted, projectHashBefore, HashFile(projectPath)))
+            {
+                foreach (var sheet in sheets)
+                    Close(client, sheet);
+                _ = WorkspaceActions.CloseProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+                File.Copy(projectBackup, projectPath, true);
+                if (!HashFile(projectPath).Equals(projectHashBefore, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException(projectPath + ": restored project hash mismatch");
+                _ = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+                projectRestored = true;
+            }
             var after = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
             return new
             {
@@ -424,9 +496,22 @@ internal static class SchematicDocumentActions
                 with_cross_ref = ports.Count(port => !string.IsNullOrWhiteSpace(port.CrossRef)),
                 changed_port_count = SchematicDirectivePlan.ChangedPortCount(portsBefore, ports),
                 ports = ports.Select(port => new { sheet = Path.GetFileName(port.Sheet), name = port.Name, cross_ref = port.CrossRef }),
-                cross_ref_scope = SchematicDirectivePlan.PortCrossRefScope,
-                cross_refs_persisted = false,
-                note = SchematicDirectivePlan.PortCrossRefSessionNote,
+                cross_ref_scope = SchematicDirectivePlan.PortCrossRefScopeFor(persisted),
+                cross_refs_persisted = persisted,
+                project_saved = projectSaved,
+                project_save_route = projectSaveRoute,
+                project_sha256_before = projectHashBefore,
+                project_sha256_after = projectHashAfter,
+                project_restored = projectRestored,
+                project_sha256_final = HashFile(projectPath),
+                project_backup = projectBackup,
+                auto_cross_references_target = autoTarget,
+                auto_cross_references_set = autoSet,
+                with_cross_ref_after_project_reload = withCrossRefAfterReload,
+                project_cross_ref_before = projectStateBefore,
+                project_cross_ref_after_process = projectStateAfterProcess,
+                project_cross_ref_after_reload = projectStateAfterReload,
+                note = SchematicDirectivePlan.PortCrossRefNoteFor(mode, persisted),
                 authority = "native Sch:CrossReference (Reports > Port Cross Reference) plus in-session ISch_Port.CrossRef read-back"
             };
         }
@@ -451,11 +536,27 @@ internal static class SchematicDocumentActions
                     rollbackErrors.Add(sheet + ": " + rollbackError.Message);
                 }
             }
+            try
+            {
+                // Project rollback: a saved project file is restored byte-exact after the project is closed (close never saves).
+                if (!HashFile(projectPath).Equals(projectHashBefore, StringComparison.OrdinalIgnoreCase))
+                {
+                    _ = WorkspaceActions.CloseProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+                    File.Copy(projectBackup, projectPath, true);
+                    if (!HashFile(projectPath).Equals(projectHashBefore, StringComparison.OrdinalIgnoreCase))
+                        rollbackErrors.Add(projectPath + ": restored hash mismatch");
+                }
+            }
+            catch (Exception rollbackError)
+            {
+                rollbackErrors.Add(projectPath + ": " + rollbackError.Message);
+            }
             if (rollbackErrors.Count > 0)
-                throw new ApiException(500, "ROLLBACK_FAILED", "Port cross reference change failed and rollback could not be verified.", new { backups = backups.Values, apply_error = applyError.Message, rollback_errors = rollbackErrors });
-            throw new ApiException(422, "PORT_CROSS_REF_ROLLED_BACK", "Port cross reference change failed; the original sheets were restored.", new
+                throw new ApiException(500, "ROLLBACK_FAILED", "Port cross reference change failed and rollback could not be verified.", new { backups = backups.Values, project_backup = projectBackup, apply_error = applyError.Message, rollback_errors = rollbackErrors });
+            throw new ApiException(422, "PORT_CROSS_REF_ROLLED_BACK", "Port cross reference change failed; the original sheets and project file were restored.", new
             {
                 backups = backups.Values,
+                project_backup = projectBackup,
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,
                 apply_details = (applyError as ApiException)?.Details
