@@ -136,6 +136,13 @@ which always share one version number.
   stays open and the reason is recorded) before it removes the side files, so the `.PrjPcbStructure` Altium writes when
   the project unloads no longer reappears after the sweep; the folders are listed again after a 2 s settle. The journal
   and the 422 details record `rollback_project_close` (`closed`, `was-open`, `not-loaded` or `left-open: <reason>`).
+- `etch dev install` / `etch dev reload` no longer fail with `JSONDECODEERROR 'Extra data: line 4 column 20'` and drop
+  the install summary (INSTALL-CLIENT-MULTIJSON): the client parsed the host script's stdout from its last `{`, which
+  is the nested `host_build.instance_pins` object of the pretty-printed summary as soon as any instance has a host pin.
+  The client now reads every top-level JSON value (`etch_platform.json_values`) and returns the last object as the
+  summary, with earlier JSON values in `remote_events` and non-JSON lines (icacls/robocopy chatter) in
+  `remote_diagnostics`; stdout with no JSON object keeps the output tail and names `summary_error`
+  `DEV_DEPLOY_NO_SUMMARY` (exit code unchanged).
 - PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
   ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
   places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
@@ -168,6 +175,8 @@ which always share one version number.
   validates it (the `plan` of `pcb.room.verify`, `pcb.room.apply` and `pcb.cutouts.apply`: `plan_hash`, `operations`
   and the `instance_id`, `family`, `address` and `properties` of each operation). Other keys in such an object stay
   allowed. The action schema examples carry these fields.
+- Generated action schemas also follow a core that hands the request object on to another core (up to three
+  hops, cycles stop), so `vcs.refs.apply` now requires `operation` like `vcs.refs.plan`.
 - Generated action schemas now list the canonical name of a renamed param (for example `project.snapshot`
   project) with the type, required-ness and conditions the old name had; the old name stays listed as a
   deprecated alias that is never required, and giving both names is refused in the schema as it is in the call.

@@ -387,11 +387,30 @@ def _handed_object(source: "Source", body: str, var: str, current: str) -> set[s
             continue
         keys = {key.group("key"): key.group("param") for entry in source.resolve(None, call.group("helper"), current)
                 for key in OBJECT_KEY.finditer(entry[2])}
-        found = [{str(read["field"]) for read in _reads(core, [request], source.throwing)
-                  if read["throws"] and _unconditional(core, int(read["pos"])) and not _guards(core, int(read["pos"]))}
-                 for _file, request, core in cores]
-        required |= {keys[key] for key in set.intersection(*found) if key in keys}
+        required |= {keys[key] for key in _core_keys(source, call.group("core")) if key in keys}
     return required
+
+
+#: How many core-to-core hand-ons of the request object ``_core_keys`` follows (``ApplyRefs`` -> ``PlanRefs``).
+CORE_HOPS = 3
+
+
+def _core_keys(source: "Source", name: str, hops: int = CORE_HOPS, seen: frozenset[str] = frozenset()) -> set[str]:
+    """Keys every ``name(JsonObject request, ...)`` overload requires: its own throwing base-level reads plus, up to
+    ``hops`` deep, the keys of each core it hands ``request`` on to unconditionally (``PlanRefs(request, gate)``).
+    A core already on the path (cycle) adds nothing."""
+    seen = seen | {name}
+    found = []
+    for _file, request, core in source.object_methods.get(name, []):
+        keys = {str(read["field"]) for read in _reads(core, [request], source.throwing)
+                if read["throws"] and _unconditional(core, int(read["pos"])) and not _guards(core, int(read["pos"]))}
+        if hops > 0:
+            for hop in re.finditer(rf'\b(?P<core>[A-Z]\w*)\(\s*{request}\s*[,)]', core):
+                if (hop.group("core") in source.object_methods and hop.group("core") not in seen
+                        and _unconditional(core, hop.start()) and not _guards(core, hop.start())):
+                    keys |= _core_keys(source, hop.group("core"), hops - 1, seen)
+        found.append(keys)
+    return set.intersection(*found) if found else set()
 
 
 def _blocks(body: str) -> list[tuple[str, int, int]]:
