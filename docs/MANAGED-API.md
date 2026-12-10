@@ -750,6 +750,13 @@ widen what a request may do.
   `customshape`, the x/y size fields (`x_size_internal`, `y_size_internal`,
   `mid_*`, `bottom_*`) are left out of those checks: Altium resets them on a
   later library save, and the `custom_shapes` outline is what is compared.
+  In symbol `implementations` rows, `integrated_model` and `database_model`
+  are left out of those checks too: Altium resets these provenance flags on
+  save of a SchLib (written true, read back false); model name, type, pin
+  map, datafile links and the other flags still compare.
+  These two flags are not persisted, not compared: plan `property_changes`
+  does not list them for an `implementations` row either (a row added or
+  removed whole is still listed whole).
 - Custom pad shapes: pull writes `custom_shapes` on a pad that has a custom
   shape (absent on ordinary pads), one row per pad layer: `layer`
   (`top`, `mid`, `bottom`), `shape_kind` (0 = free polygon),

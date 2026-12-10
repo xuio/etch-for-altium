@@ -181,3 +181,49 @@ def test_paste_percent_drops_the_derived_expansion_in_both_canonicalizers():
     assert client[0] == client[1] and client[2] != client[3] and client[0] != client[2]
     provider = run_json("node-hash", nodes)
     assert provider[0] == provider[1] and provider[2] != provider[3] and provider[0] != provider[2]
+
+
+def symbol(integrated, database, model_name="RES"):
+    return {"description": "", "implementations": [
+        {"model_name": model_name, "model_type": "PCBLIB", "integrated_model": integrated,
+         "database_model": database, "is_current": True, "use_component_library": False}]}
+
+
+def test_implementation_provenance_flags_reset_by_save_are_not_a_change():
+    # Seen live (LIBOUT): 39 SpiritLevel symbols written into a NEW SchLib with integrated_model/database_model
+    # true read back false after save (143 links), so converge refused LIBRARY_STATE_DRIFT_REMAINS for 31 symbols.
+    result = rotation(symbol(True, True), symbol(False, False))
+    assert result["equivalent"] is True
+    implementation = result["normalized_a"]["implementations"][0]
+    assert not {"integrated_model", "database_model"} & set(implementation)
+    assert implementation["model_name"] == "RES" and implementation["is_current"] is True
+
+
+def test_implementation_link_content_still_compares():
+    assert rotation(symbol(True, True), symbol(True, True, model_name="CAP"))["equivalent"] is False
+    other = symbol(False, False)
+    other["implementations"][0]["is_current"] = False
+    assert rotation(symbol(False, False), other)["equivalent"] is False
+    # Only implementation rows are relaxed: the same key elsewhere still compares.
+    assert rotation({"integrated_model": True}, {"integrated_model": False})["equivalent"] is False
+
+
+def changes(before, after):
+    return run_json("library-compare", [{"changes": [before, after]}])[0]
+
+
+def test_plan_property_changes_leave_out_the_ignored_provenance_flags():
+    # Seen live (S12-LINKS-LIVE1 negative control): a real model_name change was listed next to six
+    # integrated_model/database_model False->True rows the drift decision already ignores. Display follows the compare.
+    observed = symbol(False, False, model_name="DIP-16-KEY")
+    desired = symbol(True, True, model_name="DIP-16-KEY_NEG")
+    rows = changes(observed, desired)
+    assert [row["path"] for row in rows] == ["$/implementations/0/model_name"]
+    assert rows[0]["before"] == "DIP-16-KEY" and rows[0]["after"] == "DIP-16-KEY_NEG"
+    assert changes(symbol(False, False), symbol(True, True)) == []
+    # Only implementation rows are relaxed: the same key elsewhere is still listed; a whole new row is listed whole.
+    assert [row["path"] for row in changes({"integrated_model": False}, {"integrated_model": True})] == ["$/integrated_model"]
+    added = changes({"description": "", "implementations": []}, symbol(True, True))
+    assert [row["path"] for row in added] == ["$/implementations"] and added[0]["after"][0]["integrated_model"] is True
+    text = STATE.read_text(encoding="utf-8")
+    assert "Etch.LibraryCompare.PropertyChanges(" in text and "private static JsonArray PropertyChanges(" not in text

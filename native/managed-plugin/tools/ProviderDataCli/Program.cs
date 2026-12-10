@@ -453,12 +453,14 @@ static int Run(string[] args)
             }
             case "library-compare":
             {
-                // LibraryCompare for a JSON array of {rotation: [a, b]} -> {equivalent, normalized_a} or {pad: expected, readback} -> bool.
+                // LibraryCompare for a JSON array of {rotation: [a, b]} -> {equivalent, normalized_a}, {changes: [before, after]} -> [row] or {pad: expected, readback} -> bool.
                 static string Hash(JsonNode spec) => spec.ToJsonString();
                 var results = new JsonArray();
                 foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
                 {
-                    if (item!["rotation"] is JsonArray pair)
+                    if (item!["changes"] is JsonArray change)
+                        results.Add(Etch.LibraryCompare.PropertyChanges(change[0], change[1]));
+                    else if (item["rotation"] is JsonArray pair)
                         results.Add(new JsonObject { ["equivalent"] = Etch.LibraryCompare.CompareEquivalent(pair[0]!, pair[1]!, Hash), ["normalized_a"] = Etch.LibraryCompare.CompareNormalized(pair[0]!) });
                     else
                         results.Add((JsonNode?)Etch.LibraryCompare.CustomShapesMatch(System.Text.Json.JsonDocument.Parse(item["pad"]!.ToJsonString()).RootElement, System.Text.Json.JsonDocument.Parse(item["readback"]!.ToJsonString()).RootElement));
