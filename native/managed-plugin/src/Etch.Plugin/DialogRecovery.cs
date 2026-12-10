@@ -26,6 +26,11 @@ internal static class DialogRecovery
     private static readonly Regex Denied = new(@"license|licensing|sign[\s_-]*in|signin|\blog[\s_-]*in\b|\blogin\b|\ba365\b|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    // Classes whose blocking window has no title: recovery may target them by exact class alone (title ""). Same list as
+    // etch_dialogs.UNTITLED_RECOVERY_CLASSES and dismiss-altium-dialog.ps1. TGoldenHintForm = Altium's benign hint popup
+    // (no controls), latched as incident e8748067 (2026-12-10). Any other untitled window stays refused.
+    private static readonly HashSet<string> UntitledClasses = new(StringComparer.Ordinal) { "TGoldenHintForm" };
+
     internal sealed record Target(string Title, string Class, int TimeoutSeconds, bool Screenshots);
 
     /// <summary>Structural validation of the request parameters (no state access).</summary>
@@ -36,8 +41,9 @@ internal static class DialogRecovery
             value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String ? item.GetString() ?? "" : "";
         var title = Text(parameters, "title");
         var windowClass = Text(parameters, "class");
-        if (string.IsNullOrWhiteSpace(title) || title.Length > MaxTitleLength || title.Any(char.IsControl))
-            throw new ApiException(400, "DIALOG_RECOVERY_TITLE_INVALID", $"title must be 1-{MaxTitleLength} printable characters.");
+        if ((title.Length == 0 ? !UntitledClasses.Contains(windowClass) : string.IsNullOrWhiteSpace(title)) ||
+            title.Length > MaxTitleLength || title.Any(char.IsControl))
+            throw new ApiException(400, "DIALOG_RECOVERY_TITLE_INVALID", $"title must be 1-{MaxTitleLength} printable characters (empty only for a registered untitled class).");
         if (!DialogStructuralIdentity.IsRecoveryWindowClass(windowClass))
             throw new ApiException(400, "DIALOG_RECOVERY_CLASS_INVALID", "class must be a Win32 window class name (letters, digits, _ . : # $ @ -) or a WPF host class HwndWrapper[<app-domain>;;<guid>].");
         if (windowClass is "TDocumentForm" or "TApplication" || Denied.IsMatch(windowClass + "\n" + title))
