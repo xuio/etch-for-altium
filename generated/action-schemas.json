@@ -3,7 +3,7 @@
  "version": "1.0.0",
  "dialect": "https://json-schema.org/draft/2020-12/schema",
  "note": "params generated from generated/action-params.json (handler-source reading); verbs from the client argparse definitions (the rows etch_describe lists); results generated from recorded replies (etch_schemas.RESULTS). A null param schema = not derivable from the source.",
- "counts": {"params":443,"params_missing":["system.worker.reload","system.worker.status"],"verbs":110,"results":78,"results_need_capture":["design.outjob.pull","design.variant.pull","design.variant.query","etch_erc_config","etch_pull","variant.inspect"]},
+ "counts": {"params":443,"params_missing":["system.worker.reload","system.worker.status"],"verbs":111,"results":78,"results_need_capture":["design.outjob.pull","design.variant.pull","design.variant.query","etch_erc_config","etch_pull","variant.inspect"]},
  "params": {
  "altium.selection.get":{"type":"object","properties":{"page":{"type":"integer","default":0},"page_size":{"type":"integer","default":200},"snapshot_id":{"type":"string"},"limit":{"type":"integer","description":"shared paging name: alias of page_size"}},"additionalProperties":false},
  "altium.selection.validate":{"type":"object","properties":{"objects":{"type":"string"},"snapshot_id":{"type":"string"}},"additionalProperties":false},
