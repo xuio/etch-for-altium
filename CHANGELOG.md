@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `pcb.mechanical_layers.apply` creates Mechanical 17+ (gap B09): a Mechanical N the board has never had, given with
+  `enabled: true`, plans `create_layer` and is created through the typed `IPCB_MasterLayerStack2Helper.AddMechanicalLayer`
+  (master stack, at most 16 per call), then enabled, named and kinded, save/reopen readback, rollback. Still refused
+  (`MECHANICAL_LAYER_NOT_CREATABLE`, `reason`): `enabled_required`, `not_next_free` (with `next_free`), `too_many`,
+  `route_unavailable`, `route_failed`, `unexpected_id` (Altium assigned another id). Not yet proven live.
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
   manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and

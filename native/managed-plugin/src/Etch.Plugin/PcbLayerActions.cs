@@ -18,9 +18,15 @@ internal static class PcbLayerActions
     internal const string ApplyAction = "pcb.mechanical_layers.apply";
     const string Authority = "IPCB_BoardHelper.MechanicalLayerIterator + IPCB_MechanicalLayer.SetState_MechLayerEnabled, IPCB_LayerObject.SetState_LayerName, IPCB_MechanicalLayerHelper.SetState_Kind; IPCB_BoardHelper.GetState_MechanicalPairs + IPCB_MechanicalLayerPairsHelper.AddPair/RemovePair/SetState_LayerPairKind; safe-save and close/reopen readback";
 
-    sealed record Layer(PCB.IPCB_MechanicalLayer Native, uint Id, string Identity, string Name, string Kind, bool Enabled)
+    /// <summary>Route of a Mechanical n (> 16) the board has never had: created by apply (create_layer), no native object yet.</summary>
+    const string CreateRoute = "MasterLayerStack2.AddMechanicalLayer";
+    /// <summary>Hard cap on mechanical layers one apply creates (each one AddMechanicalLayer call, ascending ids).</summary>
+    const int MaxCreatedLayers = 16;
+
+    sealed record Layer(PCB.IPCB_MechanicalLayer? Native, uint Id, string Identity, string Name, string Kind, bool Enabled)
     {
         public string Route { get; init; } = "MechanicalLayerIterator";
+        public bool Create => Route == CreateRoute;
     }
     sealed record Pair(uint Top, uint Bottom, string TopName, string BottomName, string Kind);
     sealed record LayerSpec(string Layer, string? Name, string? Kind, bool? Enabled);
@@ -108,6 +114,18 @@ internal static class PcbLayerActions
         {
             var layer = Find(layers, spec.Layer);
             var diff = new JsonObject();
+            if (layer.Create)
+            {
+                if (spec.Enabled is true)
+                {
+                    diff["enabled"] = Change(false, true);
+                    if (spec.Name is string newName && newName != layer.Name) diff["name"] = Change(null, newName);
+                    if (spec.Kind is string newKind && newKind != layer.Kind) diff["kind"] = Change(layer.Kind, newKind);
+                    changes.Add(new JsonObject { ["action"] = "create_layer", ["layer"] = layer.Identity, ["route"] = CreateRoute, ["diff"] = diff });
+                    continue;
+                }
+                throw EnabledRequired(layer);
+            }
             if (spec.Enabled is bool enabled && enabled != layer.Enabled) diff["enabled"] = Change(layer.Enabled, enabled);
             if (spec.Name is string name && name != layer.Name) diff["name"] = Change(layer.Name, name);
             if (spec.Kind is string kind && kind != layer.Kind) diff["kind"] = Change(layer.Kind, kind);
@@ -118,6 +136,9 @@ internal static class PcbLayerActions
                 changes.Add(change);
             }
         }
+        // A layer to create that is only named in a pair (no layers entry with enabled true) is refused like a disabled one.
+        if (layers.FirstOrDefault(l => l.Create && !changes.Any(c => (string)c["action"]! == "create_layer" && (string)c["layer"]! == l.Identity)) is { } uncreated)
+            throw EnabledRequired(uncreated);
         var pairs = Pairs(board, layers);
         foreach (var spec in removeSpecs)
         {
@@ -156,12 +177,17 @@ internal static class PcbLayerActions
         return changes;
     }
 
+    static ApiException EnabledRequired(Layer layer) =>
+        new(409, "MECHANICAL_LAYER_NOT_CREATABLE", layer.Identity, new { reason = "enabled_required", layer = layer.Identity, route = CreateRoute, hint = "the board has never had this layer: give it in layers with enabled true to create it (create_layer)" });
+
+    static bool IsLayerChange(JsonObject c) => (string)c["action"]! is "update_layer" or "create_layer";
+
     /// <summary>AD26 keeps a layer kind other than mlUndefined on one mechanical layer only: a second layer given the
     /// same kind comes back mlUndefined after save/reopen (live: two layers mlAssemblyNotes). Refused at plan time for a
     /// kind change whose kind another layer holds after this spec.</summary>
     static void RefuseDuplicateKinds(Layer[] layers, List<JsonObject> changes)
     {
-        string? Changed(Layer layer) => changes.FirstOrDefault(c => (string)c["action"]! == "update_layer" && (string)c["layer"]! == layer.Identity)?["diff"]?["kind"]?["to"]?.GetValue<string>();
+        string? Changed(Layer layer) => changes.FirstOrDefault(c => IsLayerChange(c) && (string)c["layer"]! == layer.Identity)?["diff"]?["kind"]?["to"]?.GetValue<string>();
         var final = layers.Select(l => (Layer: l, Kind: Changed(l) ?? l.Kind, Changed: Changed(l) is not null)).ToArray();
         foreach (var row in final.Where(r => r.Changed && r.Kind != "mlUndefined"))
         {
@@ -180,7 +206,7 @@ internal static class PcbLayerActions
         var removed = changes.Where(c => Action(c) == "remove_pair").Select(c => (Find(layers, (string)c["top"]!).Id, Find(layers, (string)c["bottom"]!).Id)).ToArray();
         var added = changes.Where(c => Action(c) == "add_pair").SelectMany(c => new[] { Find(layers, (string)c["top"]!).Id, Find(layers, (string)c["bottom"]!).Id }).ToHashSet();
         bool Paired(uint id) => added.Contains(id) || pairs.Any(p => (p.Top == id || p.Bottom == id) && !removed.Any(r => SamePair(p, r.Item1, r.Item2)));
-        foreach (var change in changes.Where(c => Action(c) == "update_layer"))
+        foreach (var change in changes.Where(IsLayerChange))
         {
             if (change["diff"]?["kind"]?["to"]?.GetValue<string>() is not string kind || !IsSidedKind(kind))
                 continue;
@@ -193,7 +219,7 @@ internal static class PcbLayerActions
         foreach (var id in removed.SelectMany(r => new[] { r.Item1, r.Item2 }).Distinct())
         {
             var layer = layers.First(l => l.Id == id);
-            var update = changes.FirstOrDefault(c => Action(c) == "update_layer" && (string)c["layer"]! == layer.Identity);
+            var update = changes.FirstOrDefault(c => IsLayerChange(c) && (string)c["layer"]! == layer.Identity);
             var kind = update?["diff"]?["kind"]?["to"]?.GetValue<string>() ?? layer.Kind;
             if (IsSidedKind(kind) && !Paired(id))
                 throw new ApiException(409, "MECHANICAL_LAYER_KIND_NEEDS_PAIR", layer.Identity + " " + kind, new { layer = layer.Identity, kind, cause = "remove_pair", hint = "removing this pair leaves a Top/Bottom layer kind unpaired: also set a kind without a side on the layer (layers) or pair it again in the same spec" });
@@ -204,20 +230,24 @@ internal static class PcbLayerActions
 
     static void Write(PCB.IPCB_Board board, Layer[] layers, LayerSpec[] layerSpecs, PairSpec[] pairSpecs, PairSpec[] removeSpecs)
     {
+        // Layers the board has never had are created first, in ascending id order (Altium assigns the next free id).
+        var created = new Dictionary<string, PCB.IPCB_MechanicalLayer>(StringComparer.Ordinal);
+        foreach (var layer in layers.Where(l => l.Create).OrderBy(l => l.Id))
+            created[layer.Identity] = Create(board, layer);
         foreach (var spec in layerSpecs)
         {
             var layer = Find(layers, spec.Layer);
-            var target = layer.Native;
-            if (spec.Enabled is bool enabled && enabled != layer.Enabled)
+            var target = layer.Create ? created[layer.Identity] : layer.Native!;
+            if (spec.Enabled is bool enabled && (layer.Create || enabled != layer.Enabled))
             {
                 target.SetState_MechLayerEnabled(enabled);
                 // A newly enabled layer is now listed by the mechanical iterator; name and kind go to that object.
                 if (enabled && layer.Route != "MechanicalLayerIterator")
                     target = Layers(board).FirstOrDefault(l => l.Identity == layer.Identity)?.Native ?? target;
             }
-            if (spec.Name is string name && name != layer.Name)
+            if (spec.Name is string name && (layer.Create || name != layer.Name))
                 ((PCB.IPCB_LayerObject)target).SetState_LayerName(name);
-            if (spec.Kind is string kind && kind != layer.Kind)
+            if (spec.Kind is string kind && (layer.Create || kind != layer.Kind))
                 PCB.IPCB_MechanicalLayerHelper.SetState_Kind(target, LayerKind(kind));
         }
         var native = PCB.IPCB_BoardHelper.GetState_MechanicalPairs(board) ?? throw new ApiException(422, "MECHANICAL_PAIRS_UNAVAILABLE", "board");
@@ -239,6 +269,30 @@ internal static class PcbLayerActions
                 throw new ApiException(422, "MECHANICAL_PAIR_ADD_FAILED", top.Identity + " / " + bottom.Identity);
             PCB.IPCB_MechanicalLayerPairsHelper.SetState_LayerPairKind(native, index, PairKind(spec.Kind));
         }
+    }
+
+    /// <summary>Creates a Mechanical n the board has never had through the typed master stack
+    /// (IPCB_MasterLayerStack2Helper.AddMechanicalLayer on GetState_MasterStack). Altium picks the id; anything but
+    /// Mechanical n is refused (the caller rolls the file back byte-exact).</summary>
+    static PCB.IPCB_MechanicalLayer Create(PCB.IPCB_Board board, Layer layer)
+    {
+        var n = layer.Id & 0xFFFF;
+        var expected = 0x01020000u | n;
+        PCB.IPCB_MasterLayerStack2? master = null;
+        var stack = PCB.IPCB_BoardHelper.GetState_MasterStack(board);
+        // Kind check by a real member call on the typed interface (AltiumCast), not a .NET type test.
+        if (stack is null || !AltiumCast.TryTyped(() => { master = (PCB.IPCB_MasterLayerStack2)stack; _ = master.GetImpedanceProfileCount(); }) || master is null)
+            throw new ApiException(409, "MECHANICAL_LAYER_NOT_CREATABLE", layer.Identity, new { reason = "route_unavailable", layer = layer.Identity, route = CreateRoute, hint = "the board's master layer stack has no IPCB_MasterLayerStack2 interface" });
+        PCB.IPCB_MechanicalLayer? added;
+        try { added = PCB.IPCB_MasterLayerStack2Helper.AddMechanicalLayer(master); }
+        catch (Exception error) when (error is not (OutOfMemoryException or StackOverflowException))
+        {
+            throw new ApiException(409, "MECHANICAL_LAYER_NOT_CREATABLE", layer.Identity, new { reason = "route_failed", layer = layer.Identity, route = CreateRoute, error = error.GetType().Name + " " + error.Message });
+        }
+        var id = added is null ? 0u : PCB.IPCB_LayerObjectHelper.V7_LayerID((PCB.IPCB_LayerObject)added).ID;
+        if (added is null || id != expected)
+            throw new ApiException(409, "MECHANICAL_LAYER_NOT_CREATABLE", layer.Identity, new { reason = "unexpected_id", layer = layer.Identity, route = CreateRoute, created = added is null ? null : Identity(id, 0), hint = "Altium assigned another mechanical id; the file is rolled back" });
+        return added;
     }
 
     static Layer[] Layers(PCB.IPCB_Board board)
@@ -266,13 +320,14 @@ internal static class PcbLayerActions
     static Layer[] Layers(PCB.IPCB_Board board, string[] requested)
     {
         var rows = Layers(board).ToList();
+        var missing = new List<(uint N, string Text, object Evidence)>();
         foreach (var text in requested)
         {
             var match = Regex.Match(text.Trim(), @"^Mechanical\s*(\d{1,4})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             if (!match.Success || !uint.TryParse(match.Groups[1].Value, out var n) || n is < 1 or > 1024)
                 continue;
             var identity = "Mechanical " + n;
-            if (rows.Any(r => r.Identity == identity) || rows.Any(r => r.Name.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)))
+            if (rows.Any(r => r.Identity == identity) || rows.Any(r => r.Name.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)) || missing.Any(m => m.N == n))
                 continue;
             PCB.IPCB_MechanicalLayer? mechanical; string route; List<string> attempts;
             try { (mechanical, route, attempts) = Resolve(board, n); }
@@ -302,12 +357,56 @@ internal static class PcbLayerActions
             {
                 // AD26: LayerObject_V7 hands back a plain layer object for a Mechanical n (> 16) the board has never had; it
                 // refuses the mechanical interface, and no object route creates the layer (Layer Stack Manager only).
+                if (error is COMException && step is "GetState_Kind" or "GetState_MechLayerEnabled" && n > 16)
+                {
+                    missing.Add((n, text, new { route, step, error = error.Message, attempts }));
+                    continue;
+                }
                 if (error is COMException && step is "GetState_Kind" or "GetState_MechLayerEnabled")
                     throw new ApiException(409, "MECHANICAL_LAYER_NOT_CREATABLE", text, new { route, step, error = error.Message, hint = "add the mechanical layer in the Layer Stack Manager first, or use a legacy Mechanical 1..16 layer", attempts });
                 throw new ApiException(422, "MECHANICAL_LAYER_UNREADABLE", text, new { route, step, error = error.GetType().Name + " " + error.Message, attempts });
             }
         }
+        // A Mechanical n (> 16) the board has never had becomes a create row (create_layer) when it is the next free
+        // mechanical id: AddMechanicalLayer assigns ids itself, so a gap would create another layer.
+        var queued = new List<uint>();
+        foreach (var (n, text, evidence) in missing.OrderBy(m => m.N))
+        {
+            if (queued.Count >= MaxCreatedLayers)
+                throw new ApiException(409, "MECHANICAL_LAYER_NOT_CREATABLE", text, new { reason = "too_many", limit = MaxCreatedLayers });
+            var next = NextFree(board, rows, queued);
+            if (n != next)
+                throw new ApiException(409, "MECHANICAL_LAYER_NOT_CREATABLE", text, new { reason = "not_next_free", next_free = next is 0 ? null : "Mechanical " + next, evidence, hint = "Altium creates mechanical layers at the next free id: create the lower ones first (same call allowed) or use an existing layer" });
+            queued.Add(n);
+            rows.Add(new Layer(null, 0x01020000u | n, "Mechanical " + n, "Mechanical " + n, "mlUndefined", false) { Route = CreateRoute });
+        }
         return [.. rows];
+    }
+
+    /// <summary>Lowest Mechanical n (17..1024) that is neither listed, queued for creation nor an existing (disabled) layer
+    /// on the stack; 0 when none is free.</summary>
+    static uint NextFree(PCB.IPCB_Board board, List<Layer> rows, List<uint> queued)
+    {
+        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board);
+        for (var m = 17u; m <= 1024; m++)
+        {
+            if (queued.Contains(m) || rows.Any(r => r.Identity == "Mechanical " + m))
+                continue;
+            if (stack is null || !Exists(stack, m))
+                return m;
+        }
+        return 0;
+    }
+
+    /// <summary>A Mechanical m the board has (enabled or not) answers the mechanical interface; a never-created one refuses it.</summary>
+    static bool Exists(PCB.IPCB_LayerStack_V7 stack, uint m)
+    {
+        try
+        {
+            var found = PCB.IPCB_LayerStack_V7Helper.GetState_LayerObject_V7(stack, Base(0x01020000u | m));
+            return found is not null && AltiumCast.TryTyped(() => _ = ((PCB.IPCB_MechanicalLayer)found).GetState_MechLayerEnabled());
+        }
+        catch (COMException) { return false; }
     }
 
     /// <summary>Object routes for a mechanical layer the enabled-only iterator does not list, tried in order; each failure is

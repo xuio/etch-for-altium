@@ -6019,7 +6019,15 @@ reports its user-visible number (Mechanical 15), not the V6 number (71).
 `Mechanical N` that the mechanical iterator does not list (disabled) is resolved through the layer stack (legacy
 Mechanical 1..16 by V6 layer, others by `LayerObject_V7`), so it can be enabled, named, given a kind and paired in one
 call. A Mechanical N above 16 that the board has never had comes back as a plain layer object that refuses the
-mechanical interface: refused with `MECHANICAL_LAYER_NOT_CREATABLE` (add it in the Layer Stack Manager first).
+mechanical interface; given in `layers` with `enabled: true` it is created: the plan shows `create_layer` (route
+`MasterLayerStack2.AddMechanicalLayer`, `diff` with enabled/name/kind), and apply calls the typed
+`IPCB_MasterLayerStack2Helper.AddMechanicalLayer` on `GetState_MasterStack` once per created layer (ascending, at most
+16 per call), checks that Altium assigned exactly Mechanical N (V7 id `0x0102nnnn`), then enables, names and sets the
+kind on the returned layer before save/reopen readback. Refusals (`MECHANICAL_LAYER_NOT_CREATABLE`, `reason`):
+`enabled_required` (not given with `enabled: true`, also when only named in a pair), `not_next_free` (N is not the
+lowest free Mechanical id above 16; `next_free` names it; lower ones may be created in the same call), `too_many`,
+`route_unavailable` / `route_failed` (no typed master stack or the call threw) and `unexpected_id` (Altium assigned
+another id; rolled back). Mechanical 1..16 always exist (legacy layers).
 `dry_run: true` returns the plan (`changes: []` when converged); a converged spec applied returns `status: unchanged`.
 A Top/Bottom layer kind (for example `mlAssemblyTop`, `mlComponentOutlineBottom`) persists only on a layer that is in a
 component layer pair (live, AD26): give the pair in the same call; a kind change to a Top/Bottom kind on a layer that

@@ -101,3 +101,51 @@ def test_a_kind_held_by_another_layer_is_refused_at_plan_time() -> None:
     assert '"MECHANICAL_LAYER_KIND_DUPLICATE"' in refuse and "held_by = holders" in refuse
     # only a kind change is refused, mlUndefined may repeat, and the final kind of every layer counts
     assert 'r.Changed && r.Kind != "mlUndefined"' in refuse and "Changed(l) ?? l.Kind" in refuse
+
+
+def _section(start: str, end: str) -> str:
+    return SOURCE[SOURCE.index(start):SOURCE.index(end, SOURCE.index(start))]
+
+
+def test_a_never_created_mechanical_layer_plans_create_layer_when_enabled() -> None:
+    plan = _plan()
+    assert '["action"] = "create_layer"' in plan
+    assert "layer.Create" in plan and "spec.Enabled is true" in plan
+    # Not enabled (or only named in a pair) -> still refused: creating needs an explicit enabled true.
+    assert '"MECHANICAL_LAYER_NOT_CREATABLE"' in plan and 'reason = "enabled_required"' in plan
+
+
+def test_create_is_refused_unless_it_is_the_next_free_mechanical_id() -> None:
+    layers = _section("static Layer[] Layers(PCB.IPCB_Board board, string[] requested)", "static (PCB.IPCB_MechanicalLayer? Layer, string Route")
+    assert "NextFree(" in layers and 'reason = "not_next_free"' in layers and "next_free" in layers
+    assert "MaxCreatedLayers" in layers
+    assert "CreateRoute" in layers  # a missing layer becomes a create row instead of the old unconditional refusal
+
+
+def test_create_uses_the_typed_master_stack_route_and_checks_the_returned_id() -> None:
+    create = _section("static PCB.IPCB_MechanicalLayer Create(", "static Layer[] Layers(PCB.IPCB_Board board)\n")
+    assert "PCB.IPCB_BoardHelper.GetState_MasterStack(board)" in create
+    assert "AltiumCast.TryTyped(" in create and "GetImpedanceProfileCount()" in create
+    assert "PCB.IPCB_MasterLayerStack2Helper.AddMechanicalLayer(master" in create
+    assert "0x01020000u | n" in create and '"MECHANICAL_LAYER_NOT_CREATABLE"' in create
+    assert 'reason = "route_unavailable"' in create and 'reason = "unexpected_id"' in create
+    assert " is PCB." not in create and " as PCB." not in create
+
+
+def test_created_layers_are_written_first_then_enabled_named_and_kinded() -> None:
+    write = _section("static void Write(", "static Layer[] Layers(PCB.IPCB_Board board)\n")
+    assert write.index("Create(board, layer") < write.index("SetState_MechLayerEnabled")
+    assert write.index("Create(board, layer") < write.index("SetState_LayerName")
+    apply = _section("internal static object Apply(", "static List<JsonObject> Plan(")
+    assert "PcbTopologyActions.Backup" in apply and "PcbTopologyActions.Rollback" in apply
+    assert apply.index("Write(context.Board") < apply.index("PcbTopologyActions.SaveReopen") < apply.index("MECHANICAL_LAYERS_READBACK_MISMATCH")
+
+
+def test_creation_is_documented() -> None:
+    docs = (ROOT / "docs/MANAGED-API.md").read_text(encoding="utf-8")
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    catalog = (PLUGIN / "CapabilityCatalog.cs").read_text(encoding="utf-8")
+    assert "create_layer" in docs and "AddMechanicalLayer" in docs and "not_next_free" in docs
+    unreleased = changelog[: changelog.index("\n## ", changelog.index("## Unreleased") + 5)]
+    assert "create_layer" in unreleased
+    assert "create Mechanical 17+" in catalog
