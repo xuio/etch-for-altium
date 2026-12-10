@@ -500,6 +500,10 @@ which always share one version number.
   fails `400 UNKNOWN_FIELD` at its internal re-plan: apply now removes the apply-only field before it calls the plan,
   as it already did for `expected_plan_hash`, `receipt_path` and `fault_after_page`. The plan request from the CLI
   never carries the field.
+- A refused native ECO names why: `NATIVE_ECO_EXECUTION_REJECTED` details carry `failed_rows` (per refused row
+  `index`, `kind`, `object`, `verb`, `status` and Altium's own `message`, e.g. `Add component: Footprint Not Found
+  <name>`; at most 20) with `failed_row_count` and `failed_rows_omitted`, read by the public
+  `PcbEcoActions.FailedModificationRows` (IModification2); was: only the code and per-row status.
 - `etch device-sheet apply` is routed to the bridge (it stopped with `AssertionError(device-sheet apply)`).
 
 - Generators (GEN-REGEN-3PASS): `scripts/generate_action_schemas.py` read `generated/action-params.json`, which

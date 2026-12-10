@@ -1128,6 +1128,58 @@ internal static partial class PcbEcoActions
         }
         return new(performed, performed, true);
     }
+
+    /// <summary>At most this many refused rows are listed per rejection; the rest are only counted.</summary>
+    internal const int FailedModificationRowCap = 20;
+
+    internal sealed record FailedModificationRowsReport(JsonArray Rows, int Count, int Omitted, string Summary);
+
+    /// <summary>The rows Altium refused after ChangeManager.ExecuteChanges returned false, each with Altium's own
+    /// message (public SDK <c>IModification2.GetErrorMessage</c>, e.g. "Add component: Footprint Not Found &lt;name&gt;"),
+    /// verb, affected object, kind and status. A row failed when its status names a failure (eStatusFailed...) or it
+    /// carries a message. At most <see cref="FailedModificationRowCap"/> rows are listed; Count counts all, Omitted the
+    /// rest; Summary (" N failed rows; first: &lt;message&gt;") extends the rejection message. Read-only; every field is
+    /// read independently.</summary>
+    internal static FailedModificationRowsReport FailedModificationRows(RT_Workspace.IChangeManager manager)
+    {
+        var rows = new JsonArray();
+        var count = 0;
+        string? first = null;
+        var total = ReadRowField(() => manager.GetModificationCount());
+        for (var index = 0; index < total; index++)
+        {
+            var item = ReadRowField(() => manager.GetModification(index));
+            if (item is null)
+                continue;
+            var status = ReadRowField(() => item.GetStatus().ToString());
+            var detail = item as global::Changes.Interfaces.IModification2;
+            var message = detail is null ? null : ReadRowField(() => detail.GetErrorMessage());
+            var failed = (status ?? "").Contains("Failed", StringComparison.Ordinal) || !string.IsNullOrEmpty(message);
+            if (!failed)
+                continue;
+            count++;
+            first ??= string.IsNullOrEmpty(message) ? null : message;
+            if (rows.Count < FailedModificationRowCap)
+                rows.Add(new JsonObject
+                {
+                    { "index", index },
+                    { "kind", ReadRowField(() => item.GetModificationKind().ToString()) },
+                    { "object", detail is null ? null : ReadRowField(() => detail.GetAffectedObjectDescriptorString()) },
+                    { "verb", detail is null ? null : ReadRowField(() => detail.GetVerbString()) },
+                    { "status", status },
+                    { "message", message }
+                });
+        }
+        var summary = count == 0 ? "" : $" {count} failed row{(count == 1 ? "" : "s")}" + (first is null ? "." : $"; first: {first}");
+        return new FailedModificationRowsReport(rows, count, count - rows.Count, summary);
+    }
+
+    private static T? ReadRowField<T>(Func<T> read)
+    {
+        try { return read(); }
+        catch (Exception) { return default; }
+    }
+
     internal sealed record NativeSyncApplyResult(int DifferenceCount, int ActionCount, object[] Differences, string ReportPath);
 }
 
