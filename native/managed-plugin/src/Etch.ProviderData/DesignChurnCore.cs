@@ -81,8 +81,45 @@ public static class DesignChurnCore
     public static (string[] Expected, string[] Unrelated) Classify(IReadOnlyDictionary<string, JsonObject> before, IReadOnlyDictionary<string, JsonObject> after,
         IReadOnlySet<string> affected, IReadOnlySet<string> componentKeys, Func<JsonObject, string> hash)
     {
+        var (expected, unrelated, _) = Classify(before, after, affected, componentKeys, [], hash);
+        return (expected, unrelated);
+    }
+
+    /// <summary>A pad of a moved component at one of its positions (before or after the move), board coordinates.</summary>
+    public sealed record PadArea(string ComponentKey, string NetName, string Layer, long XNm, long YNm, long SizeXNm, long SizeYNm, double RotationDeg)
+    {
+        public static PadArea FromJson(JsonObject row) => new(
+            row["component_key"]!.GetValue<string>(), row["net_name"]!.GetValue<string>(), row["layer"]?.GetValue<string>() ?? "Multi-Layer",
+            row["x_nm"]!.GetValue<long>(), row["y_nm"]!.GetValue<long>(), row["size_x_nm"]!.GetValue<long>(), row["size_y_nm"]!.GetValue<long>(),
+            row["rotation_deg"]?.GetValue<double>() ?? 0d);
+    }
+
+    /// <summary>An expected route change on a moved component's own pad net (listed in the apply receipt).</summary>
+    public sealed record PadNetChange(string Address, string NetName, int Reidentified, int Added, int Removed)
+    {
+        public JsonObject ToJson() => new()
+        {
+            ["address"] = Address, ["net_name"] = NetName, ["reidentified"] = Reidentified, ["added"] = Added, ["removed"] = Removed
+        };
+    }
+
+    /// <summary>Distance beyond a pad's shape within which a segment endpoint still touches it (0.01 mm).</summary>
+    public const long PadToleranceNm = 10_000;
+
+    /// <summary><see cref="Classify(IReadOnlyDictionary{string, JsonObject}, IReadOnlyDictionary{string, JsonObject}, IReadOnlySet{string}, IReadOnlySet{string}, Func{JsonObject, string})"/>
+    /// plus the board routing Altium drags with a moved part: on a route whose net is a pad net of a moved component
+    /// (<paramref name="pads"/> of components in <paramref name="componentKeys"/>), the segment geometry is compared as a
+    /// multiset (ids ignored). Pure re-IDs are expected; added/removed segments are expected only when each touches a
+    /// moved pad (old or new position, pad shape + <see cref="PadToleranceNm"/>, same layer or a multi-layer pad / via).
+    /// Every other change stays unrelated.</summary>
+    public static (string[] Expected, string[] Unrelated, PadNetChange[] PadNet) Classify(IReadOnlyDictionary<string, JsonObject> before,
+        IReadOnlyDictionary<string, JsonObject> after, IReadOnlySet<string> affected, IReadOnlySet<string> componentKeys,
+        IReadOnlyList<PadArea> pads, Func<JsonObject, string> hash)
+    {
         var expected = new List<string>();
         var unrelated = new List<string>();
+        var padNet = new List<PadNetChange>();
+        var moved = pads.Where(item => componentKeys.Contains(item.ComponentKey)).ToArray();
         foreach (var address in before.Keys.Union(after.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
             if (affected.Contains(address))
@@ -95,10 +132,112 @@ public static class DesignChurnCore
                 expected.Add(address);
             else if (OwnedByMovedComponent(a, b, componentKeys))
                 expected.Add(address);
+            else if (a is not null && b is not null && PadNetChangeOf(address, a, b, before, after, componentKeys, moved) is { } change)
+            {
+                expected.Add(address);
+                padNet.Add(change);
+            }
             else
                 unrelated.Add(address);
         }
-        return (expected.ToArray(), unrelated.ToArray());
+        return (expected.ToArray(), unrelated.ToArray(), padNet.ToArray());
+    }
+
+    private const string RouteSchema = "org.etch.pcb-route-geometry";
+
+    /// <summary>The expected pad-net change of route <paramref name="address"/>, or null when it is not a moved pad net
+    /// or one of its added/removed segments does not touch a moved pad.</summary>
+    private static PadNetChange? PadNetChangeOf(string address, JsonObject a, JsonObject b, IReadOnlyDictionary<string, JsonObject> before,
+        IReadOnlyDictionary<string, JsonObject> after, IReadOnlySet<string> componentKeys, PadArea[] moved)
+    {
+        if (moved.Length == 0 || a["schema"]?.GetValue<string>() != RouteSchema || b["schema"]?.GetValue<string>() != RouteSchema
+            || !address.StartsWith("pcb/route/", StringComparison.Ordinal))
+            return null;
+        var netAddress = "pcb/net/" + address["pcb/route/".Length..];
+        var netName = (before.GetValueOrDefault(netAddress) ?? after.GetValueOrDefault(netAddress))?["spec"]?["net_name"]?.GetValue<string>();
+        if (netName is null)
+            return null;
+        var pads = moved.Where(item => item.NetName == netName).ToArray();
+        if (pads.Length == 0)
+            return null;
+        var old = Segments(WithoutComponentSegments(a, componentKeys)!);
+        var now = Segments(WithoutComponentSegments(b, componentKeys)!);
+        var removed = Subtract(old, now);
+        var added = Subtract(now, old);
+        if (!removed.Concat(added).All(segment => pads.Any(item => Touches(segment, item))))
+            return null;
+        var oldIds = old.Select(item => item.Segment["id"]?.ToJsonString()).ToHashSet(StringComparer.Ordinal);
+        var reidentified = now.Count(item => !oldIds.Contains(item.Segment["id"]?.ToJsonString())) - added.Count;
+        return new PadNetChange(address, netName, Math.Max(0, reidentified), added.Count, removed.Count);
+    }
+
+    private static List<(string Key, JsonObject Segment)> Segments(JsonObject route)
+        => (route["segments"] as JsonArray ?? []).OfType<JsonObject>().Select(segment => (GeometryKey(segment), segment)).ToList();
+
+    /// <summary>Multiset difference by geometry key.</summary>
+    private static List<JsonObject> Subtract(List<(string Key, JsonObject Segment)> left, List<(string Key, JsonObject Segment)> right)
+    {
+        var counts = right.GroupBy(item => item.Key, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        var result = new List<JsonObject>();
+        foreach (var (key, segment) in left)
+            if (counts.TryGetValue(key, out var count) && count > 0)
+                counts[key] = count - 1;
+            else
+                result.Add(segment);
+        return result;
+    }
+
+    /// <summary>The segment without its identity (<c>id</c>, <c>union_id</c>) as canonical JSON (keys sorted).</summary>
+    private static string GeometryKey(JsonObject segment)
+    {
+        static JsonNode? Canonical(JsonNode? node) => node switch
+        {
+            JsonObject value => new JsonObject(value.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => KeyValuePair.Create(pair.Key, Canonical(pair.Value)))),
+            JsonArray value => new JsonArray(value.Select(Canonical).ToArray()),
+            _ => node?.DeepClone()
+        };
+        var copy = segment.DeepClone().AsObject();
+        copy.Remove("id");
+        copy.Remove("union_id");
+        return Canonical(copy)!.ToJsonString();
+    }
+
+    /// <summary>True when an endpoint of <paramref name="segment"/> (track/arc ends, via centre) lies in the pad shape
+    /// (bounding rectangle, rotated) grown by <see cref="PadToleranceNm"/>, on the pad's layer (multi-layer pads and vias
+    /// match every layer).</summary>
+    internal static bool Touches(JsonObject segment, PadArea pad)
+    {
+        var via = segment["at_nm"] is JsonArray;
+        var layer = segment["layer"]?.GetValue<string>();
+        if (!via && pad.Layer != "Multi-Layer" && layer != "Multi-Layer" && layer != pad.Layer)
+            return false;
+        var radians = -pad.RotationDeg * Math.PI / 180d;
+        var (cos, sin) = (Math.Cos(radians), Math.Sin(radians));
+        return Endpoints(segment).Any(point =>
+        {
+            var (dx, dy) = (point.X - pad.XNm, point.Y - pad.YNm);
+            var (lx, ly) = (dx * cos - dy * sin, dx * sin + dy * cos);
+            return Math.Abs(lx) <= pad.SizeXNm / 2d + PadToleranceNm + 0.5 && Math.Abs(ly) <= pad.SizeYNm / 2d + PadToleranceNm + 0.5;
+        });
+    }
+
+    private static IEnumerable<(double X, double Y)> Endpoints(JsonObject segment)
+    {
+        static (double, double)? Point(JsonNode? node) => node is JsonArray { Count: 2 } value ? (value[0]!.GetValue<long>(), value[1]!.GetValue<long>()) : null;
+        foreach (var name in new[] { "start_nm", "end_nm", "at_nm" })
+            if (Point(segment[name]) is { } point)
+                yield return point;
+        if (Point(segment["center_nm"]) is var (cx, cy) && segment["radius_nm"] is JsonValue radiusValue)
+        {
+            var radius = radiusValue.GetValue<long>();
+            foreach (var name in new[] { "start_angle_udeg", "end_angle_udeg" })
+                if (segment[name] is JsonValue angleValue)
+                {
+                    var angle = angleValue.GetValue<long>() / 1_000_000d * Math.PI / 180d;
+                    yield return (cx + radius * Math.Cos(angle), cy + radius * Math.Sin(angle));
+                }
+        }
     }
 
     /// <summary>The bounded error detail for <c>UNRELATED_BOARD_CHURN</c>: per resource its type, the kind of change

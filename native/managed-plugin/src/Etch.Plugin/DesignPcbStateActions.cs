@@ -285,6 +285,8 @@ internal static class DesignPcbStateActions
         var polygonRepourCount = 0;
         string[] reanalyzedNets = [];
         var movedComponentKeys = new HashSet<string>(StringComparer.Ordinal);
+        // CHURN-1: the moved components' pads at their old and new positions (pad-net churn classification).
+        var movedPads = new List<DesignChurnCore.PadArea>();
         try
         {
             var document = open ?? IClientHelper.OpenDocument(client, "PCB", input.Path)
@@ -313,7 +315,7 @@ internal static class DesignPcbStateActions
                     desiredLayerSetNames, documentAffected, gridsAffected, guidesAffected, layerSetsAffected, () => Fault(ref setters, faultAfter));
                 ApplyDifferentialPairs(board, server, differentialPairResources, desiredIndex, () => Fault(ref setters, faultAfter));
                 ApplyXSignals(board, server, xsignalResources, desiredIndex, () => Fault(ref setters, faultAfter));
-                movedComponentKeys = ApplyComponents(board, componentResources, observedIndex, () => Fault(ref setters, faultAfter));
+                movedComponentKeys = ApplyComponents(board, componentResources, observedIndex, movedPads, () => Fault(ref setters, faultAfter));
                 DeleteRooms(board, roomDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
                 DeleteClasses(board, classDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
                 ApplyClasses(board, server, classResources, desiredIndex, () => Fault(ref setters, faultAfter));
@@ -406,7 +408,10 @@ internal static class DesignPcbStateActions
             // A moved component carries its own footprint copper with it: route segments tagged with the component's
             // key are expected to change; anything else outside the operation set is churn and fails the apply.
             var componentKeys = DesignChurnCore.OperationComponentKeys(observedIndex, operationAddresses);
-            var (footprintChanges, unrelated) = DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, RetentionHash);
+            // CHURN-1: board tracks Altium drags/re-IDs on a moved part's own pad nets are expected only where they touch its pads.
+            var (classified, unrelated, padNetChanges) = DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, movedPads, RetentionHash);
+            var padNetAddresses = padNetChanges.Select(change => change.Address).ToHashSet(StringComparer.Ordinal);
+            var footprintChanges = classified.Where(address => !padNetAddresses.Contains(address)).ToArray();
             if (unrelated.Length != 0)
                 throw new ApiException(422, "UNRELATED_BOARD_CHURN", $"PcbDoc board-setup apply changed {unrelated.Length} unrelated IR resource(s): "
                     + string.Join(", ", unrelated.Take(3)) + (unrelated.Length > 3 ? ", ..." : "") + ".",
@@ -430,6 +435,7 @@ internal static class DesignPcbStateActions
                 ["second_plan_empty"] = true,
                 ["unrelated_resource_changes"] = new JsonArray(),
                 ["component_footprint_changes"] = new JsonArray(footprintChanges.Select(value => (JsonNode?)value).ToArray()),
+                ["pad_net_changes"] = new JsonArray(padNetChanges.Select(change => (JsonNode?)change.ToJson()).ToArray()),
                 ["rollback_exercised"] = false,
                 ["native_polygon_repour_count"] = polygonRepourCount,
                 ["reanalyzed_nets"] = new JsonArray(reanalyzedNets.Select(value => (JsonNode?)value).ToArray()),
@@ -457,6 +463,7 @@ internal static class DesignPcbStateActions
                 state = StateInfo(input.StatePath, stateAfter, stateHash),
                 unrelated_resource_changes = 0,
                 component_footprint_changes = footprintChanges,
+                pad_net_changes = padNetChanges.Length,
                 receipt_path = receiptPath,
                 native_polygon_repour_count = polygonRepourCount,
                 reanalyzed_nets = reanalyzedNets,
@@ -1107,7 +1114,8 @@ internal static class DesignPcbStateActions
     }
 
     /// <summary>Moves the components and returns their correlation keys (the moved set whose nets need analysing).</summary>
-    private static HashSet<string> ApplyComponents(PCB.IPCB_Board board, JsonObject[] resources, Dictionary<string, JsonObject> observed, Action setter)
+    private static HashSet<string> ApplyComponents(PCB.IPCB_Board board, JsonObject[] resources, Dictionary<string, JsonObject> observed,
+        List<DesignChurnCore.PadArea> movedPads, Action setter)
     {
         var moved = new HashSet<string>(StringComparer.Ordinal);
         if (resources.Length == 0)
@@ -1154,6 +1162,7 @@ internal static class DesignPcbStateActions
                 group.SetState_PrimitiveLock(false);
             var at = spec["at_nm"]!.AsArray();
             var bottom = spec["side"]!.GetValue<string>() == "bottom";
+            CaptureMovedPads(board, component, key, movedPads);
             primitive.BeginModify();
             try
             {
@@ -1166,6 +1175,7 @@ internal static class DesignPcbStateActions
                 group.SetState_YLocation(NativeUnits.NanometersToCoord(at[1]!.GetValue<long>()));
             }
             finally { primitive.EndModify(); }
+            CaptureMovedPads(board, component, key, movedPads);
             group.SetState_PrimitiveLock(primitiveLock);
             primitive.SetState_Moveable(!locked);
             moved.Add(key);
@@ -1175,6 +1185,23 @@ internal static class DesignPcbStateActions
     }
 
     /// <summary>The moved components' nets analysed before the save (PcbConnectionLines); returns the net names, sorted.</summary>
+    /// <summary>CHURN-1: the netted pads of a component being moved (bounding size over its layer stack, board
+    /// rotation), so the churn guard can accept the board tracks Altium drags with them.</summary>
+    private static void CaptureMovedPads(PCB.IPCB_Board board, PCB.IPCB_Component component, string key, List<DesignChurnCore.PadArea> sink)
+    {
+        foreach (var pad in GeometryDistanceActions.ComponentPads(component))
+        {
+            var primitive = (PCB.IPCB_Primitive)pad;
+            if (AltiumCast.Pcb<PCB.IPCB_Net>((PCB.IPCB_Primitive?)primitive.Internal_GetState_Net(), "eNetObject")?.GetState_Name() is not { Length: > 0 } net)
+                continue;
+            var sizeX = Math.Max(Math.Max(pad.GetState_TopXSize(), pad.GetState_MidXSize()), pad.GetState_BotXSize());
+            var sizeY = Math.Max(Math.Max(pad.GetState_TopYSize(), pad.GetState_MidYSize()), pad.GetState_BotYSize());
+            sink.Add(new DesignChurnCore.PadArea(key, net, RoomActions.LayerName(board, primitive) ?? "Multi-Layer",
+                NativeUnits.CoordToNanometers(pad.GetState_XLocation()), NativeUnits.CoordToNanometers(pad.GetState_YLocation()),
+                NativeUnits.CoordToNanometers(sizeX), NativeUnits.CoordToNanometers(sizeY), pad.GetState_Rotation()));
+        }
+    }
+
     internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, HashSet<string> componentKeys)
         => PcbConnectionLines.ReanalyzeNetsOf(board, owner => componentKeys.Contains(PcbMirrorActions.ComponentKey(owner)));
 

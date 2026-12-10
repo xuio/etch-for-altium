@@ -115,6 +115,18 @@ def _options(raw: str | None, path: Path | None) -> dict:
     return value
 
 
+def _caller_path(path: Path) -> Path:
+    """CHURN-1: a relative ``pull --only`` path resolves against the caller's directory, not the process cwd of a
+    wrapper that changed directory: ``ETCH_CALLER_CWD`` (an absolute directory a wrapper exports before its ``cd``)
+    when set, else the cwd. A relative ETCH_CALLER_CWD is refused."""
+    if path.is_absolute():
+        return path
+    base = os.environ.get("ETCH_CALLER_CWD")
+    if base and not Path(base).is_absolute():
+        raise etch_daily.InputError("CALLER_CWD_INVALID", f"ETCH_CALLER_CWD must be an absolute directory: {base}")
+    return (Path(base) if base else Path.cwd()) / path
+
+
 def _pull_kind(path: str) -> str:
     lower = path.lower()
     if lower.endswith((".pcblib", ".schlib")):
@@ -2319,6 +2331,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     parser.command_block = ux.command_block(sub, include_hidden=help_all)
     try:
         args = parser.parse_args(effective_argv)
+        if getattr(args, "command", None) == "pull" and isinstance(getattr(args, "only", None), Path):
+            args.only = _caller_path(args.only)
     finally:
         parser.command_block = previous_block
     ux.Colour.configure(getattr(args, "color", None))

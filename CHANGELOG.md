@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `design.pcb.apply` move: board tracks Altium drags or re-IDs on the moved part's own pad nets are accepted when
+  the segment geometry is unchanged or every changed segment touches a moved pad (+0.01 mm); listed as receipt
+  `pad_net_changes` (address, net, counts). All other churn stays UNRELATED_BOARD_CHURN (CHURN-1).
+- `etch pull --only` with a relative path resolves against `ETCH_CALLER_CWD` (wrappers export it), else the
+  cwd; a relative ETCH_CALLER_CWD is refused (CALLER_CWD_INVALID) (CHURN-1).
 - Sparse PcbDoc patch: component family (OWN-7). `etch pull Board.PcbDoc --select C14 --only FILE` selects a
   placed component by designator; the patch moves, turns or flips it (`at` as unit strings, `rotation` in degrees,
   `side`), and `etch release plan/apply Board.PcbDoc FILE` plans one component update plus a
