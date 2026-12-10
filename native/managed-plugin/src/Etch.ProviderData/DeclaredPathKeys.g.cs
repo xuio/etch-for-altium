@@ -103,6 +103,7 @@ public static partial class DeclaredPathKeys
         "previous_snapshot_path",
         "prior_state_path",
         "probe_paths",
+        "project",
         "project_path",
         "publication_registry_path",
         "receipt",

@@ -5346,6 +5346,19 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   board; after the save and a fresh open the board has all its classic rules again, and the constraint data
   records the four fanout rules as advanced constraints.
 
+- `pcb.constraints.schematic.plan` (`path` of a PcbDoc, `project_path`, `constraints`: the full desired set of
+  etch-managed rows `[{net, kind}]`, kind `width` only): read-only. Opens the schematic Constraint Manager view as the
+  schematic probe does and diffs the flattened manager's rows whose comment is `etch-schematic-constraint` against the
+  request: `add`, `change` (a managed row whose attributes differ from the board's default Width export: removed and
+  added again), `remove` (managed rows not requested, duplicates), `keep`. Rows etch does not manage are never touched.
+  Returns `state_hash` (project file + `Constraints.xml` hashes) and `missing_nets`. Live proof pending.
+- `pcb.constraints.schematic.apply` (same params plus `if_hash` = the plan's `state_hash`, optional `baseline`):
+  `400 IF_HASH_REQUIRED` / `409 SCHEMATIC_PLAN_STALE` before anything opens. Backs up the project folder, writes all
+  steps in one manager transaction in the host exporter order, re-plans on the same manager (must be empty, else
+  `SCHEMATIC_APPLY_READBACK_MISMATCH`), checks the row counter and saves the project. When `Constraints.xml` did not
+  exist the reply carries a `baseline`; an apply of `[]` with that baseline removes the managed rows, `Constraints.xml`
+  and restores the pre-add project file (the CSTRSCH28/29 route), reopening the operator's project documents, listed
+  in `reopened`. Any failure restores the folder byte-exact (`422 SCHEMATIC_APPLY_ROLLED_BACK`). Live proof pending.
 - `pcb.constraints.clearance.plan` (`path` of a PcbDoc, `project_path`, `rule_name`, `minimum_mm`): read-only. Reads the
   named clearance constraint of a Constraint Manager board and reports `planned` or `unchanged`, the current minimum,
   the board hash for the apply and the refusals the apply would raise.

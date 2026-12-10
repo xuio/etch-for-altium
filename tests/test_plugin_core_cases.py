@@ -50,6 +50,9 @@ def core_cases():
     "cmplib_create_save_true_without_file_fails", "cmplib_create_load_failed_deletes_temp",
     "cmplib_create_missing_out_dir_refused", "cmplib_create_if_absent_only_true", "cmplib_create_name_must_be_plain_cmplib",
     "cmplib_create_components_validated", "cmplib_create_readback_compare_rules",
+    "reopen_keeps_operator_project_documents_in_order", "reopen_leaves_job_opened_documents_closed",
+    "reopen_skips_foreign_and_excluded_documents", "reopen_lists_documents_still_closed",
+    "reopen_never_lists_the_project_file",
 ])
 def test_plugin_core_case_passed(core_cases, case):
     passed, skipped = core_cases

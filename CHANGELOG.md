@@ -179,6 +179,38 @@ which always share one version number.
   regions (height, layer, owner, embedded-cavity flag) and components on inner signal layers.
   Designators are the component's own (unique per channel) with `source_designator` beside them
   (X03-DESIGNATOR-DUP, result 1.1.0).
+
+- `pcb.constraints.schematic.plan` / `pcb.constraints.schematic.apply`: a user-facing plan/apply for the schematic
+  constraints etch manages (Width rows per constraint net, comment `etch-schematic-constraint`), with `if_hash`, folder
+  backup, same-manager re-plan readback, byte-exact rollback and the pre-add project restore on an empty set; the
+  reply lists `reopened` documents. `pcb.constraints.schematic_probe.apply` replies list `reopened` as well.
+- `pcb.constraints.schematic_probe.apply` (mutating write probe for schematic constraints, scratch copies): mode
+  `add_width` adds one Width constraint to the flattened document's schematic constraint manager in the host
+  exporter's order and saves it, mode `remove` deletes the constraints the probe added; needs `project` (the PrjPcb; canonical name, no `project_path` alias) with a matching
+  `expected_sha256`, backs up the project folder and restores it byte-exact on failure. `pcb.constraints.inspect`
+  stays read-only (the CSTRSCH5 `schematic_write_probe` parameter is gone).
+- `pcb.constraints.schematic_probe.apply` takes an optional `net` (a constraint net name): `add_width` writes to and
+  `remove` deletes the probe rows of that net only, so a remove can take one of several probe rows and keep the others.
+  An unknown name fails with 422 `SCHEMATIC_CONSTRAINT_NET_NOT_FOUND` (lists the available nets); default stays the
+  first net, else the "All Nets" class.
+- `pcb.constraints.schematic_probe.apply` mode `remove` now saves the project file after it takes `Constraints.xml`
+  off the project: before, the removal stayed in memory and the PrjPCB on disk still listed `Constraints.xml`. The
+  saved file is checked; a leftover entry or a failed save fails with 422 `PROJECT_DOCUMENTS_NOT_SAVED` (rolled back).
+- `pcb.constraints.schematic_probe.apply` mode `remove` takes `Constraints.xml` off the project while it is still open,
+  then closes and deletes it, then saves the project: closing and deleting first left the entry in the saved PrjPCB
+  (CSTRSCH24). A leftover that is not a source document fails with 422 `PROJECT_DOCUMENT_NOT_SOURCE` (rolled back);
+  `PROJECT_DOCUMENTS_NOT_SAVED` details gain the PrjPCB hashes before and after the save.
+- `pcb.constraints.schematic_probe.apply` mode `remove` restores the pre-add PrjPCB when Altium's own save writes
+  `Constraints.xml` back into a migrated project (CSTRSCH25): `add_width`'s `baseline` gains `project_sha256` and
+  `project_snapshot` (its own pre-add copy in the backup folder; both required by `remove`), and `remove` closes the
+  project, copies that snapshot back byte-exact, reopens it and verifies hash, documents and the absent
+  `Constraints.xml` (`project_restore` = `native_remove` or `backup_restore`). A snapshot outside the folder's
+  backups or with another hash is 409 `SCHEMATIC_PROBE_SNAPSHOT_MISMATCH` before any write; a leftover after the
+  save no longer fails with `PROJECT_DOCUMENTS_NOT_SAVED` (now only a failed save does). The `backup_restore`
+  close no longer drops the operator's documents (CSTRSCH28): the project documents open before the close that were
+  already open when the job started are reopened in order after the reload (documents the job opened stay closed);
+  one that stays closed is 422 `PROJECT_RESTORE_REOPEN_FAILED` with its path. The `.PrjPcb` itself is never in that
+  set (the project reload restores it).
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
@@ -490,6 +522,44 @@ which always share one version number.
   AD26 splits such a replica where another track ends on it (live B11-FIX4): the readback accepts a planned straight
   track whose collinear pieces tile its rectangle and all carry the net (`NetEditRulesCore.SplitPieces`); a rolled-back
   apply's `memory_before_save` lists the copper found in each re-netted object's rectangle (`in_rect`).
+
+- `pcb.constraints.schematic_probe.apply` mode `remove` no longer drops the project's other schematic constraints:
+  it opened the manager transaction in removal mode (`StartTransaction(true)`), which deletes every row the
+  transaction does not touch (live: 7 -> 0 while removing 1, the 6 saved "All Nets" rows lost). Both modes now
+  use a normal transaction, and a write whose row count is not `total_before + added - removed` is rolled back
+  byte-exact and fails `SCHEMATIC_PROBE_ROW_COUNT_MISMATCH` (inside `SCHEMATIC_PROBE_ROLLED_BACK`) (CSTRSCH18).
+
+- Schematic constraint manager readback (`pcb.constraints.inspect`, flattened and per-document schematic managers) now lists
+  `object_constraints`: constraints attached to nets, net classes, differential pair classes, xNet and xSignal
+  classes, where `pcb.constraints.schematic_probe.apply` mode `add_width` writes; before, such constraints were
+  invisible to the readback (CSTRSCH11).
+- `pcb.constraints.schematic_probe.apply` declares the project folder's `Constraints.xml` (created by the first
+  save of the schematic constraint manager and opened by Altium as a project document) before the write, so a
+  committed write no longer fails reconciliation with `UNEXPECTED_DOCUMENT_OPENED`, and saves the PrjPcb the write
+  marks modified, so the project closes without `UNSAVED_DOCUMENT_CHANGES`. The result reports `project_saved`,
+  `project_sha256_after` and `constraints_xml` (CSTRSCH13).
+- `pcb.constraints.schematic_probe.apply` counts on the write's own manager: the manager holds Altium-seeded
+  "All Nets" defaults with no `Constraints.xml` on disk, so "no constraint left" never held and an unloaded manager
+  read 0. `add_width` returns a `baseline` block (`constraints_xml_existed`, `project_documents`,
+  `constraints_sha256`, `constraints_count`); `remove` takes it back as `params.baseline` (stateless, nothing stored
+  on disk). Only with a baseline saying etch created the file, a consistent counter and a remaining set equal to
+  the pre-add set row for row does remove delete `Constraints.xml` and take the documents add put on the project
+  off it natively (`DM_RemoveSourceDocument`, saved; `PROJECT_DOCUMENTS_NOT_RESTORED` otherwise). Without a
+  baseline it removes the constraint only (`constraints_xml.reason` `BASELINE_NOT_SUPPLIED`); a baseline that does
+  not match the project is 409 `SCHEMATIC_PROBE_BASELINE_MISMATCH` before any write. The result adds
+  `counter_consistent`, `remaining_equals_pre_add_baseline`, `project_documents_removed` and
+  `constraints_remaining_after_view_close` (CSTRSCH15/16).
+- `pcb.constraints.schematic_probe.apply` mode `remove` restores what the write created: once the schematic
+  manager holds no constraint it discards Altium's document of `Constraints.xml` unsaved and deletes the file
+  (inside the byte-exact rollback). The result adds `constraints_remaining`, `constraints_xml.deleted` and the
+  project's declared documents before and after (`project_documents_before`/`_after`), the semantic PrjPcb
+  comparison. Two branch test reds fixed: the object-constraint readback casts instead of an `as` type test on an
+  Altium interface, and the dock-frame test follows the settled (re-sampling) call site (CSTRSCH14).
+- Action dialog policy: a floating dock frame (`TClientBarControl`) that is owned by Altium but sampled while its
+  owner is disabled for a moment (Altium closing a document) is re-sampled at most twice, 250 ms apart, before it
+  fails closed as `ACTION_DIALOG_UNKNOWN`; unowned frames and denied titles still fail closed at once. Seen at the
+  close phase of `pcb.constraints.schematic_probe.apply`.
+
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
   The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
   from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes

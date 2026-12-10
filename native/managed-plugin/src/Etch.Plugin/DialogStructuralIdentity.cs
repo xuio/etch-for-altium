@@ -91,6 +91,25 @@ internal static class DialogStructuralIdentity
     internal static bool NonModalDockFrame(string className, string title, bool ownerSameProcess, bool ownerEnabled) =>
         !Denied(className, title) && className == "TClientBarControl" && ownerSameProcess && ownerEnabled;
 
+    // CSTRSCH9: Altium disables a dock frame's owner for a moment while it closes a document, so a single sample can
+    // see an owned frame with a disabled owner. Re-sample the owner's enabled state at most `samples` times,
+    // `settleMs` apart, before failing closed. An unowned frame, a denied title or another class is never re-sampled.
+    internal static bool NonModalDockFrameSettled(string className, string title, bool ownerSameProcess, Func<bool> ownerEnabled,
+        Action<int> sleep, int samples = 2, int settleMs = 250)
+    {
+        if (!NonModalDockFrame(className, title, ownerSameProcess, true))
+            return false;
+        if (ownerEnabled())
+            return true;
+        for (var sample = 0; sample < samples; sample++)
+        {
+            sleep(settleMs);
+            if (ownerEnabled())
+                return true;
+        }
+        return false;
+    }
+
     // DevExpress draws a popup menu's drop shadow as separate layered, child-less top-level
     // windows. They are decoration, not dialogs, but only while a popup menu of this process is
     // visible; anything else with that class is still classified (and fails closed) as usual.

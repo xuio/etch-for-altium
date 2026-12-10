@@ -244,11 +244,14 @@ internal static class ActionDialogPolicy
                         var nativeOwner = GetWindow(window.Handle, 4); // GW_OWNER
                         _ = GetWindowThreadProcessId(nativeOwner, out var ownerProcess);
                         var ownerSameProcess = nativeOwner != 0 && ownerProcess == Environment.ProcessId;
-                        var ownerEnabled = nativeOwner != 0 && IsWindowEnabled(nativeOwner);
-                        if (DialogStructuralIdentity.NonModalDockFrame(nativeClass, nativeTitle, ownerSameProcess, ownerEnabled))
+                        var ownerEnabledFirst = nativeOwner != 0 && IsWindowEnabled(nativeOwner);
+                        var ownerSamples = 0;
+                        if (DialogStructuralIdentity.NonModalDockFrameSettled(nativeClass, nativeTitle, ownerSameProcess,
+                                () => { ownerSamples++; return nativeOwner != 0 && IsWindow(nativeOwner) && IsWindowEnabled(nativeOwner); }, Thread.Sleep))
                         {
                             NonDialogWindows.Enqueue(new { window_handle = window.Handle.ToInt64(), @class = nativeClass, title = nativeTitle,
-                                owner_handle = nativeOwner.ToInt64(), owner_same_process = ownerSameProcess, owner_enabled = ownerEnabled,
+                                owner_handle = nativeOwner.ToInt64(), owner_same_process = ownerSameProcess, owner_enabled = true,
+                                owner_enabled_first_sample = ownerEnabledFirst, owner_samples = ownerSamples,
                                 observed_utc = DateTimeOffset.UtcNow, classification = "non-modal-dock-frame", controls_pressed = false });
                             continue;
                         }

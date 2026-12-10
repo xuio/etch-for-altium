@@ -113,6 +113,15 @@ CODES: dict[str, Entry] = {
                                          "boards: pcb.rules.apply)"),
     "CONSTRAINT_VALUES_ORDER": (False, None, "minimum <= preferred <= maximum must hold after the write; read "
                                 "details.fields and details.nanometers and send values that keep the order"),
+    "CONSTRAINTS_REQUIRED": (False, "describe", ""),
+    "IF_HASH_REQUIRED": (False, "replan", ""),
+    "SCHEMATIC_PLAN_STALE": (False, "replan", ""),
+    "SCHEMATIC_CONSTRAINT_KIND_UNSUPPORTED": (False, "describe", ""),
+    "SCHEMATIC_CONSTRAINT_NET_REQUIRED": (False, "describe", ""),
+    "SCHEMATIC_APPLY_ROLLED_BACK": (False, None, "the apply failed and the project folder was restored byte-exact; "
+                                    "read details.code"),
+    "SCHEMATIC_APPLY_READBACK_MISMATCH": (False, None, "the written constraints do not re-plan empty; the project "
+                                          "folder was restored; report it with the job id"),
     "CONNECTIVITY_OPERATION_MUST_RUN_ALONE": (False, None, "this operation runs alone: send it as the only "
                                               "operation of its own plan/apply (details.kind, details.operation_count)"),
     "PCBDOC_CHANGED_BY_EXPORT": (False, None, _INSPECT),

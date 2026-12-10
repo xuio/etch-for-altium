@@ -20,6 +20,8 @@
     <Compile Include="..\..\src\Etch.Plugin\BuildIdentity.cs" Link="BuildIdentity.cs" />
     <Compile Include="..\..\src\Etch.Plugin\JsonFields.cs" Link="JsonFields.cs" />
     <Compile Include="..\..\src\Etch.Plugin\CmpLibCreateCore.cs" Link="CmpLibCreateCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\ProjectReopenSet.cs" Link="ProjectReopenSet.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\SchematicConstraintPlan.cs" Link="SchematicConstraintPlan.cs" />
   </ItemGroup>
   <Import Project="..\..\src\BuildIdentity.targets" />
 </Project>

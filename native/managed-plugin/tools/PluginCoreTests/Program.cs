@@ -456,6 +456,61 @@ Case("cmplib_create_readback_compare_rules", () =>
         && CmpLibCreateCore.Difference(requested, CmpSpecs(("A", "Value", "1k"))) is not null
         && CmpLibCreateCore.Difference(requested, CmpSpecs(("A", "", ""), ("B", "", ""))) is not null
         && CmpLibCreateCore.Difference(requested, CmpSpecs(("A", "Value", "1k"), ("C", "", ""))) is not null;
+// CSTRSCH28 (ruling main 06:10): a project close/reopen reopens exactly the operator's open project documents.
+Case("reopen_keeps_operator_project_documents_in_order", () =>
+    ProjectReopenSet.DocumentsToReopen(
+        [@"C:\p\B.SchDoc", @"C:\p\A.PcbDoc", @"C:\p\a.pcbdoc", @"C:\p\P.PrjPcb"],
+        [@"C:\p\a.PcbDoc", @"C:\p\B.SchDoc", @"C:\p\P.PrjPcb"],
+        [@"C:\p\A.PcbDoc", @"C:\p\B.SchDoc"], [@"C:\p\P.PrjPcb"])
+    .SequenceEqual([@"C:\p\B.SchDoc", @"C:\p\A.PcbDoc"]));
+Case("reopen_leaves_job_opened_documents_closed", () =>
+    ProjectReopenSet.DocumentsToReopen([@"C:\p\A.PcbDoc", @"C:\p\B.SchDoc"], [@"C:\p\B.SchDoc"],
+        [@"C:\p\A.PcbDoc", @"C:\p\B.SchDoc"], []).SequenceEqual([@"C:\p\B.SchDoc"]));
+Case("reopen_skips_foreign_and_excluded_documents", () =>
+    ProjectReopenSet.DocumentsToReopen([@"C:\q\Other.SchDoc", @"C:\p\Constraints.xml", @"C:\p\A.PcbDoc"],
+        [@"C:\q\Other.SchDoc", @"C:\p\Constraints.xml", @"C:\p\A.PcbDoc"],
+        [@"C:\p\A.PcbDoc", @"C:\p\Constraints.xml"], [@"C:\p\Constraints.xml"]).SequenceEqual([@"C:\p\A.PcbDoc"]));
+// Ruling main 06:25: the project file is never in the reopen set (ResolveProject owns it), even when listed as
+// open, at job start and among the project documents with nothing excluded.
+Case("reopen_never_lists_the_project_file", () =>
+    ProjectReopenSet.DocumentsToReopen([@"C:\p\P.PrjPcb", @"C:\p\A.SchDoc", @"C:\p\q.prjpcb"],
+        [@"C:\p\P.PrjPcb", @"C:\p\A.SchDoc", @"C:\p\q.prjpcb"],
+        [@"C:\p\A.SchDoc", @"C:\p\P.PrjPcb", @"C:\p\q.prjpcb"], []).SequenceEqual([@"C:\p\A.SchDoc"]));
+Case("reopen_lists_documents_still_closed", () =>
+    ProjectReopenSet.NotReopened([@"C:\p\B.SchDoc", @"C:\p\A.PcbDoc", @"C:\p\P.PrjPcb"], [@"c:\p\a.pcbdoc", @"C:\p\P.PrjPcb"])
+        .SequenceEqual([@"C:\p\B.SchDoc"]));
+// CSTRSCH30: reopened[] of a success reply lists the reopen set's documents open after the restore, in order.
+Case("reopen_reports_reopened_documents_in_order", () =>
+    ProjectReopenSet.Reopened([@"C:\p\B.SchDoc", @"C:\p\A.PcbDoc", @"C:\p\C.SchDoc"], [@"c:\p\a.pcbdoc", @"C:\p\B.SchDoc"])
+        .SequenceEqual([@"C:\p\B.SchDoc", @"C:\p\A.PcbDoc"]));
+// CSTRSCH30: pcb.constraints.schematic.plan diffs the managed rows against the desired set.
+Case("schematic_plan_adds_missing_keeps_present_removes_undesired", () =>
+{
+    var steps = SchematicConstraintPlan.Diff(
+        [new("GND", "width", "U1", true), new("VCC", "width", "U2", true)],
+        [new("gnd", "Width"), new("NET3", "width")]);
+    return steps.Select(step => step.Op + ":" + step.Net + ":" + step.UniqueId).SequenceEqual(["keep:GND:U1", "add:NET3:", "remove:VCC:U2"])
+        && SchematicConstraintPlan.Writes(steps).Length == 2;
+});
+Case("schematic_plan_changes_stale_rows_and_drops_duplicates", () =>
+    SchematicConstraintPlan.Diff([new("GND", "width", "U1", false), new("GND", "width", "U9", true)], [new("GND", "width"), new("GND", "WIDTH")])
+        .Select(step => step.Op + ":" + step.UniqueId).SequenceEqual(["change:U1", "remove:U9"]));
+Case("schematic_plan_attributes_compare_as_pairs", () =>
+    SchematicConstraintPlan.SameAttributes("|A=1|B=2", "|B=2|A=1|") && !SchematicConstraintPlan.SameAttributes("|A=1", "|A=2"));
+Case("schematic_plan_of_applied_state_is_empty", () =>
+    SchematicConstraintPlan.Writes(SchematicConstraintPlan.Diff([new("GND", "width", "U1", true)], [new("GND", "width")])).Length == 0
+    && SchematicConstraintPlan.Writes(SchematicConstraintPlan.Diff([], [])).Length == 0);
+Case("schematic_plan_refuses_unknown_kind_and_empty_net", () =>
+    SchematicConstraintPlan.InvalidDesired([new("GND", "clearance")]) == "SCHEMATIC_CONSTRAINT_KIND_UNSUPPORTED"
+    && SchematicConstraintPlan.InvalidDesired([new(" ", "width")]) == "SCHEMATIC_CONSTRAINT_NET_REQUIRED"
+    && SchematicConstraintPlan.InvalidDesired([new("GND", "width")]) is null);
+Case("schematic_apply_if_hash_refuses_missing_and_stale", () =>
+{
+    var state = SchematicConstraintPlan.StateHash("AB12", null);
+    return SchematicConstraintPlan.IfHashRefusal(null, state) == "IF_HASH_REQUIRED"
+        && SchematicConstraintPlan.IfHashRefusal(SchematicConstraintPlan.StateHash("ab12", "cd"), state) == "SCHEMATIC_PLAN_STALE"
+        && SchematicConstraintPlan.IfHashRefusal("sha256:" + state.ToUpperInvariant(), state) is null
+        && state == SchematicConstraintPlan.StateHash("ab12", null) && state != SchematicConstraintPlan.StateHash("ab12", "cd");
 });
 
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
