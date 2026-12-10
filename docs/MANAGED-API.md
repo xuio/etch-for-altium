@@ -3803,6 +3803,10 @@ before the final DRC and the renders.
 Every etch save of a document runs one pre-save step (`PcbPreSave.Clear`, DRC-MARKERS-SAVE): on a PcbDoc it removes
 the in-memory violation objects right before the native save, so the markers `pcb.drc` leaves for `design.show` never
 reach the file. The reply of every job that saved a PcbDoc carries `cleared_violation_count` (0 when there were none).
+The step uses the `reset-error-markers` sequence (`IPCB_Board.RemovePCBObject` for every violation, then the native
+`PCB:ResetAllErrorMarkers`; MARKERS-FIX) and only on a board that holds violations. `cleared_violation_count` is the
+count before minus the count re-read after the clear; when violations remain, the reply adds
+`pre_save_remaining_violation_count` and one `pre_save_warnings` line per board (those objects are saved).
 Stored violation objects therefore come only from files saved before this fix or by Altium itself;
 `reset-error-markers` removes those.
 

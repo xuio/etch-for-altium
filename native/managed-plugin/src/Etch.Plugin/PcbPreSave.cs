@@ -15,22 +15,52 @@ internal static class PcbPreSave
     /// <summary>Violation objects removed before PCB saves in the running job; null: the job saved no PCB document.</summary>
     [ThreadStatic] private static int? cleared;
 
-    /// <summary>Start of a job (worker dispatch): no PCB save seen yet.</summary>
-    internal static void Reset() => cleared = null;
+    /// <summary>Violation objects still on a board after its pre-save clear in the running job (0: all gone).</summary>
+    [ThreadStatic] private static int remainingAfterClear;
 
-    /// <summary>Removes the violation objects of <paramref name="document"/> when it is a PCB document and returns their
-    /// number (0 for other kinds or a board that is not loaded). Call it right before the native save.</summary>
+    /// <summary>One line per PCB save whose board still held violation objects after the clear.</summary>
+    [ThreadStatic] private static List<string>? warnings;
+
+    /// <summary>Start of a job (worker dispatch): no PCB save seen yet.</summary>
+    internal static void Reset()
+    {
+        cleared = null;
+        remainingAfterClear = 0;
+        warnings = null;
+    }
+
+    /// <summary>Removes the violation objects of <paramref name="document"/> when it is a PCB document and returns the
+    /// number actually removed (count before minus count after; 0 for other kinds, a board that is not loaded or a board
+    /// without violations). Call it right before the native save. MARKERS-FIX: the same sequence as
+    /// <c>pcb.maintenance.run reset-error-markers</c> (live proven, BENCH1-UNMARK2): <c>IPCB_Board.RemovePCBObject</c> for
+    /// every violation, then the native <c>PCB:ResetAllErrorMarkers</c>; RemovePCBObject alone left them on the board the
+    /// save writes (MARKERS-LIVE2 A1/A2). The count after is re-read from a fresh board handle; when it is not 0 the
+    /// reply carries <c>pre_save_remaining_violation_count</c> and a <c>pre_save_warnings</c> line.</summary>
     internal static int Clear(IServerDocument? document)
     {
         if (document is null || !string.Equals(document.GetKind(), "PCB", StringComparison.OrdinalIgnoreCase))
             return 0;
+        cleared ??= 0;
         var path = document.GetFileName();
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
-        var count = string.IsNullOrEmpty(path) || PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) is null
-            ? 0
-            : PcbActions.ClearTransientViolations(path);
-        cleared = (cleared ?? 0) + count;
-        return count;
+        var violationKind = AltiumEnum.Value<PCB.TObjectId>("eViolationObject");
+        var board = string.IsNullOrEmpty(path) ? null : PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path);
+        var before = board is null ? 0 : PcbRuleActions.ObjectsOfKind(board, violationKind).Length;
+        if (before == 0)
+            return 0;
+        var client = DXP.GlobalVars.Client ?? throw new ApiException(503, "CLIENT_UNAVAILABLE", "Altium client is unavailable.");
+        PcbActions.ClearTransientViolations(path);
+        PcbActions.ResetErrorMarkers(client, path);
+        var boardAfter = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path);
+        var remaining = boardAfter is null ? 0 : PcbRuleActions.ObjectsOfKind(boardAfter, violationKind).Length;
+        var removed = Math.Max(0, before - remaining);
+        cleared += removed;
+        if (remaining > 0)
+        {
+            remainingAfterClear += remaining;
+            (warnings ??= []).Add($"{System.IO.Path.GetFileName(path)}: {remaining} of {before} violation objects remain after the pre-save clear and are saved with the PcbDoc.");
+        }
+        return removed;
     }
 
     /// <summary>The job's reply with <c>cleared_violation_count</c> added when the job saved a PCB document; any other
@@ -38,12 +68,19 @@ internal static class PcbPreSave
     internal static object Annotate(object result)
     {
         var count = cleared;
-        cleared = null;
+        var remaining = remainingAfterClear;
+        var lines = warnings ?? [];
+        Reset();
         if (count is null)
             return result;
         if (JsonSerializer.SerializeToNode(result, JsonOptions.Default) is not JsonObject reply)
             return result;
         reply["cleared_violation_count"] ??= count.Value;
+        if (remaining > 0)
+        {
+            reply["pre_save_remaining_violation_count"] ??= remaining;
+            reply["pre_save_warnings"] ??= new JsonArray(lines.Select(line => (JsonNode?)line).ToArray());
+        }
         return reply;
     }
 }
