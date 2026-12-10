@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Sheet plans: `differential_pair_directive` now reaches the native apply (book and single sheet). It lowers to two
+  schematic.apply `differential-pair` parameter sets (DifferentialPair=True), one per net, since Altium needs the
+  directive on both nets; the plan object therefore requires `negative_at` (on-grid point on the negative net) next
+  to `at` (positive net). Readback requires both (`<id>` and `<id>:negative`). Net class directives stay refused.
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
   manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and
