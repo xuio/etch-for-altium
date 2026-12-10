@@ -12,8 +12,9 @@ using EDP;
 
 namespace Etch.Plugin;
 
-/// <summary>Convert/explode on the object API: a free pad to a via and back, and a track outline around a primitive on a
-/// chosen layer. Plan lists every created and removed object; apply re-plans, mutates in one PreProcess/PostProcess bracket,
+/// <summary>Convert/explode on the object API: a free pad to a via and back, a track outline around a primitive on a
+/// chosen layer, and a component or polygon exploded to free primitives (IPCB_Group.FreePrimitives, then the empty group
+/// is removed; no process command, so no dialog: any modal fails closed through the global monitor). Plan lists every created and removed object; apply re-plans, mutates in one PreProcess/PostProcess bracket,
 /// safe-saves, closes, reopens, reads the created objects back and restores the original bytes on any failure.</summary>
 internal static class PcbConvertActions
 {
@@ -38,7 +39,7 @@ internal static class PcbConvertActions
             effects = operations.Select(op => Effect(board, objects, op, seen)).ToArray();
             guard.Verify();
         }
-        var counts = JsonSerializer.SerializeToElement(effects, JsonOptions.Default).EnumerateArray().Select(e => (e.GetProperty("created").GetArrayLength(), e.GetProperty("removed").GetArrayLength())).ToArray();
+        var counts = JsonSerializer.SerializeToElement(effects, JsonOptions.Default).EnumerateArray().Select(e => (e.GetProperty("created").GetArrayLength(), e.GetProperty("removed").GetArrayLength(), e.TryGetProperty("freed", out var f) ? f.GetArrayLength() : 0)).ToArray();
         var plan = new { schema = "org.etch.pcb-convert-plan", version = "1.0.0", path, input_sha256 = expected, operations, effects };
         return new
         {
@@ -46,6 +47,7 @@ internal static class PcbConvertActions
             plan_hash = ConnectivityActions.HashJson(JsonSerializer.SerializeToElement(plan, JsonOptions.Default)),
             created_count = counts.Sum(c => c.Item1),
             removed_count = counts.Sum(c => c.Item2),
+            freed_count = counts.Sum(c => c.Item3),
             authority = "hash-bound typed AD26 PCB convert planning"
         };
     }
@@ -80,6 +82,10 @@ internal static class PcbConvertActions
             var board = ConnectivityActions.Board(path);
             var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
             var touchedNets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // explode-*: free primitives per geometry key before the mutation, so a free twin that already existed is not
+            // taken for a freed child at readback (NetEditRulesCore.ExplodeMissing).
+            var freedKeys = effects.SelectMany(e => e.TryGetProperty("freed", out var f) ? f.EnumerateArray().Select(v => v.GetProperty("geometry_key").GetString()!) : Enumerable.Empty<string>()).ToArray();
+            var freeBefore = FreeKeyCounts(ConnectivityActions.Objects(board), freedKeys);
             var preprocessed = false;
             try
             {
@@ -109,6 +115,9 @@ internal static class PcbConvertActions
             var keys = after.Select(v => NetEditRulesCore.MemberKey(v.GetState_UniqueId(), null)).OfType<string>().ToHashSet(StringComparer.Ordinal);
             HashSet<string>? geometry = null;
             var byGeometry = 0;
+            var missingFreed = NetEditRulesCore.ExplodeMissing(freedKeys, freeBefore, FreeKeyCounts(after, freedKeys));
+            if (missingFreed.Length > 0)
+                throw new ApiException(422, "CONVERT_READBACK_MISMATCH", "freed primitives missing after reopen", new { missing = missingFreed.Take(20).ToArray(), missing_count = missingFreed.Length });
             var createdGeometry = new List<object>();
             foreach (var effect in effects)
             {
@@ -146,6 +155,7 @@ internal static class PcbConvertActions
                 plan_hash = planHash,
                 created_count = planned.GetProperty("created_count").GetInt32(),
                 removed_count = planned.GetProperty("removed_count").GetInt32(),
+                freed_count = freedKeys.Length,
                 created_read_back_by_geometry = byGeometry,
                 created_geometry = createdGeometry,
                 authority = "AD26 typed object conversion, safe-save, close/reopen readback and rollback"
@@ -167,6 +177,7 @@ internal static class PcbConvertActions
 
     private sealed record Created(string unique_id, string family, string? layer, string? net, long x_nm, long y_nm, long size_nm, long hole_nm, long width_nm, long? x2_nm = null, long? y2_nm = null);
     private sealed record Removed(string key, string family);
+    private sealed record Freed(string family, int layer, string geometry_key, string? net);
 
     /// <summary>What one operation creates and removes, from the board as planned. Ids of created objects derive from the
     /// source id, the operation index within its kind and the shape, so a re-plan of the same file lists the same objects.</summary>
@@ -250,9 +261,24 @@ internal static class PcbConvertActions
                 var tracks = Enumerable.Range(0, 4).Select(k => new Created(NewId(id, $"outline-{k}:" + layer), "track", layer, null, corners[k].Item1, corners[k].Item2, 0, 0, width, corners[(k + 1) % 4].Item1, corners[(k + 1) % 4].Item2)).ToArray();
                 return Outline(kind, board, objects, tracks);
             }
+            case "explode-component":
+            case "explode-polygon":
+            {
+                JsonFields.Only(op, kind, "kind", "unique_id", "guid", "fingerprint");
+                // Cast to the group only for a group family: an interface cast of another primitive raises in AD26.
+                var children = family is "eComponentObject" or "ePolygonObject" ? GroupChildren((PCB.IPCB_Group)source) : Array.Empty<PCB.IPCB_Primitive>();
+                string group;
+                try { group = NetEditRulesCore.ExplodeSource(kind, family ?? "", !source.GetState_Moveable(), children.Length); }
+                catch (NetEditRulesCore.RuleException error) { throw new ApiException(409, error.Code, $"{id}: {error.Message}", new { family }); }
+                var freed = children.Select(c => new Freed(AltiumEnum.NameOf((PCB.TObjectId)c.Internal_GetState_ObjectID()) ?? "unknown", c.Internal_GetState_Layer(), "geo:" + GeoKey(c), ConnectivityActions.NetName(c))).ToArray();
+                var removedGroup = new[] { new Removed(RemovedKey(sourceRef, source), group) };
+                return group == "polygon"
+                    ? new { kind, created = Array.Empty<Created>(), removed = removedGroup, freed = freed, pour_style = (string?)AltiumEnum.NameOf(PCB.IPCB_PolygonHelper.GetState_PolyHatchStyle((PCB.IPCB_Polygon)source)) }
+                    : new { kind, created = Array.Empty<Created>(), removed = removedGroup, freed = freed, pour_style = (string?)null };
+            }
             default:
-                if (kind.StartsWith("explode", StringComparison.Ordinal) || kind.Contains("polygon", StringComparison.Ordinal) || kind.Contains("region", StringComparison.Ordinal))
-                    throw new ApiException(409, "CONVERT_OPERATION_NOT_PROMOTED", $"{kind} is not promoted yet; this action converts pad-to-via, via-to-pad and outline.", new { kind });
+                if (kind.Contains("polygon", StringComparison.Ordinal) || kind.Contains("region", StringComparison.Ordinal))
+                    throw new ApiException(409, "CONVERT_OPERATION_NOT_PROMOTED", $"{kind} is not promoted yet; this action converts pad-to-via, via-to-pad, outline, explode-component and explode-polygon.", new { kind });
                 throw new ApiException(400, "CONVERT_OPERATION_UNKNOWN", kind);
         }
     }
@@ -263,6 +289,20 @@ internal static class PcbConvertActions
         if (effect.TryGetProperty("already_applied", out _))
             return;
         var source = FindSource(board, objects, op).Source ?? throw new ApiException(404, "PRIMITIVE_NOT_FOUND", "convert source vanished between plan and apply");
+        if (effect.TryGetProperty("freed", out var freedList))
+        {
+            var group = (PCB.IPCB_Group)source;
+            foreach (var f in freedList.EnumerateArray())
+                if (f.TryGetProperty("net", out var n) && n.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(n.GetString()))
+                    touchedNets.Add(n.GetString()!);
+            group.FreePrimitives();
+            if (GroupChildren(group).Length > 0)
+                throw new ApiException(422, "CONVERT_EXPLODE_INCOMPLETE", "IPCB_Group.FreePrimitives left child primitives in the group.");
+            // The emptied group goes; if FreePrimitives already dropped it, the reopen readback (removed key) proves it.
+            try { board.RemovePCBObject(source); }
+            catch (COMException) { }
+            return;
+        }
         var net = source.Internal_GetState_Net() as PCB.IPCB_Net;
         foreach (var c in effect.GetProperty("created").EnumerateArray())
         {
@@ -357,6 +397,31 @@ internal static class PcbConvertActions
         if (matches.Length > 1)
             throw new ApiException(409, "PRIMITIVE_ID_AMBIGUOUS", sourceRef.Key, new { field = sourceRef.Field });
         return (matches.FirstOrDefault(), sourceRef);
+    }
+
+    /// <summary>The child primitives of a component or polygon (IPCB_GroupIterator, all object kinds).</summary>
+    private static PCB.IPCB_Primitive[] GroupChildren(PCB.IPCB_Group group)
+    {
+        var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create(group) ?? throw new ApiException(422, "CONVERT_GROUP_ITERATOR_FAILED", "IPCB_Group.GroupIterator_Create returned null.");
+        var children = new List<PCB.IPCB_Primitive>();
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var child = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); child is not null; child = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                children.Add(child);
+        }
+        finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
+        return children.ToArray();
+    }
+
+    /// <summary>Free primitives (in no component, in no polygon) per geometry key, for the object types of <paramref name="keys"/>.</summary>
+    private static Dictionary<string, int> FreeKeyCounts(PCB.IPCB_Primitive[] objects, string[] keys)
+    {
+        if (keys.Length == 0)
+            return new Dictionary<string, int>(StringComparer.Ordinal);
+        var types = keys.Select(k => int.Parse(k[4..k.IndexOf(':', 4)], System.Globalization.CultureInfo.InvariantCulture)).ToHashSet();
+        return objects.Where(v => types.Contains(v.Internal_GetState_ObjectID()) && !v.GetState_InComponent() && !v.GetState_InPolygon())
+            .GroupBy(v => "geo:" + GeoKey(v), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
     }
 
     /// <summary>Removed-object key for the reopen readback: the unique id, else the geometry key (guids regenerate per open).</summary>

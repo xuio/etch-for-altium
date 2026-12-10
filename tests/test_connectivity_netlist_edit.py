@@ -164,7 +164,7 @@ CONVERT = (ROOT / "native/managed-plugin/src/Etch.Plugin/PcbConvertActions.cs").
 def test_convert_names_its_source_by_unique_id_or_guid_everywhere() -> None:
     # plan (Effect) and apply (Execute) resolve the source through FindSource; every operation kind accepts "guid".
     assert CONVERT.count("FindSource(board, objects, op)") == 2
-    assert CONVERT.count('"unique_id", "guid", "fingerprint"') == 3
+    assert CONVERT.count('"unique_id", "guid", "fingerprint"') == 4  # pad-to-via, via-to-pad, outline, explode-*
     assert "locator.fingerprint_sha256 == sourceRef.Value" in CONVERT and '"geo:" + GeoKey(source)' in CONVERT
     assert "NetEditRulesCore.Source(" in CONVERT and "PRIMITIVE_ID_AMBIGUOUS" in CONVERT
 
@@ -278,3 +278,41 @@ def test_apply_refuses_free_shape_assignments_before_any_write() -> None:
     assert apply.index("RefuseFreeShapeAssignments(plannedEffects);") < apply.index('status = "unchanged"') < apply.index("var backup = Backup(path);")
     refuse = conn[conn.index("private static void RefuseFreeShapeAssignments("):conn.index("private static bool NoChangeEffect(")]
     assert '"ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED"' in refuse and '"unsupported_free_shape", "assignments"' in refuse
+
+
+def test_convert_explode_source_refuses_wrong_kind_locked_and_empty(tmp_path: Path) -> None:
+    def source(kind, family, locked=False, children=3):
+        return rules(tmp_path, {"op": "explode-source", "kind": kind, "family": family, "locked": locked, "children": children})
+    assert source("explode-component", "eComponentObject") == {"group": "component"}
+    assert source("explode-polygon", "ePolygonObject") == {"group": "polygon"}
+    assert source("explode-component", "ePolygonObject") == {"error": "CONVERT_SOURCE_KIND"}
+    assert source("explode-polygon", "eRegionObject") == {"error": "CONVERT_SOURCE_KIND"}
+    assert source("explode-component", "eComponentObject", locked=True) == {"error": "CONVERT_SOURCE_LOCKED"}
+    assert source("explode-polygon", "ePolygonObject", children=0) == {"error": "CONVERT_GROUP_EMPTY"}
+    assert source("explode-region", "eRegionObject") == {"error": "CONVERT_OPERATION_UNKNOWN"}
+
+
+def test_convert_explode_readback_counts_freed_primitives_per_geometry_key(tmp_path: Path) -> None:
+    def missing(planned, before, after):
+        return rules(tmp_path, {"op": "explode-missing", "planned": planned, "before": before, "after": after})["missing"]
+    assert missing(["geo:a", "geo:a", "geo:b"], {}, {"geo:a": 2, "geo:b": 1}) == []
+    assert missing(["geo:a", "geo:a"], {"geo:a": 1}, {"geo:a": 2}) == ["geo:a"]  # a free twin existed before
+    assert missing(["geo:a", "geo:b"], {}, {"geo:a": 1}) == ["geo:b"]
+    assert missing([], {}, {}) == []
+
+
+def test_convert_explode_component_and_polygon_are_promoted_on_free_primitives() -> None:
+    effect = CONVERT[CONVERT.index("private static object Effect("):CONVERT.index("private static void Execute(")]
+    assert 'case "explode-component":' in effect and 'case "explode-polygon":' in effect
+    assert "NetEditRulesCore.ExplodeSource(" in effect and "freed = freed" in effect and "pour_style" in effect
+    default = effect[effect.index("default:"):]
+    assert 'StartsWith("explode"' not in default  # explode-* no longer CONVERT_OPERATION_NOT_PROMOTED
+    execute = CONVERT[CONVERT.index("private static void Execute("):]
+    assert ".FreePrimitives()" in execute and "CONVERT_EXPLODE_INCOMPLETE" in execute
+    # typed route only: no process command, no dialog policy (any modal fails closed through the global monitor)
+    assert "RunProcess" not in CONVERT and "GroupPrimitives" not in CONVERT and "ActionDialogPolicy" not in CONVERT
+    apply = CONVERT[CONVERT.index("internal static object Apply("):CONVERT.index("private sealed record Created(")]
+    assert "NetEditRulesCore.ExplodeMissing(" in apply and "freed_count" in apply and "CONVERT_READBACK_MISMATCH" in apply
+    assert apply.index("FreeKeyCounts(ConnectivityActions.Objects(board)") < apply.index("server.PreProcess();")
+    plan = CONVERT[CONVERT.index("internal static object Plan("):CONVERT.index("internal static object Apply(")]
+    assert "freed_count" in plan

@@ -1411,8 +1411,10 @@ static int Run(string[] args)
                 //   | {"op": "via-mask", "mode", "expansion_nm"?, "tenting_top", "tenting_bottom", "from_hole_edge"?}
                 //   | {"op": "no-change", "kind", "already_applied"?, "assignment_count"?, "net_count"?}
                 //   | {"op": "assign-supported", "family"}
+                //   | {"op": "explode-source", "kind", "family", "locked"?, "children"} | {"op": "explode-missing", "planned", "before", "after"}
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 string? S(string k)=>raw[k]?.GetValue<string>();
+                Dictionary<string,int> C(string k)=>raw[k]!.AsObject().ToDictionary(v=>v.Key,v=>v.Value!.GetValue<int>(),StringComparer.Ordinal);
                 JsonObject output;
                 try
                 {
@@ -1425,6 +1427,8 @@ static int Run(string[] args)
                         "via-mask"=>NetEditRulesCore.ParseViaMask(S("mode"),raw["expansion_nm"]?.GetValue<long>(),raw["tenting_top"]?.GetValue<bool>(),raw["tenting_bottom"]?.GetValue<bool>(),raw["from_hole_edge"]?.GetValue<bool>()) is var m?new JsonObject{{"mode",m.Mode},{"expansion_nm",m.ExpansionNm},{"tenting_top",m.TentingTop},{"tenting_bottom",m.TentingBottom},{"from_hole_edge",m.FromHoleEdge}}:new JsonObject(),
                         "shape-match"=>NetEditRulesCore.ShapeGeometry(S("id")!) is { } g?new JsonObject{{"family",g.Family},{"layer",g.Layer},{"matches",NetEditRulesCore.ShapeMatches(g,S("family")!,raw["layer"]!.GetValue<int>(),raw["x1"]!.GetValue<long>(),raw["y1"]!.GetValue<long>(),raw["x2"]!.GetValue<long>(),raw["y2"]!.GetValue<long>())}}:new JsonObject{{"geometry",false}},
                         "assign-supported"=>new JsonObject{{"supported",NetEditRulesCore.AssignSupported(S("family")!)}},
+                        "explode-source"=>new JsonObject{{"group",NetEditRulesCore.ExplodeSource(S("kind")!,S("family")!,raw["locked"]?.GetValue<bool>()??false,raw["children"]!.GetValue<int>())}},
+                        "explode-missing"=>new JsonObject{{"missing",new JsonArray(NetEditRulesCore.ExplodeMissing(raw["planned"]!.AsArray().Select(v=>v!.GetValue<string>()),C("before"),C("after")).Select(v=>(JsonNode)v).ToArray())}},
                         "no-change"=>new JsonObject{{"no_change",NetEditRulesCore.NoChange(S("kind")!,raw["already_applied"]?.GetValue<bool>()??false,raw["assignment_count"]?.GetValue<int>(),raw["net_count"]?.GetValue<int>())}},
                         var op=>throw new ArgumentException("unknown op "+op)
                     };
