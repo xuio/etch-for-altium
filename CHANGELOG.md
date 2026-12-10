@@ -144,6 +144,9 @@ which always share one version number.
 
 ### Fixed
 
+- `cam.verify.inspect` and `cam.verify.capture` work on Altium 26.12.2.9 (O05-ABI-2612): the CAM viewer binding is
+  now pinned per build (26.10.1.5 and 26.12.2.9); other builds still answer `CAM_NATIVE_ABI_UNVERIFIED` (412), whose
+  detail now lists the bound builds.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every
