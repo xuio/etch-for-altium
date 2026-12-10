@@ -144,7 +144,8 @@ def test_script_plan_is_a_reviewable_approvable_plan():
 def test_apply_leases_the_script_project_and_its_members_before_runscript_opens_them():
     # Live on par8 (SCRIPT7, jobs a2f3f009 / bd20369b): RunScript opened the PrjScr and its .pas members; not leased,
     # the lifecycle closed them as unexpected and failed the job (UNEXPECTED_DOCUMENT_OPENED) after the script had run.
-    lease = APPLY.index("AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, project));")
+    # runProject = the planned script project, else the temporary wrapper (P13-SCRIPT-ERR1/ERR2)
+    lease = APPLY.index("AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, runProject));")
     assert APPLY.index("ApprovalAttributionActions.Require(parameters, plan);") < lease \
         < APPLY.index('NativeProcessPolicy.Dispatch(client, "ScriptingSystem:RunScript"')
     helper = SOURCE[SOURCE.index("internal static string[] ScriptDocuments("):]

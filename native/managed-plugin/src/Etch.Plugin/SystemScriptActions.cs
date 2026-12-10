@@ -23,11 +23,13 @@ namespace Etch.Plugin;
 internal static class SystemScriptActions
 {
     internal const string AllowlistFile = "script-allowlist.json";
+    /// <summary>Work-root folder of the per-job temporary script wrappers (job-&lt;id&gt;\EtchRun-&lt;12 hex&gt;.PrjScr).</summary>
+    internal const string WrapperFolder = "_script-runs";
     internal const string PlanKind = "etch.system.script.plan/v1";
     /// <summary>The policy and provider a sealed script decision binds (plan.approve -> apply); a plan written under
     /// another policy or provider is stale at apply.</summary>
     internal static readonly string PolicyHash = ProviderDocuments.QualifiedHash(new JsonObject { ["schema"] = "org.etch.system-script-policy", ["version"] = "1.0.0", ["minimum_approval_tier"] = "top", ["allowlist"] = "host script-allowlist.json by script sha256, re-read at apply", ["approval"] = "sealed single-use operator approval of the exact plan", ["scope"] = "targeted projects under allowed roots; other open projects counted only", ["ui_automation"] = false });
-    internal static readonly string ProviderFingerprint = ProviderDocuments.QualifiedHash(new JsonObject { ["provider"] = "org.etch.system-script", ["version"] = "1.0.0", ["native_route"] = "process ScriptingSystem:RunScript (ProjectName, ProcName)", ["ui_automation"] = false });
+    internal static readonly string ProviderFingerprint = ProviderDocuments.QualifiedHash(new JsonObject { ["provider"] = "org.etch.system-script", ["version"] = "1.1.0", ["native_route"] = "process ScriptingSystem:RunScript (ProjectName, ProcName); standalone script in a temporary single-member .PrjScr", ["ui_automation"] = false, ["dialog_policy"] = "script Error TMessageForm only, OK by BM_CLICK" });
     private static readonly Dictionary<string, string> Languages = new(StringComparer.OrdinalIgnoreCase)
     {
         [".pas"] = "DelphiScript", [".vbs"] = "VBScript", [".js"] = "JScript"
@@ -96,30 +98,90 @@ internal static class SystemScriptActions
             throw new ApiException(409, "SCRIPT_PROJECT_HASH_MISMATCH", project);
         var target = plan["target_project_path"]?.GetValue<string>() is { } plannedTarget ? config.RequireAllowedPath(plannedTarget) : null;
         var attribution = ApprovalAttributionActions.Require(parameters, plan);   // always: no canary shortcut for scripts
-        // RunScript opens the script project and its members: leased here, the lifecycle closes them as job-owned; a member
-        // outside every allowed root is refused before the run, and any other document the script opens stays unexpected.
-        AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, project));
-        var (before, othersBefore) = Pull(client, config, project, target);
         var entry = RequireEntry(plan["entry"]!.GetValue<string>());
-        var processParameters = (project is null ? "" : "ProjectName=" + project + "|") + "ProcName=" + script + ">" + entry;
-        string? error = null;
-        try { NativeProcessPolicy.Dispatch(client, "ScriptingSystem:RunScript", ref processParameters, null); }
-        catch (Exception e) when (e is not ApiException) { error = e.Message; }
-        var (after, othersAfter) = Pull(client, config, project, target);
-        var receipt = new JsonObject
+        // A standalone script runs as Document1 of a temporary single-member .PrjScr (RunScript without a ProjectName raised
+        // the 'Error' modal and hung the job live). The wrapper lives in this run's own scratch folder under the instance work
+        // root and names the script by absolute path: nothing is written into the script's folder (ruling main 10:23). The
+        // reloadable Worker has no job id, so the folder is per run (run-<32 hex>). Closed and removed after, also on failure.
+        string? wrapperPath = null;
+        if (project is null)
         {
-            ["kind"] = "etch.system.script.apply.receipt/v1", ["plan_hash"] = expected, ["script_path"] = script,
-            ["script_sha256"] = actual, ["entry"] = entry, ["language"] = plan["language"]?.DeepClone(),
-            ["native_route"] = "process ScriptingSystem:RunScript (ProjectName, ProcName); no UI input",
-            ["process_error"] = error, ["documents"] = Diff(before, after),
-            ["other_open_projects"] = new JsonObject { ["before"] = othersBefore, ["after"] = othersAfter }
-        };
-        ApprovalAttributionActions.Attach(receipt, attribution);
-        receipt["content_hash"] = ProviderDocuments.QualifiedHash(receipt);
-        File.WriteAllText(receiptPath, receipt.ToJsonString(JsonOptions.Indented));
-        ApprovalAttributionActions.Commit(attribution, "system.script.apply:" + receiptPath, receipt["content_hash"]!.GetValue<string>());
-        if (error is not null) throw new ApiException(422, "SCRIPT_PROCESS_FAILED", error, new { receipt_path = receiptPath });
-        return new { receipt_path = receiptPath, script_sha256 = actual, entry, documents = receipt["documents"] };
+            var scratch = Path.Combine(ServerConfig.DailyWorkRoot, WrapperFolder, "run-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(scratch);
+            wrapperPath = Path.Combine(scratch, "EtchRun-" + Guid.NewGuid().ToString("N")[..12] + ".PrjScr");
+            File.WriteAllText(wrapperPath, ScriptReceiptCore.WrapperProject(Path.GetFullPath(script)));
+        }
+        var runProject = project ?? wrapperPath!;
+        try
+        {
+            // RunScript opens the script project and its members: leased here, the lifecycle closes them as job-owned; a member
+            // outside every allowed root is refused before the run, and any other document the script opens stays unexpected.
+            AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, runProject));
+            var (before, othersBefore) = Pull(client, config, project, target);
+            var processParameters = "ProjectName=" + runProject + "|" + "ProcName=" + script + ">" + entry;
+            string? error = null;
+            ActionDialogPolicy.Event? runtimeError = null;
+            // A run-time error in the script raises the same one-button 'Error' TMessageForm (~3.6 s after the start, live):
+            // only that audited profile is allowed, its OK is pressed by BM_CLICK (WM_CLOSE left the job running); any other
+            // window fails the action as before.
+            using (var policy = ActionDialogPolicy.Start("system.script.apply", ScriptErrorOnly, TimeSpan.FromSeconds(600)))
+            {
+                try { NativeProcessPolicy.Dispatch(client, "ScriptingSystem:RunScript", ref processParameters, null); }
+                catch (Exception e) when (e is not ApiException) { error = e.Message; }
+                runtimeError = policy.Complete(TimeSpan.FromMilliseconds(500)).FirstOrDefault(value => value.Status == "handled");
+            }
+            if (runtimeError is not null) error ??= "The script raised a run-time error; Altium's Error message was acknowledged (OK).";
+            var (after, othersAfter) = Pull(client, config, project, target);
+            var receipt = new JsonObject
+            {
+                ["kind"] = "etch.system.script.apply.receipt/v1", ["plan_hash"] = expected, ["script_path"] = script,
+                ["script_sha256"] = actual, ["entry"] = entry, ["language"] = plan["language"]?.DeepClone(),
+                ["native_route"] = "process ScriptingSystem:RunScript (ProjectName, ProcName); no UI input but the declared Error OK",
+                ["script_wrapper"] = wrapperPath is null ? null : new JsonObject { ["path"] = wrapperPath, ["lifetime"] = "created for this run; closed (never saved) and deleted after it" },
+                ["process_error"] = error,
+                ["runtime_error_dialog"] = runtimeError is null ? null : new JsonObject
+                {
+                    ["identity_alias"] = runtimeError.DeclaredIdentityAlias, ["dialog_class"] = runtimeError.DialogClass,
+                    ["dialog_title"] = runtimeError.DialogTitle, ["control"] = runtimeError.ControlText, ["route"] = "BM_CLICK",
+                    ["observed_utc"] = runtimeError.ObservedUtc.ToString("O")
+                },
+                ["documents"] = Diff(before, after),
+                ["other_open_projects"] = new JsonObject { ["before"] = othersBefore, ["after"] = othersAfter }
+            };
+            ApprovalAttributionActions.Attach(receipt, attribution);
+            receipt["content_hash"] = ProviderDocuments.QualifiedHash(receipt);
+            File.WriteAllText(receiptPath, receipt.ToJsonString(JsonOptions.Indented));
+            ApprovalAttributionActions.Commit(attribution, "system.script.apply:" + receiptPath, receipt["content_hash"]!.GetValue<string>());
+            if (runtimeError is not null)
+                throw new ApiException(422, "SCRIPT_RUNTIME_ERROR", error!, new { receipt_path = receiptPath, documents = receipt["documents"]?.DeepClone() });
+            if (error is not null) throw new ApiException(422, "SCRIPT_PROCESS_FAILED", error, new { receipt_path = receiptPath });
+            return new { receipt_path = receiptPath, script_sha256 = actual, entry, documents = receipt["documents"] };
+        }
+        finally
+        {
+            if (wrapperPath is not null) RemoveWrapper(client, wrapperPath);
+        }
+    }
+
+    private const string ScriptErrorAlias = "sha256:f54db8d227ee6ba57473318125200bcc7029bfd5f59762def3d1d6013c90d31c";
+    /// <summary>The one dialog system.script.apply may answer (grant H88, main): Altium's one-button 'Error' message, OK.</summary>
+    internal static readonly ActionDialogPolicy.Allow[] ScriptErrorOnly =
+        [new(ScriptErrorAlias, "TMessageForm", "Error", "TXPBitBtn", "OK")];
+
+    /// <summary>Close the temporary wrapper project if Altium holds it unmodified (never saves), then delete the file.</summary>
+    private static bool RemoveWrapper(IClient client, string path)
+    {
+        try
+        {
+            if (IClientHelper.GetDocumentByPath(client, path) is { } open && !open.GetModified())
+                IClientHelper.CloseDocument(client, open);
+        }
+        catch (Exception) { }   // the lifecycle still closes a leased document after the job
+        try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        // The job scratch folder holds only the wrapper (and whatever Altium dropped beside it): removed when empty.
+        try { if (Path.GetDirectoryName(path) is { } folder && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder); }
+        catch (IOException) { } catch (UnauthorizedAccessException) { }
+        return !File.Exists(path);
     }
 
     /// <summary>The documents RunScript opens: the script, and with a script project the project file and its members.</summary>

@@ -6,6 +6,13 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `system.script.apply` runs a standalone script inside a temporary single-member `.PrjScr` in the job's own scratch
+  folder (`<work root>\_script-runs\run-<32 hex>`, absolute `DocumentPath`, nothing written beside the script; closed and
+  deleted after the run, also on failure; receipt `script_wrapper`): RunScript on a bare script raised Altium's
+  `Error` message and hung the job. The run is guarded by a dialog policy that answers only Altium's one-button
+  `Error` message (`TMessageForm`, alias `sha256:f54db8d2...`) with `OK` (`BM_CLICK`) and replies 422
+  `SCRIPT_RUNTIME_ERROR` with the receipt written (`process_error`, `runtime_error_dialog`, partial side effects in
+  `documents`). Provider fingerprint 1.1.0: script plans written before this change are stale at apply.
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
   manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and

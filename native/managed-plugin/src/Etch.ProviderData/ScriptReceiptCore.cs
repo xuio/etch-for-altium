@@ -11,6 +11,29 @@ namespace Etch.ProviderData;
 public static class ScriptReceiptCore
 {
     /// <summary>
+    /// The temporary single-member script project system.script.apply writes into the job's own scratch folder for a
+    /// standalone script: RunScript on a bare script (no ProjectName) raised Altium's 'Error' modal and hung the job, the same
+    /// script as Document1 of a .PrjScr ran (live par6, P13-RESTART-LIVE3 / P13-WRAPERR-LIVE4). CRLF; the member is the
+    /// script's absolute Windows path (drive-rooted, no '.'/'..'/empty segment, no line break or INI syntax), so nothing is
+    /// written into the script's source folder (ruling main 10:23).
+    /// </summary>
+    public static string WrapperProject(string scriptPath)
+    {
+        if (!IsAbsoluteMember(scriptPath))
+            throw new ArgumentException("The wrapper member must be an absolute drive-rooted script path.", nameof(scriptPath));
+        return "[Design]\r\nVersion=1.0\r\n[Document1]\r\nDocumentPath=" + scriptPath + "\r\n";
+    }
+
+    private static bool IsAbsoluteMember(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Trim() != path || path.Length < 4 || !char.IsAsciiLetter(path[0])
+            || path[1] != ':' || path[2] != '\\' || path.IndexOfAny(['/', '\r', '\n', '[', ']', '=', '"', '*', '?', '<', '>', '|']) >= 0
+            || path.IndexOf(':', 2) >= 0)
+            return false;
+        return path[3..].Split('\\').All(segment => segment.Length > 0 && segment.Trim() == segment && segment is not "." and not "..");
+    }
+
+    /// <summary>
     /// One Pull row: file hash and modified flag, plus, for a document open in memory with a primitive walk (SchDoc,
     /// PcbDoc), its primitive count and a content fingerprint. A script that edits without PreProcess/PostProcess leaves
     /// the bytes and the modified flag unchanged; the count/fingerprint still differ. Null when not read (other kinds).
