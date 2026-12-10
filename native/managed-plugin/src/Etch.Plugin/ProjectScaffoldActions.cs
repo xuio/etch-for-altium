@@ -17,6 +17,7 @@ internal static class ProjectScaffoldActions
     {
         if (File.Exists(path))
             throw new ApiException(409, "NATIVE_DOCUMENT_TARGET_EXISTS", path);
+        RequireNoStaleListedDocument(client, path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         try { client.StartServer(server); } catch (Exception) { /* already running; OpenNewDocument reports a real failure */ }
         IServerDocument? opened;
@@ -37,6 +38,44 @@ internal static class ProjectScaffoldActions
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null)
             IClientHelper.CloseDocument(client, open);
+    }
+
+    /// <summary>File names of every document in Altium's server-module document lists (read-only walk, no native create).</summary>
+    internal static List<string> ListedDocumentPaths(IClient client)
+    {
+        var paths = new List<string>();
+        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+        {
+            var module = client.GetServerModule(moduleIndex);
+            for (var documentIndex = 0; module is not null && documentIndex < module.GetDocumentCount(); documentIndex++)
+                if (module.GetDocuments(documentIndex)?.GetFileName() is { Length: > 0 } name)
+                    paths.Add(name);
+        }
+        return paths;
+    }
+
+    /// <summary>HARNESS-STALE-PREVENT preflight: a listed document whose file is gone would make OpenNewDocument fail
+    /// "same key" (and keep failing); refuse before that native call with the same 409 and restart hint.</summary>
+    internal static void RequireNoStaleListedDocument(IClient client, string path)
+    {
+        var stale = Etch.ProviderData.StaleDocumentCore.ListedButMissing(ListedDocumentPaths(client), path, File.Exists);
+        if (stale.Length > 0)
+            throw new ApiException(409, "ALTIUM_DOCUMENT_LIST_STALE",
+                $"Altium still lists {stale.Length} document(s) whose file is missing, so creating {path} would fail; restart the Altium instance and retry.",
+                new { path, stale_documents = stale, preflight = true, hint = "restart the instance (etch --instance-ctl stop, then start)" });
+    }
+
+    /// <summary>Deletes a document this call created: closes it through Altium first and keeps the file when Altium still
+    /// lists it (a listed-but-missing document poisons native create). False when the file was kept.</summary>
+    internal static bool DeleteCreatedDocument(IClient client, string path)
+    {
+        if (IClientHelper.GetDocumentByPath(client, path) is { } open)
+            IClientHelper.CloseDocument(client, open);
+        if (Etch.ProviderData.StaleDocumentCore.IsListed(ListedDocumentPaths(client), path))
+            return false;
+        if (File.Exists(path))
+            File.Delete(path);
+        return true;
     }
 
     /// <summary>etch's own template location (C:\Etch\templates): a relative <c>template</c> name resolves here, never

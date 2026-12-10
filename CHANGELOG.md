@@ -144,6 +144,11 @@ which always share one version number.
 
 ### Fixed
 
+- Native document create (HARNESS-STALE-PREVENT): before `OpenNewDocument`, etch now walks Altium's document lists
+  and refuses with 409 `ALTIUM_DOCUMENT_LIST_STALE` (`details.stale_documents`, `preflight: true`, restart hint) when a
+  listed harness document or the target itself is missing on disk, instead of letting the native call fail "same key".
+  The `harness.document.create` rollback closes the new document through Altium before deleting it and keeps the file
+  while Altium still lists it, so etch no longer creates the stale entry itself.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

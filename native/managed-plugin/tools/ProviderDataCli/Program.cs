@@ -144,6 +144,16 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["results"] = results }.ToJsonString());
                 return 0;
             }
+            case "stale-documents":
+            {
+                // StaleDocumentCore.ListedButMissing over --spec {listed[], target, existing[]} -> {stale[]} (HARNESS-STALE-PREVENT).
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var existing = (spec["existing"] as JsonArray ?? []).Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var listed = (spec["listed"] as JsonArray ?? []).Select(item => item?.GetValue<string>());
+                var stale = StaleDocumentCore.ListedButMissing(listed, spec["target"]!.GetValue<string>(), existing.Contains);
+                Console.WriteLine(new JsonObject { ["stale"] = new JsonArray(stale.Select(path => (JsonNode?)path).ToArray()) }.ToJsonString());
+                return 0;
+            }
             case "declared-path-guard":
             {
                 // DeclaredPathKeys.GuardedPaths (host document lease) over --params with a prefix root check (--root):
