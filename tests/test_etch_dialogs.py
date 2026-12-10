@@ -240,3 +240,40 @@ def test_plugin_recovery_class_check_allows_only_the_strict_wpf_shape():
     assert "ClassPattern" not in source                                       # no second, looser class pattern
     assert r'^HwndWrapper\[[A-Za-z0-9_.-]{1,64};;[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\]\z' in identity
     assert r'^[A-Za-z0-9_.:#$@-]{1,128}\z' in identity                        # \z: .NET $ would accept a trailing newline
+
+
+def _untitled_lists():
+    import re
+    root = Path(__file__).resolve().parents[1]
+    cs = (root / "native/managed-plugin/src/Etch.Plugin/DialogRecovery.cs").read_text()
+    ps = (root / "windows/dismiss-altium-dialog.ps1").read_text()
+    cs_list = re.search(r"UntitledClasses = new\(StringComparer\.Ordinal\) \{([^}]*)\}", cs).group(1)
+    ps_list = re.search(r"\$untitled = @\(([^)]*)\)", ps).group(1)
+    return (set(etch_dialogs.UNTITLED_RECOVERY_CLASSES), set(re.findall(r'"([^"]+)"', cs_list)),
+            set(re.findall(r"'([^']+)'", ps_list)), cs, ps)
+
+
+def test_untitled_dialog_of_a_registered_class_is_a_valid_recovery_target():
+    # Incident e8748067 (par2, 2026-12-10): Altium's hint popup TGoldenHintForm has an empty title.
+    target = etch_dialogs._target({"dialogTitle": "", "dialogClass": "TGoldenHintForm"})
+    assert target == {"title": "", "class": "TGoldenHintForm"}
+    assert etch_dialogs._target({"dialogTitle": None, "dialogClass": "TGoldenHintForm"})["title"] == ""
+
+
+@pytest.mark.parametrize("title,kind", [("", "TUnknownForm"), ("", "TMessageForm"), (" ", "TGoldenHintForm"),
+                                        ("", "tgoldenhintform"), ("", ""), ("", "TDocumentForm")])
+def test_untitled_dialog_of_an_unregistered_class_is_still_refused(tmp_path, title, kind):
+    class NeverBridge:
+        def _request(self, *_args, **_kwargs):
+            pytest.fail("refused target must not access the bridge")
+    with pytest.raises(ValueError, match="DIALOG_RECOVERY_TARGET_INVALID_OR_DENIED"):
+        etch_dialogs.dismiss(NeverBridge(), {"dialogTitle": title, "dialogClass": kind}, tmp_path)
+
+
+def test_untitled_class_list_is_identical_in_adapter_plugin_and_script():
+    py, cs, ps, cs_source, ps_source = _untitled_lists()
+    assert py == cs == ps == {"TGoldenHintForm"}
+    assert not any(etch_dialogs.DENIED_DIALOG.search(kind) for kind in py)
+    # The plugin accepts an empty title only for a listed class and passes no other new authority to the helper.
+    assert "title.Length == 0 ? !UntitledClasses.Contains(windowClass)" in cs_source
+    assert "($Title -eq '' -and $Class -cnotin $untitled)" in ps_source

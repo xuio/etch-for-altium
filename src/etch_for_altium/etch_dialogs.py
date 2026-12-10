@@ -42,6 +42,10 @@ API_ACTION = "system.dialog.dismiss"
 API_ROUTE = "/v1/dialog-policy/dismiss"
 API_TIMEOUT_S = 30
 DENIED_DIALOG = re.compile(r"license|licensing|sign[\s_-]*in|signin|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)", re.I)
+# Recovery-only classes whose blocking window has NO title and may be closed by exact class alone (WM_CLOSE, same
+# helper). Same list as DialogRecovery.UntitledClasses and dismiss-altium-dialog.ps1 (tests pin all three).
+# TGoldenHintForm: Altium's benign hint popup, no controls; latched par2 as incident e8748067 (2026-12-10).
+UNTITLED_RECOVERY_CLASSES = frozenset({"TGoldenHintForm"})
 
 
 def enabled() -> bool:
@@ -95,7 +99,9 @@ def health(bridge: Any) -> dict:
 
 def _target(incident: dict) -> dict:
     target = {"title": incident.get("dialogTitle") or "", "class": incident.get("dialogClass") or ""}
-    if (not target["title"] or not target["class"] or target["class"] in ("TDocumentForm", "TApplication")
+    title_ok = (target["class"] in UNTITLED_RECOVERY_CLASSES if target["title"] == ""
+                else bool(target["title"].strip()))
+    if (not title_ok or not target["class"] or target["class"] in ("TDocumentForm", "TApplication")
             or DENIED_DIALOG.search(target["class"] + "\n" + target["title"])):
         raise ValueError("DIALOG_RECOVERY_TARGET_INVALID_OR_DENIED: no input or latch clear")
     return target

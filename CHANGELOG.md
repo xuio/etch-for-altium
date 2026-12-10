@@ -144,6 +144,10 @@ which always share one version number.
 
 ### Fixed
 
+- `etch dialog dismiss` can close an untitled blocking dialog of a registered class (DIALOG-UNTITLED-DISMISS): the
+  adapter, `system.dialog.dismiss` and `dismiss-altium-dialog.ps1` accept an empty title only for the exact classes
+  in one shared list (now `TGoldenHintForm`, Altium's hint popup that latched a host as an unknown dialog); every
+  other untitled dialog is still refused, and the adapter now also refuses a whitespace-only title like the plugin.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every
