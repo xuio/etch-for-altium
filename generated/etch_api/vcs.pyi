@@ -35,9 +35,9 @@ def vcs_push(*, project_path: str = ...) -> dict[str, Any]:
 def vcs_refs_apply(
     *,
     expected_plan_hash: str,
+    operation: str,
     message: str = ...,
     name: str = ...,
-    operation: str = ...,
     project_path: str = ...,
     remote: str = ...,
     start_point: str = ...,
@@ -49,9 +49,9 @@ def vcs_refs_apply(
 # vcs.refs.plan  effect=read
 def vcs_refs_plan(
     *,
+    operation: str,
     message: str = ...,
     name: str = ...,
-    operation: str = ...,
     project_path: str = ...,
     remote: str = ...,
     start_point: str = ...,

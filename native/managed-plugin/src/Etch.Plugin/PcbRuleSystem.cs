@@ -615,15 +615,15 @@ internal static class PcbRuleSystem
     /// Constraint Manager view is opened with Altium's own command and no dialog is admitted.</summary>
     internal static object SchematicProbeApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project_path", "mode", "expected_sha256");
+        JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project", "mode", "expected_sha256");
         var config = ServerConfig.Load();
         var mode = JsonFields.String(parameters, "mode") ?? "";
         if (!WriteProbeModes.Contains(mode))
             throw new ApiException(400, "MODE_INVALID", "mode must be add_width or remove.", new { mode });
         var path = config.RequireAllowedPath(JsonFields.String(parameters, "path")
             ?? throw new ApiException(400, "PATH_REQUIRED", SchematicProbeApplyAction + " requires params.path (a PcbDoc of the project)."));
-        var projectPath = config.RequireAllowedPath(JsonFields.String(parameters, "project_path")
-            ?? throw new ApiException(400, "PROJECT_PATH_REQUIRED", SchematicProbeApplyAction + " requires params.project_path."));
+        var projectPath = config.RequireAllowedPath(JsonFields.String(parameters, "project")
+            ?? throw new ApiException(400, "PROJECT_REQUIRED", SchematicProbeApplyAction + " requires params.project."));
         var expected = JsonFields.String(parameters, "expected_sha256")
             ?? throw new ApiException(400, "FIELD_REQUIRED", "expected_sha256");
         if (!File.Exists(path))

@@ -424,6 +424,9 @@ def _authorize(call: Call, mode: str, read_only_route: bool, depth: int) -> dict
         raise PolicyRefusal(f"{name}: params must be an object", "INVALID")
     params = dict(call.params)
     shared = etch_paging.shared_keys(name) if kind == "action" else {}     # limit / page borrow the native role
+    if kind == "action":                       # a canonical (new) param name stands for its wire (old) name
+        wire = {canonical: old for old, canonical in etch_naming.param_aliases(name).items()}
+        shared = {**{key: wire[key] for key in params if key in wire}, **shared}
     keys = _verb_keys(name, params) if kind == "verb" else {key: shared.get(key, key) for key in params}
     roles = {key: decl["params"].get(dest) for key, dest in keys.items()}
     undeclared = sorted(key for key, spec in roles.items() if spec is None)

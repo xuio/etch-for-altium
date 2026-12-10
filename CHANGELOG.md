@@ -9,7 +9,7 @@ which always share one version number.
 
 - `pcb.constraints.schematic_probe.apply` (mutating write probe for schematic constraints, scratch copies): mode
   `add_width` adds one Width constraint to the flattened document's schematic constraint manager in the host
-  exporter's order and saves it, mode `remove` deletes the constraints the probe added; needs a matching project
+  exporter's order and saves it, mode `remove` deletes the constraints the probe added; needs `project` (the PrjPcb; canonical name, no `project_path` alias) with a matching
   `expected_sha256`, backs up the project folder and restores it byte-exact on failure. `pcb.constraints.inspect`
   stays read-only (the CSTRSCH5 `schematic_write_probe` parameter is gone).
 - `design.pin_swap_option.set` sets native PCB pad swap IDs per pad (PADSWAP-SET): `pad_swap_ids` =
@@ -17,6 +17,10 @@ which always share one version number.
   native transaction as `EnablePinSwapping`; `plan_only` returns the per-pad from/to plan with no write; a missing
   pad refuses with `PCB_PAD_SWAP_PAD_NOT_FOUND` (also `_PAD_AMBIGUOUS`, `_IDS_INVALID`) before any write; after save
   the pads are read back (`PCB_PAD_SWAP_READBACK_FAILED`) and the receipt lists `pad_swap_changes`.
+- `design.swap_optimizer.run` answers Altium's "Confirm Iterative Optimizer?" modal (SWAPOPT-ITERATIVE): new
+  parameter `iterative` (bool, default `false` = No, a single pass; `true` = Yes); the audited dialog identity
+  `sha256:02dce137...bac45` is declared in the action's dialog policy; journal, receipt and result record
+  `iterative_confirm` (`requested`, `asked`, `answer`). Any other modal stays refused.
 
 - Action dialog policy: Altium's control-less heads-up info overlay (`TForm_HeadsUpInfoTranslucent`, zero
   child windows and UI Automation elements) is recorded as a passive window (grant H88-B14C) instead of failing
@@ -28,6 +32,13 @@ which always share one version number.
   from a pulled bundle and a declarative edit (variant name, variant parameters, not-fitted/fitted designators,
   parameter variations). New variants get a unique ID derived from the name. Before, a real variant edit needed a
   hand-built Merkle bundle.
+
+- `variant_edit` `alternates` (designator -> library reference): a library alternate whose alternate link (library,
+  library reference, footprint) is copied from a component in the pull that uses that library reference; unknown or
+  ambiguous references are refused. The repeat plan after `design.variant.apply` checks that the alternate link reads
+  back valid with that library reference (before, it compared the component's own library reference, which stays the
+  base part); the link's display and validity are Altium-derived. Docs name `if_hash` (not the deprecated
+  `expected_plan_hash`) and `project` for `design.variant.apply` / `design.variant.delete`.
 
 - `design.variant.pull` and the post-apply check of `design.variant.apply`: a fitted or not-fitted variation whose varied
   Comment Altium also reports as its alternate part is no longer a COMPONENT_VARIATION_ALTERNATE_INCONSISTENT loss
@@ -113,6 +124,26 @@ which always share one version number.
 
 ### Fixed
 
+- `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
+  The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
+  from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes
+  match their pre-apply values (else `DRAFTSMAN_ROLLBACK_FAILED`).
+- `draftsman.drawing.apply`: a rollback now records which path restored the project (`rollback_path`: `native_remove`
+  or `backup_restore`) in the journal and the 422 details, and removes the files the apply created next to the project
+  or the drawing (for example a `.PrjPcb.<timestamp>.bak` or a new `.PrjPcbStructure`) plus its own backups, listed in
+  `rollback_removed`. Only names absent from the pre-apply folder listing are deleted; a leftover fails the rollback
+  with `DRAFTSMAN_ROLLBACK_FAILED`.
+- `draftsman.drawing.apply`: a rollback now closes a project the apply loaded (only with 0 modified documents, else it
+  stays open and the reason is recorded) before it removes the side files, so the `.PrjPcbStructure` Altium writes when
+  the project unloads no longer reappears after the sweep; the folders are listed again after a 2 s settle. The journal
+  and the 422 details record `rollback_project_close` (`closed`, `was-open`, `not-loaded` or `left-open: <reason>`).
+- `etch dev install` / `etch dev reload` no longer fail with `JSONDECODEERROR 'Extra data: line 4 column 20'` and drop
+  the install summary (INSTALL-CLIENT-MULTIJSON): the client parsed the host script's stdout from its last `{`, which
+  is the nested `host_build.instance_pins` object of the pretty-printed summary as soon as any instance has a host pin.
+  The client now reads every top-level JSON value (`etch_platform.json_values`) and returns the last object as the
+  summary, with earlier JSON values in `remote_events` and non-JSON lines (icacls/robocopy chatter) in
+  `remote_diagnostics`; stdout with no JSON object keeps the output tail and names `summary_error`
+  `DEV_DEPLOY_NO_SUMMARY` (exit code unchanged).
 - PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
   ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
   places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
@@ -123,6 +154,11 @@ which always share one version number.
   `managed`; the pull reads them back as `observe`, so the second plan blocked on three `ADOPT_NOT_STORABLE`
   ownership flips and the supply apply rolled back. Their ownership is declared like a component's; both planner
   twins agree. A real polygon edit is still an `update`.
+- The health pre-check before a job submit on a named instance no longer fails a busy host after a fixed 5 s: it
+  now waits min(client timeout, 15 s). When it does time out, the `CONNECTION_ERROR` message says "health
+  pre-check timed out after N s; no job was submitted" instead of the bare socket text. The server identity
+  (server-proof) health check follows the same rule: it waits min(client timeout, 15 s) instead of a fixed 5 s, and
+  a timeout there says "server-proof health check timed out after N s; no job was submitted".
 - `design.swap_optimizer.run` never opens Altium's pin-swap configuration dialog (SWAPOPT-MODAL): `discovery_only`
   now runs the leased compile and a native swap-information readback with no PinSwapper command; a real run refuses
   with `SWAP_OPTIMIZER_NO_SWAP_INFO` (no native call) when no component has pin swapping enabled and pad swap IDs;
@@ -135,6 +171,17 @@ which always share one version number.
 
 
 - Install: the config tree checks no longer fail when another instance's runtime file (instances\<id>\document-locks\*.json) vanishes mid-walk (INSTALL-LOCKS-RACE: `dev install --previous` stopped with "Cannot find path ..." after the instance had already been stopped). Only "not found" is skipped; access denied and every other error stay fatal. The server.json ACL check walks the tree without `-Recurse` (which follows junctions in PowerShell 5.1).
+- Generated action schemas now mark a param required when the action hands it to a core in a request object that
+  refuses its absence (`vcs.refs.plan` operation), and list the fields an object param must carry when the action
+  validates it (the `plan` of `pcb.room.verify`, `pcb.room.apply` and `pcb.cutouts.apply`: `plan_hash`, `operations`
+  and the `instance_id`, `family`, `address` and `properties` of each operation). Other keys in such an object stay
+  allowed. The action schema examples carry these fields.
+- Generated action schemas also follow a core that hands the request object on to another core (up to three
+  hops, cycles stop), so `vcs.refs.apply` now requires `operation` like `vcs.refs.plan`.
+- Generated action schemas now list the canonical name of a renamed param (for example `project.snapshot`
+  project) with the type, required-ness and conditions the old name had; the old name stays listed as a
+  deprecated alias that is never required, and giving both names is refused in the schema as it is in the call.
+  The MCP param guard accepts the canonical name; the action schema examples use it.
 - Generated action schemas now express either-of params: when a handler refuses a call that gives none of two or
   more params (`if (a.Length == 0 && b is null) throw ...`), each of them is required unless another is given
   (`pcb.diff_pairs.plan/apply` patterns/pairs, `pcb.rules.apply` and `pcb.routing.constraints.apply`
@@ -162,6 +209,26 @@ which always share one version number.
 - Restart rollback: the 31 native saves that sit inside an `if` or expression (save-result checks such as `if (!document.DoSafeFileSave(""))`) now seal their file in the rollback ledger right after a successful save, like the plain save statements, instead of only at action end (JRNROLL3). A host restart between such a save and the end of the action now restores the file to its backup bytes; before, it was only flagged `needs_attention` (`save_unconfirmed`). A failed save is still not sealed. A source-scan test fails on any new `DoSafeFileSave("")` call that is neither sealed on its line nor wrapped in `RestartRollbackCore.Sealed(...)`.
 - A writing job interrupted by an Altium host restart no longer leaves its changed files behind silently (JOURNAL-NO-RESTART-ROLLBACK). Each native save a job records (today: project membership adds, e.g. a Draftsman drawing apply that adds the drawing to the PrjPCB) goes into the job's rollback ledger; at host start an interrupted job restores each file from its backup only while the file still has the hash the job wrote and the backup the hash before. A file changed since, or with a missing or different backup, is left as found and the job gets JOB_RESTART_ROLLBACK_NEEDS_ATTENTION; the result is in the job's `restart_rollback` and in `recovery.completed`.
 - Restart rollback now covers every action that takes a byte backup before a native save (JRNROLL2), not only project membership adds: 67 backup sites in 55 action files track their backup in the job's rollback ledger (pending, with the pre-write hash), and each save seals it with the post-write hash (58 save call sites in 44 files, plus one seal when the action returns). At host start a sealed file is restored as before; a file that still has the backup's bytes is `unchanged`; a pending file that changed without a sealed save is never restored but flagged needs-attention (`save_unconfirmed`). Only the newest record per backup counts, so several saves after one backup restore to that backup.
+- `variant_edit` alternates: the alternate's name is also written as the variation's varied `Comment` parameter.
+  Every alternate in the research corpus (66/66) stores `ParamVariation Comment=<AlternatePart>`; an alternate
+  written with no parameter variations read back with an empty AlternatePart after save and reopen
+  (`COMPONENT_VARIATION_ALTERNATE_INVALID alternate_part=empty link=valid`).
+- `variant_edit` alternates: the alternate is named by the linked part's Comment and linked by full library path
+  (`identifier_kind` 3), both read from a `library.inspect` (`include_primitives`) result given as `--library`; Altium
+  stores an alternate that way and read a by-name link back with an empty name (`COMPONENT_VARIATION_ALTERNATE_INVALID
+  alternate_part=empty link=valid`). Without a matching inspect, or with no literal Comment, the edit is refused. The
+  plan's alternate check compares the readback link with the desired link's symbol reference, not with the name.
+- `design.variant.pull`: the compiled multipart identity check folds a `<uid>@<variant>` row onto `<uid>` when the
+  suffix names a project variant (Altium lists an alternate's compiled copy that way; it is the same component). Two
+  different base uids or sheets still raise COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT; the base row is kept.
+- COMPONENT_VARIATION_ALTERNATE_INVALID detail names the failed condition (`alternate_part=empty|set
+  link=missing|invalid|valid`), since a rolled-back apply keeps only the loss report.
+- `design.variant.apply` writes an alternate variation's part name again after its library link (ALT-PART-NULL-READBACK).
+  Writing the link left Altium's AlternatePart empty, so the reopened variation read back `alternate_part` null and
+  the apply rolled back with COMPONENT_VARIATION_ALTERNATE_INVALID. The codec still fails closed on an empty part.
+- `design.variant.pull`: the COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT blocker detail lists every
+  (source path | source unique id | unique id) identity of the designator, not only the designator. The check itself
+  is unchanged.
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`
@@ -214,6 +281,12 @@ which always share one version number.
   (not only the param-declared ones), and its `next_step` names the journal restore instead of a rollback
   action that does not exist.
 
+- Draftsman (`design.draftsman.drawing.plan/apply`): a generic `table` placed an empty one-cell box. It now
+  requires `rows` (1..64 rows of the same 1..32 string cells), apply writes them as Altium table cells, readback
+  reports them, and Altium sizes the table from its cells (`size_mm` is refused for a table). A
+  `transmission-line-table` on a board without layer-stack impedance profiles placed an empty 0 x 0 item; apply
+  now refuses it and rolls back (422 `DRAFTSMAN_TRANSMISSION_LINES_NONE`, or 422
+  `DRAFTSMAN_BOARD_DATA_UNAVAILABLE` when the board update left no layer-stack data).
 - Draftsman (`design.draftsman.drawing.apply`): a new fabrication-view starts on the top layer, as Altium's own
   placement does; before, it had no active layer and drew the board outline only. The planner refuses section-view,
   detail-view and region-view by name with `DRAFTSMAN_VIEW_KIND_UNSUPPORTED` (no public constructor binds them to the

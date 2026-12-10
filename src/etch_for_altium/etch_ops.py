@@ -233,9 +233,31 @@ def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "defa
                   f"powershell -NoProfile -NonInteractive -Command \"Remove-Item -LiteralPath '{staging}' -Recurse -Force\""])
         except RuntimeError:
             pass
-    start = output.rfind("{")
-    result = json.loads(output[start:]) if start >= 0 else {"output": output[-2000:]}
+    result = dev_deploy_result(output)
     result["wall_seconds"] = round(time.monotonic() - started, 1)
+    return result
+
+
+def dev_deploy_result(output: str) -> dict:
+    """The host script's summary from its stdout (INSTALL-CLIENT-MULTIJSON): the LAST top-level JSON object.
+
+    The summary is pretty-printed with nested objects (``host_build.instance_pins``), so it is never parsed from the
+    last ``{``. Earlier JSON values go to ``remote_events``, non-JSON lines (tail) to ``remote_diagnostics``. Without
+    any JSON object the script still exited 0: the result keeps the output tail and names the missing summary in
+    ``summary_error`` instead of raising (rc unchanged)."""
+    values, stray = etch_platform.json_values(output)
+    last = max((index for index, value in enumerate(values) if isinstance(value, dict)), default=None)
+    if last is None:
+        return {"output": output[-2000:], "summary_error": {
+            "code": "DEV_DEPLOY_NO_SUMMARY",
+            "message": f"the host script printed no JSON summary object on stdout ({len(values)} other JSON value(s), "
+                       f"{len(stray)} text line(s)); see output"}}
+    result = dict(values[last])
+    events = values[:last] + values[last + 1:]
+    if events:
+        result["remote_events"] = events
+    if stray:
+        result["remote_diagnostics"] = stray[-50:]
     return result
 
 
@@ -976,8 +998,10 @@ def server_proof_row(bridge_factory: Callable[[], ManagedBridge], settings, add)
     except (OSError, ValueError):
         return None                             # the config row already names what is missing
     try:
+        cap = managed_bridge.HEALTH_PRECHECK_TIMEOUT_CAP_S
         managed_bridge._check_server_proof(bridge.base_url.rstrip("/"), bridge.token,
-                                           instance_id=bridge.instance_id, ca_file=bridge.ca_file)
+                                           instance_id=bridge.instance_id, ca_file=bridge.ca_file,
+                                           timeout=min(getattr(bridge, "timeout_s", cap), cap))
     except ManagedBridgeError as exc:
         error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
         error = error if isinstance(error, dict) else {}

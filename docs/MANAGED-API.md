@@ -1851,7 +1851,21 @@ widen what a request may do.
   `python -m etch_for_altium.variant_edit --observed <pulled dir> --edit edit.json
   --output <new dir>`. The edit names the variant (`variant`, the semantic name),
   optional variant `parameters`, `not_fitted` and `fitted` designator lists and
-  `parameter_variations` (designator -> parameter map). A missing variant is
+  `parameter_variations` (designator -> parameter map), and `alternates`
+  (designator -> the alternate's library reference). An alternate's library link
+  (library, library reference, footprint) is copied from a component in the pull
+  that already uses that library reference; a reference no component uses, or
+  one whose users disagree on library or footprint, is refused. Altium stores an
+  alternate as the linked part's Comment next to a full-path library link, so each
+  alternate also needs a `library.inspect` (`include_primitives: true`) output of
+  its library passed as `--library <file>` (repeatable): the link is written by
+  that full path (`identifier_kind` 3) and the alternate is named by the part's
+  Comment, which is also written as the variation's varied `Comment` parameter (Altium
+  stores both; an alternate without the varied Comment reads back with an empty name);
+  without the inspect, or with no literal Comment, the edit is refused. After apply the
+  repeat plan checks that the variation's alternate link reads back valid with
+  that library reference (the link's display and validity are Altium-derived; the
+  component's own library reference stays the base part). A missing variant is
   created with a unique ID derived from its name (or `unique_id`) and the
   internal label `Variant` (or `internal_name`). Only the named variant and
   variations become `ownership: managed`; every other row stays as observed. An
@@ -1868,7 +1882,8 @@ widen what a request may do.
   `variant-approval-subject --plan <plan> --output <subject>` makes the same
   file). Run `plan.review` and `plan.approve` (tier `top`) on the subject, then
   call `design.variant.apply` with `approval_path` and
-  `attribution_ledger_path` as well. Apply rebuilds the subject from the
+  `attribution_ledger_path` as well (the plan hash goes in `if_hash`; the old
+  name `expected_plan_hash` warns `PARAM_DEPRECATED`). Apply rebuilds the subject from the
   re-verified plan and checks the seal, the pinned assertion and single use
   before any lock, backup or document open. Without `approval_path` it refuses
   403 `APPROVAL_DECISION_UNSEALED` ("re-approve with this version"); the other
@@ -1972,7 +1987,15 @@ widen what a request may do.
   `label`). transmission-line-table, wiring-list and connection-table are bound
   to the source board through their public (document, board) constructors;
   `table` is Altium's generic table (public (document) constructor, no board
-  needed). None of the four takes a `side`. The annotation kinds (center-mark, datum-feature, surface-finish) are
+  needed). A `table` requires `rows` (1..64 rows of the same 1..32 cells, each
+  a string of up to 256 characters; `rows` is refused on every other kind):
+  apply writes them as Altium table cells and readback reports them; Altium
+  sizes the table from its cells, so `size_mm` is refused for a table. A
+  transmission-line-table lists the bound board's layer-stack impedance
+  profiles: apply refuses it and rolls back with 422
+  `DRAFTSMAN_TRANSMISSION_LINES_NONE` when the board has none (it would place an
+  empty 0 x 0 item), and with 422 `DRAFTSMAN_BOARD_DATA_UNAVAILABLE` when the
+  board update left no layer-stack data. None of the four takes a `side`. The annotation kinds (center-mark, datum-feature, surface-finish) are
   placed by page-point anchors: `at_mm` is the target anchor; Altium sizes them,
   so `size_mm` is refused. The planner refuses realistic-view, projection-view,
   wiring-list and connection-table
@@ -2223,6 +2246,15 @@ widen what a request may do.
   `compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable`.
   Unknown dialogs hard-stop; component-set and net-class scopes fail before
   invocation rather than being inferred from selection state.
+  When a component is eligible, Altium first asks "Confirm Iterative
+  Optimizer?"; the action answers it from `iterative` (bool, default `false`:
+  No, a single optimizer pass with bounded runtime; `true`: Yes, iterative
+  passes). Journal, receipt and result record `iterative_confirm`
+  (`requested`, `asked`, `answer`; the buttons, and the Results OK, are
+  pressed by UI Automation Invoke, so `answer` is the button's accessibility
+  name, `No` or `Yes`; `asked` is true whenever the modal was matched, also on
+  a failed attempt). Any other modal, or this one with a changed
+  fingerprint, still hard-stops.
 - `design.pin_swap_option.set`: sets the PCB component's native
   `EnablePinSwapping` on disposable candidates and, with `pad_swap_ids`
   (`[{designator, pad, swap_id_pad?, swap_id_part?}]`), the per-pad swap IDs
@@ -3873,7 +3905,7 @@ request, `org.etch.variant-approval-ledger`, and a sealed, single-use
 `plan.approve` approval of the plan's approval subject). The ledger only
 reproduces the approved plan; the sealed approval is the authority.
 
-1. `design.variant.delete_plan` (read-only). Params: `project_path`,
+1. `design.variant.delete_plan` (read-only). Params: `project`,
    `variant_uid`, `expected_project_sha256` (**with the `sha256:` prefix**),
    `plan_path`, optional `approval_request_path`, `approval_ledger_path`,
    `approval_subject_path`, `artifact_path`. It opens and compiles the project, takes the full native
@@ -3890,9 +3922,9 @@ reproduces the approved plan; the sealed approval is the authority.
    `delete_plan` with `approval_ledger_path` and `approval_subject_path` to
    write the approved plan and its approval subject. A person approves the
    subject with `etch release approve` (`plan.review` + `plan.approve`, tier `top`).
-3. `design.variant.delete`. Params: `project_path`, `variant_uid`,
+3. `design.variant.delete`. Params: `project`, `variant_uid`,
    `expected_project_sha256` (`sha256:` prefix), `plan_path`,
-   `expected_plan_hash`, `approval_request_path`, `approval_ledger_path`,
+   `if_hash` (the plan hash; the old name `expected_plan_hash` warns `PARAM_DEPRECATED`), `approval_request_path`, `approval_ledger_path`,
    `approval_path`, `attribution_ledger_path`,
    optional `navigation_right_keys` (1..40, a hint only),
    `fault_after` (`ui-delete|save|reopen`), `artifact_path`.

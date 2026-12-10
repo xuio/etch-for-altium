@@ -37,6 +37,15 @@ def _field(spec: dict[str, Any]) -> dict[str, Any]:
         out["enum"] = list(spec["enum"])
     if "default" in spec:
         out["default"] = spec["default"]
+    # Nested fields of an object param (or of an array's items) read by a validator: listed and their required ones
+    # required, but other keys stay allowed (the plugin does not refuse them).
+    if spec.get("properties"):
+        out["properties"] = {name: _field(nested) for name, nested in spec["properties"].items()}
+        required = [name for name, nested in spec["properties"].items() if nested.get("required") is True]
+        if required:
+            out["required"] = required
+    if spec.get("items"):
+        out["items"] = _field(spec["items"])
     if spec.get("required_unless"):
         out["description"] = f"required unless {spec['required_unless']}"
     if spec.get("required_if"):
@@ -97,19 +106,44 @@ def if_conditions(text: str, names: Any = ()) -> list[dict[str, Any]] | None:
     return conditions
 
 
+def _canonical_text(text: str, renames: dict[str, str]) -> str:
+    """A condition text (``required unless a or b``) with whole-word old param names replaced by canonical ones."""
+    return re.sub(r"\b[A-Za-z_][A-Za-z0-9_]*\b", lambda m: renames.get(m.group(0), m.group(0)), text)
+
+
+def _canonical_names(node: Any, renames: dict[str, str]) -> Any:
+    """A condition (or a list of them) with old param names replaced by canonical ones: the field names in
+    ``required`` lists and ``properties`` keys are renamed, constraint values stay."""
+    if isinstance(node, list):
+        return [_canonical_names(item, renames) for item in node]
+    if not isinstance(node, dict):
+        return node
+    return {key: ([renames.get(name, name) for name in value] if key == "required" and isinstance(value, list)
+                  else {renames.get(name, name): _canonical_names(sub, renames) for name, sub in value.items()}
+                  if key == "properties" and isinstance(value, dict) else _canonical_names(value, renames))
+            for key, value in node.items()}
+
+
 def param_schema(action: str, hint: dict[str, Any], shared: dict[str, str] | None = None) -> dict[str, Any] | None:
     """JSON Schema of one native action's params from its action-params row; None when the row has no params
     (not derivable from the source). ``shared`` = the paging aliases (etch_paging.shared_keys) the MCP/CLI accept."""
     if "params" not in hint:
         return None
     fields = hint["params"]
-    properties = {name: _field(spec) for name, spec in fields.items()}
-    # Old param names (etch_naming.param_aliases, the PARAM_RENAMES table) still work but warn PARAM_DEPRECATED.
-    for old, canonical in etch_naming.param_aliases(action).items():
-        if old in properties:
-            note = f"old name of {canonical} (PARAM_DEPRECATED, removed in the {etch_naming.REMOVAL} release)"
-            properties[old] = {**properties[old], "deprecated": True,
-                               "description": "; ".join(filter(None, [properties[old].get("description"), note]))}
+    # Old param names (etch_naming.param_aliases, the PARAM_RENAMES table) still work but warn PARAM_DEPRECATED:
+    # the canonical name takes the old name's place (type, description, required-ness, conditions); the old name
+    # follows it as a deprecated, never required alias; giving both is refused (etch_naming.resolve).
+    renames = {old: canonical for old, canonical in etch_naming.param_aliases(action).items()
+               if old in fields and canonical not in fields}
+    properties: dict[str, Any] = {}
+    for name, spec in fields.items():
+        if name not in renames:
+            properties[name] = _field(spec)
+            continue
+        properties[renames[name]] = _field(spec)
+        note = f"old name of {renames[name]} (PARAM_DEPRECATED, removed in the {etch_naming.REMOVAL} release)"
+        properties[name] = {**_field(spec), "deprecated": True,
+                            "description": "; ".join(filter(None, [_field(spec).get("description"), note]))}
     for alias, native in (shared or {}).items():
         if alias not in properties:
             properties[alias] = {**_TYPES.get((fields.get(native) or {}).get("type"), {}),
@@ -134,6 +168,15 @@ def param_schema(action: str, hint: dict[str, Any], shared: dict[str, str] | Non
                 unread_if[name] = spec["required_if"]
             else:
                 conditional += [{"anyOf": [{"required": [name]}, {"not": condition}]} for condition in conditions]
+    if renames:                                        # conditions name the canonical field; both names refused
+        for name, prop in properties.items():
+            if "description" in prop and not prop.get("deprecated"):
+                prop["description"] = _canonical_text(prop["description"], renames)
+        schema.update(_canonical_names({key: schema[key] for key in ("required",) if key in schema}, renames))
+        conditional = _canonical_names(conditional, renames)
+        conditional += [{"not": {"required": [canonical, old]}} for old, canonical in renames.items()]
+        unread = {renames.get(name, name): _canonical_text(text, renames) for name, text in unread.items()}
+        unread_if = {renames.get(name, name): _canonical_text(text, renames) for name, text in unread_if.items()}
     if conditional:
         schema["allOf"] = conditional
     if unread:
