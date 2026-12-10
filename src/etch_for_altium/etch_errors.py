@@ -295,6 +295,17 @@ CODES: dict[str, Entry] = {
     "MEMORY_RESTART_REQUIRED": (False, None, "Altium's private memory stayed over the lifecycle hard cap after the "
                                 "previous job; restart the Altium instance (etch --instance-ctl stop, then start) and "
                                 "run the call again"),
+    # lengths with units (H170, etch_lengths.py / LengthCore.cs): every length or coordinate input carries a unit
+    "BARE_LENGTH": (False, "describe", "a length needs a unit: give a string such as '0.25mm' or '10mil' (units nm, um, "
+                    "mm, mil, in) or use the field named for its unit (*_nm, *_mil)"),
+    "FLOAT_QUANTITY": (False, "describe", "a float is not an exact length; give a string with a unit such as '0.25mm'"),
+    "LENGTH_UNIT_UNKNOWN": (False, "describe", "the unit is not one of nm, um, mm, mil, in"),
+    "LENGTH_SYNTAX": (False, "describe", "a length is <number><unit> such as '0.25mm', '-10mil' or '1.5 mm' (no exponent)"),
+    "QUANTITY_PRECISION": (False, "describe", "the value is not a whole number of nm (or not exact in the asked unit); "
+                           "round it to the precision you mean"),
+    "LENGTH_OUT_OF_RANGE": (False, "describe", "the length is beyond 1 km or the Altium coordinate range"),
+    "COORD_UNREPRESENTABLE": (False, "describe", "Altium stores lengths in 2.54 nm steps (1 mil = 10000); give a "
+                              "multiple of 127 nm (any whole 0.001 mil or 0.000127 mm step)"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

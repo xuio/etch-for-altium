@@ -27,6 +27,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ADOPT_UNION_FOREIGN` | no | none: the keepout/dimension to adopt belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `BARE_LENGTH` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `BOOK_ID_IS_DESIGNATOR` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `CAVITY_CREATE_FAILED` | no | none: an internal or integrity fault; report it with the job id |
 | `CAVITY_HEIGHT_INVALID` | no | none: height_mm must be > 0 and at most the thickest dielectric next to the layer (details.max_height_nm) |
@@ -48,6 +49,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CONSTRAINT_DELETE_CM_UNSUPPORTED` | no | none: the public API cannot remove a rule from a Constraint Manager board's constraint data; remove it in the Constraint Manager UI (classic boards: pcb.rules.apply) |
 | `CONSTRAINT_DELETE_VALUES_FORBIDDEN` | no | none: op delete removes the whole rule; send it without params.values (params.kind is optional and only checked) |
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
+| `COORD_UNREPRESENTABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |
 | `DBLIB_CREATE_EXISTS` | no | none: the .DbLib already exists; dblib.create only writes new files (choose another name or inspect the existing one with dblib.inspect) |
 | `DBLIB_CREATE_FAILED` | no | none: Altium refused a create/connect/export step; details.steps shows how far it got, the database was restored and the new .DbLib removed |
@@ -95,6 +97,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `FANOUT_APPLY_NO_COPPER` | no | none: fanout apply is refused for now (live runs created no copper); place fanout copper with pcb.routing.topology.apply |
 | `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
+| `FLOAT_QUANTITY` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `GROUPS_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `HARNESS_WIRING_PROJECT_UNSUPPORTED` | no | none: Altium connects harness wires only in a wiring diagram of a .PrjHar or a free document; create the WirDoc without project_path (or remove it from details.project_path) and retry |
@@ -105,6 +108,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `JOB_RESTART_ROLLBACK_NEEDS_ATTENTION` | no | none: the host restarted during a writing job and a file it wrote was changed since or lost its backup, so it was left as found; compare details.files (path, backup, hashes) and restore or keep each file by hand |
 | `JOB_WAIT_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
 | `LAYER_STACK_UNAVAILABLE` | no | none: the board has no readable layer stack; reopen the PcbDoc and retry |
+| `LENGTH_OUT_OF_RANGE` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `LENGTH_SYNTAX` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `LENGTH_UNIT_UNKNOWN` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `LIBRARY_CMPLIB_FILE_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `LIBRARY_CMPLIB_HASH_MISMATCH` | no | none: if_hash differs from the file's lower-case sha256; re-read the file and pass the current hash |
 | `LIBRARY_CMPLIB_LOAD_FAILED` | no | none: Altium could not load the .CmpLib into a component set; check that it opens in the Altium CmpLib editor |
@@ -143,6 +149,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PCB_PAD_SWAP_READBACK_FAILED` | no | none: a pad did not keep its swap ids after save; inspect the candidate (details.pads) before retrying |
 | `PCB_QUERY_ALTIUM_ERROR` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
+| `QUANTITY_PRECISION` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |
 | `REPORTED_OUTPUT_MISSING` | no | none: Altium reported a generated file it did not write (details.missing_files); check the OutJob output in Altium; a rerun repeats it |

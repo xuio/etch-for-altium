@@ -98,6 +98,38 @@ static int Run(string[] args)
                     results.Add((JsonNode?)SchematicUnionPlanCore.Run(item!.AsObject()));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "length-vectors":
+            {
+                // LengthCore (H170) over the shared vectors tests/data/length_vectors.json: {result} or {code} per case.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "vectors")))!["cases"]!.AsArray())
+                {
+                    var c = item!.AsObject();
+                    var value = c["value"];
+                    var strict = c["strict"]?.GetValue<bool>() ?? false;
+                    try
+                    {
+                        JsonNode? result = c["op"]!.GetValue<string>() switch
+                        {
+                            "parse" => LengthCore.ParseLength(value),
+                            "field" => LengthCore.ParseLengthField(c["field"]!.GetValue<string>(), value),
+                            "format" => LengthCore.FormatLength(value!.GetValue<long>(), c["unit"]!.GetValue<string>()),
+                            "altium" => LengthCore.FormatForAltium(value!.GetValue<long>(), c["unit"]!.GetValue<string>(), strict) is var a
+                                ? new JsonObject { ["text"] = a.Text, ["coord"] = a.Coord, ["rounding_nm"] = a.RoundingNm } : null,
+                            "readback" => LengthCore.ParseAltiumLength(value),
+                            "to_coord" => LengthCore.NmToCoord(value!.GetValue<long>(), strict),
+                            "from_coord" => LengthCore.CoordToNm(value!.GetValue<long>(), strict),
+                            var op => throw new InvalidDataException("unknown op " + op),
+                        };
+                        results.Add((JsonNode?)new JsonObject { ["result"] = result });
+                    }
+                    catch (LengthException e)
+                    {
+                        results.Add((JsonNode?)new JsonObject { ["code"] = e.Code });
+                    }
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "diff-pairs-plan":
             {
                 // DiffPairCore.Compute (pcb.diff_pairs.plan) for a JSON array of requests; one plan object per request.
@@ -2888,6 +2920,7 @@ static int Usage(int code)
 {
     foreach (var line in OleStreamCommands.UsageLines) Console.Error.WriteLine(line);
     Console.Error.WriteLine("etch work-root-contains [--path PATH ...] [--root DIR ...]");
+    Console.Error.WriteLine("etch length-vectors --vectors JSON");
     Console.Error.WriteLine("etch work-roots-partition [--root DIR ...] [--allowed DIR ...]");
     Console.Error.WriteLine("etch library-output-rules-check --spec JSON");
     Console.Error.WriteLine("etch output-family-check --spec JSON");

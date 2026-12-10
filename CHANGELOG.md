@@ -6,6 +6,15 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Lengths with units, core (H170 U1): `etch_lengths.py` (Python) and `LengthCore.cs` (Etch.ProviderData) parse
+  `<number><unit>` (nm, um, mm, mil, in) to exact integer nm, format nm back to the shortest exact decimal with
+  its unit; bare numbers, floats, unknown units and inexact user text are refused with `BARE_LENGTH`,
+  `FLOAT_QUANTITY`, `LENGTH_UNIT_UNKNOWN`, `LENGTH_SYNTAX`, `QUANTITY_PRECISION`, `LENGTH_OUT_OF_RANGE`. At the
+  Altium boundary nm and Altium coordinates convert by rounding to nearest, ties away from zero (U1B):
+  `format_for_altium` returns the rule text in the board unit, the stored coordinate and `rounding_nm`, and
+  `parse_altium_length` reads Altium text back with rounding; strict variants refuse inexact values
+  (`COORD_UNREPRESENTABLE`). Both twins pass the same 175 vectors (`tests/fixtures/length_vectors.json`). No call
+  site uses them yet.
 - Component key hygiene (OWN-2, H165): sheet book version 0.3.0 (the 0.2.0 schema plus the refusal
   `BOOK_ID_IS_DESIGNATOR` for symbol and sheet_symbol ids equal to their designator); 0.1.x/0.2.0 books plan
   with a non-blocking warning (count + first 5 ids). `schematic.component_links` plan accepts a `designator`
