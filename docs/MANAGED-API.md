@@ -2383,6 +2383,9 @@ widen what a request may do.
   drawings), typed schematic SDK only:
   - `harness.document.create` makes an empty document through Altium's own
     new-document route and can attach it to a project (hash-guarded, rollback).
+    A wiring diagram attaches only to a `.PrjHar`: any other `project_path`
+    is refused before any write with 422 `HARNESS_WIRING_PROJECT_UNSUPPORTED`
+    (leave `project_path` out to keep it a free document).
   - `harness.document.inspect` reads the sheet, object counts and `content`:
     connectors (harness components) with their pins (designator, name, electrical
     end, connected wire ids), wires (vertices, label, primary colour name, the
@@ -2408,9 +2411,14 @@ widen what a request may do.
     reading wire ends and pin wire lists the readback runs the document's
     `DM_ScrapCompile` (and the owning project's `DM_Compile` when that fills no
     wire end); file bytes and the modified flag stay unchanged, and
-    `readback.connectivity_compile` reports what each compile filled. Known
-    issue (HARNESS-WIRE-ENDPOINTS-NULL, open): neither compile fills the ends of
-    wires written by this action, so the readback currently fails and rolls back.
+    `readback.connectivity_compile` reports what each compile filled (a
+    diagnostic). Supported homes: Altium's harness engine connects wire ends
+    only in a WirDoc that belongs to a `.PrjHar` harness project or is a free
+    document (Free Documents); in a `.PrjPcb` or other project they stay
+    unconnected. The apply therefore refuses, before any write, a WirDoc that
+    an open non-`.PrjHar` project holds: 422 `HARNESS_WIRING_PROJECT_UNSUPPORTED`
+    (`details.project_path`, `details.supported`). A WirDoc in no open project
+    is opened as a free document.
   - `etch_for_altium.harness_wiring.plan_from_harnesses` builds the
     `harness.wiring.apply` parameters for two boards from `harness.inspect`
     definitions or from the sheets' harness connectors (`schematic.inspect`

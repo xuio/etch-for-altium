@@ -35,6 +35,18 @@ def test_apply_is_hash_bound_with_backup_rollback_and_idempotence():
     assert '"HARNESS_WIRING_READBACK_MISMATCH"' in body
 
 
+def test_apply_refuses_a_wiring_diagram_outside_a_harness_project_before_any_write():
+    # HARNESS-WIRE-ENDPOINTS-NULL: Altium's harness engine models a WirDoc only in a .PrjHar or as a free
+    # document; in a .PrjPcb its wire ends stay unconnected, so the apply refuses before it touches the file.
+    body = _apply_body()
+    guard = body.index("RequireSupportedWiringProject(UnsupportedWiringProject(path), path);")
+    assert guard < body.index("var before = ReadContent(client, path);") < body.index("File.Copy(path, backup, false);")
+    helper = SOURCE[SOURCE.index("internal static string? UnsupportedWiringProject("):]
+    assert '".PrjHar"' in helper and "DM_LogicalDocuments(project," in helper
+    require = SOURCE[SOURCE.index("internal static void RequireSupportedWiringProject("):]
+    assert '422, "HARNESS_WIRING_PROJECT_UNSUPPORTED"' in require and "Free Documents" in require
+
+
 def test_readback_checks_altiums_connectivity_and_text_positions():
     matches = SOURCE[SOURCE.index("private static List<object> Matches("):]
     assert '"connectivity"' in matches and "actual.End1Connected, actual.End2Connected" in matches

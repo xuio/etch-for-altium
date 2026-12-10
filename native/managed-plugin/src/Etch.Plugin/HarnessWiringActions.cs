@@ -41,6 +41,8 @@ internal static class HarnessWiringActions
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified WirDoc.", new { path });
+        // Altium connects harness wire ends only in a .PrjHar or a free document (HARNESS-WIRE-ENDPOINTS-NULL).
+        RequireSupportedWiringProject(UnsupportedWiringProject(path), path);
 
         // Idempotence: when the saved content already matches, do not touch the file.
         var before = ReadContent(client, path);
@@ -122,6 +124,40 @@ internal static class HarnessWiringActions
     }
 
     private const string Authority = "SCH.ISch_ServerInterfaceHelper.SchObjectFactory(eHarnessComponent/eHarnessPin/eHarnessWire) + ISch_Document.RegisterSchObjectInContainer + IServerDocument.DoSafeFileSave; connectivity read back from ISch_HarnessWire/ISch_HarnessPin after reopen and IDocument.DM_ScrapCompile (project DM_Compile when the scrap compile fills no wire end)";
+
+    /// <summary>The open project file (other than a .PrjHar) that holds <paramref name="path"/>, or null when the
+    /// WirDoc is in a .PrjHar, in Free Documents or in no open project (then Altium opens it as a free document).</summary>
+    internal static string? UnsupportedWiringProject(string path)
+    {
+        if (DXP.GlobalVars.DXPWorkSpace is not { } dxpWorkspace)
+            return null;
+        var workspace = (IWorkspace)(object)dxpWorkspace;
+        for (var projectIndex = 0; projectIndex < workspace.DM_ProjectCount(); projectIndex++)
+        {
+            var project = IWorkspaceHelper.DM_Projects(workspace, projectIndex);
+            var projectPath = project?.DM_ProjectFullPath() ?? "";
+            if (project is null || !Path.GetExtension(projectPath).StartsWith(".Prj", StringComparison.OrdinalIgnoreCase)
+                || Path.GetExtension(projectPath).Equals(".PrjHar", StringComparison.OrdinalIgnoreCase))
+                continue;
+            for (var documentIndex = 0; documentIndex < project.DM_LogicalDocumentCount(); documentIndex++)
+                if (IProjectHelper.DM_LogicalDocuments(project, documentIndex) is { } logical
+                    && string.Equals(logical.DM_FullPath(), path, StringComparison.OrdinalIgnoreCase))
+                    return projectPath;
+        }
+        return null;
+    }
+
+    /// <summary>Refuses (422, before any write) a wiring diagram whose project is not a .PrjHar: Altium's harness
+    /// engine models a WirDoc only in a harness project or in Free Documents; elsewhere its wire ends stay unconnected.</summary>
+    internal static void RequireSupportedWiringProject(string? projectPath, string path)
+    {
+        if (projectPath is null || Path.GetExtension(projectPath).Equals(".PrjHar", StringComparison.OrdinalIgnoreCase))
+            return;
+        throw new ApiException(422, "HARNESS_WIRING_PROJECT_UNSUPPORTED",
+            "Altium connects harness wires only in a wiring diagram that belongs to a .PrjHar harness project or is a free document (Free Documents); "
+            + $"{Path.GetFileName(projectPath)} is not a harness project.",
+            new { path, project_path = projectPath, supported = new[] { ".PrjHar", "Free Documents" } });
+    }
 
     private static (ConnectorSpec[] Connectors, WireSpec[] Wires) Parse(JsonElement parameters)
     {

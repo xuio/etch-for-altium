@@ -108,7 +108,15 @@ which always share one version number.
 
 ### Fixed
 
-- `harness.wiring.apply` readback compiles the reopened document before it reads wire ends (`DM_ScrapCompile`, project `DM_Compile` as fallback) with bytes and modified flag unchanged, and reports `readback.connectivity_compile`. This is a diagnostic, not a fix: HARNESS-WIRE-ENDPOINTS-NULL is still open (live, neither compile fills the wire ends, so the readback still fails with `HARNESS_WIRING_READBACK_MISMATCH` and rolls back).
+- Harness wiring (HARNESS-WIRE-ENDPOINTS-NULL, closed): `harness.wiring.apply` failed its readback with
+  `HARNESS_WIRING_READBACK_MISMATCH` (wire ends and pin wire lists empty) for a wiring diagram inside a `.PrjPcb`.
+  Altium's harness engine connects wire ends only in a wiring diagram that belongs to a `.PrjHar` harness project or
+  is a free document (Free Documents); in any other project the ends stay unconnected. `harness.wiring.apply` now
+  refuses such a WirDoc before any write, and `harness.document.create` refuses `kind: wiring-diagram` with a
+  `project_path` that is not a `.PrjHar`, both with 422 `HARNESS_WIRING_PROJECT_UNSUPPORTED` (details name the
+  project and the supported homes). Create the WirDoc without `project_path` (a free document);
+  `examples/test-boards/audio4/build_system.py` does so now. The readback still compiles the reopened document
+  first and reports `readback.connectivity_compile` (a diagnostic; a free document needs no compile).
 - PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
   ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
   places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
