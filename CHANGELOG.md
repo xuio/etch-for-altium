@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch_for_altium.design` (1.9.0, IR-1): typed Python design source (Part, Module, Net, Interface, Board,
+  quantity helpers; floats rejected) and `compile_design`/`compile_file` to canonical IR (parts, netlist in the book
+  `expected_netlist` row format, hierarchy, content hash, address -> file:line source map). Offline checks: pin
+  unconnected without nc(), single-member net, duplicate net name, net name conflict, duplicate address/designator;
+  source lint refuses file/clock/random/network imports and float literals. Example: examples/test-boards/bench1.
 - `dblib.create.apply` (gap LB1): creates a NEW local .DbLib through the public SDK (IClient.OpenNewDocument ->
   IDatabaseLibDocument.SetConnectionString with ACE OLEDB 16.0 on an existing Access file guarded by `if_hash`; mode
   `export_from_intlib` adds records through the IntLib export calls), saves, closes and reads it back through

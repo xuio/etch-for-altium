@@ -1,0 +1,456 @@
+{
+ "book_sha256": "9832c337f3a1ac3c701b5fb100a08c932f2712c935e0d23cf13ff8365cc27572",
+ "expected_netlist": [
+  {
+   "members": [
+    "sheet:MCU::C10.2",
+    "sheet:MCU::C11.2",
+    "sheet:MCU::C5.2",
+    "sheet:MCU::C6.2",
+    "sheet:MCU::C7.2",
+    "sheet:MCU::C8.2",
+    "sheet:MCU::C9.2",
+    "sheet:MCU::LED1.1",
+    "sheet:MCU::LED2.1",
+    "sheet:MCU::R5.2",
+    "sheet:MCU::R6.2",
+    "sheet:MCU::U1.1",
+    "sheet:MCU::U1.24",
+    "sheet:MCU::U1.36",
+    "sheet:MCU::U1.48",
+    "sheet:MCU::U1.9",
+    "sheet:MCU::X2.1",
+    "sheet:POWER::C3.2",
+    "sheet:POWER::C4.2",
+    "sheet:POWER::U2.5",
+    "sheet:TOP::C1.2",
+    "sheet:TOP::R3.2",
+    "sheet:TOP::R4.2",
+    "sheet:TOP::U4.5",
+    "sheet:TOP::U5.8",
+    "sheet:TOP::X3.1"
+   ],
+   "net": "+3V3",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::R7.2",
+    "sheet:MCU::U1.44"
+   ],
+   "net": "BOOT0",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:TOP::R1.2",
+    "sheet:TOP::X1.2"
+   ],
+   "net": "CC1",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:TOP::R2.2",
+    "sheet:TOP::X1.3"
+   ],
+   "net": "CC2",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::C10.1",
+    "sheet:MCU::C11.1",
+    "sheet:MCU::C12.1",
+    "sheet:MCU::C13.1",
+    "sheet:MCU::C14.1",
+    "sheet:MCU::C5.1",
+    "sheet:MCU::C6.1",
+    "sheet:MCU::C7.1",
+    "sheet:MCU::C8.1",
+    "sheet:MCU::C9.1",
+    "sheet:MCU::R7.1",
+    "sheet:MCU::S1.1",
+    "sheet:MCU::U1.23",
+    "sheet:MCU::U1.35",
+    "sheet:MCU::U1.47",
+    "sheet:MCU::U1.49",
+    "sheet:MCU::U1.8",
+    "sheet:MCU::X2.5",
+    "sheet:MCU::Y1.2",
+    "sheet:MCU::Y1.4",
+    "sheet:POWER::C2.1",
+    "sheet:POWER::C3.1",
+    "sheet:POWER::C4.1",
+    "sheet:POWER::U2.2",
+    "sheet:TOP::C1.1",
+    "sheet:TOP::R1.1",
+    "sheet:TOP::R2.1",
+    "sheet:TOP::U3.2",
+    "sheet:TOP::U4.2",
+    "sheet:TOP::U5.4",
+    "sheet:TOP::U5.5",
+    "sheet:TOP::U5.6",
+    "sheet:TOP::U5.7",
+    "sheet:TOP::X1.4",
+    "sheet:TOP::X1.5",
+    "sheet:TOP::X3.4"
+   ],
+   "net": "GND",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.42",
+    "sheet:TOP::R4.1",
+    "sheet:TOP::U4.3",
+    "sheet:TOP::U4.4",
+    "sheet:TOP::U5.2",
+    "sheet:TOP::X3.3"
+   ],
+   "net": "I2C.SCL",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.43",
+    "sheet:TOP::R3.1",
+    "sheet:TOP::U4.1",
+    "sheet:TOP::U4.6",
+    "sheet:TOP::U5.1",
+    "sheet:TOP::X3.2"
+   ],
+   "net": "I2C.SDA",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::R10.1",
+    "sheet:MCU::U1.18"
+   ],
+   "net": "LED_G",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::R11.1",
+    "sheet:MCU::U1.19"
+   ],
+   "net": "LED_R",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::C12.2",
+    "sheet:MCU::R6.1",
+    "sheet:MCU::S1.2",
+    "sheet:MCU::U1.7",
+    "sheet:MCU::X2.4"
+   ],
+   "net": "NRST",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::LED1.2",
+    "sheet:MCU::R10.2"
+   ],
+   "net": "NetLED1_2",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::LED2.2",
+    "sheet:MCU::R11.2"
+   ],
+   "net": "NetLED2_2",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.10"
+   ],
+   "net": "NetU1_10",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.11"
+   ],
+   "net": "NetU1_11",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.12"
+   ],
+   "net": "NetU1_12",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.13"
+   ],
+   "net": "NetU1_13",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.14"
+   ],
+   "net": "NetU1_14",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.15"
+   ],
+   "net": "NetU1_15",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.16"
+   ],
+   "net": "NetU1_16",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.17"
+   ],
+   "net": "NetU1_17",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.2"
+   ],
+   "net": "NetU1_2",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.20"
+   ],
+   "net": "NetU1_20",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.21"
+   ],
+   "net": "NetU1_21",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.22"
+   ],
+   "net": "NetU1_22",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.25"
+   ],
+   "net": "NetU1_25",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.26"
+   ],
+   "net": "NetU1_26",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.27"
+   ],
+   "net": "NetU1_27",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.28"
+   ],
+   "net": "NetU1_28",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.29"
+   ],
+   "net": "NetU1_29",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.3"
+   ],
+   "net": "NetU1_3",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.30"
+   ],
+   "net": "NetU1_30",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.31"
+   ],
+   "net": "NetU1_31",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.38"
+   ],
+   "net": "NetU1_38",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.39"
+   ],
+   "net": "NetU1_39",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.4"
+   ],
+   "net": "NetU1_4",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.40"
+   ],
+   "net": "NetU1_40",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.41"
+   ],
+   "net": "NetU1_41",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.45"
+   ],
+   "net": "NetU1_45",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.46"
+   ],
+   "net": "NetU1_46",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:POWER::U2.4"
+   ],
+   "net": "NetU2_4",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:TOP::U5.3"
+   ],
+   "net": "NetU5_3",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::C13.2",
+    "sheet:MCU::U1.5",
+    "sheet:MCU::Y1.1"
+   ],
+   "net": "OSC_IN",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::C14.2",
+    "sheet:MCU::U1.6",
+    "sheet:MCU::Y1.3"
+   ],
+   "net": "OSC_OUT",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::R9.1",
+    "sheet:MCU::U1.37"
+   ],
+   "net": "SWCLK",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::R9.2",
+    "sheet:MCU::X2.3"
+   ],
+   "net": "SWCLK_X",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::R8.1",
+    "sheet:MCU::U1.34"
+   ],
+   "net": "SWDIO",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::R8.2",
+    "sheet:MCU::X2.2"
+   ],
+   "net": "SWDIO_X",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::U1.32",
+    "sheet:TOP::U3.3",
+    "sheet:TOP::U3.4",
+    "sheet:TOP::X1.7"
+   ],
+   "net": "USB_D_N",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:MCU::R5.1",
+    "sheet:MCU::U1.33",
+    "sheet:TOP::U3.1",
+    "sheet:TOP::U3.6",
+    "sheet:TOP::X1.6"
+   ],
+   "net": "USB_D_P",
+   "scope": "project"
+  },
+  {
+   "members": [
+    "sheet:POWER::C2.2",
+    "sheet:POWER::U2.1",
+    "sheet:POWER::U2.3",
+    "sheet:TOP::U3.5",
+    "sheet:TOP::X1.1"
+   ],
+   "net": "VBUS",
+   "scope": "project"
+  }
+ ],
+ "source": "Bench1.book.json expected_netlist (BENCH1 drawn book, extracted 2026-12-10)"
+}
