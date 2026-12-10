@@ -2307,7 +2307,7 @@
     },
     {
       "action": "outjob.outputs.apply",
-      "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families (netlist, report, validation, print, mcad; typed settings written to the configuration record and read back) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
+      "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families (netlist, report, validation, print, mcad, export; typed settings written to the configuration record and read back) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
       "effect": "write-design",
       "family": "output",
       "maturity": "available",
@@ -2323,7 +2323,7 @@
     },
     {
       "action": "outjob.outputs.plan",
-      "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families with a type and typed settings (netlist: 20 netlisters; report: single pin nets, cross reference, hierarchy, board stack, test points; validation: DRC, ERC, differences, footprint comparison, BOM checks, configuration compliance, component states; print: assembly, PCB, drill, final, mask and plane prints, PCB 3D, 3D PDF and harness prints to PDF; mcad: Parasolid, VRML, IDF, AutoCAD DXF/DWG): create the OutJob, attach it, bind the project, add or enable outputs, set settings; empty when nothing is missing. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
+      "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families with a type and typed settings (netlist: 20 netlisters; report: single pin nets, cross reference, hierarchy, board stack, test points; validation: DRC, ERC, differences, footprint comparison, BOM checks, configuration compliance, component states; print: assembly, PCB, drill, final, mask and plane prints, PCB 3D, 3D PDF and harness prints to PDF; mcad: Parasolid, VRML, IDF, AutoCAD DXF/DWG; export: Ansys EDB, Save As/Export PCB and Schematic, defaults only, settings refused; report also GOST BOM): create the OutJob, attach it, bind the project, add or enable outputs, set settings; empty when nothing is missing. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
       "effect": "read",
       "family": "output",
       "maturity": "available",
