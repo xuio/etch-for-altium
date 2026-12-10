@@ -5,6 +5,15 @@ which always share one version number.
 
 ## Unreleased
 
+### Fixed
+- Rule scopes (B17, B18 input side; H169/H170): `pcb.rules.apply`, `design.pcb.apply` and the MCAD height-zone
+  rule never store an invalid scope again. Unit-suffixed lengths (mm, mil, um, in) are parsed to whole nm and
+  written as bare numbers in the board unit (exact in mm; on a mil board rounded to Altium's 0.0001 mil, never
+  refused); the reply echoes `scope1`/`scope2` `{input, stored, rounding_nm}` and `board_unit`. A bare region
+  length is refused (`RULE_SCOPE_UNIT_REQUIRED`), as are unknown units, sub-nm lengths and scopes AD26 rejects
+  (`RULE_SCOPE_INVALID` with line/char), all before any backup or change. `design.pcb.plan` compares rule scopes
+  in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
+
 ### Added
 - Component key hygiene (OWN-2, H165): sheet book version 0.3.0 (the 0.2.0 schema plus the refusal
   `BOOK_ID_IS_DESIGNATOR` for symbol and sheet_symbol ids equal to their designator); 0.1.x/0.2.0 books plan

@@ -4181,7 +4181,7 @@
     },
     {
       "action": "pcb.rules.apply",
-      "description": "Create, replace or remove typed scalar design rules; save/reopen readback and rollback; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags.",
+      "description": "Create, replace or remove typed scalar design rules; save/reopen readback and rollback; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags; scopes take unit-suffixed lengths stored as bare board-unit numbers (rounding_nm echoed) and are checked before any change (RULE_SCOPE_INVALID, RULE_SCOPE_UNIT_REQUIRED, RULE_SCOPE_LENGTH_SYNTAX, RULE_SCOPE_UNIT_UNKNOWN, RULE_SCOPE_BOARD_UNIT_UNKNOWN).",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",

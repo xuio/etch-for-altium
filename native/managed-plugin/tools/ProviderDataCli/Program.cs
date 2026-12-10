@@ -213,6 +213,36 @@ static int Run(string[] args)
                 }
                 return 0;
             }
+            case "pcb-rule-scope-normalize":
+            {
+                // PcbRuleScopeCore.Normalize for every row of spec [{"scope", "board_unit"}] -> [{stored, failure}].
+                var rows = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray();
+                var results = new JsonArray();
+                foreach (var row in rows)
+                {
+                    var result = PcbRuleScopeCore.Normalize(row?["scope"]?.GetValue<string>(), row?["board_unit"]?.GetValue<string>());
+                    results.Add(new JsonObject
+                    {
+                        ["stored"] = result.Stored, ["rounding_nm"] = result.RoundingNm,
+                        ["failure"] = result.Failure is not { } failure ? null : new JsonObject
+                        {
+                            ["code"] = failure.Code, ["position"] = failure.Position, ["token"] = failure.Token, ["message"] = failure.Message,
+                        },
+                    });
+                }
+                Console.WriteLine(results.ToJsonString());
+                return 0;
+            }
+            case "pcb-rule-scope-same":
+            {
+                // DesignPlanCore.SameRuleScope for every row [{"path", "before", "after", "board_unit"}] -> [bool] (B17FIX2 drift).
+                var rows = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray();
+                var results = new JsonArray();
+                foreach (var row in rows)
+                    results.Add(DesignPlanCore.SameRuleScope(row!["path"]!.GetValue<string>(), row["before"], row["after"], row["board_unit"]?.GetValue<string>()));
+                Console.WriteLine(results.ToJsonString());
+                return 0;
+            }
             case "pcb-query-precheck":
             {
                 // PcbQueryPrecheckCore.Check for every string of spec {"expressions": [...]}; null = passes.

@@ -410,7 +410,8 @@ internal static class McadActions
                 ?? throw new ApiException(422, "RULE_CREATE_FAILED", id);
             var max = row.GetProperty("max_height_nm").GetInt64();
             var min = row.TryGetProperty("min_height_nm", out var minValue) ? minValue.GetInt64() : 0;
-            PcbRuleActions.Configure(limit, JsonSerializer.SerializeToElement(new
+            // B17FIX: the same scope check as pcb.rules.apply before the rule is configured.
+            PcbRuleActions.Configure(limit, PcbRuleActions.PrepareScopes(board, JsonSerializer.SerializeToElement(new
             {
                 name = name + "_Height",
                 kind = "max-min-height",
@@ -425,7 +426,7 @@ internal static class McadActions
                     max_nm = max,
                     preferred_nm = max
                 }
-            }, JsonOptions.Default), "max-min-height", board);
+            }, JsonOptions.Default)).Spec, "max-min-height", board);
             board.AddPCBObject(limit);
         }
         return ids.Count;

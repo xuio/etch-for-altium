@@ -294,6 +294,16 @@ internal static class DesignPcbStateActions
                 ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", input.Path);
             if (ruleResources.Length > 0)
                 PcbRuleSystem.RequireClassic(board, "design.pcb.apply", input.Path);
+            // B17: scopes normalized to the board unit and validated natively before the first native mutation.
+            var ruleScopes = ruleResources.Select(resource => resource["spec"]!.AsObject()).ToDictionary(
+                spec => Required(spec, "name"),
+                spec => PcbRuleActions.PrepareScopes(board, JsonSerializer.SerializeToElement(new JsonObject
+                {
+                    ["name"] = Required(spec, "name"),
+                    ["scope1"] = Required(spec, "scope1"),
+                    ["scope2"] = Required(spec, "scope2")
+                }, JsonOptions.Default)).Spec,
+                StringComparer.OrdinalIgnoreCase);
             journal["status"] = "mutating";
             StampWrite(journalPath, journal);
             server.PreProcess();
@@ -308,7 +318,7 @@ internal static class DesignPcbStateActions
                 DeleteClasses(board, classDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
                 ApplyClasses(board, server, classResources, desiredIndex, () => Fault(ref setters, faultAfter));
                 ApplyRooms(board, server, roomResources, desiredIndex, observedIndex, () => Fault(ref setters, faultAfter));
-                ApplyRules(board, server, ruleResources, () => Fault(ref setters, faultAfter));
+                ApplyRules(board, server, ruleResources, ruleScopes, () => Fault(ref setters, faultAfter));
                 if (operationAddresses.Contains("pcb/layer-stack/physical"))
                 {
                     ApplyStackTopology(board, desiredLayers!, () => Fault(ref setters, faultAfter));
@@ -687,7 +697,7 @@ internal static class DesignPcbStateActions
     private static string ClassKey(PCB.IPCB_ObjectClass value) =>
         ((int)PCB.IPCB_ObjectClassHelper.GetState_MemberKind(value)).ToString() + ":" + (value.GetState_Name() ?? "");
 
-    private static void ApplyRules(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, Action setter)
+    private static void ApplyRules(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, IReadOnlyDictionary<string, JsonElement> scopes, Action setter)
     {
         var existing = PcbRuleActions.Rules(board).ToDictionary(value => value.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase);
         foreach (var resource in resources)
@@ -714,8 +724,8 @@ internal static class DesignPcbStateActions
             {
                 ["name"] = name,
                 ["kind"] = kindName,
-                ["scope1"] = Required(spec, "scope1"),
-                ["scope2"] = Required(spec, "scope2"),
+                ["scope1"] = scopes[name].GetProperty("scope1").GetString(),
+                ["scope2"] = scopes[name].GetProperty("scope2").GetString(),
                 ["enabled"] = spec["enabled"]!.DeepClone(),
                 ["comment"] = value.GetState_Comment() ?? "",
                 ["properties"] = spec["constraints"]!.DeepClone()

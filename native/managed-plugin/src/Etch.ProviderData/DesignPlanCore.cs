@@ -52,6 +52,8 @@ public static class DesignPlanCore
             (observed, imported) = ProjectStateCore.Overlay(observed, ProjectStateCore.Validate(state));
         bool Declared(string type) => DeclaredOwnership(type) && !(state is not null && ProjectStateCore.IsStateBacked(type));
         bool CanAdopt(string type) => Adoptable(type) || (state is not null && ProjectStateCore.IsStateBacked(type));
+        // B17FIX2: rule scopes compare in normalized form with the observed board unit (suffixed desired vs bare stored).
+        var boardUnit = observed.TryGetValue("pcb/document/main", out var document) ? document["spec"]?["units"]?.GetValue<string>() : null;
         var granted = ApprovalKeys(grantedApprovals ?? []);
         var operations = new JsonArray();
         var blockers = new JsonArray();
@@ -64,7 +66,7 @@ public static class DesignPlanCore
             if (after["resource_type"]?.GetValue<string>() == "polygon-manager" && before is null
                 && (after["spec"]?["order"] as JsonArray)?.Count == 0)
                 continue;
-            var changes = Changes(before, after);
+            var changes = Changes(before, after, boardUnit);
             // observe -> managed with nothing else changed is an adopt (ADOPT-NOOP): a metadata-only op that stores
             // ownership, never a silent 0-op. A family whose ownership the writer cannot store is refused below.
             // A declared-ownership family (component, polygon, polygon-manager, layer-stack) is never an adopt: its "managed" only authorizes this plan's writes.
@@ -342,6 +344,16 @@ public static class DesignPlanCore
     // the same native length and are no change (the Python twin design_plan._same_native_length agrees).
     internal const long HalfNativeUnitNm = 1;
 
+    // B17FIX2: a rule scope is stored by Altium as bare numbers in the board unit, desired state carries unit-suffixed
+    // lengths (H169/H170); both sides normalized with the board unit (bare = already board unit) and equal are no change.
+    public static bool SameRuleScope(string path, JsonNode? before, JsonNode? after, string? boardUnit) =>
+        boardUnit is not null && path is "/spec/scope1" or "/spec/scope2"
+        && before is JsonValue left && after is JsonValue right
+        && left.TryGetValue<string>(out var stored) && right.TryGetValue<string>(out var desired)
+        && PcbRuleScopeCore.Normalize(stored, boardUnit, bareIsBoardUnit: true).Stored is { } a
+        && PcbRuleScopeCore.Normalize(desired, boardUnit, bareIsBoardUnit: true).Stored is { } b
+        && string.Equals(a, b, StringComparison.Ordinal);
+
     internal static bool SameNativeLength(string path, JsonNode? before, JsonNode? after)
     {
         if (!path.Split('/').Any(segment => segment.EndsWith("_nm", StringComparison.Ordinal)))
@@ -412,8 +424,9 @@ public static class DesignPlanCore
         return values;
     }
 
-    private static JsonArray Changes(JsonObject? before, JsonObject after)
+    private static JsonArray Changes(JsonObject? before, JsonObject after, string? boardUnit = null)
     {
+        var scopeUnit = after["resource_type"]?.GetValue<string>() == "rule" ? boardUnit : null;
         var ignored = after["ignore_changes"]?.AsArray().Select(value => value!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
         // A keepout's native identity (UnionIndex/UniqueID provenance) is provider-owned: the writer derives it from the
         // address and never reads it, so a difference there is no change (the Python twin design_plan agrees).
@@ -435,21 +448,22 @@ public static class DesignPlanCore
         if (after["resource_type"]?.GetValue<string>() == "component" && after["spec"]?["primitive_lock"] is null)
             ignored.Add("/spec/primitive_lock");
         var changes = new JsonArray();
-        Walk("/spec", before?["spec"], after["spec"], ignored, changes);
+        Walk("/spec", before?["spec"], after["spec"], ignored, changes, scopeUnit);
         Walk("/altium", before?["altium"], after["altium"], ignored, changes);
         return changes;
     }
 
-    private static void Walk(string path, JsonNode? before, JsonNode? after, HashSet<string> ignored, JsonArray changes)
+    private static void Walk(string path, JsonNode? before, JsonNode? after, HashSet<string> ignored, JsonArray changes, string? scopeUnit = null)
     {
         if (ignored.Any(value => path == value || path.StartsWith(value + "/", StringComparison.Ordinal)))
             return;
-        if (JsonNode.DeepEquals(before, after) || SameNativeLength(path, before, after) || SameLayerName(path, before, after))
+        if (JsonNode.DeepEquals(before, after) || SameNativeLength(path, before, after) || SameLayerName(path, before, after)
+            || SameRuleScope(path, before, after, scopeUnit))
             return;
         if (before is JsonObject left && after is JsonObject right)
         {
             foreach (var key in left.Select(pair => pair.Key).Union(right.Select(pair => pair.Key), StringComparer.Ordinal).Order(StringComparer.Ordinal))
-                Walk(path + "/" + Escape(key), left[key], right[key], ignored, changes);
+                Walk(path + "/" + Escape(key), left[key], right[key], ignored, changes, scopeUnit);
             return;
         }
         if (before is JsonArray leftArray && after is JsonArray rightArray && leftArray.Count == rightArray.Count)
