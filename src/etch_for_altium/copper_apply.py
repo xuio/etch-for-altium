@@ -10,7 +10,8 @@ The plan is the three-way plan from :mod:`copper_ir`. This module is the host-si
 5. the touched nets' normalized hashes must equal desired, else the native backup is restored byte-exactly;
 6. DRC (H172): ``drc_mode="report"`` (default) keeps the verified write and lists the new DRC rows per rule, mapped
    to IR members where the descriptor names their geometry; ``drc_mode="gate"`` restores the backup when a new row
-   is not covered by the IR's ``accepted_drc`` list (or exceeds ``drc_allowed_new``). Integrity failures (verify,
+   is not covered by the IR's ``accepted_drc`` list (or exceeds ``drc_allowed_new``) and its class blocks (H177:
+   silk and same-net / pad-pad mask rows never block, a via/track-to-other-net-pad mask sliver does). Integrity failures (verify,
    stale input, native error) roll back in both modes;
 7. only then the last-applied state and the receipt are written; the receipt names the one-command restore
    (:func:`restore`). ``adopt`` resolutions are IR-only.
@@ -292,16 +293,46 @@ def accepted_present(native_drc: dict[str, Any], accepted: list[dict[str, Any]])
     return out
 
 
+def _squash(text: Any) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(text or "").casefold())
+
+
+# Row classes (H173 amended by H177): only ``rule`` and ``mask_cross_net`` / ``mask_unclassified`` rows block in gate.
+NONBLOCKING_DRC_CLASSES = ("silk", "mask_other")
+
+
+def drc_row_class(native_row: dict[str, Any]) -> str:
+    """Class of a native DRC row, from the rule name or else the descriptor (a renamed rule keeps Altium's descriptor
+    text): ``silk`` (silk-to-silk / silk-to-solder-mask), ``mask_cross_net`` (a minimum solder mask sliver between a
+    via, track or arc and a pad of another net; an unnetted pad is another net), ``mask_other`` (any other mask sliver
+    pair: same net, pad-pad, via-via), ``mask_unclassified`` (a mask sliver row without both objects: blocks, fail
+    closed), ``rule`` (every other rule)."""
+    rule, text = _squash(native_row.get("rule")), _squash(native_row.get("descriptor"))
+    if rule.startswith("silkto") or text.startswith("silkto"):
+        return "silk"
+    if "soldermasksliver" not in rule and not text.startswith("minimumsoldermasksliver"):
+        return "rule"
+    prims = [p for p in native_row.get("primitives") or [] if isinstance(p, dict)]
+    kinds = [str(p.get("kind") or "").lower() for p in prims]
+    if len(prims) < 2 or not all(kinds):
+        return "mask_unclassified"
+    copper = [p for p, k in zip(prims, kinds) if k in ("via", "track", "arc")]
+    pads = [p for p, k in zip(prims, kinds) if k == "pad"]
+    return "mask_cross_net" if any((c.get("net") or None) != (p.get("net") or None) for c in copper for p in pads) else "mask_other"
+
+
 def drc_report(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]], accepted: list[dict[str, Any]],
                mode: str) -> dict[str, Any] | None:
     """The new DRC rows grouped per rule (complete counts from the native added_by_rule, first rows with their IR
-    members), the accepted-list matches and whether ``gate`` refuses. Offline: no bridge."""
+    members and class), the accepted-list matches and the rows ``gate`` refuses on (``blocking_count``: unaccepted rows
+    whose class blocks, plus rows past the native cap). Offline: no bridge."""
     if native_drc is None:
         return None
     written = [(row["address"], m, row.get("net")) for row in nets for m in row["add_members"]]
     rows = []; components = []
     for native_row in native_drc.get("added") or []:
-        row = {"rule": native_row.get("rule"), "descriptor": native_row.get("descriptor")}
+        row = {"rule": native_row.get("rule"), "descriptor": native_row.get("descriptor"), "class": drc_row_class(native_row)}
+        row["blocks"] = row["class"] not in NONBLOCKING_DRC_CLASSES
         row["members"], reason = map_drc_row(native_row, written)
         if reason:
             row["unmapped"] = reason
@@ -324,7 +355,8 @@ def drc_report(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]], ac
     added = int(native_drc.get("added_count", len(rows)))
     complete = not native_drc.get("capped") and len(rows) >= added
     return {"mode": mode, "before": native_drc.get("before"), "after": native_drc.get("after"), "added_count": added,
-            "by_rule": by_rule, "unaccepted_count": len(unaccepted) + (added - len(rows)), "complete": complete,
+            "by_rule": by_rule, "unaccepted_count": len(unaccepted) + (added - len(rows)),
+            "blocking_count": sum(1 for r in unaccepted if r["blocks"]) + (added - len(rows)), "complete": complete,
             "capped": bool(native_drc.get("capped")),
             "accepted": [{**entry, "matched": n, "present": p} for entry, n, p in zip(accepted, matched, present)],
             "accepted_unmatched": [entry for entry, n, p in zip(accepted, matched, present) if n == 0 and not p],
@@ -403,10 +435,10 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
     report = drc_report(native.get("drc"), nets, accepted, drc_mode) if nets else None
     if report is not None and drc_mode == "gate":
         report["allowed_new"] = drc_allowed_new or 0
-        if not report["complete"] or report["unaccepted_count"] > (drc_allowed_new or 0):
+        if not report["complete"] or report["blocking_count"] > (drc_allowed_new or 0):
             rollback = _rollback(bridge, path, native)
             raise CopperApplyError("COPPER_DRC_REGRESSION",
-                                   f"gate: {report['unaccepted_count']} new DRC row(s) not in accepted_drc"
+                                   f"gate: {report['blocking_count']} blocking new DRC row(s) not in accepted_drc"
                                    f"{'' if report['complete'] else ' (incomplete DRC delta)'}; the original file was restored",
                                    {"drc": report, "rollback": rollback})
     work = Path(work_dir); stem = plan_hash.removeprefix("sha256:")[:16]
