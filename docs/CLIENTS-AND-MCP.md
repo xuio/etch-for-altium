@@ -108,7 +108,7 @@ Without these variables the server uses the same etch configuration as the CLI
 host tools alike.
 
 The default **hybrid** surface lists 16 tools (about 2.2k tokens of tool
-definitions instead of about 14.7k for the full set; `test_mcp_hybrid_surface.py`
+definitions instead of about 16.5k for the full set; `test_mcp_hybrid_surface.py`
 keeps these figures within 10 % of the measured size):
 
 - Direct daily tools, each the twin of a CLI verb with a compact JSON result and

@@ -76,6 +76,8 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- The full MCP profile is now about 16.5k tokens (was documented as 14.7k; `etch_copper_preview` grew it). The
+  figure in docs/CLIENTS-AND-MCP.md and the `etch mcp install --all-tools` help is updated (VIEW-1A3).
 - `schematic.apply` harness connectors now place their type label (the harness type text) instead of
   leaving it at the sheet origin (0,0): an explicit `type_label_at_internal` wins; an `update` keeps the
   placed label's offset from the connector (and the connector location when it names none); otherwise the
