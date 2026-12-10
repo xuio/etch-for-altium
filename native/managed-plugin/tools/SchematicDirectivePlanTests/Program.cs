@@ -301,6 +301,58 @@ Case("keeploc_transform_plan_unmirrors_a_mirrored_part_first", () =>
 Case("keeploc_transform_plan_unchanged_is_empty", () => SchematicComponentUpdate.TransformPlan(180, true, 180, true).Count == 0);
 Case("keeploc_transform_plan_set_only_mirror_fails_closed", () => RunPlan(90, true, SchematicComponentUpdate.TransformPlan(90, true, 0, false), toggle: false).Failed);
 
+// KEEPLOC-JUST: an update keeps the text justification wherever it keeps the offset and the mirror stays (the
+// reset un-mirror/re-mirror and the orient steps must not change it); an update that changes the mirror leaves
+// it to Altium's one native Mirror (KEEPLOC-LIVE K3: BottomLeft 0 -> BottomRight 2, the text mirrors with its
+// offset); a named justification always wins.
+var justText = new SchematicComponentUpdate.Text(6300, 4200, 0, true, false, 2);
+var justAuto = new SchematicComponentUpdate.Text(6290, 4350, 0, true, true, 6);
+var justPlaced = new SchematicComponentUpdate.Existing(6000, 4000, 90, true, "R9", "10k", 1, justText, justAuto);
+int? Just(JsonElement merged, string name) => merged.GetProperty(name).TryGetProperty("justification", out var value) ? value.GetInt32() : null;
+Case("keepjust_comment_only_keeps_justification", () =>
+{
+    var merged = SchematicComponentUpdate.Merge(Props("""{"comment":"22k"}"""), justPlaced);
+    return Just(merged, "designator_text") == 2 && Just(merged, "comment_text") == 6;
+});
+Case("keepjust_rotate_only_keeps_justification", () =>
+{
+    // Mirrored rot 90 -> mirrored rot 270: the plan un-mirrors and re-mirrors; the manual text keeps its value,
+    // the auto-positioned one is placed by Altium (no offset, no justification).
+    var merged = SchematicComponentUpdate.Merge(Props("""{"rotation":270}"""), justPlaced);
+    return Just(merged, "designator_text") == 2 && Just(merged, "comment_text") is null;
+});
+Case("keepjust_unmirror_follows_native_mirror", () =>
+{
+    var merged = SchematicComponentUpdate.Merge(Props("""{"mirrored":false}"""), justPlaced);
+    var text = merged.GetProperty("designator_text");
+    return text.TryGetProperty("offset_internal", out _) && Just(merged, "designator_text") is null && Just(merged, "comment_text") is null;
+});
+Case("keepjust_mirror_on_follows_native_mirror", () =>
+{
+    var flat = justPlaced with { Mirrored = false, Rotation = 0 };
+    return Just(SchematicComponentUpdate.Merge(Props("""{"mirrored":true}"""), flat), "designator_text") is null
+        && Just(SchematicComponentUpdate.Merge(Props("""{"mirrored":false}"""), flat), "designator_text") == 2;
+});
+Case("keepjust_named_justification_wins_mirror_on_off", () =>
+    Just(SchematicComponentUpdate.Merge(Props("""{"mirrored":false,"designator_text":{"justification":5}}"""), justPlaced), "designator_text") == 5
+    && Just(SchematicComponentUpdate.Merge(Props("""{"mirrored":true,"designator_text":{"justification":0}}"""), justPlaced with { Mirrored = false }), "designator_text") == 0
+    && Just(SchematicComponentUpdate.Merge(Props("""{"rotation":0,"comment_text":{"justification":8}}"""), justPlaced), "comment_text") == 8);
+Case("keepjust_unknown_justification_kept_absent", () =>
+    Just(SchematicComponentUpdate.Merge(Props("""{"comment":"x"}"""), justPlaced with { DesignatorText = justText with { Justification = null } }), "designator_text") is null);
+Case("keepjust_justification_range", () => SchematicComponentUpdate.Justification(Props("""{"justification":8}"""), "designator_text") == 8
+    && SchematicComponentUpdate.Justification(Props("""{"visible":true}"""), "designator_text") is null
+    && Code(() => SchematicComponentUpdate.Justification(Props("""{"justification":9}"""), "designator_text")) == "INVALID_ATTACHED_TEXT_JUSTIFICATION"
+    && Code(() => SchematicComponentUpdate.Justification(Props("""{"justification":-1}"""), "comment_text")) == "INVALID_ATTACHED_TEXT_JUSTIFICATION"
+    && Code(() => SchematicComponentUpdate.Justification(Props("""{"justification":"left"}"""), "comment_text")) == "INVALID_ATTACHED_TEXT_JUSTIFICATION");
+Case("keepjust_readback_checks_justification", () =>
+{
+    var spec = Props("""{"designator_text":{"justification":2},"comment_text":{"visible":false}}""");
+    var good = Props("""{"designator_text":{"justification":2},"comment_text":{"justification":7}}""");
+    var bad = Props("""{"designator_text":{"justification":0},"comment_text":{"justification":7}}""");
+    return SchematicComponentUpdate.JustificationMatches(spec, good) && !SchematicComponentUpdate.JustificationMatches(spec, bad)
+        && SchematicComponentUpdate.JustificationMatches(Props("""{}"""), bad);
+});
+
 Console.WriteLine(string.Join("\n", failed.Select(f => "FAILED " + f)));
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed }));
 return failed.Count == 0 ? 0 : 1;

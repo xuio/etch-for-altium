@@ -1738,6 +1738,17 @@ widen what a request may do.
   against the state it must leave (422 `SCHEMATIC_COMPONENT_MIRROR_FAILED`, rolled back). An explicit text
   `offset_internal` sets Autoposition false, so a later native rotate/mirror keeps the offset; the post-save
   readback checks the merged fields, and the designator/comment text records report `autoposition`.
+- Text justification on a component `update` (KEEPLOC-JUST): `designator_text`/`comment_text` take an optional
+  `justification`, the native TTextJustification index 0..8 (0 BottomLeft, 1 BottomCenter, 2 BottomRight,
+  3 CenterLeft, 4 Center, 5 CenterRight, 6 TopLeft, 7 TopCenter, 8 TopRight; anything else is 400
+  `INVALID_ATTACHED_TEXT_JUSTIFICATION`), the same encoding the text records report. A named value is
+  written after the rotate/mirror steps and checked by the post-save readback. An unnamed one is kept
+  wherever the text's offset is kept and the part's mirror stays: it is written back after the
+  reset/orient steps (a rotation-only update of a mirrored part un-mirrors and re-mirrors it). An update that
+  changes `mirrored` leaves the justification to Altium's one native Mirror, which mirrors the text with its
+  offset (KEEPLOC-LIVE: a manual BottomLeft designator became BottomRight on an un-mirror), so a text that
+  ran away from the body still does; name `justification` to pin it instead. An auto-positioned text on a
+  newly rotated/mirrored part is placed by Altium, justification included.
 - Production `schematic.sheet_plan.apply` needs a sealed, single-use approval
   of the exact native plan: write it with `schematic.sheet_plan.plan`
   `plan_artifact_path`, run `plan.review` and `plan.approve` (tier `low`; the

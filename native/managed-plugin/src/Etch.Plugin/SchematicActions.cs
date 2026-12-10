@@ -1500,7 +1500,8 @@ internal static class SchematicActions
             var hidden = value is SCH.ISch_ComplexText text && text.GetState_IsHidden();
             var parameter = AltiumCast.Sch<SCH.ISch_Parameter>(value, AttachedTextKinds);
             var rotation = parameter?.Internal_GetState_Orientation() ?? 0;
-            return new(location.X, location.Y, (int)rotation * 90, !hidden, parameter?.GetState_Autoposition());
+            int? justification = parameter is null ? null : (int)SCH.ISch_LabelHelper.GetState_Justification(parameter);
+            return new(location.X, location.Y, (int)rotation * 90, !hidden, parameter?.GetState_Autoposition(), justification);
         }
         var origin = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)component);
         var designator = SCH.ISch_ComponentHelper.GetState_SchDesignator(component);
@@ -1521,6 +1522,10 @@ internal static class SchematicActions
             text.SetState_IsHidden(!JsonFields.Bool(spec, "visible", true));
         if (AltiumCast.Sch<SCH.ISch_Parameter>(value, AttachedTextKinds) is { } label && spec.TryGetProperty("rotation", out _))
             SCH.ISch_LabelHelper.SetState_Orientation(label, (SCH.TRotationBy90)(Int(spec, "rotation", 0) / 90));
+        // KEEPLOC-JUST: a named or kept justification is written after the component transform (FinalizeComponent),
+        // so the update's reset/mirror/orient steps cannot change it (SchematicComponentUpdate.Merge).
+        if (SchematicComponentUpdate.Justification(spec, name) is int justification && AltiumCast.Sch<SCH.ISch_Parameter>(value, AttachedTextKinds) is { } justified)
+            SCH.ISch_LabelHelper.SetState_Justification(justified, (SCH.TTextJustification)justification);
         if (value is not SCH.ISch_GraphicalObject graphical || !spec.TryGetProperty("offset_internal", out var offset))
             return;
         // Symbol-frame offset -> placed frame in Altium's order: counter-clockwise rotation first, then X flip.
@@ -1730,6 +1735,8 @@ internal static class SchematicActions
                 // An update may name neither the designator nor the library (APPLY-KEEPLOC): only named fields are compared.
                 var fromLibrary = SchematicComponentUpdate.FromLibrary(properties);
                 if (properties.TryGetProperty("designator", out _) && specific.GetProperty("designator").GetString() != RequiredString(properties, "designator") || fromLibrary && (specific.GetProperty("lib_reference").GetString() != RequiredString(properties, "lib_reference") || !string.Equals(specific.GetProperty("library_path").GetString(), ServerConfig.Load().RequireAllowedPath(RequiredString(properties, "library_path")), StringComparison.OrdinalIgnoreCase)) || properties.TryGetProperty("part_id", out _) && specific.GetProperty("part_id").GetInt32() != Int(properties, "part_id", 1) || properties.TryGetProperty("comment", out _) && specific.GetProperty("comment").GetString() != RequiredString(properties, "comment") || properties.TryGetProperty("rotation", out _) && specific.GetProperty("rotation").GetInt32() != Int(properties, "rotation", 0) || properties.TryGetProperty("mirrored", out _) && specific.GetProperty("mirrored").GetBoolean() != Bool(properties, "mirrored", false))
+                    return false;
+                if (!SchematicComponentUpdate.JustificationMatches(properties, specific))
                     return false;
                 if (!fromLibrary)
                     break;
@@ -2039,7 +2046,8 @@ internal static class SchematicActions
             return;
         if (value.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "INVALID_ATTACHED_TEXT", name);
-        JsonFields.Only(value, name, "visible", "offset_internal", "rotation");
+        JsonFields.Only(value, name, "visible", "offset_internal", "rotation", "justification");
+        SchematicComponentUpdate.Justification(value, name);
         if (value.TryGetProperty("visible", out _))
             JsonFields.Bool(value, "visible", true);
         if (value.TryGetProperty("offset_internal", out var offset))
