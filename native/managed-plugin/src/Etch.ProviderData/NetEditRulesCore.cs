@@ -151,6 +151,32 @@ public static class NetEditRulesCore
         return new(id[..at], layer, long.Parse(box[0]), long.Parse(box[1]), long.Parse(box[2]), long.Parse(box[3]));
     }
 
+    /// <summary>Indices of the rectangles that tile the planned straight track <paramref name="key"/> as two or more collinear
+    /// pieces (same minor-axis bounds within <paramref name="tolerance"/>, inside it along the major axis, no gap); null
+    /// otherwise. Live B11-FIX4: AD26 board.AddPCBObject split a re-netted track's replica where another track ends on it,
+    /// so the planned single-track key is gone and its pieces carry the net. A diagonal track (its pieces' rectangles are
+    /// smaller on both axes) never matches.</summary>
+    public static int[]? SplitPieces(ShapeKey key, IReadOnlyList<long[]> rects, long tolerance = 4)
+    {
+        var alongX = key.X2 - key.X1 >= key.Y2 - key.Y1;
+        (long lo, long hi, long minLo, long minHi) Axes(long x1, long y1, long x2, long y2) => alongX ? (x1, x2, y1, y2) : (y1, y2, x1, x2);
+        var want = Axes(key.X1, key.Y1, key.X2, key.Y2);
+        var pieces = rects.Select((r, i) => (i, a: Axes(r[0], r[1], r[2], r[3])))
+            .Where(t => Math.Abs(t.a.minLo - want.minLo) <= tolerance && Math.Abs(t.a.minHi - want.minHi) <= tolerance
+                && t.a.lo >= want.lo - tolerance && t.a.hi <= want.hi + tolerance)
+            .OrderBy(t => t.a.lo).ToArray();
+        if (pieces.Length < 2)
+            return null;
+        var reach = want.lo;
+        foreach (var (_, a) in pieces)
+        {
+            if (a.lo > reach + tolerance)
+                return null;
+            reach = Math.Max(reach, a.hi);
+        }
+        return reach >= want.hi - tolerance ? pieces.Select(t => t.i).Order().ToArray() : null;
+    }
+
     /// <summary>Same family and layer and every rectangle edge within <paramref name="tolerance"/> coords.</summary>
     public static bool ShapeMatches(ShapeKey key, string family, int layer, long x1, long y1, long x2, long y2, long tolerance = 4)
         => key.Family == family && key.Layer == layer && Math.Abs(key.X1 - x1) <= tolerance && Math.Abs(key.Y1 - y1) <= tolerance

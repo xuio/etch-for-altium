@@ -295,6 +295,25 @@ def test_reassign_recreates_free_copper_without_a_unique_id(tmp_path: Path) -> N
     assert "MintUniqueId" not in conn and "board.RemovePCBObject(primitive);" in conn
 
 
+def test_readback_accepts_a_track_split_into_collinear_pieces(tmp_path: Path) -> None:
+    # Live B11-FIX4 (par4): the replica of a straight track that another track ends on came back from
+    # board.AddPCBObject as two collinear tracks split at that point, both with the assigned net; the readback looked
+    # for the planned single-track key and failed. Pieces that tile the planned rectangle (same minor-axis bounds,
+    # inside it, no gap) stand in for it; a diagonal track, a gap or an off-axis piece do not.
+    tid = "track@1:42194253,48650945,42667953,48690315"
+    def pieces(rects, id=tid):
+        return rules(tmp_path, {"op": "split-pieces", "id": id, "rects": rects})["pieces"]
+    left, right = [42194253, 48650945, 42450788, 48690315], [42411418, 48650945, 42667953, 48690315]
+    assert pieces([left, right]) == [0, 1]
+    assert pieces([[42381103, 48424410, 42481103, 48720630], right, left]) == [1, 2]
+    assert pieces([left]) is None and pieces([right]) is None
+    assert pieces([left, [42460000, 48650945, 42667953, 48690315]]) is None
+    assert pieces([left, [42411418, 48650900, 42667953, 48690315]]) is None
+    assert pieces([[0, 0, 50, 50], [40, 40, 100, 100]], "track@1:0,0,100,100") is None
+    conn = (ROOT / "native/managed-plugin/src/Etch.Plugin/ConnectivityActions.cs").read_text(encoding="utf-8")
+    assert "ProviderData.NetEditRulesCore.SplitPieces(" in conn
+
+
 def test_apply_refuses_free_shape_assignments_before_any_write() -> None:
     conn = (ROOT / "native/managed-plugin/src/Etch.Plugin/ConnectivityActions.cs").read_text(encoding="utf-8")
     assert "unsupported_free_shape = rows.Where(v => !ProviderData.NetEditRulesCore.AssignSupported(v.family))" in conn

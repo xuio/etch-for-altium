@@ -1021,7 +1021,16 @@ internal static class ConnectivityActions
                     // A shape keyed by geometry at plan time can carry a unique id after save/reopen: find it by family, layer and
                     // bounding rectangle (unique match within 4 coords).
                     var shape = byId.TryGetValue(id, out var list) ? list : ProviderData.NetEditRulesCore.ShapeGeometry(id) is { } key ? ShapesAt(objects, key, 4) : [];
-                    var actual = shape.Count == 1 ? shape.Select(NetName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : [];
+                    // A straight track the apply split into collinear pieces (B11-FIX4) reads back through its pieces.
+                    var split = false;
+                    if (shape.Count != 1 && ProviderData.NetEditRulesCore.ShapeGeometry(id) is { Family: "track" } planned)
+                    {
+                        var tracks = objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject") && v.Internal_GetState_Layer() == planned.Layer).ToArray();
+                        var rects = tracks.Select(v => PCB.IPCB_PrimitiveHelper.BoundingRectangle(v) is var r ? new long[] { r.X1, r.Y1, r.X2, r.Y2 } : []).ToList();
+                        if (ProviderData.NetEditRulesCore.SplitPieces(planned, rects) is { } pieces)
+                            (shape, split) = (pieces.Select(i => tracks[i]).ToList(), true);
+                    }
+                    var actual = shape.Count == 1 || split ? shape.Select(NetName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : [];
                     if (actual.Length != 1 || !string.Equals(actual[0], row.GetProperty("net").GetString(), StringComparison.OrdinalIgnoreCase))
                         throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new
                         {
@@ -1174,10 +1183,20 @@ internal static class ConnectivityActions
     {
         if (renetted.Count == 0) return [];
         var keys = renetted.Select(r => PcbConvertActions.GeoKey(r.Value)).ToHashSet(StringComparer.Ordinal);
-        var found = Objects(board).Select(v => (key: PcbConvertActions.GeoKey(v), net: NetName(v))).Where(v => keys.Contains(v.key)).ToArray();
+        var all = Objects(board);
+        var found = all.Select(v => (key: PcbConvertActions.GeoKey(v), net: NetName(v))).Where(v => keys.Contains(v.key)).ToArray();
         return renetted.Select(r =>
         {
             var key = PcbConvertActions.GeoKey(r.Value);
+            var rect = PCB.IPCB_PrimitiveHelper.BoundingRectangle(r.Value);
+            // What the board iteration returns in the re-netted object's rectangle (B11-FIX4): dropped, merged or moved?
+            var near = all.Where(v => v.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject"))
+                .Select(v => (v, b: PCB.IPCB_PrimitiveHelper.BoundingRectangle(v)))
+                .Where(t => t.b.X1 <= rect.X2 && t.b.X2 >= rect.X1 && t.b.Y1 <= rect.Y2 && t.b.Y2 >= rect.Y1 && t.v.Internal_GetState_Layer() == r.Value.Internal_GetState_Layer())
+                .Take(8)
+                .Select(t => new { kind = t.v.Internal_GetState_ObjectID(), key = PcbConvertActions.GeoKey(t.v), net = NetName(t.v), uid = t.v.GetState_UniqueId(), same = ReferenceEquals(t.v, r.Value) || t.v.Equals(r.Value) })
+                .ToArray();
+            var track = r.Value as PCB.IPCB_Track;
             return (object)new
             {
                 old = r.Old,
@@ -1186,6 +1205,8 @@ internal static class ConnectivityActions
                 expected_net = r.Net,
                 net = NetName(r.Value),
                 on_board_with_net = found.Any(v => v.key == key && string.Equals(v.net, r.Net, StringComparison.OrdinalIgnoreCase)),
+                geometry = track is null ? null : new[] { track.GetState_X1(), track.GetState_Y1(), track.GetState_X2(), track.GetState_Y2(), track.GetState_Width() },
+                in_rect = near,
             };
         }).ToArray();
     }
