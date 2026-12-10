@@ -153,7 +153,7 @@ internal static class DraftsmanDrawingActions
             var projectClose = "was-open";
             try
             {
-                Close(client, input.Path);
+                CloseDiscarding(client, input.Path);
                 if (backup is not null)
                 {
                     File.Copy(backup, input.Path, true);
@@ -1510,6 +1510,9 @@ internal static class DraftsmanDrawingActions
                 path = "backup_restore";
             }
         }
+        // Close the drawing through Altium right before its file goes (the project reload above may have reopened it):
+        // never delete a file Altium still holds open (HARNESS-CLOSE1).
+        CloseDiscarding(client, input.Path);
         if (File.Exists(input.Path))
             File.Delete(input.Path);
         if (File.Exists(input.Path))
@@ -1534,6 +1537,16 @@ internal static class DraftsmanDrawingActions
     {
         if (requested > 0 && operations >= requested)
             throw new ApiException(500, "DRAFTSMAN_INJECTED_FAULT", $"Injected fault after {operations} operation(s).");
+    }
+
+    /// <summary>Rollback close: discards unsaved edits (no save prompt), then closes; a document whose modified flag does
+    /// not clear stays open and fails with DRAFTSMAN_CLOSE_FAILED.</summary>
+    private static void CloseDiscarding(IClient client, string path)
+    {
+        if (IClientHelper.GetDocumentByPath(client, path) is { } open
+            && ProjectScaffoldActions.CloseDiscarding(client, open) is { } kept)
+            throw new ApiException(422, "DRAFTSMAN_CLOSE_FAILED", path, new { reason = kept });
+        Close(client, path);
     }
 
     private static void Close(IClient client, string path)
