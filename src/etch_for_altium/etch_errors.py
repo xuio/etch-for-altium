@@ -310,6 +310,9 @@ ERROR_HINTS = {
     "UNKNOWN_FIELD": "a param name is not accepted: describe {name} lists them",
     "INVALID_FIELD_TYPE": "a param has the wrong type: describe {name} lists the types",
     "FIELD_REQUIRED": "params.{message} is required: describe {name} lists the params",
+    # not a hash refusal despite the suffix: Altium's own document list is stale until the instance restarts
+    "ALTIUM_DOCUMENT_LIST_STALE": "restart the Altium instance (etch --instance-ctl stop, then start), then run {name} "
+                                  "again; a retry in the same session fails the same way",
 }
 
 
@@ -318,14 +321,14 @@ def hint(error: dict[str, Any], *, name: str = "") -> str | None:
     never repeats the refused value."""
     code = str(error.get("code") or "")
     name = name or "<action>"
+    if code in ERROR_HINTS:
+        return ERROR_HINTS[code].format(name=name, message=error.get("message") or "?")
     if code.endswith("_STALE"):
         key = STALE_KEYS.get(code)
         what = f"{key} (the hash this call was planned against)" if key else "the expected hash"
         return (f"{what} is not the file's current hash: the file changed since it was read, or the value was not read "
                 f"from it. Re-read or re-plan the document, check the plan still holds, then pass the hash that read "
                 f"returned; never copy the refused value back")
-    if code in ERROR_HINTS:
-        return ERROR_HINTS[code].format(name=name, message=error.get("message") or "?")
     if code.endswith("_EXTENSION_INVALID"):
         return f"wrong file extension: describe {name}"
     return None

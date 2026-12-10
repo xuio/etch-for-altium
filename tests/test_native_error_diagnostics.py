@@ -52,3 +52,9 @@ def test_stale_document_list_code_is_registered_without_a_retry():
     retryable, kind, reason = entry
     assert retryable is False and kind is None and "restart" in reason
     assert "`ALTIUM_DOCUMENT_LIST_STALE`" in (ROOT / "docs/ERROR-CODES.md").read_text(encoding="utf-8")
+
+
+def test_stale_document_list_hint_says_restart_not_hash():
+    text = etch_errors.hint({"code": "ALTIUM_DOCUMENT_LIST_STALE", "message": "x"}, name="harness.document.create")
+    assert text is not None and "restart" in text and "hash" not in text
+    assert "hash" in etch_errors.hint({"code": "NATIVE_STATE_STALE"})   # real hash refusals keep their hint
