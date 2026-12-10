@@ -670,6 +670,10 @@ Case("schdoc_content_hash_not_cfb_is_null", () =>
 // HARNESS-TYPE-LOC1: harness-connector type label placement (Altium-free plan core).
 Case("harness_type_label_default_sits_above_top_left_with_autoposition", () =>
     HarnessTypeLabelPlan.Resolve(30_000_000, 60_000_000, null, null) == new HarnessTypeLabelPlan.Placement(30_000_000, 60_000_000 + HarnessTypeLabelPlan.DefaultGapInternal, true, "default"));
+// HARNESS-GAP1: 100 mil, the offset native AD26 example sheets use (HARNESS-TYPE-LIVE1).
+Case("harness_type_label_default_gap_is_100_mil", () =>
+    HarnessTypeLabelPlan.DefaultGapInternal == 1_000_000
+    && HarnessTypeLabelPlan.Resolve(30_000_000, 60_000_000, null, null).Y == 61_000_000);
 Case("harness_type_label_explicit_ir_location_wins", () =>
     HarnessTypeLabelPlan.Resolve(30_000_000, 60_000_000, (1_000_000, 2_000_000), new(0, 0, 5, 5, true)) == new HarnessTypeLabelPlan.Placement(1_000_000, 2_000_000, false, "ir"));
 Case("harness_type_label_update_keeps_offset_and_autoposition", () =>
