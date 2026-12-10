@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
 using Etch.ProviderData;
@@ -38,13 +39,26 @@ internal static class SchematicComponentLinkActions
         var document = Open(client, path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, "schematic.component_links.plan", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
         var components = Components(path).ToDictionary(value => value.GetState_UniqueId(), StringComparer.OrdinalIgnoreCase);
+        // OWN-2 (H165): an operation selects its component by stable_id or by a unique designator; the plan keeps uids only.
+        var candidates = components.Values.Select(value => new ComponentSelectorCore.Candidate(value.GetState_UniqueId(), Designator(value))).ToArray();
         var unchanged = new List<string>();
         var changed = new List<JsonElement>();
-        foreach (var operation in operations)
+        var resolved = new List<JsonObject>();
+        foreach (var requested in operations)
         {
+            if (requested.ValueKind != JsonValueKind.Object)
+                throw new ApiException(400, "COMPONENT_SELECTOR_INVALID", "Each operation must be an object.");
+            var resolution = ComponentSelectorCore.Resolve(JsonNode.Parse(requested.GetRawText())!.AsObject(), candidates);
+            switch (resolution.ErrorCode)
+            {
+                case "COMPONENT_SELECTOR_INVALID": throw new ApiException(400, "COMPONENT_SELECTOR_INVALID", resolution.Message);
+                case "SCHEMATIC_DESIGNATOR_AMBIGUOUS": throw new ApiException(409, "SCHEMATIC_DESIGNATOR_AMBIGUOUS", resolution.Message, new { candidates = resolution.Candidates });
+                case not null: throw new ApiException(404, "SCHEMATIC_COMPONENT_NOT_FOUND", resolution.Message);
+            }
+            var operation = resolution.Selector == "stable_id" ? requested : JsonSerializer.SerializeToElement(resolution.Operation, JsonOptions.Default);
             var stableId = RequiredString(operation, "stable_id");
-            if (!components.TryGetValue(stableId, out var component))
-                throw new ApiException(404, "SCHEMATIC_COMPONENT_NOT_FOUND", stableId);
+            var component = components[stableId];
+            resolved.Add(ComponentSelectorCore.Resolved(resolution));
             ValidateOperation(operation, path);
             if (Matches(operation, Detail(component), path))
                 unchanged.Add(stableId);
@@ -66,6 +80,7 @@ internal static class SchematicComponentLinkActions
             plan_hash = HashJson(JsonSerializer.SerializeToElement(plan, JsonOptions.Default)),
             operation_count = operations.Length,
             unchanged = unchanged.ToArray(),
+            resolved = resolved.ToArray(),
             authority = "hash-bound AD26 schematic component-link plan"
         });
     }

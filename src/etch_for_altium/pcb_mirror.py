@@ -155,6 +155,11 @@ def _rule_seed(rule: dict) -> str:
     return ("" if kind is None else _canonical_seed(kind)) + ":" + (rule.get("name") or "")
 
 
+#: Correlation-key prefix of a component linked only by its source designator (H165: reviewed, not identity; OWN-2).
+#: Twin: PcbMirrorCodec.DesignatorOnlyKeyPrefix.
+DESIGNATOR_ONLY_KEY_PREFIX = "designator:"
+
+
 def _component_key(component: dict[str, Any]) -> str:
     """Source correlation key; a board-only component (no schematic link at all) is keyed by its native board UniqueID,
     else its designator (SL1KEY1). Empty = no key can be made (loss). Twin: PcbMirrorCodec.ComponentKey."""
@@ -358,6 +363,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             review("pcb/component/unresolved", "COMPONENT_IDENTITY_UNAVAILABLE", _unkeyed_component_review(component)); continue
         address = prior_component.get(key) or _mint("pcb/component/c-", key)
         board_only = key.startswith("board-only:")
+        designator_only = key.startswith(DESIGNATOR_ONLY_KEY_PREFIX)
         if key in component_addresses:
             blocker("COMPONENT_IDENTITY_AMBIGUOUS", address, "More than one native component has the same correlation key.", "identity", component); continue
         component_addresses[key] = address
@@ -369,6 +375,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             "comment": component.get("comment"), "side": component.get("side"), "at_nm": deepcopy(component.get("at_nm")),
             "rotation_udeg": int(component.get("rotation_udeg") or 0) % 360_000_000, "locked": component.get("locked"), "source_link": source_link,
         }, "IPCB_Component", {"identity": "board-only: native board UniqueID, else designator (no schematic link)" if board_only
+                              else "designator only (reviewed): not a stable identity" if designator_only
                               else "source correlation; volatile native UniqueID excluded"})
         component_resource["ignore_changes"] = ["/spec/room_address", "/spec/room_addresses"]
         # locked = position lock (Moveable); primitive_lock = the group's primitive lock, only when the pull read it.
@@ -382,6 +389,8 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             component_by_designator[designator] = address
         if board_only:
             review(address, "COMPONENT_BOARD_ONLY", "Component has no schematic link; keyed by its native board UniqueID (else designator).")
+        if designator_only:
+            review(address, "COMPONENT_KEY_DESIGNATOR_ONLY", "Component is keyed only by its source designator (no source UniqueID or hierarchy); reviewed, not a stable identity: a re-annotation re-keys it.")
         review(address, "COMPONENT_PLACEMENT_OBSERVED", "Component XY/rotation/side are mirrored for review and are not writable or adoptable.")
 
     net_addresses: dict[str, str] = {}

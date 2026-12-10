@@ -72,6 +72,10 @@ CODES: dict[str, Entry] = {
     "DEVICE_SHEET_AMBIGUOUS": (False, None, _FIX_INPUT),
     "DEVICE_SHEET_IN_PROJECT": (False, None, _STATE),
     "DEVICE_SHEET_PLAN_SCHEMA": (False, None, _FIX_INPUT),
+    # OWN-2 (H165): designators are never keys
+    "BOOK_ID_IS_DESIGNATOR": (False, None, _FIX_INPUT),
+    "COMPONENT_SELECTOR_INVALID": (False, "describe", ""),
+    "SCHEMATIC_DESIGNATOR_AMBIGUOUS": (False, None, _FIX_INPUT),
     "DEVICE_SHEET_PLAN_HASH_MISMATCH": (False, None, _FIX_INPUT),
     "DEVICE_SHEET_RECEIPT_MISMATCH": (False, None, _FIX_INPUT),
     "DEVICE_SHEET_IF_HASH_MISMATCH": (False, "replan", ""),

@@ -138,6 +138,7 @@ public static class PcbMirrorCodec
             }
             var address = priorComponent.GetValueOrDefault(key) ?? Mint("pcb/component/c-", key);
             var boardOnly = key.StartsWith("board-only:", StringComparison.Ordinal);
+            var designatorOnly = key.StartsWith(DesignatorOnlyKeyPrefix, StringComparison.Ordinal);
             if (!componentAddresses.TryAdd(key, address))
             {
                 AddBlocker(blockers, "COMPONENT_IDENTITY_AMBIGUOUS", address, "More than one native component has the same correlation key.", "identity", component);
@@ -163,6 +164,7 @@ public static class PcbMirrorCodec
                 ["locked"] = component["locked"]?.DeepClone(),
                 ["source_link"] = sourceLink
             }, "IPCB_Component", new JsonObject { ["identity"] = boardOnly ? "board-only: native board UniqueID, else designator (no schematic link)"
+                : designatorOnly ? "designator only (reviewed): not a stable identity"
                 : "source correlation; volatile native UniqueID excluded" });
             componentResource["ignore_changes"] = new JsonArray("/spec/room_address", "/spec/room_addresses");
             // locked = position lock (Moveable); primitive_lock = the group's primitive lock, only when the pull read it.
@@ -174,6 +176,8 @@ public static class PcbMirrorCodec
                 AddBlocker(blockers, "COMPONENT_DESIGNATOR_AMBIGUOUS", address, "More than one native component has the same designator.", "class-membership", component);
             if (boardOnly)
                 AddReviewed(reviewed, address, "COMPONENT_BOARD_ONLY", "Component has no schematic link; keyed by its native board UniqueID (else designator).");
+            if (designatorOnly)
+                AddReviewed(reviewed, address, "COMPONENT_KEY_DESIGNATOR_ONLY", "Component is keyed only by its source designator (no source UniqueID or hierarchy); reviewed, not a stable identity: a re-annotation re-keys it.");
             AddReviewed(reviewed, address, "COMPONENT_PLACEMENT_OBSERVED", "Component XY/rotation/side are mirrored for review and are not writable or adoptable.");
         }
 
@@ -844,6 +848,10 @@ public static class PcbMirrorCodec
             return key;
         return BoardOnlyKey(Text("unique_id"), Text("designator"));
     }
+
+    /// <summary>Correlation-key prefix of a component whose only schematic link is its source designator (no source
+    /// UniqueID, no hierarchy): designators are never keys (H165), so the mirror reports it as reviewed (OWN-2).</summary>
+    public const string DesignatorOnlyKeyPrefix = "designator:";
 
     /// <summary>Key of a component with no schematic link: its native board UniqueID, else its designator, else "" (no key).
     /// Shared with the host (PcbMirrorActions.ComponentKey), so rows a board-only component owns (keepouts, dimensions,

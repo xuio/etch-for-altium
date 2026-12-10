@@ -1918,6 +1918,27 @@ static int Run(string[] args)
                 Console.WriteLine(result.ToJsonString());
                 return result["violation_count"]?.GetValue<int>() == 0 ? 0 : 3;
             }
+            case "resolve-component-selectors":
+            {
+                var components = JsonNode.Parse(File.ReadAllText(Required(options, "components")))!.AsArray()
+                    .Select(node => new ComponentSelectorCore.Candidate(node!["stable_id"]!.GetValue<string>(), node["designator"]!.GetValue<string>())).ToArray();
+                var operations = new JsonArray();
+                var resolved = new JsonArray();
+                foreach (var node in JsonNode.Parse(File.ReadAllText(Required(options, "operations")))!.AsArray())
+                {
+                    var resolution = ComponentSelectorCore.Resolve(node!.AsObject(), components);
+                    if (resolution.ErrorCode is not null)
+                    {
+                        Console.WriteLine(new JsonObject { ["error_code"] = resolution.ErrorCode, ["message"] = resolution.Message,
+                            ["candidates"] = new JsonArray(resolution.Candidates.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()) }.ToJsonString());
+                        return 3;
+                    }
+                    operations.Add(resolution.Operation!.DeepClone());
+                    resolved.Add(ComponentSelectorCore.Resolved(resolution));
+                }
+                Console.WriteLine(new JsonObject { ["operations"] = operations, ["resolved"] = resolved }.ToJsonString());
+                return 0;
+            }
             case "plan-sheet-book":
             {
                 var desired = ProviderDocuments.Read(Required(options, "desired"));
@@ -2901,6 +2922,7 @@ static int Usage(int code)
     Console.Error.WriteLine("etch sync-document-contract [--path DOCUMENT] [--output JSON]");
     Console.Error.WriteLine("etch validate-sheet-plan --plan JSON [--library-hashes JSON --library-key KEY] [--schlib-bundle JSON] [--output JSON]");
     Console.Error.WriteLine("etch plan-sheet-book --desired JSON [--prior JSON] [--output JSON]");
+    Console.Error.WriteLine("etch resolve-component-selectors --components JSON --operations JSON");
     Console.Error.WriteLine("etch verify-sheet-book-netlist --plan JSON --compiled JSON [--output JSON]");
     Console.Error.WriteLine("etch publish-library-hash --output JSON --library-key KEY --bundle-content-hash HASH --native-sha256 HASH");
     Console.Error.WriteLine("etch bind-sheet-plan --plan JSON --output JSON --schlib-content-hash HASH [--prior-sheet-state new|HASH] [--replace-local-ports-with-labels true]");
