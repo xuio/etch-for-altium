@@ -785,7 +785,8 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.maintenance.run': _d('write-design', {
-        "expected_sha256": "handle", "operation": "value", "path": "design-doc", "selected_unique_ids": "handle",
+        "expected_sha256": "handle", "id": "value", "managed_prefix": "value", "nets": "value", "operation": "value",
+        "path": "design-doc", "selected_unique_ids": "handle",
     }),
     'pcb.enclosure.apply': _d('write-design', {
         "bodies": "value", "expected_sha256": "handle", "path": "design-doc", "plan_sha256": "handle",

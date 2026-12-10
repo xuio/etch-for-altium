@@ -10,9 +10,12 @@ namespace Etch.Plugin;
 /// <summary>Typed AD26 read-back for PCB features whose state is otherwise hidden in dialogs.</summary>
 internal static class PcbAdvancedActions
 {
+    /// <summary>The refusal hint of an id-less gloss selection: etch-placed route copper carries no UniqueId.</summary>
+    internal const string GlossHint = "etch-placed route copper has no UniqueId: gloss it with managed_prefix + nets + id here, or pcb.routing.process.apply operation gloss/retrace with managed_prefix + nets (or route_id).";
+
     internal static object Maintain(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.maintenance.run params", "path", "expected_sha256", "operation", "selected_unique_ids");
+        JsonFields.Only(parameters, "pcb.maintenance.run params", "path", "expected_sha256", "operation", "selected_unique_ids", "managed_prefix", "nets", "id");
         using var profMaintain = Prof.Span("pcb.maintenance");
         JsonFields.Require(parameters, "path", "expected_sha256", "operation");
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
@@ -30,8 +33,21 @@ internal static class PcbAdvancedActions
         if (operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers" or "gloss-selected"))
             throw new ApiException(400, "PCB_MAINTENANCE_OPERATION_INVALID", operation);
         var selected = parameters.TryGetProperty("selected_unique_ids", out _) ? JsonFields.Strings(parameters, "selected_unique_ids") : [];
+        if (parameters.TryGetProperty("managed_prefix", out _) || parameters.TryGetProperty("nets", out _) || parameters.TryGetProperty("id", out _))
+        {
+            // Etch-owned route copper has no UniqueId: gloss it by managed_prefix + nets through the governed router
+            // run of pcb.routing.process.apply (candidate roots, ownership check, DRC delta, save/reopen, rollback).
+            if (operation != "gloss-selected" || selected.Length > 0)
+                throw new ApiException(400, "PCB_MAINTENANCE_OWNED_SCOPE_INVALID", "managed_prefix + nets + id select owned copper for gloss-selected only, never together with selected_unique_ids.");
+            JsonFields.Require(parameters, "managed_prefix", "nets", "id");
+            var owned = new System.Text.Json.Nodes.JsonObject { ["operation"] = "gloss" };
+            foreach (var name in new[] { "path", "expected_sha256", "managed_prefix", "nets", "id" })
+                owned[name] = System.Text.Json.Nodes.JsonNode.Parse(parameters.GetProperty(name).GetRawText());
+            using var delegated = JsonDocument.Parse(owned.ToJsonString());
+            return PcbInteractiveRouteActions.Run(client, delegated.RootElement, null, "pcb.maintenance.run");
+        }
         if (operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers") && selected.Length == 0)
-            throw new ApiException(400, "SELECTION_REQUIRED", operation);
+            throw new ApiException(400, "SELECTION_REQUIRED", operation, operation == "gloss-selected" ? new { hint = GlossHint } : null);
         JobProgress.Phase("Opening the PcbDoc");
         IServerDocument document;
         using (Prof.Span("pcb.maintenance.open"))
@@ -63,7 +79,8 @@ internal static class PcbAdvancedActions
                     SetSelection(board, path, originallySelected, null);
                 throw new ApiException(404, "PCB_PRIMITIVE_NOT_FOUND", "Selected native UniqueIDs were not found.", new
                 {
-                    missing
+                    missing,
+                    hint = operation == "gloss-selected" ? GlossHint : null
                 });
             }
         }
