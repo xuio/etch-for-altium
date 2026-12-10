@@ -120,6 +120,14 @@ public static class NetEditRulesCore
     /// job (<c>ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED</c>): live NETEDIT5, a netted outline arc was gone after save/reopen.</summary>
     public static bool AssignSupported(string family) => family is "track" or "via" or "pad";
 
+    /// <summary>Whether a re-netted primitive is also added to its net's member list. A component's pad that had no net
+    /// needs it (SetState_Net alone leaves it outside every net and the save drops the net, #60), and so does an identified
+    /// primitive that is not yet a member. Free copper without a unique id (route tracks, outline tracks) must not be added:
+    /// live B11-ASSIGN-READBACK, the save dropped such tracks after net.AddPCBObject and the reopened board had no shape
+    /// within 1000 coords of them; their membership cannot be checked by identity either (no unique id). SetState_Net
+    /// alone keeps their net, as the reconnect actions do.</summary>
+    public static bool AddToNetMembers(bool hasUniqueId, bool inComponent, bool member) => !member && (hasUniqueId || inComponent);
+
     /// <summary>Geometry of a free-copper shape id from the assign-copper-nets plan (<c>family@layer:x1,y1,x2,y2</c>, optional
     /// <c>#n</c> suffix); null for a unique-id key. Readback uses it when the key is gone after save/reopen (live NETEDIT5: a
     /// free arc keyed by geometry at plan time did not resolve after reopen).</summary>

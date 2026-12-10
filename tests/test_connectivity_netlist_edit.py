@@ -270,6 +270,19 @@ def test_assign_copper_nets_assigns_tracks_vias_and_pads_only(tmp_path: Path) ->
     assert [supported(f) for f in ("arc", "fill", "region", "")] == [False, False, False, False]
 
 
+def test_reassign_adds_only_identified_or_component_primitives_to_net_members(tmp_path: Path) -> None:
+    # Live B11-ASSIGN-READBACK (PCB-LIVE2): net.AddPCBObject on free route copper without a unique id (outline tracks)
+    # made the save drop the tracks; the reopened board had no shape within 1000 coords. Such copper keeps its net by
+    # SetState_Net alone; pads (component members, #60) and identified primitives still join the member list.
+    def add(has_uid, in_component, member):
+        return rules(tmp_path, {"op": "net-member-add", "has_unique_id": has_uid, "in_component": in_component, "member": member})["add"]
+    assert add(False, False, False) is False
+    assert add(True, False, False) is True
+    assert add(False, True, False) is True
+    assert add(True, True, False) is True
+    assert [add(u, c, True) for u in (False, True) for c in (False, True)] == [False] * 4
+
+
 def test_apply_refuses_free_shape_assignments_before_any_write() -> None:
     conn = (ROOT / "native/managed-plugin/src/Etch.Plugin/ConnectivityActions.cs").read_text(encoding="utf-8")
     assert "unsupported_free_shape = rows.Where(v => !ProviderData.NetEditRulesCore.AssignSupported(v.family))" in conn

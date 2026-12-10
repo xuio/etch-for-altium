@@ -1097,33 +1097,21 @@ internal static class ConnectivityActions
         return array.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()! : throw new ApiException(400, "STRING_ARRAY_REQUIRED", name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
     private static string OperationTarget(JsonElement op) => JsonFields.String(op, "name") ?? JsonFields.String(op, "designator") ?? JsonFields.String(op, "primitive_unique_id") ?? JsonFields.String(op, "into") ?? JsonFields.String(op, "from") ?? "";
-    /// <summary>Re-nets one primitive. AD26 writes a primitive's net from the nets' member lists: SetState_Net alone on a pad
+    /// <summary>Re-nets one primitive. AD26 writes a pad's net from the nets' member lists: SetState_Net alone on a pad
     /// that had no net leaves it outside every net, the save drops the net and the reopened pad has none
     /// (CONNECTIVITY_READBACK_MISMATCH). The net's own AddPCBObject makes it a member, as the footprint update does when it
-    /// restores pad nets. Route copper often has no unique id: membership is then checked by reference.</summary>
+    /// restores pad nets. Free copper without a unique id is not added (NetEditRulesCore.AddToNetMembers): live
+    /// B11-ASSIGN-READBACK, the save dropped such tracks after AddPCBObject.</summary>
     internal static void Reassign(PCB.IPCB_Primitive primitive, PCB.IPCB_Net net)
     {
         primitive.BeginModify();
         primitive.SetState_Net(net);
         primitive.EndModify();
-        if (!(string.IsNullOrEmpty(primitive.GetState_UniqueId()) ? IsNetMemberByReference(net, primitive) : IsNetMember(net, primitive)))
+        var hasUniqueId = !string.IsNullOrEmpty(primitive.GetState_UniqueId());
+        var inComponent = primitive.GetState_InComponent();
+        if (ProviderData.NetEditRulesCore.AddToNetMembers(hasUniqueId, inComponent, (hasUniqueId || inComponent) && IsNetMember(net, primitive)))
             ((PCB.IPCB_Group)net).AddPCBObject(primitive);
     }
-    private static bool IsNetMemberByReference(PCB.IPCB_Net net, PCB.IPCB_Primitive primitive)
-    {
-        var group = (PCB.IPCB_Group)net;
-        var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create(group) ?? throw new ApiException(422, "NET_MEMBER_ITERATOR_UNAVAILABLE", net.GetState_Name());
-        try
-        {
-            iterator.SetState_FilterAll();
-            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                if (ReferenceEquals(value, primitive))
-                    return true;
-        }
-        finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
-        return false;
-    }
-
     /// <summary>What a whole-board operation changes, computed on the board as planned and bound into the plan hash
     /// (merge-nets: moved primitive count; remove-empty-nets: the nets; assign-copper-nets: every assignment and conflict).</summary>
     private static object? Effect(PCB.IPCB_Primitive[] objects, JsonElement op)
