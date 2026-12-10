@@ -251,17 +251,29 @@ def map_drc_row(row: dict[str, Any], written: list[tuple[str, dict[str, Any], st
     return [], ("objects_not_written" if prims or objects else "no_object_geometry")
 
 
-def _accepts(entry: dict[str, Any], row: dict[str, Any]) -> bool:
+def accepted_object_matches(obj: str, descriptor: str | None, components: list[str]) -> bool:
+    """The object half of an accepted {rule, object} entry (COPPER-MAP2 B26; the native twin is
+    RouteApplyGuard.AcceptedObjectMatches, same rule): ``*`` matches every row; else the row's primitives name that
+    component (the primitive is the component or is owned by it), else the descriptor text contains it. A room row
+    ("Room Definition Between Component on TopLayer ...") names its component only in the primitive."""
+    return obj == "*" or obj in components or obj in str(descriptor or "")
+
+
+def _row_components(native_row: dict[str, Any]) -> list[str]:
+    return [str(p["component"]) for p in native_row.get("primitives") or [] if isinstance(p, dict) and p.get("component")]
+
+
+def _accepts(entry: dict[str, Any], row: dict[str, Any], components: list[str] = ()) -> bool:
     if str(row.get("rule") or "").casefold() != entry["rule"].casefold():
         return False
-    if entry.get("object") == "*" or (entry.get("object") and entry["object"] in str(row.get("descriptor") or "")):
+    if entry.get("object") and accepted_object_matches(entry["object"], row.get("descriptor"), list(components)):
         return True
     return bool(entry.get("address")) and any(entry["address"] in (hit["address"], hit["member_id"]) for hit in row["members"])
 
 
 def accepted_wire(accepted: list[dict[str, Any]]) -> list[dict[str, str]]:
     """The object entries sent to the native write (``drc_accepted``): it counts the rows of the after-write DRC each
-    matches (rule, descriptor substring or ``*``), so an entry for a row the board already had is not reported stale.
+    matches (rule, then ``*``, a row primitive of that component or a descriptor substring), so an entry for a row the board already had is not reported stale.
     Address entries name IR members and match new rows only."""
     return [{"rule": e["rule"], "object": e["object"]} for e in accepted if e.get("object")]
 
@@ -287,16 +299,16 @@ def drc_report(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]], ac
     if native_drc is None:
         return None
     written = [(row["address"], m, row.get("net")) for row in nets for m in row["add_members"]]
-    rows = []
+    rows = []; components = []
     for native_row in native_drc.get("added") or []:
         row = {"rule": native_row.get("rule"), "descriptor": native_row.get("descriptor")}
         row["members"], reason = map_drc_row(native_row, written)
         if reason:
             row["unmapped"] = reason
-        rows.append(row)
+        rows.append(row); components.append(_row_components(native_row))
     matched = [0] * len(accepted); unaccepted = []
-    for row in rows:
-        hits = [i for i, entry in enumerate(accepted) if _accepts(entry, row)]
+    for row, names in zip(rows, components):
+        hits = [i for i, entry in enumerate(accepted) if _accepts(entry, row, names)]
         for i in hits:
             matched[i] += 1
         row["accepted"] = bool(hits)

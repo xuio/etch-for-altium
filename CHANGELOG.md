@@ -6,6 +6,14 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Copper accepted rows and plan input (COPPER-MAP2, B26 + B28): an accepted_drc object entry also matches a row
+  whose objects are that component or belong to it (receipt `primitives` carry `component`), so `Top`/`X1`
+  counts the room row "Room Definition Between Component on TopLayer ..." as present; the native count and the
+  host match share one rule. plan-copper takes the `etch pull --scope pcb.copper --members` reply as written
+  (`copper.resources`), resolves relative paths against the working directory and refuses a missing or malformed
+  input with `COPPER_INPUT_NOT_FOUND` / `COPPER_INPUT_INVALID` (no traceback). `etch pull` of a host path without
+  `--bundle` is refused before any bridge call with an example bundle path. New codes `COPPER_INPUT_NOT_FOUND`,
+  `COPPER_INPUT_INVALID`.
 - Copper apply DRC mapping (COPPER-MAP, B25-B27): new DRC rows map to the IR members they hit from the native
   row objects (`design.pcb.copper.apply` receipt rows carry `primitives`: kind, net, bounds), so a Track-vs-Pad
   clearance row maps to the track; descriptor coordinates stay the fallback and now read the one end of an

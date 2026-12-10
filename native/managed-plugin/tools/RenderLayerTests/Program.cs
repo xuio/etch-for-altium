@@ -442,6 +442,19 @@ Check("stack_kind_by_layer_id", Kind(Top) == "signal" && Kind(Bottom) == "signal
     var via = new RouteApplyGuard.Copper[] { new("GND", "Multi-Layer", [400, 400, 600, 600]) };
     Check("guard_repour_via_all_layers", RouteApplyGuard.PoursToRepour(pours, via, 0, Same).SequenceEqual(new[] { 0, 2 }));
     Check("guard_repour_nothing_touched_empty", RouteApplyGuard.PoursToRepour(pours, [new("GND", "L4", [0, 0, 1000, 1000])], 0, Same).Length == 0);
+    // COPPER-MAP2 (B26): an accepted {rule, object} entry counts a row whose primitive is that component (or is owned by
+    // it) even when the descriptor names no designator (live Top/X1: "Room Definition Between Component on TopLayer ...").
+    const string RoomText = "Room Definition Between Component on TopLayer And Rule on TopLayer";
+    RouteApplyGuard.DrcRow Room(string component) => new("Top", RoomText, [new("component", null, [26, 8, 31, 12], component)]);
+    (string, string)[] topX1 = [("Top", "X1")];
+    Check("guard_accepted_room_row_by_component", RouteApplyGuard.CountAccepted([Room("X1"), Room("U1")], topX1).SequenceEqual(new[] { 1 }));
+    Check("guard_accepted_unrelated_row_unmatched", RouteApplyGuard.CountAccepted([Room("U1"), new("Top", RoomText)], topX1).SequenceEqual(new[] { 0 }));
+    Check("guard_accepted_owner_component_and_text", RouteApplyGuard.CountAccepted(
+        [new("Clearance", "Between Track on TopLayer And Pad on TopLayer", [new("track", "GND", null), new("pad", "LED_R", null, "X1")]),
+         new("Clearance", "Between Pad X1-4 And Track"), new("Clearance", "Between Pad U2-1 And Track")],
+        [("Clearance", "X1"), ("Clearance", "*"), ("Width", "X1")]).SequenceEqual(new[] { 2, 3, 0 }));
+    Check("guard_accepted_object_rule", RouteApplyGuard.AcceptedObjectMatches("X1", RoomText, ["X1"]) && !RouteApplyGuard.AcceptedObjectMatches("X1", RoomText, ["U1"])
+        && RouteApplyGuard.AcceptedObjectMatches("*", "", []) && RouteApplyGuard.AcceptedObjectMatches("X1", "Pad X1-4", []));
     // Stitching / via fence: a grid of through vias in one region repours the pours there on every layer, never the
     // far pour; a removed via (re-plan delete) touches its pours too, so the void it leaves is refilled.
     var stitchGrid = Enumerable.Range(0, 4).Select(i => new RouteApplyGuard.Copper("GND", "Multi-Layer", [100 + i * 200, 100, 200 + i * 200, 200])).ToArray();

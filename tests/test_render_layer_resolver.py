@@ -88,6 +88,8 @@ def resolver_cases():
     "guard_drc_at_limit_plan_net_unrouted_kept", "guard_drc_at_limit_no_plan_nets_keeps_all",
     "guard_repour_touched_layer_only", "guard_repour_margin_included",
     "guard_repour_via_all_layers", "guard_repour_nothing_touched_empty",
+    "guard_accepted_room_row_by_component", "guard_accepted_unrelated_row_unmatched",
+    "guard_accepted_owner_component_and_text", "guard_accepted_object_rule",
 ])
 def test_resolver_table_case_passed(resolver_cases, case):
     assert case in resolver_cases
