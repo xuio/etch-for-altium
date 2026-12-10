@@ -676,13 +676,25 @@ internal static class PcbRuleActions
     }
     /// <summary>A signal layer of the stack: native V7 layer, native layer id, board name (stack order).</summary>
     internal sealed record SignalLayerRow(PCB.IV7_Layer Layer, int LayerId, string Name);
+    /// <summary>The signal (copper) layers of the stack, top to bottom. The kind comes from the native layer id
+    /// (RenderLayerResolver.StackKind: top, bottom, MidLayer1-30); a .NET type test such as IPCB_ElectricalLayer
+    /// succeeds on every Altium layer object and would let planes and other layers through.</summary>
     internal static SignalLayerRow[] SignalLayerRows(PCB.IPCB_Board board)
     {
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
+        var top = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer");
+        var bottom = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
+        var mid1 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer1");
+        var mid30 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer30");
+        var plane1 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1");
+        var plane16 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
         var result = new List<SignalLayerRow>();
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
-            if (layer is PCB.IPCB_ElectricalLayer && layer is PCB.IPCB_LayerObject value)
-                result.Add(new(PCB.IPCB_LayerObjectHelper.V7_LayerID(value), (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer), value.GetState_LayerName() ?? ""));
+        {
+            var id = (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
+            if (RenderLayerResolver.StackKind(id, top, bottom, mid1, mid30, plane1, plane16) == "signal" && layer is PCB.IPCB_LayerObject value)
+                result.Add(new(PCB.IPCB_LayerObjectHelper.V7_LayerID(value), id, value.GetState_LayerName() ?? ""));
+        }
         if (result.Count == 0)
             throw new ApiException(422, "SIGNAL_LAYERS_UNAVAILABLE", "");
         return [.. result];
@@ -724,17 +736,8 @@ internal static class PcbRuleActions
         return mismatched.Length == 0 && actual.Count == expected.Count;
     }
 
-    internal static PCB.IV7_Layer[] SignalLayers(PCB.IPCB_Board board)
-    {
-        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
-        var result = new List<PCB.IV7_Layer>();
-        for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
-            if (layer is PCB.IPCB_ElectricalLayer && layer is PCB.IPCB_LayerObject value)
-                result.Add(PCB.IPCB_LayerObjectHelper.V7_LayerID(value));
-        if (result.Count == 0)
-            throw new ApiException(422, "SIGNAL_LAYERS_UNAVAILABLE", "");
-        return [.. result];
-    }
+    /// <summary>The native V7 signal layers of the stack, top to bottom (kind by layer id, see SignalLayerRows).</summary>
+    internal static PCB.IV7_Layer[] SignalLayers(PCB.IPCB_Board board) => [.. SignalLayerRows(board).Select(row => row.Layer)];
     internal static PCB.IPCB_Rule[] Rules(PCB.IPCB_Board board) => Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRuleObject")).Cast<PCB.IPCB_Rule>().ToArray();
     /// <summary>Filtered board iterators (one object kind) on by default; ETCH_FILTERED_ITERATORS=0 walks the whole
     /// board and filters afterwards (the comparison run for equal results).</summary>
