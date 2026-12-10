@@ -1927,6 +1927,9 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                                         "Exit 0 clean, 4 violations.")
     lint_p.add_argument("path", help="A local .SchLib or .PcbLib, a library bundle .json (desired or pulled), or a .SchDoc host path")
     lint_p.add_argument("--svg", help="Sheets: Altium's SVG export of the same sheet (from etch render) for the text checks")
+    lint_p.add_argument("--symbols", type=Path, metavar="LIB_BUNDLE_JSON",
+                        help="Sheets: SchLib bundle JSON (pulled or desired) whose symbol bodies and pins feed the "
+                             "advisory layout rows (text over body/pin, overlapping parts)")
     lint_p.add_argument("--drawing-profile", metavar="NAME_OR_FILE",
                         help="Drawing rules to judge by: a built-in profile name or a profile JSON file (default: "
                              ".etch/profile.json of the project, else etch-default; docs/DRAWING-PROFILE.md)")
@@ -3164,7 +3167,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             from . import etch_sheet_lint
             inspected = bridge.call("schematic.inspect", {"path": args.path, "include_primitives": True, "page_limit": 5000})
             svg = Path(args.svg).read_text(encoding="utf-8") if args.svg else None
-            value = {**etch_sheet_lint.lint(inspected.get("primitives") or [], svg), "document": args.path, "text_checks": svg is not None}
+            from . import sch_layout_lint
+            symbols = (sch_layout_lint.symbols_from_bundle(json.loads(args.symbols.read_text(encoding="utf-8")))
+                       if args.symbols else None)
+            sheet_name = ntpath.basename(str(args.path))
+            value = {**etch_sheet_lint.lint(inspected.get("primitives") or [], svg, symbols=symbols, sheet_name=sheet_name),
+                     "document": args.path, "text_checks": svg is not None}
             _emit(value, etch_sheet_lint.format_findings(value), args)
             return 0 if value["status"] == "clean" else 4
         elif args.command == "lint":

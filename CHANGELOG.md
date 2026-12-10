@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch lint SHEET.SchDoc` reports advisory layout rows (SCH-LINT2B) under the new report key `advisory`:
+  designator/comment text over a part body, pin, wire or other text, overlapping part bodies, and texts with
+  autoposition off. Each row carries kind, sheet, designators, location in mil and a fix hint. Advisory only:
+  status, errors and exit code are unchanged. New `--symbols LIB_BUNDLE_JSON` gives the symbol bodies and pins
+  (placed rotate-then-flip); text boxes use an approximate font metric (65 mil per character, size pt x 10 mil).
 - `pcb.rules.apply` width rules take per-layer values (RULES-LAYERWIDTH): `properties.layers` =
   `[{layer, min, preferred, max}]` (unit strings; board name or MIDLAYERn), written through the native per-layer
   setters; unnamed layers keep their values; reply `layer_widths` read back per signal layer after reopen. New codes
