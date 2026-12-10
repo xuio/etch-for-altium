@@ -113,7 +113,9 @@ internal static class DraftsmanDrawingActions
             Stamp(journalPath, journal);
             var applied = Mutate(client, input, operations, JsonFields.Int(parameters, "fault_after", -1));
             Step("readback", "reopening the drawing: readback and second plan");
-            var second = BuildPlan(client, input);
+            // The idempotence check is the spec without its removals: the removed ids are gone and the native hash moved.
+            var converged = DraftsmanDrawingCore.Converged(input.Desired);
+            var second = BuildPlan(client, input with { Desired = converged, DesiredHash = ProviderDocuments.QualifiedHash(converged) });
             if (second["operations"]!.AsArray().Count != 0)
                 throw new ApiException(422, "DRAFTSMAN_DRAWING_CONVERGENCE_FAILED", "Save, reopen and readback did not give an empty second plan.", new { operations = second["operations"]!.DeepClone(), readback = second["observed"]!.DeepClone() });
             if (sourceHash is not null && QualifiedHash(input.PcbPath!) != sourceHash)
@@ -359,7 +361,9 @@ internal static class DraftsmanDrawingActions
     {
         var exists = File.Exists(input.Path);
         var observed = exists ? Read(client, input.Path) : null;
-        return DraftsmanDrawingCore.Plan(input.Path, input.Desired, input.DesiredHash, exists ? QualifiedHash(input.Path) : null, observed, input.ProjectPath, input.PcbPath);
+        // A stale if_hash, a missing id or a wrong kind in a remove list refuses the whole plan: nothing is applied.
+        try { return DraftsmanDrawingCore.Plan(input.Path, input.Desired, input.DesiredHash, exists ? QualifiedHash(input.Path) : null, observed, input.ProjectPath, input.PcbPath); }
+        catch (DraftsmanDrawingRefusal refusal) { throw new ApiException(409, refusal.Code, refusal.Message); }
     }
 
     // ---- typed model --------------------------------------------------------------------------------------------
@@ -394,6 +398,13 @@ internal static class DraftsmanDrawingActions
         ("callout", "Callout"),
         ("fcf", "FeatureControlFrame"),
     ];
+
+    /// <summary>The spec kind of an item as the readback names it (other:&lt;type&gt; for unmanaged types).</summary>
+    private static string KindOf(DrawingDocumentItem item)
+    {
+        var type = item.ItemType.ToString();
+        return Kinds.FirstOrDefault(value => value.Type == type).Kind ?? "other:" + type;
+    }
 
     /// <summary>The live model through the server document's own editor view: no focus, no current view. A document
     /// without a view yet is shown without focus once (Altium builds the editor view on show).</summary>
@@ -859,6 +870,20 @@ internal static class DraftsmanDrawingActions
                         radials.Add((page, updatedRadial, TextPoint(operation["set"]!.AsObject())));
                     if (item is AngularDimensionDocumentItem updatedAngular)
                         angulars.Add((page, updatedAngular, TextPoint(operation["set"]!.AsObject())));
+                    break;
+                }
+                case "remove_item":
+                {
+                    // Explicit removal by readback id through the native page model (the item's own page collection);
+                    // the plan checked id, kind and if_hash, apply checks them again against the open document.
+                    var page = Page(model, operation);
+                    var id = operation["id"]!.GetValue<int>();
+                    var removed = page.Items.FirstOrDefault(value => value.Id == id) ?? throw new ApiException(409, "DRAFTSMAN_ITEM_NOT_FOUND", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    var kind = operation["kind"]!.GetValue<string>();
+                    if (removed.OriginatedFromTemplate || KindOf(removed) != kind)
+                        throw new ApiException(409, "DRAFTSMAN_REMOVE_KIND_MISMATCH", "The item with this id is not of the planned kind.", new { id, kind, actual = KindOf(removed) });
+                    if (!page.Items.Remove(removed))
+                        throw new ApiException(422, "DRAFTSMAN_REMOVE_FAILED", "The page kept the item.", new { id, kind });
                     break;
                 }
                 default:

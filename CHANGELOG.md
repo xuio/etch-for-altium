@@ -46,6 +46,12 @@ which always share one version number.
   `commit` (full SHA, null when unknown), `dirty`, `kind` (`dev-reload`, `host-install`, `ci`, `release`, `unknown`)
   and `built_at`, stamped at build time as AssemblyMetadata (`BuildIdentity.targets`; `build-plugin.ps1 -BuildKind`,
   `etch dev` packs `etch-build-identity.json` from the developer checkout). No git call at run time.
+- `design.draftsman.drawing.*` removes items explicitly (DRAFT-REMOVE1): a page's `remove` list names items by readback
+  `id` and `kind`, pinned by the spec's `if_hash` (the drawing's `native_sha256`); the plan lists `remove_item`
+  operations and `summary.removes`, apply removes them from the page's native `Items` collection. A stale hash, a
+  missing id or a wrong kind refuses the whole plan (409); items the spec does not name still stay untouched.
+  The apply's second plan (DRAFT-REMOVE2) checks the spec without its `remove` lists and `if_hash`, so a removal
+  converges; sending the same remove list again is refused as stale (409 `DRAFTSMAN_DRAWING_IF_HASH_STALE`).
 - `design.draftsman.drawing.*` places callouts and feature control frames (DRAFT-ANNOT2): kind `callout`
   (`target_mm`, `at_mm` tag point, `text`) through `CalloutDocumentItem` with a custom-text `CalloutTargets` anchor and
   a leader offset, and kind `fcf` (`target_mm`, `at_mm` frame point, `rows` of symbol, tolerance and up to three
