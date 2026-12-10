@@ -5189,6 +5189,18 @@
       }
     },
     {
+      "action": "schematic.coords.round.plan",
+      "description": "Plan snapping off-grid part, port, label, junction, power and wire coordinates to a grid, with the conflicts the snap would create.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "grid": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "schematic.document.set-sheet",
       "description": "Hash-bound SchDoc sheet style/orientation/custom size. Native border generator stays authoritative; etch does not draw the sheet.",
       "effect": "write-design",

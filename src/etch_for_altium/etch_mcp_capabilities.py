@@ -1135,6 +1135,7 @@ ACTIONS: dict[str, dict] = {
         "expected_sha256": "handle", "operations": "value", "path": "design-doc",
     }),
     'schematic.pin_swap_groups.inspect': _d('read', {"path": "design-doc", "stable_ids": "value"}),
+    'schematic.coords.round.plan': _d('read', {"grid": "value", "path": "design-doc"}),
     'schematic.library.make': _d('write-design', {"output_path": "output-path", "path": "design-doc"}),
     'pcb.reannotate.apply': _d('write-design', {
         "expected_plan_hash": "handle", "fault_after": "test-only", "order": "value", "path": "design-doc", "project_path": "design-doc",

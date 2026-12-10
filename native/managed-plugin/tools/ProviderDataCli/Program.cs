@@ -2410,6 +2410,12 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["status"] = "assembled", ["content_hash"] = "sha256:" + hash, ["resource_count"] = resources.Length }.ToJsonString());
                 return 0;
             }
+            case "round-coords-plan":
+            {
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(SchCoordRoundCore.Plan(spec).ToJsonString());
+                return 0;
+            }
             case "hash-document":
             {
                 var path = Required(options, "input");

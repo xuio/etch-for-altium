@@ -7,6 +7,10 @@ which always share one version number.
 
 ### Added
 
+- `schematic.coords.round.plan` (S13-ROUND1, read-only): off-grid part, port, net label, junction, power object
+  locations and wire vertices of a SchDoc against `grid` (default the document's snap grid), the snapped target per
+  object, and the conflicts the snap would create (`SEGMENT_COLLAPSED`, `WIRE_OVERLAP`, `WIRE_NEW_TOUCH`); pure core
+  `SchCoordRoundCore`, hash-guarded (`ROUND_PLAN_MUTATED_FILE`). The apply half is designed, not built.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

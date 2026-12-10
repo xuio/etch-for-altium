@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **418**.
+Total actions: **419**.
 
 ## connectivity
 
@@ -407,6 +407,7 @@ Total actions: **418**.
 | `schematic.component_links.inspect` | `available` | no | yes | Inspect native source-library and footprint datafile links on SchDoc components. |
 | `schematic.component_links.plan` | `available` | no | yes | Hash-bound plan for relocating SchDoc component source and footprint library links. |
 | `schematic.connectivity.inspect` | `available` | no | yes | Inspect compiled schematic parts, nets, classes and harness-derived connectivity. |
+| `schematic.coords.round.plan` | `available` | no | yes | Plan snapping off-grid part, port, label, junction, power and wire coordinates to a grid, with the conflicts the snap would create. |
 | `schematic.document.set-sheet` | `available` | yes | yes | Hash-bound SchDoc sheet style/orientation/custom size. Native border generator stays authoritative; etch does not draw the sheet. |
 | `schematic.inspect` | `available` | no | yes | Inspect bounded SchDoc primitive inventories through typed ISch_Document APIs. |
 | `schematic.library.make` | `available` | yes | yes | Design » Make Schematic Library: write one new SchLib with every symbol the SchDoc's project uses (quiet), read back by library reference. |

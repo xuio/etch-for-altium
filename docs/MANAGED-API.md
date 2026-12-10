@@ -3544,6 +3544,15 @@ resource; approval attribution is committed only after convergence. Acceptance r
 proved a three-difference apply and a forced post-execution rollback
 without an ECO dialog or focus dependency.
 
+Coordinate rounding: `schematic.coords.round.plan` {`path`, `grid`?} reads part, port, net label, junction and
+power object locations and wire vertices through the typed SCH API and snaps them to `grid` (internal SCH
+coordinates; default the document's snap grid; halves round away from zero) in the Altium-free core
+`SchCoordRoundCore`. It returns `points` and `wire_vertices` ({`from`, `to`}), `off_grid_count` and `conflicts`
+(`SEGMENT_COLLAPSED`, `WIRE_OVERLAP`, `WIRE_NEW_TOUCH` between different wires that the snap newly creates); an
+apply must refuse a plan with conflicts. Component pins move with their part and are not snapped separately.
+Read-only: the SchDoc hash is compared before and after (`ROUND_PLAN_MUTATED_FILE`). Status: plan built and
+unit-tested; not live-proven; `schematic.coords.round.apply` is designed only.
+
 Swap groups live on the placed schematic pins. `schematic.pin_swap_groups.inspect`
 reads them and `schematic.pin_swap_groups.apply` sets them: for each component
 (`stable_id`) and pin number, any of `swap_id_pin`, `swap_id_part`,
