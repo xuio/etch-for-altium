@@ -509,6 +509,14 @@ ACTIONS: dict[str, dict] = {
         "path": "design-doc", "plan_path": "input-path", "prior_state_path": "input-path",
         "require_layer_profile": "value", "review_path": "output-path", "views": "value", "width": "value",
     }),
+    'library.symbol.display_modes.inspect': _d('read', {"components": "value", "path": "design-doc"}),
+    'library.symbol.display_modes.apply': _d('write-design', {
+        "allow_delete": "value", "expected_sha256": "handle", "inject_fault": "value", "operations": "value",
+        "path": "design-doc",
+    }),
+    'library.symbol.display_modes.plan': _d('read', {
+        "allow_delete": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+    }),
     'library.template.apply': _d('write-design', {
         "expected_output_sha256": "handle", "expected_plan_hash": "handle", "instance_path": "design-doc",
         "output_path": "output-path",

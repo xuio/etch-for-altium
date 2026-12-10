@@ -7,6 +7,14 @@ which always share one version number.
 
 ### Added
 
+- SchLib display modes (alternate graphics, L03): `library.symbol.display_modes.inspect` lists each symbol's mode count,
+  current mode and the graphics each mode owns (per-kind census; designator, parameters and implementations are shared
+  by every mode). `library.symbol.display_modes.plan` / `.apply` take `operations` [{`component`, `display_mode_count`?,
+  `remove_modes`?}]: listed modes are dropped (higher modes shift down), then empty modes are appended up to the count;
+  hash-bound (`expected_sha256`), removal of a mode that owns graphics needs `allow_delete`, mode 0 (Normal) is refused
+  (`DISPLAY_MODE_NORMAL_PROTECTED`), a count below the kept modes is refused (`DISPLAY_MODE_COUNT_BELOW_KEPT`); apply
+  saves, closes, reopens and compares the census (`DISPLAY_MODES_READBACK_MISMATCH`), else restores the file byte-exact
+  (`DISPLAY_MODES_APPLY_ROLLED_BACK`). Public object API only.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

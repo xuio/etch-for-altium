@@ -1,4 +1,4 @@
-"""etch API stubs, family library (29 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family library (32 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -238,6 +238,34 @@ def library_schema_plan(
     target_version: str = ...,
 ) -> dict[str, Any]:
     """Plan an explicit lossless versioned symbol/component/release IR migration."""
+
+
+# library.symbol.display_modes.apply  effect=write-design
+def library_symbol_display_modes_apply(
+    *,
+    expected_sha256: str,
+    operations: list[Any],
+    path: str,
+    allow_delete: bool = ...,
+    inject_fault: str = ...,
+) -> dict[str, Any]:
+    """Add or remove SchLib symbol display modes (alternate graphics) through the typed object API, hash-bound, removal of..."""
+
+
+# library.symbol.display_modes.inspect  effect=read
+def library_symbol_display_modes_inspect(*, path: str, components: list[str] = ...) -> dict[str, Any]:
+    """Read the display modes (alternate graphics) of SchLib symbols: mode count, current mode and the graphics each mode..."""
+
+
+# library.symbol.display_modes.plan  effect=read
+def library_symbol_display_modes_plan(
+    *,
+    expected_sha256: str,
+    operations: list[Any],
+    path: str,
+    allow_delete: bool = ...,
+) -> dict[str, Any]:
+    """Plan adding or removing SchLib symbol display modes (alternate graphics), hash-bound, without mutation; reports a..."""
 
 
 # library.template.apply  effect=write-design

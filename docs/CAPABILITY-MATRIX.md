@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **418**.
+Total actions: **421**.
 
 ## connectivity
 
@@ -121,6 +121,9 @@ Total actions: **418**.
 | `library.report` | `canary-required` | no | yes | Run Altium's native library report (Sch:/PCB:GenerateLibraryReport) on a saved candidate SchLib/PcbLib: style document (one .doc file, default) or browser (HTML file set); lists every file written, refuses existing report files unless overwrite; source bytes must stay unchanged; probe mode fingerprints and cancels every dialog. |
 | `library.schema.apply` | `available` | yes | yes | Atomically publish a hash-bound library IR migration with rollback and target-schema readback. |
 | `library.schema.plan` | `available` | no | yes | Plan an explicit lossless versioned symbol/component/release IR migration. |
+| `library.symbol.display_modes.apply` | `available` | yes | yes | Add or remove SchLib symbol display modes (alternate graphics) through the typed object API, hash-bound, removal of graphics only with allow_delete, safe-save, close/reopen readback and byte-exact rollback. |
+| `library.symbol.display_modes.inspect` | `available` | no | yes | Read the display modes (alternate graphics) of SchLib symbols: mode count, current mode and the graphics each mode owns, without mutation. |
+| `library.symbol.display_modes.plan` | `available` | no | yes | Plan adding or removing SchLib symbol display modes (alternate graphics), hash-bound, without mutation; reports a no-op when already as requested. |
 | `library.template.apply` | `available` | yes | yes | Atomically publish a planned canonical Component IR manifest with stale-state guards, backup, rollback and readback. |
 | `library.template.plan` | `available` | no | yes | Resolve a component template into canonical Component IR and produce a hash-bound create/update/no-op plan. |
 | `library.template.validate` | `available` | no | yes | Validate hash-pinned, inheritable local component templates and typed parameter policies. |

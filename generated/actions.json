@@ -1874,6 +1874,47 @@
       }
     },
     {
+      "action": "library.symbol.display_modes.apply",
+      "description": "Add or remove SchLib symbol display modes (alternate graphics) through the typed object API, hash-bound, removal of graphics only with allow_delete, safe-save, close/reopen readback and byte-exact rollback.",
+      "effect": "write-design",
+      "family": "library",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "allow_delete": "value",
+        "expected_sha256": "handle",
+        "inject_fault": "value",
+        "operations": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "library.symbol.display_modes.inspect",
+      "description": "Read the display modes (alternate graphics) of SchLib symbols: mode count, current mode and the graphics each mode owns, without mutation.",
+      "effect": "read",
+      "family": "library",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "components": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "library.symbol.display_modes.plan",
+      "description": "Plan adding or removing SchLib symbol display modes (alternate graphics), hash-bound, without mutation; reports a no-op when already as requested.",
+      "effect": "read",
+      "family": "library",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "allow_delete": "value",
+        "expected_sha256": "handle",
+        "operations": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "library.template.apply",
       "description": "Atomically publish a planned canonical Component IR manifest with stale-state guards, backup, rollback and readback.",
       "effect": "write-design",
