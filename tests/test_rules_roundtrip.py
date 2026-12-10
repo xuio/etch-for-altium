@@ -121,7 +121,6 @@ def test_b19_unknown_kind_is_a_named_error_listing_the_kinds() -> None:
     export = (PLUGIN / "PcbRuleExportActions.cs").read_text(encoding="utf-8")
     assert '"RULES_FILE_KIND_UNQUALIFIED"' in projection and "kinds = unknown" in projection
     assert '"RULES_EXPORT_KIND_UNQUALIFIED"' in export
-    catalog = next(row for row in (PLUGIN / "CapabilityCatalog.cs").read_text(encoding="utf-8").splitlines()
-                   if 'new("pcb.rules.export"' in row)
-    assert "RULES_EXPORT_KIND_UNQUALIFIED" in catalog
+    # The pcb.rules.export catalog description stays unchanged: it is pinned by the live-recorded
+    # config/upgrade-gate-baseline.json (re-recorded on a par instance only).
     assert "RULES_EXPORT_KIND_UNQUALIFIED" in etch_errors.CODES

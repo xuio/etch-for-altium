@@ -4199,7 +4199,7 @@
     },
     {
       "action": "pcb.rules.export",
-      "description": "Export a board's design rules to a .RUL file through Altium's own Rules Editor (Export Rules..., every rule checked, the save dialog, then Cancel on the editor); every dialog is declared and anything else fails closed; readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input. A rule kind missing from the kind table fails RULES_EXPORT_KIND_UNQUALIFIED (details.kinds).",
+      "description": "Export a board's design rules to a .RUL file through Altium's own Rules Editor (Export Rules..., every rule checked, the save dialog, then Cancel on the editor); every dialog is declared and anything else fails closed; readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",
