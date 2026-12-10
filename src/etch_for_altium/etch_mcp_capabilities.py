@@ -910,6 +910,8 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "connectors": "value", "courtyard_layers": "value", "courtyard_margin_mm": "value",
         "ground_nets": "value", "path": "design-doc", "power_nets": "value",
     }),
+    'pcb.components.rotation.apply': _d('write-design', {"drc": "value", "expected_sha256": "handle", "fault_after": "test-only", "path": "design-doc", "plan": "value"}),
+    'pcb.components.rotation.plan': _d('read', {"designators": "value", "objective": "value", "path": "design-doc", "selection": "value", "steps": "value"}),
     'pcb.groups.move': _d('write-design', {
         "allow_locked": "value", "delta_nm": "value", "designators": "value", "drc": "value", "expected_sha256": "handle", "path": "design-doc",
     }),

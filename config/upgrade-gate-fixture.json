@@ -162,6 +162,8 @@
     "pcb.component_links.inspect",
     "pcb.component_links.plan",
     "pcb.components.inspect",
+    "pcb.components.rotation.apply",
+    "pcb.components.rotation.plan",
     "pcb.components.validate_placement",
     "pcb.connectivity.apply",
     "pcb.connectivity.inspect",

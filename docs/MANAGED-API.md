@@ -1093,6 +1093,20 @@ widen what a request may do.
   failure restores the original file (`PCB_GROUPS_APPLY_ROLLED_BACK`). No unions, no locks.
 - `pcb.groups.move`: `path`, `expected_sha256`, `designators`, `delta_nm` `[dx, dy]`, `allow_locked`, `drc`: a rigid move of the
   named components (the user's "select the group and move it"), with readback, DRC delta and rollback.
+- `pcb.components.rotation.plan` (Optimize Selected Rotations; code done, live proof pending): `path`, exactly one of
+  `designators` or `selection: true` (the parts selected in the PCB editor), `steps` (90 default, or 45), `objective`
+  (`ratsnest_length`, the only one). Read-only. Each part tries current + k * steps (counter-clockwise about its
+  origin, location and side unchanged) and keeps the rotation with the smallest ratsnest length: the sum over its
+  netted pins of the distance to the nearest same-net pin on another part. Ties keep the current rotation; parts are
+  revisited until a pass changes nothing (`passes`, `converged`), so a re-plan after apply has no moves. Returns
+  `parts` (rotation and length before/after), `moves` (`from`/`to` pose), totals, `native_sha256` and `plan_hash`.
+  Errors: `ROT_COMPONENT_LOCKED` (409), `ROT_COMPONENT_NOT_FOUND` (404), `ROT_DESIGNATOR_DUPLICATE`,
+  `ROT_DESIGNATORS_REQUIRED`, `ROT_STEP_INVALID`, `ROT_OBJECTIVE_UNSUPPORTED`, `ROT_TARGET_REQUIRED`.
+- `pcb.components.rotation.apply` (code done, live proof pending): `path`, `plan` (unedited), `expected_sha256` (the
+  plan's native hash without `sha256:`), `drc` (default true), `fault_after` (`save`; or env
+  `ETCH_FAULT_ROT_AFTER_SAVE=1`). Checks plan and file hashes, refuses locked parts, sets every planned rotation in
+  one transaction, safe-saves, reopens, reads every pose back exactly and returns a before/after receipt with DRC
+  before and after. Any failure restores the original file byte for byte (`PCB_COMPONENTS_ROTATION_ROLLED_BACK`).
 - `pcb.room.plan`: read-only room edits computed from the board, written only through `design.pcb.apply`. `path`,
   `op` `wrap` or `slice`. `wrap`: `room` (an existing room refits to its component-class members) or `component_class`
   (a new room for an existing class; with `designators` a new class is planned from those parts), optional `name`,

@@ -291,7 +291,7 @@ internal static class PcbGroupActions
         return (path, guard, read.Components, board);
     }
 
-    static Dictionary<string, PCB.IPCB_Component> Components(PCB.IPCB_Board board)
+    internal static Dictionary<string, PCB.IPCB_Component> Components(PCB.IPCB_Board board)
     {
         var id = (int)AltiumEnum.Value<PCB.TObjectId>(ComponentObject);
         var result = new Dictionary<string, PCB.IPCB_Component>(StringComparer.Ordinal);
@@ -403,7 +403,7 @@ internal static class PcbGroupActions
     }
 
     /// <summary>Native DRC (pcb.drc, with its component-clearance pass): counts by violation name. Never changes the file.</summary>
-    static object Drc(IClient client, string path)
+    internal static object Drc(IClient client, string path)
     {
         var raw = JsonSerializer.SerializeToNode(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path })), JsonOptions.Default)!.AsObject();
         var byName = (raw["violations"] as JsonArray ?? []).OfType<JsonObject>()
