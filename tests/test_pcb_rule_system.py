@@ -442,3 +442,30 @@ def test_schematic_probe_remove_takes_documents_off_the_project_before_closing_a
     assert restore.index('"PROJECT_DOCUMENT_NOT_SOURCE"') < restore.index("project.DM_RemoveSourceDocument(full);")
     saving = _between(SOURCE, "internal static string[] SaveRestoredProjectDocuments(", "internal static string[] SavedProjectDocuments(")
     assert "project_sha256_before" in saving and "project_sha256_after" in saving
+
+
+def test_schematic_probe_remove_restores_the_pre_add_project_from_adds_snapshot():
+    # CSTRSCH25 (2c35c665, ruling main 05:49, route b): Altium's own project save writes Constraints.xml back into a
+    # migrated PrjPCB, so a native save cannot reach the pre-add document list. add_width's baseline names its own
+    # pre-add PrjPCB copy (the backup it already takes) and hash; remove restores that copy byte-exact with the
+    # project closed, reopens it and verifies hash, documents and the absent Constraints.xml (Draftsman RemoveCreated).
+    read = _between(SOURCE, "internal static WriteProbeBaseline? ReadBaseline(", "internal static bool MayDeleteConstraintsXml(")
+    for part in ('"project_sha256"', '"project_snapshot"'):
+        assert part in read, part
+    apply = _between(SOURCE, "internal static object SchematicProbeApply(", "internal static object Migrate(")
+    for field in ("project_sha256 = actual", "project_snapshot = Path.Combine(backup, Path.GetFileName(projectPath))", "project_restore = projectRestore"):
+        assert field in apply, field
+    assert apply.index('"SCHEMATIC_PROBE_SNAPSHOT_MISMATCH"') < apply.index("Directory.CreateDirectory(backup);")
+    write = apply[apply.index("SchematicManagerOpen(client"):apply.index("catch (Exception error)")]
+    assert write.index("SaveRestoredProjectDocuments(project, projectPath, documentsRemoved);") < write.index("RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!)")
+    saving = _between(SOURCE, "internal static string[] SaveRestoredProjectDocuments(", "internal static string[] SavedProjectDocuments(")
+    assert "stale.Length > 0" not in saving
+    restore = _between(SOURCE, "internal static (string Path, IProject Project) RestorePreAddProject(", "/// <summary>pcb.constraints.schematic_probe.apply (mutating")
+    close = restore.index("WorkspaceActions.CloseProject(client, ")
+    copy = restore.index("File.Copy(baseline.ProjectSnapshot, projectPath, true);")
+    reopen = restore.index("WorkspaceActions.ResolveProject(")
+    assert close < copy < reopen
+    assert restore.index("File.Delete(constraintsXml);") < reopen
+    for code in ('"PROJECT_RESTORE_HASH_MISMATCH"', '"PROJECT_RESTORE_DOCUMENTS_DIFFER"', '"PROJECT_RESTORE_CONSTRAINTS_XML_RECREATED"'):
+        assert code in restore[reopen:], code
+    assert "WriteAllText" not in restore and "WriteAllBytes" not in restore

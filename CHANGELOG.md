@@ -23,6 +23,13 @@ which always share one version number.
   then closes and deletes it, then saves the project: closing and deleting first left the entry in the saved PrjPCB
   (CSTRSCH24). A leftover that is not a source document fails with 422 `PROJECT_DOCUMENT_NOT_SOURCE` (rolled back);
   `PROJECT_DOCUMENTS_NOT_SAVED` details gain the PrjPCB hashes before and after the save.
+- `pcb.constraints.schematic_probe.apply` mode `remove` restores the pre-add PrjPCB when Altium's own save writes
+  `Constraints.xml` back into a migrated project (CSTRSCH25): `add_width`'s `baseline` gains `project_sha256` and
+  `project_snapshot` (its own pre-add copy in the backup folder; both required by `remove`), and `remove` closes the
+  project, copies that snapshot back byte-exact, reopens it and verifies hash, documents and the absent
+  `Constraints.xml` (`project_restore` = `native_remove` or `backup_restore`). A snapshot outside the folder's
+  backups or with another hash is 409 `SCHEMATIC_PROBE_SNAPSHOT_MISMATCH` before any write; a leftover after the
+  save no longer fails with `PROJECT_DOCUMENTS_NOT_SAVED` (now only a failed save does).
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

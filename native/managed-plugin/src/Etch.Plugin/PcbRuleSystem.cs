@@ -761,8 +761,11 @@ internal static class PcbRuleSystem
 
     /// <summary>add_width's baseline (returned in its result, handed back to remove as params.baseline like
     /// expected_sha256; nothing is written to disk, ruling 03:11 Option A): whether Constraints.xml existed, the declared
-    /// project documents and the digest and count of the constraint identities before the write.</summary>
-    internal sealed record WriteProbeBaseline(bool ConstraintsXmlExisted, string[] ProjectDocuments, string ConstraintsSha256, int ConstraintsCount);
+    /// project documents and the digest and count of the constraint identities before the write.
+    /// CSTRSCH26 (route b, ruling main 05:49): it also names add's own pre-add PrjPCB copy (the backup add takes anyway)
+    /// and its hash, which remove restores byte-exact once Altium's save has written Constraints.xml back.</summary>
+    internal sealed record WriteProbeBaseline(bool ConstraintsXmlExisted, string[] ProjectDocuments, string ConstraintsSha256, int ConstraintsCount,
+        string ProjectSha256, string ProjectSnapshot);
 
     /// <summary>SHA-256 (lower-case hex) of the sorted constraint identities, one per line.</summary>
     internal static string ConstraintKeysDigest(string[] keys) =>
@@ -775,15 +778,21 @@ internal static class PcbRuleSystem
             return null;
         if (item.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "BASELINE_INVALID", "params.baseline must be the baseline object add_width returned.");
-        JsonFields.Only(item, SchematicProbeApplyAction + " params.baseline", "constraints_xml_existed", "project_documents", "constraints_sha256", "constraints_count");
-        JsonFields.Require(item, "constraints_xml_existed", "project_documents", "constraints_sha256", "constraints_count");
+        JsonFields.Only(item, SchematicProbeApplyAction + " params.baseline", "constraints_xml_existed", "project_documents", "constraints_sha256", "constraints_count", "project_sha256", "project_snapshot");
+        JsonFields.Require(item, "constraints_xml_existed", "project_documents", "constraints_sha256", "constraints_count", "project_sha256", "project_snapshot");
         var digest = (JsonFields.String(item, "constraints_sha256") ?? "").Replace("sha256:", "").ToLowerInvariant();
         if (digest.Length != 64 || !digest.All(Uri.IsHexDigit))
             throw new ApiException(400, "BASELINE_INVALID", "params.baseline.constraints_sha256 must be 64 hex digits.");
         var count = JsonFields.Int(item, "constraints_count");
         if (count < 0)
             throw new ApiException(400, "BASELINE_INVALID", "params.baseline.constraints_count must not be negative.");
-        return new WriteProbeBaseline(JsonFields.Bool(item, "constraints_xml_existed", true), JsonFields.Strings(item, "project_documents"), digest, count);
+        var projectSha = (JsonFields.String(item, "project_sha256") ?? "").Replace("sha256:", "").ToLowerInvariant();
+        if (projectSha.Length != 64 || !projectSha.All(Uri.IsHexDigit))
+            throw new ApiException(400, "BASELINE_INVALID", "params.baseline.project_sha256 must be 64 hex digits.");
+        var snapshot = JsonFields.String(item, "project_snapshot");
+        if (string.IsNullOrWhiteSpace(snapshot))
+            throw new ApiException(400, "BASELINE_INVALID", "params.baseline.project_snapshot must be the path add_width returned.");
+        return new WriteProbeBaseline(JsonFields.Bool(item, "constraints_xml_existed", true), JsonFields.Strings(item, "project_documents"), digest, count, projectSha, snapshot);
     }
 
     /// <summary>remove may delete Constraints.xml only when the supplied baseline says etch created it, the counter is
@@ -824,12 +833,13 @@ internal static class PcbRuleSystem
     }
 
     /// <summary>Saves the project after RestoreProjectDocuments and the Constraints.xml delete: the project's own server
-    /// document (DXP.IServerDocument.DoSafeFileSave, no dialog), then checks what the saved file declares; any leftover
-    /// fails the write so the caller rolls the folder back.</summary>
+    /// document (DXP.IServerDocument.DoSafeFileSave, no dialog), then returns what the saved file still declares of the
+    /// removed documents. CSTRSCH25 (2c35c665): Altium's save writes Constraints.xml back into a migrated PrjPCB, so a
+    /// leftover is handed to RestorePreAddProject; a failed or still-modified save fails the write.</summary>
     internal static string[] SaveRestoredProjectDocuments(IProject project, string projectPath, string[] removed)
     {
         if (removed.Length == 0)
-            return removed;
+            return [];
         var server = IProjectHelper.DM_ServerDocument(project)
             ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
         var shaBefore = Sha256(projectPath);
@@ -840,11 +850,11 @@ internal static class PcbRuleSystem
         var shaAfter = Sha256(projectPath);
         var onDisk = SavedProjectDocuments(projectPath);
         var stale = removed.Where(name => onDisk.Contains(name, StringComparer.OrdinalIgnoreCase)).ToArray();
-        if (!saved || modifiedAfter || stale.Length > 0)
+        if (!saved || modifiedAfter)
             throw new ApiException(422, "PROJECT_DOCUMENTS_NOT_SAVED", projectPath,
                 new { saved, modified_before = modifiedBefore, modified_after = modifiedAfter, on_disk = onDisk, stale,
                       project_sha256_before = shaBefore, project_sha256_after = shaAfter, server_file = server.GetFileName() });
-        return removed;
+        return stale;
     }
 
     /// <summary>Read-only check of the documents the saved PrjPCB declares (its DocumentPath= lines); the file is only
@@ -868,6 +878,33 @@ internal static class PcbRuleSystem
         File.Delete(path);
         if (File.Exists(path))
             throw new ApiException(422, "CONSTRAINTS_XML_DELETE_FAILED", path);
+    }
+
+    /// <summary>Route b (ruling main 05:49): when the native save did not reproduce the pre-add PrjPCB, restore add's own
+    /// snapshot of it byte-exact the way Draftsman RemoveCreated does (close the project, copy, reload), with
+    /// Constraints.xml deleted while the project is closed; then verify the reopened project. Restoring etch's own
+    /// pre-change snapshot is rollback, not a hand edit. Returns native_remove or backup_restore and the live project.</summary>
+    internal static (string Path, IProject Project) RestorePreAddProject(IClient client, IProject project, string projectPath, string constraintsXml, WriteProbeBaseline baseline)
+    {
+        if (Sha256(projectPath) == baseline.ProjectSha256 && !File.Exists(constraintsXml))
+            return ("native_remove", project);
+        var projectParams = JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default);
+        _ = WorkspaceActions.CloseProject(client, projectParams);
+        if (File.Exists(constraintsXml))
+            File.Delete(constraintsXml);
+        if (Sha256(baseline.ProjectSnapshot) != baseline.ProjectSha256)
+            throw new ApiException(409, "SCHEMATIC_PROBE_SNAPSHOT_MISMATCH", baseline.ProjectSnapshot);
+        File.Copy(baseline.ProjectSnapshot, projectPath, true);
+        var reopened = WorkspaceActions.ResolveProject(projectParams);
+        var sha = Sha256(projectPath);
+        if (sha != baseline.ProjectSha256)
+            throw new ApiException(422, "PROJECT_RESTORE_HASH_MISMATCH", projectPath, new { expected = baseline.ProjectSha256, actual = sha });
+        var documents = ProjectDocuments(reopened);
+        if (!documents.SequenceEqual(baseline.ProjectDocuments, StringComparer.OrdinalIgnoreCase))
+            throw new ApiException(422, "PROJECT_RESTORE_DOCUMENTS_DIFFER", projectPath, new { expected = baseline.ProjectDocuments, actual = documents });
+        if (File.Exists(constraintsXml))
+            throw new ApiException(422, "PROJECT_RESTORE_CONSTRAINTS_XML_RECREATED", constraintsXml);
+        return ("backup_restore", reopened);
     }
 
     /// <summary>pcb.constraints.schematic_probe.apply (mutating; scratch copies): runs the schematic constraint write
@@ -921,6 +958,15 @@ internal static class PcbRuleSystem
                 || (baseline.ConstraintsXmlExisted && !filesBefore.ContainsKey(SchematicConstraintsXml))))
             throw new ApiException(409, "SCHEMATIC_PROBE_BASELINE_MISMATCH", "params.baseline does not match the project's current state; nothing was written.",
                 new { baseline_project_documents = baseline.ProjectDocuments, project_documents = documentsBefore, baseline.ConstraintsXmlExisted, constraints_xml_exists = filesBefore.ContainsKey(SchematicConstraintsXml) });
+        // Route b: the snapshot must be add's own pre-add PrjPCB copy inside this folder's backups, unchanged.
+        if (baseline is not null)
+        {
+            var backups = Path.GetFullPath(Path.Combine(folder, EtchSidecars.Backups)) + Path.DirectorySeparatorChar;
+            var snapshot = Path.GetFullPath(baseline.ProjectSnapshot);
+            if (!snapshot.StartsWith(backups, StringComparison.OrdinalIgnoreCase) || !File.Exists(snapshot) || Sha256(snapshot) != baseline.ProjectSha256)
+                throw new ApiException(409, "SCHEMATIC_PROBE_SNAPSHOT_MISMATCH", "params.baseline.project_snapshot is not add_width's unchanged pre-add project copy; nothing was written.",
+                    new { project_snapshot = baseline.ProjectSnapshot, baseline.ProjectSha256 });
+        }
         var backup = Path.Combine(folder, EtchSidecars.Backups, "schematic-probe-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff"));
         Directory.CreateDirectory(backup);
         foreach (var file in filesBefore.Keys)
@@ -931,6 +977,8 @@ internal static class PcbRuleSystem
         bool projectModifiedAfterWrite;
         int remaining, remainingAfterClose;
         var constraintsXmlDeleted = false;
+        string? projectRestore = null;
+        string[] staleAfterSave = [];
         try
         {
             result = SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction, ledger, net);
@@ -948,7 +996,8 @@ internal static class PcbRuleSystem
                 documentsRemoved = RestoreProjectDocuments(project, projectPath, baseline!.ProjectDocuments);
                 DeleteConstraintsXml(client, constraintsXml);
                 constraintsXmlDeleted = true;
-                SaveRestoredProjectDocuments(project, projectPath, documentsRemoved);
+                staleAfterSave = SaveRestoredProjectDocuments(project, projectPath, documentsRemoved);
+                (projectRestore, project) = RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!);
             }
         }
         catch (Exception error)
@@ -981,12 +1030,16 @@ internal static class PcbRuleSystem
                 constraints_xml_existed = filesBefore.ContainsKey(SchematicConstraintsXml),
                 project_documents = documentsBefore,
                 constraints_sha256 = ConstraintKeysDigest(ledger.KeysBefore),
-                constraints_count = ledger.KeysBefore.Length
+                constraints_count = ledger.KeysBefore.Length,
+                project_sha256 = actual,
+                project_snapshot = Path.Combine(backup, Path.GetFileName(projectPath))
             } : null,
             baseline_supplied = baseline is not null,
             constraints_sha256_after = ConstraintKeysDigest(ledger.KeysAfter),
             remaining_equals_pre_add_baseline = baseline is not null && ledger.KeysAfter.Length == baseline.ConstraintsCount && ConstraintKeysDigest(ledger.KeysAfter) == baseline.ConstraintsSha256,
             project_documents_removed = documentsRemoved,
+            project_documents_stale_after_save = staleAfterSave,
+            project_restore = projectRestore,
             constraints_xml = new { path = constraintsXml, existed_before = filesBefore.ContainsKey(SchematicConstraintsXml), exists = File.Exists(constraintsXml), deleted = constraintsXmlDeleted,
                 reason = KeepReason(mode, baseline, ledger, constraintsXmlDeleted, File.Exists(constraintsXml)) },
             files_changed = filesAfter.Where(pair => !filesBefore.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
