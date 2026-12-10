@@ -274,3 +274,41 @@ def test_via_in_smd_follows_context_rule_enable(tmp_path):
     assert v["ok"] is True and v["counts"] == {} and v["disabled_classes"] == ["ViasUnderSMD"]
     _ctx_extra(xp, rule_enabled={"ViasUnderSMD": True})
     assert copper_check.check_files([cp], [xp])["counts"] == {"ViasUnderSMD": 1}
+
+
+def _envelope(xp, **over):
+    ctx = json.loads(open(xp).read())
+    env = dict({"instance_id": "par9", "id": "job1", "action": "pcb.routing.context", "status": "succeeded",
+                "result": ctx, "error": None, "warnings": None}, **over)
+    open(xp, "w").write(json.dumps(env))
+
+
+def test_wrapped_context_is_unwrapped_with_a_note(tmp_path):
+    nets = clean_nets()
+    nets["B"] = [tr((2, 2), (2, 0.3)), tr((2, 0.3), (3, 0.3)), tr((3, 0.3), (3, 2))]
+    pads = [pad("A1", "A", 0, 0), pad("A2", "A", 5, 0), pad("B1", "B", 2, 2), pad("B2", "B", 3, 2)]
+    cp, xp = write(tmp_path, nets, pads)
+    plain = copper_check.check_files([cp], [xp], top=50)
+    _envelope(xp)
+    wrapped = copper_check.check_files([cp], [xp], top=50)
+    assert wrapped["checked"] == plain["checked"] and wrapped["checked"]["pads"] == 4
+    assert wrapped["top"] == plain["top"] and wrapped["counts"] == plain["counts"]
+    assert "notes" not in plain
+    assert wrapped["notes"] == ["context 1: etch job envelope (pcb.routing.context) unwrapped; read its result"]
+
+
+@pytest.mark.parametrize("over", [{"status": "failed"}, {"error": {"code": "X"}}, {"result": None}])
+def test_failed_or_empty_envelope_refused(tmp_path, over):
+    cp, xp = write(tmp_path, clean_nets(), CLEAN_PADS)
+    _envelope(xp, **over)
+    with pytest.raises(copper_check.CopperCheckError) as e:
+        copper_check.check_files([cp], [xp])
+    assert e.value.code == "COPPER_CHECK_INPUT_INVALID" and "envelope" in str(e.value)
+
+
+def test_context_without_known_keys_refused(tmp_path):
+    cp, xp = write(tmp_path, clean_nets(), CLEAN_PADS)
+    open(xp, "w").write(json.dumps({"units": "mm", "status": "ok", "path": "x.PcbDoc"}))
+    with pytest.raises(copper_check.CopperCheckError) as e:
+        copper_check.check_files([cp], [xp])
+    assert e.value.code == "COPPER_CHECK_INPUT_INVALID" and "no context block" in str(e.value)

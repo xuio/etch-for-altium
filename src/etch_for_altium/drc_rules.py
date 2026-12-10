@@ -39,6 +39,10 @@ KIND_NUMBERS = {"Clearance": 0, "ParallelSegment": 1, "Width": 2, "Length": 3, "
                 "NetAntennae": 56, "AssemblyTestpoint": 57, "AssemblyTestPointUsage": 58}
 SUBSET_FUNCS = {"InNet": "net", "InNetClass": "net_class", "InComponent": "component", "OnLayer": "layer"}
 SUBSET_WORDS = {"All", "IsVia", "IsPad"}
+#: keywords outside the subset whose truth the checker knows per object (lenient parse only: the rule stays native
+#: only, but objects that cannot match it go to the next rule). InPolygon: pulled tracks/arcs carry polygon
+#: ownership; vias and pads are never polygon primitives.
+LENIENT_FLAGS = {"InPolygon": "in_polygon"}
 
 
 class RulesError(ValueError):
@@ -148,6 +152,9 @@ def _parse(text: str, lenient: bool) -> Any:
         if lenient:
             if peek()[0] == "op" and peek()[1] in _CMP:
                 take(); take()
+                return ("unknown",)
+            if value in LENIENT_FLAGS:  # a fact the checker knows per object: rules the rule out (tri)
+                return ("flag", LENIENT_FLAGS[value])
             return ("unknown",)
         raise Unsupported(f"scope keyword {value} not in the offline subset")
 
@@ -183,6 +190,9 @@ def tri(node: Any, obj: dict[str, Any]) -> bool | None:
     op = node[0]
     if op == "unknown":
         return None
+    if op == "flag":
+        value = obj.get(node[1])
+        return None if value is None else bool(value)
     if op in ("and", "or"):
         x, y = tri(node[1], obj), tri(node[2], obj)
         if op == "and":

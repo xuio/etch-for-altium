@@ -135,12 +135,27 @@ def _rows(block: Any) -> list[dict[str, Any]]:
     return list(block or [])
 
 
+#: top-level keys _context reads; a context with none of them is refused (never read as an empty context)
+CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "rules", "mask", "planes", "diff_pairs"}
+
+
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
-                           "pairs": [], "connections": [], "enabled": {}}
-    for value in values:
+                           "pairs": [], "connections": [], "enabled": {}, "notes": []}
+    for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
+        if not CONTEXT_KEYS & set(value) and "result" in value and ("action" in value or "instance_id" in value):
+            action = value.get("action") or "job"  # an `etch job` envelope: read its result, say so
+            if value.get("status") != "succeeded" or value.get("error") or not isinstance(value.get("result"), dict):
+                raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"context {n}: etch job envelope ({action}) "
+                                       f"status {value.get('status')!r} without a result object; pass a succeeded one")
+            value = value["result"]
+            out["notes"].append(f"context {n}: etch job envelope ({action}) unwrapped; read its result")
+        if not CONTEXT_KEYS & set(value):
+            keys = ", ".join(sorted(CONTEXT_KEYS))
+            raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"context {n}: no context block ({keys}); pass a "
+                                   "pcb.routing.context or via-sites reply")
         unit = value.get("units", "mm")
         if unit != "mm":
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"context units {unit!r}: only mm contexts are read")
@@ -233,14 +248,17 @@ def _items(by_net, layers):
     for net, members in sorted(by_net.items()):
         for k, m in enumerate(members):
             kind = m.get("kind")
+            poly = m.get("owner") == "polygon" or m.get("skipped") == "polygon_owned" or m.get("in_polygon") is True
             if kind == "track":
                 items.append({"kind": "track", "net": net, "layer": m["layer"], "r": m["width_nm"] / 2,
-                              "core": ("seg", tuple(m["start_nm"]), tuple(m["end_nm"])), "label": f"{net}:track#{k}"})
+                              "core": ("seg", tuple(m["start_nm"]), tuple(m["end_nm"])), "label": f"{net}:track#{k}",
+                              "in_polygon": poly})
             elif kind == "arc":
                 pts = _arc_points(m)
                 for i in range(len(pts) - 1):
                     items.append({"kind": "arc", "net": net, "layer": m["layer"], "r": m["width_nm"] / 2,
-                                  "core": ("seg", pts[i], pts[i + 1]), "label": f"{net}:arc#{k}"})
+                                  "core": ("seg", pts[i], pts[i + 1]), "label": f"{net}:arc#{k}",
+                                  "in_polygon": poly})
             elif kind == "via":
                 at = tuple(m["at_nm"]); span = _span(layers, m.get("start_layer"), m.get("stop_layer"))
                 items.append({"kind": "via", "net": net, "layers": span, "r": m["diameter_nm"] / 2,
@@ -333,7 +351,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     pads = list(ctx["pads"].values())
     for it in items + pads:
         it["L"] = _layers_of(it, layers)
-        it["o"] = {"net": it["net"], "kind": it["kind"], "layers": it["L"],
+        it["o"] = {"net": it["net"], "kind": it["kind"], "layers": it["L"], "in_polygon": it.get("in_polygon", False),
                    "component": it["label"].split(".")[0] if it["kind"] == "pad" else None}
     pick = (lambda kind, a, b=None: rule_set.pick(kind, a["o"], None if b is None else b["o"])) if rule_set else None
     allx = items + pads
@@ -407,7 +425,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     coverage = rule_set.coverage() if rule_set is not None else \
         drc_rules.defaults_coverage(c for c in CLASSES if c not in RULE_ONLY)
     return {"rules": rules, "tented": tented, "planes": sorted(planes), "layers": layers, "stats": stats, "rows": rows,
-            "disabled": disabled, "coverage": coverage}
+            "disabled": disabled, "coverage": coverage, "notes": ctx["notes"]}
 
 
 def _layer_key(layer, layers):
@@ -727,6 +745,8 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
         value["coverage"] = result["coverage"]
     if result.get("disabled"):
         value["disabled_classes"] = result["disabled"]
+    if result.get("notes"):
+        value["notes"] = result["notes"]
     soft = {c: sum(1 for r in rows if r["class"] == c and r.get("blocking") is False) for c in CLASSES}
     if any(soft.values()):
         value["non_blocking"] = {k: v for k, v in soft.items() if v}

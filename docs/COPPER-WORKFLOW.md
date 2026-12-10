@@ -175,7 +175,7 @@ Resolve it with `adopt` (the IR takes the hand edit; the apply then changes only
 `etch copper check COPPER_JSON... --context CTX_JSON` (MCP twin `etch_copper_check`, same function and reply) checks
 copper offline, without Altium, before an apply. Inputs are replies as written: `etch pull --scope pcb.copper
 --members` (or a copper IR bundle) and one or more contexts (`pcb.routing.context` for pads, layers, rules and mask;
-the via-sites reply for vias). Rows carry native DRC kind names so they compare 1:1 with a native DRC export:
+the via-sites reply for vias). A context saved as an `etch job` envelope (`instance_id`/`status`/`result`) is read from its `result` and the reply says so under `notes`; a failed envelope or a context with none of the known blocks (`layers`, `pads`, `obstacles`, `connections`, `rules`, `mask`, ...) is refused (`COPPER_CHECK_INPUT_INVALID`), never read as an empty context. Rows carry native DRC kind names so they compare 1:1 with a native DRC export:
 
 | Class | What | Blocking |
 |---|---|---|
@@ -203,7 +203,7 @@ the n-th inner signal layer of the stack), else `MINLIMIT`/`MAXLIMIT`; rows carr
 preferred width is not judged. ShortCircuit: copper of two different nets touching on one layer (track, arc, via, pad,
 incl. pad/pad) is a row unless the matching rule has `ALLOWED=TRUE` (a net tie between those nets); without `--rules`
 shorts are still rows (a short is always an error). An object a higher-priority rule outside the subset may match
-(e.g. `InRegion`) is left to native DRC and gives no row. Disabled rules give no rows. Offline scope subset: `All`, `InNet`, `InNetClass`, `InComponent`, `OnLayer`, `IsVia`,
+(e.g. `InRegion`) is left to native DRC and gives no row. `InPolygon` is ruled out per object: pulled tracks/arcs carry their polygon ownership and vias and pads are never polygon primitives, so a rule scoped `InPolygon` (native only) leaves every other object to the next rule; polygon-owned strokes stay native. Disabled rules give no rows. Offline scope subset: `All`, `InNet`, `InNetClass`, `InComponent`, `OnLayer`, `IsVia`,
 `IsPad` with `And`/`Or` and parentheses; bare numbers in scope text are mil, as in Altium. A rule outside the subset
 (e.g. `InRegion`, `IsBGA`, `CompPinCount`), of a kind not checked offline or a pour kind (polygon pours stay native only; repour on apply) is listed under `coverage.native_only`
 with its reason, never skipped silently. `--drc-options PCB_DRC_JSON` (a `pcb.drc` reply, needs `--rules`) adds the

@@ -41,6 +41,8 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- `etch copper check` read a context saved as an `etch job` envelope as an empty context (0 pads, 2 layers, no mask), silently. It now reads the envelope's `result` and says so under `notes`; a failed envelope or a context with no known block is refused with `COPPER_CHECK_INPUT_INVALID` (DRC-4).
+- `etch copper check --rules`: a Clearance rule scoped `InPolygon` no longer leaves every pair to native DRC. Tracks/arcs carry polygon ownership, vias and pads are never polygon primitives, so only polygon-owned strokes defer and all other objects go to the next rule (DRC-4).
 - Symbol arcs: the IR uses `start_angle_deg`/`end_angle_deg` (lint L-FIELD flags `start_deg`/`end_deg`), SchLib arcs default `area_color` 12632256, sheet geometry bounds arcs exactly; BENCH1 S1 is a real push-button symbol.
 - Error and receipt friction from the benchmark lanes (UX-1). `PATH_TYPE_UNSUPPORTED` (CLI `etch pull`, MCP
   `etch_pull`) quotes the full path, lists the pullable suffixes and, for a path without a suffix, says a shell
