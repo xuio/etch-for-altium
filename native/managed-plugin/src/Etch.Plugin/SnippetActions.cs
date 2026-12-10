@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -114,7 +115,7 @@ internal static class SnippetActions
             document.SetModified(false);
         }
         var sourceAfter = Hash(request.Source);
-        if (!sourceAfter.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, sourceAfter))
             throw new ApiException(500, "SNIPPET_SOURCE_MUTATED", request.Source, new { expected, actual = sourceAfter });
         var readback = Readback(client, request.Kind, request.Target, true);
         return new
@@ -213,7 +214,7 @@ internal static class SnippetActions
                 IClientHelper.GetDocumentByPath(client, request.Path)?.SetModified(false);
                 Close(client, request.Path);
                 File.Copy(backup, request.Path, true);
-                if (!Hash(request.Path).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                if (!FileSha256.Matches(expected, Hash(request.Path)))
                     throw new IOException("restored hash mismatch");
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Snippet place failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup, copies_added = added.Count }); }
@@ -749,7 +750,7 @@ internal static class SnippetActions
     static void RequireHash(string path, string expected)
     {
         var actual = Hash(path);
-        if (expected.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual)))
+        if (FileSha256.Bare(expected).Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(FileSha256.Bare(expected)), Encoding.ASCII.GetBytes(FileSha256.Bare(actual))))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new { expected, actual });
     }
 }

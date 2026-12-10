@@ -35,7 +35,7 @@ internal static class PcbPrimitiveActions
     // ---------------------------------------------------------------- inspect
     internal static object Inspect(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, InspectAction + " params", "path", "layer", "kinds", "owned_only", "full");
+        JsonFields.Only(parameters, InspectAction + " params", "path", "layer", "kinds", "owned_only", "full", "reference_probe", "probe_indices", "probe_tolerance_nm");
         var context = PcbTopologyActions.Open(client, parameters);
         var guard = ReadOnlyDocumentGuard.Begin(context.Document, context.Path, InspectAction, static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
         var layer = JsonFields.String(parameters, "layer");
@@ -45,6 +45,7 @@ internal static class PcbPrimitiveActions
                 throw new ApiException(400, "PRIMITIVE_KIND_INVALID", kind, new { allowed = InspectKinds });
         var ownedOnly = JsonFields.Bool(parameters, "owned_only", false);
         var full = JsonFields.Bool(parameters, "full", false);
+        var probe = ProbeOptions(parameters, kinds);
         var rows = new List<object>();
         Dictionary<int, ProviderData.PrimitiveKeyLedger.Entry> ledger;
         try { ledger = ReadLedger(ProviderData.PrimitiveKeyLedger.PathFor(context.Path)); }
@@ -69,6 +70,7 @@ internal static class PcbPrimitiveActions
         }
         // Board dimensions (opt-in kind "dimension"; footprint-owned ones are skipped). Read only: dimensions are written through the
         // design.pcb desired state (resource type "dimension"), whose provider UnionIndex namespace marks them owned here too.
+        List<(PCB.IPCB_Primitive, string, int, int, int, int)>? probeCandidates = null;
         if (kinds.Contains("dimension"))
             foreach (var value in PcbTopologyActions.Objects(context.Board).Where(value => PcbDimensionState.IsDimension(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null))
             {
@@ -79,6 +81,9 @@ internal static class PcbPrimitiveActions
                 if (ownedOnly && !owned)
                     continue;
                 rows.Add(WithStableId(full ? PcbDimensionState.Snapshot(context.Board, value) : PcbDimensionState.Compact(value, name, owned), value));
+                // C03 reference-binding diagnostic (opt-in, read only; the guard below refuses a hash change).
+                if (probe is { } options)
+                    ((JsonObject)rows[^1])["reference_probe"] = PcbDimensionState.ReferenceProbe((PCB.IPCB_Dimension)value, probeCandidates ??= ProbeCandidates(context.Board), options.Indices, options.ToleranceNm);
             }
         // Board keepouts (opt-in kind "keepout": tracks, arcs, fills, regions; footprint-owned ones are skipped). Read only: keepouts are
         // written through design.pcb (resource type "keepout"); the stable_id lets pcb.unions.create name a keepout track or arc.
@@ -679,6 +684,46 @@ internal static class PcbPrimitiveActions
         && !value.GetState_InComponent() && !value.GetState_InPolygon() && !value.GetState_InDimension()
         // A coordinate is itself a group: only its child track/text report InCoordinate, so the filter must not drop the group.
         && (Kind(value) == "coordinate" || !value.GetState_InCoordinate()));
+    /// <summary>reference_probe options: opt-in bool, needs kinds to include "dimension"; probe_indices (default -1..3, at most 8
+    /// ints in -1..15) and probe_tolerance_nm (default 10000, 0..1000000) only with reference_probe.</summary>
+    internal static (int[] Indices, long ToleranceNm)? ProbeOptions(JsonElement parameters, IReadOnlyCollection<string> kinds)
+    {
+        var enabled = JsonFields.Bool(parameters, "reference_probe", false);
+        var hasIndices = parameters.TryGetProperty("probe_indices", out var rawIndices);
+        var hasTolerance = parameters.TryGetProperty("probe_tolerance_nm", out var rawTolerance);
+        if (!enabled)
+            return hasIndices || hasTolerance ? throw new ApiException(400, "REFERENCE_PROBE_OPTION_WITHOUT_PROBE", "probe_indices/probe_tolerance_nm need reference_probe=true.") : null;
+        if (!kinds.Contains("dimension"))
+            throw new ApiException(400, "REFERENCE_PROBE_NEEDS_DIMENSION_KIND", "reference_probe needs kinds to include \"dimension\".");
+        int[] indices = PcbDimensionState.DefaultProbeIndices;
+        if (hasIndices)
+        {
+            if (rawIndices.ValueKind != JsonValueKind.Array || rawIndices.GetArrayLength() is 0 or > 8
+                || rawIndices.EnumerateArray().Any(item => item.ValueKind != JsonValueKind.Number || !item.TryGetInt32(out var k) || k < -1 || k > 15))
+                throw new ApiException(400, "REFERENCE_PROBE_INDICES_INVALID", "probe_indices must be 1..8 integers in -1..15.");
+            indices = [.. rawIndices.EnumerateArray().Select(item => item.GetInt32()).Distinct()];
+        }
+        long tolerance = 10_000;
+        if (hasTolerance && (rawTolerance.ValueKind != JsonValueKind.Number || !rawTolerance.TryGetInt64(out tolerance) || tolerance < 0 || tolerance > 1_000_000))
+            throw new ApiException(400, "REFERENCE_PROBE_TOLERANCE_INVALID", "probe_tolerance_nm must be an integer in 0..1000000.");
+        return (indices, tolerance);
+    }
+
+    /// <summary>Arcs, tracks, pads and vias (free or footprint-owned) with their native bounding rectangle, read once per inspect.</summary>
+    static List<(PCB.IPCB_Primitive, string, int, int, int, int)> ProbeCandidates(PCB.IPCB_Board board)
+    {
+        var result = new List<(PCB.IPCB_Primitive, string, int, int, int, int)>();
+        foreach (var value in PcbTopologyActions.Objects(board))
+        {
+            var family = AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) ?? "";
+            if (!PcbDimensionState.ProbeFamilies.Contains(family))
+                continue;
+            var box = PCB.IPCB_PrimitiveHelper.BoundingRectangle(value);
+            result.Add((value, family[1..^6].ToLowerInvariant(), Math.Min(box.X1, box.X2), Math.Min(box.Y1, box.Y2), Math.Max(box.X1, box.X2), Math.Max(box.Y1, box.Y2)));
+        }
+        return result;
+    }
+
     static PCB.IPCB_Primitive[] Free(PCB.IPCB_Board board) => [.. FreeCandidates(board)];
     static string? Kind(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) switch
     {

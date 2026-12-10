@@ -1,3 +1,4 @@
+using Etch.ProviderData;
 namespace Etch.Plugin;
 
 // Altium-free rules for schematic directives and annotation graphics (No ERC, differential pair,
@@ -25,7 +26,7 @@ internal static class SchematicDirectivePlan
     {
         if (documentModified)
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "The open schematic has unsaved edits; save or revert it before a compare plan.");
-        if (!string.Equals(censusSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expectedSha256, censusSha256))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Schematic changed after inspection.", new { expected = expectedSha256, actual = censusSha256 });
     }
 

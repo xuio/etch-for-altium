@@ -221,7 +221,7 @@ internal static class SheetDrawingBookActions
         var actualPlanHash = book["content_hash"]!.GetValue<string>();
         var expectedPlanHash = Required(parameters, "expected_plan_hash");
         if (expectedPlanHash.Length != actualPlanHash.Length ||
-            !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(expectedPlanHash), System.Text.Encoding.ASCII.GetBytes(actualPlanHash)))
+            !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(expectedPlanHash)), System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(actualPlanHash))))
             throw new ApiException(409, "PLAN_STALE", "Book apply no longer matches its saved plan hash.", new
             {
                 expected = expectedPlanHash,
@@ -951,7 +951,7 @@ internal static class SheetDrawingBookActions
             throw new ApiException(404, "BOOK_STATE_NOT_FOUND", statePath);
         var before = HashFile(statePath);
         var expected = JsonFields.String(parameters, "expected_state_sha256");
-        if (expected is not null && !expected.Equals(before, StringComparison.OrdinalIgnoreCase))
+        if (expected is not null && !FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Book state changed after inspection.", new
             {
                 expected,

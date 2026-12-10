@@ -549,22 +549,21 @@ def schematic_unions_apply(
     *,
     expected_sha256: str,
     if_hash: str,
-    break: Any = ...,
+    break_indexes: Any = ...,
     create: list[Any] = ...,
-    fault_after: str = ...,
     path: str = ...,
 ) -> dict[str, Any]:
-    """Apply a union plan through the typed SCH UnionIndex setter (COM interface first) with backup, safe-save..."""
+    """Apply a union plan: typed UnionIndex setter, rollback."""
 
 
 # schematic.unions.inspect  effect=read
 def schematic_unions_inspect(*, all_objects: bool = False, artifact_path: str = ..., path: str = ...) -> dict[str, Any]:
-    """Read-only census of SchDoc unions (UnionIndex groups with member records, optional per-object union_index) through..."""
+    """Read-only SchDoc union census (UnionIndex groups)."""
 
 
 # schematic.unions.plan  effect=read
-def schematic_unions_plan(*, break: Any = ..., create: list[Any] = ..., path: str = ...) -> dict[str, Any]:
-    """Hash-bound plan to create SchDoc unions from top-level object unique ids and break unions by index (if_hash over..."""
+def schematic_unions_plan(*, break_indexes: Any = ..., create: list[Any] = ..., path: str = ...) -> dict[str, Any]:
+    """Hash-bound plan to create/break SchDoc unions."""
 
 
 # symbol.placement.apply  effect=write-design

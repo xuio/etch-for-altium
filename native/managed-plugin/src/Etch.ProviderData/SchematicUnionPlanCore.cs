@@ -125,8 +125,23 @@ public static class SchematicUnionPlanCore
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant();
     }
 
+    /// <summary>Param that lists the union indexes to break (renamed from the Python keyword `break`).</summary>
+    public const string BreakParam = "break_indexes";
+
+    /// <summary>Refuses the pre-rename param `break` (a Python keyword) with the new name in the hint.</summary>
+    public static void RefuseRenamedParams(IEnumerable<string> names)
+    {
+        if (names.Contains("break", StringComparer.Ordinal))
+            throw new PlanException(400, "UNKNOWN_FIELD", $"Param 'break' was renamed to '{BreakParam}'.", new
+            {
+                unknown_fields = new[] { "break" },
+                hint = $"Pass the union indexes to break as '{BreakParam}' (array of integers)."
+            });
+    }
+
     public static Request RequestFromJson(JsonObject request)
     {
+        RefuseRenamedParams(request.Select(property => property.Key));
         var create = new List<IReadOnlyList<string>>();
         if (request["create"] is JsonArray groups)
             foreach (var group in groups)
@@ -136,12 +151,12 @@ public static class SchematicUnionPlanCore
         else if (request["create"] is not null)
             throw new PlanException(400, "UNION_CREATE_INVALID", "create must be an array of unique-id arrays.");
         var breaks = new List<int>();
-        if (request["break"] is JsonArray indexes)
+        if (request[BreakParam] is JsonArray indexes)
             foreach (var index in indexes)
                 breaks.Add(index is JsonValue item && item.TryGetValue<int>(out var value) ? value
-                    : throw new PlanException(400, "UNION_INDEX_INVALID", "break must be an array of union indexes (integers)."));
-        else if (request["break"] is not null)
-            throw new PlanException(400, "UNION_INDEX_INVALID", "break must be an array of union indexes (integers).");
+                    : throw new PlanException(400, "UNION_INDEX_INVALID", $"{BreakParam} must be an array of union indexes (integers)."));
+        else if (request[BreakParam] is not null)
+            throw new PlanException(400, "UNION_INDEX_INVALID", $"{BreakParam} must be an array of union indexes (integers).");
         return new Request(create, breaks);
     }
 

@@ -193,3 +193,32 @@ def test_inspect_row_stable_id_is_the_id_unions_create_accepts() -> None:
     stable = room[room.index("internal static string? StableId(PCB.IPCB_Primitive primitive)"):room.index("internal static string StableIdOf(")]
     assert '"eTextObject"' not in stable and '"eFillObject"' not in stable and '"eRegionObject"' in stable
     assert "default:" in stable and "BoundingRectangle(primitive)" in stable
+
+
+def test_dimension_rows_report_raw_reference_anchors_and_opt_in_binding_probe() -> None:
+    """C03-REF2: compact dimension rows carry the raw SDimensionReference.Anchor per reference (read only, never in
+    the design.pcb geometry), and reference_probe adds a public-SDK References_IndexOf diagnostic under the guard."""
+    source = (PLUGIN / "PcbPrimitiveActions.cs").read_text(encoding="utf-8")
+    state = (PLUGIN / "PcbDimensionState.cs").read_text(encoding="utf-8")
+    compact = state[state.index("internal static JsonObject Compact("):state.index("internal static JsonArray ReferenceProbe(")]
+    assert "anchors.Add(reference.Anchor);" in compact and '["reference_anchors"] = anchors' in compact
+    # The desired-state snapshot and its writable field list stay unchanged (a pulled anchor would fail Validate).
+    snapshot = state[state.index("internal static JsonObject Snapshot("):state.index("internal static JsonObject Compact(")]
+    assert "Anchor" not in snapshot
+    assert "reference_anchors" not in state[state.index("private static readonly string[] GeometryFields"):state.index("private static readonly string[] AngularFields")]
+    probe = state[state.index("internal static JsonArray ReferenceProbe("):state.index("internal static void Validate(")]
+    assert "PCB.IPCB_DimensionHelper.References_IndexOf(dimension, candidate.Primitive, k)" in probe
+    assert "Take(ProbeCandidateLimit)" in probe and "SetState" not in probe and "BeginModify" not in probe
+    assert 'ProbeFamilies = ["eArcObject", "eTrackObject", "ePadObject", "eViaObject"]' in state
+    assert "DefaultProbeIndices = [-1, 0, 1, 2, 3]" in state
+    inspect = source[source.index("internal static object Inspect("):source.index("internal static JsonObject WithStableId(")]
+    assert '"reference_probe", "probe_indices", "probe_tolerance_nm");' in inspect
+    # The probe runs inside the read-only guard: Begin precedes it, Seal follows it.
+    assert inspect.index("ReadOnlyDocumentGuard.Begin(") < inspect.index("PcbDimensionState.ReferenceProbe(") < inspect.index("guard.Seal(")
+    options = source[source.index("internal static (int[] Indices, long ToleranceNm)? ProbeOptions("):]
+    for code in ("REFERENCE_PROBE_OPTION_WITHOUT_PROBE", "REFERENCE_PROBE_NEEDS_DIMENSION_KIND", "REFERENCE_PROBE_INDICES_INVALID",
+                 "REFERENCE_PROBE_TOLERANCE_INVALID"):
+        assert code in options
+    caps = (ROOT / "src/etch_for_altium/etch_mcp_capabilities.py").read_text(encoding="utf-8")
+    entry = caps[caps.index("'pcb.primitives.inspect'"):caps.index("'pcb.query'")]
+    assert '"reference_probe": "value"' in entry and '"probe_indices": "value"' in entry

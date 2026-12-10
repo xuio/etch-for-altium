@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -18,7 +19,7 @@ internal static class SchematicDocumentActions
             throw new ApiException(404, "SCHDOC_NOT_FOUND", path);
         var expected = Required(parameters, "expected_sha256");
         var actual = HashFile(path);
-        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "SchDoc changed after inspection.", new
             {
                 expected,
@@ -118,7 +119,7 @@ internal static class SchematicDocumentActions
     {
         path = ServerConfig.Load().RequireAllowedPath(path);
         var actual = HashFile(path);
-        if (!actual.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expectedSha256, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "SchDoc changed after inspection.", new { expected = expectedSha256, actual });
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
@@ -361,7 +362,7 @@ internal static class SchematicDocumentActions
         var sheets = ProjectSheets(parameters);
         var hashes = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
         var actual = SchematicDirectivePlan.SheetSetDigest(hashes);
-        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project schematics changed after inspection.", new { expected, actual });
         var modified = sheets.Where(sheet => IClientHelper.GetDocumentByPath(client, sheet)?.GetModified() == true).ToArray();
         if (modified.Length > 0)
@@ -606,7 +607,7 @@ internal static class SchematicDocumentActions
         var sheets = ProjectSheets(parameters);
         var hashes = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
         var actual = SchematicDirectivePlan.SheetSetDigest(hashes);
-        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project schematics changed after inspection.", new { expected, actual });
         var modified = sheets.Where(sheet => IClientHelper.GetDocumentByPath(client, sheet)?.GetModified() == true).ToArray();
         if (modified.Length > 0)

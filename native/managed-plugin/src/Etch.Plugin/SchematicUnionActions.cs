@@ -68,7 +68,8 @@ internal static class SchematicUnionActions
 
     internal static object Plan(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, $"{PlanAction} params", "path", "create", "break");
+        RefuseRenamed(parameters);
+        JsonFields.Only(parameters, $"{PlanAction} params", "path", "create", "break_indexes");
         var path = RequirePath(parameters, PlanAction);
         var request = ParseRequest(parameters);
         var document = Open(client, path);
@@ -78,13 +79,14 @@ internal static class SchematicUnionActions
         var result = SchematicUnionPlanCore.ToJson(plan);
         result["path"] = path;
         result["document_modified_before_inspection"] = guard.InitiallyModified;
-        result["apply"] = $"{ApplyAction} with the same path/create/break, expected_sha256 = source_sha256 and if_hash";
+        result["apply"] = $"{ApplyAction} with the same path/create/break_indexes, expected_sha256 = source_sha256 and if_hash";
         return guard.Seal(result);
     }
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, $"{ApplyAction} params", "path", "create", "break", "expected_sha256", "if_hash", "fault_after");
+        RefuseRenamed(parameters);
+        JsonFields.Only(parameters, $"{ApplyAction} params", "path", "create", "break_indexes", "expected_sha256", "if_hash", "fault_after");
         var path = RequirePath(parameters, ApplyAction);
         var request = ParseRequest(parameters);
         var expected = RequiredString(parameters, "expected_sha256").Replace("sha256:", "", StringComparison.OrdinalIgnoreCase).Trim().ToLowerInvariant();
@@ -165,6 +167,14 @@ internal static class SchematicUnionActions
     private static SchematicUnionPlanCore.Plan Compute(string sha, IReadOnlyList<Row> rows, SchematicUnionPlanCore.Request request)
     {
         try { return SchematicUnionPlanCore.Compute(sha, rows.Select(row => row.Member).ToArray(), request); }
+        catch (SchematicUnionPlanCore.PlanException error) { throw new ApiException(error.Status, error.Code, error.Message, error.Details); }
+    }
+
+    private static void RefuseRenamed(JsonElement parameters)
+    {
+        if (parameters.ValueKind != JsonValueKind.Object)
+            return;
+        try { SchematicUnionPlanCore.RefuseRenamedParams(parameters.EnumerateObject().Select(property => property.Name)); }
         catch (SchematicUnionPlanCore.PlanException error) { throw new ApiException(error.Status, error.Code, error.Message, error.Details); }
     }
 

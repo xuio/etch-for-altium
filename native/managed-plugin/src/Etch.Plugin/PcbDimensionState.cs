@@ -84,10 +84,14 @@ internal static class PcbDimensionState
         var kindName = AltiumEnum.NameOf(PCB.IPCB_DimensionHelper.GetState_DimensionKind(dimension)) ?? "";
         var count = dimension.GetState_References_Count();
         var references = new JsonArray();
+        // Raw SDimensionReference.Anchor per reference (parallel to references_nm), read only: its meaning (primitive
+        // binding index or slot) is not documented, so it is reported as the native int and never written back.
+        var anchors = new JsonArray();
         for (var index = 0; index < count; index++)
         {
             var reference = PCB.IPCB_DimensionHelper.GetState_References(dimension, index);
             references.Add(new JsonArray(NativeUnits.CoordToNanometers(reference.Point.X), NativeUnits.CoordToNanometers(reference.Point.Y)));
+            anchors.Add(reference.Anchor);
         }
         var precision = Math.Clamp(dimension.GetState_TextPrecision(), 0, 15);
         var unit = AltiumEnum.NameOf(PCB.IPCB_DimensionHelper.GetState_TextDimensionUnit(dimension)) ?? "";
@@ -121,7 +125,8 @@ internal static class PcbDimensionState
                 + (withUnits ? symbol : "") + (dimension.GetState_TextSuffix() ?? "") : null,
             ["unit"] = unit.StartsWith('e') ? unit[1..].ToLowerInvariant() : unit,
             ["unit_style"] = unitStyle.StartsWith('e') ? unitStyle[1..] : unitStyle,
-            ["references_nm"] = references
+            ["references_nm"] = references,
+            ["reference_anchors"] = anchors
         };
         if (lengthNm is long nm)
             row["value_nm"] = nm;
@@ -131,6 +136,57 @@ internal static class PcbDimensionState
         if (owned)
             row["owned"] = true;
         return row;
+    }
+
+    // Reference-binding diagnostic (C03): primitive families a dimension reference can bind to in the Altium UI.
+    internal static readonly string[] ProbeFamilies = ["eArcObject", "eTrackObject", "ePadObject", "eViaObject"];
+    internal static readonly int[] DefaultProbeIndices = [-1, 0, 1, 2, 3];
+    internal const int ProbeCandidateLimit = 8;
+
+    /// <summary>Read-only reference-binding probe: for each reference point, the arcs/tracks/pads/vias whose bounding
+    /// rectangle (inflated by <paramref name="toleranceNm"/>) contains it, smallest first (at most ProbeCandidateLimit),
+    /// with the raw IPCB_DimensionHelper.References_IndexOf(dimension, primitive, k) result for each k. Public SDK calls
+    /// only, no writes; the caller wraps it in the inspect ReadOnlyDocumentGuard (hash before/after).</summary>
+    internal static JsonArray ReferenceProbe(PCB.IPCB_Dimension dimension, IReadOnlyList<(PCB.IPCB_Primitive Primitive, string Family, int X1, int Y1, int X2, int Y2)> candidates,
+        IReadOnlyList<int> indices, long toleranceNm)
+    {
+        var tolerance = NativeUnits.NanometersToCoord(toleranceNm);
+        var result = new JsonArray();
+        for (var index = 0; index < dimension.GetState_References_Count(); index++)
+        {
+            var reference = PCB.IPCB_DimensionHelper.GetState_References(dimension, index);
+            var (x, y) = (reference.Point.X, reference.Point.Y);
+            var touching = candidates.Where(c => x >= c.X1 - tolerance && x <= c.X2 + tolerance && y >= c.Y1 - tolerance && y <= c.Y2 + tolerance)
+                .OrderBy(c => (long)(c.X2 - c.X1) * (c.Y2 - c.Y1)).ToArray();
+            var rows = new JsonArray();
+            foreach (var candidate in touching.Take(ProbeCandidateLimit))
+            {
+                var indexOf = new JsonObject();
+                foreach (var k in indices)
+                {
+                    try { indexOf[k.ToString(System.Globalization.CultureInfo.InvariantCulture)] = PCB.IPCB_DimensionHelper.References_IndexOf(dimension, candidate.Primitive, k); }
+                    catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidCastException or ArgumentException)
+                    { indexOf[k.ToString(System.Globalization.CultureInfo.InvariantCulture)] = "error: " + error.GetType().Name; }
+                }
+                rows.Add(new JsonObject
+                {
+                    ["id"] = RoomActions.StableId(candidate.Primitive),
+                    ["family"] = candidate.Family,
+                    ["bounds_nm"] = new JsonArray(NativeUnits.CoordToNanometers(candidate.X1), NativeUnits.CoordToNanometers(candidate.Y1),
+                        NativeUnits.CoordToNanometers(candidate.X2), NativeUnits.CoordToNanometers(candidate.Y2)),
+                    ["index_of"] = indexOf
+                });
+            }
+            result.Add(new JsonObject
+            {
+                ["reference"] = index,
+                ["point_nm"] = new JsonArray(NativeUnits.CoordToNanometers(x), NativeUnits.CoordToNanometers(y)),
+                ["anchor"] = reference.Anchor,
+                ["candidates"] = rows,
+                ["candidates_total"] = touching.Length
+            });
+        }
+        return result;
     }
 
     internal static void Validate(JsonObject[] resources)

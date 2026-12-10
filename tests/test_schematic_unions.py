@@ -119,7 +119,7 @@ def test_plan_create_assigns_next_index_and_hash_binds_snapshot():
 
 
 def test_plan_break_then_create_reuses_members_not_index():
-    (plan,) = run_json("schematic-unions-plan", [_spec({"break": [2], "create": [["DDDD", "AAAA"]]})])
+    (plan,) = run_json("schematic-unions-plan", [_spec({"break_indexes": [2], "create": [["DDDD", "AAAA"]]})])
     assert plan["broken"] == [2] and plan["created"] == [3]
     moves = {a["unique_id"]: (a["from"], a["to"]) for a in plan["assignments"]}
     assert moves == {"DDDD": (2, 3), "AAAA": (0, 3), "EEEE": (2, 0)}
@@ -127,7 +127,7 @@ def test_plan_break_then_create_reuses_members_not_index():
 
 
 def test_plan_break_only():
-    (plan,) = run_json("schematic-unions-plan", [_spec({"break": [2]})])
+    (plan,) = run_json("schematic-unions-plan", [_spec({"break_indexes": [2]})])
     assert plan["created"] == [] and plan["unions_after"] == []
     assert sorted(a["unique_id"] for a in plan["assignments"]) == ["DDDD", "EEEE"]
 
@@ -143,14 +143,23 @@ def test_plan_refusals():
         ({"create": [["AAAA", "LLLL"]]}, "UNION_MEMBER_LOCKED", 409),
         ({"create": [["AAAA", "BBBB"], ["BBBB", "CCCC"]]}, "UNION_MEMBER_REPEATED", 400),
         ({"create": "AAAA"}, "UNION_CREATE_INVALID", 400),
-        ({"break": [0]}, "UNION_INDEX_INVALID", 400),
-        ({"break": [2, 2]}, "UNION_BREAK_REPEATED", 400),
-        ({"break": [9]}, "UNION_NOT_FOUND", 404),
-        ({"break": "2"}, "UNION_INDEX_INVALID", 400),
+        ({"break_indexes": [0]}, "UNION_INDEX_INVALID", 400),
+        ({"break_indexes": [2, 2]}, "UNION_BREAK_REPEATED", 400),
+        ({"break_indexes": [9]}, "UNION_NOT_FOUND", 404),
+        ({"break_indexes": "2"}, "UNION_INDEX_INVALID", 400),
     ]
     results = run_json("schematic-unions-plan", [_spec(request) for request, _, _ in cases])
     for (request, code, status), result in zip(cases, results):
         assert (result.get("code"), result.get("status")) == (code, status), (request, result)
+
+
+def test_old_break_param_is_refused_with_new_name():
+    """`break` is a Python keyword (it broke the generated etch_api stub); the param is `break_indexes`."""
+    (result,) = run_json("schematic-unions-plan", [_spec({"break": [2]})])
+    assert (result.get("code"), result.get("status")) == ("UNKNOWN_FIELD", 400), result
+    assert "break_indexes" in result["error"]
+    source = (ROOT / "native/managed-plugin/src/Etch.Plugin/SchematicUnionActions.cs").read_text(encoding="utf-8")
+    assert source.count("RefuseRenamed(parameters);") == 2   # plan and apply, before JsonFields.Only
 
 
 def test_plan_verify_reports_readback_mismatch():

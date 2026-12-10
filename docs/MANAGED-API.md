@@ -2076,7 +2076,21 @@ widen what a request may do.
   Section, detail and region views, callouts, diametral
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,
-  kind and occurrence; items the spec does not name stay. Only typed calls to the
+  kind and occurrence; items the spec does not name stay. Removal is explicit only: a page's
+  `remove` list names items by their readback `id` and `kind` (1..256, distinct),
+  and the spec then carries `if_hash`, the drawing's `native_sha256` as the plan
+  reports it (`sha256:` + 64 lower-case hex; required with `remove` and refused
+  without it). The plan lists them as `remove_item` operations ahead of adds and
+  updates and counts them in `summary.removes`; a removed item no longer takes
+  part in kind/occurrence matching. A stale `if_hash`
+  (409 `DRAFTSMAN_DRAWING_IF_HASH_STALE`), an id the page does not have (409
+  `DRAFTSMAN_ITEM_NOT_FOUND`) or another kind (409
+  `DRAFTSMAN_REMOVE_KIND_MISMATCH`) refuses the whole plan, so nothing is
+  applied. Apply removes through the page's native `Items` collection and
+  re-checks id and kind against the open document; template title-block items
+  are never removable. The apply's second plan checks the spec without its
+  `remove` lists and `if_hash` (the removed ids are gone and the hash moved);
+  the same remove list sent again is refused as stale. Only typed calls to the
   metadata-public Draftsman model are used: the server document's own editor view
   (`MainServerDocumentEditorView.UI`, shown without focus when it has no view yet),
   the public item constructors, `Pages`/`Items`/`CurrentPage`, `SourceDocumentName`
@@ -3335,6 +3349,15 @@ type, backdrill state, inversion and substack membership after reopen. Altium's
 platform-required full-stack regular pair is preserved during replace, and
 per-pair plot flags are inspection-only because Altium normalizes them to
 output-owned state.
+
+Pad/via libraries (read-only). `library.pvlib.inspect` `{path}` opens a file-based `.PvLib` (document kind
+`PVLIB`), lists its templates (`name`, `template_id`, `kind` pad|via, `revision_id`, `library_id`, `hole_nm`,
+`diameter_nm` or `size_x_nm`/`size_y_nm`, `template_sha256`), hashes the file before and after and closes the
+document when it opened it (`PVLIB_NOT_FOUND`, `PVLIB_OPEN_FAILED`, `PVLIB_DOCUMENT_UNAVAILABLE`).
+`pcb.padvia_links.inspect` `{path, limit?}` reports each pad and via template link as `linked`, `unlinked`,
+`out_of_date` (link revision differs from the board template's revision) or
+`missing_template`, with per-template counts; `links` lists up to `limit` (default 200) linked rows. Neither
+installs, uninstalls or edits a library.
 
 `pcb.via_types.inspect/plan/apply` manages via types: `create` `{start_layer,
 stop_layer, kind}` (kind regular, microvia or backdrill), `from_used` (one type per
@@ -5763,17 +5786,18 @@ iterates the SchDoc's top-level objects through the typed ISch container, reads 
 the same record for every top-level object (`union_index` 0 = in no union). Hash and modified flag are
 checked before and after (`READ_ONLY_INSPECTION_MUTATED_FILE`).
 
-`schematic.unions.plan` (`path`, `create` [[unique ids]], `break` [union indexes]) is read-only and
+`schematic.unions.plan` (`path`, `create` [[unique ids]], `break_indexes` [union indexes]) is read-only and
 returns `source_sha256`, `if_hash`, `created`, `broken`, `assignments[]` {`unique_id`, `object_id`,
 `from`, `to`}, `unions_before` and `unions_after`. Breaks run first, so members of a union broken in the
 same request may join a new one; a new union takes the next index above the document's highest; broken
 indexes are not reused. Refusals: `UNION_REQUEST_EMPTY`, `UNION_CREATE_TOO_SMALL` (fewer than two ids),
 `UNION_MEMBER_REPEATED`, `UNION_MEMBER_NOT_FOUND`, `UNION_MEMBER_AMBIGUOUS`,
 `UNION_MEMBER_ALREADY_IN_UNION`, `UNION_MEMBER_LOCKED`, `UNION_INDEX_INVALID`, `UNION_BREAK_REPEATED`,
-`UNION_NOT_FOUND`, `UNION_CREATE_INVALID`. The `if_hash` covers the source hash, the whole membership
+`UNION_NOT_FOUND`, `UNION_CREATE_INVALID`. The old param name `break` (a Python keyword) is refused with
+`UNKNOWN_FIELD` and a `hint` naming `break_indexes`. The `if_hash` covers the source hash, the whole membership
 snapshot and the assignments.
 
-`schematic.unions.apply` takes the plan's `path`/`create`/`break` plus `expected_sha256` (the plan's
+`schematic.unions.apply` takes the plan's `path`/`create`/`break_indexes` plus `expected_sha256` (the plan's
 `source_sha256`) and `if_hash`; it refuses `SHA256_MISMATCH`, `UNSAVED_DOCUMENT_CHANGES` and
 `IF_HASH_MISMATCH`, then backs the SchDoc up and sets each assignment through a typed setter. The SDK
 iterator hands out COM RCWs (`System.__ComObject` on 26.12.2.9) and the SDK `SCH.ISch_*` projection has no

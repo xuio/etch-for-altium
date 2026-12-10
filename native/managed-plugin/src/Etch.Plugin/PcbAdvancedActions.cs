@@ -18,7 +18,7 @@ internal static class PcbAdvancedActions
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
         var expected = Required(parameters, "expected_sha256");
         var before = Hash(path);
-        if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbDoc file hash changed.", new
             {
                 expected,

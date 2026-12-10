@@ -51,9 +51,9 @@ Case("no_erc_symbol_unknown_refused", () => Code(() => NoErcSymbolEnumName("star
 Case("rotation_quarter_turns", () => QuarterTurns(0) == 0 && QuarterTurns(270) == 3 && Code(() => QuarterTurns(45)) == "INVALID_ROTATION");
 
 // Compare reads the open sheet: refuse unsaved edits and a file that moved away from the plan.
-Case("compare_gate_clean", () => Code(() => CompareGate(false, "ABC", "abc")) == "none");
-Case("compare_gate_unsaved_refused", () => Code(() => CompareGate(true, "abc", "abc")) == "UNSAVED_DOCUMENT_CHANGES");
-Case("compare_gate_stale_refused", () => Code(() => CompareGate(false, "def", "abc")) == "NATIVE_STATE_STALE");
+Case("compare_gate_clean", () => Code(() => CompareGate(false, "sha256:" + new string('A', 64), new string('a', 64))) == "none");
+Case("compare_gate_unsaved_refused", () => Code(() => CompareGate(true, new string('a', 64), new string('a', 64))) == "UNSAVED_DOCUMENT_CHANGES");
+Case("compare_gate_stale_refused", () => Code(() => CompareGate(false, new string('d', 64), new string('a', 64))) == "NATIVE_STATE_STALE");
 
 // Omitted bool fields: apply writes the table default, compare expects that same default.
 Case("omitted_field_non_default_is_pending", () =>

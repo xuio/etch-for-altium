@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **421**.
+Total actions: **425**.
 
 ## connectivity
 
@@ -40,7 +40,7 @@ Total actions: **421**.
 | --- | --- | --- | --- | --- |
 | `design.draftsman.apply` | `available` | yes | **release only** | Apply a clean candidate Draftsman plan; typed drill-documentation setters, view preflight, durable journal, byte rollback, reopen/re-pull, empty second plan and native PDF proof. Takes plan_id alone (stored plan). |
 | `design.draftsman.capture` | `available` | no | **release only** | Resolve an IR page address to the exact native CurrentPage object and capture it through the established native Draftsman renderer. |
-| `design.draftsman.drawing.apply` | `available` | yes | yes | Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, native save, close/reopen readback, empty second plan, byte rollback. |
+| `design.draftsman.drawing.apply` | `available` | yes | yes | Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, remove items the spec names by id under if_hash, native save, close/reopen readback, empty second plan, byte rollback. |
 | `design.draftsman.drawing.export` | `available` | no | yes | Export every sheet of a saved Draftsman drawing to one PDF through the typed silent PDF export of the Draftsman document actions; the drawing bytes stay unchanged. |
 | `design.draftsman.drawing.plan` | `available` | no | yes | Plan a Draftsman assembly or fabrication drawing from a desired spec (pages of assembly/fabrication views, BOM table, notes, drill table, drill view, layer-stack legend) against the typed readback of the PcbDwf; hash-bound to the spec and the native file; a missing document plans its creation. |
 | `design.draftsman.initialize` | `available` | yes | **release only** | Create and bind a candidate PCBDwf from an explicit native template, then prove strict pull and native PDF export. |
@@ -96,6 +96,7 @@ Total actions: **421**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `dblib.inspect` | `available` | no | yes | Read a local database library (.DbLib) through the public SDK: redacted connection string, tables (enabled, key, symbol/footprint/model fields, field->parameter mapping) and component counts; hash-checked read, no install, SVNDbLib and vault libraries refused. |
 | `ipc_footprint.batch` | `available` | yes | yes | Generate validated PcbLibs through Altium's built-in native batch generator by default; the managed single-wizard queue is an explicit fallback. |
 | `ipc_footprint.control_profile` | `available` | no | yes | Validate and report the hot-reloaded Altium IPC batch-dialog control profile. |
 | `ipc_footprint.discover` | `available` | no | yes | Inspect the installed IPC Footprint Generator server and registered commands. |
@@ -105,6 +106,7 @@ Total actions: **421**.
 | `ipc_footprint.single_probe` | `available` | yes | yes | Launch and inventory the SDK IPC single-footprint wizard contract. |
 | `ipc_footprint.status` | `available` | no | yes | Read an asynchronous IPC batch dialog session result. |
 | `library.apply` | `available` | yes | yes | Backup-first managed PcbLib/SchLib create/update/delete with exact primitive-property guards, safe-save, close/reopen read-back and rollback. |
+| `library.cmplib.inspect` | `available` | no | yes | Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component definitions with parameters, model links and local part choices, required parameters/models; hash-checked, no save; Workspace/vault refused. |
 | `library.component_rule_check` | `canary-required` | no | yes | Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation. |
 | `library.initialize` | `available` | yes | yes | Create a clean SchLib (Altium OpenNewDocument, or a template) or PcbLib (from an allowlisted native template) with typed empty-library readback. |
 | `library.inspect` | `available` | no | yes | Extract promoted SchLib/PcbLib object summaries through managed typed APIs. |
@@ -248,6 +250,7 @@ Total actions: **421**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `library.pvlib.inspect` | `available` | no | yes | Inspect a .PvLib pad/via library: templates with kind, sizes, revision and a content hash; read-only. |
 | `pcb.board_regions.apply` | `available` | yes | yes | Hash-bound apply of the pcb.board_regions.plan request: create/delete split lines (Altium rebuilds the regions on reopen; split first, assign region sub-stacks in a second apply), create/remove layer sub-stacks and set their flex flag and layers (create first, assign in a second apply); then save, reopen, re-plan to empty and restore otherwise. |
 | `pcb.board_regions.inspect` | `available` | no | yes | Read rigid-flex board regions (name, layer sub-stack, flex, priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. |
 | `pcb.board_regions.plan` | `available` | no | yes | Plan rigid-flex board regions: split_lines (the full desired set of outline split lines, board-origin from_mm/to_mm), layer_stacks (the full desired set of layer sub-stacks [{name, flex, layers}]) and/or regions [{at_mm, layer_stack (sub-stack name or id)}]; changes and blockers, no writes. |
@@ -256,6 +259,7 @@ Total actions: **421**.
 | `pcb.drill_pairs.apply` | `available` | yes | yes | Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification; every pair needs {start_layer, stop_layer, kind} and a non-empty substack_ids (native layer-stack substack ids, as pcb.drill_pairs.inspect lists them). |
 | `pcb.drill_pairs.inspect` | `available` | no | yes | Inspect exact native regular, microvia, backdrill and counterhole layer-pair topology, plot flags and substack membership. |
 | `pcb.holes.inspect` | `available` | no | yes | Inspect per-hole back drilling (stop layers, unused stubs, oversize), counterholes on pads and vias, and the back-drilling rules. |
+| `pcb.padvia_links.inspect` | `available` | no | yes | Inspect pad/via template links: linked, unlinked, out_of_date, missing_template per pad and via; read-only. |
 | `pcb.via_types.apply` | `available` | yes | yes | Hash-bound apply of the pcb.via_types.plan request: creates drill pairs and sets via low/high layers, then saves, reopens, re-plans to empty and restores the file otherwise. |
 | `pcb.via_types.inspect` | `available` | no | yes | Inspect the layer-stack via types (native drill pairs); with the vias that use each, the via spans that have no type yet, and the pad/via template links. |
 | `pcb.via_types.plan` | `available` | no | yes | Plan via-type changes: create types {start_layer, stop_layer, kind}, from_used (one type per used via span without one) and assign vias (net or at_mm [x, y], board millimetres from the board origin) to a span; read-only. |
@@ -430,9 +434,9 @@ Total actions: **421**.
 | `schematic.sheets.apply` | `available` | yes | yes | Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional DocumentNumber pattern), set shared title-block parameters and a local .SchDot sheet template (template_mode=reference: file reference only; redraw: Altium redraws/replaces the template via Sch:ChangeCurrentTemplate, removal through the object API) through the schematic API; hash-bound to the sheet set, saves only changed sheets, reopens and re-plans, rolls back on mismatch. |
 | `schematic.sheets.inspect` | `available` | no | yes | Read every project sheet's document parameters (SheetNumber, SheetTotal, DocumentNumber, title-block fields), local template file and template objects plus the sheet-set hash; with order/parameters/template_path it also returns the per-sheet re-plan and converged. |
 | `schematic.topology.inspect` | `available` | no | yes | Inspect native bus, bus-entry, signal-harness, connector-entry and compiled harness-definition topology. |
-| `schematic.unions.apply` | `available` | yes | yes | Apply a union plan through the typed SCH UnionIndex setter (COM interface first) with backup, safe-save, close/reopen readback and byte-exact rollback. |
-| `schematic.unions.inspect` | `available` | no | yes | Read-only census of SchDoc unions (UnionIndex groups with member records, optional per-object union_index) through ISch ExportToParameters. |
-| `schematic.unions.plan` | `available` | no | yes | Hash-bound plan to create SchDoc unions from top-level object unique ids and break unions by index (if_hash over source hash and membership). |
+| `schematic.unions.apply` | `available` | yes | yes | Apply a union plan: typed UnionIndex setter, rollback. |
+| `schematic.unions.inspect` | `available` | no | yes | Read-only SchDoc union census (UnionIndex groups). |
+| `schematic.unions.plan` | `available` | no | yes | Hash-bound plan to create/break SchDoc unions. |
 | `symbol.placement.apply` | `available` | yes | yes | Instantiate missing components from a hash-bound SchLib; existing symbols are never moved. |
 | `symbol.placement.plan` | `available` | no | yes | Host-side hash-bound plan of managed symbol instances bound to SchLib addresses; XY is derived and never a plan key. |
 
@@ -560,7 +564,7 @@ Total actions: **421**.
 | `design.workspace.query` | `available` | no | yes | Return ordered workspace members plus project and project-document hashes from a verified bundle without consulting Altium open-window state. |
 | `workspace.close_document` | `available` | no | yes | Close one allowlisted document and verify it is evicted from the Altium client cache. |
 | `workspace.close_documents` | `available` | no | yes | Close allowlisted stale or loaded project documents in one native call while preserving modified documents by default. |
-| `workspace.close_project` | `available` | yes | yes | Close an explicit project through the native workspace and verify it is no longer loaded. |
+| `workspace.close_project` | `available` | yes | yes | Close an explicit project (project_path, or project_handle from workspace.inspect for a project outside the work roots, never saved) through the native workspace and verify it is no longer loaded. |
 | `workspace.inspect` | `available` | no | yes | Focused project and document inventory. |
 | `workspace.open_project` | `available` | no | yes | Open a project the way an operator does (shown, schematic and PCB documents loaded, optionally compiled) and keep it open after the job for later read actions; explicit operator-visibility action. |
 | `workspace.save_manually_edited_sheet` | `available` | yes | yes | Save an operator-edited sheet: One-time candidate-only native save of the operator-edited Top or Digital sheet with exact disk-hash preflight and byte-exact backup. |

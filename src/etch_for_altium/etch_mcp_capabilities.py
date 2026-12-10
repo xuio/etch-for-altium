@@ -440,6 +440,7 @@ ACTIONS: dict[str, dict] = {
         "expected_current_transform": "value", "expected_sha256": "handle", "mode": "value",
         "output_path": "output-path", "path": "design-doc",
     }),
+    'library.cmplib.inspect': _d('read', {"max_components": "value", "path": "design-doc", "if_hash": "value"}),
     'library.model_transform.inspect': _d('read', {
         "artifact_path": "output-path", "components": "value", "disable_raw_step_cache": "value",
         "export_models": "value", "include_pads": "value", "output_directory": "output-path", "path": "design-doc",
@@ -449,6 +450,7 @@ ACTIONS: dict[str, dict] = {
         "height": "value", "output_directory": "output-path", "path": "design-doc", "seat": "value",
         "transforms": "value", "views": "value", "width": "value", "zooms": "value",
     }),
+    'dblib.inspect': _d('read', {"count_components": "value", "path": "design-doc"}),
     'library.package.compile': _d('write-design', {"output_path": "output-path", "project_path": "design-doc"}),
     'library.pad_mask.probe': _d('read', {"source_path": "design-doc"}),
     'library.plan': _d('read', {
@@ -745,6 +747,8 @@ ACTIONS: dict[str, dict] = {
         "from_used_kind": "value", "path": "design-doc",
     }),
     'pcb.via_types.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.padvia_links.inspect': _d('read', {"artifact_path": "output-path", "limit": "value", "path": "design-doc"}),
+    'library.pvlib.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.via_types.plan': _d('read', {
         "assign": "value", "create": "value", "from_used": "value", "from_used_kind": "value", "path": "design-doc",
     }),
@@ -804,6 +808,7 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.primitives.inspect': _d('read', {
         "full": "value", "kinds": "value", "layer": "value", "owned_only": "value", "path": "design-doc",
+        "probe_indices": "value", "probe_tolerance_nm": "value", "reference_probe": "value",
     }),
     'pcb.query': _d('read', {"expression": "value", "limit": "value", "path": "design-doc"}),
     'pcb.layout.replicate.plan': _d('read', {"path": "design-doc", "source_room": "value", "target_rooms": "value", "placement": "value", "room_shape": "value", "copper": "value"}),
@@ -1103,11 +1108,11 @@ ACTIONS: dict[str, dict] = {
     }),
     'schematic.block.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'schematic.unions.apply': _d('write-design', {
-        "break": "value", "create": "value", "expected_sha256": "handle", "fault_after": "value", "if_hash": "handle",
-        "path": "design-doc",
+        "break_indexes": "value", "create": "value", "expected_sha256": "handle", "fault_after": "test-only",
+        "if_hash": "handle", "path": "design-doc",
     }),
     'schematic.unions.inspect': _d('read', {"all_objects": "value", "artifact_path": "output-path", "path": "design-doc"}),
-    'schematic.unions.plan': _d('read', {"break": "value", "create": "value", "path": "design-doc"}),
+    'schematic.unions.plan': _d('read', {"break_indexes": "value", "create": "value", "path": "design-doc"}),
     'schematic.block.plan': _d('read', {"allow_update": "value", "delete_stable_ids": "value", "instances": "value",
                                         "path": "design-doc"}),
     'schematic.block.from_sheet': _d('read', {"at_nm": "value", "child_path": "design-doc", "mode": "value", "name": "value",
@@ -1347,7 +1352,7 @@ ACTIONS: dict[str, dict] = {
         "force_modified": "value", "include_focused_document": "value", "include_loaded_project_documents": "value",
         "paths": "design-doc",
     }),
-    'workspace.close_project': _d('write-host', {"project_path": "design-doc"}),
+    'workspace.close_project': _d('write-host', {"project_path": "design-doc", "project_handle": "handle"}),
     'workspace.inspect': _d('read', {}),
     'workspace.messages': _d('read', {
         "artifact_path": "output-path", "document": "value", "errors_only": "value", "message_class": "value",
@@ -1654,6 +1659,12 @@ VERBS: dict[str, dict] = {
         "allow_locked": "value", "book": "input-path", "library": "input-path", "library_hashes": "input-path",
         "pcb": "value", "plan": "input-path", "project": "value", "target": "value", "template": "input-path",
     }, restricted='reuse apply'),
+    'reuse pcb-plan': _d('read', {"block": "input-path", "out": "output-path", "pcb": "input-path",
+                                  "placements": "input-path"}),
+    'reuse pcb-apply': _d('write-design', {
+        "allow_locked": "value", "dry_run": "value", "if_hash": "value", "pcb": "value", "plan": "input-path",
+        "receipt": "value",
+    }, restricted='reuse pcb-apply'),
     'evidence plan': _d('read', {"baseline": "input-path", "control_count": "value", "output": "output-path",
                                  "pcblib_state": "input-path", "schlib_state": "input-path"}),
     'evidence build': _d('read', {"output": "output-path", "request": "input-path"}),

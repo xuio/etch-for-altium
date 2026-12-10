@@ -19,6 +19,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, Callable
 
 from .library_state import content_hash
+from .artifacts import sha256_matches
 
 DESIRED_SCHEMA = "org.etch.schematic-desired"
 PLAN_SCHEMA = "org.etch.schematic-ir-plan"
@@ -306,7 +307,7 @@ def apply_via_plan(call: Callable[[str, dict], dict], params: dict, *, observe: 
     path = params["path"]
     observed = observe(path)
     expected = params.get("expected_sha256")
-    if expected and observed.get("native_sha256") and expected.lower() != str(observed["native_sha256"]).lower():
+    if expected and observed.get("native_sha256") and not sha256_matches(expected, str(observed["native_sha256"])):
         raise ValueError("SCHDOC_HASH_STALE: expected_sha256 does not match the observed sheet")
     desired = desired_from_operations(path, params.get("operations") or [], last_applied)
     ir_plan = plan(desired, observed, last_applied, on_drift=on_drift)

@@ -48,7 +48,7 @@ def _inspect_source() -> str:
 def test_inspect_filters_projects_and_focus_by_work_root():
     body = _inspect_source()
     assert "ServerConfig.Load();" in body
-    assert re.search(r"if \(!EtchPaths\.IsInWorkRoot\(project\.DM_ProjectFullPath\(\)\)\)\s*\{\s*outsideWorkRoot\+\+;\s*continue;", body)
+    assert re.search(r"if \(!EtchPaths\.IsInWorkRoot\(project\.DM_ProjectFullPath\(\)\)\)\s*\{\s*outsideWorkRoot\+\+;\s*//[^\n]*\n\s*outsideHandles\.Add\(new \{ handle = OutsideProjectHandle\.Of\([^\n]*\);\s*continue;", body)
     assert "project_count = projects.Count" in body
     assert "outside_work_root_project_count = outsideWorkRoot" in body
     assert "project_count = workspace.DM_ProjectCount()" not in body
