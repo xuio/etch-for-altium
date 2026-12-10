@@ -18,6 +18,15 @@ which always share one version number.
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
   (`matched_by` `declared-allow-list`); `design.swap_optimizer.run` journal and receipt list `governed_dialogs` with
   each dialog's `invoked_control`, so the Results "OK" answer is quotable.
+- `etch job <id>` (GET /v1/jobs/{id}) of a job interrupted by a host restart now shows its restart rollback as `restart_rollback` {status: restored | needs_attention | none, reason (e.g. changed_since_write, save_unconfirmed, ledger_unreadable), restored_paths}; GET /v1/recovery lists the same reason and restored_paths per job. New read-only `etch recovery` prints GET /v1/recovery (the CLI twin of the etch_recovery MCP tool; also `etch host recovery`).
+- Worker build identity (WORKER-BUILD-SHA): `system.ping` `result.worker.build` and `/v1/health` `worker.build` report
+  `commit` (full SHA, null when unknown), `dirty`, `kind` (`dev-reload`, `host-install`, `ci`, `release`, `unknown`)
+  and `built_at`, stamped at build time as AssemblyMetadata (`BuildIdentity.targets`; `build-plugin.ps1 -BuildKind`,
+  `etch dev` packs `etch-build-identity.json` from the developer checkout). No git call at run time.
+- `design.draftsman.drawing.*` places callouts and feature control frames (DRAFT-ANNOT2): kind `callout`
+  (`target_mm`, `at_mm` tag point, `text`) through `CalloutDocumentItem` with a custom-text `CalloutTargets` anchor and
+  a leader offset, and kind `fcf` (`target_mm`, `at_mm` frame point, `rows` of symbol, tolerance and up to three
+  datums) through `FeatureControlFrameDocumentItem` rows and `FrameShift`; readback reports both, so a re-plan converges.
 - `design.pin_swap_option.set` sets native PCB pad swap IDs per pad (PADSWAP-SET): `pad_swap_ids` =
   `[{designator, pad, swap_id_pad?, swap_id_part?}]` through `IPCB_Pad.SetState_SwapID_Pad/SwapID_Part` in the same
   native transaction as `EnablePinSwapping`; `plan_only` returns the per-pad from/to plan with no write; a missing
@@ -143,6 +152,22 @@ which always share one version number.
   that template's old -> new unique id; such rows and the template rows are listed in the receipt's
   `sheet_readback.benign_reidentified`. Every other difference still rolls back.
 
+- Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
+  `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
+  session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every
+  action that creates a native document (scaffold, PCB, harness, Draftsman, reusable blocks) now refuses with 409
+  `ALTIUM_DOCUMENT_LIST_STALE` before any write; details carry `native_message`, `exception_type` and a restart hint
+  (only an instance restart clears the list); the reply `hint` says to restart, not the generic `*_STALE` hash text
+  (`ERROR_HINTS` now win over the suffix rule). Errors from the reloadable Worker now keep the Worker's
+  `exception_type` in `details` for exceptions that are not etch's own (before, the host dropped it).
+- `outjob.apply` `output_path` now persists: the container is taken out of release management
+  (`ReleaseManaged{n}=0`, as Altium's own OutJobs with a chosen folder) and a folder under the project is stored
+  relative to it; `""` hands the folder back to Altium. Before, Altium saved its default "Project Outputs for ..."
+  folder and the apply failed with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED`.
+- Validation runs: a fatal row whose inline sample was trimmed now reports the fatal-row reason; only rows past the
+  capture window or truncated counts mark the capture as incomplete.
+- `FIELD_REQUIRED`, `UNKNOWN_FIELD` and `INVALID_FIELD_TYPE` name the current parameter (`outjob.run` `out_dir`), not
+  its wire name, in the message and `details.missing_fields`.
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
   The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
   from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes
@@ -169,6 +194,15 @@ which always share one version number.
 - `pcb.rules.import` no longer refuses an unchanged board with `NATIVE_STATE_STALE` when `expected_sha256` or
   `expected_rules_file_sha256` is upper case or `sha256:`-prefixed (RULES-STALE1): both checks, and the
   `pcb.rules.export` check, now use the one hash normalization (`FileSha256.Matches`) like every other hash-bound check.
+- Harness wiring (HARNESS-WIRE-ENDPOINTS-NULL, closed): `harness.wiring.apply` failed its readback with
+  `HARNESS_WIRING_READBACK_MISMATCH` (wire ends and pin wire lists empty) for a wiring diagram inside a `.PrjPcb`.
+  Altium's harness engine connects wire ends only in a wiring diagram that belongs to a `.PrjHar` harness project or
+  is a free document (Free Documents); in any other project the ends stay unconnected. `harness.wiring.apply` now
+  refuses such a WirDoc before any write, and `harness.document.create` refuses `kind: wiring-diagram` with a
+  `project_path` that is not a `.PrjHar`, both with 422 `HARNESS_WIRING_PROJECT_UNSUPPORTED` (details name the
+  project and the supported homes). Create the WirDoc without `project_path` (a free document);
+  `examples/test-boards/audio4/build_system.py` does so now. The readback still compiles the reopened document
+  first and reports `readback.connectivity_compile` (a diagnostic; a free document needs no compile).
 - PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
   ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
   places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
@@ -201,6 +235,14 @@ which always share one version number.
   validates it (the `plan` of `pcb.room.verify`, `pcb.room.apply` and `pcb.cutouts.apply`: `plan_hash`, `operations`
   and the `instance_id`, `family`, `address` and `properties` of each operation). Other keys in such an object stay
   allowed. The action schema examples carry these fields.
+- Generated action schemas now mark more params required the way the handlers already refuse them: a list
+  refused when empty (`pcb.routing.fanout.plan/apply` components), an object field refused when missing or not an
+  object (`pcb.geometry.distance` first/second, now typed object), a `.json` suffix check on a path read through a
+  helper (six `project.review` report paths, now with a schema pattern), and a required-if resolved at a fixed
+  `apply` dispatch (`schematic.block.sync.apply` expected hashes). Also newly required: `design.snippet.create.*`
+  designators, `fpga.pins.compare` designator, `multiboard.project.create` child_projects, `project.import`
+  source_paths, `release.run` expected_paths, `workspace.save_manually_edited_sheet` path/expected_disk_sha256.
+  No param was renamed; the action schema examples carry the newly required fields.
 - Generated action schemas also follow a core that hands the request object on to another core (up to three
   hops, cycles stop), so `vcs.refs.apply` now requires `operation` like `vcs.refs.plan`.
 - Generated action schemas now list the canonical name of a renamed param (for example `project.snapshot`

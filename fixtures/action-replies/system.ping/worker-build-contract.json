@@ -1,0 +1,66 @@
+{
+ "_recording": {
+  "action": "system.ping",
+  "args": {},
+  "fixture": "none (host-level action); CONTRACT shape for worker.build (WORKER-SHA1), not yet a live recording: replace with a live par recording after the next dev reload",
+  "etch_version": "etch 1.8.10",
+  "instance": "none",
+  "date": "2026-12-10",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "8116b7590d78456eb3a17dac55338c7a",
+  "action": "system.ping",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:35:18.5463492+00:00",
+  "completedUtc": "2026-12-09T17:35:18.5878806+00:00",
+  "result": {
+   "status": "ok",
+   "process_id": 13172,
+   "process_name": "X2",
+   "ui_thread_id": 2,
+   "timestamp_utc": "2026-12-09T17:35:18.5743514+00:00",
+   "native_units": {
+    "authority": "AD26 EDP.Utils",
+    "coordinate_per_mm": 393701,
+    "coordinate_per_100_mil": 1000000,
+    "scale_sample_coordinates": 1000000000,
+    "scale_sample_mm": 2540,
+    "millimeters_per_coordinate": 2.54e-06,
+    "one_mm_roundtrip_mm": 1,
+    "hundred_mil_roundtrip_mil": 100
+   },
+   "worker": {
+    "build": {
+     "commit": "0123456789abcdef0123456789abcdef01234567",
+     "dirty": false,
+     "kind": "dev-reload",
+     "built_at": "2026-12-10T00:00:00Z"
+    }
+   }
+  },
+  "resultBytes": 389,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 1.578,
+   "lifecycle_initial_census": 2.374,
+   "queue_wait": 99.258,
+   "dispatch_preflight": 22.624,
+   "native_action": 5.393,
+   "main_thread_total": 40.408,
+   "messages_after_and_diff": 0.38,
+   "lifecycle_finish_receipt": 1.504,
+   "lifecycle_finish": 11.549,
+   "lifecycle_finish_census_before_close": 8.422,
+   "messages_before": 0.444,
+   "action_total": 40.408
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

@@ -1701,6 +1701,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     job.add_argument("--timeout", dest="job_timeout", type=float, default=None,
                      help="With --wait: wait at most this many seconds (max 600), then print the running handle again")
 
+    sub.add_parser("recovery", help="Show the host's startup recovery: interrupted jobs, their restart rollback, stale document locks")
+
     evidence = sub.add_parser("evidence", help="Lean release evidence: plan, build, lock, replay, budget; hash-bound checks; sync artifacts")
     evidence_sub = evidence.add_subparsers(dest="evidence_command", required=True)
     evidence_plan = evidence_sub.add_parser("plan", help="Select changed resources and deterministic controls")
@@ -2833,6 +2835,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             else:
                 value = bridge.get_job(args.id)
             _print(value)
+            return 0
+        if args.command == "recovery":
+            _print(bridge.recovery())
             return 0
         if args.command == "convergence":
             if args.convergence_command == "plan":

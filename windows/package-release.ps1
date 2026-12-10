@@ -20,7 +20,7 @@ function Get-EtchTestChannelHits([string[]]$Paths){
     }
 }
 # Release profile: the overlay stays (ECO apply), the test-only approval channel never ships.
-if(-not $SkipBuild){$refs=@{};if($AltiumRefs){$refs.AltiumRefs=$AltiumRefs};$null=& (Join-Path $SourceRoot 'windows\build-plugin.ps1') -SourceRoot $SourceRoot -Release @refs;if($LASTEXITCODE-ne0){throw 'Managed extension build failed.'}}
+if(-not $SkipBuild){$refs=@{};if($AltiumRefs){$refs.AltiumRefs=$AltiumRefs};$null=& (Join-Path $SourceRoot 'windows\build-plugin.ps1') -SourceRoot $SourceRoot -Release -BuildKind release @refs;if($LASTEXITCODE-ne0){throw 'Managed extension build failed.'}}
 & $Python (Join-Path $SourceRoot 'scripts\generate_api_surface.py') --check;if($LASTEXITCODE-ne0){throw 'Generated API artifacts are stale.'}
 $project=Get-Content -Raw -LiteralPath (Join-Path $SourceRoot 'pyproject.toml')
 $version=[regex]::Match($project,'(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value

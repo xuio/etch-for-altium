@@ -538,7 +538,10 @@ static int Run(string[] args)
                 // OutputFolderCore.LeftToAction: which (action, field, value) the host's declared-path walk leaves to the action.
                 var leftToAction = new JsonArray((spec["left_to_action"] as JsonArray ?? []).Select(item =>
                     (JsonNode?)OutputFolderCore.LeftToAction(item!["action"]!.GetValue<string>(), item["key"]!.GetValue<string>(), item["value"]!.GetValue<string>())).ToArray());
-                Console.WriteLine(new JsonObject { ["members"] = members, ["cases"] = cases, ["folders"] = folders, ["left_to_action"] = leftToAction, ["blocked"] = blocked }.ToJsonString()); return 0;
+                // OutputFolderCore.StoredBase: what a container's OutputBasePath stores for a resolved folder.
+                var stored = new JsonArray((spec["stored"] as JsonArray ?? []).Select(item =>
+                    (JsonNode?)OutputFolderCore.StoredBase(item!["project_folder"]!.GetValue<string>(), item["resolved"]!.GetValue<string>())).ToArray());
+                Console.WriteLine(new JsonObject { ["members"] = members, ["cases"] = cases, ["folders"] = folders, ["left_to_action"] = leftToAction, ["blocked"] = blocked, ["stored"] = stored }.ToJsonString()); return 0;
             }
             case "library-output-rules-check":
             {
@@ -1125,6 +1128,8 @@ static int Run(string[] args)
                     RestartRollbackCore.Append(ledger,new RestartRollbackCore.Entry(item["path"]!.GetValue<string>(),item["backup"]!.GetValue<string>(),item["pre_sha256"]?.GetValue<string>(),item["post_sha256"]!.GetValue<string>()));
                 Console.WriteLine(RestartRollbackCore.Restore(ledger).ToJsonString());return 0;
             }
+            case "restart-rollback-summary":
+                Console.WriteLine(RestartRollbackCore.Summary(ProviderDocuments.Read(Required(options,"input"))).ToJsonString());return 0;
             case "restart-rollback-track":
             {
                 // Input: {ledger, steps:[{op:"track",path,backup}|{op:"write",path,text}|{op:"seal"}|{op:"sealed",saved}]}: replay an action's

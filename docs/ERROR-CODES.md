@@ -25,6 +25,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | Code | Retryable | Next |
 |---|---|---|
 | `ADOPT_UNION_FOREIGN` | no | none: the keepout/dimension to adopt belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
+| `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `CODE_CALL_CAP` | no | none: the script made more etch calls than max_calls allows; batch the reads (fewer, larger calls) or raise max_calls |
 | `CODE_SANDBOX_PROTOCOL` | no | none: an internal or integrity fault; report it with the job id |
@@ -50,6 +51,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
 | `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
+| `HARNESS_WIRING_PROJECT_UNSUPPORTED` | no | none: Altium connects harness wires only in a wiring diagram of a .PrjHar or a free document; create the WirDoc without project_path (or remove it from details.project_path) and retry |
 | `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `INVALID_PARAMS` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `IPC_CSV_UNTERMINATED_QUOTE` | no | `etch_describe name={name}` / `etch describe {name}` |

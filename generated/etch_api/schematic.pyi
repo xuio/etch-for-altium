@@ -63,9 +63,9 @@ def design_annotation_swap_trial(
 def fpga_pins_compare(
     *,
     constraint_path: str,
+    designator: str,
     artifact_path: str = ...,
     compile: bool = True,
-    designator: str = ...,
     format: str = ...,
     net_map: dict[str, Any] = ...,
     project_path: str = ...,
@@ -211,11 +211,11 @@ def schematic_block_sheet_from_symbol_plan(
 # schematic.block.sync.apply  effect=write-design
 def schematic_block_sync_apply(
     *,
+    expected_child_sha256: str,
+    expected_sha256: str,
     path: str,
     stable_id: str,
     direction: str = ...,
-    expected_child_sha256: str = ...,
-    expected_sha256: str = ...,
     io_from: str = ...,
     renames: list[Any] = ...,
 ) -> dict[str, Any]:

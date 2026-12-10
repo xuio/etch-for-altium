@@ -123,7 +123,10 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   start, and at its terminal outcome. On extension startup, leftover queued or
   running journals become `interrupted`—never silently successful—and stale
   per-document mutation leases are recovered. `GET /v1/recovery` exposes that
-  startup report. `POST /v1/jobs/{id}/replay` hash-verifies the exact stored
+  startup report. A job restarted mid-write is rolled back from its byte backups where
+  that is safe; `GET /v1/recovery` lists each such job's `restart_rollback` {job_id, status,
+  reason, restored_paths}, and `GET /v1/jobs/{id}` of that job carries the same
+  `restart_rollback` {status, reason, restored_paths} (`etch job <id>`, `etch recovery`). `POST /v1/jobs/{id}/replay` hash-verifies the exact stored
   action/params and requires a fresh idempotency key (and normal request
   signature when enabled) before enqueuing a linked replay job.
   The Altium recovery canary proves terminal replay, tamper rejection, queued-job
@@ -1995,7 +1998,7 @@ widen what a request may do.
   (`org.etch.draftsman-drawing` 1.0.0: pages of items with `kind` assembly-view,
   fabrication-view, component-view, bom, note, drill-table, drill-view,
   layer-stack-legend, transmission-line-table, wiring-list, connection-table,
-  table, center-mark, datum-feature or surface-finish, and optional
+  table, center-mark, datum-feature, surface-finish, callout or fcf, and optional
   `side`, `at_mm`, `size_mm`; for a note `lines` and `width_mm` (Altium numbers
   note lines itself); for a component-view the required `designator`; for a
   datum-feature its `label` and for a surface-finish its first requirement as
@@ -2012,7 +2015,18 @@ widen what a request may do.
   empty 0 x 0 item), and with 422 `DRAFTSMAN_BOARD_DATA_UNAVAILABLE` when the
   board update left no layer-stack data. None of the four takes a `side`. The annotation kinds (center-mark, datum-feature, surface-finish) are
   placed by page-point anchors: `at_mm` is the target anchor; Altium sizes them,
-  so `size_mm` is refused. The planner refuses realistic-view, projection-view,
+  so `size_mm` is refused. A `callout` (`target_mm` the leader's arrow point,
+  `at_mm` the tag point, `text` 1..256 characters, all required) is Altium's
+  callout with one custom-text target anchor; Altium stores the tag as the
+  leader offset from the target, so a plan that moves `target_mm` re-sends
+  `at_mm`. An `fcf` (feature control frame: `target_mm`, `at_mm` the frame
+  point, `rows` 1..8 of `{symbol, tolerance, datum1?, datum2?, datum3?}`; symbol
+  one of straightness, flatness, circularity, cylindricity, profile-of-a-line,
+  profile-of-a-surface, angularity, perpendicularity, parallelism, position,
+  concentricity, symmetry, circular-runout, total-runout; tolerance 1..32
+  characters, datums up to 8, default "") stores the frame as `FrameShift` from
+  the target; `text` and fcf-style `rows` are refused on every other kind.
+  The planner refuses realistic-view, projection-view,
   wiring-list and connection-table
   (`DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: a placed realistic view makes Altium report
   an error after the save, a projection view's projection is not computed so the
@@ -2426,6 +2440,9 @@ widen what a request may do.
   drawings), typed schematic SDK only:
   - `harness.document.create` makes an empty document through Altium's own
     new-document route and can attach it to a project (hash-guarded, rollback).
+    A wiring diagram attaches only to a `.PrjHar`: any other `project_path`
+    is refused before any write with 422 `HARNESS_WIRING_PROJECT_UNSUPPORTED`
+    (leave `project_path` out to keep it a free document).
   - `harness.document.inspect` reads the sheet, object counts and `content`:
     connectors (harness components) with their pins (designator, name, electrical
     end, connected wire ids), wires (vertices, label, primary colour name, the
@@ -2447,7 +2464,18 @@ widen what a request may do.
     idempotent by the stable ids: content that already reads back as requested
     (including text positions) returns `unchanged` without saving; otherwise
     the managed objects are replaced. After save, close and reopen, the readback
-    must show every wire end connected (by Altium) to the requested pins.
+    must show every wire end connected (by Altium) to the requested pins. Before
+    reading wire ends and pin wire lists the readback runs the document's
+    `DM_ScrapCompile` (and the owning project's `DM_Compile` when that fills no
+    wire end); file bytes and the modified flag stay unchanged, and
+    `readback.connectivity_compile` reports what each compile filled (a
+    diagnostic). Supported homes: Altium's harness engine connects wire ends
+    only in a WirDoc that belongs to a `.PrjHar` harness project or is a free
+    document (Free Documents); in a `.PrjPcb` or other project they stay
+    unconnected. The apply therefore refuses, before any write, a WirDoc that
+    an open non-`.PrjHar` project holds: 422 `HARNESS_WIRING_PROJECT_UNSUPPORTED`
+    (`details.project_path`, `details.supported`). A WirDoc in no open project
+    is opened as a free document.
   - `etch_for_altium.harness_wiring.plan_from_harnesses` builds the
     `harness.wiring.apply` parameters for two boards from `harness.inspect`
     definitions or from the sheets' harness connectors (`schematic.inspect`
