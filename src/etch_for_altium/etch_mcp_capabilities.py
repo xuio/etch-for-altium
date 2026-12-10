@@ -702,7 +702,7 @@ ACTIONS: dict[str, dict] = {
     'pcb.counterholes.plan': _d('read', {"path": "design-doc", "targets": "value"}),
     'pcb.cutouts.apply': _d('write-design', {
         "allow_locked_components": "value", "allow_replace_owned": "value", "expected_sha256": "handle",
-        "path": "design-doc", "plan": "value",
+        "path": "design-doc", "plan": "value", "show_designators": "value",
     }),
     'pcb.dfm_fix.apply': _d('write-design', {
         "allow_copper_changes": "value", "expected_plan_sha256": "handle", "expected_sha256": "handle",
@@ -834,13 +834,14 @@ ACTIONS: dict[str, dict] = {
     'pcb.layout.replicate.plan': _d('read', {"path": "design-doc", "source_room": "value", "target_rooms": "value", "placement": "value", "room_shape": "value", "copper": "value"}),
     'pcb.room.apply': _d('write-design', {
         "allow_locked_components": "value", "allow_replace_owned": "value", "expected_sha256": "handle",
-        "path": "design-doc", "plan": "value",
+        "path": "design-doc", "plan": "value", "show_designators": "value",
     }),
     'pcb.room.inspect': _d('read', {
         "artifact_path": "output-path", "include_components": "value", "include_geometry": "value",
         "managed_addresses": "value", "managed_prefix": "value", "path": "design-doc",
     }),
-    'pcb.room.verify': _d('read', {"artifact_path": "output-path", "path": "design-doc", "plan": "value"}),
+    'pcb.room.verify': _d('read', {"artifact_path": "output-path", "path": "design-doc", "plan": "value",
+                                   "show_designators": "value"}),
     'pcb.room.plan': _d('read', {
         "artifact_path": "output-path", "component_class": "value", "designators": "value", "empty_class": "value", "layer": "value",
         "layout": "value", "line_nm": "value",
