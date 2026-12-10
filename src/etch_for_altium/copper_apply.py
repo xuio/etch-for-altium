@@ -363,6 +363,63 @@ def drc_report(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]], ac
             "status": "clean" if added == 0 else "new_violations"}
 
 
+def drc_blame(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]],
+              accepted: list[dict[str, Any]]) -> dict[str, dict[str, Any]] | None:
+    """Partial gate mode (H182): net address -> first blocking row (rule, class, descriptor, member_id) for every
+    unaccepted blocking new DRC row. None (board-level: whole rollback) when the delta is incomplete or a blocking
+    row names no written member. Offline: no bridge."""
+    if not native_drc:
+        return None
+    rows = [r for r in native_drc.get("added") or [] if isinstance(r, dict)]
+    if native_drc.get("capped") or len(rows) < int(native_drc.get("added_count", len(rows))):
+        return None
+    written = [(row["address"], m, row.get("net")) for row in nets for m in row["add_members"]]
+    blame: dict[str, dict[str, Any]] = {}
+    for native_row in rows:
+        cls = drc_row_class(native_row)
+        if cls in NONBLOCKING_DRC_CLASSES:
+            continue
+        members, _reason = map_drc_row(native_row, written)
+        row = {"rule": native_row.get("rule"), "descriptor": native_row.get("descriptor"), "class": cls, "members": members}
+        if any(_accepts(entry, row, _row_components(native_row)) for entry in accepted):
+            continue
+        if not members:
+            return None
+        for hit in members:
+            blame.setdefault(hit["address"], {"rule": row["rule"], "class": cls, "descriptor": row["descriptor"],
+                                              "member_id": hit["member_id"]})
+    return blame
+
+
+def _native_write(bridge: Bridge, path: str, sha: str, plan_hash: str, grid: int, drc: bool,
+                  accepted: list[dict[str, Any]], nets: list[dict[str, Any]]) -> dict[str, Any]:
+    return bridge.call(NATIVE_ACTION, {
+        "path": path, "expected_sha256": sha, "plan_hash": plan_hash, "grid_nm": grid, "drc": drc,
+        # The native write never refuses on DRC here: the host judges the rows (report or gate + accepted list).
+        **({"drc_mode": "report"} if drc else {}),
+        **({"drc_accepted": accepted_wire(accepted)} if drc and accepted_wire(accepted) else {}),
+        "nets": [{k: row[k] for k in ("net", "remove_members", "add_members")} for row in nets]})
+
+
+def _error_net(exc: BaseException) -> str | None:
+    """Net a refused native write names (ApiException details ``net``, e.g. COPPER_REMOVE_UNMATCHED), else None."""
+    payload = getattr(exc, "payload", None)
+    error = payload.get("error", payload) if isinstance(payload, dict) else None
+    for source in (error, error.get("details") if isinstance(error, dict) else None,
+                   error.get("data") if isinstance(error, dict) else None, getattr(exc, "details", None)):
+        if isinstance(source, dict) and isinstance(source.get("net"), str):
+            return source["net"]
+    return None
+
+
+def _failed_row(row: dict[str, Any], stage: str, code: str, reason: str, **extra: Any) -> dict[str, Any]:
+    """One ``failed_nets`` row: the net, the failing stage (op / verify / drc), code, first reason and the plan op it
+    dropped (its member deltas stay unwritten; the next plan shows them again)."""
+    return {"net": row["net"], "address": row["address"], "stage": stage, "code": code, "reason": reason[:300],
+            "dropped_ops": [{"op": row["op"], "remove_members": len(row["remove_members"]),
+                             "add_members": len(row["add_members"])}], **extra}
+
+
 def _rollback(bridge: Bridge, path: str, native: dict[str, Any]) -> Any:
     return bridge.call(NATIVE_ACTION, {"path": path, "rollback_backup": native["backup"],
                                        "expected_sha256": native["output_sha256"], "restore_sha256": native["input_sha256"]})
@@ -377,10 +434,12 @@ def _write_json(path: Path, value: Any) -> None:
 
 def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desired: Any, *,
           last_applied: Any = None, state_path: str | None = None, work_dir: str,
-          drc: bool = True, drc_mode: str = "report", drc_allowed_new: int | None = None) -> dict[str, Any]:
+          drc: bool = True, drc_mode: str = "report", drc_allowed_new: int | None = None,
+          partial: bool = False) -> dict[str, Any]:
     """Apply ``plan`` to the PcbDoc at ``path`` (host path). Returns the receipt; raises CopperApplyError.
     ``drc_allowed_new`` is the gate-mode count of uncovered new rows still accepted (legacy alias; prefer the
-    IR's ``accepted_drc``); report mode refuses it (COPPER_DRC_MODE_CONFLICT)."""
+    IR's ``accepted_drc``); report mode refuses it (COPPER_DRC_MODE_CONFLICT). ``partial`` (H182) lands the nets that
+    pass and returns the others as ``failed_nets`` (status ``partial``); the state file records only landed nets."""
     if drc_mode not in DRC_MODES:
         raise CopperApplyError("COPPER_DRC_MODE_INVALID", f"drc_mode must be one of {', '.join(DRC_MODES)}")
     if drc_mode == "report" and drc_allowed_new is not None:
@@ -413,34 +472,68 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
                                {"expected": plan["inputs"]["actual"], "actual": _inputs_hash(fresh)})
     native: dict[str, Any] = {}
     after: dict[str, str | None] = {}
+    report = None
+    failed: list[dict[str, Any]] = []
     if nets:
         if not sha:
             raise CopperApplyError("PULL_HASH_MISSING", "the scoped pull returned no native_sha256")
-        native = bridge.call(NATIVE_ACTION, {
-            "path": path, "expected_sha256": sha, "plan_hash": plan_hash, "grid_nm": grid, "drc": drc,
-            # The native write never refuses on DRC here: the host judges the rows (report or gate + accepted list).
-            **({"drc_mode": "report"} if drc else {}),
-            **({"drc_accepted": accepted_wire(accepted)} if drc and accepted_wire(accepted) else {}),
-            "nets": [{k: row[k] for k in ("net", "remove_members", "add_members")} for row in nets]})
-        touched = [row["address"] for row in nets]
-        after, mismatches, artifact = verify_readback(d, native.get("nets") or [], touched, grid)
-        if mismatches:
-            rollback = _rollback(bridge, path, native)
-            # The full desired + readback member lists go to a file in the work dir (next to the plan by default).
-            verify_path = Path(work_dir) / f"verify-{plan_hash.removeprefix('sha256:')[:16]}.json"
-            _write_json(verify_path, {**artifact, "plan_hash": plan_hash, "path": path})
-            raise CopperApplyError("COPPER_APPLY_VERIFY_FAILED",
-                                   "re-pulled copper does not equal desired; the original file was restored",
-                                   {"mismatches": mismatches, "rollback": rollback, "verify_path": str(verify_path)})
-    report = drc_report(native.get("drc"), nets, accepted, drc_mode) if nets else None
-    if report is not None and drc_mode == "gate":
-        report["allowed_new"] = drc_allowed_new or 0
-        if not report["complete"] or report["blocking_count"] > (drc_allowed_new or 0):
-            rollback = _rollback(bridge, path, native)
-            raise CopperApplyError("COPPER_DRC_REGRESSION",
-                                   f"gate: {report['blocking_count']} blocking new DRC row(s) not in accepted_drc"
-                                   f"{'' if report['complete'] else ' (incomplete DRC delta)'}; the original file was restored",
-                                   {"drc": report, "rollback": rollback})
+        # Partial mode (H182): a net that fails (native op error naming it, verify mismatch, gate DRC rows mapped to
+        # it) is dropped; the backup is restored and the remaining nets are written again from the same input bytes,
+        # until a round lands clean. Board-level failures (an error naming no planned net, an unmapped blocking row,
+        # an incomplete DRC delta) still restore the whole board and raise.
+        live = list(nets)
+        while live:
+            try:
+                native = _native_write(bridge, path, sha, plan_hash, grid, drc, accepted, live)
+            except Exception as exc:
+                row = next((r for r in live if r["net"] == _error_net(exc)), None) if partial else None
+                if row is None:
+                    raise
+                failed.append(_failed_row(row, "op", _error_code(exc) or "NATIVE_ERROR", str(exc)))
+                live.remove(row); native = {}
+                continue
+            touched = [row["address"] for row in live]
+            after, mismatches, artifact = verify_readback(d, native.get("nets") or [], touched, grid)
+            if mismatches:
+                rollback = _rollback(bridge, path, native)
+                # The full desired + readback member lists go to a file in the work dir (next to the plan by default).
+                verify_path = Path(work_dir) / f"verify-{plan_hash.removeprefix('sha256:')[:16]}-{len(failed)}.json" if partial \
+                    else Path(work_dir) / f"verify-{plan_hash.removeprefix('sha256:')[:16]}.json"
+                _write_json(verify_path, {**artifact, "plan_hash": plan_hash, "path": path})
+                if not partial:
+                    raise CopperApplyError("COPPER_APPLY_VERIFY_FAILED",
+                                           "re-pulled copper does not equal desired; the original file was restored",
+                                           {"mismatches": mismatches, "rollback": rollback, "verify_path": str(verify_path)})
+                bad = {m["address"]: m for m in mismatches}
+                for row in live:
+                    if row["address"] in bad:
+                        m = bad[row["address"]]
+                        failed.append(_failed_row(row, "verify", "COPPER_APPLY_VERIFY_FAILED",
+                                                  f"readback differs: {m['missing_count']} missing, {m['extra_count']} extra, "
+                                                  f"{m['changed_count']} changed member(s)", verify_path=str(verify_path)))
+                live = [row for row in live if row["address"] not in bad]; native = {}; after = {}
+                continue
+            report = drc_report(native.get("drc"), live, accepted, drc_mode)
+            if report is not None and drc_mode == "gate":
+                report["allowed_new"] = drc_allowed_new or 0
+                if not report["complete"] or report["blocking_count"] > (drc_allowed_new or 0):
+                    blame = drc_blame(native.get("drc"), live, accepted) if partial else None
+                    rollback = _rollback(bridge, path, native)
+                    if not blame:
+                        raise CopperApplyError("COPPER_DRC_REGRESSION",
+                                               f"gate: {report['blocking_count']} blocking new DRC row(s) not in accepted_drc"
+                                               f"{'' if report['complete'] else ' (incomplete DRC delta)'}; the original file was restored",
+                                               {"drc": report, "rollback": rollback,
+                                                **({"board_level": True, "failed_nets": failed} if partial else {})})
+                    for row in live:
+                        if row["address"] in blame:
+                            hit = blame[row["address"]]
+                            failed.append(_failed_row(row, "drc", "COPPER_DRC_REGRESSION",
+                                                      f"{hit['rule']} ({hit['class']}): {hit['descriptor']}"))
+                    live = [row for row in live if row["address"] not in blame]; native = {}; after = {}; report = None
+                    continue
+            break
+        nets = live
     work = Path(work_dir); stem = plan_hash.removeprefix("sha256:")[:16]
     restore_info = None
     if nets:
@@ -464,7 +557,7 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
             state[addr] = resource                      # noop / state_refresh nets
     written = {row["address"] for row in nets}
     receipt = {
-        "schema": RECEIPT_SCHEMA, "version": copper_ir.VERSION, "status": "applied" if nets else "ir-only",
+        "schema": RECEIPT_SCHEMA, "version": copper_ir.VERSION, "status": "partial" if failed else ("applied" if nets else "ir-only"),
         "plan_hash": plan_hash, "path": path, "input_sha256": native.get("input_sha256", sha),
         "output_sha256": native.get("output_sha256", sha), "backup": native.get("backup"),
         "nets": [{"address": row["address"], "op": row["op"],
@@ -473,7 +566,8 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
                  for row in nets],
         "adopted": adopted, "desired_updates": [{"address": r["address"], "members_hash": r["members_hash"]} for r in adopted],
         "drc_mode": drc_mode if nets and drc else None, "drc": report, "native_changes": native.get("changes"),
-        "unchanged_nets": sorted(set(fresh) - written - {r["address"] for r in adopted}),
+        "unchanged_nets": sorted(set(fresh) - written - {r["address"] for r in adopted} - {f["address"] for f in failed}),
+        **({"partial": True, "failed_nets": failed} if partial else {}),
     }
     if state_path:
         _write_json(Path(state_path), {"schema": STATE_SCHEMA, "version": copper_ir.VERSION, "scope": copper_ir.SCOPE,
@@ -532,11 +626,13 @@ def restore(bridge: Bridge, receipt_file: str) -> dict[str, Any]:
 
 def apply_files(bridge: Bridge, path: str, plan_file: str, plan_hash: str, desired: str, *,
                 state: str | None = None, work_dir: str | None = None, drc: bool = True,
-                drc_mode: str = "report", drc_allowed_new: int | None = None) -> dict[str, Any]:
+                drc_mode: str = "report", drc_allowed_new: int | None = None,
+                partial: bool = False) -> dict[str, Any]:
     """One route for `etch apply-copper` and the etch_apply_copper MCP tool. ``state`` is the last-applied file:
     read when it exists, written after a verified apply. ``work_dir`` defaults to ``<plan dir>/copper-apply``."""
     load = lambda name: json.loads(Path(name).read_text(encoding="utf-8"))
     prior = load(state) if state and Path(state).exists() else None
     work = work_dir or str(Path(plan_file).resolve().parent / "copper-apply")
     return apply(bridge, path, load(plan_file), plan_hash, load(desired), last_applied=prior, state_path=state,
-                 work_dir=work, drc=drc, drc_mode=drc_mode, drc_allowed_new=drc_allowed_new)
+                 work_dir=work, drc=drc, drc_mode=drc_mode, drc_allowed_new=drc_allowed_new,
+                 partial=partial)

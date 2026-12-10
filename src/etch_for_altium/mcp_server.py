@@ -475,6 +475,15 @@ TOOLS = [
     {"name": "etch_digest", "description": "Bounded host digest of a schematic or design check report. No Altium. A schematic report needs index_path (the pulled sheet index; it cannot be derived from the report); a design check report needs design: true and no index.", "inputSchema": _schema({"index_path": {"type": "string", "description": "Pulled sheet index; required unless design is true"}, "report_path": {"type": "string"}, "contract_path": {"type": "string"}, "output_path": {"type": "string"}, "budget_bytes": {"type": "integer"}, "policy_path": {"type": "string"}, "capture_directory": {"type": "string"}, "design": {"type": "boolean"}}, ["report_path"])},
     {"name": "etch_query", "description": "Host query over a schematic mirror or design check report. No Altium. A schematic mirror needs index_path; a design check report needs design: true and no index.", "inputSchema": _schema({"index_path": {"type": "string", "description": "Pulled sheet index; required unless design is true"}, "report_path": {"type": "string"}, "contract_path": {"type": "string"}, "kind": {"enum": ["net-of", "pins-of", "inter-sheet", "new-since", "finding", "message", "cross-document", "capture"]}, "name": {"type": "string"}, "previous_report_path": {"type": "string"}, "design": {"type": "boolean"}}, ["report_path", "kind"])},
     {"name": "etch_design_review_queue", "description": "Build an interactive hash-bound agent review queue from native diagnostics and capture results.", "inputSchema": _schema({"report_path": {"type": "string"}, "render_result_paths": {"type": "array", "items": {"type": "string"}}, "output_path": {"type": "string"}, "html_path": {"type": "string"}}, ["report_path", "output_path", "html_path"])},
+    {"name": "etch_copper_check", "description": "Offline copper check (no Altium), rows named as native DRC kinds: "
+     "Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting, DanglingVia. "
+     "Lengths need units ('0.15mm'). Reply: counts + top rows (capped, truncated marked); out writes every row.",
+     "inputSchema": _schema({"copper": {"type": "array", "items": {"type": "string"}}, "context": {"type": "array", "items": {"type": "string"}},
+                             **{k: {"type": "string"} for k in ("clearance", "hole_gap", "mask_sliver", "mask_expansion",
+                                                                "via_mask_expansion", "pair_gap", "pair_max_uncoupled")},
+                             **{k: {"type": "array", "items": {"type": "string"}} for k in ("plane_net", "pair", "pair_end", "via_in_pad_ok", "net")},
+                             **{k: {"type": "boolean"} for k in ("tented", "pair_total", "pad_pairs")},
+                             "top": {"type": "integer"}, "out": {"type": "string"}}, ["copper"])},
     {"name": "etch_plan_copper", "description": "Three-way copper plan (preview, output only; no Altium): desired vs actual "
      "copper bundles vs last applied. Drift ops need resolve ADDRESS=adopt|revert; compact counts unless full.",
      "inputSchema": _schema({"desired": {"type": "string"}, "actual": {"type": "string"}, "prior_state": {"type": "string"},
@@ -482,11 +491,12 @@ TOOLS = [
                              "output": {"type": "string"}}, ["desired", "actual"])},
     {"name": "etch_apply_copper", "description": "Apply an applicable copper plan (etch_plan_copper output file) to a candidate "
      "PcbDoc: plan_hash + fresh scoped re-pull must match (PLAN_STALE), native write, normalized readback = desired else "
-     "byte-exact rollback; writes the last-applied state and a receipt. adopt resolutions change only the IR.",
+     "byte-exact rollback; writes the last-applied state and a receipt. adopt resolutions change only the IR. partial: land "
+     "the nets that pass, failing nets come back as failed_nets (board-level failures still roll back).",
      "inputSchema": _schema({"path": {"type": "string"}, "plan": {"type": "string"}, "plan_hash": {"type": "string"},
                              "desired": {"type": "string"}, "state": {"type": "string"}, "work_dir": {"type": "string"},
                              "drc": {"type": "boolean"}, "drc_mode": {"type": "string", "enum": ["report", "gate"]},
-                             "drc_allowed_new": {"type": "integer"}},
+                             "drc_allowed_new": {"type": "integer"}, "partial": {"type": "boolean"}},
                             ["path", "plan", "plan_hash", "desired"])},
     {"name": "etch_restore_copper", "description": "Undo one etch_apply_copper from its receipt (reply receipt_path): native "
      "restore of the sidecar backup only while the board still has the written bytes (else COPPER_RESTORE_BOARD_CHANGED), "
@@ -757,13 +767,26 @@ def _etch_apply_copper(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict
     return copper_apply.apply_files(bridge, arguments["path"], arguments["plan"], arguments["plan_hash"], arguments["desired"],
                                     state=arguments.get("state"), work_dir=arguments.get("work_dir"),
                                     drc=arguments.get("drc", True), drc_mode=arguments.get("drc_mode", "report"),
-                                    drc_allowed_new=None if arguments.get("drc_allowed_new") is None else int(arguments["drc_allowed_new"]))
+                                    drc_allowed_new=None if arguments.get("drc_allowed_new") is None else int(arguments["drc_allowed_new"]),
+                                    partial=bool(arguments.get("partial", False)))
 
 
 def _etch_restore_copper(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
     """Twin of `etch restore-copper` (same function, same reply)."""
     from . import copper_apply
     return copper_apply.restore(bridge, arguments["receipt"])
+
+
+def _etch_copper_check(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Twin of `etch copper check` (same function, same reply)."""
+    from .copper_check import check_files
+    from .etch_copper_digest_cli import CHECK_OPTIONS
+    from .etch_lengths import LengthError
+    try:
+        return check_files(arguments["copper"], arguments.get("context") or (), top=arguments.get("top", 5),
+                           out=arguments.get("out"), **{k: arguments.get(k) for k in CHECK_OPTIONS})
+    except LengthError as exc:  # keep BARE_LENGTH/FLOAT_QUANTITY (H169-H171), not INVALID_REPORT
+        raise etch_daily.InputError(exc.code, str(exc)) from None
 
 
 def _etch_plan_copper(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -2358,6 +2381,7 @@ class McpServer:
             "etch_actions": lambda: etch_actions.listing(arguments.get("filter"), family=arguments.get("family"), read_only=bool(arguments.get("read_only"))),
             "etch_design_review_queue": lambda: _offline_report(lambda: _etch_design_review_queue(arguments)),
             "etch_plan_copper": lambda: _offline_report(lambda: _etch_plan_copper(arguments)),
+            "etch_copper_check": lambda: _offline_report(lambda: _etch_copper_check(arguments)),
             "etch_apply_copper": lambda: _etch_apply_copper(self.bridge, arguments),
             "etch_restore_copper": lambda: _etch_restore_copper(self.bridge, arguments),
             "etch_cross_probe": lambda: self.bridge.call("design.cross_probe.inspect", _host_paths(

@@ -1573,6 +1573,20 @@ VERBS: dict[str, dict] = {
         "input": "input-path", "layer": "value", "net": "value", "pad": "value", "project": "input-path",
     }),
     'pcb geometry': _d('read', {"no_cache": "value", "source": "input-path"}),
+    'copper digest': _d('read', {
+        "context": "input-path", "copper": "input-path", "layer": "value", "limit": "value",
+        "max_bytes": "value", "nets": "value", "out": "output-path", "page": "value", "parts": "value", "region_nm": "value",
+    }),
+    'copper check': _d('read', {
+        "clearance": "value", "context": "input-path", "copper": "input-path", "hole_gap": "value",
+        "mask_expansion": "value", "mask_sliver": "value", "net": "value", "out": "output-path", "pad_pairs": "value",
+        "pair": "value", "pair_end": "value", "pair_gap": "value", "pair_max_uncoupled": "value", "pair_total": "value",
+        "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
+    }),
+    'copper freemap': _d('read', {
+        "clearance_nm": "value", "context": "input-path", "copper": "input-path", "layer": "value",
+        "net": "value", "out": "output-path", "region_nm": "value", "step_nm": "value", "width_nm": "value",
+    }),
     'pcb under': _d('read', {
         "layer": "value", "margin_nm": "value", "no_cache": "value", "part": "value", "source": "input-path",
     }),
@@ -1613,8 +1627,8 @@ VERBS: dict[str, dict] = {
     }),
     'restore-copper': _d('write-design', {"receipt": "input-path"}),
     'apply-copper': _d('write-design', {
-        "desired": "input-path", "drc_allowed_new": "value", "drc_mode": "value", "no_drc": "value", "path": "design-doc", "plan": "input-path",
-        "plan_hash": "value", "state": "output-path", "work_dir": "output-path",
+        "desired": "input-path", "drc_allowed_new": "value", "drc_mode": "value", "no_drc": "value", "partial": "value", "path": "design-doc",
+        "plan": "input-path", "plan_hash": "value", "state": "output-path", "work_dir": "output-path",
     }),
     'plan-copper': _d('read', {
         "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",
@@ -1911,8 +1925,14 @@ TOOLS: dict[str, dict] = {
     }),
     'etch_restore_copper': _d('write-design', {"receipt": "input-path"}),
     'etch_apply_copper': _d('write-design', {
-        "desired": "input-path", "drc": "value", "drc_allowed_new": "value", "drc_mode": "value", "path": "design-doc", "plan": "input-path",
-        "plan_hash": "value", "state": "output-path", "work_dir": "output-path",
+        "desired": "input-path", "drc": "value", "drc_allowed_new": "value", "drc_mode": "value", "partial": "value", "path": "design-doc",
+        "plan": "input-path", "plan_hash": "value", "state": "output-path", "work_dir": "output-path",
+    }),
+    'etch_copper_check': _d('read', {
+        "clearance": "value", "context": "input-path", "copper": "input-path", "hole_gap": "value",
+        "mask_expansion": "value", "mask_sliver": "value", "net": "value", "out": "output-path", "pad_pairs": "value",
+        "pair": "value", "pair_end": "value", "pair_gap": "value", "pair_max_uncoupled": "value", "pair_total": "value",
+        "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
     }),
     'etch_plan_copper': _d('read', {
         "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",

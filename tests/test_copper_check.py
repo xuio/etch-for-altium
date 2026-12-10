@@ -1,0 +1,219 @@
+"""`etch copper check`: offline copper checker, one known violation per class + a clean case."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from etch_for_altium import copper_check, copper_ir
+from etch_for_altium.etch_lengths import LengthError
+
+MM = 1_000_000
+TOP, BOT = "Top Layer", "Bottom Layer"
+
+
+def _p(x, y):
+    return [round(x * MM), round(y * MM)]
+
+
+def tr(a, b, w=0.2, layer=TOP):
+    return {"kind": "track", "layer": layer, "width_nm": round(w * MM), "start_nm": _p(*a), "end_nm": _p(*b)}
+
+
+def via(x, y, d=0.6, h=0.3, **extra):
+    return dict({"kind": "via", "at_nm": _p(x, y), "diameter_nm": round(d * MM), "hole_diameter_nm": round(h * MM),
+                 "start_layer": TOP, "stop_layer": BOT}, **extra)
+
+
+def pad(ref, net, x, y, size=0.6, layer=TOP):
+    return [ref, net, x, y, layer, size, size, 0, "rect"]
+
+
+def write(tmp_path, nets, pads, *, mask=None, name="c"):
+    copper = {"resources": [{"schema": "org.etch.pcb-copper-net", "version": 1, "address": copper_ir.address(n),
+                             "net": n, "grid_nm": 10, "members": m} for n, m in nets.items()]}
+    ctx = {"units": "mm", "layers": {"columns": ["name", "kind"], "rows": [[TOP, "signal"], [BOT, "signal"]]},
+           "pads": {"columns": ["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape"], "rows": pads},
+           "rules": [{"rule": "Clearance", "gap": 0.15}], "mask": mask or {"via_expansion": 0.05, "sliver": 0.254}}
+    cp, xp = tmp_path / f"{name}-copper.json", tmp_path / f"{name}-ctx.json"
+    cp.write_text(json.dumps(copper)); xp.write_text(json.dumps(ctx))
+    return str(cp), str(xp)
+
+
+CLEAN_PADS = [pad("A1", "A", 0, 0), pad("A2", "A", 5, 0), pad("B1", "B", 0, 2), pad("B2", "B", 5, 2)]
+
+
+def clean_nets():
+    return {"A": [tr((0, 0), (5, 0))], "B": [tr((0, 2), (5, 2))]}
+
+
+def run(tmp_path, nets, pads, mask=None, **kw):
+    cp, xp = write(tmp_path, nets, pads, mask=mask)
+    return copper_check.check_files([cp], [xp], **kw)
+
+
+def test_clean_board_has_no_rows(tmp_path):
+    v = run(tmp_path, clean_nets(), CLEAN_PADS)
+    assert v["ok"] is True and v["blocking"] == 0 and v["counts"] == {} and v["top"] == []
+    assert v["schema"] == "org.etch.pcb-copper-check" and v["units"] == "mm" and v["truncated"] is False
+    assert v["rules_mm"]["clearance_default"] == 0.15
+
+
+def test_clearance_track_to_track(tmp_path):
+    nets = clean_nets()
+    nets["B"] = [tr((2, 2), (2, 0.3)), tr((2, 0.3), (3, 0.3)), tr((3, 0.3), (3, 2))]
+    v = run(tmp_path, nets, [pad("A1", "A", 0, 0), pad("A2", "A", 5, 0), pad("B1", "B", 2, 2), pad("B2", "B", 3, 2)])
+    assert v["ok"] is False and v["counts"]["Clearance"] >= 1
+    row = v["top"][0]
+    assert row["class"] == "Clearance" and row["nets"] == ["A", "B"]
+    assert row["measured_mm"] == pytest.approx(0.1) and row["required_mm"] == 0.15 and row["at_mm"] is not None
+
+
+def test_via_under_smd_and_via_in_pad_ok(tmp_path):
+    nets = clean_nets()
+    nets["A"] += [via(0, 0), tr((0, 0), (0, -1), layer=BOT)]
+    v = run(tmp_path, nets, CLEAN_PADS)
+    assert v["counts"] == {"ViasUnderSMD": 1} and v["blocking"] == 1
+    assert v["top"][0]["objects"][1] == "A1" and v["top"][0]["measured_mm"] < 0
+    ok = run(tmp_path, nets, CLEAN_PADS, via_in_pad_ok=["A1"])
+    assert ok["ok"] is True and ok["non_blocking"] == {"ViasUnderSMD": 1}
+
+
+def test_hole_to_hole(tmp_path):
+    nets = clean_nets()
+    nets["A"] += [via(2.5, -1), via(3.0, -1)]
+    v = run(tmp_path, nets, CLEAN_PADS)
+    rows = [r for r in v["top"] if r["class"] == "HoleToHoleClearance"]
+    assert v["counts"]["HoleToHoleClearance"] == 1 and rows[0]["measured_mm"] == pytest.approx(0.2)
+    assert rows[0]["required_mm"] == 0.254
+
+
+def test_mask_sliver_blocks_and_tenting_clears_it(tmp_path):
+    nets = clean_nets()
+    nets["B"] += [via(5, 0.9), tr((5, 0.9), (5, 2))]
+    v = run(tmp_path, nets, CLEAN_PADS, top=20)
+    rows = [r for r in v["top"] if r["class"] == "MinimumSolderMaskSliver"]
+    assert len(rows) == 1 and rows[0]["blocking"] is True and rows[0]["layer"] == TOP
+    assert rows[0]["measured_mm"] == pytest.approx(0.2) and rows[0]["nets"] == ["A", "B"]
+    nets["B"][1] = via(5, 0.9, tent_top=True, tent_bottom=True)
+    t = run(tmp_path, nets, CLEAN_PADS, top=20)
+    assert "MinimumSolderMaskSliver" not in t["counts"]
+    assert "MinimumSolderMaskSliver" not in run(tmp_path, clean_nets() | {"B": nets["B"]}, CLEAN_PADS,
+                                                tented=True)["counts"]
+
+
+def test_unrouted_net(tmp_path):
+    nets = clean_nets()
+    nets["A"] = [tr((0, 0), (3, 0))]
+    v = run(tmp_path, nets, CLEAN_PADS)
+    assert v["counts"] == {"UnRoutedNet": 1}
+    assert v["top"][0]["nets"] == ["A"] and "A2" in v["top"][0]["objects"]
+
+
+def test_dangling_via(tmp_path):
+    nets = clean_nets()
+    nets["A"] += [via(1, 0, d=0.2, h=0.1)]
+    v = run(tmp_path, nets, CLEAN_PADS)
+    assert v["counts"] == {"DanglingVia": 1} and v["top"][0]["objects"] == ["A:via@1.000,0.000"]
+
+
+PAIR_PADS = [pad("P1", "P", 0, 0, 0.3), pad("P2", "P", 10, 0, 0.3), pad("N1", "N", 0, 0.45, 0.3),
+             pad("N2", "N", 10, 0.45, 0.3)]
+
+
+def pair_nets():
+    return {"P": [tr((0, 0), (10, 0)), tr((5, 0), (5, -3))],
+            "N": [tr((0, 0.45), (6, 0.45)), tr((6, 0.45), (6, 1.45)), tr((6, 1.45), (10, 1.45)),
+                  tr((10, 1.45), (10, 0.45))]}
+
+
+@pytest.mark.parametrize("ends", [[], ["P=P1,P2", "N=N1,N2"]])
+def test_diff_pair_through_path(tmp_path, ends):
+    v = run(tmp_path, pair_nets(), PAIR_PADS, pair=["P,N"], pair_gap="0.25mm", pair_max_uncoupled="5mm",
+            pair_end=ends, pair_total=True)
+    (p,) = v["diff_pairs"]
+    assert p["through_mm"] == {"P": 10.0, "N": 12.0} and p["coupled_mm"] == {"P": 6.0, "N": 6.0}
+    assert p["uncoupled_by_net_mm"] == {"P": 4.0, "N": 6.0} and p["uncoupled_mm"] == 6.0 and p["skew_mm"] == 2.0
+    assert p["uncoupled_total_mm"] == 7.0  # max total 13 (stub counted) - coupled 6
+    assert p["violation"] is True and v["counts"] == {"DiffPairsRouting": 1} and v["ok"] is False
+    assert run(tmp_path, pair_nets(), PAIR_PADS, pair=["P,N"], pair_gap="0.25mm",
+               pair_max_uncoupled="6.5mm")["ok"] is True
+
+
+def test_bad_pair_end_refused(tmp_path):
+    with pytest.raises(copper_check.CopperCheckError) as e:
+        run(tmp_path, pair_nets(), PAIR_PADS, pair=["P,N"], pair_end=["P=P1"])
+    assert e.value.code == "COPPER_CHECK_INPUT_INVALID"
+
+
+@pytest.mark.parametrize("value,code", [("0.2", "BARE_LENGTH"), (7, "BARE_LENGTH"), (0.2, "FLOAT_QUANTITY")])
+def test_lengths_need_units(tmp_path, value, code):
+    with pytest.raises(LengthError) as e:
+        run(tmp_path, clean_nets(), CLEAN_PADS, clearance=value)
+    assert e.value.code == code
+
+
+def test_clearance_option_with_unit(tmp_path):
+    v = run(tmp_path, clean_nets(), CLEAN_PADS, clearance="2mm")
+    assert v["rules_mm"]["clearance_default"] == 2.0 and v["counts"] == {"Clearance": 5}  # track-track + 4 track-pad at 1.7-1.8 mm
+
+
+def test_truncation_and_out_file(tmp_path):
+    nets = {"A": [tr((0, 0), (20, 0))]}
+    pads = [pad("A1", "A", 0, 0), pad("A2", "A", 20, 0)]
+    for k in range(8):
+        n = f"S{k}"
+        nets[n] = [tr((2 * k + 1, 0.3), (2 * k + 1.5, 0.3))]
+    out = tmp_path / "all.json"
+    v = run(tmp_path, nets, pads, top=2, out=str(out))
+    assert v["truncated"] is True and len(v["top"]) == 2 and "--out" in v["more"] and v["blocking"] == 8
+    full = json.loads(out.read_text())
+    assert full["truncated"] is False and len([r for r in full["rows"] if r["class"] == "Clearance"]) == 8
+    assert v["out"] == str(out) and len(json.dumps(v)) < 3000
+
+
+def test_missing_and_bad_inputs(tmp_path):
+    with pytest.raises(copper_check.CopperCheckError) as e:
+        copper_check.check_files([str(tmp_path / "nope.json")])
+    assert e.value.code == "COPPER_CHECK_INPUT_NOT_FOUND"
+    bad = tmp_path / "bad.json"; bad.write_text("{")
+    with pytest.raises(copper_check.CopperCheckError) as e:
+        copper_check.check_files([str(bad)])
+    assert e.value.code == "COPPER_CHECK_INPUT_INVALID"
+    with pytest.raises(copper_check.CopperCheckError) as e:
+        copper_check.check_files([])
+    assert e.value.code == "COPPER_CHECK_INPUT_INVALID"
+
+
+def _blocking_files(tmp_path):
+    nets = clean_nets()
+    nets["B"] = [tr((2, 2), (2, 0.3)), tr((2, 0.3), (3, 0.3)), tr((3, 0.3), (3, 2))]
+    return write(tmp_path, nets, [pad("A1", "A", 0, 0), pad("A2", "A", 5, 0), pad("B1", "B", 2, 2), pad("B2", "B", 3, 2)])
+
+
+def test_cli_and_mcp_twin_share_reply_and_exit(tmp_path, capsys):
+    """`etch copper check` and etch_copper_check: same reply; CLI exit 0 clean, 1 blocking, 2 refused."""
+    from test_mcp_server import call, daily_server
+    from etch_for_altium import etch_cli
+    server = daily_server(object())[0]
+
+    def first_json(text):
+        return json.JSONDecoder().raw_decode(text[text.index("{"):])[0]
+
+    clean = write(tmp_path, clean_nets(), CLEAN_PADS, name="ok")
+    bad = _blocking_files(tmp_path)
+    for (cp, xp), rc in ((clean, 0), (bad, 1)):
+        mcp = call(server, "etch_copper_check", {"copper": [cp], "context": [xp]})
+        assert not mcp.get("isError") and mcp["value"]["ok"] is (rc == 0)
+        assert etch_cli.main(["copper", "check", cp, "--context", xp]) == rc
+        assert first_json(capsys.readouterr().out) == mcp["value"]
+    cp, xp = bad
+    refused = call(server, "etch_copper_check", {"copper": [cp], "context": [xp], "clearance": "0.15"})
+    assert refused.get("isError") and refused["value"]["error"]["code"] == "BARE_LENGTH"
+    assert etch_cli.main(["copper", "check", cp, "--context", xp, "--clearance", "0.15"]) == 2
+    assert "BARE_LENGTH" in "".join(capsys.readouterr())
+    missing = str(tmp_path / "missing.json")
+    refused = call(server, "etch_copper_check", {"copper": [missing], "context": [xp]})
+    assert refused.get("isError") and refused["value"]["error"]["code"] == "COPPER_CHECK_INPUT_NOT_FOUND"
+    assert etch_cli.main(["copper", "check", missing, "--context", xp]) == 2
+    assert "PATH_NOT_FOUND" in "".join(capsys.readouterr())  # CLI input-path pre-check, as for digest/freemap

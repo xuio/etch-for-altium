@@ -857,7 +857,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
-                "pcb copper-at": ("input",), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
+                "pcb copper-at": ("input",), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
                 "import": ("path",), "adopt": ("path",), "release verify": ("bundle",), "release review-plan": ("plan",),
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
@@ -990,7 +990,7 @@ def main(argv: list[str] | None = None) -> int:
 
 #: Command groups whose subcommands are dispatched by their full path (`pcb gaps`, `release apply`, ...).
 _PATH_GROUPS = {"pcb": "pcb_command", "cam": "cam_command", "release": "release_command", "batch": "batch_command",
-                "device-sheet": "device_sheet_mode", "design": "design_command"}
+                "device-sheet": "device_sheet_mode", "design": "design_command", "copper": "copper_command"}
 _EVIDENCE_PATHS = {"check", "sync-verify", "sync-replay"}
 
 
@@ -1540,6 +1540,65 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
 
     cam_p = sub.add_parser("cam", help="CAM checks over the board's copper or its fab package (netlist compare)")
     cam_sub = cam_p.add_subparsers(dest="cam_command", required=True)
+
+    copper_grp = sub.add_parser("copper", help="Offline copper context for routing lanes: board digest, capped queries, freemap")
+    copper_sub = copper_grp.add_subparsers(dest="copper_command", required=True)
+    ctx_help = "Routing context reply as written by etch pcb route context (JSON)"
+    cu_help = "Copper pull reply as written (etch pull, copper scope, --members: tracks, arcs, vias)"
+    digest_p = copper_sub.add_parser("digest", help="~2 kB board digest (layers, rules, parts, nets) or a capped query; no host")
+    digest_p.add_argument("context", help=ctx_help)
+    digest_p.add_argument("--copper", metavar="COPPER_JSON", help=cu_help)
+    digest_p.add_argument("--nets", metavar="A,B", help="Query: pads, rules, open connections and copper of these nets")
+    digest_p.add_argument("--parts", nargs="?", const="", metavar="A,B", help="Query: every part (no value) or these parts' pads")
+    digest_p.add_argument("--region", dest="region_nm", type=_length_arg("--region", 4), metavar="X0,Y0,X1,Y1",
+                          help="Query: pads, tracks and vias in this box (board frame), e.g. 24mm,18mm,36mm,20mm")
+    digest_p.add_argument("--layer", help="With --region: only this layer (and Multi-Layer pads)")
+    digest_p.add_argument("--limit", type=int, default=40, help="Query row cap (default 40); a cut is marked TRUNCATED")
+    digest_p.add_argument("--page", type=int, default=1, help="Query page (1-based, --limit rows each); a cut names the next page")
+    digest_p.add_argument("--max-bytes", type=int, default=2048, help="Digest byte cap (default 2048)")
+    digest_p.add_argument("--out", metavar="FILE", help="Also write the uncapped text here")
+    freemap_p = copper_sub.add_parser("freemap", help="ASCII free-space map of a region on one layer: legal centreline "
+                                      "intervals per row for a track width + clearance; no host")
+    freemap_p.add_argument("context", help=ctx_help)
+    freemap_p.add_argument("--copper", metavar="COPPER_JSON", help=cu_help)
+    freemap_p.add_argument("--layer", required=True, help="Signal layer as in the context, e.g. 'Top Layer'")
+    freemap_p.add_argument("--region", dest="region_nm", required=True, type=_length_arg("--region", 4),
+                           metavar="X0,Y0,X1,Y1", help="Box (board frame) with units, e.g. 24mm,18mm,36mm,20mm")
+    freemap_p.add_argument("--width", dest="width_nm", required=True, type=_length_arg("--width"), metavar="LENGTH",
+                           help="Track width with a unit, e.g. 0.2mm")
+    freemap_p.add_argument("--clearance", dest="clearance_nm", type=_length_arg("--clearance"), metavar="LENGTH",
+                           help="Clearance with a unit; default the net's (else the largest) context clearance rule")
+    freemap_p.add_argument("--net", help="The net being routed: its own pads and copper do not block")
+    freemap_p.add_argument("--step", dest="step_nm", type=_length_arg("--step"), metavar="LENGTH",
+                           help="Row step with a unit; default fits the region in 12 rows")
+    freemap_p.add_argument("--out", metavar="FILE", help="Also write the map here")
+    check_p = copper_sub.add_parser("check", help="Offline copper check (native DRC kinds): clearance, via in SMD pad, "
+                                    "hole-to-hole, mask slivers, unrouted nets, diff pairs; capped rows; no host")
+    check_p.add_argument("copper", nargs="+", metavar="COPPER_JSON", help=cu_help + " or a copper IR bundle")
+    check_p.add_argument("--context", action="append", default=[], metavar="JSON",
+                         help="Routing context and/or via-sites reply (pads, layers, rules, mask); repeatable")
+    for flag, what in (("--clearance", "Clearance for every pair (default: per-net context rules, else 0.254mm)"),
+                       ("--hole-gap", "Minimum hole-to-hole gap (default 0.254mm)"),
+                       ("--mask-sliver", "Minimum solder mask sliver (default: context, else 0.254mm)"),
+                       ("--mask-expansion", "Pad mask expansion (default: context, else 0.1016mm)"),
+                       ("--via-mask-expansion", "Via mask expansion (default: context, else the pad expansion)"),
+                       ("--pair-gap", "Diff-pair edge gap counted as coupled (default: the clearance)"),
+                       ("--pair-max-uncoupled", "Max uncoupled length of a pair (through-path)")):
+        check_p.add_argument(flag, metavar="LENGTH", help=what + "; a length with a unit, e.g. 0.15mm")
+    check_p.add_argument("--tented", action=argparse.BooleanOptionalAction, default=None,
+                         help="Treat every via as tented (default: the context's mask.tented; per-via tent_top/bottom)")
+    check_p.add_argument("--plane-net", action="append", default=[], metavar="NET",
+                         help="Net joined by a plane: its drilled objects count as connected; repeatable")
+    check_p.add_argument("--pair", action="append", default=[], metavar="P,N", help="Diff pair to measure; repeatable")
+    check_p.add_argument("--pair-end", action="append", default=[], metavar="NET=PAD_A,PAD_B",
+                         help="Through-path end pads of a pair net (default: the farthest pad pair); repeatable")
+    check_p.add_argument("--pair-total", action="store_true", help="Also report uncoupled over the total length")
+    check_p.add_argument("--pad-pairs", action="store_true", help="Also check pad-to-pad pairs (footprint pads)")
+    check_p.add_argument("--via-in-pad-ok", action="append", default=[], metavar="PAD",
+                         help="Pad whose vias are intended (EP via array): ViasUnderSMD rows non-blocking; repeatable")
+    check_p.add_argument("--net", action="append", default=[], metavar="NET", help="Only these nets; repeatable")
+    check_p.add_argument("--top", type=int, default=5, help="Rows in the reply (default 5, max 50); cut marked")
+    check_p.add_argument("--out", metavar="FILE", help="Also write every row here (JSON)")
     cam_compare_p = cam_sub.add_parser(
         "compare", help="Netlist compare: copper (the fab package's Gerber + NC drill, or the board database) against the "
                         "board's pads or an IPC-D-356 file; lists opens, shorts and pads without copper. Read-only",
@@ -2194,6 +2253,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     copper_a.add_argument("--no-drc", action="store_true", help="Skip the before/after DRC delta")
     copper_a.add_argument("--drc-mode", choices=("report", "gate"), default="report", help="report keeps the write and lists new DRC rows; gate restores on rows outside accepted_drc")
     copper_a.add_argument("--drc-allowed-new", type=int, default=None, help="gate only: uncovered new rows still accepted")
+    copper_a.add_argument("--partial", action="store_true", help="Land the nets that pass; failing nets come back as failed_nets (board-level failures still roll back)")
 
     copper_r = sub.add_parser("restore-copper", help="Undo one apply-copper from its receipt (hash-checked backup restore + state reset)")
     copper_r.add_argument("--receipt", required=True, help="Receipt file of the apply (reply receipt_path)")
@@ -2483,6 +2543,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     try:
         if args.command == "view":
             return _view(args)
+        if args.command == "copper check":
+            from . import etch_copper_digest_cli
+            return etch_copper_digest_cli.check_main(args)
+        if args.command in ("copper digest", "copper freemap"):
+            from . import etch_copper_digest_cli
+            return etch_copper_digest_cli.main(args)
         if args.command == "pcb copper-at":
             from . import etch_copper_at
             try:
@@ -2997,7 +3063,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             try:
                 value = copper_apply.apply_files(bridge, args.path, args.plan, args.plan_hash, args.desired, state=args.state,
                                                  work_dir=args.work_dir, drc=not args.no_drc,
-                                                 drc_mode=args.drc_mode, drc_allowed_new=args.drc_allowed_new)
+                                                 drc_mode=args.drc_mode, drc_allowed_new=args.drc_allowed_new,
+                                                 partial=args.partial)
             except copper_apply.CopperApplyError as exc:
                 ux.emit_error({"error": {"code": exc.code, "message": str(exc), "details": exc.details}})
                 return 2
