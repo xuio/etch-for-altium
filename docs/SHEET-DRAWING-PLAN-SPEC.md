@@ -113,8 +113,9 @@ expected-netlist verification.
 ### d. Coordinates & conventions
 Origin bottom-left, **Y-up**, integer tcoord. Rotation counter-clockwise in
 {0, 90, 180, 270} about the symbol origin. `mirrored: true` = X-flip applied
-**before** rotation (Altium convention). Attached-text offsets are in the
-symbol's unrotated frame.
+**after** the rotation (Altium convention, read back natively in SCH-LINT1B:
+a mirrored rot 90 part equals flip-then-rotate by 270). Attached-text offsets
+are in the symbol's unrotated frame and follow the same order.
 
 ### e. Failure model
 Atomicity unit = **one sheet = one plan = one transaction** with byte-exact

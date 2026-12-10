@@ -948,7 +948,9 @@ internal static class SchematicActions
         }
         else if (properties.TryGetProperty("mirrored", out _))
             component.SetState_IsMirrored(false);
-        // Etch semantics are X-flip first, then rotation.
+        // Altium's placed geometry is counter-clockwise rotation first, then the X flip (SCH-LINT1B: 80/80 native
+        // pin ends); Mirror followed by SetState_Orientation yields exactly that, and the attached-text offsets in
+        // ApplyAttachedText follow the same order.
         if (properties.TryGetProperty("rotation", out _))
             SCH.ISch_ComponentHelper.SetState_Orientation(component, (SCH.TRotationBy90)(Int(properties, "rotation", 0) / 90));
     }
@@ -1426,11 +1428,17 @@ internal static class SchematicActions
         var location = SCH.ISch_GraphicalObjectHelper.GetState_Location(graphical);
         var hidden = value is SCH.ISch_ComplexText text && text.GetState_IsHidden();
         var rotation = value is SCH.ISch_Label label ? label.Internal_GetState_Orientation() : 0;
+        // Same names and encodings as the library readback (LibraryActions Label/Parameter): justification is the
+        // native TTextJustification index, autoposition the parameter/designator Autoposition flag.
+        int? justification = value is SCH.ISch_Label justified ? (int)SCH.ISch_LabelHelper.GetState_Justification(justified) : null;
+        bool? autoposition = value is SCH.ISch_Parameter parameter ? parameter.GetState_Autoposition() : null;
         return new
         {
             visible = !hidden,
             at_internal = new[] { location.X, location.Y },
-            rotation = rotation * 90
+            rotation = rotation * 90,
+            justification,
+            autoposition
         };
     }
     private static void FinalizeComponent(SCH.ISch_Component component, JsonElement properties, DXP.Point origin)
@@ -1448,18 +1456,20 @@ internal static class SchematicActions
             SCH.ISch_LabelHelper.SetState_Orientation(label, (SCH.TRotationBy90)(Int(spec, "rotation", 0) / 90));
         if (value is not SCH.ISch_GraphicalObject graphical || !spec.TryGetProperty("offset_internal", out var offset))
             return;
+        // Symbol-frame offset -> placed frame in Altium's order: counter-clockwise rotation first, then X flip.
         var local = Point(offset, 0);
-        var x = component.GetState_IsMirrored() ? -local.X : local.X;
+        var x = local.X;
         var y = local.Y;
         var rotation = properties.TryGetProperty("rotation", out _) ? Int(properties, "rotation", 0) : 0;
-        var transformed = rotation switch
+        var rotated = rotation switch
         {
             90 => (-y, x),
             180 => (-x, -y),
             270 => (y, -x),
             _ => (x, y)
         };
-        graphical.SetState_Location(new DXP.Point { X = origin.X + transformed.Item1, Y = origin.Y + transformed.Item2 });
+        var placedX = component.GetState_IsMirrored() ? -rotated.Item1 : rotated.Item1;
+        graphical.SetState_Location(new DXP.Point { X = origin.X + placedX, Y = origin.Y + rotated.Item2 });
     }
     private static object RectangleDetail(string kind, SCH.ISch_Rectangle value) => new { kind, corner = SCH.ISch_RectangleHelper.GetState_Corner(value), line_width = (int)SCH.ISch_RectangleHelper.GetState_LineWidth(value), solid = value.GetState_IsSolid(), transparent = value.GetState_Transparent() };
     private static SCH.ISch_BasicContainer[] Objects(SCH.ISch_Document schematic)
