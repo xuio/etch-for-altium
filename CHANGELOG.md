@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `draftsman.drawing.plan`/`apply`: detail-view (`source`, `center_mm`, `radius_mm`) and section-view (`source`,
+  `orientation`, `offset_mm`) are placed from a placed assembly-/fabrication-view's readback id
+  (`DRAFTSMAN_SOURCE_VIEW_MISSING` otherwise) and read back with their source; region-view stays refused (no
+  rigid-flex proof yet).
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
   manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and

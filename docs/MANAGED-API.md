@@ -2037,8 +2037,18 @@ widen what a request may do.
   drawing does not save; a placed wiring-list or connection-table makes Altium
   raise a blocking Error dialog when the drawing updates from the board, live
   Altium 26.12); existing items of these kinds are still read back.
-  section-view, detail-view and region-view are refused with the same code: Altium's
-  public API offers no constructor that binds them to the board. A new
+  region-view is refused with the same code (it shows a region of a rigid-flex
+  board; no such board has proved it live). A detail-view (`source`, `center_mm`,
+  `radius_mm`, optional `at_mm`) magnifies a circle around a page point inside its
+  source view at twice the source scale; a section-view (`source`, `orientation`
+  horizontal|vertical, optional signed `offset_mm` of the cutting line) cuts its
+  source view. `source` is the readback `id` of a placed assembly-view or
+  fabrication-view on the same page that the plan keeps, else
+  `DRAFTSMAN_SOURCE_VIEW_MISSING` (also for a new drawing, which has no ids yet);
+  apply binds SourceViewId and the source scale before the view joins the page and
+  converts page millimetres through the source view's renderer, as Altium's own
+  creators do (`DRAFTSMAN_PAGE_RENDERER_UNAVAILABLE` without a renderer). Readback
+  reports `source`, `center_mm`/`radius_mm` and `orientation`/`offset_mm`. A new
   fabrication-view starts on the top layer, as Altium's own placement does, so it
   draws the top copper and not only the board outline.
   A linear-dimension (`start_mm`, `end_mm`, optional `at_mm` for the text) is
@@ -2073,7 +2083,7 @@ widen what a request may do.
   Altium chooses the arrow layout (automatic): when the text and both arrows do not fit
   on the arc, the arrows sit outside the sector. Live on 26.12.2.9 for two board-outline
   edges (plan, apply, empty second plan, PDF value text at `at_mm`).
-  Section, detail and region views, callouts, diametral
+  Region views, callouts, diametral
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,
   kind and occurrence; items the spec does not name stay. Removal is explicit only: a page's

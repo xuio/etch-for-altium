@@ -375,11 +375,88 @@ def test_angular_dimension_spec_errors(item):
     assert (result.get("code") == "INVALID_DESIRED" or "error" in result) and "angular-dimension" in str(result), result
 
 
-def test_section_detail_and_region_views_are_refused_by_name():
-    for kind in ("section-view", "detail-view", "region-view"):
-        result = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
-        assert result.get("code") == "DRAFTSMAN_VIEW_KIND_UNSUPPORTED", result
-        assert "no constructor" in result.get("error", ""), result
+def test_region_view_is_refused_by_name_with_the_true_reason():
+    # Altium 26.12 has a public (document, board) constructor for region views too; what is missing is a proof on a
+    # board with regions (rigid-flex), so the reason no longer claims a missing constructor.
+    result = _plan(desired={**SPEC, "pages": [{"items": [{"kind": "region-view"}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    assert result.get("code") == "DRAFTSMAN_VIEW_KIND_UNSUPPORTED", result
+    assert "no constructor" not in result["error"] and "rigid-flex" in result["error"], result
+
+
+DETAIL = {"kind": "detail-view", "source": 3, "center_mm": [40, 150.0004], "radius_mm": 5, "at_mm": [120, 150]}
+SECTION = {"kind": "section-view", "source": 3, "orientation": "Horizontal", "offset_mm": -2.5, "at_mm": [120, 80]}
+
+
+def test_detail_and_section_views_plan_against_a_placed_source_view():
+    spec = {**SPEC, "pages": [{"items": [SPEC["pages"][0]["items"][0], DETAIL, SECTION]}]}
+    plan = _plan(desired=spec, observed=OBSERVED, native_sha256=SHA)
+    assert plan["operations"] == [
+        {"op": "add_item", "page": 1, "kind": "detail-view", "occurrence": 1, "at_mm": [120.0, 150.0], "source": 3, "center_mm": [40.0, 150.0], "radius_mm": 5.0},
+        {"op": "add_item", "page": 1, "kind": "section-view", "occurrence": 1, "at_mm": [120.0, 80.0], "source": 3, "orientation": "horizontal", "offset_mm": -2.5}], plan
+
+
+def test_read_back_detail_and_section_views_converge():
+    page = {"index": 1, "items": OBSERVED["pages"][0]["items"] + [
+        {"id": 8, "kind": "detail-view", "at_mm": [120.0, 150.0], "size_mm": [20.0, 20.0], "source": 3, "center_mm": [40.0004, 149.9996], "radius_mm": 5.0004},
+        {"id": 9, "kind": "section-view", "at_mm": [120.0, 80.0], "size_mm": [50.0, 2.0], "source": 3, "orientation": "horizontal", "offset_mm": -2.5}]}
+    observed = {**OBSERVED, "pages": [page]}
+    assert _plan(desired={**SPEC, "pages": [{"items": [DETAIL, SECTION]}]}, observed=observed, native_sha256=SHA)["operations"] == []
+    moved = _plan(desired={**SPEC, "pages": [{"items": [{**SECTION, "orientation": "vertical"}]}]}, observed=observed, native_sha256=SHA)
+    assert moved["operations"] == [{"op": "update_item", "page": 1, "kind": "section-view", "occurrence": 1, "id": 9, "set": {"orientation": "vertical"}}]
+
+
+@pytest.mark.parametrize("case", [
+    {"source": 99},  # no such item
+    {"source": 4},  # a bom is not a board view
+    {"source": 7},  # a board view on another page
+    {"observed": None},  # a new document has no placed views yet
+    {"remove": 3},  # the source is removed by the same plan
+])
+@pytest.mark.parametrize("item", [DETAIL, SECTION])
+def test_source_view_must_be_a_placed_board_view_on_the_page(case, item):
+    spec = {**SPEC, "pages": [{"items": [{**item, "source": case.get("source", 3)}]}]}
+    if "remove" in case:
+        spec = {**spec, "if_hash": SHA, "pages": [{**spec["pages"][0], "remove": [{"id": 3, "kind": "assembly-view"}]}]}
+    result = _plan(desired=spec, observed=case.get("observed", OBSERVED), native_sha256=SHA if case.get("observed", 1) else None,
+                   project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    assert result.get("code") == "DRAFTSMAN_SOURCE_VIEW_MISSING" and "operations" not in result, result
+
+
+@pytest.mark.parametrize("item", [
+    {k: v for k, v in DETAIL.items() if k != "source"},
+    {k: v for k, v in DETAIL.items() if k != "center_mm"},
+    {k: v for k, v in DETAIL.items() if k != "radius_mm"},
+    {**DETAIL, "radius_mm": 0},
+    {**DETAIL, "source": "3"},
+    {**DETAIL, "source": -1},
+    {**DETAIL, "orientation": "horizontal"},
+    {k: v for k, v in SECTION.items() if k != "orientation"},
+    {**SECTION, "orientation": "diagonal"},
+    {**SECTION, "radius_mm": 5},
+    {**SECTION, "offset_mm": "1"},
+    {"kind": "assembly-view", "source": 3},
+    {"kind": "assembly-view", "center_mm": [1, 2]},
+    {"kind": "note", "offset_mm": 1},
+])
+def test_detail_and_section_field_errors(item):
+    result = _plan(desired={**SPEC, "pages": [{"items": [item]}]}, observed=OBSERVED, native_sha256=SHA)
+    assert "error" in result and "operations" not in result, result
+
+
+def test_detail_and_section_views_are_built_like_altiums_own_placement():
+    construct = ACTIONS[ACTIONS.index("private static DrawingDocumentItem Construct("):ACTIONS.index("private static void Defaults(")]
+    assert '"detail-view" => new BoardDetailView(document, board!)' in construct
+    assert '"section-view" => new BoardSectionView(document, board!)' in construct
+    # Altium's BoardDetailViewCreator: source id, a clone of the source scale at twice the numerator, the source area
+    # in the source view's content frame (page point through the source renderer), then SourceAreaInitialized.
+    sourced = ACTIONS[ACTIONS.index("private static void Sourced("):]
+    for text in ("SourceViewId = source.Id", "source.Scale", "Numenator", "PointOnPageToItemContent", "DistanceOnPageToItemContent",
+                 "SourceAreaInitialized = true", "CuttingLineOffset", "PositioningMode"):
+        assert text in sourced, text
+    readback = ACTIONS[ACTIONS.index("private static void Annotation("):]
+    assert 'row["source"]' in readback and "ItemContentToPointOnPage" in readback and "ItemContentDistanceToPage" in readback
+    assert '("detail-view", "BoardDetailView")' in ACTIONS
+    assert '("section-view", "BoardSectionView")' in ACTIONS
 
 
 def test_fabrication_view_starts_on_the_top_layer():
@@ -683,3 +760,10 @@ def test_apply_second_plan_checks_the_spec_without_its_removals():
     assert _plan(desired=spec, observed=after, native_sha256=moved)["code"] == "DRAFTSMAN_DRAWING_IF_HASH_STALE"
     assert "var second = BuildPlan(client, input with { Desired = converged, DesiredHash = ProviderDocuments.QualifiedHash(converged) });" in ACTIONS
     assert "DraftsmanDrawingCore.Converged(input.Desired)" in ACTIONS
+
+
+def test_catalogue_lists_source_view_missing_for_plan_and_apply():
+    import json
+    params = json.loads((ROOT / "generated/action-params.json").read_text(encoding="utf-8"))["actions"]
+    for action in ("design.draftsman.drawing.plan", "design.draftsman.drawing.apply"):
+        assert params[action]["errors"].get("DRAFTSMAN_SOURCE_VIEW_MISSING") == 409, action

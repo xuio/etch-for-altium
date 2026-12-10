@@ -38,7 +38,12 @@ internal static class DraftsmanDrawingActions
         RequireTypedRoute();
         EnsureDraftsmanAssembly(client);
         var input = Inputs(parameters);
-        var plan = BuildPlan(client, input);
+        // The planner refuses a detail or section view whose source is not a placed assembly or fabrication view the page
+        // keeps; named here so the action catalogue lists the code (the generator does not see planner refusal codes).
+        JsonObject plan;
+        try { plan = BuildPlan(client, input); }
+        catch (ApiException refused) when (refused.Code == "DRAFTSMAN_SOURCE_VIEW_MISSING")
+            { throw new ApiException(409, "DRAFTSMAN_SOURCE_VIEW_MISSING", refused.Message, null, refused); }
         if (JsonFields.String(parameters, "plan_path") is { } planPath)
         {
             var target = ServerConfig.Load().RequireAllowedPath(planPath);
@@ -70,7 +75,12 @@ internal static class DraftsmanDrawingActions
         OutputFolders.Prepare(parameters, config, "journal_path", "receipt_path", "attribution_ledger_path");
         AutomationModule.LeaseDocumentPaths([input.Path]);
         using var stateLock = ProviderStateLock.Acquire(input.Path, ApplyAction);
-        var plan = BuildPlan(client, input);
+        // The planner refuses a detail or section view whose source is not a placed assembly or fabrication view the page
+        // keeps; named here so the action catalogue lists the code (the generator does not see planner refusal codes).
+        JsonObject plan;
+        try { plan = BuildPlan(client, input); }
+        catch (ApiException refused) when (refused.Code == "DRAFTSMAN_SOURCE_VIEW_MISSING")
+            { throw new ApiException(409, "DRAFTSMAN_SOURCE_VIEW_MISSING", refused.Message, null, refused); }
         if (!FileSha256.Matches(expected, plan["content_hash"]!.GetValue<string>()))
             throw new ApiException(409, "DRAFTSMAN_DRAWING_PLAN_STALE", "The freshly reproduced plan differs from expected_plan_hash.", new { expected, actual = plan["content_hash"]!.GetValue<string>() });
         var attribution = candidate ? null : ApprovalAttributionActions.Require(parameters, plan);
@@ -388,6 +398,8 @@ internal static class DraftsmanDrawingActions
         ("realistic-view", "BoardRealisticView"),
         ("projection-view", "BoardProjectionView"),
         ("component-view", "ComponentView"),
+        ("detail-view", "BoardDetailView"),
+        ("section-view", "BoardSectionView"),
         ("linear-dimension", "LinearDimension"),
         ("ordinate-dimension", "OrdinateDimensions"),
         ("radial-dimension", "RadialDimension"),
@@ -491,6 +503,62 @@ internal static class DraftsmanDrawingActions
         _ => null
     };
 
+    /// <summary>The placed board view a detail or section view takes as its source: an assembly or fabrication view on the
+    /// same page with the readback id the plan checked.</summary>
+    private static BoardViewBase SourceView(DrawingDocumentPage page, int id)
+        => page.Items.FirstOrDefault(value => value.Id == id && value is BoardAssemblyView or BoardFabricationView) as BoardViewBase
+            ?? throw new ApiException(409, "DRAFTSMAN_SOURCE_VIEW_MISSING", "The source view is not a placed assembly-view or fabrication-view on this page.", new { source = id });
+
+    /// <summary>The source area of a detail view and the cutting line of a section view, as Altium's own creators set them
+    /// once the source view draws its board: page millimetres go through the source view's renderer into its content
+    /// frame (BoardDetailViewCreator: ContentHitTest(page point).ContentPoint), then SourceAreaInitialized.</summary>
+    [AltiumSurface("BoardDetailViewShape", "Circle")]
+    private static void Sourced(Model model, DrawingDocumentPage page, DrawingDocumentItem item, JsonObject values)
+    {
+        var sourceId = item switch { BoardDetailView detail => detail.SourceViewId, SectionViewBase section => section.SourceViewId, _ => null }
+            ?? throw new ApiException(409, "DRAFTSMAN_SOURCE_VIEW_MISSING", "The view has no source view id.", new { item = item.Id });
+        var source = SourceView(page, sourceId);
+        var renderer = model.Ui.GetPageRenderer(page)?.GetItemRenderer(source)
+            ?? throw new ApiException(422, "DRAFTSMAN_PAGE_RENDERER_UNAVAILABLE", "Draftsman has no renderer for the source view.", new { item = item.Id, source = sourceId });
+        switch (item)
+        {
+            case BoardDetailView detail when values["center_mm"] is not null || values["radius_mm"] is not null || values["source"] is not null:
+                if (values["center_mm"] is JsonArray center)
+                    detail.SourceAreaCenter = renderer.PointOnPageToItemContent(new System.Windows.Point(Dip(center[0]!), Dip(center[1]!)));
+                if (values["radius_mm"] is JsonValue radius)
+                    detail.SourceAreaRadius = renderer.DistanceOnPageToItemContent(Dip(radius));
+                detail.Shape = AltiumEnum.Value<BoardDetailViewShape>("Circle");
+                detail.SourceAreaInitialized = true;
+                break;
+            case SectionViewBase section when values["offset_mm"] is JsonValue offset:
+                var page_mm = offset.GetValue<double>();
+                section.CuttingLineOffset = Math.Sign(page_mm) * renderer.DistanceOnPageToItemContent(Math.Abs(page_mm) * 96d / 25.4d);
+                break;
+        }
+    }
+
+    /// <summary>Binds a new or re-sourced detail or section view to its source before it joins the page, as Altium's
+    /// creators do: SourceViewId = source.Id and a copy of source.Scale (a detail view at twice the numerator).</summary>
+    private static void Bind(DrawingDocumentPage page, DrawingDocumentItem item, JsonObject values)
+    {
+        if (values["source"] is not JsonValue sourceValue)
+            return;
+        var source = SourceView(page, sourceValue.GetValue<int>());
+        var scale = source.Scale is { } sourceScale ? new Scale { Numenator = sourceScale.Numenator, Denominator = sourceScale.Denominator } : throw new ApiException(422, "DRAFTSMAN_SOURCE_VIEW_MISSING", "The source view has no scale.", new { source = source.Id });
+        switch (item)
+        {
+            case BoardDetailView detail:
+                detail.SourceViewId = source.Id;
+                scale.Numenator *= 2;
+                detail.Scale = scale;
+                break;
+            case SectionViewBase section:
+                section.SourceViewId = source.Id;
+                section.Scale = scale;
+                break;
+        }
+    }
+
     /// <summary>Readback of the fields the planner manages for component views and annotations. An annotation's at_mm is
     /// its target anchor (a linear dimension: its dimension-line text point on the page, which Altium stores as an offset
     /// from the end anchor's page point), not its frame origin.</summary>
@@ -501,6 +569,21 @@ internal static class DraftsmanDrawingActions
         {
             case ComponentView view:
                 row["designator"] = view.ComponentDesignator;
+                break;
+            case BoardDetailView detail when detail.SourceViewId is { } detailSource:
+                row["source"] = detailSource;
+                if (detail.SourceAreaInitialized && page.Items.FirstOrDefault(value => value.Id == detailSource) is { } detailView && ui.GetPageRenderer(page)?.GetItemRenderer(detailView) is { } detailRenderer)
+                {
+                    var center = detailRenderer.ItemContentToPointOnPage(detail.SourceAreaCenter);
+                    row["center_mm"] = Mm(center.X, center.Y);
+                    row["radius_mm"] = Math.Round(detailRenderer.ItemContentDistanceToPage(detail.SourceAreaRadius) * 25.4d / 96d, 3);
+                }
+                break;
+            case SectionViewBase section when section.SourceViewId is { } sectionSource:
+                row["source"] = sectionSource;
+                row["orientation"] = section.PositioningMode.ToString().ToLowerInvariant();
+                if (page.Items.FirstOrDefault(value => value.Id == sectionSource) is { } sectionView && ui.GetPageRenderer(page)?.GetItemRenderer(sectionView) is { } sectionRenderer)
+                    row["offset_mm"] = Math.Round(Math.Sign(section.CuttingLineOffset) * sectionRenderer.ItemContentDistanceToPage(Math.Abs(section.CuttingLineOffset)) * 25.4d / 96d, 3);
                 break;
             case LinearDimensionDocumentItem dimension:
                 var reference = dimension.DimensionReferencePoint;
@@ -797,6 +880,7 @@ internal static class DraftsmanDrawingActions
         var model = Open(client, input.Path);
         var added = new List<(DrawingDocumentItem Item, JsonObject Entry)>();
         var dimensions = new List<(DrawingDocumentPage Page, LinearDimensionDocumentItem Item, System.Windows.Point? At)>();
+        var sourced = new List<(DrawingDocumentPage Page, DrawingDocumentItem Item, JsonObject Values)>();
         var ordinates = new List<(DrawingDocumentPage Page, OrdinateDimensionsItem Item, System.Windows.Point? At, System.Windows.Point? Origin)>();
         var radials = new List<(DrawingDocumentPage Page, RadialDimensionDocumentItem Item, System.Windows.Point? At)>();
         var angulars = new List<(DrawingDocumentPage Page, AngularDimensionDocumentItem Item, System.Windows.Point? At)>();
@@ -836,6 +920,11 @@ internal static class DraftsmanDrawingActions
                     var page = Page(model, operation);
                     var item = Construct(model.Document, operation["kind"]!.GetValue<string>());
                     Set(item, operation);
+                    if (item is BoardDetailView or SectionViewBase)
+                    {
+                        Bind(page, item, operation);
+                        sourced.Add((page, item, operation));
+                    }
                     var unset = Unset(item);
                     if (item is BoardViewBase boardView)
                         // A projection view has no ProjectionInfo before UpdateBoard: never read its bounds directly here.
@@ -862,6 +951,11 @@ internal static class DraftsmanDrawingActions
                     var id = operation["id"]!.GetValue<int>();
                     var item = page.Items.FirstOrDefault(value => value.Id == id) ?? throw new ApiException(409, "DRAFTSMAN_ITEM_NOT_FOUND", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     Set(item, operation["set"]!.AsObject());
+                    if (item is BoardDetailView or SectionViewBase)
+                    {
+                        Bind(page, item, operation["set"]!.AsObject());
+                        sourced.Add((page, item, operation["set"]!.AsObject()));
+                    }
                     if (item is LinearDimensionDocumentItem updatedDimension && (operation["set"]!["start_mm"] is not null || operation["set"]!["end_mm"] is not null || operation["set"]!["at_mm"] is not null))
                         dimensions.Add((page, updatedDimension, TextPoint(operation["set"]!.AsObject())));
                     if (item is OrdinateDimensionsItem updatedOrdinate)
@@ -928,6 +1022,14 @@ internal static class DraftsmanDrawingActions
             // reference marker) from the Draftsman preferences once the view knows its component; without them it draws nothing.
             if (item is ComponentView component)
                 component.InitializeComponentSettings(DraftsmanServices(client).Resolve<IPreferencesService>());
+        }
+        if (sourced.Count > 0)
+        {
+            // The source views draw their board (and so their content frame) once the board is loaded and laid out.
+            Step("source_areas", "placing detail areas and cutting lines");
+            System.Windows.Forms.Application.DoEvents();
+            foreach (var (page, item, values) in sourced)
+                Sourced(model, page, item, values);
         }
         if (dimensions.Count > 0 || ordinates.Count > 0 || radials.Count > 0 || angulars.Count > 0)
         {
@@ -1102,6 +1204,8 @@ internal static class DraftsmanDrawingActions
             "realistic-view" => new BoardRealisticView(document, board!),
             "projection-view" => new BoardProjectionView(document, board!),
             "component-view" => new ComponentView(document, board!),
+            "detail-view" => new BoardDetailView(document, board!),
+            "section-view" => new BoardSectionView(document, board!),
             "linear-dimension" => new LinearDimensionDocumentItem(document),
             "ordinate-dimension" => new OrdinateDimensionsItem(document),
             "radial-dimension" => new RadialDimensionDocumentItem(document),
@@ -1363,6 +1467,12 @@ internal static class DraftsmanDrawingActions
             // Each cell takes the table's style (colour, font, column width) from its constructor; Altium's renderer
             // sizes the table frame from the cells' column widths and text heights.
             table.Rows = rows.Select(cells => cells!.AsArray().Select(cell => new TableItemCell(table) { Text = cell!.GetValue<string>() }).ToArray()).ToArray();
+        }
+        if (values["orientation"]?.GetValue<string>() is { } orientation)
+        {
+            if (item is not SectionViewBase section)
+                throw new ApiException(422, "DRAFTSMAN_ORIENTATION_UNSUPPORTED", item.ItemType.ToString());
+            section.PositioningMode = Enum.Parse<BoardSectionPositioningMode>(orientation, true);
         }
         if (values["width_mm"] is JsonValue width)
         {

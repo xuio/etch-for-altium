@@ -34,6 +34,8 @@ public static class DraftsmanDrawingCore
         ["realistic-view"] = ["top", "bottom"],
         ["projection-view"] = ["top", "bottom", "left", "right", "front", "back", "isotop", "isobottom", "isofront", "isoback"],
         ["component-view"] = [],
+        ["detail-view"] = [],
+        ["section-view"] = [],
         ["linear-dimension"] = [],
         ["ordinate-dimension"] = [],
         ["radial-dimension"] = [],
@@ -72,21 +74,27 @@ public static class DraftsmanDrawingCore
         ["connection-table"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a connection-table is not placed by this route: Altium raises a blocking Error dialog when the drawing updates from the board."),
     };
 
-    /// <summary>Draftsman view kinds Altium 26.12 has but this route cannot place at all: their public classes offer no
-    /// (document, board) constructor, so they are refused by name with the same code instead of an unknown-kind error.</summary>
+    /// <summary>Draftsman view kinds Altium 26.12 has that this route does not place yet. Their public classes do have the
+    /// (document, board) constructor; what is missing is a live proof, so they are refused by name with the same code
+    /// instead of an unknown-kind error.</summary>
     public static readonly IReadOnlyDictionary<string, (string Code, string Reason)> NoConstructor = new Dictionary<string, (string, string)>(StringComparer.Ordinal)
     {
-        ["section-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a section-view is not placed by this route: Altium's public API has no constructor that binds it to the board."),
-        ["detail-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a detail-view is not placed by this route: Altium's public API has no constructor that binds it to the board."),
-        ["region-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a region-view is not placed by this route: Altium's public API has no constructor that binds it to the board."),
+        ["region-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a region-view is not placed by this route yet: it shows a board region of a rigid-flex board, and no such board has proved it live."),
     };
+
+    /// <summary>Board view kinds a detail-view or section-view may take as its source (Altium's own creators pick a
+    /// placed board view on the same sheet).</summary>
+    public static readonly IReadOnlyCollection<string> SourceKinds = ["assembly-view", "fabrication-view"];
+
+    /// <summary>Section view cutting line directions (Altium's BoardSectionPositioningMode) by their spec names.</summary>
+    public static readonly IReadOnlyCollection<string> SectionOrientations = ["horizontal", "vertical"];
 
     /// <summary>A linear dimension's start_mm/end_mm snap to the closest point snap (outline vertex, pad or hole centre)
     /// of a board view within this distance; the readback reports the snapped points, and the planner treats points
     /// within this distance as the same, so a re-plan after a snap is a no-op.</summary>
     public const double SnapDistanceMm = 0.5;
 
-    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "rows", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm", "target_mm", "value", "line1_mm", "line2_mm", "text"];
+    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "rows", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm", "target_mm", "value", "line1_mm", "line2_mm", "text", "source", "center_mm", "radius_mm", "orientation", "offset_mm"];
 
     /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
     public static JsonObject Normalize(JsonObject spec)
@@ -274,6 +282,38 @@ public static class DraftsmanDrawingCore
                     row["line1_mm"] = line1;
                     row["line2_mm"] = line2;
                 }
+                if (kind is "detail-view" or "section-view" || item["source"] is not null)
+                {
+                    // A detail or section view shows part of a placed board view: its source is that view's readback id.
+                    if (kind is not ("detail-view" or "section-view") || item["source"] is not JsonValue sourceValue || sourceValue.GetValueKind() != System.Text.Json.JsonValueKind.Number
+                        || !sourceValue.TryGetValue<int>(out var sourceId) || sourceId < 0)
+                        throw Invalid(where + ".source is required for a detail-view or section-view and only there: the readback id of a placed assembly-view or fabrication-view on the same page.");
+                    row["source"] = sourceId;
+                }
+                if (kind == "detail-view" || item["center_mm"] is not null || item["radius_mm"] is not null)
+                {
+                    // The magnified area: a circle around a page point inside the source view, its radius in page mm.
+                    if (kind != "detail-view" || item["center_mm"] is null || item["radius_mm"] is not JsonValue radiusValue || radiusValue.GetValueKind() != System.Text.Json.JsonValueKind.Number
+                        || !radiusValue.TryGetValue<double>(out var radius) || !double.IsFinite(radius) || radius <= 0 || radius > 10_000)
+                        throw Invalid(where + ".center_mm (a page point inside the source view) and .radius_mm (a positive page distance) are required for a detail-view and only there.");
+                    row["center_mm"] = Pair(item["center_mm"], where + ".center_mm", allowNegative: true);
+                    row["radius_mm"] = Math.Round(radius, 3);
+                }
+                if (kind == "section-view" || item["orientation"] is not null)
+                {
+                    var orientation = Text(item["orientation"])?.ToLowerInvariant();
+                    if (kind != "section-view" || orientation is null || !SectionOrientations.Contains(orientation))
+                        throw Invalid(where + ".orientation is required for a section-view and only there: \"horizontal\" or \"vertical\" (the cutting line).");
+                    row["orientation"] = orientation;
+                }
+                if (item["offset_mm"] is not null)
+                {
+                    // The cutting line's page distance from the source view's centre line (signed).
+                    if (kind != "section-view" || item["offset_mm"] is not JsonValue offsetValue || offsetValue.GetValueKind() != System.Text.Json.JsonValueKind.Number
+                        || !offsetValue.TryGetValue<double>(out var offset) || !double.IsFinite(offset) || Math.Abs(offset) > 10_000)
+                        throw Invalid(where + ".offset_mm is a signed page distance in mm, for a section-view only.");
+                    row["offset_mm"] = Math.Round(offset, 3);
+                }
                 outItems.Add(row);
             }
             var outPage = new JsonObject();
@@ -375,6 +415,12 @@ public static class DraftsmanDrawingCore
             foreach (var want in desiredPages[p]!["items"]!.AsArray().OfType<JsonObject>())
             {
                 var kind = want["kind"]!.GetValue<string>();
+                if (want["source"] is JsonValue wantSource)
+                {
+                    var sourceId = wantSource.GetValue<int>();
+                    if (!have.OfType<JsonObject>().Any(item => item["id"] is JsonValue value && value.TryGetValue<int>(out var haveId) && haveId == sourceId && SourceKinds.Contains(Text(item["kind"]) ?? "")))
+                        throw new DraftsmanDrawingRefusal("DRAFTSMAN_SOURCE_VIEW_MISSING", $"desired.pages[{p}]: the {kind}'s source {sourceId} is not a placed {string.Join(" or ", SourceKinds)} on page {p + 1} that this plan keeps; place the source view first and use its readback id.");
+                }
                 var occurrence = seen[kind] = seen.GetValueOrDefault(kind) + 1;
                 var match = have.OfType<JsonObject>().Where(item => Text(item["kind"]) == kind).Skip(occurrence - 1).FirstOrDefault();
                 if (match is null)
@@ -447,6 +493,10 @@ public static class DraftsmanDrawingCore
         // Snapping moves an ordinate's origin, and with it the text line, by up to the snap distance.
         if (field is "origin_mm" or "target_mm" or "line1_mm" or "line2_mm" || (field == "at_mm" && kind == "ordinate-dimension"))
             return Same("start_mm", want, have, kind);
+        if (field == "center_mm")
+            return have is JsonArray center && center.Count == 2 && Math.Abs(center[0]!.GetValue<double>() - want[0]!.GetValue<double>()) <= 0.001 && Math.Abs(center[1]!.GetValue<double>() - want[1]!.GetValue<double>()) <= 0.001;
+        if (field is "radius_mm" or "offset_mm")
+            return have is JsonValue distance && distance.TryGetValue<double>(out var length) && Math.Abs(length - want.GetValue<double>()) <= 0.001;
         if (field == "width_mm")
             return have is JsonValue value && value.TryGetValue<double>(out var number) && Math.Abs(number - want.GetValue<double>()) < 0.001;
         if (field is "start_mm" or "end_mm")
