@@ -64,6 +64,7 @@ CASES = [
     "pcb report: netlist status rows sorted with node and unrouted counts",
     "pcb report: net without primitives listed with zero nodes",
     "pcb report: output independent of iteration order",
+    "pcb report: testpoint vias counted as vias",
 ]
 
 

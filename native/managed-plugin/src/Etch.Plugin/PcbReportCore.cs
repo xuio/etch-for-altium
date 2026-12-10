@@ -15,6 +15,11 @@ internal static class PcbReportCore
 
     internal static bool Known(string? name) => name is not null && Array.IndexOf(Names, name) >= 0;
 
+    /// <summary>True for a via object: census family "via", or "testpoint" (RoomActions.Family names a via with a
+    /// fabrication/assembly testpoint flag "testpoint"). AD26's Board Information and Netlist Status count both as vias
+    /// (B16-VIAS1: SL1 has 223 + 2 testpoint vias = 225, as pcb.holes.inspect and connectivity report).</summary>
+    internal static bool IsVia(string family) => family is "via" or "testpoint";
+
     internal static Dictionary<string, object?> Build(string report, IReadOnlyList<PcbReportItem> items) => report switch
     {
         "board_information" => BoardInformation(items),
@@ -38,15 +43,15 @@ internal static class PcbReportCore
             counts[item.Family] = counts.GetValueOrDefault(item.Family) + 1;
         var components = items.Where(item => item.Family == "component").ToArray();
         var pads = items.Where(item => item.Family == "pad").ToArray();
-        var drills = items.Where(item => item.Family is "pad" or "via" && item.HoleNm > 0)
-            .GroupBy(item => (item.HoleNm, Plated: item.Family == "via" || item.Plated))
+        var drills = items.Where(item => (item.Family == "pad" || IsVia(item.Family)) && item.HoleNm > 0)
+            .GroupBy(item => (item.HoleNm, Plated: IsVia(item.Family) || item.Plated))
             .OrderBy(group => group.Key.HoleNm).ThenByDescending(group => group.Key.Plated)
             .Select(group => new Dictionary<string, object?>
             {
                 ["hole_size_nm"] = group.Key.HoleNm,
                 ["plated"] = group.Key.Plated,
                 ["pads"] = group.Count(item => item.Family == "pad"),
-                ["vias"] = group.Count(item => item.Family == "via"),
+                ["vias"] = group.Count(item => IsVia(item.Family)),
                 ["total"] = group.Count()
             }).ToArray();
         return new Dictionary<string, object?>
@@ -65,7 +70,7 @@ internal static class PcbReportCore
                 ["surface_mount"] = pads.Count(item => item.HoleNm <= 0),
                 ["through_hole"] = pads.Count(item => item.HoleNm > 0)
             },
-            ["vias"] = counts.GetValueOrDefault("via"),
+            ["vias"] = items.Count(item => IsVia(item.Family)),
             ["drill_table"] = drills,
             ["drill_hole_count"] = drills.Sum(row => (int)row["total"]!),
             ["net_count"] = NetNames(items).Count,
@@ -84,7 +89,7 @@ internal static class PcbReportCore
             {
                 ["name"] = name,
                 ["node_count"] = own.Count(item => item.Family == "pad"),
-                ["vias"] = own.Count(item => item.Family == "via"),
+                ["vias"] = own.Count(item => IsVia(item.Family)),
                 ["tracks"] = own.Count(item => item.Family == "track"),
                 ["arcs"] = own.Count(item => item.Family == "arc"),
                 ["unrouted_connections"] = unrouted,

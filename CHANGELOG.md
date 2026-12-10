@@ -9,7 +9,8 @@ which always share one version number.
 
 - `pcb.inspect report=board_information|netlist_status` (B16-REPORTS1): typed data of the PCB Reports menu's Board
   Information and Netlist Status (primitive counts, components by side, pads, drill table, per-net nodes and unrouted
-  connections), read-only, no connectivity refresh; unknown names 400 `PCB_REPORT_UNKNOWN`. Live proof pending.
+  connections), read-only, no connectivity refresh; unknown names 400 `PCB_REPORT_UNKNOWN`. Via counts and the
+  drill table include testpoint vias (census family `testpoint`; B16-VIAS1, live SL1 223 -> 225). Live proof pending.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without

@@ -188,6 +188,18 @@ Case("pcb report: known names only", PcbReportCore.Known("board_information") &&
     Case("pcb report: output independent of iteration order", reversed.ToJsonString() == status.ToJsonString()
         && Report("board_information", Board().Reverse().ToArray()).ToJsonString() == Report("board_information", Board()).ToJsonString());
 }
+{
+    // B16-VIAS1 (live SL1: board_information vias 223, holes 225): a via with a testpoint flag is census family
+    // "testpoint"; AD26's Board Information and Netlist Status count it as a via (and its hole in the drill table).
+    var withTestpoint = Board().Append(new("testpoint", "GND", HoleNm: 300_000)).ToArray();
+    var info = Report("board_information", withTestpoint);
+    var drill = info["drill_table"]!.AsArray()[0]!.ToJsonString();
+    var gnd = Report("netlist_status", withTestpoint)["nets"]!.AsArray()[0]!.AsObject();
+    Case("pcb report: testpoint vias counted as vias", info["vias"]!.GetValue<int>() == 4
+        && info["primitive_counts"]!.AsObject()["testpoint"]!.GetValue<int>() == 1 && info["drill_hole_count"]!.GetValue<int>() == 7
+        && drill == "{\"hole_size_nm\":300000,\"plated\":true,\"pads\":0,\"vias\":3,\"total\":3}"
+        && gnd["vias"]!.GetValue<int>() == 3, info.ToJsonString() + " " + gnd.ToJsonString());
+}
 
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

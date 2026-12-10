@@ -541,8 +541,8 @@ internal static class PcbActions
             var family = PcbCensusActions.Family(primitive);
             items.Add(family switch
             {
+                _ when PcbReportCore.IsVia(family) => new PcbReportItem(family, RoomActions.NetName(primitive), NativeUnits.CoordToNanometers(((PCB.IPCB_Via)primitive).GetState_HoleSize())),
                 "pad" => new PcbReportItem(family, RoomActions.NetName(primitive), NativeUnits.CoordToNanometers(((PCB.IPCB_Pad)primitive).GetState_HoleSize()), ((PCB.IPCB_Pad)primitive).GetState_Plated()),
-                "via" => new PcbReportItem(family, RoomActions.NetName(primitive), NativeUnits.CoordToNanometers(((PCB.IPCB_Via)primitive).GetState_HoleSize())),
                 "component" => new PcbReportItem(family, null, Side: (int)primitive.Internal_GetState_Layer() == bottom ? "bottom" : "top"),
                 "net" => new PcbReportItem(family, ((PCB.IPCB_Net)primitive).GetState_Name()),
                 _ => new PcbReportItem(family, RoomActions.NetName(primitive))

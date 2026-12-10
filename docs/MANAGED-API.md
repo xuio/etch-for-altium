@@ -1566,7 +1566,8 @@ widen what a request may do.
   `primitive_counts` by census family, `components` (total/top/bottom), `pads` (total/surface_mount/through_hole),
   `vias`, `drill_table` (hole_size_nm, plated, pads, vias, total), `drill_hole_count`, `net_count`,
   `unrouted_connection_count`. Netlist status: per net `node_count` (pads), `vias`, `tracks`, `arcs`,
-  `unrouted_connections`, `fully_routed`, plus totals. Unrouted connections are the board's connection objects as they
+  `unrouted_connections`, `fully_routed`, plus totals. Every via count (and the drill table) includes testpoint vias,
+  which `primitive_counts` lists under census family `testpoint`, as AD26's Board Information does. Unrouted connections are the board's connection objects as they
   stand (no connectivity refresh); read-only (source hash and modified flag unchanged). Unknown name: 400
   `PCB_REPORT_UNKNOWN`. Code complete, live proof pending. The other Reports entries stay with their own actions or
   are process-only file writers (BOM/Simple BOM/Project Reports, Measure*, Stackup Compatibility).
