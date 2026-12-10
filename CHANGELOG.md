@@ -12,6 +12,9 @@ which always share one version number.
   the current workspace path and members) and `workspace.project_group.export` (`out_path`, optional `if_hash` of the
   current workspace file; 409 `PROJECT_GROUP_HASH_STALE` / `PROJECT_GROUP_OUT_EXISTS`; native export, reopen, and
   member readback, 422 `PROJECT_GROUP_READBACK_MISMATCH`). Both use `IWSM_Workspace.Import_FromFile`/`Export_ToFile`.
+  `if_hash` matches with or without the `sha256:` prefix. Both report the previous and the new `.DsnWrk` in
+  `resource_actuals.document_paths`; the job lifecycle expects exactly those to close / stay open (new lease
+  ownership `job-retained-workspace`), any other close or open still fails `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`.
 
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the

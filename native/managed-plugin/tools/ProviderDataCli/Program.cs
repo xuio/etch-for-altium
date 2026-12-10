@@ -1079,6 +1079,18 @@ static int Run(string[] args)
                 catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status},{"details",System.Text.Json.JsonSerializer.SerializeToNode(refusal.Details)}}.ToJsonString()); }
                 return 0;
             }
+            case "sha256-equal":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                Console.WriteLine(new JsonObject{{"equal",DocumentLifecycleCore.Sha256Equal(raw["left"]?.GetValue<string>(),raw["right"]?.GetValue<string>())}}.ToJsonString());return 0;
+            }
+            case "lifecycle-workspace-switch":
+            {
+                // P10-WSOPEN3: is a closed/opened document the expected workspace switch of project_group.import/export?
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var reported=(raw["document_paths"] as JsonArray ?? []).Select(value=>value?.GetValue<string>()).OfType<string>().ToArray();
+                Console.WriteLine(new JsonObject{{"expected",DocumentLifecycleCore.WorkspaceSwitchExpected(raw["action"]?.GetValue<string>(),raw["path"]?.GetValue<string>(),reported)}}.ToJsonString());return 0;
+            }
             case "lifecycle-job-end":
             {
                 // The job-end route of one open document: queued-job handoff candidate, opened-modified rule (with its verdict) or neither.

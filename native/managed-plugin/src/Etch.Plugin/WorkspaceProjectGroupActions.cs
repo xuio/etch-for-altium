@@ -36,7 +36,8 @@ internal static class WorkspaceProjectGroupActions
             previous_path = pathBefore,
             sha256 = hashBefore,
             members = Members(workspace),
-            native_flow = "IWSM_Workspace.Import_FromFile(path, true) -> DM_WorkspaceFullPath readback"
+            native_flow = "IWSM_Workspace.Import_FromFile(path, true) -> DM_WorkspaceFullPath readback",
+            resource_actuals = new { document_paths = ReportedPaths(pathBefore, path) }
         };
     }
 
@@ -48,7 +49,7 @@ internal static class WorkspaceProjectGroupActions
         var current = workspace.DM_WorkspaceFullPath();
         var currentHash = !string.IsNullOrWhiteSpace(current) && Path.IsPathRooted(current) && File.Exists(current) ? DocumentLifecycleCore.TryFileSha256(current) : null;
         var ifHash = JsonFields.String(parameters, "if_hash")?.Trim().ToLowerInvariant();
-        if (ifHash is not null && ifHash.Replace("sha256:", "") != currentHash)
+        if (ifHash is not null && !DocumentLifecycleCore.Sha256Equal(ifHash, currentHash))
             throw new ApiException(409, "PROJECT_GROUP_HASH_STALE", "The current workspace file does not match if_hash.", new { expected = ifHash, actual = currentHash, current_path = current });
         var inPlace = SamePath(current, outPath);
         if (File.Exists(outPath) && !(inPlace && ifHash is not null))
@@ -68,7 +69,8 @@ internal static class WorkspaceProjectGroupActions
             previous_sha256 = currentHash,
             sha256 = DocumentLifecycleCore.TryFileSha256(outPath),
             members = membersAfter,
-            native_flow = "IWSM_Workspace.Export_ToFile(out_path) -> Import_FromFile(out_path, true) -> path + member readback"
+            native_flow = "IWSM_Workspace.Export_ToFile(out_path) -> Import_FromFile(out_path, true) -> path + member readback",
+            resource_actuals = new { document_paths = ReportedPaths(current, outPath) }
         };
     }
 
@@ -126,6 +128,11 @@ internal static class WorkspaceProjectGroupActions
             .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
+
+    /// <summary>The previous and the new workspace file (the job lifecycle expects exactly these to close/stay open).</summary>
+    private static string[] ReportedPaths(string? previous, string current) =>
+        new[] { previous, current }.Where(value => !string.IsNullOrWhiteSpace(value) && Path.IsPathRooted(value))
+            .Select(value => Path.GetFullPath(value!)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     private static bool SamePath(string? left, string right) =>
         !string.IsNullOrWhiteSpace(left) && Path.IsPathRooted(left) && string.Equals(Path.GetFullPath(left), right, StringComparison.OrdinalIgnoreCase);

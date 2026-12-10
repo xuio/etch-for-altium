@@ -56,3 +56,57 @@ def test_docs_and_changelog_describe_both_actions():
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     for name in NAMES:
         assert f"`{name}`" in api and f"`{name}`" in changelog
+
+
+# P10-WSOPEN3: hash compare strips "sha256:" on both sides; the workspace switch of import/export is expected by the
+# job lifecycle only for the exact .DsnWrk paths the action reports in resource_actuals.document_paths.
+CLI = ROOT / "native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll"
+HEX = "ab" * 32
+
+
+def _cli(tmp_path: Path, command: str, **values) -> dict:
+    import json
+    import subprocess
+
+    import pytest
+
+    if not CLI.exists():
+        pytest.skip("ProviderDataCli not built")
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps(values), encoding="utf-8")
+    return json.loads(subprocess.check_output(["dotnet", str(CLI), command, "--input", str(path)], text=True))
+
+
+def test_sha256_equal_strips_prefix_on_both_sides(tmp_path):
+    for left in (HEX, "sha256:" + HEX, " SHA256:" + HEX.upper() + " "):
+        for right in (HEX, "sha256:" + HEX):
+            assert _cli(tmp_path, "sha256-equal", left=left, right=right)["equal"] is True
+    assert _cli(tmp_path, "sha256-equal", left="a" * 64, right="sha256:" + HEX)["equal"] is False
+    assert _cli(tmp_path, "sha256-equal", left=HEX, right=None)["equal"] is False
+    assert _cli(tmp_path, "sha256-equal", left="", right="")["equal"] is False
+
+
+def test_workspace_switch_expected_only_for_reported_dsnwrk_paths(tmp_path):
+    old, new = r"C:\s\old.DsnWrk", r"C:\s\new.DsnWrk"
+    reported = [old, new]
+    for action in ("workspace.project_group.import", "workspace.project_group.export"):
+        assert _cli(tmp_path, "lifecycle-workspace-switch", action=action, path=old, document_paths=reported)["expected"] is True
+        assert _cli(tmp_path, "lifecycle-workspace-switch", action=action, path=new.upper(), document_paths=reported)["expected"] is True
+        assert _cli(tmp_path, "lifecycle-workspace-switch", action=action, path=r"C:\s\other.DsnWrk", document_paths=reported)["expected"] is False
+        assert _cli(tmp_path, "lifecycle-workspace-switch", action=action, path=r"C:\s\a.PrjPcb", document_paths=reported + [r"C:\s\a.PrjPcb"])["expected"] is False
+        assert _cli(tmp_path, "lifecycle-workspace-switch", action=action, path=old, document_paths=[])["expected"] is False
+    for action in ("workspace.close_project", "workspace.open_project", "workspace.inspect"):
+        assert _cli(tmp_path, "lifecycle-workspace-switch", action=action, path=old, document_paths=reported)["expected"] is False
+
+
+def test_export_hash_compare_and_reported_paths_are_wired():
+    source = _source()
+    save = source[source.index("internal static object Save("):source.index("private static string GroupPath(")]
+    opened = source[source.index("internal static object Open("):source.index("internal static object Save(")]
+    assert "DocumentLifecycleCore.Sha256Equal(ifHash, currentHash)" in save
+    assert 'Replace("sha256:", "")' not in source
+    assert "resource_actuals = new { document_paths = ReportedPaths(current, outPath) }" in save
+    assert "resource_actuals = new { document_paths = ReportedPaths(pathBefore, path) }" in opened
+    lifecycle = (SRC / "Etch.Plugin/DocumentLifecycle.cs").read_text(encoding="utf-8")
+    assert lifecycle.count("DocumentLifecycleCore.WorkspaceSwitchExpected(_job.Action, ") == 3
+    assert '"job-retained-workspace"' in lifecycle
