@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **420**.
+Total actions: **421**.
 
 ## connectivity
 
@@ -248,6 +248,7 @@ Total actions: **420**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `library.pvlib.export` | `available` | yes | yes | Export a board's pad/via templates to a new .PvLib; source guarded by if_hash, new file reopened and read back. |
 | `library.pvlib.inspect` | `available` | no | yes | Inspect a .PvLib pad/via library: templates with kind, sizes, revision and a content hash; read-only. |
 | `pcb.board_regions.apply` | `available` | yes | yes | Hash-bound apply of the pcb.board_regions.plan request: create/delete split lines (Altium rebuilds the regions on reopen; split first, assign region sub-stacks in a second apply), create/remove layer sub-stacks and set their flex flag and layers (create first, assign in a second apply); then save, reopen, re-plan to empty and restore otherwise. |
 | `pcb.board_regions.inspect` | `available` | no | yes | Read rigid-flex board regions (name, layer sub-stack, flex, priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. |

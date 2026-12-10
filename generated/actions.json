@@ -1638,6 +1638,21 @@
       }
     },
     {
+      "action": "library.pvlib.export",
+      "description": "Export a board's pad/via templates to a new .PvLib; source guarded by if_hash, new file reopened and read back.",
+      "effect": "write",
+      "family": "pcb-construction",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "if_absent": "value",
+        "if_hash": "handle",
+        "name": "value",
+        "out_dir": "output-path",
+        "source": "input-path"
+      }
+    },
+    {
       "action": "library.pvlib.inspect",
       "description": "Inspect a .PvLib pad/via library: templates with kind, sizes, revision and a content hash; read-only.",
       "effect": "read",

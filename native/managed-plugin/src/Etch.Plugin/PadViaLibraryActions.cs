@@ -32,7 +32,7 @@ internal static class PadViaLibraryActions
             var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PVLIB", path)
                 ?? throw new ApiException(422, "PVLIB_OPEN_FAILED", path);
             var guard = ReadOnlyDocumentGuard.Begin(document, path, "library.pvlib.inspect", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
-            var library = (document is PCB.IPCB_PadViaLibraryDocument pvlib ? PCB.IPCB_PadViaLibraryDocumentHelper.GetState_PadViaLibrary(pvlib) : null)
+            var library = DocumentLibrary(document)
                 ?? throw new ApiException(422, "PVLIB_DOCUMENT_UNAVAILABLE", "The document did not expose IPCB_PadViaLibraryDocument.PadViaLibrary: " + path);
             var templates = Templates(library);
             var sealedResult = guard.Seal(new
@@ -145,6 +145,7 @@ internal static class PadViaLibraryActions
             throw new ApiException(409, "PVLIB_EXPORT_TARGET_EXISTS", target);
         }
         AutomationModule.LeaseDocumentPaths([source, target]);
+        var sourceWasOpen = IClientHelper.GetDocumentByPath(client, source) is not null;
         var context = PcbTopologyActions.Open(client, JsonSerializer.SerializeToElement(new { path = source }, JsonOptions.Default));
         var guard = ReadOnlyDocumentGuard.Begin(context.Document, context.Path, "library.pvlib.export", static (message, details) => new ApiException(500, "PVLIB_EXPORT_SOURCE_MUTATED", message, details));
         var boardLibrary = PCB.IPCB_BoardHelper.GetState_PadViaLibrary(context.Board)
@@ -160,7 +161,7 @@ internal static class PadViaLibraryActions
             ProjectScaffoldActions.CreateNativeDocument(client, "PVLIB", "PCB", target);
             var document = IClientHelper.GetDocumentByPath(client, target) ?? IClientHelper.OpenDocument(client, "PVLIB", target)
                 ?? throw new ApiException(422, "PVLIB_OPEN_FAILED", target);
-            var library = (document is PCB.IPCB_PadViaLibraryDocument created ? PCB.IPCB_PadViaLibraryDocumentHelper.GetState_PadViaLibrary(created) : null)
+            var library = DocumentLibrary(document)
                 ?? throw new ApiException(422, "PVLIB_DOCUMENT_UNAVAILABLE", "The new document did not expose IPCB_PadViaLibraryDocument.PadViaLibrary: " + target);
             foreach (var template in sourceTemplates)
                 PCB.IPCB_PadViaLibraryHelper.AddTemplate_1(library, template);
@@ -173,7 +174,7 @@ internal static class PadViaLibraryActions
             Etch.ProviderData.EtchSelfWriteGuard.Note(target);
             Close(client, target);
             var reopened = IClientHelper.OpenDocument(client, "PVLIB", target) ?? throw new ApiException(422, "PVLIB_OPEN_FAILED", target);
-            var reread = (reopened is PCB.IPCB_PadViaLibraryDocument again ? PCB.IPCB_PadViaLibraryDocumentHelper.GetState_PadViaLibrary(again) : null)
+            var reread = DocumentLibrary(reopened)
                 ?? throw new ApiException(422, "PVLIB_DOCUMENT_UNAVAILABLE", "The reopened document did not expose IPCB_PadViaLibraryDocument.PadViaLibrary: " + target);
             readback = Templates(reread);
             Close(client, target);
@@ -188,7 +189,7 @@ internal static class PadViaLibraryActions
                 File.Delete(target);
             throw;
         }
-        return guard.Seal(new
+        var receipt = guard.Seal(new
         {
             status = "exported",
             schema = "org.etch.pvlib.export",
@@ -206,6 +207,10 @@ internal static class PadViaLibraryActions
             closed_after = IClientHelper.GetDocumentByPath(client, target) is null,
             authority = "AD26 IClient.OpenNewDocument(PVLIB) + IPCB_PadViaLibrary.AddTemplate_1(IPCB_Board.PadViaLibrary templates) + DoSafeFileSave, reopened and read back"
         });
+        if (!sourceWasOpen)
+            Close(client, source);
+        receipt["source_closed_after"] = IClientHelper.GetDocumentByPath(client, source) is null;
+        return receipt;
     }
 
     /// <summary>Template identity for the export readback: kind, name and geometry (ids may be reissued by the new library).</summary>
@@ -240,6 +245,10 @@ internal static class PadViaLibraryActions
             .Select(index => PCB.IPCB_PadViaLibraryHelper.GetState_Template(library, index))
             .Where(value => value is not null)
             .Select(TemplateRow).ToList();
+
+    /// <summary>The pad/via library of a document opened as kind PVLIB (the only source of <paramref name="document"/>).</summary>
+    static PCB.IPCB_PadViaLibrary? DocumentLibrary(object document) =>
+        document is PCB.IPCB_PadViaLibraryDocument pvlib ? PCB.IPCB_PadViaLibraryDocumentHelper.GetState_PadViaLibrary(pvlib) : null;
 
     static string Kind(PCB.IPCB_PadViaTemplate template) => AltiumCast.ViaTemplate(template) is not null ? "via" : "pad";
 

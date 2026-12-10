@@ -10,6 +10,9 @@ which always share one version number.
 - Pad/via libraries, read-only (F06-PVLIB1): `library.pvlib.inspect` lists a `.PvLib` file's templates (kind, sizes,
   revision, `template_sha256`) and `pcb.padvia_links.inspect` reports pad/via template links as linked, unlinked,
   out_of_date or missing_template. No library install, uninstall or edit.
+- Pad/via library export (F06-PVLIB3/4): `library.pvlib.export` writes a board's pad/via templates to a new
+  `.PvLib` (Altium-native create, `AddTemplate_1`, safe-save, reopen and readback); the source is guarded by
+  `if_hash` and must stay byte-identical.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

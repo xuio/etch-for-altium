@@ -210,6 +210,7 @@
               "library.package.compile",
               "library.pad_mask.probe",
               "library.plan",
+              "library.pvlib.export",
               "library.pvlib.inspect",
               "library.recover",
               "library.refresh",

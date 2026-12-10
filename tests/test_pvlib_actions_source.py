@@ -1,4 +1,5 @@
-"""Source contracts for library.pvlib.inspect / pcb.padvia_links.inspect (F06-PVLIB1, read-only; not yet live-proven)."""
+"""Source contracts for library.pvlib.inspect / pcb.padvia_links.inspect (F06-PVLIB1, read-only) and
+library.pvlib.export (F06-PVLIB3/4, write); not yet live-proven."""
 from __future__ import annotations
 
 import json
@@ -51,8 +52,10 @@ def test_links_inspect_reports_linked_unlinked_out_of_date():
     assert "GetState_TemplateLink(" in src and "GetState_RevisionID()" in src
 
 
-def test_never_touches_the_installed_library_list_or_dialogs():
-    src = "\n".join(line for line in _src().splitlines() if not line.lstrip().startswith("//"))
+def test_read_only_actions_never_touch_the_installed_library_list_or_dialogs():
+    full = _src()
+    body = full[full.index("internal static object PvLibInspect("):full.index("internal static object PvLibExport(")]
+    src = "\n".join(line for line in body.splitlines() if not line.lstrip().startswith("//"))
     for forbidden in ("AddRemoveLibraries", "InstallLibrary", "UninstallLibrary", "AddTemplate", "DeleteTemplate",
                       "RemoveTemplate", "DoSafeFileSave", "ActionDialogPolicy"):
         assert forbidden not in src, forbidden
@@ -71,3 +74,46 @@ def test_worker_compiles_the_new_file_if_it_lists_files():
     worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text()
     if "<Compile Include=" in worker and "PcbHoleActions.cs" in worker:
         assert "PadViaLibraryActions.cs" in worker
+
+
+def _export_body() -> str:
+    src = _src()
+    start = src.index("internal static object PvLibExport(")
+    return src[start:src.index("\n    }\n", start)]
+
+
+def test_export_is_a_catalogued_write_action_with_if_hash_and_out_dir():
+    catalog = (PLUGIN / "CapabilityCatalog.cs").read_text()
+    dispatch = (PLUGIN / "ManagedActions.cs").read_text()
+    params = json.loads((ROOT / "fixtures/action-schemas/params.json").read_text())
+    mcp = (ROOT / "src/etch_for_altium/etch_mcp_capabilities.py").read_text()
+    api = (ROOT / "docs/MANAGED-API.md").read_text()
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+    unreleased = changelog[changelog.index("## Unreleased"):changelog.index("\n## ", changelog.index("## Unreleased") + 5)]
+    action = "library.pvlib.export"
+    assert re.search(rf'new\("{re.escape(action)}", "[a-z-]+", "available", true,', catalog)
+    assert f'"{action}" => PadViaLibraryActions.PvLibExport(' in dispatch
+    assert {"source", "out_dir", "if_hash"} <= set(params[action])
+    assert re.search(rf"'{re.escape(action)}': _d\('write', \{{[^}}]*\"out_dir\"", mcp)
+    assert f"`{action}`" in api and f"`{action}`" in unreleased
+
+
+def test_export_requires_if_hash_and_refuses_a_changed_source():
+    body = _export_body()
+    assert 'JsonFields.Only(parameters, "library.pvlib.export params", "source", "out_dir", "if_hash", "if_absent", "name")' in body
+    assert 'throw new ApiException(400, "FIELD_REQUIRED", "if_hash")' in body
+    assert '"PVLIB_EXPORT_SOURCE_HASH_MISMATCH"' in body and "ReadOnlyDocumentGuard.Begin(" in body
+    assert '"PVLIB_EXPORT_SOURCE_MUTATED"' in body and "guard.Seal(" in body
+    assert "sourceWasOpen" in body and "Close(client, source)" in body
+
+
+def test_export_adds_templates_natively_saves_sealed_and_reads_back():
+    body = _export_body()
+    assert 'ProjectScaffoldActions.CreateNativeDocument(client, "PVLIB", "PCB", target)' in body
+    assert "PCB.IPCB_PadViaLibraryHelper.AddTemplate_1(library, template)" in body
+    assert "AddTemplateByPrimitive" not in body
+    assert "RestartRollbackCore.Sealed(document.DoSafeFileSave(" in body and "EtchSelfWriteGuard.BeginSelfSave()" in body
+    assert 'IClientHelper.OpenDocument(client, "PVLIB", target)' in body and "Templates(reread)" in body
+    assert '"PVLIB_EXPORT_READBACK_MISMATCH"' in body
+    rollback = body[body.index("catch"):]
+    assert "File.Delete(target)" in rollback and "throw;" in rollback
