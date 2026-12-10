@@ -55,6 +55,10 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- `etch copper check`: pads known only as context obstacle rows (not in the pads block) are no longer judged for
+  Clearance by their bounding box when that box is not their copper (Multi-Layer pads, NPTH holes, single-layer pads of
+  unknown shape); `notes` names them. Single-layer obstacle pads of known shape are still judged. On a 4-layer test
+  board this removes 4 false Clearance rows (ETH_LED tracks vs X3.7/X3.NP), no native row lost.
 - Saving a PcbDoc no longer writes DRC violation objects into the file (B29, DRC-MARKERS-SAVE): every etch document
   save runs one pre-save step (`PcbPreSave.Clear`) that removes the in-memory violation objects of a PcbDoc right
   before the native save; the reply of a job that saved a PcbDoc states `cleared_violation_count`. `pcb.drc` still

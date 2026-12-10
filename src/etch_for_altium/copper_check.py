@@ -180,6 +180,8 @@ def _context(values: list[Any]) -> dict[str, Any]:
             l, b, r, t = (_mm(row[k]) for k in ("l", "b", "r", "t"))
             out["pads"][ref] = _pad(ref, row.get("net"), row["layer"], (l + r) // 2, (b + t) // 2, r - l, t - b,
                                     _obstacle_shape(row, ref, r - l, t - b, sizes))
+            if not _box_is_copper(row, ref, r - l, t - b, sizes):
+                out["pads"][ref]["boxed"] = True  # only a bounding box: no Clearance rows from it (coverage note)
         for row in _rows(value.get("connections")):
             out["connections"].append((row["net"], row["from"], row["to"], (_mm(row["x1"]), _mm(row["y1"]))))
         enabled = value.get("rule_enabled")
@@ -215,6 +217,16 @@ def _obstacle_shape(row, ref, sx, sy, sizes):
     if row.get("net") is None and row["layer"] == "Multi-Layer" and sx == sy:
         return "round"
     return "rect"
+
+
+def _box_is_copper(row, ref, sx, sy, sizes):
+    """An obstacle row is the pad's copper only for a single-layer (SMD) pad whose shape is known (the row's own, or
+    a same-size pad of the same footprint in the pads block): its bounding box is then the copper extent. A
+    Multi-Layer row (a through-hole pad, an NPTH hole) is the box over all layers, larger than the copper."""
+    if row["layer"] == "Multi-Layer":
+        return False
+    comp = ref.split(".")[0]
+    return bool(row.get("shape") or sizes.get((comp, (sx, sy))) or sizes.get((comp, (sy, sx))))
 
 
 def _pad(ref, net, layer, x, y, sx, sy, shape):
@@ -360,6 +372,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                 rules["mask_sliver_nm"] + 2 * max(rules["mask_expansion_nm"], rules["via_mask_expansion_nm"])])
     edges: dict[str, list[tuple[int, int]]] = {}
     n_pairs = 0
+    boxed: set[str] = set()
     for i, j in _near_pairs(allx, reach):
         a, b = allx[i], allx[j]
         both_pads = a["kind"] == "pad" and b["kind"] == "pad"
@@ -384,6 +397,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                     if pick is None or (r and r.values.get("ALLOWED", "FALSE").upper() != "TRUE"):
                         rows.append(_row("ViasUnderSMD", [a["net"]], [via["label"], pad["label"]], at, gap, 0,
                                          blocking=pad["label"] not in pad_ok, **_named(r)))
+            elif a.get("boxed") or b.get("boxed"):
+                boxed.update(x["label"] for x in (a, b) if x.get("boxed"))
             else:
                 r = pick("Clearance", a, b) if pick else None
                 need = max(gap_of(a["net"]), gap_of(b["net"])) if pick is None else \
@@ -422,10 +437,16 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     disabled = sorted(c for c, on in ctx["enabled"].items() if on is False and c in CLASSES)
     rows = [r for r in rows if r["class"] not in disabled]  # the native rule is off: no rows (context rule_enabled)
     stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": len(pads), "pairs_measured": n_pairs}
+    notes = list(ctx["notes"])
+    if boxed:
+        names = sorted(boxed)
+        notes.append(f"Clearance: {len(names)} pads known only as obstacle bounding boxes (not in the pads block; "
+                     f"through-hole/NPTH or unknown shape) not judged: {', '.join(names[:12])}"
+                     + (f" (+{len(names) - 12} more)" if len(names) > 12 else ""))
     coverage = rule_set.coverage() if rule_set is not None else \
         drc_rules.defaults_coverage(c for c in CLASSES if c not in RULE_ONLY)
     return {"rules": rules, "tented": tented, "planes": sorted(planes), "layers": layers, "stats": stats, "rows": rows,
-            "disabled": disabled, "coverage": coverage, "notes": ctx["notes"]}
+            "disabled": disabled, "coverage": coverage, "notes": notes}
 
 
 def _layer_key(layer, layers):
