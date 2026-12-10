@@ -90,6 +90,11 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DEVICE_SHEET_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `DEVICE_SHEET_PROJECT_NOT_FOUND` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `DEVICE_SHEET_RECEIPT_MISMATCH` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DIGEST_INPUT_INVALID` | no | none: pass the pcb.routing.context reply (and the pull-copper reply) as written |
+| `DIGEST_REGION_TOO_LARGE` | no | none: the freemap would exceed its row cap; raise --step or shrink --region |
+| `DIGEST_UNKNOWN_LAYER` | no | none: --layer is not in the context's layer stack; use a listed layer |
+| `DIGEST_UNKNOWN_NET` | no | none: a --nets name is not on the board; use a name from the digest |
+| `DIGEST_UNKNOWN_PART` | no | none: a --parts designator is not on the board; use one from the digest |
 | `DRAFTSMAN_ANCHOR_NOT_FOUND` | no | none: move start_mm/end_mm onto a board-view point (outline vertex, pad or hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet |
 | `DRAFTSMAN_ANGULAR_LINES_PARALLEL` | no | none: move line1_mm/line2_mm onto two board-view lines that meet at an angle (not parallel, not the same line) |
 | `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |
