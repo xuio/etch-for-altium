@@ -610,3 +610,62 @@ def test_fcf_plans_rows_and_frame_point_and_converges():
 def test_callout_and_fcf_spec_errors(item):
     result = _plan(desired={**SPEC, "pages": [{"items": [item]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
     assert result.get("code") == "DRAFTSMAN_DRAWING_SPEC_INVALID" or "error" in result, result
+
+
+SHA = "sha256:" + "ab" * 32
+
+
+def test_explicit_removal_plans_remove_ops_and_leaves_unnamed_items():
+    # Removal is explicit: the spec names the item by its readback id and kind and pins the document by if_hash.
+    spec = {**SPEC, "if_hash": SHA, "pages": [{"items": [], "remove": [{"id": 5, "kind": "note"}]}]}
+    plan = _plan(desired=spec, observed=OBSERVED, native_sha256=SHA)
+    assert plan["operations"] == [{"op": "remove_item", "page": 1, "kind": "note", "id": 5}], plan
+    assert plan["summary"] == {"operation_count": 1, "creates": 0, "updates": 0, "removes": 1}
+    # Unnamed items (ids 3, 4, 6 and page 2) stay: no spec without remove ever plans a removal.
+    assert _plan(desired={**SPEC, "pages": [{"items": []}]}, observed=OBSERVED, native_sha256=SHA)["operations"] == []
+
+
+def test_removed_items_leave_occurrence_matching():
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": [
+        {"id": 10, "kind": "callout", "at_mm": [80.0, 30.0], "size_mm": [0.0, 0.0], "target_mm": [60.0, 40.0], "text": "A"},
+        {"id": 11, "kind": "callout", "at_mm": [90.0, 30.0], "size_mm": [0.0, 0.0], "target_mm": [70.0, 40.0], "text": "B"}]}]}
+    keep = {"kind": "callout", "target_mm": [70, 40], "at_mm": [90, 30], "text": "B"}
+    spec = {**SPEC, "if_hash": SHA, "pages": [{"items": [keep], "remove": [{"id": 10, "kind": "callout"}]}]}
+    assert _plan(desired=spec, observed=observed, native_sha256=SHA)["operations"] == [
+        {"op": "remove_item", "page": 1, "kind": "callout", "id": 10}]
+
+
+@pytest.mark.parametrize(("case", "code"), [
+    ({"native_sha256": "sha256:" + "cd" * 32}, "DRAFTSMAN_DRAWING_IF_HASH_STALE"),
+    ({"remove": [{"id": 99, "kind": "note"}]}, "DRAFTSMAN_ITEM_NOT_FOUND"),
+    ({"remove": [{"id": 7, "kind": "fabrication-view"}]}, "DRAFTSMAN_ITEM_NOT_FOUND"),
+    ({"remove": [{"id": 5, "kind": "bom"}]}, "DRAFTSMAN_REMOVE_KIND_MISMATCH"),
+    ({"observed": None, "native_sha256": None}, "DRAFTSMAN_DRAWING_IF_HASH_STALE"),
+])
+def test_removal_is_refused_whole_on_stale_hash_missing_id_or_wrong_kind(case, code):
+    remove = case.get("remove", [{"id": 5, "kind": "note"}, {"id": 4, "kind": "bom"}])
+    spec = {**SPEC, "if_hash": SHA, "pages": [{"items": [], "remove": remove}]}
+    result = _plan(desired=spec, observed=case.get("observed", OBSERVED), native_sha256=case.get("native_sha256", SHA),
+                   project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    assert result.get("code") == code and "operations" not in result, result
+
+
+@pytest.mark.parametrize("spec", [
+    {**SPEC, "pages": [{"items": [], "remove": [{"id": 5, "kind": "note"}]}]},
+    {**SPEC, "if_hash": SHA.upper().replace("SHA256", "sha256"), "pages": [{"remove": [{"id": 5, "kind": "note"}]}]},
+    {**SPEC, "if_hash": "ab" * 32, "pages": [{"remove": [{"id": 5, "kind": "note"}]}]},
+    {**SPEC, "if_hash": SHA, "pages": [{"remove": [{"id": 5, "kind": "note"}, {"id": 5, "kind": "note"}]}]},
+    {**SPEC, "if_hash": SHA, "pages": [{"remove": [{"id": "5", "kind": "note"}]}]},
+    {**SPEC, "if_hash": SHA, "pages": [{"remove": [{"id": 5}]}]},
+    {**SPEC, "if_hash": SHA, "pages": [{"remove": [{"id": 5, "kind": "hologram"}]}]},
+    {**SPEC, "if_hash": SHA, "pages": [{"remove": [{"id": 5, "kind": "note", "why": "x"}]}]},
+    {**SPEC, "if_hash": SHA, "pages": [{"remove": []}]},
+])
+def test_removal_spec_errors(spec):
+    result = run_json("draftsman-drawing-plan", [{"desired": spec, "observed": OBSERVED, "native_sha256": SHA}])[0]
+    assert "error" in result and "operations" not in result, result
+
+
+def test_remove_item_goes_through_the_native_page_items_collection():
+    assert 'case "remove_item":' in ACTIONS and "page.Items.Remove(removed)" in ACTIONS
+    assert "catch (DraftsmanDrawingRefusal refusal) { throw new ApiException(409, refusal.Code" in ACTIONS

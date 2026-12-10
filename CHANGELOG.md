@@ -12,6 +12,10 @@ which always share one version number.
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
   (`matched_by` `declared-allow-list`); `design.swap_optimizer.run` journal and receipt list `governed_dialogs` with
   each dialog's `invoked_control`, so the Results "OK" answer is quotable.
+- `design.draftsman.drawing.*` removes items explicitly (DRAFT-REMOVE1): a page's `remove` list names items by readback
+  `id` and `kind`, pinned by the spec's `if_hash` (the drawing's `native_sha256`); the plan lists `remove_item`
+  operations and `summary.removes`, apply removes them from the page's native `Items` collection. A stale hash, a
+  missing id or a wrong kind refuses the whole plan (409); items the spec does not name still stay untouched.
 - `design.draftsman.drawing.*` places callouts and feature control frames (DRAFT-ANNOT2): kind `callout`
   (`target_mm`, `at_mm` tag point, `text`) through `CalloutDocumentItem` with a custom-text `CalloutTargets` anchor and
   a leader offset, and kind `fcf` (`target_mm`, `at_mm` frame point, `rows` of symbol, tolerance and up to three

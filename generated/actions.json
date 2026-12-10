@@ -443,7 +443,7 @@
     },
     {
       "action": "design.draftsman.drawing.apply",
-      "description": "Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, native save, close/reopen readback, empty second plan, byte rollback.",
+      "description": "Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, remove items the spec names by id under if_hash, native save, close/reopen readback, empty second plan, byte rollback.",
       "effect": "write-design",
       "family": "draftsman",
       "maturity": "available",

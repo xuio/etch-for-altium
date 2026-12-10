@@ -6,7 +6,9 @@ namespace Etch.ProviderData;
 /// Altium-free planner for <c>design.draftsman.drawing.plan/apply</c>: compares a desired drawing spec (pages of typed
 /// items) with the typed readback of a PcbDwf and lists the operations that make the document carry it. Items are
 /// matched by page, kind and occurrence (the n-th item of that kind on that page); items the spec does not name are
-/// left alone. A field the spec omits is not managed. Positions and sizes are page millimetres (Altium's own page
+/// left alone; removal is explicit only: a page's <c>remove</c> list names items by their readback id and kind, and the
+/// spec then pins the document by <c>if_hash</c> (its native_sha256). A stale hash or a missing id refuses the whole plan.
+/// A field the spec omits is not managed. Positions and sizes are page millimetres (Altium's own page
 /// frame, 3 decimals); a difference below 0.001 mm is equal.
 /// </summary>
 public static class DraftsmanDrawingCore
@@ -89,16 +91,17 @@ public static class DraftsmanDrawingCore
     /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
     public static JsonObject Normalize(JsonObject spec)
     {
-        Only(spec, "desired", "schema", "version", "pages");
+        Only(spec, "desired", "schema", "version", "pages", "if_hash");
         if (Text(spec["schema"]) != SpecSchema || Text(spec["version"]) != Version)
             throw Invalid($"desired.schema must be {SpecSchema} and desired.version {Version}.");
         if (spec["pages"] is not JsonArray pages || pages.Count == 0 || pages.Count > 64)
             throw Invalid("desired.pages must list 1..64 pages.");
         var outPages = new JsonArray();
+        var removing = false;
         for (var p = 0; p < pages.Count; p++)
         {
             var page = pages[p] as JsonObject ?? throw Invalid($"desired.pages[{p}] must be an object.");
-            Only(page, $"desired.pages[{p}]", "items", "sheet_template");
+            Only(page, $"desired.pages[{p}]", "items", "sheet_template", "remove");
             string? template = null;
             if (page["sheet_template"] is not null)
             {
@@ -277,9 +280,44 @@ public static class DraftsmanDrawingCore
             if (template is not null)
                 outPage["sheet_template"] = template;
             outPage["items"] = outItems;
+            if (page["remove"] is not null)
+            {
+                outPage["remove"] = Removals(page["remove"], $"desired.pages[{p}].remove");
+                removing = true;
+            }
             outPages.Add(outPage);
         }
-        return new JsonObject { ["schema"] = SpecSchema, ["version"] = Version, ["pages"] = outPages };
+        var ifHash = spec["if_hash"] is null ? null : Text(spec["if_hash"]);
+        if (spec["if_hash"] is not null && (ifHash is not { Length: 71 } || !ifHash.StartsWith("sha256:", StringComparison.Ordinal) || !ifHash[7..].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')))
+            throw Invalid("desired.if_hash is the drawing's native_sha256 as a plan reports it: \"sha256:\" and 64 lower-case hex digits.");
+        if (removing != (ifHash is not null))
+            throw Invalid(removing ? "desired.if_hash is required when a page lists remove: removal by id holds only for the document state it was read from." : "desired.if_hash is only for a spec that removes items.");
+        var normalized = new JsonObject { ["schema"] = SpecSchema, ["version"] = Version, ["pages"] = outPages };
+        if (ifHash is not null)
+            normalized["if_hash"] = ifHash;
+        return normalized;
+    }
+
+    /// <summary>A page's remove list: 1..256 distinct {id, kind} of items as the readback reports them.</summary>
+    private static JsonArray Removals(JsonNode? node, string where)
+    {
+        if (node is not JsonArray list || list.Count == 0 || list.Count > 256)
+            throw Invalid(where + " lists 1..256 items {id, kind} to remove, by their readback id.");
+        var result = new JsonArray();
+        var ids = new HashSet<int>();
+        for (var r = 0; r < list.Count; r++)
+        {
+            var entry = list[r] as JsonObject ?? throw Invalid($"{where}[{r}] must be an object {{id, kind}}.");
+            Only(entry, $"{where}[{r}]", "id", "kind");
+            if (entry["id"] is not JsonValue idValue || !idValue.TryGetValue<int>(out var id) || id < 0)
+                throw Invalid($"{where}[{r}].id is the item's readback id (an integer).");
+            if (Text(entry["kind"]) is not { } kind || !Kinds.ContainsKey(kind))
+                throw Invalid($"{where}[{r}].kind is required and one of {string.Join(", ", Kinds.Keys)}.");
+            if (!ids.Add(id))
+                throw Invalid($"{where}[{r}].id {id} is listed twice.");
+            result.Add(new JsonObject { ["id"] = id, ["kind"] = kind });
+        }
+        return result;
     }
 
     /// <summary>The plan. <paramref name="observed"/> is the typed readback ({source_pcb, pages: [{items: [{id, kind,
@@ -287,18 +325,37 @@ public static class DraftsmanDrawingCore
     public static JsonObject Plan(string path, JsonObject desired, string desiredHash, string? nativeSha256, JsonObject? observed, string? projectPath, string? pcbPath)
     {
         var operations = new JsonArray();
+        var ifHash = Text(desired["if_hash"]);
+        if (ifHash is not null && !string.Equals(ifHash, nativeSha256, StringComparison.Ordinal))
+            throw new DraftsmanDrawingRefusal("DRAFTSMAN_DRAWING_IF_HASH_STALE", $"desired.if_hash {ifHash} is not the drawing's native_sha256 {nativeSha256 ?? "(no document)"}; read it again before removing items.");
         if (observed is null)
             operations.Add(new JsonObject { ["op"] = "create_document", ["project_path"] = projectPath, ["pcb_path"] = pcbPath });
         var source = Text(observed?["source_pcb"]);
         if (pcbPath is not null && !string.Equals(source, pcbPath, StringComparison.OrdinalIgnoreCase))
             operations.Add(new JsonObject { ["op"] = "bind_source", ["pcb_path"] = pcbPath });
         var observedPages = observed?["pages"] as JsonArray ?? new JsonArray();
+        var removals = new JsonArray();
         var desiredPages = desired["pages"]!.AsArray();
         for (var p = observedPages.Count; p < desiredPages.Count; p++)
             operations.Add(new JsonObject { ["op"] = "add_page", ["page"] = p + 1 });
         for (var p = 0; p < desiredPages.Count; p++)
         {
             var have = (observedPages.Count > p ? observedPages[p]?["items"] as JsonArray : null) ?? new JsonArray();
+            var removed = new HashSet<int>();
+            foreach (var entry in (desiredPages[p]!["remove"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
+            {
+                var id = entry["id"]!.GetValue<int>();
+                var kind = entry["kind"]!.GetValue<string>();
+                var found = have.OfType<JsonObject>().FirstOrDefault(item => item["id"] is JsonValue value && value.TryGetValue<int>(out var haveId) && haveId == id)
+                    ?? throw new DraftsmanDrawingRefusal("DRAFTSMAN_ITEM_NOT_FOUND", $"desired.pages[{p}].remove: page {p + 1} has no item with id {id}; nothing is removed.");
+                if (Text(found["kind"]) != kind)
+                    throw new DraftsmanDrawingRefusal("DRAFTSMAN_REMOVE_KIND_MISMATCH", $"desired.pages[{p}].remove: item {id} on page {p + 1} is a {Text(found["kind"])}, not a {kind}; nothing is removed.");
+                removed.Add(id);
+                removals.Add(new JsonObject { ["op"] = "remove_item", ["page"] = p + 1, ["kind"] = kind, ["id"] = id });
+            }
+            // A removed item no longer counts for kind/occurrence matching.
+            if (removed.Count > 0)
+                have = new JsonArray(have.OfType<JsonObject>().Where(item => !(item["id"] is JsonValue value && value.TryGetValue<int>(out var haveId) && removed.Contains(haveId))).Select(item => (JsonNode?)item.DeepClone()).ToArray());
             if (Text(desiredPages[p]!["sheet_template"]) is { } template
                 && !string.Equals(template, observedPages.Count > p ? Text(observedPages[p]?["sheet_template"]) : null, StringComparison.OrdinalIgnoreCase))
                 operations.Add(new JsonObject { ["op"] = "set_sheet_template", ["page"] = p + 1, ["template"] = template });
@@ -338,6 +395,21 @@ public static class DraftsmanDrawingCore
                     operations.Add(new JsonObject { ["op"] = "update_item", ["page"] = p + 1, ["kind"] = kind, ["occurrence"] = occurrence, ["id"] = match["id"]!.DeepClone(), ["set"] = set });
             }
         }
+        // Removals run first (before any add on the page), so a removed item never holds a slot an added item needs.
+        var insertAt = operations.TakeWhile(value => Text(value!["op"]) is "create_document" or "bind_source" or "add_page" or "set_sheet_template").Count();
+        foreach (var removal in removals.ToArray())
+        {
+            removals.Remove(removal);
+            operations.Insert(insertAt++, removal);
+        }
+        var summary = new JsonObject
+        {
+            ["operation_count"] = operations.Count,
+            ["creates"] = operations.Count(value => Text(value!["op"]) is "create_document" or "add_page" or "add_item"),
+            ["updates"] = operations.Count(value => Text(value!["op"]) is "update_item" or "bind_source" or "set_sheet_template"),
+        };
+        if (operations.Any(value => Text(value!["op"]) == "remove_item"))
+            summary["removes"] = operations.Count(value => Text(value!["op"]) == "remove_item");
         var plan = new JsonObject
         {
             ["schema"] = PlanSchema,
@@ -348,12 +420,7 @@ public static class DraftsmanDrawingCore
             ["source_pcb_path"] = pcbPath ?? source,
             ["operations"] = operations,
             ["observed"] = observed?.DeepClone(),
-            ["summary"] = new JsonObject
-            {
-                ["operation_count"] = operations.Count,
-                ["creates"] = operations.Count(value => Text(value!["op"]) is "create_document" or "add_page" or "add_item"),
-                ["updates"] = operations.Count(value => Text(value!["op"]) is "update_item" or "bind_source" or "set_sheet_template"),
-            },
+            ["summary"] = summary,
         };
         plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);
         return plan;

@@ -2069,7 +2069,19 @@ widen what a request may do.
   Section, detail and region views, callouts, diametral
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,
-  kind and occurrence; items the spec does not name stay. Only typed calls to the
+  kind and occurrence; items the spec does not name stay. Removal is explicit only: a page's
+  `remove` list names items by their readback `id` and `kind` (1..256, distinct),
+  and the spec then carries `if_hash`, the drawing's `native_sha256` as the plan
+  reports it (`sha256:` + 64 lower-case hex; required with `remove` and refused
+  without it). The plan lists them as `remove_item` operations ahead of adds and
+  updates and counts them in `summary.removes`; a removed item no longer takes
+  part in kind/occurrence matching. A stale `if_hash`
+  (409 `DRAFTSMAN_DRAWING_IF_HASH_STALE`), an id the page does not have (409
+  `DRAFTSMAN_ITEM_NOT_FOUND`) or another kind (409
+  `DRAFTSMAN_REMOVE_KIND_MISMATCH`) refuses the whole plan, so nothing is
+  applied. Apply removes through the page's native `Items` collection and
+  re-checks id and kind against the open document; template title-block items
+  are never removable. Only typed calls to the
   metadata-public Draftsman model are used: the server document's own editor view
   (`MainServerDocumentEditorView.UI`, shown without focus when it has no view yet),
   the public item constructors, `Pages`/`Items`/`CurrentPage`, `SourceDocumentName`
