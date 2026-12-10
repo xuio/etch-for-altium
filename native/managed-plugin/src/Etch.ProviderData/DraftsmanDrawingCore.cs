@@ -39,11 +39,24 @@ public static class DraftsmanDrawingCore
         ["center-mark"] = [],
         ["datum-feature"] = [],
         ["surface-finish"] = [],
+        ["callout"] = [],
+        ["fcf"] = [],
     };
 
     /// <summary>Annotation kinds: placed at a page point (their target anchor; for a linear dimension the dimension-line
     /// reference point between two page-point anchors) and sized by Altium from their style, so size_mm is not managed.</summary>
-    public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "ordinate-dimension", "radial-dimension", "angular-dimension", "center-mark", "datum-feature", "surface-finish"];
+    public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "ordinate-dimension", "radial-dimension", "angular-dimension", "center-mark", "datum-feature", "surface-finish", "callout", "fcf"];
+
+    /// <summary>Feature control frame symbols (Altium's ControlFrameSymbol, in its order) by their spec names.</summary>
+    public static readonly IReadOnlyList<(string Name, string Altium)> FcfSymbols =
+    [
+        ("straightness", "Straightness"), ("flatness", "Flatness"), ("circularity", "CircularityRoundness"), ("cylindricity", "Cylindricity"),
+        ("profile-of-a-line", "ProfileOfALine"), ("profile-of-a-surface", "ProfileOfASurface"), ("angularity", "Angularity"),
+        ("perpendicularity", "Perpendicularity"), ("parallelism", "Parallelism"), ("position", "Position"), ("concentricity", "Concentricity"),
+        ("symmetry", "Symmetry"), ("circular-runout", "CircularRunout"), ("total-runout", "TotalRunout"),
+    ];
+
+    private static readonly string[] FcfRowFields = ["symbol", "tolerance", "datum1", "datum2", "datum3"];
 
 
 
@@ -71,7 +84,7 @@ public static class DraftsmanDrawingCore
     /// within this distance as the same, so a re-plan after a snap is a no-op.</summary>
     public const double SnapDistanceMm = 0.5;
 
-    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "rows", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm", "target_mm", "value", "line1_mm", "line2_mm"];
+    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "rows", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm", "target_mm", "value", "line1_mm", "line2_mm", "text"];
 
     /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
     public static JsonObject Normalize(JsonObject spec)
@@ -143,7 +156,34 @@ public static class DraftsmanDrawingCore
                         throw Invalid(where + ".lines is a list of up to 64 strings, for a note only.");
                     row["lines"] = new JsonArray(lines.Select(line => (JsonNode?)JsonValue.Create(Text(line))).ToArray());
                 }
-                if (item["rows"] is not null || kind == "table")
+                if (kind == "fcf")
+                {
+                    // A feature control frame is a stack of 1..8 rows: symbol, tolerance and up to three datum references.
+                    if (item["rows"] is not JsonArray frameRows || frameRows.Count is 0 or > 8)
+                        throw Invalid(where + ".rows of an fcf lists 1..8 rows {symbol, tolerance, datum1?, datum2?, datum3?}.");
+                    var outRows = new JsonArray();
+                    for (var k = 0; k < frameRows.Count; k++)
+                    {
+                        var rowWhere = $"{where}.rows[{k}]";
+                        var frameRow = frameRows[k] as JsonObject ?? throw Invalid(rowWhere + " must be an object.");
+                        Only(frameRow, rowWhere, FcfRowFields);
+                        var symbol = Text(frameRow["symbol"]);
+                        if (symbol is null || !FcfSymbols.Any(entry => entry.Name == symbol))
+                            throw Invalid($"{rowWhere}.symbol must be one of {string.Join(", ", FcfSymbols.Select(entry => entry.Name))}.");
+                        if (Text(frameRow["tolerance"]) is not { Length: > 0 and <= 32 } tolerance)
+                            throw Invalid(rowWhere + ".tolerance is required: 1..32 characters, for example \"0.1\".");
+                        var outRow = new JsonObject { ["symbol"] = symbol, ["tolerance"] = tolerance };
+                        foreach (var datum in FcfRowFields.Skip(2))
+                        {
+                            if (frameRow[datum] is not null && Text(frameRow[datum]) is not { Length: <= 8 })
+                                throw Invalid($"{rowWhere}.{datum} is a datum reference of up to 8 characters.");
+                            outRow[datum] = Text(frameRow[datum]) ?? "";
+                        }
+                        outRows.Add(outRow);
+                    }
+                    row["rows"] = outRows;
+                }
+                else if (item["rows"] is not null || kind == "table")
                 {
                     // DRAFT-TABLE-EMPTY: a table without content places an empty one-cell box, so a table needs its rows.
                     var width = item["rows"] is JsonArray { Count: > 0 } first && first[0] is JsonArray head ? head.Count : -1;
@@ -195,7 +235,20 @@ public static class DraftsmanDrawingCore
                     row["origin_mm"] = origin;
                     row["points_mm"] = list;
                 }
-                if (kind == "radial-dimension" || item["target_mm"] is not null || item["value"] is not null)
+                if (kind is "callout" or "fcf")
+                {
+                    // The leader runs from the target to the text point (callout tag, frame), so both are required.
+                    if (item["target_mm"] is null || row["at_mm"] is null)
+                        throw Invalid($"{where}.target_mm (the leader's arrow point) and .at_mm (the {(kind == "fcf" ? "frame" : "tag")} point) are required for a {kind}.");
+                    row["target_mm"] = Pair(item["target_mm"], where + ".target_mm", allowNegative: true);
+                }
+                if (kind == "callout" || item["text"] is not null)
+                {
+                    if (kind != "callout" || Text(item["text"]) is not { Length: > 0 and <= 256 } calloutText)
+                        throw Invalid(where + ".text is required for a callout (1..256 characters) and only there.");
+                    row["text"] = calloutText;
+                }
+                if (kind == "radial-dimension" || (item["target_mm"] is not null && kind is not ("callout" or "fcf")) || item["value"] is not null)
                 {
                     // Altium collapses a leader shorter than 1.5 snap distances, so the text point is required.
                     if (kind != "radial-dimension" || item["target_mm"] is null || row["at_mm"] is null)
@@ -277,6 +330,9 @@ public static class DraftsmanDrawingCore
                     set["at_mm"] = want["at_mm"]!.DeepClone();
                 // An angular dimension's text point is an offset from the lines' intersection: a moved line carries it again.
                 if (kind == "angular-dimension" && (set["line1_mm"] is not null || set["line2_mm"] is not null) && set["at_mm"] is null && want["at_mm"] is not null)
+                    set["at_mm"] = want["at_mm"]!.DeepClone();
+                // A callout's leader and a frame's shift are offsets from the target: a moved target carries the text point again.
+                if (kind is "callout" or "fcf" && set["target_mm"] is not null && set["at_mm"] is null && want["at_mm"] is not null)
                     set["at_mm"] = want["at_mm"]!.DeepClone();
                 if (set.Count > 0)
                     operations.Add(new JsonObject { ["op"] = "update_item", ["page"] = p + 1, ["kind"] = kind, ["occurrence"] = occurrence, ["id"] = match["id"]!.DeepClone(), ["set"] = set });

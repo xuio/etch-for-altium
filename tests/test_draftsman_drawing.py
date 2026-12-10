@@ -544,3 +544,69 @@ def test_project_backup_and_rollback_save_stay_in_restart_rollback():
     restore = remove.index("File.Copy(projectBackup!, input.ProjectPath, true);")
     assert removal < unavailable < save < restore
     assert "workspace.DM_RemoveSourceDocument" not in remove
+
+
+FCF_ROWS = [{"symbol": "position", "tolerance": "0.1", "datum1": "A", "datum2": "B", "datum3": ""}]
+
+
+def test_callout_plans_target_tag_point_and_text_and_converges():
+    item = {"kind": "callout", "target_mm": [60, 40], "at_mm": [80, 30], "text": "GLUE HERE"}
+    spec = {**SPEC, "pages": [{"items": [item]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    sha = "sha256:" + "0" * 64
+    plan = _plan(desired=spec, observed=observed, native_sha256=sha)
+    assert [(op["op"], op["target_mm"], op["at_mm"], op["text"]) for op in plan["operations"]] == [
+        ("add_item", [60.0, 40.0], [80.0, 30.0], "GLUE HERE")], plan
+    observed["pages"][0]["items"] = [{"id": 4, "kind": "callout", "at_mm": [80.0, 30.0], "size_mm": [0.0, 0.0],
+                                      "target_mm": [60.0, 40.0], "text": "GLUE HERE"}]
+    assert _plan(desired=spec, observed=observed, native_sha256=sha)["operations"] == []
+    item["text"] = "NO GLUE"
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256=sha)["operations"]] == [{"text": "NO GLUE"}]
+    # The leader is an offset from the target: a moved target carries the tag point again.
+    item["text"], item["target_mm"] = "GLUE HERE", [62, 40]
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256=sha)["operations"]] == [
+        {"target_mm": [62.0, 40.0], "at_mm": [80.0, 30.0]}]
+    # Live wiring: Altium's CalloutDrawingItemCreator (custom-text source, leader = tag - anchor, elbow side).
+    assert '("callout", "Callout")' in ACTIONS and '"callout" => new CalloutDocumentItem(document)' in ACTIONS
+    assert "targets.AddAnchor(anchor, source)" in ACTIONS and 'AltiumEnum.Value<CalloutSourceType>("CustomText")' in ACTIONS
+    assert "calloutAt.Leader = new System.Windows.Vector(" in ACTIONS and 'row["text"] = calloutTargets.GetSource(0)' in ACTIONS
+
+
+def test_fcf_plans_rows_and_frame_point_and_converges():
+    item = {"kind": "fcf", "target_mm": [60, 40], "at_mm": [75, 45], "rows": [{"symbol": "position", "tolerance": "0.1", "datum1": "A", "datum2": "B"}]}
+    spec = {**SPEC, "pages": [{"items": [item]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    sha = "sha256:" + "0" * 64
+    plan = _plan(desired=spec, observed=observed, native_sha256=sha)
+    assert [(op["op"], op["kind"], op["target_mm"], op["at_mm"], op["rows"]) for op in plan["operations"]] == [
+        ("add_item", "fcf", [60.0, 40.0], [75.0, 45.0], FCF_ROWS)], plan
+    observed["pages"][0]["items"] = [{"id": 5, "kind": "fcf", "at_mm": [75.0, 45.0], "size_mm": [0.0, 0.0],
+                                      "target_mm": [60.0, 40.0], "rows": FCF_ROWS}]
+    assert _plan(desired=spec, observed=observed, native_sha256=sha)["operations"] == []
+    item["rows"] = [{"symbol": "flatness", "tolerance": "0.05"}]
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256=sha)["operations"]] == [
+        {"rows": [{"symbol": "flatness", "tolerance": "0.05", "datum1": "", "datum2": "", "datum3": ""}]}]
+    assert '("fcf", "FeatureControlFrame")' in ACTIONS and "frame.Rows.Add(new FeatureControlFrameRow(frame)" in ACTIONS
+    assert "frameAtItem.FrameShift = new System.Windows.Vector(" in ACTIONS and 'row["rows"] = new JsonArray(frame.Rows' in ACTIONS
+    assert '[AltiumSurface("ControlFrameSymbol", "TotalRunout")]' in ACTIONS
+
+
+@pytest.mark.parametrize("item", [
+    {"kind": "callout", "target_mm": [60, 40], "at_mm": [80, 30]},
+    {"kind": "callout", "target_mm": [60, 40], "text": "x"},
+    {"kind": "callout", "at_mm": [80, 30], "text": "x"},
+    {"kind": "callout", "target_mm": [60, 40], "at_mm": [80, 30], "text": ""},
+    {"kind": "callout", "target_mm": [60, 40], "at_mm": [80, 30], "text": "x" * 257},
+    {"kind": "note", "lines": ["a"], "text": "x"},
+    {"kind": "fcf", "target_mm": [60, 40], "at_mm": [75, 45]},
+    {"kind": "fcf", "target_mm": [60, 40], "at_mm": [75, 45], "rows": []},
+    {"kind": "fcf", "target_mm": [60, 40], "at_mm": [75, 45], "rows": [{"symbol": "roundness", "tolerance": "0.1"}]},
+    {"kind": "fcf", "target_mm": [60, 40], "at_mm": [75, 45], "rows": [{"symbol": "position"}]},
+    {"kind": "fcf", "target_mm": [60, 40], "at_mm": [75, 45], "rows": [{"symbol": "position", "tolerance": "0.1", "datum1": "ABCDEFGHI"}]},
+    {"kind": "fcf", "target_mm": [60, 40], "at_mm": [75, 45], "rows": [{"symbol": "position", "tolerance": "0.1", "extra": 1}]},
+    {"kind": "fcf", "target_mm": [60, 40], "at_mm": [75, 45], "rows": [{"symbol": "flatness", "tolerance": "0.1"}] * 9},
+    {"kind": "fcf", "at_mm": [75, 45], "rows": [{"symbol": "flatness", "tolerance": "0.1"}]},
+])
+def test_callout_and_fcf_spec_errors(item):
+    result = _plan(desired={**SPEC, "pages": [{"items": [item]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    assert result.get("code") == "DRAFTSMAN_DRAWING_SPEC_INVALID" or "error" in result, result
