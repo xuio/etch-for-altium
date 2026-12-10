@@ -1,4 +1,4 @@
-"""Source checks: library.component_report (typed SCH.IGenerateReport on a candidate IntLib/LibPkg copy)."""
+"""Source checks: library.component_report (typed SCH.IGenerateReport on a candidate SchLib/PcbLib/LibPkg copy)."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,11 +23,22 @@ def test_params_are_closed_and_modes_are_probe_or_run():
     assert 'RequireCandidate(parameters, "library.component_report")' in body and "Mode(parameters)" in body
 
 
-def test_only_intlib_and_libpkg_sources_are_accepted():
+def test_source_libraries_are_accepted_and_other_kinds_refused():
     body = _section()
-    assert '".IntLib"' in body and '".LibPkg"' in body
+    assert '".SchLib"' in body and '".PcbLib"' in body and '".LibPkg"' in body
     assert '"LIBRARY_KIND_UNSUPPORTED"' in body
     assert body.index('"LIBRARY_KIND_UNSUPPORTED"') < body.index("GenerateComponentReportAdvanced(")
+
+
+def test_intlib_is_refused_before_any_altium_call():
+    # Internal_GetLibraryReportInfo on an .IntLib opens "Open Integrated Library" (Extract/Install/Cancel), L05 CODE2.
+    body = _section()
+    refusal = body.index('"LIB_REPORT_INTLIB_NEEDS_SOURCE"')
+    assert '".IntLib"' in body[:refusal]
+    assert refusal < body.index("SCH.GlobalVars.SchServer")
+    assert refusal < body.index("Internal_GetLibraryReportInfo(")
+    assert refusal < body.index("Hash(path)")
+    assert ".SchLib" in body[refusal:refusal + 400] and ".PcbLib" in body[refusal:refusal + 400]
 
 
 def test_typed_sdk_route_only_no_process():

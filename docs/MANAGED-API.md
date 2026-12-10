@@ -654,7 +654,8 @@ widen what a request may do.
 - `project.validate_outjob_corpus` and `project.audit_manufacturing` gate the
   complete generator/container matrix and aggregate native DRC, 3D, fiducial,
   polarity, paste, testpoint, BOM/CPL and fabrication evidence.
-- `library.component_report`: integrated-library component report (.IntLib/.LibPkg candidate copy) via the
+- `library.component_report`: library component report (.SchLib/.PcbLib/.LibPkg candidate copy; .IntLib refused
+  with LIB_REPORT_INTLIB_NEEDS_SOURCE before any Altium call, it prompts Extract/Install) via the
   typed SDK SCH.IGenerateReport; probe (read-only info) or run (report into out_dir), source hash unchanged;
   both calls run under a refuse-any-window ActionDialogPolicy (any window closed unanswered, action fails).
 - `library.inspect`: bounded SchLib/PcbLib summaries and primitive-level typed

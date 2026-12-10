@@ -123,7 +123,7 @@ internal static class LibraryProcessActions
         };
     }
 
-    /// <summary>library.component_report: Altium's integrated-library component report through the typed SDK
+    /// <summary>library.component_report: Altium's library component report (.SchLib/.PcbLib/.LibPkg; .IntLib refused) through the typed SDK
     /// services of the SCH server (SCH.IGetLibraryReportInfo + SCH.IGenerateReport, service names
     /// "GetLibraryReportInfo"/"GenerateReport"); no process call and no declared dialog (the always-on monitor fails
     /// any modal closed). Probe is read-only (title, component count, component list); run writes into out_dir.</summary>
@@ -132,8 +132,12 @@ internal static class LibraryProcessActions
         JsonFields.Only(parameters, "library.component_report params", "path", "mode", "out_dir", "overwrite", "if_hash", "lib_type");
         var path = RequireCandidate(parameters, "library.component_report");
         var extension = Path.GetExtension(path);
-        if (!extension.Equals(".IntLib", StringComparison.OrdinalIgnoreCase) && !extension.Equals(".LibPkg", StringComparison.OrdinalIgnoreCase))
-            throw new ApiException(400, "LIBRARY_KIND_UNSUPPORTED", "library.component_report accepts only .IntLib or .LibPkg sources.", new { path });
+        // An .IntLib makes Internal_GetLibraryReportInfo open "Open Integrated Library" (Extract/Install/Cancel):
+        // refuse before any Altium call and point to the source libraries instead.
+        if (extension.Equals(".IntLib", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "LIB_REPORT_INTLIB_NEEDS_SOURCE", "library.component_report does not open integrated libraries (Altium prompts Extract/Install); pass the source .SchLib or .PcbLib instead.", new { path, accepted = new[] { ".SchLib", ".PcbLib", ".LibPkg" } });
+        if (!extension.Equals(".SchLib", StringComparison.OrdinalIgnoreCase) && !extension.Equals(".PcbLib", StringComparison.OrdinalIgnoreCase) && !extension.Equals(".LibPkg", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "LIBRARY_KIND_UNSUPPORTED", "library.component_report accepts only .SchLib, .PcbLib or .LibPkg sources.", new { path });
         var mode = Mode(parameters);
         var libType = JsonFields.String(parameters, "lib_type") ?? extension.TrimStart('.');
         var before = Hash(path);

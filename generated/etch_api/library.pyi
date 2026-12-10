@@ -95,7 +95,7 @@ def library_component_report(
     out_dir: str = ...,
     overwrite: bool = False,
 ) -> dict[str, Any]:
-    """Run Altium's integrated-library component report on a candidate .IntLib/.LibPkg copy through the typed SDK..."""
+    """Run Altium's library component report on a candidate .SchLib/.PcbLib/.LibPkg copy (.IntLib refused..."""
 
 
 # library.component_rule_check  effect=read
