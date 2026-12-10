@@ -11,6 +11,10 @@ which always share one version number.
   autoposition off. Each row carries kind, sheet, designators, location in mil and a fix hint. Advisory only:
   status, errors and exit code are unchanged. New `--symbols LIB_BUNDLE_JSON` gives the symbol bodies and pins
   (placed rotate-then-flip); text boxes use an approximate font metric (65 mil per character, size pt x 10 mil).
+- `pcb.rules.apply` width rules take per-layer values (RULES-LAYERWIDTH): `properties.layers` =
+  `[{layer, min, preferred, max}]` (unit strings; board name or MIDLAYERn), written through the native per-layer
+  setters; unnamed layers keep their values; reply `layer_widths` read back per signal layer after reopen. New codes
+  `WIDTH_LAYERS_INVALID`, `WIDTH_LAYER_NOT_SIGNAL`.
 - The PCB designator default lives in the drawing profile (H188, DESIG-PROFILE): rule `board.designator.visible`
   (etch-default false). The bridge fills `show_designators` from the active profile at the creation sites
   (`pcb.eco_from_schematic`, `design.snippet.place.apply`, `pcb.room.apply`/`pcb.room.verify` overlays) when the call
@@ -60,6 +64,13 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- Per-layer rule values (`pcb.rules.create`/`update` Width `layers`, per-layer constraint fields) and their readback
+  now take only signal layers (top, bottom, MidLayer1-30) by native layer id; planes no longer pass as signal
+  layers through an interface type test that every Altium layer object answers with yes.
+- `etch copper check` measures HoleToHoleClearance for pad holes too (PADHOLE-H2H): `pcb.routing.context` pad rows
+  carry `hole_mm` (diameter or slot width), `hole_width_mm` (slot length), `hole_rotation_deg`, `plated` and
+  `hole_shape` (`round`/`square`/`slot`; all null on SMD pads), and the check judges via/pad and pad/pad holes as it
+  did via/via. A context without `hole_mm` keeps the via-only result and notes the through-hole pads not judged.
 - `etch copper check` classifies a track's layer for per-layer Width values by its stack position (first signal
   layer TOPLAYER, last BOTTOMLAYER, n-th inner MIDLAYERn), not by the names "Top Layer"/"Bottom Layer"/"Mid-Layer n"
   (LAYERKEY): boards with user-named signal layers no longer shift every inner index by one.

@@ -1411,6 +1411,14 @@ internal static partial class RoomActions
     /// <summary>The board's own name for a requested stack layer, or the request unchanged when the board has no such layer.</summary>
     internal static string StackLayerName(PCB.IPCB_Board board, string requested) => TryStackLayer(board, requested, out _)?.Name ?? requested;
 
+    /// <summary>The board's stack rows (layer id, name, kind, generic n) and the V6 top/bottom ids, for
+    /// RenderLayerResolver.StackLayer outside this class (pcb.rules.apply per-layer Width, RULES-LAYERWIDTH).</summary>
+    internal static (List<RenderLayerResolver.StackLayerRow> Rows, int Top, int Bottom) StackLayerRows(PCB.IPCB_Board board)
+    {
+        TryStackLayer(board, "", out var rows);
+        return (rows, (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"), (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"));
+    }
+
     private static (PCB.V7_LayerBase Layer, string Name, int LayerId)? TryStackLayer(PCB.IPCB_Board board, string requested, out List<RenderLayerResolver.StackLayerRow> rows)
     {
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", requested);

@@ -506,6 +506,50 @@ Case("schematic_plan_refuses_unknown_kind_and_empty_net", () =>
     SchematicConstraintPlan.InvalidDesired([new("GND", "clearance")]) == "SCHEMATIC_CONSTRAINT_KIND_UNSUPPORTED"
     && SchematicConstraintPlan.InvalidDesired([new(" ", "width")]) == "SCHEMATIC_CONSTRAINT_NET_REQUIRED"
     && SchematicConstraintPlan.InvalidDesired([new("GND", "width")]) is null);
+// RULES-LAYERWIDTH: pcb.rules.apply width properties.layers (Altium-free plan core).
+JsonElement WidthProps(string json) => JsonDocument.Parse(json).RootElement.Clone();
+RuleLayerWidthPlan.Target? WidthLookup(string name) => name.ToUpperInvariant() switch
+{
+    "TOPLAYER" or "1_TOP" => new(1, "1_Top", "signal"),
+    "MIDLAYER4" or "5_INT4_(SIGN)" => new(0x1000005, "5_Int4_(sign)", "signal"),
+    "GND_PLANE" => new(0x1000040, "GND_Plane", "plane"),
+    _ => null,
+};
+string[] WidthSignals = ["1_Top", "5_Int4_(sign)"];
+Case("rule_layer_width_parses_unit_strings_and_absent_layers", () =>
+{
+    var entries = RuleLayerWidthPlan.Parse(WidthProps("""{"min_nm": 100000, "layers": [{"layer": "MIDLAYER4", "max": "0.2mm"}, {"layer": "TopLayer", "min": "4mil", "preferred": "0.15mm", "max": "0.3mm"}]}"""));
+    return entries.Length == 2 && entries[0].MaxNm == 200_000 && entries[0].MinNm is null && entries[0].PreferredNm is null
+        && entries[1].MinNm == 101_600 && entries[1].PreferredNm == 150_000
+        && RuleLayerWidthPlan.Parse(WidthProps("""{"min_nm": 100000}""")).Length == 0;
+});
+Case("rule_layer_width_refuses_bare_number", () =>
+    ApiCode(() => RuleLayerWidthPlan.Parse(WidthProps("""{"layers": [{"layer": "MIDLAYER4", "max": 0.2}]}"""))) == "BARE_LENGTH");
+Case("rule_layer_width_refuses_empty_or_valueless_layers", () =>
+    ApiCode(() => RuleLayerWidthPlan.Parse(WidthProps("""{"layers": []}"""))) == "WIDTH_LAYERS_INVALID"
+    && ApiCode(() => RuleLayerWidthPlan.Parse(WidthProps("""{"layers": [{"layer": "MIDLAYER4"}]}"""))) == "WIDTH_LAYERS_INVALID"
+    && ApiCode(() => RuleLayerWidthPlan.Parse(WidthProps("""{"layers": [{"max": "1mm"}]}"""))) == "WIDTH_LAYERS_INVALID"
+    && ApiCode(() => RuleLayerWidthPlan.Parse(WidthProps("""{"layers": "MIDLAYER4"}"""))) == "WIDTH_LAYERS_INVALID");
+Case("rule_layer_width_resolves_and_refuses_duplicate_plane_unknown", () =>
+{
+    var ok = RuleLayerWidthPlan.Resolve(RuleLayerWidthPlan.Parse(WidthProps("""{"layers": [{"layer": "MIDLAYER4", "max": "0.2mm"}, {"layer": "TOPLAYER", "min": "0.1mm"}]}""")), WidthLookup, name => "no " + name, WidthSignals);
+    return ok.Length == 2 && ok[0].Target.LayerId == 0x1000005 && ok[1].Target.LayerId == 1
+        && ApiCode(() => RuleLayerWidthPlan.Resolve(RuleLayerWidthPlan.Parse(WidthProps("""{"layers": [{"layer": "MIDLAYER4", "max": "0.2mm"}, {"layer": "5_Int4_(sign)", "min": "0.1mm"}]}""")), WidthLookup, name => "no " + name, WidthSignals)) == "DUPLICATE_LAYER"
+        && ApiCode(() => RuleLayerWidthPlan.Resolve(RuleLayerWidthPlan.Parse(WidthProps("""{"layers": [{"layer": "GND_Plane", "max": "0.2mm"}]}""")), WidthLookup, name => "no " + name, WidthSignals)) == "WIDTH_LAYER_NOT_SIGNAL"
+        && ApiCode(() => RuleLayerWidthPlan.Resolve(RuleLayerWidthPlan.Parse(WidthProps("""{"layers": [{"layer": "MIDLAYER9", "max": "0.2mm"}]}""")), WidthLookup, name => "no " + name, WidthSignals)) == "PCB_LAYER_NOT_FOUND";
+});
+Case("rule_layer_width_merge_keeps_absent_values_and_checks_order", () =>
+{
+    var entry = RuleLayerWidthPlan.Parse(WidthProps("""{"layers": [{"layer": "MIDLAYER4", "max": "0.2mm"}]}"""))[0];
+    var merged = RuleLayerWidthPlan.Merge(entry, 100_000, 150_000, 300_000);
+    return merged == (100_000L, 150_000L, 200_000L)
+        && ApiCode(() => RuleLayerWidthPlan.CheckOrder("MIDLAYER4", 300_000, 150_000, 200_000)) == "RULE_VALUE_OUT_OF_RANGE"
+        && ApiCode(() => RuleLayerWidthPlan.CheckOrder("MIDLAYER4", merged.Min, merged.Preferred, merged.Max)) == "none"
+        && ApiCode(() => RuleLayerWidthPlan.Parse(WidthProps("""{"layers": [{"layer": "MIDLAYER4", "min": "-1mm"}]}"""))) == "RULE_VALUE_OUT_OF_RANGE";
+});
+Case("rule_layer_width_readback_tolerance_is_10nm", () =>
+    RuleLayerWidthPlan.Same((100_000, 150_000, 200_000), (100_010, 149_990, 200_000))
+    && !RuleLayerWidthPlan.Same((100_000, 150_000, 200_000), (100_000, 150_000, 200_011)));
 Case("schematic_apply_if_hash_refuses_missing_and_stale", () =>
 {
     var state = SchematicConstraintPlan.StateHash("AB12", null);

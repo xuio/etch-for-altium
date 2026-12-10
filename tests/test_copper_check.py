@@ -338,3 +338,57 @@ def test_context_without_known_keys_refused(tmp_path):
     with pytest.raises(copper_check.CopperCheckError) as e:
         copper_check.check_files([cp], [xp])
     assert e.value.code == "COPPER_CHECK_INPUT_INVALID" and "no context block" in str(e.value)
+
+
+# ---------------------------------------------------------------- PADHOLE-H2H: pad holes in HoleToHoleClearance
+HOLE_COLS = ["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm",
+             "hole_rotation_deg", "plated", "hole_shape"]
+ML = "Multi-Layer"
+
+
+def hpad(ref, net, x, y, size=0.7, hole=0.6, layer=ML, slot=None, size_x=None, hole_rot=0):
+    """A pad row with the PADHOLE-H2H hole columns (hole None: no hole, an SMD pad)."""
+    return [ref, net, x, y, layer, size_x or size, size, 0, "round", hole, slot, hole_rot,
+            None if hole is None else True, None if hole is None else ("slot" if slot else "round")]
+
+
+def _hole_pads():
+    return [hpad("TH1", "P", 10, 0), hpad("TH2", "Q", 10.8, 0),  # pad/pad: 0.8 - 0.6 = 0.2 < 0.254
+            hpad("SL1", "R", 20, 0, size=1.0, size_x=2.4, slot=2.0),  # slot 19.3..20.7 along x
+            hpad("S1", "B", 30, 0, hole=None, layer=TOP),  # SMD: no hole
+            hpad("S2", "B", 40, 0, hole=0.3, layer=TOP)]  # a stale hole size on a single-layer pad: no hole
+
+
+def _hole_nets():
+    nets = clean_nets()
+    nets["A"] += [via(10, 0.7), via(21.2, 0), via(30, 0.5), via(40, 0.5)]
+    return nets
+
+
+def test_pad_holes_join_hole_to_hole(tmp_path):
+    cp, xp = write(tmp_path, _hole_nets(), CLEAN_PADS)
+    _ctx_extra(xp, pads={"columns": HOLE_COLS, "rows": [hpad(r[0], r[1], r[2], r[3], hole=None, layer=TOP)
+                                                         for r in CLEAN_PADS] + _hole_pads()})
+    v = copper_check.check_files([cp], [xp], top=50)
+    rows = sorted(sorted(r["objects"]) for r in v["top"] if r["class"] == "HoleToHoleClearance")
+    assert rows == [["A:via@10.000,0.700", "TH1"], ["A:via@21.200,0.000", "SL1"], ["TH1", "TH2"]]
+    got = {tuple(sorted(r["objects"])): r["measured_mm"] for r in v["top"] if r["class"] == "HoleToHoleClearance"}
+    assert got[("TH1", "TH2")] == pytest.approx(0.2) and got[("A:via@21.200,0.000", "SL1")] == pytest.approx(0.05)
+    assert got[("A:via@10.000,0.700", "TH1")] == pytest.approx(0.25)
+    assert not [n for n in v.get("notes", []) if "pad holes" in n]
+
+
+def test_context_without_hole_columns_keeps_vias_only_and_notes_it(tmp_path):
+    cp, xp = write(tmp_path, _hole_nets(), CLEAN_PADS + [r[:9] for r in _hole_pads()])
+    v = copper_check.check_files([cp], [xp], top=50)
+    assert not [r for r in v["top"] if r["class"] == "HoleToHoleClearance"]
+    note = [n for n in v.get("notes", []) if n.startswith("HoleToHoleClearance:")]
+    assert len(note) == 1 and "3 through-hole pads" in note[0] and "pad holes" in note[0]
+
+
+def test_routing_context_pad_rows_carry_the_hole_with_units():
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbRoutingPathActions.cs").read_text()
+    cols = '"size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm", "hole_rotation_deg", "plated", "hole_shape"'
+    assert cols in src
+    assert "GetState_HoleSize()" in src and "GetState_HoleWidth()" in src and "Internal_GetState_HoleType()" in src

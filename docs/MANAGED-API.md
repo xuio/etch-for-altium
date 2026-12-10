@@ -3069,7 +3069,9 @@ with `include_pours`; internal-plane copper is not checked.
 
 `pcb.routing.context` pad rows now carry `size_x`/`size_y` as the copper extent along the board axes (rotation
 applied; for rotations that are not a multiple of 90 degrees, the bounding box of the rotated pad), plus `rotation`
-(absolute, degrees) and `shape` (`round` or `rect`). A pad name used by several pads of one component (for example the
+(absolute, degrees) and `shape` (`round` or `rect`), and the drilled hole of a through-hole pad: `hole_mm` (diameter or
+slot width), `hole_width_mm` (slot length, slots only), `hole_rotation_deg` (relative to the pad), `plated` and
+`hole_shape` (`round`, `square` or `slot`); these five are null on a pad without a hole (SMD). A pad name used by several pads of one component (for example the
 shell or VBUS pads of a USB-C receptacle) gets `#1`, `#2`, ... on every copy in board order (x, then y), and the
 context lists a warning; `etch pcb route plan` refuses the plain ref and names the copies. When a path ends on the
 corner point of another path of its net that a `miter_mm` chamfer removed, the plan moves that end onto the chamfer
@@ -3725,6 +3727,17 @@ Physical construction is split per concern: `pcb.stackup.apply`,
 `pcb.impedance.apply`, `pcb.rules.apply`, `pcb.board_shape.apply` and
 `pcb.cutouts.apply` (`generated/actions.json` lists each request's params). `pcb.eco_from_schematic` is separate so schematic import
 can preserve routing and placement independently of physical construction.
+
+Per-layer Width values (RULES-LAYERWIDTH): a `width` rule takes `properties.layers`, a non-empty array of
+`{layer, min, preferred, max}`. `layer` is a board layer name or TOPLAYER/BOTTOMLAYER/MIDLAYERn (native layer id);
+the lengths are unit strings (a bare number is `BARE_LENGTH`), each optional (an absent one keeps the layer's value).
+With `layers`, `min_nm`/`preferred_nm`/`max_nm` are optional; layers not named keep their values. The values are
+written through the native per-layer setters of the width constraint (never a .rul edit). Refusals before the
+backup: `WIDTH_LAYERS_INVALID` (shape), `WIDTH_LAYER_NOT_SIGNAL` (plane or non-copper layer; details.signal_layers),
+`PCB_LAYER_NOT_FOUND`, `DUPLICATE_LAYER`, `RULE_VALUE_OUT_OF_RANGE` (min <= preferred <= max per layer). The reply
+carries `layer_widths`: every signal layer's min/preferred/max after close/reopen; a layer that differs from the
+expected values (named ones as asked, the others as before) is `RULE_READBACK_MISMATCH`. `pcb.rules.export` still
+reads the first layer's width only.
 
 `pcb.rules.apply` also writes the mask and silk manufacturing rules: `minimum-solder-mask-sliver`
 (`min_sliver_nm`), `silk-to-solder-mask-clearance` (`gap_nm`, optional `clearance_to_exposed_copper`) and

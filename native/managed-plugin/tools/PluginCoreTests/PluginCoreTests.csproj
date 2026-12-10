@@ -24,6 +24,7 @@
     <Compile Include="..\..\src\Etch.Plugin\CmpLibCreateCore.cs" Link="CmpLibCreateCore.cs" />
     <Compile Include="..\..\src\Etch.Plugin\ProjectReopenSet.cs" Link="ProjectReopenSet.cs" />
     <Compile Include="..\..\src\Etch.Plugin\SchematicConstraintPlan.cs" Link="SchematicConstraintPlan.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\RuleLayerWidthPlan.cs" Link="RuleLayerWidthPlan.cs" />
   </ItemGroup>
   <Import Project="..\..\src\BuildIdentity.targets" />
 </Project>

@@ -124,6 +124,8 @@ CODES: dict[str, Entry] = {
     "SCH_ATTACH": (False, None, "the attach request is invalid (kind, net, side, stub); fix the arguments"),
     # pcb.query (PCBQUERY-ERRBOX1): AD26 answered the expression with its modal Error box (closed with OK)
     # pcb.rules.apply / design.pcb.apply / mcad rule scopes (B17FIX, H169/H170): refused before any change
+    "WIDTH_LAYERS_INVALID": (False, "describe", "width properties.layers is a non-empty array of {layer, min, preferred, max}; each entry names a layer and at least one length with a unit"),
+    "WIDTH_LAYER_NOT_SIGNAL": (False, None, "a Width rule has values only for signal layers; use a name from details.signal_layers"),
     "RULE_SCOPE_INVALID": (False, "describe", "AD26 rejects the normalized rule scope (line/char given); fix the scope"),
     "RULE_SCOPE_UNIT_REQUIRED": (False, "describe", "A region coordinate in a rule scope has no unit; give mm, mil, um or in"),
     "RULE_SCOPE_LENGTH_SYNTAX": (False, "describe", "A scope length is finer than 1 nm; give at most nanometre precision"),
