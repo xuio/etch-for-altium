@@ -246,6 +246,20 @@ keeps only its element count and hash. An `ACTION_DIALOG_UNKNOWN` error's
 `config/dialog-structural-identities.json` needs (its `fingerprint_sha256` is the
 alias); a `redacted` one has to be captured on the host.
 
+**Invoked control.** A handled declared dialog records the control the action
+driver pressed as `invoked_control` (on the driver's dialog event, and in action
+journals/receipts that list `governed_dialogs`): `name` (the control's own label;
+always equal to the declared control text, a differing live label is never
+recorded), `automation_id` (UI Automation id, or the Win32 control id; null when
+empty), `control_type` (UI Automation control type; null for Win32 children),
+`control_class`, `matched_by` (`uia-name` or `window-text`) and `activation` (the
+declared `ControlActivation`). A `delegated-active-action` incident written by the
+dialog monitor carries `invoked_control` with `matched_by` `declared-allow-list`:
+the single control the matched per-action allow-list declares, which the action
+driver owns (null when the matched entries declare more than one control). The
+incident is written at delegation time, before the press; the driver's own record
+is the proof that the press happened. No other window text is recorded.
+
 An action that deliberately opens a native dialog declares it up front with
 `ActionDialogPolicy.Start(action, allowList, timeout)`. Each entry names one
 audited structural identity and one control by exact class and caption (unique
@@ -2255,7 +2269,12 @@ widen what a request may do.
   pressed by UI Automation Invoke, so `answer` is the button's accessibility
   name, `No` or `Yes`; `asked` is true whenever the modal was matched, also on
   a failed attempt). Any other modal, or this one with a changed
-  fingerprint, still hard-stops.
+  fingerprint, still hard-stops. Journal and receipt also carry
+  `governed_dialogs`: one entry per declared dialog the run met
+  (`identity_alias`, `dialog_class`, declared `dialog_title`,
+  `fingerprint_sha256`, `status`, `completed_utc`, `invoked_control`), so the
+  pressed button (for example `OK` on "Results From Net/Pin Optimization") is
+  quotable.
 - `design.pin_swap_option.set`: sets the PCB component's native
   `EnablePinSwapping` on disposable candidates and, with `pad_swap_ids`
   (`[{designator, pad, swap_id_pad?, swap_id_part?}]`), the per-pad swap IDs

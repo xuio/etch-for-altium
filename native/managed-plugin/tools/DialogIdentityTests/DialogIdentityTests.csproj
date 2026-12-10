@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\Etch.Plugin\DialogStructuralIdentity.cs" Link="DialogStructuralIdentity.cs" />
     <Compile Include="..\..\src\Etch.Plugin\DialogTextMatch.cs" Link="DialogTextMatch.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\DialogInvokedControl.cs" Link="DialogInvokedControl.cs" />
     <EmbeddedResource Include="..\..\..\..\config\dialog-structural-identities.json" LogicalName="Etch.DialogStructures.json" />
   </ItemGroup>
 </Project>
