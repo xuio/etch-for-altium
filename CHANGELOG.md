@@ -22,6 +22,12 @@ which always share one version number.
   `rollback` receipt (`expected_sha256`, `restored_sha256`, `byte_exact`). Any other value is `400
   INVALID_FIELD_VALUE`. Every hash-bound PCB hole/via apply (via types, counterholes) now checks that the restored
   file hashes to `expected_sha256`; a mismatch is `500 ROLLBACK_FAILED` instead of a clean rollback.
+
+- Variant apply fault point after the native save (VARIANT-APPLY-SAVE-FAULT): `design.variant.apply` accepts the
+  test-only `fault_after: "save"` (after `DoSafeFileSave` + seal, before close/reopen) and rolls back byte-exact;
+  any other `fault_after` than a positive setter count or `"save"` is `400 FAULT_AFTER_INVALID`. Native-save rollback
+  (apply and delete) also removes top-level directories the operation created that are empty at rollback, such as
+  an empty `History` folder (VARIANT-DELETE-HISTORY-DIR); the journal lists them in `removed_directories`.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
@@ -287,6 +293,20 @@ which always share one version number.
 - `design.workspace.apply` refuses an operator workspace without its own file on disk (P10-FIX2):
   `OPERATOR_WORKSPACE_UNSAVED` (409) before any change, instead of restoring from the journal backup copy and
   leaving that copy as Altium's current workspace.
+- `design.variant.delete` / `delete_plan`: `expected_project_sha256` and `expected_plan_hash` accept bare lower-case
+  hex like other actions (normalised to `sha256:<hex>`) instead of `HASH_INVALID` (VARIANT-DELETE-HASH-PREFIX).
+- `design.variant.apply` and `design.variant.delete` declare the files the native save writes: a created or changed
+  `<stem>.PrjPCBStructure` and new `History\*.Zip` files are listed in the receipt's `native_save_files`
+  (`path`, `sha256`, `rule`, `change`) instead of failing delete with `VARIANT_DELETE_UNRELATED_FILE_CHANGE`
+  (VARIANT-APPLY-STRUCTURE-FILE, VARIANT-RECEIPT-HISTORY-ZIP). Any other created, changed or removed file in the
+  project folder still fails (new for apply: `VARIANT_APPLY_UNRELATED_FILE_CHANGE`, rolled back).
+- Variant apply/delete rollback returns the native-save files to the pre-op snapshot: a changed
+  `<stem>.PrjPCBStructure` is restored from bytes kept before the op, a created one and new `History\*.Zip` files are
+  deleted (`native_save_rollback`: `restored`, `deleted`, `unrelated_clean`). Delete no longer ends in
+  `VARIANT_ROLLBACK_FAILED` when the failed save had changed an existing structure file, and a rolled-back apply
+  leaves no structure/history files behind. Unrelated changes are never touched by rollback.
+- Docs: the native save rewrites the whole `.PrjPcb` on variant apply/delete (VARIANT-ROUNDTRIP-RESERIALIZE,
+  accepted behaviour).
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

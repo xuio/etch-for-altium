@@ -42,11 +42,9 @@ internal static class VariantDeleteActions
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "project_path"));
         var targetUid = Required(parameters, "variant_uid");
-        var expected = Required(parameters, "expected_project_sha256");
-        RequireQualified(expected, "expected_project_sha256");
+        var expected = Qualify(Required(parameters, "expected_project_sha256"), "expected_project_sha256");
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
-        var expectedPlan = Required(parameters, "expected_plan_hash");
-        RequireQualified(expectedPlan, "expected_plan_hash");
+        var expectedPlan = Qualify(Required(parameters, "expected_plan_hash"), "expected_plan_hash");
         var requestPath = config.RequireAllowedPath(Required(parameters, "approval_request_path"));
         var ledgerPath = config.RequireAllowedPath(Required(parameters, "approval_ledger_path"));
         int? hint = parameters.TryGetProperty("navigation_right_keys", out var hintValue) && hintValue.ValueKind != JsonValueKind.Null ? hintValue.GetInt32() : null;
@@ -74,6 +72,8 @@ internal static class VariantDeleteActions
         var siblings = Directory.GetFiles(folder).Where(file => !file.Equals(path, StringComparison.OrdinalIgnoreCase))
             .ToDictionary(file => file, file => Qualified(File.ReadAllBytes(file)), StringComparer.OrdinalIgnoreCase);
         var sidecars = new[] { path + "Variants", Path.ChangeExtension(path, ".Annotation") };
+        // Folder snapshot (top-level files + History\*.Zip) for the native-save receipt check after reopen.
+        var folderBefore = ProjectFolderSnapshot.Capture(path);
         foreach (var file in siblings.Keys.Append(path))
             if (IClientHelper.GetDocumentByPath(client, file) is { } open && open.GetModified())
                 throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", file);
@@ -130,7 +130,7 @@ internal static class VariantDeleteActions
             var expectedAfter = new JsonArray(censusBefore.Where(value => !string.Equals(value?["unique_id"]?.GetValue<string>(), targetUid, StringComparison.OrdinalIgnoreCase)).Select(value => value?.DeepClone()).ToArray());
             if (!JsonNode.DeepEquals(censusAfter, expectedAfter))
                 throw new ApiException(422, "VARIANT_DELETE_READBACK_MISMATCH", "Reopened variant census is not the original census without the target.", new { expected = expectedAfter, actual = censusAfter });
-            RequireSiblingsUnchanged(siblings, sidecars, folder, path);
+            var nativeSave = RequireSiblingsUnchanged(folderBefore, path);
             Fault(fault, "reopen");
             var consumption = new JsonObject
             {
@@ -140,7 +140,8 @@ internal static class VariantDeleteActions
                 ["variant_uid"] = targetUid,
                 ["plan_hash"] = expectedPlan,
                 ["native_sha256_before"] = before,
-                ["native_sha256_after"] = after
+                ["native_sha256_after"] = after,
+                ["native_save_files"] = nativeSave.DeclaredJson()
             };
             ApprovalAttributionActions.Attach(consumption, attribution);
             consumption["content_hash"] = ProviderDocuments.QualifiedHash(consumption);
@@ -168,6 +169,7 @@ internal static class VariantDeleteActions
                 save_route = "RT_Workspace.IWorkspace.DM_SaveSingleDocument(project, \"\")",
                 backup_path = backup,
                 siblings_unchanged = siblings.Count,
+                native_save_files = nativeSave.DeclaredJson(),
                 authority = "exact electrical-risk approval tuple bound to a same-state re-plan (project bytes, target UID/description, census, guards); Altium Variant Management UI (declared Edit description check, Delete, Yes, OK; UI Automation Invoke), native standard save, close/reopen/compile census readback, byte-exact rollback"
             };
             return InspectionArtifacts.Complete(parameters, result);
@@ -177,7 +179,7 @@ internal static class VariantDeleteActions
         catch (Exception error)
         {
             object rollback;
-            try { rollback = Rollback(client, workspace, path, original, before, censusBefore, siblings, sidecars, folder); }
+            try { rollback = Rollback(client, workspace, path, original, before, censusBefore, siblings, sidecars, folder, folderBefore); }
             catch (Exception rollbackError)
             {
                 throw new ApiException(500, "VARIANT_ROLLBACK_FAILED", "Variant delete and its byte-exact rollback both failed.", new { phase, error = error.Message, code = (error as ApiException)?.Code, rollback_error = rollbackError.Message, backup_path = backup });
@@ -210,8 +212,7 @@ internal static class VariantDeleteActions
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "project_path"));
         var targetUid = Required(parameters, "variant_uid");
-        var expected = Required(parameters, "expected_project_sha256");
-        RequireQualified(expected, "expected_project_sha256");
+        var expected = Qualify(Required(parameters, "expected_project_sha256"), "expected_project_sha256");
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
         if (!File.Exists(path) || !path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", path);
@@ -328,10 +329,14 @@ internal static class VariantDeleteActions
         return new(request["content_hash"]!.GetValue<string>(), ledger["content_hash"]!.GetValue<string>(), ledger["approved_by"]!.GetValue<string>());
     }
 
-    private static void RequireQualified(string value, string name)
+    /// <summary>An expected hash in either printed form (bare hex or "sha256:" + hex, any case, like every other
+    /// hash-bound action) as "sha256:" + lower-case hex; anything that is not a SHA-256 is HASH_INVALID.</summary>
+    private static string Qualify(string value, string name)
     {
-        if (value.Length != 71 || !value.StartsWith("sha256:", StringComparison.Ordinal) || !value[7..].All(char.IsAsciiHexDigit))
+        var bare = Etch.ProviderData.FileSha256.Bare(value);
+        if (bare.Length != 64 || !bare.All(char.IsAsciiHexDigit))
             throw new ApiException(400, "HASH_INVALID", name);
+        return "sha256:" + bare;
     }
 
     /// <summary>Open Variant Management for the current project and drive the declared chain:
@@ -518,12 +523,15 @@ internal static class VariantDeleteActions
         return outJobs;
     }
 
-    private static object Rollback(IClient client, IWorkspace workspace, string path, byte[] original, string before, JsonArray? censusBefore, Dictionary<string, string> siblings, string[] sidecars, string folder)
+    private static object Rollback(IClient client, IWorkspace workspace, string path, byte[] original, string before, JsonArray? censusBefore, Dictionary<string, string> siblings, string[] sidecars, string folder, ProjectFolderSnapshot.Snapshot folderBefore)
     {
         Close(client, workspace, path, siblings.Keys);
         File.WriteAllBytes(path, original);
         if (Qualified(File.ReadAllBytes(path)) != before)
             throw new IOException("Restored project hash mismatch.");
+        // Native-save files back to the pre snapshot first (changed structure file from kept bytes, created structure/History
+        // zips deleted), so a save that changed an existing .PrjPCBStructure no longer fails the sibling check below.
+        var nativeSave = ProjectFolderSnapshot.Restore(folderBefore, path);
         // Never delete: a sidecar Altium created during the failed attempt is moved aside.
         var quarantined = new List<string>();
         foreach (var file in sidecars.Where(value => File.Exists(value) && !siblings.ContainsKey(value)))
@@ -538,15 +546,19 @@ internal static class VariantDeleteActions
         var censusEqual = censusBefore is null || JsonNode.DeepEquals(census, censusBefore);
         if (!censusEqual || changed.Length != 0)
             throw new IOException("Rollback verification failed: census_equal=" + censusEqual + ", changed siblings=" + string.Join(",", changed));
-        return new { rollback_verified = true, project_sha256 = before, census_equal = censusBefore is not null, quarantined, siblings_unchanged = siblings.Count };
+        return new { rollback_verified = true, project_sha256 = before, census_equal = censusBefore is not null, quarantined, siblings_unchanged = siblings.Count, native_save_rollback = nativeSave.ToJson() };
     }
 
-    private static void RequireSiblingsUnchanged(Dictionary<string, string> siblings, string[] sidecars, string folder, string path)
+    /// <summary>
+    /// Native save may create/change &lt;stem&gt;.PrjPCBStructure and create History\*.Zip (declared in the receipt with
+    /// hashes); any other created, changed or removed top-level or History zip file is an unrelated change.
+    /// </summary>
+    private static ProjectFolderSnapshot.Outcome RequireSiblingsUnchanged(Dictionary<string, string> folderBefore, string path)
     {
-        var changed = siblings.Where(pair => !File.Exists(pair.Key) || Qualified(File.ReadAllBytes(pair.Key)) != pair.Value).Select(pair => Path.GetFileName(pair.Key)).ToArray();
-        var created = Directory.GetFiles(folder).Where(file => !file.Equals(path, StringComparison.OrdinalIgnoreCase) && !siblings.ContainsKey(file)).Select(Path.GetFileName).ToArray();
-        if (changed.Length != 0 || created.Length != 0)
-            throw new ApiException(422, "VARIANT_DELETE_UNRELATED_FILE_CHANGE", "Files other than the project changed.", new { changed, created });
+        var outcome = ProjectFolderSnapshot.Compare(folderBefore, path);
+        if (!outcome.Clean)
+            throw new ApiException(422, "VARIANT_DELETE_UNRELATED_FILE_CHANGE", "Files other than the project changed.", new { changed = outcome.Changed, created = outcome.Created, removed = outcome.Removed });
+        return outcome;
     }
 
     private static IProject Open(IWorkspace workspace, string path)

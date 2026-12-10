@@ -1224,6 +1224,43 @@ static int Run(string[] args)
                     RestartRollbackCore.Append(ledger,new RestartRollbackCore.Entry(item["path"]!.GetValue<string>(),item["backup"]!.GetValue<string>(),item["pre_sha256"]?.GetValue<string>(),item["post_sha256"]!.GetValue<string>()));
                 Console.WriteLine(RestartRollbackCore.Restore(ledger).ToJsonString());return 0;
             }
+            case "project-folder-snapshot":
+            {
+                // Input: {project, ignore?:[abs paths], before?:{relative path: sha256}}: without "before" print the capture,
+                // with it print the native-save comparison (declared allowed files + unrelated changed/created/removed);
+                // with "rollback":[steps] capture, replay the steps, restore and print restored/deleted, pre/post captures and equal.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var project=raw["project"]!.GetValue<string>();
+                var ignore=(raw["ignore"] as JsonArray??[]).Select(value=>value!.GetValue<string>()).ToArray();
+                if(raw["rollback"] is JsonArray steps)
+                {
+                    // Rollback mode: capture, replay the steps ({op:"write",path,text}|{op:"delete",path}) as the native save, then restore.
+                    var pre=ProjectFolderSnapshot.Capture(project,ignore);
+                    foreach(var step in steps.OfType<JsonObject>())
+                    {
+                        var target=step["path"]!.GetValue<string>();
+                        if(step["op"]!.GetValue<string>()=="delete") File.Delete(target); else { Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.WriteAllText(target,step["text"]!.GetValue<string>()); }
+                    }
+                    var restore=ProjectFolderSnapshot.Restore(pre,project,ignore);
+                    var post=ProjectFolderSnapshot.Capture(project,ignore);
+                    JsonObject Json(IEnumerable<KeyValuePair<string,string>> pairs){var value=new JsonObject();foreach(var (path,hash) in pairs.OrderBy(pair=>pair.Key,StringComparer.Ordinal)) value[path]=hash;return value;}
+                    var report=restore.ToJson();
+                    report["pre"]=Json(pre);report["post"]=Json(post);
+                    JsonArray Dirs(ProjectFolderSnapshot.Snapshot value)=>new(value.Directories.Order(StringComparer.Ordinal).Select(name=>(JsonNode?)name).ToArray());
+                    report["pre_directories"]=Dirs(pre);report["post_directories"]=Dirs(post);
+                    report["equal"]=pre.Count==post.Count&&pre.All(pair=>post.TryGetValue(pair.Key,out var hash)&&hash==pair.Value)&&pre.Directories.SetEquals(post.Directories);
+                    report["outcome"]=new JsonObject{["changed"]=new JsonArray(restore.Outcome.Changed.Select(value=>(JsonNode?)value).ToArray()),["created"]=new JsonArray(restore.Outcome.Created.Select(value=>(JsonNode?)value).ToArray()),["removed"]=new JsonArray(restore.Outcome.Removed.Select(value=>(JsonNode?)value).ToArray())};
+                    Console.WriteLine(report.ToJsonString());return 0;
+                }
+                if(raw["before"] is not JsonObject before)
+                {
+                    var capture=new JsonObject();
+                    foreach(var (path,hash) in ProjectFolderSnapshot.Capture(project,ignore).OrderBy(pair=>pair.Key,StringComparer.Ordinal)) capture[path]=hash;
+                    Console.WriteLine(capture.ToJsonString());return 0;
+                }
+                var outcome=ProjectFolderSnapshot.Compare(before.ToDictionary(pair=>pair.Key,pair=>pair.Value!.GetValue<string>()),project,ignore);
+                Console.WriteLine(new JsonObject{["clean"]=outcome.Clean,["declared"]=outcome.DeclaredJson(),["changed"]=new JsonArray(outcome.Changed.Select(value=>(JsonNode?)value).ToArray()),["created"]=new JsonArray(outcome.Created.Select(value=>(JsonNode?)value).ToArray()),["removed"]=new JsonArray(outcome.Removed.Select(value=>(JsonNode?)value).ToArray())}.ToJsonString());return 0;
+            }
             case "restart-rollback-summary":
                 Console.WriteLine(RestartRollbackCore.Summary(ProviderDocuments.Read(Required(options,"input"))).ToJsonString());return 0;
             case "restart-rollback-track":

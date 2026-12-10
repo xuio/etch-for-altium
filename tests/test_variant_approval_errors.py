@@ -48,7 +48,7 @@ def test_shared_mapping_is_typed_409_with_path_details():
 def test_delete_reuses_the_shared_mapping_instead_of_its_own():
     assert "private static JsonObject ReadDocument(" not in DELETE and "private static T Core<T>(" not in DELETE
     assert '"VARIANT_APPROVAL_INVALID"' not in DELETE
-    verify = _between(DELETE, "private static ApprovedPlan RequireApprovedPlan(", "private static void RequireQualified(")
+    verify = _between(DELETE, "private static ApprovedPlan RequireApprovedPlan(", "private static string Qualify(")
     for call in ("VariantApprovalInputs.Read(planPath)", "VariantApprovalInputs.Read(requestPath)", "VariantApprovalInputs.Read(ledgerPath)",
                  "VariantApprovalInputs.Core(() => VariantPlanCore.RequireApprovalLedger(ledger, request))"):
         assert call in verify

@@ -47,6 +47,10 @@ internal static class VariantStateActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "design.variant.apply params", "project_path", "desired_bundle_path", "observed_bundle_path", "plan_path", "approval_request_path", "approval_ledger_path", "approval_path", "attribution_ledger_path", "expected_plan_hash", "journal_path", "receipt_path", "fault_after", "artifact_path");
+        // Test-only fault point: a positive setter count, or "save" (after the native save, before close/reopen).
+        var faultAfter = JsonFields.String(parameters, "fault_after");
+        if (faultAfter is not null && faultAfter != "save" && !(int.TryParse(faultAfter, out var faultCount) && faultCount > 0))
+            throw new ApiException(400, "FAULT_AFTER_INVALID", "fault_after must be a positive setter count or \"save\".");
         var input = Inputs(parameters);
         var config = ServerConfig.Load();
         var expected = Required(parameters, "expected_plan_hash");
@@ -102,6 +106,9 @@ internal static class VariantStateActions
         var affected = operations.Select(value => Required(value, "address")).ToHashSet(StringComparer.Ordinal);
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
         var backup = journalPath + ".native.bak";
+        // Folder snapshot (top-level files + History\*.Zip; etch's own outputs ignored) for the native-save receipt check.
+        var etchOutputs = new[] { journalPath, backup, receiptPath, journalPath + ".applied.snapshot.json" };
+        var folderBefore = ProjectFolderSnapshot.Capture(input.ProjectPath, etchOutputs);
         { File.Copy(input.ProjectPath, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.ProjectPath, backup); }
         var journal = new JsonObject
         {
@@ -118,7 +125,6 @@ internal static class VariantStateActions
         };
         Stamp(journalPath, journal);
         var setters = 0;
-        var faultAfter = JsonFields.String(parameters, "fault_after");
         try
         {
             journal["status"] = "mutating";
@@ -126,6 +132,7 @@ internal static class VariantStateActions
             var currentBefore = ApplyResources(project, desired, operations, () => Fault(ref setters, faultAfter)).UniqueId;
             projectDocument.SetModified(true);
             { projectDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            SaveFault(faultAfter);
             CloseProject(input.ProjectPath);
             project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
             {
@@ -161,6 +168,9 @@ internal static class VariantStateActions
                     blockers = second["blockers"]?.DeepClone()
                 });
             RequireSourceHashes(sourceHashes);
+            var nativeSave = ProjectFolderSnapshot.Compare(folderBefore, input.ProjectPath, etchOutputs);
+            if (!nativeSave.Clean)
+                throw new ApiException(422, "VARIANT_APPLY_UNRELATED_FILE_CHANGE", "Files other than the project changed during the variant apply.", new { changed = nativeSave.Changed, created = nativeSave.Created, removed = nativeSave.Removed });
             var nativeAfter = QualifiedHash(input.ProjectPath);
             var receipt = new JsonObject
             {
@@ -177,6 +187,7 @@ internal static class VariantStateActions
                 ["current_variant_before"] = currentBefore,
                 ["current_variant_after"] = currentAfter,
                 ["source_document_churn"] = new JsonArray(),
+                ["native_save_files"] = nativeSave.DeclaredJson(),
                 ["setter_count"] = setters,
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
@@ -225,6 +236,8 @@ internal static class VariantStateActions
                 File.Copy(backup, input.ProjectPath, true);
                 if (QualifiedHash(input.ProjectPath) != nativeBefore)
                     throw new IOException("Restored project hash mismatch.");
+                // Native-save files back to the pre snapshot: changed structure file from kept bytes, created ones deleted.
+                journal["native_save_rollback"] = ProjectFolderSnapshot.Restore(folderBefore, input.ProjectPath, etchOutputs).ToJson();
                 _ = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
                 {
                     project_path = input.ProjectPath
@@ -538,6 +551,14 @@ internal static class VariantStateActions
             throw new ApiException(422, "VARIANT_FORCED_FAULT", "Deliberate variant setter fault.", new
             {
                 setters
+            });
+    }
+    private static void SaveFault(string? faultAfter)
+    {
+        if (faultAfter == "save")
+            throw new ApiException(422, "VARIANT_FORCED_FAULT", "Deliberate variant fault after the native save.", new
+            {
+                fault_after = "save"
             });
     }
     private static void Stamp(string path, JsonObject value)
