@@ -15,10 +15,15 @@ import re
 import sys
 from typing import Any
 
-from .core import Board, DesignError, Module, Net, Part, Pin
+from .core import Board, DesignError, Footprint, Library, Module, Net, Part, Pin, Symbol
 
 IR_SCHEMA = "etch.design.ir"
 IR_VERSION = 1
+BUNDLE_SCHEMA = "org.etch.library-bundle"
+BUNDLE_VERSION = "1.0.0"
+LINKS_SCHEMA = "org.etch.design-links"
+LINKS_VERSION = "1.0.0"
+_MAP_RE = re.compile(r"\(([^:()]+):([^()]*)\)")
 
 _FORBIDDEN_IMPORTS = {
     "asyncio", "builtins", "ctypes", "datetime", "glob", "http", "importlib", "io", "os", "pathlib", "random",
@@ -64,6 +69,19 @@ def lint_source(path: str) -> list[dict[str, Any]]:
 
 
 def _local_imports(path: str) -> list[str]:
+    """Sibling modules ``path`` imports, transitively (a parts file may import a library data file)."""
+    here = os.path.dirname(os.path.abspath(path))
+    seen: set[str] = set()
+    todo = _direct_imports(path)
+    while todo:
+        n = todo.pop()
+        if n not in seen:
+            seen.add(n)
+            todo += _direct_imports(os.path.join(here, n + ".py"))
+    return sorted(seen)
+
+
+def _direct_imports(path: str) -> list[str]:
     with open(path, encoding="utf-8") as fh:
         tree = ast.parse(fh.read(), filename=path)
     names = []
@@ -259,6 +277,8 @@ def compile_design(board: Board, *, source_root: str | None = None) -> dict[str,
             no_connects.append({"address": addr, "member": m})
             source_map[f"nc:{addr}"] = where(pin.nc_site)
 
+    libraries, links = _library_section(parts, designator, find)
+
     if findings:
         findings.sort(key=lambda f: (f["code"], f["message"]))
         raise DesignError("DESIGN_CHECK_FAILED", f"{len(findings)} offline check finding(s)", findings)
@@ -273,9 +293,9 @@ def compile_design(board: Board, *, source_root: str | None = None) -> dict[str,
             "value": p.value,
             "value_parsed": p.value_parsed,
             "comment": p.comment,
-            "symbol": p.symbol,
-            "footprint": p.footprint,
-            "library": p.library,
+            "symbol": p.symbol.name if isinstance(p.symbol, Symbol) else p.symbol,
+            "footprint": p.footprint.name if isinstance(p.footprint, Footprint) else p.footprint,
+            "library": p.symbol.library.name if isinstance(p.symbol, Symbol) else p.library,
             "params": dict(sorted(p.params.items())),
             "sheet": sheet_of[id(p)],
             "pins": {pin.number: pin.name for pin in p.all_pins()},
@@ -307,9 +327,111 @@ def compile_design(board: Board, *, source_root: str | None = None) -> dict[str,
         "no_connects": sorted(no_connects, key=lambda r: r["address"]),
         "hierarchy": hierarchy,
     }
+    if libraries:
+        ir["libraries"] = libraries
+        ir["links"] = links
     ir["content_hash"] = content_hash(ir)
     ir["source_map"] = dict(sorted(source_map.items()))
     return ir
+
+
+def _pin_map(implementation: dict[str, Any]) -> dict[str, list[str]] | None:
+    text = implementation.get("map_as_string")
+    if not text:
+        return None
+    return {a.strip(): [x.strip() for x in b.split(",") if x.strip()] for a, b in _MAP_RE.findall(str(text))}
+
+
+def _library_section(parts: list[tuple[Part, Module]], designator: dict[int, str],
+                     find: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """IR-2: library bundles from the Symbol/Footprint objects the parts use, link data, and the binding checks.
+
+    Checks: symbol pins = part pins; the symbol has an implementation for the footprint; every pin maps to a
+    footprint pad; one content per resource address; one kind/profile per library name.
+    """
+    libs: dict[str, Library] = {}
+    res: dict[str, dict[str, Any]] = {}
+    seen: dict[tuple[str, str], Any] = {}
+    links: dict[str, Any] = {}
+
+    def use(r: Symbol | Footprint, p: Part) -> None:
+        lib = r.library
+        old = libs.setdefault(lib.name, lib)
+        if old is not lib and (old.kind != lib.kind or old.layer_profile != lib.layer_profile):
+            find("LIBRARY_CONFLICT", f"library {lib.name!r} declared twice with different kind or layer_profile",
+                 lib.site)
+        key = (lib.name, r.address)
+        prev = seen.setdefault(key, r)
+        if prev is not r and prev.resource() != r.resource():
+            find("LIBRARY_RESOURCE_CONFLICT", f"{lib.name}:{r.address} declared twice with different content", r.site)
+        res.setdefault(lib.name, {})[r.address] = prev.resource()
+
+    for p, _m in parts:
+        sym, fp, addr = p.symbol, p.footprint, p.address or ""
+        is_sym, is_fp = isinstance(sym, Symbol), isinstance(fp, Footprint)
+        if not is_sym and not is_fp:
+            continue
+        if not (is_sym and is_fp):
+            find("LIBRARY_BINDING_INCOMPLETE", f"{addr} ({type(p).__name__}): declare both symbol and footprint as "
+                 f"Symbol/Footprint objects, or neither", p.site)
+            continue
+        assert isinstance(sym, Symbol) and isinstance(fp, Footprint)
+        use(sym, p)
+        use(fp, p)
+        cls = type(p).__name__
+        sym_pins = sorted((str(x.get("designator")), str(x.get("name"))) for x in sym.spec.get("primitives", [])
+                          if x.get("kind") == "pin")
+        part_pins = sorted((pin.number, pin.name) for pin in p.all_pins())
+        if sym_pins != part_pins:
+            diff = sorted(set(sym_pins) ^ set(part_pins))[:6]
+            find("SYMBOL_PINS_MISMATCH", f"{cls}: pins differ from symbol {sym.name} (number, name): {diff}", p.site)
+        impl = [i for i in sym.spec.get("implementations", []) if i.get("model_name") == fp.name]
+        pads = {str(x.get("designator")) for x in fp.spec.get("primitives", []) if x.get("kind") == "pad"}
+        if not impl:
+            find("FOOTPRINT_MODEL_UNBOUND", f"{cls}: symbol {sym.name} has no implementation for footprint {fp.name}",
+                 p.site)
+        else:
+            mapping = _pin_map(impl[0])
+            missing = set()
+            for n, _ in part_pins:
+                targets = mapping.get(n) if mapping is not None else [n]
+                if not targets or not set(targets) <= pads:
+                    missing.add(n)
+            missing = sorted(missing, key=_natural)
+            if missing:
+                find("PAD_MAP_INCOMPLETE", f"{cls}: pins {missing[:8]} have no pad in footprint {fp.name}", p.site)
+        links[addr] = {"designator": designator[id(p)], "symbol": sym.name, "schlib": sym.library.name,
+                       "footprint": fp.name, "pcblib": fp.library.name}
+
+    bundles: dict[str, Any] = {}
+    for name in sorted(libs):
+        lib = libs[name]
+        resources = [res[name][a] for a in sorted(res[name])]
+        b: dict[str, Any] = {"schema": BUNDLE_SCHEMA, "version": BUNDLE_VERSION, "library_kind": lib.kind,
+                             "library_name": name, "resources": resources}
+        if lib.kind == "PcbLib":
+            shas = sorted({str(x["model_sha256"]) for r in resources for x in r["spec"].get("primitives", [])
+                           if x.get("kind") == "component-body" and x.get("model_sha256")})
+            b["assets"] = [{"kind": "step", "path": f"{h}.step", "sha256": h} for h in shas]
+            if lib.layer_profile is not None:
+                b["layer_profile"] = lib.layer_profile
+        bundles[name] = b
+    return bundles, dict(sorted(links.items()))
+
+
+def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
+    """Splitter: the documents a compiled IR carries, by file name (library bundles + link data).
+
+    ``<library_name>.desired.json`` per library bundle and ``<board>.links.json`` (component address -> symbol,
+    SchLib, footprint, PcbLib, designator). Empty for an IR without Symbol/Footprint objects.
+    """
+    out: dict[str, Any] = {}
+    for name, bundle in sorted((ir.get("libraries") or {}).items()):
+        out[f"{name}.desired.json"] = bundle
+    if ir.get("libraries"):
+        out[f"{ir['board']}.links.json"] = {"schema": LINKS_SCHEMA, "version": LINKS_VERSION, "board": ir["board"],
+                                            "ir_content_hash": ir["content_hash"], "components": ir["links"]}
+    return out
 
 
 def compile_file(path: str) -> dict[str, Any]:

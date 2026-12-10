@@ -16,6 +16,14 @@ which always share one version number.
   check findings exit 1 with every finding; an unreadable source exits 2 (`DESIGN_SOURCE_UNREADABLE`). Unnamed nets
   get Altium's name `Net<designator>_<pin>` of the first member in natural order (C5 before C14), confirmed on Altium
   readback (`altium_auto_net_name`).
+- Design source library parts (1.9.0, IR-2B): `Library`, `Symbol` and `Footprint` hold library resources in the
+  existing `org.etch.library-bundle` resource form; a `Part` binds a Symbol and a Footprint together. The compiler
+  adds `libraries` (one bundle per library, resources sorted by address, PcbLib STEP assets from the bodies) and
+  `links` (instance path -> designator, symbol, SchLib, footprint, PcbLib) to the IR, and `etch design compile` splits
+  them next to the IR as `<library>.desired.json` + `<board>.links.json` (`--check` covers them). Offline checks:
+  SYMBOL_PINS_MISMATCH, FOOTPRINT_MODEL_UNBOUND, PAD_MAP_INCOMPLETE, LIBRARY_BINDING_INCOMPLETE,
+  LIBRARY_RESOURCE_CONFLICT. Sibling imports of a design source are linted transitively. BENCH1 parts now bind
+  `bench1_library.py`; the emitted bundles equal the BENCH1 library IR (`library-ir/`).
 - `dblib.create.apply` (gap LB1): creates a NEW local .DbLib through the public SDK (IClient.OpenNewDocument ->
   IDatabaseLibDocument.SetConnectionString with ACE OLEDB 16.0 on an existing Access file guarded by `if_hash`; mode
   `export_from_intlib` adds records through the IntLib export calls), saves, closes and reads it back through

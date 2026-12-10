@@ -128,6 +128,66 @@ def parse_value(text: str | int) -> dict[str, Any]:
     return {"text": text, "mantissa": mantissa, "exp10": exp10, "unit": "Ω" if unit in ("R", "Ω", "ohm") else unit}
 
 
+# ---------------------------------------------------------------- library (IR-2)
+
+
+class Library:
+    """One native library a design binds to: ``kind`` "SchLib" or "PcbLib" and its bundle ``library_name``.
+
+    A PcbLib may carry the bundle's ``layer_profile`` verbatim. Resources (Symbol, Footprint) name their Library;
+    the compiler emits one ``org.etch.library-bundle`` per Library from the resources the design's parts use.
+    """
+
+    def __init__(self, name: str, kind: str, *, layer_profile: dict[str, Any] | None = None):
+        if kind not in ("SchLib", "PcbLib"):
+            raise DesignError("LIBRARY_KIND", f"Library {name!r}: kind must be 'SchLib' or 'PcbLib', got {kind!r}")
+        if not isinstance(name, str) or not name:
+            raise DesignError("LIBRARY_NAME", "Library needs a non-empty name")
+        _reject_float(layer_profile, f"Library {name} layer_profile")
+        if layer_profile is not None and kind != "PcbLib":
+            raise DesignError("LIBRARY_KIND", f"Library {name!r}: layer_profile belongs to a PcbLib")
+        self.name, self.kind, self.layer_profile = name, kind, layer_profile
+        self.site = _caller_site()
+
+    def __repr__(self) -> str:
+        return f"Library({self.name!r}, {self.kind!r})"
+
+
+class _Resource:
+    kind = ""
+    lib_kind = ""
+
+    def __init__(self, library: Library, name: str, spec: dict[str, Any], *, address: str | None = None):
+        what = f"{type(self).__name__} {name!r}"
+        if not isinstance(library, Library) or library.kind != self.lib_kind:
+            raise DesignError("LIBRARY_KIND", f"{what}: needs a {self.lib_kind} Library, got {library!r}")
+        if not isinstance(name, str) or not name or not isinstance(spec, dict):
+            raise DesignError("LIBRARY_RESOURCE", f"{what}: needs a non-empty name and a spec dict")
+        _reject_float(spec, what)
+        self.library, self.name, self.spec = library, name, spec
+        self.address = address or f"{self.lib_kind.lower()}.{self.kind}.{name.lower()}"
+        self.site = _caller_site()
+
+    def resource(self) -> dict[str, Any]:
+        """The bundle resource (short form, as ``etch pull`` writes it)."""
+        return {"address": self.address, "kind": self.kind, "name": self.name, "spec": self.spec}
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self.library.name!r}, {self.name!r})"
+
+
+class Symbol(_Resource):
+    """A SchLib symbol in the library-bundle resource form: spec = description, implementations, primitives."""
+
+    kind, lib_kind = "symbol", "SchLib"
+
+
+class Footprint(_Resource):
+    """A PcbLib footprint in the library-bundle resource form: spec = description, primitives."""
+
+    kind, lib_kind = "footprint", "PcbLib"
+
+
 # ---------------------------------------------------------------- connectivity
 
 class Net:
@@ -196,8 +256,8 @@ class Part:
     """
 
     pins: tuple[tuple[str | int, str], ...] = ()
-    symbol: str | None = None
-    footprint: str | None = None
+    symbol: "str | Symbol | None" = None  # IR-2: a Symbol binds the symbol, its SchLib and the footprint model
+    footprint: "str | Footprint | None" = None
     library: str | None = None
     prefix: str = "U"
 

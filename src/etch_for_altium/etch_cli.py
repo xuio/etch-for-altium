@@ -413,8 +413,12 @@ def _snapshot_read(args: argparse.Namespace) -> int:
 
 
 def _design_compile(args: argparse.Namespace) -> int:
-    """``etch design compile``: a design source .py -> canonical project IR JSON, offline (no host, no Altium)."""
-    from .design import DesignError, canonical_bytes, compile_file
+    """``etch design compile``: a design source .py -> canonical project IR JSON, offline (no host, no Altium).
+
+    IR-2: when parts bind Symbol/Footprint objects, the splitter also writes one library bundle per library
+    (``<library>.desired.json``) and the link data (``<board>.links.json``) next to the IR.
+    """
+    from .design import DesignError, canonical_bytes, compile_file, split_documents
     try:
         ir = compile_file(str(args.source))
     except DesignError as exc:
@@ -423,19 +427,27 @@ def _design_compile(args: argparse.Namespace) -> int:
     except (OSError, SyntaxError, ImportError) as exc:
         ux.emit_error({"error": {"code": "DESIGN_SOURCE_UNREADABLE", "message": f"{args.source}: {exc}"}})
         return 2
-    data = canonical_bytes(ir) + b"\n"
+    files = {args.out: canonical_bytes(ir) + b"\n"}
+    for name, doc in split_documents(ir).items():
+        if args.out.parent / name == args.out:
+            ux.emit_error({"error": {"code": "DESIGN_CHECK_FAILED", "message": f"-o {args.out} collides with the split "
+                                     f"document {name}; choose another IR file name", "findings": []}})
+            return 1
+        files[args.out.parent / name] = canonical_bytes(doc) + b"\n"
     summary = {"out": str(args.out), "content_hash": ir["content_hash"], "parts": len(ir.get("parts") or {}),
-               "nets": len(ir.get("netlist") or [])}
+               "nets": len(ir.get("netlist") or []), "documents": sorted(p.name for p in files if p != args.out)}
     if args.check:
-        current = args.out.read_bytes() if args.out.is_file() else None
-        if current != data:
-            ux.emit_error({"error": {"code": "DESIGN_IR_STALE", "message": f"{args.out} is missing or differs from the "
-                                     f"compiled source; rerun without --check", "content_hash": ir["content_hash"]}})
+        stale = [str(p) for p, data in files.items() if (p.read_bytes() if p.is_file() else None) != data]
+        if stale:
+            ux.emit_error({"error": {"code": "DESIGN_IR_STALE", "message": f"{stale[0]} is missing or differs from the "
+                                     f"compiled source; rerun without --check", "content_hash": ir["content_hash"],
+                                     "stale": stale}})
             return 1
         _print({**summary, "check": "current"})
         return 0
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_bytes(data)
+    for path, data in files.items():
+        path.write_bytes(data)
     _print(summary)
     return 0
 
