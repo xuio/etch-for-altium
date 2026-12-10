@@ -65,8 +65,13 @@ def test_dfm_rule_kinds_are_written_and_read_back():
         assert f'case "{kind}":' in rules and setter in rules
         assert f'"{native}" => (object)new' in rules
         assert f'"{kind}" => {fields}' in rules
-    # Board Outline Clearance has a public getter only (no SetState_Gap in the SDK): it stays an unmanaged rule.
-    assert "eRule_BoardOutlineClearance" not in rules
+    # B14: Board Outline Clearance is written through the typed RT_PCB constraint (Altium.Edp.Interfaces SetState_Gap;
+    # the PCB.* wrapper has a getter only) and read back through the public PCB getter.
+    assert '["board-outline-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_BoardOutlineClearance")' in rules
+    assert 'case "board-outline-clearance":' in rules
+    assert '((RT_PCB.IPCB_BoardOutlineClearanceConstraint)(object)rule).SetState_Gap(Coord(p, "gap_nm"))' in rules
+    assert '"eRule_BoardOutlineClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_BoardOutlineClearanceConstraint)value).GetState_Gap()) }' in rules
+    assert '"board-outline-clearance" => ["gap_nm"]' in rules
     assert 'throw new ApiException(400, "RULE_VALUE_OUT_OF_RANGE", "acute-angle min_angle_degrees' in rules
     assert "if (!Etch.ProviderData.FileSha256.Matches(expected, input))" in rules
 

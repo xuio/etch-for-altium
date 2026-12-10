@@ -34,11 +34,15 @@ internal static class PcbRuleActions
         ["silk-to-solder-mask-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSolderMaskClearance"),
         ["silk-to-silk-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSilkClearance"),
         // Manufacturing (DFM) rules with public typed setters (IPCB_MinimumAnnularRing, IPCB_HoleToHoleClearanceRule,
-        // IPCB_CheckNetAntennaeRule, IPCB_AcuteAngle). Board Outline Clearance has no public setter and stays read-only.
+        // IPCB_CheckNetAntennaeRule, IPCB_AcuteAngle).
         ["minimum-annular-ring"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MinimumAnnularRing"),
         ["hole-to-hole-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_HoleToHoleClearance"),
         ["net-antennae"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_NetAntennae"),
         ["acute-angle"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_AcuteAngle"),
+        // B14: Board Outline Clearance. PCB.IPCB_BoardOutlineClearanceConstraint has a getter only; the typed
+        // RT_PCB constraint of the same shipped interop (Altium.Edp.Interfaces, as component-clearance and
+        // back-drilling) carries SetState_Gap.
+        ["board-outline-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_BoardOutlineClearance"),
         // Via and plane rules (IPCB_RoutingViaStyleRule, IPCB_PowerPlaneConnectStyleRule, IPCB_PowerPlaneClearanceRule).
         ["routing-via-style"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_RoutingViaStyle"),
         ["plane-connect"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_PowerPlaneConnectStyle"),
@@ -469,6 +473,9 @@ internal static class PcbRuleActions
             case "silk-to-silk-clearance":
                 ((PCB.IPCB_SilkToSilkClearanceRule)rule).SetState_SilkToSilkClearance(Coord(p, "gap_nm"));
                 break;
+            case "board-outline-clearance":
+                ((RT_PCB.IPCB_BoardOutlineClearanceConstraint)(object)rule).SetState_Gap(Coord(p, "gap_nm"));
+                break;
             case "minimum-annular-ring":
                 ((PCB.IPCB_MinimumAnnularRing)rule).SetState_Minimum(Coord(p, "min_nm"));
                 break;
@@ -557,6 +564,7 @@ internal static class PcbRuleActions
         "eRule_MinimumSolderMaskSliver" => (object)new { min_sliver_nm = Nm(((PCB.IPCB_MinimumSolderMaskSliverRule)value).GetState_MinSolderMaskSliver()) },
         "eRule_SilkToSolderMaskClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_SilkToSolderMaskClearanceRule)value).GetState_SilkToMaskGap()), clearance_to_exposed_copper = ((PCB.IPCB_SilkToSolderMaskClearanceRule)value).GetState_IsClearanceToExposedCopper() },
         "eRule_SilkToSilkClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_SilkToSilkClearanceRule)value).GetState_SilkToSilkClearance()) },
+        "eRule_BoardOutlineClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_BoardOutlineClearanceConstraint)value).GetState_Gap()) },
         "eRule_MinimumAnnularRing" => (object)new { min_nm = Nm(((PCB.IPCB_MinimumAnnularRing)value).GetState_Minimum()) },
         "eRule_HoleToHoleClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_HoleToHoleClearanceRule)value).GetState_Gap()), allow_stacked_micro_vias = ((PCB.IPCB_HoleToHoleClearanceRule)value).GetState_AllowStackedMicroVias() },
         "eRule_NetAntennae" => (object)new { tolerance_nm = Nm(((PCB.IPCB_CheckNetAntennaeRule)value).GetState_NetAntennaeTolerance()) },
@@ -643,6 +651,7 @@ internal static class PcbRuleActions
         "minimum-solder-mask-sliver" => ["min_sliver_nm"],
         "silk-to-solder-mask-clearance" => ["gap_nm", "clearance_to_exposed_copper"],
         "silk-to-silk-clearance" => ["gap_nm"],
+        "board-outline-clearance" => ["gap_nm"],
         "minimum-annular-ring" => ["min_nm"],
         "hole-to-hole-clearance" => ["gap_nm", "allow_stacked_micro_vias"],
         "net-antennae" => ["tolerance_nm"],
