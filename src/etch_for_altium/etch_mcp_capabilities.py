@@ -1649,6 +1649,12 @@ VERBS: dict[str, dict] = {
         "allow_locked": "value", "book": "input-path", "library": "input-path", "library_hashes": "input-path",
         "pcb": "value", "plan": "input-path", "project": "value", "target": "value", "template": "input-path",
     }, restricted='reuse apply'),
+    'reuse pcb-plan': _d('read', {"block": "input-path", "out": "output-path", "pcb": "input-path",
+                                  "placements": "input-path"}),
+    'reuse pcb-apply': _d('write-design', {
+        "allow_locked": "value", "dry_run": "value", "if_hash": "value", "pcb": "value", "plan": "input-path",
+        "receipt": "value",
+    }, restricted='reuse pcb-apply'),
     'evidence plan': _d('read', {"baseline": "input-path", "control_count": "value", "output": "output-path",
                                  "pcblib_state": "input-path", "schlib_state": "input-path"}),
     'evidence build': _d('read', {"output": "output-path", "request": "input-path"}),
