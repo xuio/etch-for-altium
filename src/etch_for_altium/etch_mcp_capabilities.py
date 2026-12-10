@@ -1107,7 +1107,7 @@ ACTIONS: dict[str, dict] = {
         "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
     }),
     'schematic.block.apply': _d('write-design', {
-        "allow_delete": "value", "allow_update": "value", "delete_stable_ids": "handle", "expected_sha256": "handle",
+        "allow_delete": "value", "allow_update": "value", "delete_stable_ids": "handle", "expected_sha256": "handle", "fault_after": "test-only",
         "instances": "value", "path": "design-doc",
     }),
     'schematic.block.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
@@ -1660,6 +1660,12 @@ VERBS: dict[str, dict] = {
                                  "out": "output-path", "page": "value", "pcb": "input-path"}),
     'reuse plan': _d('read', {"block": "input-path", "book": "input-path", "out": "output-path", "pcb": "input-path",
                               "placements": "input-path"}),
+    'device-sheet list': _d('read', {"host_map": "value", "project": "input-path"}),
+    'device-sheet plan': _d('read', {"at_nm": "value", "host_map": "value", "name": "value", "out": "output-path", "project": "input-path",
+                                     "sheet": "value", "size_nm": "value", "stable_id": "value", "target": "value",
+                                     "target_sha256": "value"}),
+    'device-sheet apply': _d('write-design', {"dry_run": "value", "if_hash": "value", "plan": "input-path",
+                                              "receipt": "value"}, restricted='device-sheet apply'),
     'reuse apply': _d('write-design', {
         "allow_locked": "value", "book": "input-path", "library": "input-path", "library_hashes": "input-path",
         "pcb": "value", "plan": "input-path", "project": "value", "target": "value", "template": "input-path",

@@ -33,8 +33,13 @@ internal static partial class ReusableBlockActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.block.apply params", "path", "expected_sha256", "instances", "allow_update", "delete_stable_ids", "allow_delete");
+        JsonFields.Only(parameters, "schematic.block.apply params", "path", "expected_sha256", "instances", "allow_update", "delete_stable_ids", "allow_delete", "fault_after");
         var path = RequirePath(parameters, "path", ".SchDoc");
+        // Test-only rollback canary (same pattern as project.options.apply / design.snippet.place.apply fault_after):
+        // "save" fails after the safe-save, "readback" after the exact close/reopen readback; both must roll back byte-exact.
+        var fault = JsonFields.String(parameters, "fault_after");
+        if (fault is not null and not ("save" or "readback"))
+            throw new ApiException(400, "SCHEMATIC_BLOCK_FAULT_INVALID", "fault_after must be save or readback.", new { fault_after = fault });
         var expected = RequiredString(parameters, "expected_sha256");
         if (parameters.TryGetProperty("instances", out var instancesValue) && instancesValue.ValueKind != JsonValueKind.Array)
             throw new ApiException(400, "INSTANCES_REQUIRED", "instances must be an array.");
@@ -125,6 +130,7 @@ internal static partial class ReusableBlockActions
             }
             document.SetModified(true);
             SchDocSave.Commit(document, path);
+            FaultAt(fault, "save");
             ClosePath(client, path);
             var reopened = IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", path);
             var reopenedSchematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(500, "SCHDOC_READBACK_FAILED", path);
@@ -138,6 +144,7 @@ internal static partial class ReusableBlockActions
             foreach (var stableId in deleted)
                 if (RootObjects(reopenedSchematic).Any(value => (value.GetState_UniqueId() ?? "").Equals(stableId, StringComparison.OrdinalIgnoreCase)))
                     throw new ApiException(422, "BLOCK_DELETE_READBACK_PRESENT", stableId);
+            FaultAt(fault, "readback");
             return new
             {
                 status = "applied",
@@ -191,6 +198,10 @@ internal static partial class ReusableBlockActions
         fileName.SetState_UniqueId(spec.StableId + ":file");
         fileName.SetState_Text(spec.FileName);
         fileName.SetState_OverrideDisplayString(spec.FileName);
+        // U04: a device-sheet symbol references a read-only SchDoc from a device-sheet folder by file name;
+        // the public SDK marks it through the symbol type (SCH.TSheetSymbolType).
+        if (spec.Mode == "device-sheet")
+            symbol.SetState_SymbolType((int)AltiumEnum.Value<SCH.TSheetSymbolType>("eSheetSymbolType_DeviceSheet"));
         // The factory leaves both labels at the sheet origin. Place them the
         // way Altium's interactive placement does: name just above the top-left
         // corner, file name just below the bottom-left corner.
@@ -271,9 +282,19 @@ internal static partial class ReusableBlockActions
             }
         }
         var kind = (SCH.TObjectId)symbol.Internal_GetState_ObjectId();
-        return new(symbol.GetState_UniqueId(), kind == AltiumEnum.Value<SCH.TObjectId>("eReuseSheetSymbol") ? "reusable-sheet" : "hierarchical-sheet", name, fileName,
+        var reuse = kind == AltiumEnum.Value<SCH.TObjectId>("eReuseSheetSymbol");
+        // U04: device sheet vs hierarchical sheet is the public SDK symbol type, read natively (not inferred from the file name).
+        var mode = SheetHierarchyPlan.ReadbackMode(reuse, reuse ? -1 : (int)symbol.Internal_GetState_SymbolType(),
+            (int)AltiumEnum.Value<SCH.TSheetSymbolType>("eSheetSymbolType_DeviceSheet"), (int)AltiumEnum.Value<SCH.TSheetSymbolType>("eSheetSymbolType_DesignItem"));
+        return new(symbol.GetState_UniqueId(), mode, name, fileName,
             NativeUnits.CoordToNanometers(location.X), NativeUnits.CoordToNanometers(location.Y), NativeUnits.CoordToNanometers(group.GetState_XSize()), NativeUnits.CoordToNanometers(group.GetState_YSize()),
             [.. entries.OrderBy(value => value.stable_id, StringComparer.Ordinal)], parameters);
+    }
+
+    private static void FaultAt(string? requested, string phase)
+    {
+        if (requested == phase)
+            throw new ApiException(422, "SCHEMATIC_BLOCK_FORCED_FAULT", "Forced rollback canary at " + phase);
     }
 
     private static void EnsureReadback(InstanceSpec spec, SheetSymbolReadback actual)
@@ -293,7 +314,7 @@ internal static partial class ReusableBlockActions
         JsonFields.Only(value, "schematic block instance", "stable_id", "mode", "name", "file_name", "at_nm", "size_nm", "parameters", "entries");
         var stableId = RequiredString(value, "stable_id");
         var mode = JsonFields.String(value, "mode") ?? "repeated-channel";
-        if (mode is not ("repeated-channel" or "explicit-instance" or "reusable-sheet"))
+        if (mode is not ("repeated-channel" or "explicit-instance" or "reusable-sheet" or "device-sheet"))
             throw new ApiException(400, "INVALID_BLOCK_MODE", mode);
         var at = Point(value, "at_nm");
         var size = Point(value, "size_nm");

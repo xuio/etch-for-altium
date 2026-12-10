@@ -53,6 +53,20 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DBLIB_SVN_REFUSED` | no | none: an SVN database library needs a repository checkout and credentials; etch reads local .DbLib files only |
 | `DBLIB_VAULT_REFUSED` | no | none: Workspace/vault database libraries need a sign-in; etch reads local .DbLib files only |
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `DEVICE_SHEET_AMBIGUOUS` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DEVICE_SHEET_CHANGED` | no | `etch_exec name={plan}` / `etch call {plan}` |
+| `DEVICE_SHEET_GEOMETRY_INVALID` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DEVICE_SHEET_HASH_INVALID` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DEVICE_SHEET_HOST_MAP_INVALID` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DEVICE_SHEET_HOST_PATH_UNMAPPED` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DEVICE_SHEET_IF_HASH_MISMATCH` | no | `etch_exec name={plan}` / `etch call {plan}` |
+| `DEVICE_SHEET_IN_PROJECT` | no | none: the design is not in the state this call needs; read message/details |
+| `DEVICE_SHEET_NOT_FOUND` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DEVICE_SHEET_PLAN_HASH_MISMATCH` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DEVICE_SHEET_PLAN_SCHEMA` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DEVICE_SHEET_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
+| `DEVICE_SHEET_PROJECT_NOT_FOUND` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DEVICE_SHEET_RECEIPT_MISMATCH` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `DRAFTSMAN_ANCHOR_NOT_FOUND` | no | none: move start_mm/end_mm onto a board-view point (outline vertex, pad or hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet |
 | `DRAFTSMAN_ANGULAR_LINES_PARALLEL` | no | none: move line1_mm/line2_mm onto two board-view lines that meet at an angle (not parallel, not the same line) |
 | `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |

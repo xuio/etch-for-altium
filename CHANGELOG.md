@@ -97,6 +97,25 @@ which always share one version number.
   `if_hash` matches with or without the `sha256:` prefix. Both report the previous and the new `.DsnWrk` in
   `resource_actuals.document_paths`; the job lifecycle expects exactly those to close / stay open (new lease
   ownership `job-retained-workspace`), any other close or open still fails `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`.
+- Device sheets, follow-up (U04, DEVSHEET2): `schematic.block.apply` readback (and every sheet-symbol readback built from
+  it) reports `mode: device-sheet` (or `design-item`) from the native SDK symbol type
+  (`SCH.ISch_SheetSymbol.Internal_GetState_SymbolType`), so a device sheet no longer reads back as `hierarchical-sheet`;
+  `schematic.block.apply` takes the test-only rollback canary `fault_after` (`save` | `readback`; refusals
+  `SCHEMATIC_BLOCK_FORCED_FAULT` -> `SCHEMATIC_BLOCK_APPLY_ROLLED_BACK`, `SCHEMATIC_BLOCK_FAULT_INVALID`);
+  `etch device-sheet list/plan --host-map HOST=LOCAL` maps the absolute host folder Altium writes in
+  `[DeviceSheetFolderN] Path` to a local folder (sealed into the plan); an unmapped host folder is reported
+  `host_only` and never resolved against the current directory (`DEVICE_SHEET_HOST_PATH_UNMAPPED`,
+  `DEVICE_SHEET_HOST_MAP_INVALID`).
+- Device sheets (U04): `etch device-sheet list <PrjPcb>` lists the project's `[DeviceSheetFolderN]` folders and their
+  SchDocs (lower-case sha256, `in_project` flag); `etch device-sheet plan` writes a sealed plan (schema
+  `org.etch.device-sheet-plan`, `plan_sha256` bound to the target SchDoc sha256 and the device sheet's sha256);
+  `etch device-sheet apply` needs `--receipt <plan_sha256>`, takes `--if-hash` and `--dry-run`, and places the symbol
+  through the hash-bound `schematic.block.apply`, whose new instance mode `device-sheet` sets the AD26 SDK symbol type
+  `eSheetSymbolType_DeviceSheet`. Refusals: `DEVICE_SHEET_PROJECT_NOT_FOUND`, `DEVICE_SHEET_HASH_INVALID`,
+  `DEVICE_SHEET_GEOMETRY_INVALID`, `DEVICE_SHEET_NOT_FOUND`, `DEVICE_SHEET_AMBIGUOUS`, `DEVICE_SHEET_IN_PROJECT`,
+  `DEVICE_SHEET_PLAN_SCHEMA`, `DEVICE_SHEET_PLAN_HASH_MISMATCH`, `DEVICE_SHEET_RECEIPT_MISMATCH`,
+  `DEVICE_SHEET_IF_HASH_MISMATCH`, `DEVICE_SHEET_PLAN_STALE`, `DEVICE_SHEET_CHANGED`. Workspace/vault device sheets
+  (`eSheetSymbolType_DesignItem`) need a sign-in and are not driven.
 
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
@@ -240,6 +259,7 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+- `etch device-sheet apply` is routed to the bridge (it stopped with `AssertionError(device-sheet apply)`).
 
 - Generators (GEN-REGEN-3PASS): `scripts/generate_action_schemas.py` read `generated/action-params.json`, which
   `scripts/generate_api_surface.py` writes, so running it first left `generated/action-schemas.json` stale until a
