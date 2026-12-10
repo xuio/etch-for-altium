@@ -20,74 +20,63 @@ number is refused (BARE_LENGTH). Internally integer nm; ``Sheet.objects()`` writ
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
-from .core import _LENGTH_NM, DesignError, Part, Pin, Symbol, _reject_float
+from ..etch_lengths import Length as _U1Length
+from ..etch_lengths import LengthError, parse_length
+from .core import _LENGTH_NM, DesignError, Part, Pin, Symbol
 
 # ---------------------------------------------------------------- typed lengths
 
-_LEN_RE = re.compile(r"^\s*([+-]?[0-9]+(?:\.[0-9]+)?)\s*(nm|um|mm|mil|in)\s*$")
+class Length(_U1Length):
+    """``etch_lengths.Length`` (U1, H170): exact integer nm; ``Length.of("100mil")``. Refusals raise
+    ``DesignError`` with the U1 codes (BARE_LENGTH, FLOAT_QUANTITY, LENGTH_SYNTAX, LENGTH_UNIT_UNKNOWN,
+    QUANTITY_PRECISION, LENGTH_OUT_OF_RANGE)."""
 
-
-class Length:
-    """An exact length in integer nm. Build it from a string with a unit: ``Length.of("100mil")``."""
-
-    __slots__ = ("nm",)
+    __slots__ = ()
 
     def __init__(self, nm: int):
-        if isinstance(nm, bool) or not isinstance(nm, int):
-            raise DesignError("BARE_LENGTH", f"Length(nm) needs an int nm, got {nm!r}")
-        self.nm = nm
+        with _design_errors():
+            super().__init__(nm)
 
     @classmethod
-    def of(cls, value: "Length | str") -> "Length":
+    def of(cls, value: Any) -> "Length":
         return length(value)
 
-    def __add__(self, other: "Length") -> "Length":
+    def __add__(self, other: Any) -> "Length":
         return Length(self.nm + length(other).nm)
 
-    def __sub__(self, other: "Length") -> "Length":
+    def __sub__(self, other: Any) -> "Length":
         return Length(self.nm - length(other).nm)
 
-    def __mul__(self, k: int) -> "Length":
-        if isinstance(k, bool) or not isinstance(k, int):
-            raise DesignError("BARE_LENGTH", f"a Length scales by an int only, got {k!r}")
-        return Length(self.nm * k)
+    def __mul__(self, k: Any) -> "Length":
+        with _design_errors():
+            return Length(_U1Length.__mul__(self, k).nm)
 
     __rmul__ = __mul__
 
     def __neg__(self) -> "Length":
         return Length(-self.nm)
 
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, Length) and other.nm == self.nm
 
-    def __hash__(self) -> int:
-        return hash(("Length", self.nm))
+@contextmanager
+def _design_errors() -> Iterator[None]:
+    """U1 ``LengthError`` -> ``DesignError`` with the same code, so design sources see one error type."""
+    try:
+        yield
+    except LengthError as e:
+        raise DesignError(e.code, str(e)) from None
 
-    def __repr__(self) -> str:
-        return f"Length({self.nm}nm)"
 
-
-def length(value: "Length | str", what: str = "length") -> Length:
-    """Parse a typed length. Strings need a unit (nm, um, mm, mil, in); bare ints and floats are refused."""
+def length(value: Any, what: str = "length") -> Length:
+    """Parse a typed length through ``etch_lengths.parse_length`` (U1): a string with a unit (nm, um, mm, mil, in)
+    or a Length; bare ints and floats are refused with the U1 codes."""
     if isinstance(value, Length):
         return value
-    _reject_float(value, what)
-    if isinstance(value, str):
-        m = _LEN_RE.match(value)
-        if not m:
-            raise DesignError("BARE_LENGTH", f"{what}: {value!r} needs a number with a unit (nm, um, mm, mil, in)")
-        try:
-            d = Decimal(m.group(1)) * _LENGTH_NM[m.group(2)]
-        except InvalidOperation:  # pragma: no cover - regex guarantees a number
-            raise DesignError("BARE_LENGTH", f"{what}: {value!r} is not a number") from None
-        if d != d.to_integral_value():
-            raise DesignError("QUANTITY_PRECISION", f"{what}: {value!r} is not a whole number of nm")
-        return Length(int(d))
-    raise DesignError("BARE_LENGTH", f"{what}: {value!r} has no unit; give a string such as '100mil' or a Length")
+    with _design_errors():
+        return Length(parse_length(value, what))
 
 
 Point = tuple[int, int]  # nm, sheet-absolute

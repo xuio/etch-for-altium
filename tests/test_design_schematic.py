@@ -140,16 +140,21 @@ def test_bench1_every_netlist_pin_end_is_a_contact_point():
 # ---------------------------------------------------------------- typed lengths (H170)
 
 def test_bare_numbers_and_floats_are_refused():
-    for bad in (100, "100", "mil"):
+    for bad in (100, "100"):
         with pytest.raises(DesignError) as e:
             length(bad)
         assert e.value.code == "BARE_LENGTH"
+    for bad, code in (("mil", "LENGTH_SYNTAX"), ("5 furlong", "LENGTH_UNIT_UNKNOWN"), ("1e3mm", "LENGTH_SYNTAX")):
+        with pytest.raises(DesignError) as e:
+            length(bad)
+        assert e.value.code == code  # U1 codes (etch_lengths)
     with pytest.raises(DesignError) as e:
         length(1.5)
     assert e.value.code == "FLOAT_QUANTITY"
     with pytest.raises(DesignError) as e:
         Length(1.0)
-    assert e.value.code == "BARE_LENGTH"
+    assert e.value.code == "FLOAT_QUANTITY"
+    assert length("1.5 mm") == Length(1_500_000)  # U1 string form allows a space before the unit
     with pytest.raises(DesignError) as e:
         pins(_symbol(), (100, 100))
     assert e.value.code == "BARE_LENGTH"
