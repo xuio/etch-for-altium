@@ -376,7 +376,6 @@ def test_schematic_probe_remove_deletes_only_on_the_supplied_add_baseline_and_re
     write = apply[apply.index("SchematicManagerOpen(client"):apply.index("catch (Exception error)")]
     assert "remaining == 0" not in write and "WriteAllText" not in apply
     assert "if (mode == WriteProbeRemove && MayDeleteConstraintsXml(baseline, ledger) && File.Exists(constraintsXml))" in write
-    assert write.index("DeleteConstraintsXml(client, constraintsXml);") < write.index("RestoreProjectDocuments(project, projectPath, baseline!.ProjectDocuments)")
     keep = _between(SOURCE, "internal static string? KeepReason(", "internal static string[] RestoreProjectDocuments(")
     for reason in ('"BASELINE_NOT_SUPPLIED"', '"CONSTRAINTS_XML_PREEXISTED"', '"COUNTER_INCONSISTENT"', '"REMAINING_DIFFERS_FROM_BASELINE"'):
         assert reason in keep, reason
@@ -426,3 +425,20 @@ def test_schematic_probe_remove_saves_the_project_natively_and_checks_what_the_d
     saved = _between(SOURCE, "internal static string[] SavedProjectDocuments(", "internal static void DeleteConstraintsXml(")
     assert "File.ReadLines(projectPath)" in saved and "DocumentPath=" in saved
     assert "File.Write" not in saved
+
+
+def test_schematic_probe_remove_takes_documents_off_the_project_before_closing_and_deleting_them():
+    # CSTRSCH24 (ffeb8341): Constraints.xml was closed and deleted first, so the removal no longer reached the
+    # project's saved document list; the save then wrote it back. Remove while the document is open, then delete, then save.
+    apply = _between(SOURCE, "internal static object SchematicProbeApply(", "catch (Exception error)")
+    write = apply[apply.index("SchematicManagerOpen(client"):]
+    take = write.index("documentsRemoved = RestoreProjectDocuments(project, projectPath, baseline!.ProjectDocuments);")
+    delete = write.index("DeleteConstraintsXml(client, constraintsXml);")
+    save = write.index("SaveRestoredProjectDocuments(project, projectPath, documentsRemoved);")
+    assert take < delete < save
+    restore = _between(SOURCE, "internal static string[] RestoreProjectDocuments(", "/// <summary>Saves the project after RestoreProjectDocuments")
+    assert "DoSafeFileSave" not in restore and "File.Delete" not in restore
+    assert '"PROJECT_DOCUMENT_NOT_SOURCE"' in restore
+    assert restore.index('"PROJECT_DOCUMENT_NOT_SOURCE"') < restore.index("project.DM_RemoveSourceDocument(full);")
+    saving = _between(SOURCE, "internal static string[] SaveRestoredProjectDocuments(", "internal static string[] SavedProjectDocuments(")
+    assert "project_sha256_before" in saving and "project_sha256_after" in saving

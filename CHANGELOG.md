@@ -19,6 +19,10 @@ which always share one version number.
 - `pcb.constraints.schematic_probe.apply` mode `remove` now saves the project file after it takes `Constraints.xml`
   off the project: before, the removal stayed in memory and the PrjPCB on disk still listed `Constraints.xml`. The
   saved file is checked; a leftover entry or a failed save fails with 422 `PROJECT_DOCUMENTS_NOT_SAVED` (rolled back).
+- `pcb.constraints.schematic_probe.apply` mode `remove` takes `Constraints.xml` off the project while it is still open,
+  then closes and deletes it, then saves the project: closing and deleting first left the entry in the saved PrjPCB
+  (CSTRSCH24). A leftover that is not a source document fails with 422 `PROJECT_DOCUMENT_NOT_SOURCE` (rolled back);
+  `PROJECT_DOCUMENTS_NOT_SAVED` details gain the PrjPCB hashes before and after the save.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

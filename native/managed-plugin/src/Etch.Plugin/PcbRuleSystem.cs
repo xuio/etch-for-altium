@@ -803,36 +803,47 @@ internal static class PcbRuleSystem
         : !exists ? "CONSTRAINTS_XML_ABSENT" : null;
 
     /// <summary>Takes the documents add_width put into the project (Constraints.xml, ActiveBOM.VirtualBOM) off it with the
-    /// native IProject.DM_RemoveSourceDocument and saves the project; fails when the declared list still differs.</summary>
+    /// native IProject.DM_RemoveSourceDocument while they are still open and on disk; fails when one is not a source
+    /// document or the declared list still differs. Nothing is saved here (SaveRestoredProjectDocuments does).</summary>
     internal static string[] RestoreProjectDocuments(IProject project, string projectPath, string[] before)
     {
         var extra = Enumerable.Range(0, project.DM_LogicalDocumentCount())
             .Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
             .Where(full => full is not null && !before.Contains(Path.GetFileName(full), StringComparer.OrdinalIgnoreCase))
             .Select(full => full!).ToArray();
+        // CSTRSCH24 (ffeb8341): a document that is not a source document cannot be removed and would be saved back.
+        var notSource = extra.Where(full => project.DM_IndexOfSourceDocument(full) < 0).ToArray();
+        if (notSource.Length > 0)
+            throw new ApiException(422, "PROJECT_DOCUMENT_NOT_SOURCE", projectPath, new { extra, not_source = notSource });
         foreach (var full in extra)
-            if (project.DM_IndexOfSourceDocument(full) >= 0)
-                project.DM_RemoveSourceDocument(full);
+            project.DM_RemoveSourceDocument(full);
         var after = ProjectDocuments(project);
         if (!after.SequenceEqual(before, StringComparer.OrdinalIgnoreCase))
             throw new ApiException(422, "PROJECT_DOCUMENTS_NOT_RESTORED", projectPath, new { before, after, extra });
-        var removed = extra.Select(Path.GetFileName).Select(name => name!).ToArray();
+        return extra.Select(Path.GetFileName).Select(name => name!).ToArray();
+    }
+
+    /// <summary>Saves the project after RestoreProjectDocuments and the Constraints.xml delete: the project's own server
+    /// document (DXP.IServerDocument.DoSafeFileSave, no dialog), then checks what the saved file declares; any leftover
+    /// fails the write so the caller rolls the folder back.</summary>
+    internal static string[] SaveRestoredProjectDocuments(IProject project, string projectPath, string[] removed)
+    {
         if (removed.Length == 0)
             return removed;
-        // CSTRSCH20: the conditional save left the removal in memory only (PrjPCB on disk still listed Constraints.xml).
-        // Save the project's own server document unconditionally (DXP.IServerDocument.DoSafeFileSave, no dialog) and
-        // check what the saved file declares; any leftover fails the write so the caller rolls the folder back.
         var server = IProjectHelper.DM_ServerDocument(project)
             ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
+        var shaBefore = Sha256(projectPath);
         var modifiedBefore = server.GetModified();
         server.SetModified(true);
         var saved = Etch.ProviderData.RestartRollbackCore.Sealed(server.DoSafeFileSave(""));
         var modifiedAfter = server.GetModified();
+        var shaAfter = Sha256(projectPath);
         var onDisk = SavedProjectDocuments(projectPath);
         var stale = removed.Where(name => onDisk.Contains(name, StringComparer.OrdinalIgnoreCase)).ToArray();
         if (!saved || modifiedAfter || stale.Length > 0)
             throw new ApiException(422, "PROJECT_DOCUMENTS_NOT_SAVED", projectPath,
-                new { saved, modified_before = modifiedBefore, modified_after = modifiedAfter, on_disk = onDisk, stale });
+                new { saved, modified_before = modifiedBefore, modified_after = modifiedAfter, on_disk = onDisk, stale,
+                      project_sha256_before = shaBefore, project_sha256_after = shaAfter, server_file = server.GetFileName() });
         return removed;
     }
 
@@ -933,9 +944,11 @@ internal static class PcbRuleSystem
             remainingAfterClose = ManagerConstraintTotal(FlattenedManager(project));
             if (mode == WriteProbeRemove && MayDeleteConstraintsXml(baseline, ledger) && File.Exists(constraintsXml))
             {
+                // CSTRSCH24: off the project while still open, then close + delete, then save the project.
+                documentsRemoved = RestoreProjectDocuments(project, projectPath, baseline!.ProjectDocuments);
                 DeleteConstraintsXml(client, constraintsXml);
                 constraintsXmlDeleted = true;
-                documentsRemoved = RestoreProjectDocuments(project, projectPath, baseline!.ProjectDocuments);
+                SaveRestoredProjectDocuments(project, projectPath, documentsRemoved);
             }
         }
         catch (Exception error)
