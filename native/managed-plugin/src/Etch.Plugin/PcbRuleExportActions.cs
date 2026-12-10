@@ -77,6 +77,8 @@ internal static class PcbRuleExportActions
                 throw new ApiException(422, "RULES_EXPORT_REJECTED", "Altium's Rules Editor export did not write the file.", new { rules_file = rulesFile, dialogs = Dialogs(events) });
             RulFileProjection.Result projection;
             try { projection = RulFileProjection.Read(temporary); }
+            // B19: a rule kind missing from the kind table is named (all of them), not a generic unreadable file.
+            catch (ApiException error) when (error.Code == "RULES_FILE_KIND_UNQUALIFIED") { throw new ApiException(422, "RULES_EXPORT_KIND_UNQUALIFIED", error.Message, error.Details); }
             catch (ApiException error) { throw new ApiException(422, "RULES_EXPORT_UNREADABLE", error.Message, new { code = error.Code, details = error.Details }); }
             if (!projection.RuleNames.SequenceEqual(listed, StringComparer.Ordinal) || projection.IgnoredKind59Records is not 0 && projection.IgnoredKind59Records != silkRegion)
                 throw new ApiException(422, "RULES_EXPORT_READBACK_MISMATCH", "The written file's rule names differ from the board's rules.", new

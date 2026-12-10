@@ -22,6 +22,12 @@ def _code(row: dict) -> str | None:
     return (row.get("failure") or {}).get("code")
 
 
+def _warned(row: dict) -> dict:
+    """B22-GUARD: a multi-term or InRegion* scope carries RULE_SCOPE_NOT_DRC_PROVEN; returns the row without it."""
+    assert (row.get("warning") or {}).get("code") == "RULE_SCOPE_NOT_DRC_PROVEN", row.get("warning")
+    return {key: value for key, value in row.items() if key != "warning"}
+
+
 def test_b17_scope_reaches_altium_as_bare_numbers_in_the_board_unit() -> None:
     mm, mil = _normalize([(B17, "mm"), ("InNet('GND') And InRegion(25.4mm, 12.7mm, 50.8mm, 2.54mm)", "mil")])
     assert mm["stored"] == B17_MIL and mm["rounding_nm"] == 1 and mm["failure"] is None
@@ -48,9 +54,9 @@ def test_every_unit_converts() -> None:
     assert rows[0]["stored"] == "InRegionAbsolute(1000, 1000, 10, -19.685)"
     assert rows[0]["display"] == "InRegionAbsolute(25.4mm, 25.4mm, 0.254mm, -0.499999mm)"
     assert rows[1]["stored"] == "InRegionAbsolute(1000, 1000, 10, -19.685)" and rows[1]["rounding_nm"] == 1
-    assert rows[2] == {"stored": "IsTrack And Width > 10", "display": "IsTrack And Width > 0.254mm", "rounding_nm": 0,
+    assert _warned(rows[2]) == {"stored": "IsTrack And Width > 10", "display": "IsTrack And Width > 0.254mm", "rounding_nm": 0,
                        "failure": None}
-    assert rows[3] == {"stored": "InRegion(0,0,39.3701,39.3701)", "display": "InRegion(0mm,0mm,1.000001mm,1.000001mm)",
+    assert _warned(rows[3]) == {"stored": "InRegion(0,0,39.3701,39.3701)", "display": "InRegion(0mm,0mm,1.000001mm,1.000001mm)",
                        "rounding_nm": 1, "failure": None}
 
 
@@ -61,7 +67,7 @@ def test_string_literals_and_identifiers_are_untouched() -> None:
     ])
     for row, (scope, _) in zip(rows, [("InNet('10mm') And InComponent(\"U1\") And InNet('it''s 5mil')", ""),
                                       ("InNetClass('PWR_3V3') And OnLayer('Mid-Layer 1')", "")]):
-        assert row == {"stored": scope, "display": scope, "rounding_nm": 0, "failure": None}
+        assert _warned(row) == {"stored": scope, "display": scope, "rounding_nm": 0, "failure": None}
 
 
 def test_bare_length_in_a_region_function_is_refused() -> None:
@@ -73,7 +79,7 @@ def test_bare_length_in_a_region_function_is_refused() -> None:
     assert _code(rows[0]) == "RULE_SCOPE_UNIT_REQUIRED"
     assert rows[0]["failure"]["token"] == "1000" and rows[0]["failure"]["position"] == 34
     assert _code(rows[1]) == "RULE_SCOPE_UNIT_REQUIRED" and rows[1]["failure"]["token"] == "4"
-    assert rows[2] == {"stored": "IsVia And HoleSize > 0", "display": "IsVia And HoleSize > 0", "rounding_nm": 0,
+    assert _warned(rows[2]) == {"stored": "IsVia And HoleSize > 0", "display": "IsVia And HoleSize > 0", "rounding_nm": 0,
                        "failure": None}
 
 

@@ -14,7 +14,13 @@ public sealed record PcbRuleScopeFailure(string Code, int Position, string Token
 /// <paramref name="RoundingNm"/>: the largest |stored - input| in whole nanometres over all length literals
 /// (LengthCore rounding rule), and <paramref name="Display"/>: the stored text with every converted length written
 /// back in the board unit with its suffix (B17FIX3).</summary>
-public sealed record PcbRuleScopeResult(string? Stored, PcbRuleScopeFailure? Failure, decimal RoundingNm = 0m, string? Display = null);
+/// <paramref name="Warning"/> (B22-GUARD): set when the scope has more than one term or an InRegion* term; such scopes
+/// matched in pcb.query yet DRC ignored them (B22-DIAG), so they are applied but flagged until a DRC count proves them.
+public sealed record PcbRuleScopeResult(string? Stored, PcbRuleScopeFailure? Failure, decimal RoundingNm = 0m, string? Display = null,
+    PcbRuleScopeWarning? Warning = null);
+
+/// <summary>A non-refusing note on a rule scope (B22-GUARD): <paramref name="Code"/> is registered in etch_errors.</summary>
+public sealed record PcbRuleScopeWarning(string Code, string Message);
 
 /// <summary>Scope-literal normalizer for design-rule scopes (B17FIX, H169/H170). etch's input carries a unit on every
 /// length (mm, mil, um, in); AD26 refuses a unit suffix inside InRegion ("Comma expected", B17) and its query language
@@ -45,8 +51,23 @@ public static class PcbRuleScopeCore
     /// <param name="boardUnit">mm or mil: drives only <see cref="PcbRuleScopeResult.Display"/>; the stored text is mil.</param>
     /// <param name="bareIsMil">Compare mode (plan drift, B17FIX2/B17FIX3): a bare number is read as already stored
     /// (mil, Altium's query unit) and written in canonical form (nearest 0.0001 mil) instead of being refused.</param>
-    public static PcbRuleScopeResult Normalize(string? scope, string? boardUnit, bool bareIsMil = false)
+    public const string NotDrcProven = "RULE_SCOPE_NOT_DRC_PROVEN";
+
+    /// <summary>Words that join scope terms in Altium's query language (outside quotes).</summary>
+    private static readonly IReadOnlySet<string> Joiners = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "And", "Or", "Xor", "Not" };
+
+    /// <summary>The pull form of a stored scope (B24): region coordinates (bare mil in Altium) carry an explicit
+    /// <c>mil</c> suffix at Altium's resolution (at most 4 decimals), so pcb.rules.apply accepts the text as it is and
+    /// stores the same text again. Anything that does not parse is returned unchanged.</summary>
+    public static string? PullText(string? stored) =>
+        stored is null ? null : Normalize(stored, "mil", bareIsMil: true, pull: true) is { Failure: null, Display: { } text } ? text : stored;
+
+    /// <param name="pull">With <paramref name="bareIsMil"/>: <see cref="PcbRuleScopeResult.Display"/> is the pull form
+    /// (<see cref="PullText"/>).</param>
+    public static PcbRuleScopeResult Normalize(string? scope, string? boardUnit, bool bareIsMil = false, bool pull = false)
     {
+        var joined = false;
+        var inRegionTerm = false;
         var text = scope ?? "";
         if (boardUnit is not ("mm" or "mil"))
             return Fail("RULE_SCOPE_BOARD_UNIT_UNKNOWN", 0, boardUnit ?? "", "The board unit must be mm or mil.");
@@ -86,6 +107,8 @@ public static class PcbRuleScopeCore
                 while (end < text.Length && (char.IsLetterOrDigit(text[end]) || text[end] == '_'))
                     end++;
                 var word = text[index..end];
+                joined |= Joiners.Contains(word);
+                inRegionTerm |= word.StartsWith("InRegion", StringComparison.OrdinalIgnoreCase);
                 output.Append(word);
                 display.Append(word);
                 pendingRegion = RegionFunctions.Contains(word);
@@ -117,10 +140,21 @@ public static class PcbRuleScopeCore
                             $"'{token}' is a region coordinate without a unit; give it as e.g. {token}mm or {token}mil (H170).");
                     var bare = bareIsMil ? MilText(RoundDiv(Scaled(number, 4))) : number;
                     output.Append(bare);
-                    display.Append(bare);
+                    display.Append(pull && inRegion ? bare + "mil" : bare);
                 }
                 else if (!Nanometres.TryGetValue(suffix, out var from))
                     return Fail("RULE_SCOPE_UNIT_UNKNOWN", index, token, $"'{token}': unit '{suffix}' is not one of mm, mil, um, in.");
+                else if (string.Equals(suffix, "mil", StringComparison.OrdinalIgnoreCase) && ExactCoord(number) is { } coord)
+                {
+                    // B24: a mil literal with at most 4 decimals is an exact Altium coordinate (1/10000 mil): stored as it
+                    // is (rounding 0), never refused for not being a whole nanometre.
+                    if (BigInteger.Abs(coord) * 254 > LengthCore.MaxNm * 100)
+                        return Fail("RULE_SCOPE_LENGTH_SYNTAX", index, token, $"'{token}' is beyond Altium's coordinate range.");
+                    output.Append(MilText(coord));
+                    display.Append(boardUnit == "mm"
+                        ? LengthCore.FormatForAltium(LengthCore.CoordToNm((long)coord), "mm").Text
+                        : MilText(coord) + "mil");
+                }
                 else
                 {
                     var nm = ToNanometres(number, from);
@@ -166,7 +200,22 @@ public static class PcbRuleScopeCore
             display.Append(c);
             index++;
         }
-        return new PcbRuleScopeResult(output.ToString(), null, rounding, display.ToString());
+        var warning = joined || inRegionTerm
+            ? new PcbRuleScopeWarning(NotDrcProven, (joined ? "multi-term scope" : "InRegion scope")
+                + " not DRC-proven; prove with a DRC count on a copy (SCOPE-DRC)")
+            : null;
+        return new PcbRuleScopeResult(output.ToString(), null, rounding, display.ToString(), warning);
+    }
+
+    /// <summary>Altium coordinates (1/10000 mil) of a mil literal with at most 4 decimals; null when finer.</summary>
+    private static BigInteger? ExactCoord(string number)
+    {
+        var point = number.IndexOf('.');
+        var places = point < 0 ? 0 : number.Length - point - 1;
+        if (places > 4)
+            return null;
+        var digits = point < 0 ? number : number.Remove(point, 1);
+        return BigInteger.Parse(digits.Length == 0 ? "0" : digits, CultureInfo.InvariantCulture) * BigInteger.Pow(10, 4 - places);
     }
 
     /// <summary>Whole nanometres of <paramref name="number"/> (digits with an optional point) times nmPerUnit, or null
