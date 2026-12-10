@@ -97,7 +97,11 @@ public static class SheetDrawingBookPlanCore
                 ["no_op"] = count["no-op"]
             }
         };
+        // The warning is derived from the plan alone and stays outside content_hash, so plan hashes of
+        // pre-0.3.0 books are unchanged (ruling main 14:54: old books are not migrated).
         result["content_hash"] = ProviderDocuments.QualifiedHash(result);
+        if (SheetDrawingPlanCore.DesignatorIdWarning(desired) is { } warning)
+            result["warnings"] = new JsonArray(warning);
         return result;
     }
 
@@ -171,8 +175,8 @@ public static class SheetDrawingBookPlanCore
 
     private static void RequireV2(JsonObject plan)
     {
-        if (Text(plan, "schema") != SheetDrawingPlanCore.Schema || Text(plan, "version") != "0.2.0")
-            throw new InvalidDataException("Expected org.etch.sheet-drawing-plan 0.2.0.");
+        if (Text(plan, "schema") != SheetDrawingPlanCore.Schema || !SheetDrawingPlanCore.IsBookVersion(Text(plan, "version")))
+            throw new InvalidDataException("Expected org.etch.sheet-drawing-plan 0.2.0 or 0.3.0.");
     }
 
     private static string? Text(JsonObject value, string name) => value[name] is JsonValue scalar && scalar.TryGetValue<string>(out var text) ? text : null;

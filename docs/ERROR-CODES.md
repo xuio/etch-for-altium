@@ -27,6 +27,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ADOPT_UNION_FOREIGN` | no | none: the keepout/dimension to adopt belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `BOOK_ID_IS_DESIGNATOR` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `CAVITY_CREATE_FAILED` | no | none: an internal or integrity fault; report it with the job id |
 | `CAVITY_HEIGHT_INVALID` | no | none: height_mm must be > 0 and at most the thickest dielectric next to the layer (details.max_height_nm) |
 | `CAVITY_OUTLINE_INVALID` | no | none: points_mm needs at least 3 [x, y] points with non-zero area and no self-crossing |
@@ -41,6 +42,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CODE_SKILL_TOO_LARGE` | no | none: a skill holds at most 16 KB of code: split it or save a shorter one |
 | `CODE_SKILL_UNKNOWN` | no | none: no skill of that name: etch_api.skills.list() lists the saved ones |
 | `COMPONENT_ITERATOR_UNAVAILABLE` | no | none: Altium returned no group iterator for the component (details: designator); reopen the PcbDoc and retry |
+| `COMPONENT_SELECTOR_INVALID` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `CONNECTIVITY_OPERATION_MUST_RUN_ALONE` | no | none: this operation runs alone: send it as the only operation of its own plan/apply (details.kind, details.operation_count) |
 | `CONSTRAINTS_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `CONSTRAINT_DELETE_CM_UNSUPPORTED` | no | none: the public API cannot remove a rule from a Constraint Manager board's constraint data; remove it in the Constraint Manager UI (classic boards: pcb.rules.apply) |
@@ -154,6 +156,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SCHEMATIC_APPLY_ROLLED_BACK` | no | none: the apply failed and the project folder was restored byte-exact; read details.code |
 | `SCHEMATIC_CONSTRAINT_KIND_UNSUPPORTED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `SCHEMATIC_CONSTRAINT_NET_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `SCHEMATIC_DESIGNATOR_AMBIGUOUS` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `SCHEMATIC_PIN_SWAP_CROSS_PART` | no | none: the pin update method checks pin swaps within one part; plan a swap whose two pins are on the same part, or use the default update method |
 | `SCHEMATIC_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `SCH_UNION_READBACK_MISMATCH` | no | none: the reopened SchDoc does not carry the planned union membership; the apply restores the backup (SCH_UNION_APPLY_ROLLED_BACK carries this code); read the details before retrying |

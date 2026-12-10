@@ -6,6 +6,13 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Component key hygiene (OWN-2, H165): sheet book version 0.3.0 (the 0.2.0 schema plus the refusal
+  `BOOK_ID_IS_DESIGNATOR` for symbol and sheet_symbol ids equal to their designator); 0.1.x/0.2.0 books plan
+  with a non-blocking warning (count + first 5 ids). `schematic.component_links` plan accepts a `designator`
+  selector (exactly one of `stable_id`/`designator`; must resolve to one uid; reply shows uid + designator; the
+  plan keeps uids only; `COMPONENT_SELECTOR_INVALID`, `SCHEMATIC_DESIGNATOR_AMBIGUOUS`,
+  `SCHEMATIC_COMPONENT_NOT_FOUND`). PCB mirror: a designator-only component key is reviewed
+  (`COMPONENT_KEY_DESIGNATOR_ONLY`), not an identity; key, address and B11 lock rows unchanged.
 - `dblib.create.apply` (gap LB1): creates a NEW local .DbLib through the public SDK (IClient.OpenNewDocument ->
   IDatabaseLibDocument.SetConnectionString with ACE OLEDB 16.0 on an existing Access file guarded by `if_hash`; mode
   `export_from_intlib` adds records through the IntLib export calls), saves, closes and reads it back through
