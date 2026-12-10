@@ -1692,6 +1692,8 @@ VERBS: dict[str, dict] = {
                                  "out": "output-path", "page": "value", "pcb": "input-path"}),
     'reuse plan': _d('read', {"block": "input-path", "book": "input-path", "out": "output-path", "pcb": "input-path",
                               "placements": "input-path"}),
+    'design compile': _d('write-artifact', {"check": "value", "out": "output-path", "source": "input-path"},
+                         artifact='out'),
     'device-sheet list': _d('read', {"host_map": "value", "project": "input-path"}),
     'device-sheet plan': _d('read', {"at_nm": "value", "host_map": "value", "name": "value", "out": "output-path", "project": "input-path",
                                      "sheet": "value", "size_nm": "value", "stable_id": "value", "target": "value",

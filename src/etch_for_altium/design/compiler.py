@@ -122,8 +122,24 @@ def _walk(m: Module, out_parts: list[tuple[Part, Module]], out_mods: list[Module
             _walk(child, out_parts, out_mods)
 
 
-def _natural(s: str) -> list[Any]:
-    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", s)]
+def _natural(s: str) -> tuple[tuple[int, int, str], ...]:
+    """Natural order key: digit runs compare as numbers (C5 < C14, R9 < R10); typed so pin "K" vs "2" never mixes types."""
+    return tuple((0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.split(r"(\d+)", s) if t)
+
+
+def altium_auto_net_name(members: list[str]) -> str:
+    """Altium's name for a net without label, port or power object: ``Net<designator>_<pin>`` of the member that sorts
+    first by designator, then pin, both in natural order. Members are ``sheet:PAGE::DES.PIN``.
+
+    Evidence (Altium 26 readback, IR-2A): 23/23 unnamed multi-pin nets of a schematic.connectivity.inspect reply follow
+    it (e.g. NetQ1_3 = Q1.3 R11.2 R12.2; NetLCD1_16 = LCD1.16 R11.1 R12.1); a compiler message names NetC5_2 for a net
+    that also holds C14-2, which plain string order (C14 < C5) would get wrong. The pin choice inside one designator is
+    unobserved and assumed natural as well."""
+    def key(m: str) -> tuple[Any, ...]:
+        des, pin = m.split("::", 1)[1].rsplit(".", 1)
+        return (_natural(des), _natural(pin))
+    des, pin = min(members, key=key).split("::", 1)[1].rsplit(".", 1)
+    return f"Net{des}_{pin}"
 
 
 def compile_design(board: Board, *, source_root: str | None = None) -> dict[str, Any]:
@@ -213,10 +229,8 @@ def compile_design(board: Board, *, source_root: str | None = None) -> dict[str,
             find("NET_NAME_CONFLICT", f"one net carries names {names}", site, members=members)
         if names:
             name = names[0]
-        else:  # Altium-style automatic name from the first member
-            first = min(members, key=lambda m: _natural(m.split("::", 1)[1]))
-            des, pin_no = first.split("::", 1)[1].rsplit(".", 1)
-            name = f"Net{des}_{pin_no}"
+        else:  # Altium's automatic name from the first member
+            name = altium_auto_net_name(members)
         if len(members) < 2 and not any(n.allow_single for n in group):
             find("NET_SINGLE_MEMBER", f"net {name} has one member {members}; connect it, nc() the pin or "
                  "Net(..., allow_single=True)", site)

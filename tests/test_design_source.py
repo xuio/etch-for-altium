@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from etch_for_altium.design import (Board, DesignError, Interface, Module, Net, Part, canonical_bytes,
-                                    compile_design, compile_file, lint_source, mil, mm, parse_value)
+from etch_for_altium.design import (Board, DesignError, Interface, Module, Net, Part, altium_auto_net_name,
+                                    canonical_bytes, compile_design, compile_file, lint_source, mil, mm, parse_value)
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCH1 = ROOT / "examples" / "test-boards" / "bench1"
@@ -195,3 +195,55 @@ def test_interface_nets_use_harness_names_and_anonymous_nets_altium_names():
 
     ir = compile_design(_board(build))
     assert [r["net"] for r in ir["netlist"]] == ["I2C.SDA", "NetR1_2"]
+
+
+# ---------------------------------------------------------------- IR-2A: Altium auto net names, etch design compile
+
+@pytest.mark.parametrize(("members", "name"), [
+    # Altium 26 schematic.connectivity.inspect readback (unnamed multi-pin nets)
+    (["Q1.3", "R11.2", "R12.2"], "NetQ1_3"),
+    (["LCD1.16", "R11.1", "R12.1"], "NetLCD1_16"),
+    (["LED9.2", "RA10.5"], "NetLED9_2"),
+    (["C33.1", "R8.2", "U4.8"], "NetC33_1"),
+    (["D1.2", "F1.2", "S2.3"], "NetD1_2"),
+    (["R9.2", "U4.2"], "NetR9_2"),
+    # Altium compiler message: NetC5_2 also holds C14-2 (plain string order would pick C14)
+    (["C14.2", "C5.2", "FL1.4"], "NetC5_2"),
+    # natural order on designator numbers and pins; letters and digits never compare as mixed types
+    (["R10.1", "R9.2"], "NetR9_2"),
+    (["LED1.K", "LED1.2"], "NetLED1_2"),
+    (["L101.3", "LED1.1"], "NetL101_3"),
+])
+def test_altium_auto_net_name_rule(members, name):
+    assert altium_auto_net_name([f"sheet:P::{m}" for m in members]) == name
+    assert altium_auto_net_name([f"sheet:P::{m}" for m in reversed(members)]) == name
+
+
+def test_cli_design_compile_round_trip_and_check(tmp_path, capsys):
+    from etch_for_altium import etch_cli
+    out = tmp_path / "ir" / "bench1.ir.json"
+    src = str(BENCH1 / "bench1.py")
+    assert etch_cli.main(["design", "compile", src, "-o", str(out), "--json"]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    data = out.read_bytes()
+    assert data == canonical_bytes(compile_file(src)) + b"\n"
+    assert summary["content_hash"] == json.loads(data)["content_hash"] and summary["nets"] == 50
+    assert etch_cli.main(["design", "compile", src, "-o", str(out), "--check", "--json"]) == 0
+    assert out.read_bytes() == data
+    out.write_bytes(data.replace(b"NetLED1_2", b"NetLED1_9"))
+    capsys.readouterr()
+    assert etch_cli.main(["design", "compile", src, "-o", str(out), "--check", "--json"]) == 1
+    assert "DESIGN_IR_STALE" in capsys.readouterr().err
+
+
+def test_cli_design_compile_reports_check_findings(tmp_path, capsys):
+    from etch_for_altium import etch_cli
+    src = tmp_path / "bad.py"
+    src.write_text("from etch_for_altium.design import Board, Part\n\n\nclass R(Part):\n    pins = ((\"1\", \"1\"), (\"2\", \"2\"))\n\n\n"
+                   "class B(Board):\n    def build(self):\n        self.add(\"r\", R())\n", encoding="utf-8")
+    out = tmp_path / "bad.json"
+    assert etch_cli.main(["design", "compile", str(src), "-o", str(out), "--json"]) == 1
+    err = capsys.readouterr().err
+    assert "DESIGN_CHECK_FAILED" in err and "PIN_UNCONNECTED" in err and not out.exists()
+    assert etch_cli.main(["design", "compile", str(tmp_path / "missing.py"), "-o", str(out)]) == 2
+    assert "DESIGN_SOURCE_UNREADABLE" in capsys.readouterr().err

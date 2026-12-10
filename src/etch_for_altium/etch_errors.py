@@ -45,6 +45,9 @@ CODES: dict[str, Entry] = {
     "QUANTITY_PRECISION": (False, None, "the quantity is not a whole number of base units (nm, udeg); round it"),
     "ADD_TWICE": (False, None, "a Part or Module object was added twice; create a new instance per address"),
     "MODULE_BUILT_TWICE": (False, None, _INTERNAL),
+    # etch design compile (IR-2A)
+    "DESIGN_SOURCE_UNREADABLE": (False, None, "the design source could not be read or imported; fix the path or the Python"),
+    "DESIGN_IR_STALE": (False, None, "the IR file differs from the compiled source; rerun etch design compile without --check"),
     # pcb.query (PCBQUERY-ERRBOX1): AD26 answered the expression with its modal Error box (closed with OK)
     "PCB_QUERY_ALTIUM_ERROR": (False, "describe", "AD26 rejected the PCB query expression with its Error box; fix the "
                                "expression"),

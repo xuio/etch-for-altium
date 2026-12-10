@@ -11,6 +11,11 @@ which always share one version number.
   `expected_netlist` row format, hierarchy, content hash, address -> file:line source map). Offline checks: pin
   unconnected without nc(), single-member net, duplicate net name, net name conflict, duplicate address/designator;
   source lint refuses file/clock/random/network imports and float literals. Example: examples/test-boards/bench1.
+- `etch design compile <file.py> -o out.json [--check]` (1.9.0, IR-2A): compiles a design source offline to canonical
+  IR JSON; `--check` writes nothing and exits 1 (`DESIGN_IR_STALE`) unless the file holds the compiled bytes. Offline
+  check findings exit 1 with every finding; an unreadable source exits 2 (`DESIGN_SOURCE_UNREADABLE`). Unnamed nets
+  get Altium's name `Net<designator>_<pin>` of the first member in natural order (C5 before C14), confirmed on Altium
+  readback (`altium_auto_net_name`).
 - `dblib.create.apply` (gap LB1): creates a NEW local .DbLib through the public SDK (IClient.OpenNewDocument ->
   IDatabaseLibDocument.SetConnectionString with ACE OLEDB 16.0 on an existing Access file guarded by `if_hash`; mode
   `export_from_intlib` adds records through the IntLib export calls), saves, closes and reads it back through

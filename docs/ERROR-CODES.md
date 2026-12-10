@@ -59,6 +59,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DBLIB_SVN_REFUSED` | no | none: an SVN database library needs a repository checkout and credentials; etch reads local .DbLib files only |
 | `DBLIB_VAULT_REFUSED` | no | none: Workspace/vault database libraries need a sign-in; etch reads local .DbLib files only |
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `DESIGN_IR_STALE` | no | none: the IR file differs from the compiled source; rerun etch design compile without --check |
+| `DESIGN_SOURCE_UNREADABLE` | no | none: the design source could not be read or imported; fix the path or the Python |
 | `DEVICE_SHEET_AMBIGUOUS` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `DEVICE_SHEET_CHANGED` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `DEVICE_SHEET_GEOMETRY_INVALID` | no | none: the input names something that does not exist or cannot be used; correct the value |
