@@ -211,7 +211,6 @@ def pcb_components_swap_apply(
     path: str,
     plan: dict[str, Any],
     drc: bool = True,
-    fault_after: str = ...,
 ) -> dict[str, Any]:
     """Apply a pcb.components.swap.plan exactly: flip, rotate and move the parts in one native transaction, safe-save..."""
 
