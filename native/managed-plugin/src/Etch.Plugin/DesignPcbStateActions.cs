@@ -1192,7 +1192,7 @@ internal static class DesignPcbStateActions
         foreach (var pad in GeometryDistanceActions.ComponentPads(component))
         {
             var primitive = (PCB.IPCB_Primitive)pad;
-            if ((primitive.Internal_GetState_Net() as PCB.IPCB_Net)?.GetState_Name() is not { Length: > 0 } net)
+            if (AltiumCast.Pcb<PCB.IPCB_Net>((PCB.IPCB_Primitive?)primitive.Internal_GetState_Net(), "eNetObject")?.GetState_Name() is not { Length: > 0 } net)
                 continue;
             var sizeX = Math.Max(Math.Max(pad.GetState_TopXSize(), pad.GetState_MidXSize()), pad.GetState_BotXSize());
             var sizeY = Math.Max(Math.Max(pad.GetState_TopYSize(), pad.GetState_MidYSize()), pad.GetState_BotYSize());
