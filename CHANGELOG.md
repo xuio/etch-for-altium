@@ -15,6 +15,11 @@ which always share one version number.
   reachable through `etch_exec` (`upgrade`), and a selective revoke reaches the plugin as op
   `revoke-manual-records` with `select` [{`at`, `families`, `reason`}] (older plugins refuse it).
 
+- Dimension reference anchors and binding probe (C03-REF2): `pcb.primitives.inspect` dimension rows report
+  `reference_anchors` (the raw native `Anchor` per reference, parallel to `references_nm`), and the opt-in
+  `reference_probe=true` (with `kinds` including `dimension`; optional `probe_indices`, default -1..3, and
+  `probe_tolerance_nm`, default 10000) adds per reference the arcs/tracks/pads/vias whose bounding box touches the
+  point with the raw `References_IndexOf(primitive, k)` result. Read only (public SDK calls, inspect hash guard).
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

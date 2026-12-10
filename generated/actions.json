@@ -3530,7 +3530,10 @@
         "kinds": "value",
         "layer": "value",
         "owned_only": "value",
-        "path": "design-doc"
+        "path": "design-doc",
+        "probe_indices": "value",
+        "probe_tolerance_nm": "value",
+        "reference_probe": "value"
       }
     },
     {
