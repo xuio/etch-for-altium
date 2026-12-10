@@ -8,8 +8,11 @@ which always share one version number.
 ### Added
 
 - Schematic unions (S14): read-only `schematic.unions.inspect` lists each SchDoc `UnionIndex` group with its
-  member records (read through the public `ExportToParameters` record). Create/break is not offered: the public
-  schematic object API has no union write route.
+  member records (read through the public `ExportToParameters` record; `all_objects` adds every top-level object
+  with its `unique_id` and `locked`). `schematic.unions.plan` (read-only, `if_hash`) and `schematic.unions.apply`
+  create unions from unique ids and break unions by index through the typed `SchGraphicalObject` UnionIndex
+  setter, with backup, close/reopen readback and byte-exact rollback. New errors `UNION_*` (plan refusals) and
+  `SCH_UNION_WRITE_UNAVAILABLE`, `SCH_UNION_READBACK_MISMATCH`, `SCH_UNION_APPLY_ROLLED_BACK`.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without

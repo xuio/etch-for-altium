@@ -1102,7 +1102,12 @@ ACTIONS: dict[str, dict] = {
         "instances": "value", "path": "design-doc",
     }),
     'schematic.block.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
-    'schematic.unions.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'schematic.unions.apply': _d('write-design', {
+        "break": "value", "create": "value", "expected_sha256": "handle", "fault_after": "value", "if_hash": "handle",
+        "path": "design-doc",
+    }),
+    'schematic.unions.inspect': _d('read', {"all_objects": "value", "artifact_path": "output-path", "path": "design-doc"}),
+    'schematic.unions.plan': _d('read', {"break": "value", "create": "value", "path": "design-doc"}),
     'schematic.block.plan': _d('read', {"allow_update": "value", "delete_stable_ids": "value", "instances": "value",
                                         "path": "design-doc"}),
     'schematic.block.from_sheet': _d('read', {"at_nm": "value", "child_path": "design-doc", "mode": "value", "name": "value",

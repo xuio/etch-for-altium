@@ -84,6 +84,14 @@ static int Run(string[] args)
                     };
                 }
             }
+            case "schematic-unions-plan":
+            {
+                // SchematicUnionPlanCore (schematic.unions.plan/apply) for a JSON array of specs; one plan or {error, code} each.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)SchematicUnionPlanCore.Run(item!.AsObject()));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "diff-pairs-plan":
             {
                 // DiffPairCore.Compute (pcb.diff_pairs.plan) for a JSON array of requests; one plan object per request.

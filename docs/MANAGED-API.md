@@ -5752,16 +5752,38 @@ Every mutating family must pass on an isolated copy:
   reference (`result_spilled: true`, `artifact` with path, bytes and sha256);
   the client downloads it. Retained job results are bounded by both 512 jobs
   and a 64 MiB aggregate budget.
+
 ## Schematic unions
 
-`schematic.unions.inspect` (`path`, optional `artifact_path`) is read-only: it iterates the SchDoc
-through the typed ISch container, reads each primitive's `UnionIndex` record field from
-`ExportToParameters()`, and returns `union_count` and `unions[]` {`union_index`, `member_count`,
-`members[]` {`object_id`, `object_kind`, `identifier`, `description`, `unique_id`}} with the file
-`sha256`. Hash and modified flag are checked before and after (`READ_ONLY_INSPECTION_MUTATED_FILE`).
-Gap S14: there is no public schematic union write route (the ISch object API has no UnionIndex
-setter and no union manager; union create/break exists only as UI commands), so etch has no
-create/break action.
+`schematic.unions.inspect` (`path`, optional `all_objects`, optional `artifact_path`) is read-only: it
+iterates the SchDoc's top-level objects through the typed ISch container, reads each object's `UnionIndex`
+(and `Locked`) record field from `ExportToParameters()`, and returns `union_count` and `unions[]`
+{`union_index`, `member_count`, `members[]` {`object_id`, `object_kind`, `identifier`, `description`,
+`unique_id`, `union_index`, `locked`}} with the file `sha256`; `all_objects: true` adds `objects[]` with
+the same record for every top-level object (`union_index` 0 = in no union). Hash and modified flag are
+checked before and after (`READ_ONLY_INSPECTION_MUTATED_FILE`).
+
+`schematic.unions.plan` (`path`, `create` [[unique ids]], `break` [union indexes]) is read-only and
+returns `source_sha256`, `if_hash`, `created`, `broken`, `assignments[]` {`unique_id`, `object_id`,
+`from`, `to`}, `unions_before` and `unions_after`. Breaks run first, so members of a union broken in the
+same request may join a new one; a new union takes the next index above the document's highest; broken
+indexes are not reused. Refusals: `UNION_REQUEST_EMPTY`, `UNION_CREATE_TOO_SMALL` (fewer than two ids),
+`UNION_MEMBER_REPEATED`, `UNION_MEMBER_NOT_FOUND`, `UNION_MEMBER_AMBIGUOUS`,
+`UNION_MEMBER_ALREADY_IN_UNION`, `UNION_MEMBER_LOCKED`, `UNION_INDEX_INVALID`, `UNION_BREAK_REPEATED`,
+`UNION_NOT_FOUND`, `UNION_CREATE_INVALID`. The `if_hash` covers the source hash, the whole membership
+snapshot and the assignments.
+
+`schematic.unions.apply` takes the plan's `path`/`create`/`break` plus `expected_sha256` (the plan's
+`source_sha256`) and `if_hash`; it refuses `SHA256_MISMATCH`, `UNSAVED_DOCUMENT_CHANGES` and
+`IF_HASH_MISMATCH`, then backs the SchDoc up, sets each assignment through the typed engine object
+(`Altium.Sch.DataModel.EngineObjects.SchGraphicalObject.SetState_UnionIndex`; the owning public interface
+is `Altium.Sch.Interfaces.Objects.ISchDataGraphicalObject.SetUnionIndex`; the SDK `SCH.ISch_*` projection
+has no union member), safe-saves, closes, reopens and compares the `ExportToParameters` membership with
+`unions_after`. Any failure restores the backup byte-exactly (`SCH_UNION_APPLY_ROLLED_BACK`, else
+`ROLLBACK_FAILED`); an object without the typed setter is refused before any change
+(`SCH_UNION_WRITE_UNAVAILABLE`); `fault_after: "save"` is a test-only failure after the save
+(`SCH_UNION_FAULT_INJECTED`, rolled back). No `Sch:ManageUnions` process call, no union manager, no
+dialog. Status: code; live proof pending.
 
 ## Reusable block actions
 
