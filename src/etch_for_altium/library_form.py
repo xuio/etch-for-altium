@@ -7,13 +7,15 @@ three per-layer copies of each pad's shape and size. ``etch pull`` writes the *s
 * values equal to Altium's default are left out (they read back as the default);
 * a pad whose layers are all the same carries one ``shape`` / ``x_size`` / ``y_size``;
 * lengths carry a unit and drop the ``_internal`` suffix (``"x_size": "0.8mm"``; mil on symbols: ``"length": "200mil"``);
+  a bare number is refused (``BARE_LENGTH``, H170), on footprints and symbols alike (no implied unit);
 * layers use the names Altium's UI shows (``"Top Layer"``, ``"Mechanical 15"``);
 * enums use the names Altium's UI shows (``"orientation": "180 Degrees"``, ``"electrical": "Passive"``);
 * colours are ``#RRGGBB``;
 * host-local transport hints (``model_path``, ``native_path``, raw hashes) are left out and
   rebuilt when the bundle is staged for apply.
 
-:func:`expand` accepts the short form, the full form and any mix (old ``*_internal`` integers,
+:func:`expand` accepts the short form, the full form and any mix (``*_internal`` or ``*_coord`` integers in Altium
+coordinates, 1 mil = 10000, the unit stated by the name;
 numeric enums, Altium colour integers, ``round`` for ``rounded``, numbers for angles) and returns
 the full form. :func:`compact` is its inverse on host output: ``expand(compact(x)) == x``.
 The bundle's ``content_hash`` is always the hash of the full form, so a short file and the
@@ -27,6 +29,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, ROUND_HALF_UP
 import re
 from typing import Any
 
+from . import etch_lengths
 from .ir_namespace import matches
 
 BUNDLE_SCHEMA = "org.etch.library-bundle"
@@ -128,14 +131,43 @@ def length_to_nm(value: Any, field: str) -> int:
     raise FormError("LENGTH_INVALID", f"{field}: expected a length such as \"0.8mm\", \"200mil\" or \"0.1in\", not {value!r}")
 
 
-def _lengths_in(value: Any, field: str, bare_unit: str) -> Any:
+def _length_in(value: Any, field: str) -> int:
+    """A short-form length (``"0.8mm"``, ``"200mil"``) in Altium coordinates; a bare number is refused (H170).
+
+    Any JSON number (``0.8``, ``200``) or unitless text (``"0.8"``) is ``BARE_LENGTH`` naming the field path; other
+    text goes through :func:`etch_lengths.parse_length` (whole nm or refused), then to the nearest coordinate.
+    """
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        raise FormError("BARE_LENGTH", f"{field}: {value!r} has no unit; write e.g. '{value}mm' or '{value}mil' "
+                        f"(or {field.rpartition('.')[2]}_coord for Altium coordinates, 1 mil = 10000)")
+    try:
+        return etch_lengths.nm_to_coord(etch_lengths.parse_length(value, field))
+    except etch_lengths.LengthError as error:
+        raise FormError(error.code, str(error)) from None
+
+
+def _coord_in(value: Any, field: str) -> int:
+    """A ``*_internal`` / ``*_coord`` value: an int in Altium coordinates (the unit the field name states)."""
+    if isinstance(value, float):
+        raise FormError("FLOAT_QUANTITY", f"{field}: float {value!r}; Altium coordinates are integers (1 mil = 10000)")
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise FormError("LENGTH_SYNTAX", f"{field}: {value!r} is not an integer Altium coordinate (1 mil = 10000); "
+                        "write the length without the suffix and with a unit, e.g. '0.8mm'")
+    if abs(value) > etch_lengths.INT32_MAX:
+        raise FormError("LENGTH_OUT_OF_RANGE", f"{field}: coordinate {value} is beyond Altium's int32 range")
+    return value
+
+
+def _lengths_in(value: Any, field: str, convert: Any) -> Any:
     if isinstance(value, list):
-        return [_lengths_in(item, field, bare_unit) for item in value]
-    return length_to_coords(value, field, bare_unit=bare_unit)
+        return [_lengths_in(item, field, convert) for item in value]
+    return convert(value, field)
 
 
 def coords_to_mil(value: int) -> str:
     """``value`` in mil (exact: 1 mil = 10000 internal units), e.g. ``"200mil"``."""
+    if value % 50:  # not a whole nm in mil text (2.54 nm per coordinate): the shortest exact mm text instead
+        return coords_to_mm(value)
     text = format((Decimal(value) / UNIT_COORDS["mil"]).normalize(), "f")
     if "." in text:
         text = text.rstrip("0").rstrip(".")
@@ -498,13 +530,12 @@ def expand_primitive(primitive: dict, lib: str, where: str = "primitive") -> dic
     p: dict = {}
     kind = primitive.get("kind")
     for key, value in primitive.items():
-        if key in LENGTH_FIELDS:
-            full = key + "_internal"
-            if full in primitive:
-                raise FormError("FIELD_DUPLICATE", f"{where}: both {key} and {full} are set; keep one")
-            p[full] = _lengths_in(value, f"{where}.{key}", "mm")
-        elif key.endswith("_internal") and key[:-9] in LENGTH_FIELDS:
-            p[key] = _lengths_in(value, f"{where}.{key}", "coord")
+        base = key[:-9] if key.endswith("_internal") else key[:-6] if key.endswith("_coord") else key
+        if base in LENGTH_FIELDS:
+            spellings = [name for name in (base, base + "_internal", base + "_coord") if name in primitive]
+            if len(spellings) > 1:
+                raise FormError("FIELD_DUPLICATE", f"{where}: both {spellings[0]} and {spellings[1]} are set; keep one")
+            p[base + "_internal"] = _lengths_in(value, f"{where}.{key}", _length_in if key == base else _coord_in)
         else:
             p[key] = deepcopy(value)
     for key in list(p):

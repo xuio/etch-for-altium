@@ -11,7 +11,8 @@ footprint or symbol, each with its primitives. You get one with `etch pull`, edi
 - values equal to Altium's default are left out (they read back as the default);
 - a pad whose layers are all the same carries one `shape`, `x_size` and `y_size`;
 - lengths carry a unit and drop the `_internal` suffix: mm in footprints (`"x_size": "0.8mm"`), mil in
-  symbols (`"length": "200mil"`), as Altium uses them;
+  symbols (`"length": "200mil"`), as Altium uses them; a bare number (`0.8`, `"0.8"`) is refused with
+  `BARE_LENGTH` on footprints and symbols alike (H170: no implied unit);
 - layers use the names Altium's UI shows: `"Top Layer"`, `"Top Overlay"`, `"Multi-Layer"`, `"Mechanical 15"`;
 - enums use the names Altium's UI shows (`"orientation": "180 Degrees"`, `"electrical": "Passive"`),
   colours are `#RRGGBB`;
@@ -22,8 +23,8 @@ The host plans with the **full form**: every field, lengths as integers in Altiu
 (`*_internal`, 1 mil = 10000, 1 mm = 393700.787...), enums and colours as Altium integers, and three
 per-layer copies of each pad's shape and size. etch 1.8.0 wrote this form; it stays valid input.
 
-`etch apply` (and every etch command that reads a bundle) accepts either form and any mix: old `*_internal`
-integers next to new unit lengths, numbers or names for enums, Altium colour integers or `#RRGGBB`. Before
+`etch apply` (and every etch command that reads a bundle) accepts either form and any mix: `*_internal`
+(or `*_coord`) integers in Altium coordinates next to unit lengths, numbers or names for enums, Altium colour integers or `#RRGGBB`. Before
 anything goes to the host, etch expands the file to the full form. The `content_hash` is always the hash of
 the full form, so a pulled short file, the full file the host wrote, and any other spelling of the same
 library carry the same hash and give the same plan. Reading a pulled file back and writing it again gives
@@ -53,7 +54,7 @@ A whole pad in the short form:
 
 | Kind | Written | Accepted on input |
 |---|---|---|
-| Length | footprints: `"0.8mm"`, the shortest mm decimal that is exact; symbols: `"200mil"` (exact) | `"0.8mm"`, `"31.5mil"`, `"0.1in"` (case and a space before the unit are ignored); a bare number is mm; under the old `*_internal` name an integer in internal units |
+| Length | footprints: `"0.8mm"`, the shortest mm decimal that is exact; symbols: `"200mil"` (exact) | `"0.8mm"`, `"31.5mil"`, `"0.1in"` (also `nm`, `um`; case and spaces around the unit are ignored); whole nm or refused (`QUANTITY_PRECISION`); a bare number is refused (`BARE_LENGTH`, the message names the field path); under `*_internal` or `*_coord` an integer in Altium coordinates (1 mil = 10000), nothing else |
 | Point | `["1.27mm", "-2.54mm"]` (footprint), `["0mil", "-100mil"]` (symbol) | lists of lengths; `at`, `corner`, `model_origin`; `vertices` and `main_contour` are lists of points, `holes` a list of those |
 | Angle (`rotation_deg`, `hole_rotation_deg`, `start_deg`, `end_deg`, `model_planar_rotation`, `model_rotation`) | decimal string, `"90"` | a number, `90` |
 | Colour (`color`, `area_color`, `color_3d`) | `"#800000"` | `#RRGGBB` (any case) or Altium's colour integer (blue × 65536 + green × 256 + red) |

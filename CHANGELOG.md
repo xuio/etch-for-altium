@@ -6,6 +6,13 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Library bundles refuse bare lengths (U4, H170): a short-form length such as `"x_size": 0.8` or `"0.8"` was read
+  as mm on footprints and on symbols alike, so a symbol pin `"length": 200` became 200 mm instead of the 200 mil of
+  Altium's schematic grid. Any number or unitless text in a length field is now `BARE_LENGTH`, naming the field
+  path (`R.primitives[3].x_size`); text goes through the one length parser (whole nm or `QUANTITY_PRECISION`;
+  `nm`/`um` accepted). Altium coordinates stay available as integers under a name that states them:
+  `*_internal` (the host's full form) or the new `*_coord`; a string or float there is refused. Symbol
+  coordinates that are not a whole nm in mil text are written as exact mm, so every pulled file reads back.
 - Rule scopes in Altium's query unit (B17FIX3, B21): Altium reads bare query numbers as mil on every board, so a
   scope like `InRegion(25.4mm, ...)` on an mm board was stored as `InRegion(25.4, ...)` and meant 25.4 mil.
   `pcb.rules.apply` (and the other Configure sites) now store every unit-suffixed length as bare mil at Altium's
