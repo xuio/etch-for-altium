@@ -71,6 +71,8 @@ def test_close_project_by_handle_never_saves_or_names_the_path():
     assert "!EtchPaths.IsInWorkRoot(" in outside
     assert "workspace.DM_CloseProject(" in outside
     assert "released_resource_hashes" in outside
+    # The open project document is released too (it is not a logical document).
+    assert "if (projectDocument is not null)\n            members.Add(target);" in outside
     assert "Save" not in outside.replace("UNSAVED_DOCUMENT_CHANGES", "")
     # No path (project, member or file name) leaves the handle route.
     for leak in ("project_path =", "document_paths", "modified,", "DM_ProjectFileName", "ApiException(422, \"PROJECT_CLOSE_FAILED\", path"):

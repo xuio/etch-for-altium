@@ -526,7 +526,12 @@ internal static class WorkspaceActions
             members.Add(memberPath);
             memberStates.Add((memberPath, open.GetModified()));
         }
-        var projectModified = client is not null && IClientHelper.GetDocumentByPath(client, target)?.GetModified() == true;
+        // The project document itself is not a logical document: when it is open it closes too and is released as well
+        // (live OUTSIDE-CLOSE1: without it the lifecycle saw OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED).
+        var projectDocument = client is null ? null : IClientHelper.GetDocumentByPath(client, target);
+        if (projectDocument is not null)
+            members.Add(target);
+        var projectModified = projectDocument?.GetModified() == true;
         var modifiedCount = DocumentLifecycleCore.ProjectCloseModified(target, projectModified, memberStates).Length;
         if (modifiedCount > 0)
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "The outside project has modified documents; etch never saves it; save or close it in Altium. Nothing was closed.", new
