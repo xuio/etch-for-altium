@@ -278,10 +278,13 @@ internal static class SchematicActions
             var readbackPrimitives = readbackJson.RootElement.EnumerateArray().Select(value => value.Clone()).ToArray();
             var byId = readbackPrimitives.Where(value => !string.IsNullOrWhiteSpace(value.GetProperty("unique_id").GetString())).ToDictionary(value => value.GetProperty("unique_id").GetString()!, StringComparer.OrdinalIgnoreCase);
             var matchedReadback = new List<JsonElement>();
+            // B8: collect every mismatch, then fail once naming each id and what the reopened sheet holds there.
+            var mismatches = new List<SchematicReadbackReportCore.Mismatch>();
+            (Operation Operation, object? Actual)? firstMismatch = null;
             phase = "validate-readback";
             foreach (var operation in request.Operations)
             {
-                byId.TryGetValue(operation.StableId, out var primitive);
+                var foundById = byId.TryGetValue(operation.StableId, out var primitive);
                 // AD26 persists eNoERC geometry but clears its caller-supplied
                 // UniqueId on save. Resolve this native exception by its only
                 // durable semantic identity: primitive kind + exact location.
@@ -295,13 +298,28 @@ internal static class SchematicActions
                 }
                 catch (Exception error) { throw new ApiException(422, "SCHEMATIC_READBACK_UNREADABLE", operation.StableId, new { operation, actual = actualPrimitive, error_type = error.GetType().Name, error = error.Message }); }
                 if (!valid)
-                    throw new ApiException(422, "SCHEMATIC_READBACK_MISMATCH", operation.StableId, new
-                    {
-                        operation,
-                        actual = actualPrimitive
-                    });
+                {
+                    firstMismatch ??= (operation, actualPrimitive);
+                    mismatches.Add(new SchematicReadbackReportCore.Mismatch(operation.StableId, operation.Kind, operation.Action,
+                        operation.Properties.ValueKind == JsonValueKind.Undefined ? null : JsonNode.Parse(operation.Properties.GetRawText()),
+                        foundById ? JsonNode.Parse(primitive.GetRawText()) : null));
+                    continue;
+                }
                 if (operation.Action != "delete")
                     matchedReadback.Add(primitive.Clone());
+            }
+            if (firstMismatch is { } first)
+            {
+                var report = SchematicReadbackReportCore.Report(mismatches, readbackPrimitives.Select(value => JsonNode.Parse(value.GetRawText())).ToList());
+                throw new ApiException(422, "SCHEMATIC_READBACK_MISMATCH",
+                    mismatches.Count == 1 ? first.Operation.StableId : $"{first.Operation.StableId} (+{mismatches.Count - 1} more)", new
+                    {
+                        operation = first.Operation,
+                        actual = first.Actual,
+                        mismatch_count = report["mismatch_count"],
+                        mismatches = report["mismatches"],
+                        mismatches_omitted = report["mismatches_omitted"]
+                    });
             }
             var focusedReadback = matchedReadback.ToArray();
             return new

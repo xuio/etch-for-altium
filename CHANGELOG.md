@@ -496,6 +496,7 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+- `schematic.apply` (also inside a `sheets apply` rollback journal): a `SCHEMATIC_READBACK_MISMATCH` now lists every mismatched id instead of the first one only. Each entry carries `id`, `kind`, `action`, `expected`, `found_native_id` and `found_object`: the read-back object with the planned UniqueId, else the one at the planned location (planned kind first). The list is capped at 20; `mismatches_omitted` counts the rest. `operation` and `actual` still describe the first mismatch.
 - `etch device-sheet apply` is routed to the bridge (it stopped with `AssertionError(device-sheet apply)`).
 
 - Generators (GEN-REGEN-3PASS): `scripts/generate_action_schemas.py` read `generated/action-params.json`, which
