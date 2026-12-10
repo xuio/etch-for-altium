@@ -89,11 +89,11 @@ internal static class PcbTopologyActions
                 baselinePours = repourMode == "all" ? [] : TouchedPourIndexes(context, PlannedTouch(context, prefix, specs));
                 var baselineRepour = RepourForRoutes(context, repourMode, [], baselinePours);
                 var repoured = DrcRows(client, context.Path, "repoured-baseline");
-                var stale = RouteApplyGuard.Compare(drcBefore, repoured);
+                var stale = RouteApplyGuard.Compare(drcBefore, repoured, null);
                 baselineInfo = new JsonObject
                 {
                     ["violations_before"] = stale.Before, ["violations_repoured"] = stale.After, ["stale_pour_rows"] = stale.Added.Count,
-                    ["stale_by_rule"] = JsonSerializer.SerializeToNode(stale.AddedByRule), ["repoured_count"] = baselineRepour["repoured_count"]?.DeepClone()
+                    ["stale_by_rule"] = JsonSerializer.SerializeToNode(stale.AddedByRule), ["capped"] = stale.Capped, ["repoured_count"] = baselineRepour["repoured_count"]?.DeepClone()
                 };
                 baselineInfo["allow_stale_pour_rows"] = allowStale;
                 RefuseStalePourRows(stale.Added.Count, allowStale, new { repour = new { baseline = baselineInfo } });
@@ -302,7 +302,7 @@ internal static class PcbTopologyActions
                 });
             // DRC gate: more new violation rows than the plan declared rolls the file back (outer catch) and refuses.
             if (drcBefore is not null)
-                drcReceipt = DrcGate(client, context.Path, drcBefore, allowedNew, repourReceipt, "ROUTING_DRC_REGRESSION", "routed board");
+                drcReceipt = DrcGate(client, context.Path, drcBefore, allowedNew, repourReceipt, "ROUTING_DRC_REGRESSION", "routed board", written.Select(piece => piece.Net));
             return new
             {
                 status = "applied",
@@ -1507,26 +1507,26 @@ internal static class PcbTopologyActions
     /// <summary>DRC gate of a guarded write (routes, via fences, stitching): compare the after-write DRC with the
     /// pre-write rows; more new rows than allowedNew throws `code` inside the caller's try, so its catch restores the
     /// action's byte backup. Returns the receipt otherwise.</summary>
-    internal static JsonObject DrcGate(IClient client, string path, List<RouteApplyGuard.DrcRow> before, int allowedNew, JsonObject? repour, string code, string what)
+    internal static JsonObject DrcGate(IClient client, string path, RouteApplyGuard.DrcRun before, int allowedNew, JsonObject? repour, string code, string what,
+        IEnumerable<string?>? planNets = null)
     {
-        var delta = RouteApplyGuard.Compare(before, DrcRows(client, path, "after"));
-        var receipt = new JsonObject
-        {
-            ["before"] = delta.Before, ["after"] = delta.After, ["added_count"] = delta.Added.Count, ["removed_count"] = delta.RemovedCount,
-            ["allowed_new"] = allowedNew, ["added_by_rule"] = JsonSerializer.SerializeToNode(delta.AddedByRule),
-            ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(50).Select(row => new { rule = row.Rule, descriptor = row.Text })),
-            ["unrouted_total"] = new JsonArray(delta.UnroutedBefore, delta.UnroutedAfter)
-        };
+        var after = DrcRows(client, path, "after");
+        var delta = RouteApplyGuard.Compare(before, after, planNets);
+        var max = Math.Max(before.MaxViolations, after.MaxViolations);
+        var receipt = RouteApplyGuard.Receipt(delta, allowedNew, max);
         if (RouteApplyGuard.Refuses(delta, allowedNew))
-            throw new ApiException(422, code, $"The {what} has {delta.Added.Count} DRC violation(s) the original did not have (the plan declared {allowedNew}); the original was restored.", new { drc = receipt, repour });
+            throw new ApiException(422, code, RouteApplyGuard.RefusalMessage(delta, allowedNew, what, max), new { drc = receipt, repour });
         return receipt;
     }
 
-    /// <summary>Rule name + short descriptor of every violation of one native DRC run (report next to the PcbDoc).</summary>
-    internal static List<RouteApplyGuard.DrcRow> DrcRows(IClient client, string path, string tag)
+    /// <summary>Rule name + short descriptor of every violation of one native DRC run (report next to the PcbDoc). The
+    /// main pass runs at PcbActions.DeltaMaxViolations (B15: the board's 500 limit made window churn look new); the run
+    /// says whether it still hit its limit.</summary>
+    internal static RouteApplyGuard.DrcRun DrcRows(IClient client, string path, string tag)
     {
         var report = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-route-drc-" + tag + ".html");
-        var result = JsonSerializer.SerializeToElement(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path, report_path = report, collision_check = false }, JsonOptions.Default)), JsonOptions.Default);
+        var result = JsonSerializer.SerializeToElement(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path, report_path = report, collision_check = false }, JsonOptions.Default),
+            PcbActions.DeltaMaxViolations), JsonOptions.Default);
         var rows = new List<RouteApplyGuard.DrcRow>();
         if (result.TryGetProperty("violations", out var violations) && violations.ValueKind == JsonValueKind.Array)
             foreach (var violation in violations.EnumerateArray())
@@ -1535,7 +1535,11 @@ internal static class PcbTopologyActions
                 var rule = violation.TryGetProperty("rule", out var ruleValue) ? (ruleValue.ValueKind == JsonValueKind.String ? ruleValue.GetString() : Text(ruleValue, "name")) : null;
                 rows.Add(new(rule, Text(violation, "short_descriptor") ?? Text(violation, "description")));
             }
-        return rows;
+        var main = result.TryGetProperty("main_pass", out var mainPass) && mainPass.ValueKind == JsonValueKind.Object ? mainPass : default;
+        var max = main.ValueKind == JsonValueKind.Object && main.TryGetProperty("max_violations", out var maxValue) && maxValue.TryGetInt32(out var maxNumber) ? maxNumber : 0;
+        // A missing limit or flag counts as capped: an unknown window is never compared as complete.
+        var capped = main.ValueKind != JsonValueKind.Object || !main.TryGetProperty("truncated", out var truncated) || truncated.ValueKind != JsonValueKind.False;
+        return new(rows, max, capped);
     }
 
     internal static string Backup(string path)

@@ -102,8 +102,9 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
         raise CopperApplyError("PLAN_STALE", "the desired bundle changed after planning")
     if _inputs_hash(last) != plan["inputs"]["last_applied"]:
         raise CopperApplyError("PLAN_STALE", "the last-applied state changed after planning")
-    scope = sorted(plan["actual_scope"])
     nets, adopted = write_ops(plan)
+    # Every net the write touches is re-pulled, also from a plan written before actual_scope listed added nets (B16).
+    scope = sorted(set(plan["actual_scope"]) | {row["address"] for row in nets})
     grid = _grid(d, last)
     work = Path(work_dir)
     # The pull bundle is written by the host, so it is a host path beside the PcbDoc; ``work`` is local (receipt only).

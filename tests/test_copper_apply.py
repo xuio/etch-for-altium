@@ -129,7 +129,7 @@ def test_write_ops_golden():
     assert nets[0]["remove_members"] == [copper_ir.normalize(BOARD["A"])[0][0]]          # merged member, not the pieces
     assert nets[3]["add_members"] == [copper_ir.normalize([track(0, 0, 8 * NM, 0)])[0][0]]
     assert [r["address"] for r in adopted] == [address("F")]
-    assert p["actual_scope"] == sorted(address(n) for n in board) and "actual_scope" not in copper_ir.compact_plan(p)
+    assert p["actual_scope"] == sorted([*(address(n) for n in board), address("B")]) and "actual_scope" not in copper_ir.compact_plan(p)
 
 
 def test_apply_writes_verifies_and_records_state(tmp_path):
@@ -269,3 +269,32 @@ def test_native_apply_checks_the_candidate_rule_before_it_opens_the_document():
     preflight = body[body.index('"preflight"'):]
     preflight = preflight[:preflight.index("return ")]
     assert "RequireCandidate(" in preflight and "IClientHelper" not in preflight and "Open(" not in preflight
+
+
+@pytest.mark.parametrize("legacy_scope", [False, True])
+def test_empty_actual_plans_a_scope_and_applies(tmp_path, legacy_scope):
+    """B16: an empty actual (a board with no copper on the planned nets) gave actual_scope [], the apply skipped the
+    re-pull and refused PULL_HASH_MISSING. The plan now scopes the added nets; a legacy plan with [] is widened by apply."""
+    board = {"C": BOARD["C"]}
+    bridge = FakeBridge(board)
+    desired = resources({"A": DESIRED["A"], "B": DESIRED["B"]})
+    p = plan(desired, {"resources": []}, None)
+    assert p["actual_scope"] == sorted([address("A"), address("B")])
+    if legacy_scope:
+        p["actual_scope"] = []                                           # outside plan_hash: a pre-fix plan file
+    receipt = copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, work_dir=str(tmp_path / "w"))
+    assert receipt["status"] == "applied"
+    pull = [c for c in bridge.calls if c[0] == "design.pcb.pull"][0][1]
+    assert pull["select"] == sorted([address("A"), address("B")])
+    assert native_writes(bridge)[0][1]["expected_sha256"]
+
+
+def test_added_net_with_copper_since_planning_is_stale(tmp_path):
+    board = {"C": BOARD["C"]}
+    bridge = FakeBridge(board)
+    desired = resources({"B": DESIRED["B"]})
+    p = plan(desired, {"resources": []}, None)
+    bridge.board["B"] = [track(0, 0, 3 * NM, 0)]                         # copper appeared on the added net
+    with pytest.raises(copper_apply.CopperApplyError) as error:
+        copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, work_dir=str(tmp_path / "w"))
+    assert error.value.code == "PLAN_STALE" and native_writes(bridge) == []

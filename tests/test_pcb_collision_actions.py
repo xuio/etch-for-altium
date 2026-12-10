@@ -37,7 +37,7 @@ def test_pcb_drc_params_defaults_and_errors():
 
 def test_pcb_drc_result_shape_and_ordering():
     for field in ["drc_passed = passed && collisionPassed != false", "native_pass_result = passed", "main_pass = new", "checked_kinds = census.batch_rule_kinds",
-                  "component_clearance_in_batch =", "truncated = violations.Length >= census.max_violations", "options_census = census", "collision,"]:
+                  "component_clearance_in_batch =", "truncated = violations.Length >= effectiveMax", "options_census = census", "collision,"]:
         assert field in RUN_DRC, field
     # prior markers cleared → census → collision pass → main pass (its markers stay for design.show); the passes are
     # local functions, called in that order (a main pass that covered kind 24 replaces the separate pass, see

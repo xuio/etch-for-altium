@@ -83,7 +83,10 @@ def resolver_cases():
     # route write guard (RouteApplyGuard): DRC delta + touched-pour repour
     "guard_drc_unchanged_5_to_5", "guard_drc_unrouted_renamed_same_net_not_new", "guard_drc_new_rows_refuse",
     "guard_drc_declared_rows_allowed", "guard_drc_removed_only_passes", "guard_drc_swap_counts_as_new",
-    "guard_drc_key_drops_unrouted_endpoints", "guard_repour_touched_layer_only", "guard_repour_margin_included",
+    "guard_drc_key_drops_unrouted_endpoints", "guard_drc_below_limit_is_plain_delta",
+    "guard_drc_at_limit_window_churn_excluded", "guard_drc_at_limit_always_refused",
+    "guard_drc_at_limit_plan_net_unrouted_kept", "guard_drc_at_limit_no_plan_nets_keeps_all",
+    "guard_repour_touched_layer_only", "guard_repour_margin_included",
     "guard_repour_via_all_layers", "guard_repour_nothing_touched_empty",
 ])
 def test_resolver_table_case_passed(resolver_cases, case):

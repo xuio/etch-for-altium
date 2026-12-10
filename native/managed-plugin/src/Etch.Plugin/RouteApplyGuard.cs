@@ -21,7 +21,11 @@ internal static class RouteApplyGuard
     internal sealed record Copper(string? Net, string? Layer, long[] Box);
 
     internal sealed record Delta(int Before, int After, IReadOnlyList<DrcRow> Added, int RemovedCount,
-        IReadOnlyDictionary<string, int> AddedByRule, int UnroutedBefore, int UnroutedAfter);
+        IReadOnlyDictionary<string, int> AddedByRule, int UnroutedBefore, int UnroutedAfter, bool Capped = false, int ExcludedCount = 0);
+
+    /// <summary>One native DRC run: its rows, the violation limit it ran with and whether it hit that limit (a capped
+    /// run lists a window of the violations, not all of them).</summary>
+    internal sealed record DrcRun(IReadOnlyList<DrcRow> Rows, int MaxViolations, bool Capped);
 
     const string UnroutedHead = "Un-Routed Net Constraint: Net ";
 
@@ -37,6 +41,32 @@ internal static class RouteApplyGuard
             return (row.Rule ?? "") + "|unrouted|" + (cut < 0 ? rest : rest[..cut]);
         }
         return (row.Rule ?? "") + "|" + text;
+    }
+
+    /// <summary>Net of an unrouted-net row ("Un-Routed Net Constraint: Net X Between ..."), else null.</summary>
+    internal static string? UnroutedNet(DrcRow row)
+    {
+        var text = row.Text ?? "";
+        if (!text.StartsWith(UnroutedHead, StringComparison.Ordinal))
+            return null;
+        var rest = text[UnroutedHead.Length..];
+        var cut = rest.IndexOf(" Between ", StringComparison.Ordinal);
+        return cut < 0 ? rest : rest[..cut];
+    }
+
+    /// <summary>Delta of two runs (B15). Below the limit: the plain multiset delta. When either run hit its violation
+    /// limit, the lists are windows, so rows can move in or out without any change on the board: the delta then keeps
+    /// every non-unrouted row plus the unrouted rows on <paramref name="planNets"/> (all unrouted rows when null),
+    /// reports the excluded count and is Capped, which <see cref="Refuses"/> never accepts as clean.</summary>
+    internal static Delta Compare(DrcRun before, DrcRun after, IEnumerable<string?>? planNets)
+    {
+        if (!before.Capped && !after.Capped)
+            return Compare(before.Rows, after.Rows);
+        var nets = planNets?.Where(net => net is not null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool Keep(DrcRow row) => nets is null || UnroutedNet(row) is not { } net || nets.Contains(net);
+        var kept = after.Rows.Where(Keep).ToArray();
+        var delta = Compare(before.Rows.Where(Keep).ToArray(), kept);
+        return delta with { Before = before.Rows.Count, After = after.Rows.Count, Capped = true, ExcludedCount = after.Rows.Count - kept.Length };
     }
 
     /// <summary>Multiset delta: rows of <paramref name="after"/> beyond their key's count in <paramref name="before"/>.</summary>
@@ -65,8 +95,25 @@ internal static class RouteApplyGuard
         return new(before.Count, after.Count, added, removed.Count, byRule, Unrouted(countBefore), Unrouted(countAfter));
     }
 
-    /// <summary>True when the write must be refused: more new rows than the plan declared (allowed).</summary>
-    internal static bool Refuses(Delta delta, int allowed) => delta.Added.Count > Math.Max(0, allowed);
+    /// <summary>True when the write must be refused: more new rows than the plan declared (allowed), or a capped delta
+    /// (a run at its violation limit cannot prove the board has no new rows, B15).</summary>
+    internal static bool Refuses(Delta delta, int allowed) => delta.Capped || delta.Added.Count > Math.Max(0, allowed);
+
+    /// <summary>Refusal text of a guarded write: the capped case names the limit and the excluded rows.</summary>
+    internal static string RefusalMessage(Delta delta, int allowed, string what, int maxViolations) =>
+        delta.Capped
+            ? $"The DRC of the {what} reached the native violation limit ({maxViolations}): the delta is not complete ({delta.Added.Count} new row(s) on the checked rows, {delta.ExcludedCount} unrouted row(s) on other nets excluded), so it is not accepted as clean; the original was restored."
+            : $"The {what} has {delta.Added.Count} DRC violation(s) the original did not have (the plan declared {allowed}); the original was restored.";
+
+    /// <summary>The receipt fields every guarded write reports (copper apply, route apply, via fence).</summary>
+    internal static System.Text.Json.Nodes.JsonObject Receipt(Delta delta, int allowed, int maxViolations) => new()
+    {
+        ["before"] = delta.Before, ["after"] = delta.After, ["added_count"] = delta.Added.Count, ["removed_count"] = delta.RemovedCount,
+        ["allowed_new"] = allowed, ["added_by_rule"] = JsonSerializer.SerializeToNode(delta.AddedByRule),
+        ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(50).Select(row => new { rule = row.Rule, descriptor = row.Text })),
+        ["unrouted_total"] = new System.Text.Json.Nodes.JsonArray(delta.UnroutedBefore, delta.UnroutedAfter),
+        ["max_violations"] = maxViolations, ["capped"] = delta.Capped, ["excluded_count"] = delta.ExcludedCount
+    };
 
     /// <summary>Indexes of the pours a route write repours: a pour whose box overlaps (with <paramref name="marginNm"/>)
     /// a piece of written copper on the pour's layer, or a Multi-Layer piece (through via) on any layer. The pour's net
