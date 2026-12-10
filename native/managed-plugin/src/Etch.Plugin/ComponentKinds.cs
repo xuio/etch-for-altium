@@ -115,6 +115,9 @@ internal static class ComponentKinds
     internal static void Apply(PCB.IPCB_LibComponent component, string token)
         => ((RT_PCB.IPCB_LibComponent)(object)component).SetState_ComponentKind(Value(token));
 
+    internal static void Apply(PCB.IPCB_Component component, string token)
+        => ((RT_PCB.IPCB_Component)(object)component).SetState_ComponentKind(Value(token));
+
     internal static void Apply(SCH.ISch_Component component, string token)
         => component.SetState_ComponentKind(Convert.ToInt32(Value(token)));
 

@@ -166,6 +166,7 @@
  "pcb.component_links.plan":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","operations":[]},
  "pcb.component_primitives.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","designators":[]},
  "pcb.components.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
+ "pcb.jumpers.apply":{"assignments":[{"jumper_id":1,"pad":"1"},{"jumper_id":1,"pad":"2"}],"designator":"J1","if_hash":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","set_kind":"jumper"},
  "pcb.jumpers.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.components.validate_placement":{"capture_output_dir":"C:\\AltiumAutomation\\canaries\\demo\\out","drc_report_path":"C:\\AltiumAutomation\\canaries\\demo\\report.json","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.connectivity.apply":{"if_hash":"<expected_plan_hash>","expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},

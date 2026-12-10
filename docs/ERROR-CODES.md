@@ -63,7 +63,17 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
 | `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `PCB_FANOUT_PLAN_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
+| `PCB_JUMPERS_APPLY_ROLLED_BACK` | no | none: the jumper write failed after the backup; the PcbDoc was restored (details.byte_exact, details.rollback.native_code); read details before retrying |
+| `PCB_JUMPERS_APPLY_STALE` | no | none: the PcbDoc changed since if_hash was read; read it again and pass the new hash |
+| `PCB_JUMPERS_ASSIGNMENTS_INVALID` | no | none: assignments must be a non-empty array of {pad, jumper_id 0..32767}, each pad once |
+| `PCB_JUMPERS_COMPONENT_NOT_FOUND` | no | none: the designator does not name exactly one placed component; nothing was written |
+| `PCB_JUMPERS_FAULT_INVALID` | no | none: fault_after accepts only "save" (rollback canary) |
 | `PCB_JUMPERS_INSPECT_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
+| `PCB_JUMPERS_PAD_NOT_FOUND` | no | none: a named pad does not exist exactly once on the component; nothing was written (details.component_pads) |
+| `PCB_JUMPERS_READBACK_MISMATCH` | no | none: after save and reopen a JumperID or the component kind differs; the file was restored |
+| `PCB_JUMPERS_SET_KIND_INVALID` | no | none: set_kind accepts only "jumper" |
+| `PCB_JUMPERS_SET_KIND_PADS_MISMATCH` | no | none: set_kind needs assignments that name every pad of the component exactly once; nothing was written (details.pad_count) |
+| `PCB_JUMPER_COMPONENT_KIND` | no | none: the component is not of kind Jumper; nothing was written; pass set_kind "jumper" to change its kind in the same call |
 | `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE` | no | none: Altium reads no per-set active layer back, so it cannot be a desired value; drop active_layer_id from the layer-set spec |
 | `PCB_LAYER_SET_BUILTIN_READONLY` | no | none: Altium regenerates its built-in layer sets (names starting with '&') from the layer stack; edit the layer stack or a user layer set |
 | `PCB_LAYER_SET_DELETE_UNAVAILABLE` | no | none: the desired root drops a named layer set and the native API cannot delete one; keep every set in the desired root (an observe set is kept as is), delete it in Altium by hand |

@@ -3245,6 +3245,23 @@
       }
     },
     {
+      "action": "pcb.jumpers.apply",
+      "description": "Set pad JumperIDs on a placed part (optional kind Jumper); hash guard, save/reopen readback, byte-exact rollback.",
+      "effect": "write-design",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "assignments": "value",
+        "designator": "value",
+        "fault_after": "test-only",
+        "if_hash": "handle",
+        "out_dir": "output-path",
+        "path": "design-doc",
+        "set_kind": "value"
+      }
+    },
+    {
       "action": "pcb.jumpers.inspect",
       "description": "Read net jumpers, JumperID pad groups and net subnets.",
       "effect": "read",

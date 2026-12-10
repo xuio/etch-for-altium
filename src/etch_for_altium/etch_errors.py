@@ -95,6 +95,20 @@ CODES: dict[str, Entry] = {
     "FANOUT_RULE_PERSISTED": (False, None, _INSPECT),
     "PCB_FANOUT_PLAN_MUTATED_FILE": (False, None, _INTERNAL),
     "PCB_JUMPERS_INSPECT_MUTATED_FILE": (False, None, _INTERNAL),
+    "PCB_JUMPERS_APPLY_STALE": (False, None, "the PcbDoc changed since if_hash was read; read it again and pass the new hash"),
+    "PCB_JUMPERS_COMPONENT_NOT_FOUND": (False, None, "the designator does not name exactly one placed component; nothing was written"),
+    "PCB_JUMPERS_SET_KIND_INVALID": (False, None, "set_kind accepts only \"jumper\""),
+    "PCB_JUMPERS_ASSIGNMENTS_INVALID": (False, None, "assignments must be a non-empty array of {pad, jumper_id 0..32767}, each pad once"),
+    "PCB_JUMPERS_FAULT_INVALID": (False, None, "fault_after accepts only \"save\" (rollback canary)"),
+    "PCB_JUMPERS_READBACK_MISMATCH": (False, None, "after save and reopen a JumperID or the component kind differs; the file was restored"),
+    "PCB_JUMPER_COMPONENT_KIND": (False, None, "the component is not of kind Jumper; nothing was written; pass set_kind "
+                                  "\"jumper\" to change its kind in the same call"),
+    "PCB_JUMPERS_SET_KIND_PADS_MISMATCH": (False, None, "set_kind needs assignments that name every pad of the component "
+                                           "exactly once; nothing was written (details.pad_count)"),
+    "PCB_JUMPERS_PAD_NOT_FOUND": (False, None, "a named pad does not exist exactly once on the component; nothing was "
+                                  "written (details.component_pads)"),
+    "PCB_JUMPERS_APPLY_ROLLED_BACK": (False, None, "the jumper write failed after the backup; the PcbDoc was restored "
+                                      "(details.byte_exact, details.rollback.native_code); read details before retrying"),
     "CODE_CALL_CAP": (False, None, "the script made more etch calls than max_calls allows; batch the reads "
                       "(fewer, larger calls) or raise max_calls"),
     "CODE_SANDBOX_PROTOCOL": (False, None, _INTERNAL),
@@ -308,7 +322,7 @@ def annotate_error(error: dict[str, Any], *, name: str = "", job: str = "") -> d
 
 
 #: Hash parameter a *_STALE refusal names (the plan input to refresh).
-STALE_KEYS = {"NATIVE_STATE_STALE": "expected_sha256", "LIBRARY_HASH_STALE": "expected_library_hash"}
+STALE_KEYS = {"NATIVE_STATE_STALE": "expected_sha256", "PCB_JUMPERS_APPLY_STALE": "if_hash", "LIBRARY_HASH_STALE": "expected_library_hash"}
 #: Fixed fix-the-call hints for codes whose message alone does not say how; MCP and CLI replies use the same text.
 ERROR_HINTS = {
     "RULES_FILE_EXTENSION_INVALID": "rules_file must end in .RUL",

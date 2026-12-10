@@ -655,6 +655,10 @@ ACTIONS: dict[str, dict] = {
     'pcb.components.inspect': _d('read', {
         "artifact_path": "output-path", "designators": "value", "path": "design-doc",
     }),
+    'pcb.jumpers.apply': _d('write-design', {
+        "assignments": "value", "designator": "value", "fault_after": "test-only", "if_hash": "handle",
+        "out_dir": "output-path", "path": "design-doc", "set_kind": "value",
+    }),
     'pcb.jumpers.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.components.validate_placement': _d('write-design', {
         "artifact_path": "output-path", "capture_output_directory": "output-path", "designators": "value",

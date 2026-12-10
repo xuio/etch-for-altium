@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **419**.
+Total actions: **420**.
 
 ## connectivity
 
@@ -285,6 +285,7 @@ Total actions: **419**.
 | `pcb.groups.derive` | `available` | no | yes | Read-only component pre-grouping from the board netlist and component classes: anchor ICs and connectors with the parts that serve them (regulator inductor/bootstrap/feedback/input/output parts, crystal and load capacitors, connector protection and filters, LED and resistor, decoupling spread over rail pins, pull-ups/pull-downs/series parts), each with the pin it serves and a reason, plus unassigned parts and a compact table; editable input for pcb.groups.plan. |
 | `pcb.groups.move` | `available` | yes | yes | Translate named components rigidly by a delta (a normal move of a selection, e.g. one group's members; locked parts only with allow_locked and they stay locked) with save/reopen readback, DRC before and after and rollback. |
 | `pcb.groups.plan` | `available` | no | yes | Read-only hash-bound placement of accepted groups: each satellite beside the anchor pin it serves (two-pin parts turned so the shared-net pad faces the pin), courtyards apart, groups dropped side by side into a caller-given rectangle (on or off the board); locked parts move only with allow_locked and stay locked; optional component class and confinement room per group. |
+| `pcb.jumpers.apply` | `available` | yes | yes | Set pad JumperIDs on a placed part (optional kind Jumper); hash guard, save/reopen readback, byte-exact rollback. |
 | `pcb.jumpers.inspect` | `available` | no | yes | Read net jumpers, JumperID pad groups and net subnets. |
 | `pcb.placement.plan` | `available` | no | yes | Read-only deterministic placement proposal for named components or a room's members inside the room or a rectangle: courtyards never overlap, parts stay inside the room and board and off keepouts, grid snap, connected parts close, decoupling capacitors at their IC pin, connectors flush on the board edge the room reaches with their opening outward, locked parts never moved; returns design.pcb.apply pose edits and a ratsnest score. Mode native scores Altium's Arrange Within Room on a scratch copy. |
 | `pcb.rooms.inspect` | `available` | no | yes | Inspect first-class native confinement rooms: identity, exact stored shape, layer, lock, membership scope and room-bound rules. |

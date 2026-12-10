@@ -436,6 +436,7 @@ internal static class ManagedActions
         "pcb.rooms.inspect" => PcbRoomStateActions.Inspect(client, parameters),
         "pcb.components.inspect" => PcbComponentStateActions.Inspect(client, parameters),
         "pcb.jumpers.inspect" => PcbJumperActions.Inspect(client, parameters),
+        "pcb.jumpers.apply" => PcbJumperApplyActions.Apply(client, parameters),
         "pcb.copper.inspect" => PcbCopperActions.Inspect(client, parameters),
         "pcb.component_primitives.inspect" => PcbComponentStateActions.InspectPrimitives(client, parameters),
         "pcb.components.validate_placement" => PcbComponentStateActions.ValidatePlacement(client, parameters),

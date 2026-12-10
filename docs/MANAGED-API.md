@@ -1023,6 +1023,17 @@ widen what a request may do.
   it joins, `unconnected_pads`, `bridges_nets`; `nets` with `jumpers_visible` and
   `subnet_group_primitive_count` (null when Altium has no subnet group for the net). Subnet jumpers are a
   documented limit: their flag exists only on the track save/load parameters, not on placed tracks.
+- `pcb.jumpers.apply` (write-design): sets pad JumperIDs on one placed component, optionally its kind.
+  Params: `path` (PcbDoc), `designator`, `assignments` (`[{pad, jumper_id}]`, `jumper_id` 0..32767, 0 clears,
+  each pad once), optional `set_kind` (`"jumper"` only; then `assignments` must name every pad of the
+  component exactly once), `if_hash` (sha256 of the file), `out_dir`, test-only `fault_after` (`"save"`).
+  Native path: hash guard, backup, `PreProcess`, component kind setter and `IPCB_Pad.SetState_JumperID`
+  inside `BeginModify`/`EndModify`, `PostProcess`, save, close, reopen, readback through the inspect core.
+  Any failure after the backup restores the file byte-exact (`restored_sha256`, `byte_exact`). Codes:
+  `PCB_JUMPERS_APPLY_STALE` (`if_hash` differs), `PCB_JUMPERS_COMPONENT_NOT_FOUND`,
+  `PCB_JUMPERS_PAD_NOT_FOUND`, `PCB_JUMPERS_ASSIGNMENTS_INVALID`, `PCB_JUMPERS_SET_KIND_INVALID`,
+  `PCB_JUMPERS_SET_KIND_PADS_MISMATCH`, `PCB_JUMPERS_FAULT_INVALID`, `PCB_JUMPER_COMPONENT_KIND`,
+  `PCB_JUMPERS_READBACK_MISMATCH`, `PCB_JUMPERS_APPLY_ROLLED_BACK`.
 - `pcb.groups.derive`: read-only component pre-grouping. Params: `path`, optional `connectors` (designator
   prefixes; default J, P, CN, USB, CON; `X` counts as a connector unless its comment names a frequency),
   `power_nets` / `ground_nets` (extra names; rails are also recognised by name and by three or more capacitors to

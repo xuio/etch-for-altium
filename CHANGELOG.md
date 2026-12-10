@@ -7,6 +7,10 @@ which always share one version number.
 
 ### Added
 
+- `pcb.jumpers.apply` (write-design, R15-JUMPER4): pad JumperIDs on one placed component and optional
+  `set_kind: "jumper"`; save, close, reopen and native readback, byte-exact rollback on failure
+  (`PCB_JUMPERS_APPLY_ROLLED_BACK`), `if_hash` guard (`PCB_JUMPERS_APPLY_STALE`), test-only `fault_after: "save"`.
+
 - `pcb.jumpers.inspect` (read-only, R15-JUMPER1): jumper components, pads grouped by JumperID with the nets each
   jumper joins, per-net JumpersVisible and native subnet counts; guard code `PCB_JUMPERS_INSPECT_MUTATED_FILE`.
   Subnet jumpers are not inspectable (no public placed-track flag).
