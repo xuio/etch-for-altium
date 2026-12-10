@@ -103,6 +103,9 @@ internal static class ActionDialogPolicy
         /// <summary>Captures after the monitor's acknowledgement that did not match yet (the dialog was repainting)
         /// before the one that did; null when the first one matched.</summary>
         public int? AckRechecks { get; init; }
+        /// <summary>The declared control the driver pressed on a handled dialog, by its own label only
+        /// (<see cref="DialogInvokedControl"/>); null for every other status.</summary>
+        public DialogInvokedControl? InvokedControl { get; init; }
     }
 
     internal static bool StructureMatches(string alias, object content) => DialogStructuralIdentity.Matches(DialogStructuralIdentity.Require(alias), JsonSerializer.SerializeToElement(content, JsonOptions.Default));
@@ -523,7 +526,7 @@ internal static class ActionDialogPolicy
                     await System.Threading.Tasks.Task.Delay(15, Stop.Token).ConfigureAwait(false);
                 actionName += IsWindow(window) ? "_PARENT_CLOSE_FAILED" : "_PARENT_CLOSED_AFTER_CHILD_FAILURE";
             }
-            Enqueue(new("handled", hash, fingerprint.ClassName, fingerprint.Title, control.Path, allowed.ControlClass, allowed.ControlText, actionName, observed, DateTimeOffset.UtcNow), fingerprint, allowed, window);
+            Enqueue(new("handled", hash, fingerprint.ClassName, fingerprint.Title, control.Path, allowed.ControlClass, allowed.ControlText, actionName, observed, DateTimeOffset.UtcNow) { InvokedControl = Invoked(fingerprint, control, allowed) }, fingerprint, allowed, window);
         }
 
         // Latch a child during the primary, including one that closes before Invoke returns.
@@ -837,6 +840,22 @@ internal static class ActionDialogPolicy
                     catch (ElementNotAvailableException) { return false; }
                 }
             }
+        }
+
+        /// <summary>The pressed control, described by its own label from the capture that preceded the press
+        /// (never other window text). NamedControl already proved the label equals the declared text.</summary>
+        private static DialogInvokedControl Invoked(ActionWindowFingerprint fingerprint, DeclaredControl control, Allow allowed)
+        {
+            var activation = allowed.Activation.ToString();
+            if (allowed.Activation is ControlActivation.UiaInvoke or ControlActivation.MenuItemMouse)
+            {
+                var element = fingerprint.AutomationElements.FirstOrDefault(value => value.Path == control.Path);
+                return (element is null ? null : DialogInvokedControl.Uia(element.Name, element.ClassName, element.ControlType, element.AutomationId, allowed.ControlText, allowed.ControlClass, activation))
+                    ?? new(allowed.ControlText, null, null, allowed.ControlClass, DialogInvokedControl.MatchedByUiaName, activation);
+            }
+            var child = fingerprint.Controls.FirstOrDefault(value => value.Path == control.Path);
+            return (child is null ? null : DialogInvokedControl.Win32(child.Text, child.ClassName, child.ControlId, allowed.ControlText, allowed.ControlClass, activation))
+                ?? new(allowed.ControlText, null, null, allowed.ControlClass, DialogInvokedControl.MatchedByWindowText, activation);
         }
 
         /// <summary>The control with exactly this class and caption, when it is unique in the dialog.</summary>

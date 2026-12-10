@@ -53,3 +53,13 @@ def test_export_never_saves_the_board_and_reads_the_file_back():
     assert "DoSafeFileSave" not in EXPORT
     assert "PCBDOC_CHANGED_BY_EXPORT" in EXPORT and "RulFileProjection.Read(temporary)" in EXPORT
     assert "ContentFingerprint" not in EXPORT  # file dialogs show local folder names; results carry no window content
+
+
+def test_rules_import_and_export_take_expected_hashes_in_any_printed_form():
+    # RULES-STALE1: import compared expected_sha256 with `!=`, so an upper-case hash (Get-FileHash) of an
+    # unchanged board was refused NATIVE_STATE_STALE. Both actions use the one hash normalization.
+    assert "if (input != expected)" not in IMPORT and "if (rulesHash != expectedRules)" not in IMPORT
+    assert "Etch.ProviderData.FileSha256.Matches(expected, input)" in IMPORT
+    assert "Etch.ProviderData.FileSha256.Matches(expectedRules, rulesHash)" in IMPORT
+    assert "Etch.ProviderData.FileSha256.Matches(expected, input)" in EXPORT
+    assert "string.Equals(expected, input, StringComparison.OrdinalIgnoreCase)" not in EXPORT

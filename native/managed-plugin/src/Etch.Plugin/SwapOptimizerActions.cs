@@ -370,6 +370,7 @@ internal static partial class SwapOptimizerActions
         var iterativeAnswer = iterative ? "Yes" : "No";
         JsonObject IterativeConfirm(bool asked) => new() { { "requested", iterative }, { "asked", asked }, { "answer", asked ? iterativeAnswer : null } };
         var iterativeAsked = false;
+        ActionDialogPolicy.Event[] dialogEvents = [];
         // Set when the confirm was matched and is about to be answered, so a failed attempt still records it.
         var iterativeMatched = 0;
         var hashesBefore = sources.Select(source => "sha256:" + Hash(source)).ToArray();
@@ -415,6 +416,7 @@ internal static partial class SwapOptimizerActions
                 NativeProcessPolicy.DispatchGovernedCandidate(client, process, ref processParameters, IClientHelper.GetCurrentView(client), pcbPath, "goal:standing-autonomy-2026-08-26");
                 System.Windows.Forms.Application.DoEvents();
                 var events = dialogs.Complete(TimeSpan.FromMilliseconds(300));
+                dialogEvents = events;
                 iterativeAsked = events.Any(value => value.DeclaredIdentityAlias == IterativeConfirmAlias);
                 if (events.Any(value => value.DeclaredIdentityAlias == ConfigureSwapAlias))
                     throw new ApiException(422, "SWAP_OPTIMIZER_CONFIGURATION_DIALOG", "Altium opened its pin-swap configuration dialog; it was cancelled and the run failed.");
@@ -437,6 +439,7 @@ internal static partial class SwapOptimizerActions
         journal["status"] = failure is null ? "fingerprint-walled-restored" : "forced-failure-rolled-back";
         journal["modified_after_native_command"] = modifiedAfterCommand;
         journal["iterative_confirm"] = IterativeConfirm(iterativeAsked);
+        journal["governed_dialogs"] = GovernedDialogs(dialogEvents);
         journal["restored_resources"] = new JsonArray(restored.Select(value => (JsonNode?)value.DeepClone()).ToArray());
         journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (failure is not null)
@@ -452,7 +455,7 @@ internal static partial class SwapOptimizerActions
                 journal_path = journalPath,
                 byte_exact = true
             });
-        var receipt = new JsonObject { { "schema", "org.etch.swap-optimizer-receipt" }, { "version", "1.0.0" }, { "status", "fingerprint-walled" }, { "provider_fingerprint", RunFingerprint() }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "native_command", "PinSwapper:RunAutoPinSwapper" }, { "native_command_parameter_count", 0 }, { "iterative_confirm", IterativeConfirm(iterativeAsked) }, { "governed_dialog_fingerprint", "sha256:2b52f82931dfd448b9c6eceddb0a85b5a0ab590f1d2d935028f1c0f4bfed4668" }, { "operator_approval_date", "2026-08-25" }, { "observed_outcome_enumerated", false }, { "compiled_netlist_delta", null }, { "sync_delta", null }, { "changed_objects", null }, { "ratification", "not-offered" }, { "approval_consumed", false }, { "verification_level", "compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable" }, { "wall_reasons", new JsonArray("native command is zero-parameter and exposes no machine-verifiable component-set or net-class scope", "the only observed window is a post-run acknowledgement and exposes no typed proposal or changed-object set", "AD26 board readback exposes pad nets but not exact pad-to-component ownership pairing, so Etch cannot prove that an observed exchange stayed inside one configured swap group") }, { "rollback", new JsonObject { { "byte_exact", true }, { "resources", new JsonArray(restored.Select(value => (JsonNode?)value.DeepClone()).ToArray()) } } }, { "documentation", "https://www.altium.com/documentation/altium-designer/sch-pcb/swapping-pins-pairs-parts" }, { "authority", "zero-parameter native PinSwapper command + exact in-process dialog fingerprint + byte-exact candidate transaction; fail-closed without inferred proposal semantics" } };
+        var receipt = new JsonObject { { "schema", "org.etch.swap-optimizer-receipt" }, { "version", "1.0.0" }, { "status", "fingerprint-walled" }, { "provider_fingerprint", RunFingerprint() }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "native_command", "PinSwapper:RunAutoPinSwapper" }, { "native_command_parameter_count", 0 }, { "iterative_confirm", IterativeConfirm(iterativeAsked) }, { "governed_dialog_fingerprint", "sha256:2b52f82931dfd448b9c6eceddb0a85b5a0ab590f1d2d935028f1c0f4bfed4668" }, { "governed_dialogs", GovernedDialogs(dialogEvents) }, { "operator_approval_date", "2026-08-25" }, { "observed_outcome_enumerated", false }, { "compiled_netlist_delta", null }, { "sync_delta", null }, { "changed_objects", null }, { "ratification", "not-offered" }, { "approval_consumed", false }, { "verification_level", "compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable" }, { "wall_reasons", new JsonArray("native command is zero-parameter and exposes no machine-verifiable component-set or net-class scope", "the only observed window is a post-run acknowledgement and exposes no typed proposal or changed-object set", "AD26 board readback exposes pad nets but not exact pad-to-component ownership pairing, so Etch cannot prove that an observed exchange stayed inside one configured swap group") }, { "rollback", new JsonObject { { "byte_exact", true }, { "resources", new JsonArray(restored.Select(value => (JsonNode?)value.DeepClone()).ToArray()) } } }, { "documentation", "https://www.altium.com/documentation/altium-designer/sch-pcb/swapping-pins-pairs-parts" }, { "authority", "zero-parameter native PinSwapper command + exact in-process dialog fingerprint + byte-exact candidate transaction; fail-closed without inferred proposal semantics" } };
         WriteJournal(receiptPath, receipt);
         return new
         {
@@ -514,6 +517,25 @@ internal static partial class SwapOptimizerActions
             journal_path = journalPath,
             receipt_path = receiptPath
         };
+    }
+
+    /// <summary>Each declared dialog the run met: alias, declared class and title, outcome, and the control the
+    /// driver pressed (<see cref="DialogInvokedControl"/>: its own label only, never other window text).</summary>
+    private static JsonArray GovernedDialogs(IEnumerable<ActionDialogPolicy.Event> events)
+    {
+        var list = new JsonArray();
+        foreach (var value in events.Where(value => value.DeclaredIdentityAlias is not null))
+            list.Add(new JsonObject
+            {
+                ["identity_alias"] = value.DeclaredIdentityAlias,
+                ["dialog_class"] = value.DialogClass,
+                ["dialog_title"] = value.DialogTitle,
+                ["fingerprint_sha256"] = value.FingerprintSha256,
+                ["status"] = value.Status,
+                ["completed_utc"] = value.CompletedUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                ["invoked_control"] = value.InvokedControl?.ToJson()
+            });
+        return list;
     }
 
     private static void Restore(IClient client, EDP.IProject project, string projectPath, string pcbPath, JsonArray snapshots)
