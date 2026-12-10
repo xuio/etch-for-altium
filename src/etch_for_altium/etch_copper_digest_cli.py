@@ -71,3 +71,24 @@ def check_main(args: argparse.Namespace) -> int:
     if value.get("coverage"):
         print(f"coverage: {value['coverage']['summary']}", file=sys.stderr)
     return 0 if value["ok"] else 1
+
+
+PREVIEW_OPTIONS = ("check", "region", "focus_net", "focus_violations", "layer", "margin")
+
+
+def preview_main(args: argparse.Namespace) -> int:
+    """`etch copper preview`: exit 0 written, 2 refused input (twin: etch_copper_preview)."""
+    import json
+    from . import copper_preview
+    from .etch_lengths import LengthError
+    try:
+        value = copper_preview.preview_files(args.copper, args.context, out_dir=args.out, rasterize=args.png,
+                                             **{k: getattr(args, k) for k in PREVIEW_OPTIONS})
+    except (copper_preview.CopperPreviewError, LengthError) as exc:
+        ux.emit_error({"error": {"code": exc.code, "message": str(exc)}})
+        return 2
+    except OSError as exc:
+        ux.emit_error({"error": {"code": "COPPER_PREVIEW_INPUT_INVALID", "message": str(exc)}})
+        return 2
+    print(json.dumps(value, indent=1))
+    return 0

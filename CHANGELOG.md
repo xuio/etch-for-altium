@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch copper preview` / `etch_copper_preview` (VIEW-1A): offline SVG (`data-id`/`data-net` per primitive)
+  and 1024 px PNG crops (`--region` with units, `--focus-net`, `--focus-violations`) of the copper JSON that
+  `etch copper check` reads, in Altium colours with an mm grid, pad names and violation markers numbered as the
+  check rows. See docs/COPPER-WORKFLOW.md "Copper preview".
 - `pcb.rules.apply` writes Board Outline Clearance rules (B14): kind `board-outline-clearance`
   (`eRule_BoardOutlineClearance`) with `gap_nm`, read back after close/reopen and pulled in the apply shape, so a
   board-setup round trip keeps it; it was `RULE_KIND_UNSUPPORTED` before. The design header compiles the kind
