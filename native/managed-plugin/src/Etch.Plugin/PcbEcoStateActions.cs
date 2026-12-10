@@ -40,6 +40,7 @@ internal static class PcbEcoStateActions
         RequireHash(projectPath, Required(parameters, "expected_project_sha256"));
         RequireHash(pcbPath, Required(parameters, "expected_pcb_sha256"));
         var selection = Selection.FromParameters(parameters);
+        RefuseBoardLevelAnnotation(projectPath, selection);
         JobPhases.Begin();
         using var sheets = LoadSheets(client, projectPath);
         var comparison = Compare(client, projectPath, pcbPath, reportPath, true);
@@ -84,6 +85,8 @@ internal static class PcbEcoStateActions
         if (planNow && ((!ServerConfig.IsDailyWorkPath(pcbPath) && !selfTestCanary) || parameters.TryGetProperty("approval_path", out _)))
             throw new ApiException(409, "ECO_PLAN_NOW_DAILY_ONLY", "plan_now applies only to a daily work-root PcbDoc without an approval; plan with pcb.eco.plan and apply the saved plan.");
         ApprovalAttributionActions.Preflight(parameters);
+        if (planNow)
+            RefuseBoardLevelAnnotation(projectPath, Selection.FromParameters(parameters));
         // Every sheet stays loaded from the fresh comparison through the post-ECO compile and the second plan.
         using var sheets = LoadSheets(client, projectPath);
         JsonObject saved;
@@ -108,6 +111,7 @@ internal static class PcbEcoStateActions
             if (saved["project_resource"]?["sha256"]?.GetValue<string>() != "sha256:" + PcbEcoActions.Hash(projectPath) || saved["pcb_resource"]?["sha256"]?.GetValue<string>() != "sha256:" + PcbEcoActions.Hash(pcbPath))
                 throw new ApiException(409, "NATIVE_STATE_STALE", "Project or PCB bytes changed after ECO planning.");
             var selection = Selection.FromPlan(saved);
+            RefuseBoardLevelAnnotation(projectPath, selection);
             JobPhases.Mark("eco.read_plan_hash");
             OutputFolders.Prepare(parameters, config, "journal_path", "receipt_path", "report_path", "second_report_path", "attribution_ledger_path", "artifact_path");
             freshComparison = Compare(client, projectPath, pcbPath, reportPath, true);
@@ -301,6 +305,30 @@ internal static class PcbEcoStateActions
                 journal_path = journalPath
             });
         }
+    }
+
+    /// <summary>Refuses (409, before any sheet is loaded or ECO built) a designator back-annotation on a project that
+    /// uses board-level annotation: Altium keeps the physical designators in the project's .Annotation document, so
+    /// update-source of eDifference_ComponentDesignator changes no sheet (seen live: SCHDOC_NOT_MODIFIED_AFTER_BACK_ANNOTATION,
+    /// rolled back). Other directions and kinds are unaffected.</summary>
+    private static void RefuseBoardLevelAnnotation(string projectPath, Selection selection)
+    {
+        const string designator = "eDifference_ComponentDesignator";
+        if (selection.DefaultAction != "update-source" || selection.DenyKinds.Contains(designator, StringComparer.OrdinalIgnoreCase))
+            return;
+        if (selection.AllowKinds.Length != 0 && !selection.AllowKinds.Contains(designator, StringComparer.OrdinalIgnoreCase))
+            return;
+        var folder = Path.GetDirectoryName(Path.GetFullPath(projectPath));
+        if (folder is null || !Directory.Exists(folder))
+            return;
+        var files = Directory.GetFiles(folder, "*.Annotation", SearchOption.TopDirectoryOnly).Select(Path.GetFileName).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (files.Length != 0)
+            throw new ApiException(409, "ECO_BOARD_LEVEL_ANNOTATION", "The project uses board-level annotation (.Annotation); designator back-annotation to the schematic is not supported.", new
+            {
+                project_path = projectPath,
+                annotation_files = files,
+                hint = "deny_kinds [\"" + designator + "\"] to back-annotate other kinds"
+            });
     }
 
     /// <summary>Loads every schematic sheet of the project for this job's compiles (see PcbEcoActions.SchematicSourcesLoaded).</summary>
@@ -505,12 +533,19 @@ internal static class PcbEcoStateActions
                 IClientHelper.CloseDocument(client, document);
             }
         }
+        // File.Copy keeps the backup's older last-write time, so a restored sheet looked older than the copy Altium
+        // saved during the ECO and Altium kept serving its loaded content for one more job (seen live: the next plan
+        // saw the rolled-back designators, ECO_PLAN_STALE). The restore time marks the restored bytes as newest.
+        var restoredAt = DateTime.UtcNow;
         foreach (var entry in backups)
         {
             File.Copy(entry.Backup, entry.Path, true);
+            File.SetLastWriteTimeUtc(entry.Path, restoredAt);
             if (PcbEcoActions.Hash(entry.Path) != entry.Hash)
                 throw new IOException("restored hash mismatch: " + entry.Path);
         }
+        // Altium's data model can keep the rolled-back sheet content loaded; the next load reloads these sheets.
+        PcbEcoActions.SchematicSourcesLoaded.MarkStale(backups.Select(value => value.Path));
         var pcb = backups.FirstOrDefault(value => Path.GetExtension(value.Path).Equals(".PcbDoc", StringComparison.OrdinalIgnoreCase));
         if (pcb is not null)
             _ = IClientHelper.OpenDocument(client, "PCB", pcb.Path);
