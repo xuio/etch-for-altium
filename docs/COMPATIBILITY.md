@@ -50,8 +50,9 @@ release: [ALTIUM-UPDATES.md](ALTIUM-UPDATES.md).
   exporter's own failure, not from the Altium version, so IPC-2581 comes back by itself once Altium ships a working
   extension. The Fabrication OutJob that `etch outputs --package fab|manufacturing` makes keeps IPC-2581 in its own
   `IPC2581` container, so the skip never touches the Gerber, drill and ODB++ outputs.
-- **CAM structure inspection on Altium 26.12.** `cam.verify.inspect` and `cam.verify.capture` are bound to the CAM
-  viewer build they were verified on and answer `CAM_NATIVE_ABI_UNVERIFIED` on 26.12.2.9. Check a fab package with
+- **CAM structure inspection per CAM viewer build.** `cam.verify.inspect` and `cam.verify.capture` are bound to the
+  CAM viewer builds they were verified on (Altium 26.10.1.5 and 26.12.2.9) and answer `CAM_NATIVE_ABI_UNVERIFIED`
+  (412, listing the bound builds) on any other build. Check a fab package on such a build with
   `etch cam compare <PcbDoc> --fab <folder>` (netlist compare of the copper Gerbers and NC drill against the board's
   pads), which does not depend on the CAM viewer.
 - **Via stitching Information box.** While `pcb.stitching.apply` fills the stitching vias, Altium shows a one-button

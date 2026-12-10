@@ -563,6 +563,13 @@ which always share one version number.
   (document comparators), `logical` keeps the netlist compare; result field `compare_mode`. `identical` comes only from
   the difference count (`comparison_returned` stays a raw field); differences without a report fail with 500
   `COMPARE_REPORT_MISSING`, a missing report with 0 differences is normal.
+
+- `cam.verify.inspect`, `cam.verify.capture` and `cam.verify.dialog_probe` lease the CAM input before opening it,
+  so the Gerber/drill document is job-owned and the reply survives the lifecycle check (was
+  `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` / `UNEXPECTED_DOCUMENT_OPENED` on 26.12).
+- `cam.verify.inspect` and `cam.verify.capture` work on Altium 26.12.2.9 (O05-ABI-2612): the CAM viewer binding is
+  now pinned per build (26.10.1.5 and 26.12.2.9); other builds still answer `CAM_NATIVE_ABI_UNVERIFIED` (412), whose
+  detail now lists the bound builds.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every
