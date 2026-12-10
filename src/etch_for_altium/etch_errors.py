@@ -90,6 +90,12 @@ CODES: dict[str, Entry] = {
     "RULE_SCOPE_UNIT_UNKNOWN": (False, "describe", "A scope length has an unknown unit suffix; use mm, mil, um or in"),
     "RULE_SCOPE_BOARD_UNIT_UNKNOWN": (False, "describe", "The board display unit is neither mm nor mil; the scope cannot be "
                                       "normalized"),
+    # B22-GUARD: a warning in pcb.rules.apply replies (warnings[]), never raised as an error
+    "RULE_SCOPE_NOT_DRC_PROVEN": (False, None, "warning only: the scope is multi-term or uses InRegion; prove it with "
+                                  "a DRC count on a copy (SCOPE-DRC)"),
+    # B19: a .RUL rule kind missing from the one kind table; details.kinds lists the kinds
+    "RULES_FILE_KIND_UNQUALIFIED": (False, None, _INSPECT),
+    "RULES_EXPORT_KIND_UNQUALIFIED": (False, None, _INSPECT),
     "PCB_QUERY_ALTIUM_ERROR": (False, "describe", "AD26 rejected the PCB query expression with its Error box; fix the "
                                "expression"),
     # dblib.inspect (gap LB1): local .DbLib files only, read-only

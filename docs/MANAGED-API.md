@@ -3680,6 +3680,11 @@ can preserve routing and placement independently of physical construction.
 `silk-to-silk-clearance` (`gap_nm`). Each is a native rule object of that kind, read back after close/reopen. A new
 rule takes the top priority of its kind, so a scoped rule (for example a 4 mil sliver for one fine-pitch connector)
 overrides the board-wide default; a rule edited in place keeps its priority.
+Scope lengths (B24): a `mil` value with at most 4 decimals is an exact Altium coordinate (1/10000 mil) and is accepted
+(converted to nm by the U1 rounding rule); finer `mil` values stay refused. The board pull (`etch board pull`)
+returns scope lengths with an explicit `mil` suffix in that form, so pull -> apply is identity on the stored text.
+A multi-term scope (And/Or/Xor/Not) or an `InRegion*` term is applied as before but the reply carries the warning
+`RULE_SCOPE_NOT_DRC_PROVEN` (B22-GUARD): prove such a scope with a DRC count on a copy (SCOPE-DRC).
 It also writes the manufacturing (DFM) rules: `minimum-annular-ring` (`min_nm`), `hole-to-hole-clearance`
 (`gap_nm`, optional `allow_stacked_micro_vias`), `net-antennae` (`tolerance_nm`) and `acute-angle` (`min_angle_degrees`,
 0 to 180, track corners sharper than it are acid traps; optional `check_tracks_only`). Scope expressions, in-place edits,
