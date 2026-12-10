@@ -364,6 +364,31 @@ internal static class ActionDialogPolicy
             return !ModalChildOpen(window);
         }
 
+        /// <summary>Tell the instance monitor that this session closed an undeclared window itself (WM_CLOSE,
+        /// nothing pressed) and fails its job, so the monitor records it without latching. The monitor
+        /// consumes (deletes) the receipt; without one it latches DIALOG_POLICY_UNKNOWN as before.</summary>
+        private void WriteRefusalReceipt(nint window, ActionWindowFingerprint fingerprint, string hash)
+        {
+            try
+            {
+                File.WriteAllBytes(ExpectationPath + ".refused-" + window.ToInt64().ToString() + ".json", JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    schema = "org.etch.action-dialog-refusal",
+                    version = "1.0.0",
+                    session_id = Path.GetFileNameWithoutExtension(ExpectationPath),
+                    process_id = Environment.ProcessId,
+                    process_started_utc = ProcessStartedUtc,
+                    action = Action,
+                    window_handle = window.ToInt64(),
+                    class_name = fingerprint.ClassName,
+                    fingerprint_sha256 = hash,
+                    closed = true,
+                    closed_utc = DateTimeOffset.UtcNow
+                }, JsonOptions.Indented));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }   // no receipt: the monitor latches
+        }
+
         /// <summary>Fail the action and close the dialog without pressing anything.</summary>
         private void Abandon(nint window, ApiException failure)
         {
@@ -423,6 +448,9 @@ internal static class ActionDialogPolicy
                 while (IsWindow(window) && DateTimeOffset.UtcNow < closeDeadline)
                     await System.Threading.Tasks.Task.Delay(15, Stop.Token).ConfigureAwait(false);
                 var closed = !IsWindow(window);
+                // DialogPolicyMonitor parks an undeclared window of an armed session instead of latching;
+                // this receipt tells it the session closed the window itself (ReconsiderRefusalHandoffs).
+                if (closed) WriteRefusalReceipt(window, fingerprint, hash);
                 Enqueue(new(closed ? "unknown-closed" : "unknown-close-failed", hash, fingerprint.ClassName, fingerprint.Title, null, null, null, posted ? "WM_CLOSE" : "WM_CLOSE_REJECTED", observed, DateTimeOffset.UtcNow), fingerprint, null, window);
                 // Structure only: an unknown window (a file dialog's folder list, an edit value) never leaves the process.
                 Failure ??= new ApiException(422, closed ? "ACTION_DIALOG_UNKNOWN" : "ACTION_DIALOG_UNKNOWN_CLOSE_FAILED", DialogPrivacy.PublicText(fingerprint.Title),

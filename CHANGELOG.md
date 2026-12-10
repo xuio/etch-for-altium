@@ -201,6 +201,12 @@ which always share one version number.
 
 ### Fixed
 
+- Dialog refusal handoff (DIALOG-REFUSE-HANDOFF1): an undeclared window closed by the running action's own
+  `ActionDialogPolicy` session still made the instance monitor latch `DIALOG_POLICY_UNKNOWN` (operator attention, every
+  later call refused). The monitor now parks such a window; the session writes a refusal receipt when it closed it and
+  the job fails `ACTION_DIALOG_UNKNOWN` as before, and the monitor records `DIALOG_POLICY_ACTION_REFUSED` without a
+  latch. No receipt (25 s, 2 s after close, or session ended with the window open) latches as before; sign-in and
+  account windows are cancelled and latched first and never handed off.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

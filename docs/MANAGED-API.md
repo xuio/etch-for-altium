@@ -234,6 +234,17 @@ the declared `WM_CLOSE` fallback; it does not touch the Altium object model,
 global input, coordinates, pixels, clipboard, focus or foreground state.
 Unknown fingerprints and any policy/precondition mismatch remain open, write a
 structure-only receipt, fail queued jobs and enter a dispatcher hard stop.
+Exception (refusal handoff): an undeclared window that appears while the running
+action has an armed `ActionDialogPolicy` session is parked, not latched. That
+session closes it itself (`WM_CLOSE`, nothing pressed), fails its job with
+`ACTION_DIALOG_UNKNOWN` (title + class) and writes a refusal receipt
+(`<session>.json.refused-<hwnd>.json`, schema `org.etch.action-dialog-refusal`)
+bound to process, session, window handle and class. With a valid receipt the
+monitor records `refused-by-action` / `DIALOG_POLICY_ACTION_REFUSED` and the next
+call runs. Without one (25 s, 2 s after the window went away, or the session ended
+with the window still open) it latches `DIALOG_POLICY_UNKNOWN` as before.
+Sign-in, account and license windows are cancelled and latched first and are
+never handed off; text deny-list rules still latch.
 Fleet and the review inbox retain that incident even while `/v1/ready` returns
 503. Every approved action writes a BOM-free incident receipt and health event.
 

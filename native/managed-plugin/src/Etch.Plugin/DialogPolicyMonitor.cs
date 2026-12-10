@@ -42,6 +42,16 @@ internal static class DialogPolicyMonitor
     internal static readonly TimeSpan ProgressWindowTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan ProgressRecheck = TimeSpan.FromSeconds(2);
     private sealed record ProgressWait(DateTimeOffset FirstSeenUtc, DateTimeOffset LastCheckUtc, string? ReceiptPath, string Title);
+    /// <summary>Undeclared windows seen while the running action's dialog session was armed: that session
+    /// closes them itself and fails its job (ACTION_DIALOG_UNKNOWN), so they are not latched unless no
+    /// refusal receipt of those sessions arrives (see <see cref="ReconsiderRefusalHandoffs"/>).</summary>
+    private static readonly ConcurrentDictionary<nint, RefusalHandoff> RefusalHandoffs = new();
+    /// <summary>Above the driver's worst case: 15 s bounded settle plus 5 s close wait.</summary>
+    internal static readonly TimeSpan RefusalHandoffTimeout = TimeSpan.FromSeconds(25);
+    private static readonly TimeSpan RefusalReceiptGrace = TimeSpan.FromSeconds(2);
+    private static DateTimeOffset _refusalPrunedUtc;
+    private sealed record RefusalHandoff(DateTimeOffset FirstSeenUtc, DateTimeOffset? GoneUtc, string[] SessionPaths, DialogWindowFingerprint Fingerprint,
+        string FingerprintHash, DialogNativeTextEvidence NativeText, string SettleNote);
     private static MainThreadDispatcher? _dispatcher;
     private static DialogPolicyRegistry? _registry;
     private static string? _registryPath;
@@ -165,6 +175,7 @@ internal static class DialogPolicyMonitor
                 {
                     ReconsiderOwnedWindows();
                     ReconsiderProgressWindows();
+                    ReconsiderRefusalHandoffs();
                     DelegateExpectedPopupMenus();
                     var candidate = FindBlockingDialog();
                     // A denied (license/sign-in/account/365) dialog is re-closed until it is gone,
@@ -346,6 +357,15 @@ internal static class DialogPolicyMonitor
                     textAction
                 });
                 WriteHealth();
+                return;
+            }
+            // The running action's own dialog session closes every undeclared window itself (WM_CLOSE,
+            // nothing pressed) and fails its job. Hand the window to that session instead of latching;
+            // ReconsiderRefusalHandoffs latches as before when no refusal receipt arrives.
+            var armedSessions = ArmedSessionPaths();
+            if (armedSessions.Length > 0)
+            {
+                RefusalHandoffs[window] = new(observedUtc, null, armedSessions, fingerprint, fingerprintHash, unownedText, settleNote);
                 return;
             }
             Interlocked.Increment(ref _unknownToday);
@@ -602,6 +622,26 @@ internal static class DialogPolicyMonitor
         return profiles.ToArray();
     }
 
+    /// <summary>Expectation files of dialog sessions the CURRENT running action has armed (any allow-list).</summary>
+    private static string[] ArmedSessionPaths()
+    {
+        var root = Path.Combine(ServerConfig.Root, "action-dialog-expectations");
+        var running = _dispatcher?.DialogRunningAction;
+        if (!Directory.Exists(root) || string.IsNullOrWhiteSpace(running)) return [];
+        var sessions = new List<string>();
+        foreach (var path in Directory.EnumerateFiles(root, "*.json", SearchOption.TopDirectoryOnly))
+        {
+            if (path.Contains(".delegated-", StringComparison.Ordinal) || path.Contains(".refused-", StringComparison.Ordinal)) continue;
+            try
+            {
+                using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+                if (ArmedExpectation(document.RootElement, running)) sessions.Add(path);
+            }
+            catch (Exception error) when (error is IOException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException) { }
+        }
+        return sessions.ToArray();
+    }
+
     private static bool TryDelegateExpectedActionDialog(IntPtr window, DialogWindowFingerprint fingerprint, string fingerprintHash, out object? evidence, int? settleMs = null, string[]? transientStructures = null)
     {
         evidence = null;
@@ -729,6 +769,105 @@ internal static class DialogPolicyMonitor
                 ProgressWindows.TryRemove(window, out _);
                 Seen.TryRemove(window, out _);   // classified again from scratch on the next pass
             }
+        }
+    }
+
+    /// <summary>Resolve parked undeclared windows: a valid refusal receipt of an armed session (window
+    /// closed by that session, job failed) is recorded without latching; no receipt within
+    /// <see cref="RefusalHandoffTimeout"/>, none within <see cref="RefusalReceiptGrace"/> after the window
+    /// went away, or a window still open after its sessions ended latches DIALOG_POLICY_UNKNOWN as before.</summary>
+    private static void ReconsiderRefusalHandoffs()
+    {
+        PruneRefusalReceipts();
+        foreach (var (window, handoff) in RefusalHandoffs.ToArray())
+        {
+            var now = DateTimeOffset.UtcNow;
+            var open = IsWindow(window) && IsWindowVisible(window);
+            if (open && DialogStructuralIdentity.Denied(ClassName(window), WindowText(window)))
+            {
+                // Handle's raw deny path cancels it and latches; a handoff never covers a denied window.
+                RefusalHandoffs.TryRemove(window, out _);
+                Seen.TryRemove(window, out _);
+                continue;
+            }
+            if (!open && TryRefusalReceipt(window, handoff))
+            {
+                RefusalHandoffs.TryRemove(window, out _);
+                Seen.TryRemove(window, out _);
+                var refused = WriteIncident("refused-by-action", "DIALOG_POLICY_ACTION_REFUSED", handoff.Fingerprint, handoff.FingerprintHash, null, handoff.FirstSeenUtc, null,
+                    "The running action's own dialog session closed this undeclared window without pressing anything and failed its job (ACTION_DIALOG_UNKNOWN); nothing is latched.",
+                    nativeText: handoff.NativeText);
+                lock (Gate)
+                    _lastIncident = refused;
+                _dispatcher?.PublishHealthEvent("health.dialog.action_refused", new { receipt_path = refused.ReceiptPath, fingerprint_sha256 = refused.FingerprintSha256 });
+                WriteHealth();
+                continue;
+            }
+            if (!open && handoff.GoneUtc is null)
+            {
+                RefusalHandoffs[window] = handoff with { GoneUtc = now };
+                continue;
+            }
+            var expired = now - handoff.FirstSeenUtc > RefusalHandoffTimeout || (handoff.GoneUtc is { } gone && now - gone > RefusalReceiptGrace) ||
+                (open && !handoff.SessionPaths.Any(File.Exists));
+            if (!expired) continue;
+            RefusalHandoffs.TryRemove(window, out _);
+            if (!open) Seen.TryRemove(window, out _);
+            Interlocked.Increment(ref _unknownToday);
+            var receipt = WriteIncident("blocked-unknown", "DIALOG_POLICY_UNKNOWN", handoff.Fingerprint, handoff.FingerprintHash, null, handoff.FirstSeenUtc, null,
+                "No exact operator-approved class/title/control fingerprint matched this blocking dialog, and no armed action dialog session reported closing it." + handoff.SettleNote,
+                nativeText: handoff.NativeText);
+            Block("DIALOG_POLICY_UNKNOWN", receipt, handoff.Fingerprint, "Unknown blocking dialog requires operator attention.");
+            return;   // latched: the monitor loop handles nothing more until an operator clear
+        }
+    }
+
+    /// <summary>A refusal receipt of one of the handoff's sessions for this exact window and episode; consumed on match.</summary>
+    private static bool TryRefusalReceipt(nint window, RefusalHandoff handoff)
+    {
+        foreach (var session in handoff.SessionPaths)
+        {
+            var candidate = session + ".refused-" + window.ToInt64().ToString() + ".json";
+            try
+            {
+                bool valid;
+                using (var document = JsonDocument.Parse(File.ReadAllBytes(candidate)))
+                {
+                    var root = document.RootElement;
+                    valid = root.GetProperty("schema").GetString() == "org.etch.action-dialog-refusal" && root.GetProperty("version").GetString() == "1.0.0" &&
+                        root.GetProperty("process_id").GetInt32() == Environment.ProcessId &&
+                        root.GetProperty("process_started_utc").GetDateTimeOffset() == ProcessStartedUtc &&
+                        root.GetProperty("session_id").GetString() == Path.GetFileNameWithoutExtension(session) &&
+                        root.GetProperty("window_handle").GetInt64() == window.ToInt64() &&
+                        root.GetProperty("class_name").GetString() == handoff.Fingerprint.ClassName &&
+                        root.GetProperty("closed").GetBoolean() &&
+                        root.GetProperty("closed_utc").GetDateTimeOffset() >= handoff.FirstSeenUtc;
+                }
+                if (!valid) continue;
+                try { File.Delete(candidate); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                return true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException) { }
+        }
+        return false;
+    }
+
+    /// <summary>Delete refusal receipts no handoff consumed (the session closed the window before the
+    /// monitor classified it), at most once a minute, once they are older than two handoff timeouts.</summary>
+    private static void PruneRefusalReceipts()
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now - _refusalPrunedUtc < TimeSpan.FromMinutes(1)) return;
+        _refusalPrunedUtc = now;
+        var root = Path.Combine(ServerConfig.Root, "action-dialog-expectations");
+        if (!Directory.Exists(root)) return;
+        foreach (var path in Directory.EnumerateFiles(root, "*.refused-*.json", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                if (now - File.GetLastWriteTimeUtc(path) > RefusalHandoffTimeout * 2) File.Delete(path);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
     }
 
