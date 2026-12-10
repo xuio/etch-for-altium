@@ -450,6 +450,10 @@ ACTIONS: dict[str, dict] = {
         "height": "value", "output_directory": "output-path", "path": "design-doc", "seat": "value",
         "transforms": "value", "views": "value", "width": "value", "zooms": "value",
     }),
+    'dblib.create.apply': _d('write-design', {
+        "db_path": "output-path", "if_hash": "handle", "mode": "value", "name": "value", "out_dir": "design-doc",
+        "records": "value", "table": "value",
+    }),
     'dblib.inspect': _d('read', {"count_components": "value", "path": "design-doc"}),
     'library.package.compile': _d('write-design', {"output_path": "output-path", "project_path": "design-doc"}),
     'library.pad_mask.probe': _d('read', {"source_path": "design-doc"}),

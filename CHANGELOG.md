@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `dblib.create.apply` (gap LB1): creates a NEW local .DbLib through the public SDK (IClient.OpenNewDocument ->
+  IDatabaseLibDocument.SetConnectionString with ACE OLEDB 16.0 on an existing Access file guarded by `if_hash`; mode
+  `export_from_intlib` adds records through the IntLib export calls), saves, closes and reads it back through
+  `dblib.inspect`. Refuses an existing file (`DBLIB_CREATE_EXISTS`), restores the database byte-exact and removes the
+  partial .DbLib on failure. The field->parameter mapping has no public setter; Altium derives it from the tables.
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
   manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and

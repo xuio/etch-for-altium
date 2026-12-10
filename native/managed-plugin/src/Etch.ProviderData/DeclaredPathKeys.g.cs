@@ -39,6 +39,7 @@ public static partial class DeclaredPathKeys
         "compatibility_path",
         "constraint_path",
         "contract_path",
+        "db_path",
         "design_report_path",
         "desired_bundle_path",
         "desired_catalog_path",

@@ -21,6 +21,7 @@
     "cam.verify.inspect",
     "change_set.apply",
     "change_set.plan",
+    "dblib.create.apply",
     "dblib.inspect",
     "design.annotation_swap.apply",
     "design.annotation_swap.inspect",

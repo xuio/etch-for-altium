@@ -42,6 +42,11 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CONSTRAINT_DELETE_VALUES_FORBIDDEN` | no | none: op delete removes the whole rule; send it without params.values (params.kind is optional and only checked) |
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
 | `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |
+| `DBLIB_CREATE_EXISTS` | no | none: the .DbLib already exists; dblib.create only writes new files (choose another name or inspect the existing one with dblib.inspect) |
+| `DBLIB_CREATE_FAILED` | no | none: Altium refused a create/connect/export step; details.steps shows how far it got, the database was restored and the new .DbLib removed |
+| `DBLIB_CREATE_HASH_MISMATCH` | no | none: the database changed since if_hash was taken; re-hash db_path and retry with the current SHA-256 |
+| `DBLIB_CREATE_PARAMS` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `DBLIB_CREATE_SAVE_REJECTED` | no | none: Altium did not save the new .DbLib; the database was restored and the partial file removed |
 | `DBLIB_FILE_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `DBLIB_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
 | `DBLIB_NOT_AVAILABLE` | no | none: Altium returned no database library document for the path; check that the .DbLib opens in Altium (and its database provider is installed) |
