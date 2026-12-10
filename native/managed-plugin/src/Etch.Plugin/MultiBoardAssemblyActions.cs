@@ -170,7 +170,7 @@ internal static partial class MultiBoardAssemblyActions
                         component = component?.GetName(),
                         face_id = face.GetFaceId(),
                         face_glyph_index = item.GetFaceGlyphIndex(),
-                        ray_origin = Vector(ray.Item2),
+                        ray_origin = LengthVector(ray.Item2),
                         ray_direction = Vector(ray.Item3),
                         ray_radius = LengthCore.FormatLength(radiusNm, "mm")
                     });
@@ -869,7 +869,7 @@ internal static partial class MultiBoardAssemblyActions
         _ = value.GetProperty("face_id").GetInt32();
         if (value.TryGetProperty("face_glyph_index", out var glyph))
             _ = glyph.GetInt32();
-        VectorValue(value.GetProperty("ray_origin"));
+        OriginValue(value.GetProperty("ray_origin"));
         VectorValue(value.GetProperty("ray_direction"));
         if (MateRadiusMm(value) <= 0)
             throw new ApiException(400, "MBA_RAY_RADIUS_INVALID", "");
@@ -879,7 +879,7 @@ internal static partial class MultiBoardAssemblyActions
         ValidateMateItem(value);
         var partId = value.GetProperty("part_id").GetInt32();
         var part = Enumerable.Range(0, sdk.GetPartCount()).Select(sdk.GetPart).SingleOrDefault(p => p.GetPartId() == partId) ?? throw new ApiException(404, "MBA_PART_NOT_FOUND", partId.ToString());
-        var origin = VectorValue(value.GetProperty("ray_origin"));
+        var origin = OriginValue(value.GetProperty("ray_origin"));
         var direction = VectorValue(value.GetProperty("ray_direction"));
         MBA2.IMBA2_SDK_Face? face;
         int? componentId = null;
@@ -1098,6 +1098,15 @@ internal static partial class MultiBoardAssemblyActions
     }
     /// <summary>A mate item's ray_radius (H170 unit string, as the mating_candidates reply gives it) in MBA SDK mm; 0 when absent.</summary>
     private static double MateRadiusMm(JsonElement value) => (JsonFields.LengthString(value, "ray_radius")?.Nm ?? 0) / 1e6;
+    /// <summary>A mate item's ray_origin: {x, y, z} H170 unit strings (as mating_candidates gives them), parsed by the shared
+    /// parser (a bare number is 400 BARE_LENGTH), in MBA SDK mm.</summary>
+    private static MBA2.TMBAVec3 OriginValue(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "MBA_VECTOR_INVALID", "");
+        double V(string name) => (JsonFields.LengthString(value, name) ?? throw new ApiException(400, "MBA_VECTOR_FIELD_REQUIRED", name)).Nm / 1e6;
+        return new MBA2.TMBAVec3 { X = V("x"), Y = V("y"), Z = V("z") };
+    }
     private static MBA2.TMBAVec3 VectorValue(JsonElement value)
     {
         if (value.ValueKind != JsonValueKind.Object)
@@ -1135,6 +1144,13 @@ internal static partial class MultiBoardAssemblyActions
     }
     private static object Matrix(MBA2.TMBAMat4 value) => new { m00 = value.M00, m01 = value.M01, m02 = value.M02, m03 = value.M03, m10 = value.M10, m11 = value.M11, m12 = value.M12, m13 = value.M13, m20 = value.M20, m21 = value.M21, m22 = value.M22, m23 = value.M23, m30 = value.M30, m31 = value.M31, m32 = value.M32, m33 = value.M33 };
     private static object Vector(MBA2.TMBAVec3 value) => new { x = value.X, y = value.Y, z = value.Z };
+    /// <summary>An MBA SDK point (mm) as H170 unit strings {x, y, z} ("12.5mm"), rounded to integer nm (U7A2).</summary>
+    private static object LengthVector(MBA2.TMBAVec3 value) => new
+    {
+        x = LengthCore.FormatLength(ReplyUnits.MmToNm(value.X), "mm"),
+        y = LengthCore.FormatLength(ReplyUnits.MmToNm(value.Y), "mm"),
+        z = LengthCore.FormatLength(ReplyUnits.MmToNm(value.Z), "mm")
+    };
     // AD26 stores MBA transforms in row-vector form (translation in M30..M32).
     private static MBA2.TMBAVec3 TransformPosition(MBA2.TMBAMat4 m, MBA2.TMBAVec3 v) => new()
     {

@@ -288,3 +288,79 @@ class Length:
 
     def format(self, unit: str) -> str:
         return format_length(self.nm, unit)
+
+
+# ---------------------------------------------------------------- replies (H170 point 4, U7A)
+# Pattern: a reply keeps every existing field byte-identical and gains a top-level ``board_unit`` (``"mm"``/``"mil"``,
+# None when the source did not record it) plus a ``<base>_nm`` integer sibling for every ``<base>_mm`` length
+# (and, with ``internal=True``, every ``<base>_internal`` Altium coordinate; keys with ``area`` or ``_per_`` and
+# ``units`` subtrees excluded). An existing
+# ``<base>_nm`` is never overwritten. Twin of ``Etch.Plugin/ReplyUnits.cs``.
+
+_AREA = "area"
+
+
+def mm_to_nm(mm: Any) -> int:
+    """A reply's mm number -> integer nm: the shortest decimal of the value x 10^6, ties away from zero (so a
+    coordinate shown in mm gives the same nm as :func:`coord_to_nm`)."""
+    from decimal import ROUND_HALF_UP, Decimal
+    if isinstance(mm, bool) or not isinstance(mm, (int, float)):
+        raise LengthError("LENGTH_SYNTAX", f"mm value {mm!r} is not a number")
+    nm = int((Decimal(repr(float(mm))) * 1_000_000).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    return _check_range(nm, "nm")
+
+
+def _nm_tree(value: Any, convert: Any) -> tuple[bool, Any]:
+    if value is None:
+        return True, None
+    if isinstance(value, bool):
+        return False, None
+    if isinstance(value, (int, float)):
+        return True, convert(value)
+    if isinstance(value, list):
+        out = []
+        for item in value:
+            ok, nm = _nm_tree(item, convert)
+            if not ok:
+                return False, None
+            out.append(nm)
+        return True, out
+    return False, None
+
+
+def _add_nm_walk(node: Any, internal: bool) -> None:
+    if isinstance(node, list):
+        for item in node:
+            _add_nm_walk(item, internal)
+        return
+    if not isinstance(node, dict):
+        return
+    for key in list(node):
+        value = node[key]
+        if key == "units":      # unit contracts (coordinate_per_mm ...) are ratios, not lengths
+            continue
+        for suffix, convert in (("_mm", mm_to_nm), ("_internal", lambda c: coord_to_nm(int(c)) if float(c).is_integer() else None)):
+            if suffix == "_internal" and not internal:
+                continue
+            if not key.endswith(suffix) or _AREA in key or "_per_" in key:
+                continue
+            target = key[: -len(suffix)] + "_nm"
+            if target in node:
+                continue
+            ok, nm = _nm_tree(value, convert)
+            if ok:
+                node[target] = nm
+        if isinstance(value, (dict, list)):
+            _add_nm_walk(value, internal)
+
+
+def add_nm(reply: dict[str, Any], board_unit: str | None, *, internal: bool = False) -> dict[str, Any]:
+    """Add ``board_unit`` and the ``*_nm`` siblings in place (see the pattern above); returns ``reply``."""
+    _add_nm_walk(reply, internal)
+    if internal:
+        reply.setdefault("internal_unit", "altium_coord")
+        if board_unit is not None:
+            reply.setdefault("board_unit", board_unit)
+    else:
+        reply.setdefault("board_unit", board_unit)
+    return reply

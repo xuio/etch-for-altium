@@ -531,6 +531,12 @@ which always share one version number.
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
 ### Changed
+- Replies state their units (H170 U7A): `pcb.query` and MCP `etch_spatial` replies add a top-level
+  `board_unit` (`mm`/`mil`) and an integer `<base>_nm` next to every `<base>_mm` (`pcb.copper.inspect`: `board_unit`); `library.inspect` on a
+  PcbLib adds `<base>_nm` next to every `<base>_internal` plus `internal_unit: "altium_coord"`. Existing fields
+  are unchanged. Shape change: `multiboard.assembly.mating_candidates` `ray_origin` is now `{x, y, z}` unit
+  strings (`"12.5mm"`) instead of numbers, and a mate item's `ray_origin` must be unit strings (a number is
+  `BARE_LENGTH`); `ray_direction` stays unitless.
 - Action and MCP lengths need units (H170 U6): `schematic.coords.round.plan`/`.apply` and
   `schematic.junctions.cross.apply` `grid`, `multiboard.assembly.mating_candidates` `ray_radius` and the mate
   items' `ray_radius` (the candidates reply now gives it as `"1mm"`), and the MCP `etch_spatial` `margin`/`within`/

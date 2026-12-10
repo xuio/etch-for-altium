@@ -687,6 +687,9 @@ widen what a request may do.
 - `library.inspect`: bounded SchLib/PcbLib summaries and primitive-level typed
   dimensions for one named resource. Detailed extraction without a component
   selector is rejected to prevent unbounded COM traversal and response growth.
+  PcbLib replies add a `<base>_nm` integer next to every `<base>_internal` Altium
+  coordinate (nested contour arrays too) and `internal_unit: "altium_coord"`
+  (H170, U7A); the `*_internal` fields are unchanged. SchLib replies are unchanged.
 - `library.model.normalize`: let Altium import a STEP into a detached component
   body and write it back out (`SaveModelToFile`) until its STEP identity stops
   changing (at most 3 rounds, else `MODEL_NORMALIZE_NOT_STABLE`). Returns
@@ -1000,7 +1003,9 @@ widen what a request may do.
 - `multiboard.assembly.initialize`, `multiboard.assembly.mating_candidates`,
   `multiboard.assembly.plan` and `multiboard.assembly.apply` use typed
   `IMBA2_SDK_Document` APIs, stable ray-resolved face identities and the native
-  serializer. A lightweight two-board canary verifies initialization and mate
+  serializer. A mate item's `ray_origin` is `{x, y, z}` unit strings (`"12.5mm"`, as the candidates
+  reply gives it; a bare number is `BARE_LENGTH`), `ray_radius` a unit string; `ray_direction`
+  stays a unitless vector. A lightweight two-board canary verifies initialization and mate
   create/update/remove using forced close/reopen readback. Apply remains
   hash-bound, preserves unowned items and restores its byte-exact backup on any
   native mismatch. The readback compares every mate by content (type,
@@ -4756,6 +4761,14 @@ locators) and re-finds each object in its already-open document (never opens one
 (with `changed_fields` and the current record). A document SHA change alone is not stale. Any
 object that is not `unchanged` fails `409 SELECTION_STALE` with the per-object diff; mutating
 follow-ups use the same internal `SelectionActions.RequireFresh`.
+
+### Reply units (H170 point 4)
+
+`pcb.query` and the MCP `etch_spatial` answers (and `pcb.copper.inspect` for the unit) give the board's display unit as a top-level
+`board_unit` (`"mm"`/`"mil"`, null when the source did not record it) and an integer `<base>_nm` next to every
+`<base>_mm` number or number array (mm shown -> nm: shortest decimal x 10^6, ties away from zero; equals
+`CoordToNm` for coordinates). Every existing field stays byte-identical; keys with `area` or `_per_`, `units`
+subtrees and keys whose `*_nm` already exists get no sibling. Other read families follow (U7B/U7C).
 
 ### Native queries (`pcb.query`, `sch.query`)
 
