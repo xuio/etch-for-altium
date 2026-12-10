@@ -55,9 +55,6 @@ which always share one version number.
   keeps paths inside the work roots and writes `outside:<hash>` (HMAC-SHA256 under a per-process random salt) for any
   other document.
 
-- Schematic unions (S14): read-only `schematic.unions.inspect` lists each SchDoc `UnionIndex` group with its
-  member records (read through the public `ExportToParameters` record). Create/break is not offered: the public
-  schematic object API has no union write route.
 - `library.cmplib.inspect` (gap LB2, component libraries): reads a local .CmpLib through the public SDK on a detached
   component set (`IComponentSet.LoadFromFile`, no document, no UI): groups, component definitions with parameters,
   model choices/links and local part choices, required parameters/models; `if_hash`, `max_components`; lower-case
