@@ -371,6 +371,9 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         }, "IPCB_Component", {"identity": "board-only: native board UniqueID, else designator (no schematic link)" if board_only
                               else "source correlation; volatile native UniqueID excluded"})
         component_resource["ignore_changes"] = ["/spec/room_address", "/spec/room_addresses"]
+        # locked = position lock (Moveable); primitive_lock = the group's primitive lock, only when the pull read it.
+        if component.get("primitive_lock") is not None:
+            component_resource["spec"]["primitive_lock"] = component["primitive_lock"]
         resources.append(component_resource)
         designator = component.get("designator", "")
         if designator in component_by_designator:

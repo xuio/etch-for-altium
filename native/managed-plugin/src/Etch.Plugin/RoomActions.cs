@@ -544,27 +544,28 @@ internal static partial class RoomActions
                 expected = expectedPath,
                 actual = actualPath
             });
-        var group = (PCB.IPCB_Group)component;
-        if (group.GetState_PrimitiveLock() && !allowLocked)
+        // "locked" is the position lock (Moveable); the primitive lock is cleared for the move and kept.
+        if (PcbMirrorActions.PositionLocked(component) && !allowLocked)
             throw new ApiException(409, "TARGET_COMPONENT_LOCKED", designator, new
             {
                 override_parameter = "allow_locked_components"
             });
-        if (group.GetState_PrimitiveLock())
-            group.SetState_PrimitiveLock(false);
-        // A component is a native primitive group. Writing only the group's
-        // X/Y state moves its display transform but leaves child pads at their
-        // pre-placement coordinates in the DRC cache. MoveToXY translates the
-        // entire native group and keeps the component/pad geometry coherent.
         var at = Point(properties, "at_nm");
-        ((PCB.IPCB_Primitive)component).MoveToXY(NativeUnits.NanometersToCoord(at[0]), NativeUnits.NanometersToCoord(at[1]));
-        component.SetState_Rotation(RequiredInteger(properties, "rotation_udeg") / 1_000_000.0);
         var bottom = (JsonFields.String(properties, "side") ?? "top") == "bottom";
-        if (component.GetState_FlippedOnLayer() != bottom)
-            component.FlipComponent();
-        if (properties.TryGetProperty("overlay", out var overlay))
-            ApplyOverlay(board, component, overlay);
-        group.SetState_PrimitiveLock(JsonFields.Bool(properties, "locked", false));
+        PcbMirrorActions.MoveUnlocked(component, () =>
+        {
+            // A component is a native primitive group. Writing only the group's
+            // X/Y state moves its display transform but leaves child pads at their
+            // pre-placement coordinates in the DRC cache. MoveToXY translates the
+            // entire native group and keeps the component/pad geometry coherent.
+            ((PCB.IPCB_Primitive)component).MoveToXY(NativeUnits.NanometersToCoord(at[0]), NativeUnits.NanometersToCoord(at[1]));
+            component.SetState_Rotation(RequiredInteger(properties, "rotation_udeg") / 1_000_000.0);
+            if (component.GetState_FlippedOnLayer() != bottom)
+                component.FlipComponent();
+            if (properties.TryGetProperty("overlay", out var overlay))
+                ApplyOverlay(board, component, overlay);
+        });
+        ((PCB.IPCB_Primitive)component).SetState_Moveable(!JsonFields.Bool(properties, "locked", false));
         return component;
     }
 

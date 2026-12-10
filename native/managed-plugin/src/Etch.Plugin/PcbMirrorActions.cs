@@ -568,7 +568,8 @@ internal static class PcbMirrorActions
             ["side"] = bottom ? "bottom" : "top",
             ["at_nm"] = new JsonArray(NativeUnits.CoordToNanometers(group.GetState_XLocation()), NativeUnits.CoordToNanometers(group.GetState_YLocation())),
             ["rotation_udeg"] = NormalizeRotation(value.GetState_Rotation()),
-            ["locked"] = group.GetState_PrimitiveLock(),
+            ["locked"] = !((PCB.IPCB_Primitive)value).GetState_Moveable(),
+            ["primitive_lock"] = group.GetState_PrimitiveLock(),
             ["unique_id"] = value.GetState_UniqueId() ?? ""
         };
     }
@@ -577,6 +578,30 @@ internal static class PcbMirrorActions
     {
         var value = (long)Math.Round(degrees * 1_000_000d) % 360_000_000L;
         return value < 0 ? value + 360_000_000L : value;
+    }
+
+    /// <summary>The component's position lock (Altium "Locked" = not Moveable); the primitive lock is a separate field.</summary>
+    internal static bool PositionLocked(PCB.IPCB_Component value) => !((PCB.IPCB_Primitive)value).GetState_Moveable();
+
+    /// <summary>Runs <paramref name="move"/> with the position lock and the primitive lock cleared and restores both after.</summary>
+    internal static void MoveUnlocked(PCB.IPCB_Component value, Action move)
+    {
+        var primitive = (PCB.IPCB_Primitive)value;
+        var group = (PCB.IPCB_Group)value;
+        var positionLocked = !primitive.GetState_Moveable();
+        var primitiveLocked = group.GetState_PrimitiveLock();
+        if (positionLocked)
+            primitive.SetState_Moveable(true);
+        if (primitiveLocked)
+            group.SetState_PrimitiveLock(false);
+        try { move(); }
+        finally
+        {
+            if (primitiveLocked)
+                group.SetState_PrimitiveLock(true);
+            if (positionLocked)
+                primitive.SetState_Moveable(false);
+        }
     }
 
     internal static string ComponentKey(PCB.IPCB_Component value)

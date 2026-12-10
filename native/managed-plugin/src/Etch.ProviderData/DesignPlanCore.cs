@@ -413,6 +413,10 @@ public static class DesignPlanCore
         // Free text/fill/region (C04) too; their net is readback only (altium.properties.net_name, never written).
         if (after["resource_type"]?.GetValue<string>() is "dimension" or "text" or "fill" or "region")
             ignored.Add("/altium/properties");
+        // A component IR written before primitive_lock existed omits it: the writer keeps the board's primitive lock, so the
+        // omitted field is no change (the Python twin design_plan agrees). /spec/locked is the position lock.
+        if (after["resource_type"]?.GetValue<string>() == "component" && after["spec"]?["primitive_lock"] is null)
+            ignored.Add("/spec/primitive_lock");
         var changes = new JsonArray();
         Walk("/spec", before?["spec"], after["spec"], ignored, changes);
         Walk("/altium", before?["altium"], after["altium"], ignored, changes);
