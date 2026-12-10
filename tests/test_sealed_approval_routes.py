@@ -130,7 +130,8 @@ def test_variant_delete_checks_the_seal_before_any_lease_backup_or_ui_and_commit
     seal = DELETE_BODY.index('ApprovalAttributionActions.RequireSealedRoute(parameters, subject, "design.variant.delete", "approval_ledger_path")')
     assert seal < DELETE_BODY.index("AutomationModule.LeaseDocumentPaths(") < DELETE_BODY.index("File.WriteAllBytes(backup, original)")
     assert seal < DELETE_BODY.index("DeleteThroughVariantManager(")
-    assert DELETE_BODY.index('if (sealedPlan["content_hash"]?.GetValue<string>() != expectedPlan)') < seal
+    # The plan-hash check (FileSha256.Matches: case-insensitive, prefix-aware) still runs before the seal.
+    assert DELETE_BODY.index('if (!FileSha256.Matches(expectedPlan, sealedPlan["content_hash"]?.GetValue<string>()))') < seal
     assert DELETE_BODY.index("RequireSiblingsUnchanged(") < DELETE_BODY.index("ApprovalAttributionActions.Commit(attribution")
     assert '"approval_path", "attribution_ledger_path"' in DELETE_BODY
 
