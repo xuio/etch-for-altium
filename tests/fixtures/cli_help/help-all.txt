@@ -58,6 +58,7 @@ Setup and health:
 
 Advanced:
   job               Show, follow or cancel a host job
+  recovery          Startup recovery: interrupted jobs and their restart rollback
   actions           List the plugin's actions
   search            Find verbs, actions and host tools by words
   describe          Parameters and an example call for one verb, action or tool

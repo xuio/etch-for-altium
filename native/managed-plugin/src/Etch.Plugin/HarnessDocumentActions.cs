@@ -27,6 +27,8 @@ internal static class HarnessDocumentActions
         var path = config.RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "FIELD_REQUIRED", "path"));
         if (!path.EndsWith(kind.Extension, StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "HARNESS_DOCUMENT_EXTENSION_INVALID", $"A {kindName} is a {kind.Extension} file.", new { path });
+        // A wiring diagram outside a .PrjHar gets no wire connectivity from Altium (HARNESS-WIRE-ENDPOINTS-NULL).
+        HarnessWiringActions.RequireSupportedWiringProject(kindName == "wiring-diagram" ? JsonFields.String(parameters, "project_path") : null, path);
         AutomationModule.LeaseDocumentPaths([path]);
         ProjectScaffoldActions.CreateNativeDocument(client, kind.Kind, "SCH", path);
         object? attached = null;

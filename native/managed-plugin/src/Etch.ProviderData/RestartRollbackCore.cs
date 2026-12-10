@@ -199,6 +199,21 @@ public static class RestartRollbackCore
         };
     }
 
+    /// <summary>The job-view summary of a <see cref="Restore"/> result (JOB-RB-VIEW1): status, the reason of the first
+    /// file flagged needs_attention (ledger_unreadable when the ledger itself could not be read, else null) and the
+    /// paths restored byte-exact from their backups.</summary>
+    public static JsonObject Summary(JsonObject restore)
+    {
+        var files = restore["files"] as JsonArray ?? new JsonArray();
+        var reason = files.OfType<JsonObject>().Where(file => file["status"]?.GetValue<string>() == "needs_attention")
+            .Select(file => file["reason"]?.GetValue<string>()).FirstOrDefault(value => value is not null);
+        if (reason is null && restore["error"] is not null)
+            reason = "ledger_unreadable";
+        var restored = new JsonArray(files.OfType<JsonObject>().Where(file => file["status"]?.GetValue<string>() == "restored")
+            .Select(file => (JsonNode?)JsonValue.Create(file["path"]?.GetValue<string>())).ToArray());
+        return new JsonObject { { "status", restore["status"]?.GetValue<string>() ?? "none" }, { "reason", reason }, { "restored_paths", restored } };
+    }
+
     public static string Sha256(string path)
     {
         using var stream = File.OpenRead(path);

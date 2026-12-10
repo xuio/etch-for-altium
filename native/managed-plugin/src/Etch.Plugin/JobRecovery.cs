@@ -34,7 +34,8 @@ internal static class JobJournal
                     if (RestoreAfterRestart(id) is { } rollback)
                     {
                         node["restart_rollback"] = rollback;
-                        rollbacks.Add(new { job_id = id, status = rollback["status"]!.GetValue<string>() });
+                        var summary = Etch.ProviderData.RestartRollbackCore.Summary(rollback);
+                        rollbacks.Add(new { job_id = id, status = summary["status"]!.GetValue<string>(), reason = summary["reason"]?.GetValue<string>(), restored_paths = summary["restored_paths"]!.DeepClone() });
                         if (rollback["status"]!.GetValue<string>() == "needs_attention")
                             node["error"] = JsonSerializer.SerializeToNode(new ApiError("JOB_RESTART_ROLLBACK_NEEDS_ATTENTION",
                                 "The host restarted during this job; files it had written could not be restored safely and were left as found.",
@@ -193,6 +194,10 @@ internal static class JobJournal
             completedUtc = Optional("completed_utc"),
             error = Optional("error"),
             recoveryReason = Optional("recovery_reason"),
+            // JOB-RB-VIEW1: the restart-rollback outcome of an interrupted job ({status, reason, restored_paths}), as /v1/recovery lists it.
+            restart_rollback = root.TryGetProperty("restart_rollback", out var rollback) && rollback.ValueKind == JsonValueKind.Object
+                ? Etch.ProviderData.RestartRollbackCore.Summary(JsonNode.Parse(rollback.GetRawText())!.AsObject())
+                : null,
             durable_journal = true
         };
     }

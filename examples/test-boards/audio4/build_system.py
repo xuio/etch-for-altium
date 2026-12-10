@@ -5,7 +5,8 @@ Runs after build.py (the audio board must exist in --work) and after scripts/bui
 demo supply board in --supply-work. Each stage is one or more etch actions; a stage failure is recorded in the
 --state file and the next stage still runs (`--only` limits the stages).
 
- 1. ``harness``     harness.document.create (wiring diagram in the audio project) + harness.wiring.apply:
+ 1. ``harness``     harness.document.create (free-document wiring diagram: Altium connects harness wires only
+                    in a .PrjHar or Free Documents, not in a .PrjPcb) + harness.wiring.apply:
                     supply header X2 (3V3, GND) to the audio board's input header X1. Runs before the multi-board
                     create: after a PrjMbd create, Altium reports the new wiring diagram twice (duplicate key).
  2. ``multiboard``  multiboard.project.create (PrjMbd + MbsDoc + MbaDoc, both boards), assembly inspect/validate
@@ -99,9 +100,9 @@ class System:
     def harness(self):
         wir = self.audio_dir + "\\SupplyCable.WirDoc"
         if not self.sha(wir):
-            # A rerun keeps the wiring diagram an earlier run created (and attached); harness.wiring.apply rewrites it.
-            self.call("harness", "harness.document.create", {"path": wir, "kind": "wiring-diagram", "project_path": self.audio_prj,
-                                                             "expected_project_sha256": self.sha(self.audio_prj)})
+            # A rerun keeps the wiring diagram an earlier run created; harness.wiring.apply rewrites it. No project_path:
+            # a WirDoc in the .PrjPcb gets no wire connectivity (422 HARNESS_WIRING_PROJECT_UNSUPPORTED).
+            self.call("harness", "harness.document.create", {"path": wir, "kind": "wiring-diagram"})
         m = 10000  # internal units per mil
         self.call("harness", "harness.wiring.apply", {"path": wir, "expected_sha256": self.sha(wir), "connectors": [
             {"id": "P1", "designator": "P1", "at_internal": [2000 * m, 5000 * m], "side": "right",

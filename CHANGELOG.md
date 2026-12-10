@@ -12,6 +12,7 @@ which always share one version number.
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
   (`matched_by` `declared-allow-list`); `design.swap_optimizer.run` journal and receipt list `governed_dialogs` with
   each dialog's `invoked_control`, so the Results "OK" answer is quotable.
+- `etch job <id>` (GET /v1/jobs/{id}) of a job interrupted by a host restart now shows its restart rollback as `restart_rollback` {status: restored | needs_attention | none, reason (e.g. changed_since_write, save_unconfirmed, ledger_unreadable), restored_paths}; GET /v1/recovery lists the same reason and restored_paths per job. New read-only `etch recovery` prints GET /v1/recovery (the CLI twin of the etch_recovery MCP tool; also `etch host recovery`).
 - `design.pin_swap_option.set` sets native PCB pad swap IDs per pad (PADSWAP-SET): `pad_swap_ids` =
   `[{designator, pad, swap_id_pad?, swap_id_part?}]` through `IPCB_Pad.SetState_SwapID_Pad/SwapID_Part` in the same
   native transaction as `EnablePinSwapping`; `plan_only` returns the per-pad from/to plan with no write; a missing
@@ -160,6 +161,15 @@ which always share one version number.
 - `pcb.rules.import` no longer refuses an unchanged board with `NATIVE_STATE_STALE` when `expected_sha256` or
   `expected_rules_file_sha256` is upper case or `sha256:`-prefixed (RULES-STALE1): both checks, and the
   `pcb.rules.export` check, now use the one hash normalization (`FileSha256.Matches`) like every other hash-bound check.
+- Harness wiring (HARNESS-WIRE-ENDPOINTS-NULL, closed): `harness.wiring.apply` failed its readback with
+  `HARNESS_WIRING_READBACK_MISMATCH` (wire ends and pin wire lists empty) for a wiring diagram inside a `.PrjPcb`.
+  Altium's harness engine connects wire ends only in a wiring diagram that belongs to a `.PrjHar` harness project or
+  is a free document (Free Documents); in any other project the ends stay unconnected. `harness.wiring.apply` now
+  refuses such a WirDoc before any write, and `harness.document.create` refuses `kind: wiring-diagram` with a
+  `project_path` that is not a `.PrjHar`, both with 422 `HARNESS_WIRING_PROJECT_UNSUPPORTED` (details name the
+  project and the supported homes). Create the WirDoc without `project_path` (a free document);
+  `examples/test-boards/audio4/build_system.py` does so now. The readback still compiles the reopened document
+  first and reports `readback.connectivity_compile` (a diagnostic; a free document needs no compile).
 - PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
   ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
   places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
