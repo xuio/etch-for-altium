@@ -139,6 +139,9 @@ which always share one version number.
   summary, with earlier JSON values in `remote_events` and non-JSON lines (icacls/robocopy chatter) in
   `remote_diagnostics`; stdout with no JSON object keeps the output tail and names `summary_error`
   `DEV_DEPLOY_NO_SUMMARY` (exit code unchanged).
+- Library form: pad-stack offsets (`offset_x/y`, `mid_offset_x/y`, `bottom_offset_x/y`) and
+  `solder_mask_bottom_expansion` now take the short length form (`"0.12mm"`) like every other length, and pull
+  writes them that way. Before, plan accepted the short name and converge rolled back with `UNKNOWN_FIELD` (F05-PADS).
 - PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
   ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
   places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
