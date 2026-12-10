@@ -851,7 +851,7 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",
     }),
     'pcb.constraints.inspect': _d('read', {"include_data": "value", "open_schematic_manager": "value", "path": "design-doc", "project_path": "design-doc"}),
-    'pcb.constraints.schematic_probe.apply': _d('write-design', {"expected_sha256": "handle", "mode": "value", "path": "design-doc", "project": "design-doc"}),
+    'pcb.constraints.schematic_probe.apply': _d('write-design', {"baseline": "value", "expected_sha256": "handle", "mode": "value", "path": "design-doc", "project": "design-doc"}),
     'pcb.constraints.clearance.plan': _d('read', {"minimum_mm": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value"}),
     'pcb.constraints.clearance.apply': _d('write-design', {
         "expected_sha256": "handle", "minimum_mm": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value",

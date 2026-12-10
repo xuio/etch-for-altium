@@ -278,10 +278,10 @@ def test_schematic_probe_apply_is_its_own_mutating_action():
     # other applies): hash-checked project, folder backup, restore on failure, its own dialog-policy action name.
     assert 'internal const string SchematicProbeApplyAction = "pcb.constraints.schematic_probe.apply";' in SOURCE
     apply = _between(SOURCE, "internal static object SchematicProbeApply(", "internal static object Migrate(")
-    assert 'JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project", "mode", "expected_sha256")' in apply
+    assert 'JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project", "mode", "expected_sha256", "baseline")' in apply
     assert "WriteProbeModes.Contains(mode)" in apply and "NATIVE_STATE_STALE" in apply
     assert "EtchSidecars.Backups" in apply and "Restore(client, folder, backup, filesBefore, pcbs)" in apply
-    assert "SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction)" in apply
+    assert "SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction, ledger)" in apply
     assert "SCHEMATIC_PROBE_ROLLED_BACK" in apply
     opener = _between(SOURCE, "internal static object SchematicManagerOpen(", "internal const int SchematicManagerPollMilliseconds")
     assert "ActionDialogPolicy.Start(action ?? InspectAction," in opener
@@ -291,7 +291,7 @@ def test_schematic_probe_apply_is_its_own_mutating_action():
     assert 'new("pcb.constraints.schematic_probe.apply", "pcb", "available", true,' in catalog
     action = ACTIONS["pcb.constraints.schematic_probe.apply"]
     assert action["effect"] == "write-design"
-    assert set(action["params"]) == {"path", "project", "mode", "expected_sha256"}
+    assert set(action["params"]) == {"path", "project", "mode", "expected_sha256", "baseline"}
 
 
 def test_schematic_probe_apply_declares_constraints_xml_and_leaves_project_clean():
@@ -321,8 +321,7 @@ def test_schematic_probe_remove_deletes_an_empty_constraints_xml_and_reports_pro
     assert "var documentsBefore = ProjectDocuments(project);" in apply
     assert apply.index("var documentsBefore = ProjectDocuments(project);") < apply.index("SchematicManagerOpen(client")
     write = apply[apply.index("SchematicManagerOpen(client"):apply.index("catch (Exception error)")]
-    assert "remaining = ManagerConstraintTotal(FlattenedManager(project));" in write
-    assert "if (mode == WriteProbeRemove && remaining == 0 && File.Exists(constraintsXml))" in write
+    assert "remaining = ledger.KeysAfter.Length;" in write
     assert write.index("SaveProjectAfterWrite(project, projectPath);") < write.index("DeleteConstraintsXml(client, constraintsXml);")
     assert "project_documents_before = documentsBefore" in apply and "project_documents_after = ProjectDocuments(project)" in apply
     assert "deleted = constraintsXmlDeleted" in apply and "constraints_remaining = remaining" in apply
@@ -333,6 +332,49 @@ def test_schematic_probe_remove_deletes_an_empty_constraints_xml_and_reports_pro
         assert getter in total
     delete = _between(SOURCE, "internal static void DeleteConstraintsXml(", "internal static object SchematicProbeApply(")
     assert "SetModified(false)" in delete and "File.Delete(path)" in delete and "CONSTRAINTS_XML_DELETE_FAILED" in delete
+
+def test_schematic_probe_remove_deletes_only_on_the_supplied_add_baseline_and_restores_project_documents():
+    # CSTRSCH15 (ruling main 03:03): the 6 Altium-seeded "All Nets" defaults exist with no Constraints.xml on disk, so
+    # "count 0" never held; CSTRSCH14's remove read 0 on an unloaded manager. Count on the write's own manager before
+    # and after the transaction. CSTRSCH16 (ruling main 03:11, Option A, stateless): add_width returns a baseline
+    # block, remove takes it back as a parameter like expected_sha256; no receipt file is written. Delete
+    # Constraints.xml only when the baseline says etch created it, the counter is consistent and what remains equals
+    # the pre-add set row for row; then take add's documents off the project natively.
+    probe = _between(SOURCE, "internal static object SchematicConstraintWriteProbe(", "internal static RT_SchConstraintsManager.ISchConstraintsManager FlattenedManager(IProject project)")
+    assert probe.index("var keysBefore = ManagerConstraintKeys(manager);") < probe.index("StartTransaction(")
+    assert probe.rindex("SaveConstraintsXml();") < probe.index("var keysAfter = ManagerConstraintKeys(manager);")
+    assert "ledger.Removed = removed.Count;" in probe
+    assert "public bool Consistent => KeysAfter.Length == KeysBefore.Length - Removed;" in SOURCE
+    assert "Receipt" not in SOURCE and "schematic-probe-receipt" not in SOURCE
+    may = _between(SOURCE, "internal static bool MayDeleteConstraintsXml(", "internal static string? KeepReason(")
+    for part in ("ConstraintsXmlExisted: false", "ledger.Consistent", "ConstraintKeysDigest(ledger.KeysAfter)", "baseline.ConstraintsSha256", "baseline.ConstraintsCount"):
+        assert part in may, part
+    read = _between(SOURCE, "internal static WriteProbeBaseline? ReadBaseline(", "internal static bool MayDeleteConstraintsXml(")
+    for part in ('"constraints_xml_existed"', '"project_documents"', '"constraints_sha256"', '"constraints_count"', "BASELINE_INVALID"):
+        assert part in read, part
+    apply = _between(SOURCE, "internal static object SchematicProbeApply(", "internal static object Migrate(")
+    assert '"path", "project", "mode", "expected_sha256", "baseline"' in apply
+    assert "BASELINE_NOT_ALLOWED" in apply
+    # a baseline that does not match the current state is a 409 before any write (and before the backup)
+    assert apply.index('"SCHEMATIC_PROBE_BASELINE_MISMATCH"') < apply.index("Directory.CreateDirectory(backup);")
+    assert apply.index('ApiException(409, "SCHEMATIC_PROBE_BASELINE_MISMATCH"') > 0
+    write = apply[apply.index("SchematicManagerOpen(client"):apply.index("catch (Exception error)")]
+    assert "remaining == 0" not in write and "WriteAllText" not in apply
+    assert "if (mode == WriteProbeRemove && MayDeleteConstraintsXml(baseline, ledger) && File.Exists(constraintsXml))" in write
+    assert write.index("DeleteConstraintsXml(client, constraintsXml);") < write.index("RestoreProjectDocuments(project, projectPath, baseline!.ProjectDocuments)")
+    keep = _between(SOURCE, "internal static string? KeepReason(", "internal static string[] RestoreProjectDocuments(")
+    for reason in ('"BASELINE_NOT_SUPPLIED"', '"CONSTRAINTS_XML_PREEXISTED"', '"COUNTER_INCONSISTENT"', '"REMAINING_DIFFERS_FROM_BASELINE"'):
+        assert reason in keep, reason
+    restore = _between(SOURCE, "internal static string[] RestoreProjectDocuments(", "internal static void DeleteConstraintsXml(")
+    assert "project.DM_RemoveSourceDocument(full);" in restore and "SaveProjectAfterWrite(project, projectPath);" in restore
+    assert "PROJECT_DOCUMENTS_NOT_RESTORED" in restore
+    # add's baseline block and remove's reasons
+    for field in ("constraints_xml_existed = filesBefore.ContainsKey(SchematicConstraintsXml)", "constraints_sha256 = ConstraintKeysDigest(ledger.KeysBefore)",
+                  "constraints_count = ledger.KeysBefore.Length", "project_documents = documentsBefore",
+                  "reason = KeepReason(mode, baseline, ledger, constraintsXmlDeleted, File.Exists(constraintsXml))",
+                  "counter_consistent", "remaining_equals_pre_add_baseline", "project_documents_removed", "constraints_remaining_after_view_close"):
+        assert field in apply, field
+
 
 def test_manager_readback_lists_constraints_attached_to_nets_and_classes():
     # CSTRSCH11: the write probe adds its constraint to an ISchConstraintObject (a net, else the 'All Nets' class);

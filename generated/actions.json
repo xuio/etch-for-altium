@@ -2686,12 +2686,13 @@
     },
     {
       "action": "pcb.constraints.schematic_probe.apply",
-      "description": "Schematic write probe: add_width adds one Width constraint to the flattened document, remove deletes it; hash-checked, folder backup and restore on failure.",
+      "description": "Schematic write probe: add_width adds one Width constraint to the flattened document and returns a baseline, remove deletes it (and the Constraints.xml etch created, only with that baseline); hash-checked, folder backup and restore on failure.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
       "mutating": true,
       "params": {
+        "baseline": "value",
         "expected_sha256": "handle",
         "mode": "value",
         "path": "design-doc",

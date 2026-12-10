@@ -172,7 +172,7 @@ internal static class PcbRuleSystem
     /// opens it with Altium's own registered command on the project's first sheet, reads every logical document's
     /// manager again, closes the views it opened and checks that no file in the project folder changed. No dialog is
     /// admitted: any dialog fails the action and is closed without pressing anything.</summary>
-    internal static object SchematicManagerOpen(IClient client, IProject project, string projectPath, string? writeProbe = null, PCB.IPCB_Board? board = null, string? action = null)
+    internal static object SchematicManagerOpen(IClient client, IProject project, string projectPath, string? writeProbe = null, PCB.IPCB_Board? board = null, string? action = null, WriteProbeLedger? ledger = null)
     {
         if (ProjectRuleSystem(project) != ConstraintManager)
             throw new ApiException(409, "PROJECT_NOT_CONSTRAINT_MANAGER",
@@ -215,7 +215,7 @@ internal static class PcbRuleSystem
             if (writeProbe is not null && board is not null)
             {
                 phase = "write";
-                write = SchematicConstraintWriteProbe(client, project, board, writeProbe);
+                write = SchematicConstraintWriteProbe(client, project, board, writeProbe, ledger);
             }
             phase = "read";
             readback = ProjectReadback(project);
@@ -552,9 +552,12 @@ internal static class PcbRuleSystem
     /// StartTransaction, ISchConstraintObject.AddOrUpdateConstraint, BeforeConstraintsXmlSave, FinishTransaction,
     /// SaveConstraintsXml). Target: the first constraint net, else the "All Nets" class (reported as a fallback).
     /// Mode remove deletes the target's constraints that carry the probe comment, in a transaction, and saves.</summary>
-    internal static object SchematicConstraintWriteProbe(IClient client, IProject project, PCB.IPCB_Board board, string mode)
+    internal static object SchematicConstraintWriteProbe(IClient client, IProject project, PCB.IPCB_Board board, string mode, WriteProbeLedger? ledger = null)
     {
         var manager = FlattenedManager(project);
+        // CSTRSCH15: count on the SAME loaded manager before and after the transaction (the manager read after the view
+        // closes can be unloaded: CSTRSCH14 add read 7, remove read 0 while the 6 Altium-seeded All Nets defaults stayed).
+        var keysBefore = ManagerConstraintKeys(manager);
         RT_SchConstraintsManager.ISchConstraintObject? target = null;
         string targetKind = "net", scope = "All";
         if (manager.GetConstraintNetCount() > 0 && manager.GetConstraintNet(0) is { } net)
@@ -627,10 +630,20 @@ internal static class PcbRuleSystem
             finally { manager.FinishTransaction(); }
             manager.SaveConstraintsXml();
         }
+        var keysAfter = ManagerConstraintKeys(manager);
+        if (ledger is not null)
+        {
+            ledger.KeysBefore = keysBefore;
+            ledger.KeysAfter = keysAfter;
+            ledger.Removed = removed.Count;
+            ledger.AddedUniqueId = addedId;
+        }
         return new
         {
             mode,
             target = new { kind = targetKind, name = target.GetName(), scope },
+            constraint_total_before = keysBefore.Length,
+            constraint_total_after = keysAfter.Length,
             constraint_count_before = countBefore,
             constraint_count_after = target.GetConstraintCount(),
             added,
@@ -688,6 +701,104 @@ internal static class PcbRuleSystem
         return total;
     }
 
+    /// <summary>Counts and identities of the write probe, read on the manager the write used (CSTRSCH15).</summary>
+    internal sealed class WriteProbeLedger
+    {
+        public string[] KeysBefore { get; set; } = [];
+        public string[] KeysAfter { get; set; } = [];
+        public int Removed { get; set; }
+        public string? AddedUniqueId { get; set; }
+        /// <summary>The removal is trustworthy only when the same manager lost exactly the removed rows.</summary>
+        public bool Consistent => KeysAfter.Length == KeysBefore.Length - Removed;
+    }
+
+    /// <summary>One identity per constraint the manager holds (owner, kind, name, scopes, attributes, comment; plus one
+    /// row per creepage, z-axis clearance and other constraint), sorted: the baseline add_width records and remove compares.</summary>
+    internal static string[] ManagerConstraintKeys(RT_SchConstraintsManager.ISchConstraintsManager manager)
+    {
+        var keys = new List<string>();
+        void Add(string ownerKind, int count, Func<int, object?> read)
+        {
+            for (var index = 0; index < count; index++)
+                if (ConstraintObject(read(index)) is { } owner)
+                    for (var row = 0; row < owner.GetConstraintCount(); row++)
+                        if (owner.GetConstraint(row) is { } c)
+                            keys.Add(string.Join("|", ownerKind, owner.GetName(), c.GetKind(), c.GetName(), c.GetScope1Expression(), c.GetScope2Expression(), c.GetAttributesString(), c.GetComment()));
+        }
+        Add("net", manager.GetConstraintNetCount(), i => manager.GetConstraintNet(i));
+        Add("net_class", manager.GetConstraintNetClassCount(), i => manager.GetConstraintNetClass(i));
+        Add("differential_pair_class", manager.GetConstraintDifferentialPairClassCount(), i => manager.GetConstraintDifferentialPairClass(i));
+        Add("xnet_class", manager.GetConstraintxNetClassCount(), i => manager.GetConstraintxNetClass(i));
+        Add("xsignal_class", manager.GetConstraintxSignalClassCount(), i => manager.GetConstraintxSignalClass(i));
+        for (var index = 0; index < manager.GetCreepageConstraintCount(); index++) keys.Add("creepage|" + index);
+        for (var index = 0; index < manager.GetZAxisClearanceConstraintCount(); index++) keys.Add("z_axis_clearance|" + index);
+        for (var index = 0; index < manager.GetOtherConstraintCount(); index++) keys.Add("other|" + index);
+        return keys.OrderBy(key => key, StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>add_width's baseline (returned in its result, handed back to remove as params.baseline like
+    /// expected_sha256; nothing is written to disk, ruling 03:11 Option A): whether Constraints.xml existed, the declared
+    /// project documents and the digest and count of the constraint identities before the write.</summary>
+    internal sealed record WriteProbeBaseline(bool ConstraintsXmlExisted, string[] ProjectDocuments, string ConstraintsSha256, int ConstraintsCount);
+
+    /// <summary>SHA-256 (lower-case hex) of the sorted constraint identities, one per line.</summary>
+    internal static string ConstraintKeysDigest(string[] keys) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", keys)))).ToLowerInvariant();
+
+    /// <summary>Reads params.baseline (null when absent); every field is required.</summary>
+    internal static WriteProbeBaseline? ReadBaseline(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("baseline", out var item) || item.ValueKind == JsonValueKind.Null)
+            return null;
+        if (item.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "BASELINE_INVALID", "params.baseline must be the baseline object add_width returned.");
+        JsonFields.Only(item, SchematicProbeApplyAction + " params.baseline", "constraints_xml_existed", "project_documents", "constraints_sha256", "constraints_count");
+        JsonFields.Require(item, "constraints_xml_existed", "project_documents", "constraints_sha256", "constraints_count");
+        var digest = (JsonFields.String(item, "constraints_sha256") ?? "").Replace("sha256:", "").ToLowerInvariant();
+        if (digest.Length != 64 || !digest.All(Uri.IsHexDigit))
+            throw new ApiException(400, "BASELINE_INVALID", "params.baseline.constraints_sha256 must be 64 hex digits.");
+        var count = JsonFields.Int(item, "constraints_count");
+        if (count < 0)
+            throw new ApiException(400, "BASELINE_INVALID", "params.baseline.constraints_count must not be negative.");
+        return new WriteProbeBaseline(JsonFields.Bool(item, "constraints_xml_existed", true), JsonFields.Strings(item, "project_documents"), digest, count);
+    }
+
+    /// <summary>remove may delete Constraints.xml only when the supplied baseline says etch created it, the counter is
+    /// consistent on the write's manager, and what remains equals the pre-add set (the Altium-seeded defaults the
+    /// manager holds with no file on disk) row for row.</summary>
+    internal static bool MayDeleteConstraintsXml(WriteProbeBaseline? baseline, WriteProbeLedger ledger) =>
+        baseline is { ConstraintsXmlExisted: false } && ledger.Consistent
+        && ledger.KeysAfter.Length == baseline.ConstraintsCount && ConstraintKeysDigest(ledger.KeysAfter) == baseline.ConstraintsSha256;
+
+    /// <summary>Why remove kept Constraints.xml (null when it deleted it or the mode is add_width).</summary>
+    internal static string? KeepReason(string mode, WriteProbeBaseline? baseline, WriteProbeLedger ledger, bool deleted, bool exists) =>
+        mode != WriteProbeRemove || deleted ? null
+        : baseline is null ? "BASELINE_NOT_SUPPLIED"
+        : baseline.ConstraintsXmlExisted ? "CONSTRAINTS_XML_PREEXISTED"
+        : !ledger.Consistent ? "COUNTER_INCONSISTENT"
+        : !MayDeleteConstraintsXml(baseline, ledger) ? "REMAINING_DIFFERS_FROM_BASELINE"
+        : !exists ? "CONSTRAINTS_XML_ABSENT" : null;
+
+    /// <summary>Takes the documents add_width put into the project (Constraints.xml, ActiveBOM.VirtualBOM) off it with the
+    /// native IProject.DM_RemoveSourceDocument and saves the project; fails when the declared list still differs.</summary>
+    internal static string[] RestoreProjectDocuments(IProject project, string projectPath, string[] before)
+    {
+        var extra = Enumerable.Range(0, project.DM_LogicalDocumentCount())
+            .Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
+            .Where(full => full is not null && !before.Contains(Path.GetFileName(full), StringComparer.OrdinalIgnoreCase))
+            .Select(full => full!).ToArray();
+        foreach (var full in extra)
+            if (project.DM_IndexOfSourceDocument(full) >= 0)
+                project.DM_RemoveSourceDocument(full);
+        if (extra.Length > 0 && IProjectHelper.DM_ServerDocument(project) is { } server)
+            server.SetModified(true);
+        SaveProjectAfterWrite(project, projectPath);
+        var after = ProjectDocuments(project);
+        if (!after.SequenceEqual(before, StringComparer.OrdinalIgnoreCase))
+            throw new ApiException(422, "PROJECT_DOCUMENTS_NOT_RESTORED", projectPath, new { before, after, extra });
+        return extra.Select(Path.GetFileName).Select(name => name!).ToArray();
+    }
+
     /// <summary>Remove restores the pre-write state of what etch wrote (ruling CSTRSCH13): add_width's first save created
     /// Constraints.xml, so remove deletes it once the manager holds no constraint. Altium's in-memory document of the
     /// file is discarded unsaved and closed first.</summary>
@@ -709,11 +820,14 @@ internal static class PcbRuleSystem
     /// Constraint Manager view is opened with Altium's own command and no dialog is admitted.</summary>
     internal static object SchematicProbeApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project", "mode", "expected_sha256");
+        JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project", "mode", "expected_sha256", "baseline");
         var config = ServerConfig.Load();
         var mode = JsonFields.String(parameters, "mode") ?? "";
         if (!WriteProbeModes.Contains(mode))
             throw new ApiException(400, "MODE_INVALID", "mode must be add_width or remove.", new { mode });
+        var baseline = ReadBaseline(parameters);
+        if (baseline is not null && mode != WriteProbeRemove)
+            throw new ApiException(400, "BASELINE_NOT_ALLOWED", "params.baseline is remove's input (add_width returns it).");
         var path = config.RequireAllowedPath(JsonFields.String(parameters, "path")
             ?? throw new ApiException(400, "PATH_REQUIRED", SchematicProbeApplyAction + " requires params.path (a PcbDoc of the project)."));
         var projectPath = config.RequireAllowedPath(JsonFields.String(parameters, "project")
@@ -742,25 +856,34 @@ internal static class PcbRuleSystem
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path)
             ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
         var filesBefore = Files(folder);
+        var documentsBefore = ProjectDocuments(project);
+        // A baseline that does not describe this project's current state is refused before any write (ruling 03:11).
+        if (baseline is not null && (baseline.ProjectDocuments.Any(name => !documentsBefore.Contains(name, StringComparer.OrdinalIgnoreCase))
+                || (baseline.ConstraintsXmlExisted && !filesBefore.ContainsKey(SchematicConstraintsXml))))
+            throw new ApiException(409, "SCHEMATIC_PROBE_BASELINE_MISMATCH", "params.baseline does not match the project's current state; nothing was written.",
+                new { baseline_project_documents = baseline.ProjectDocuments, project_documents = documentsBefore, baseline.ConstraintsXmlExisted, constraints_xml_exists = filesBefore.ContainsKey(SchematicConstraintsXml) });
         var backup = Path.Combine(folder, EtchSidecars.Backups, "schematic-probe-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff"));
         Directory.CreateDirectory(backup);
         foreach (var file in filesBefore.Keys)
             File.Copy(Path.Combine(folder, file), Path.Combine(backup, file), false);
-        var documentsBefore = ProjectDocuments(project);
+        var ledger = new WriteProbeLedger();
+        string[] documentsRemoved = [];
         object result;
         bool projectModifiedAfterWrite;
-        int remaining;
+        int remaining, remainingAfterClose;
         var constraintsXmlDeleted = false;
         try
         {
-            result = SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction);
+            result = SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction, ledger);
             projectModifiedAfterWrite = PcbBoardConstraintMigration.ProjectModified(project);
             SaveProjectAfterWrite(project, projectPath);
-            remaining = ManagerConstraintTotal(FlattenedManager(project));
-            if (mode == WriteProbeRemove && remaining == 0 && File.Exists(constraintsXml))
+            remaining = ledger.KeysAfter.Length;
+            remainingAfterClose = ManagerConstraintTotal(FlattenedManager(project));
+            if (mode == WriteProbeRemove && MayDeleteConstraintsXml(baseline, ledger) && File.Exists(constraintsXml))
             {
                 DeleteConstraintsXml(client, constraintsXml);
                 constraintsXmlDeleted = true;
+                documentsRemoved = RestoreProjectDocuments(project, projectPath, baseline!.ProjectDocuments);
             }
         }
         catch (Exception error)
@@ -785,7 +908,22 @@ internal static class PcbRuleSystem
             project_documents_before = documentsBefore,
             project_documents_after = ProjectDocuments(project),
             constraints_remaining = remaining,
-            constraints_xml = new { path = constraintsXml, existed_before = filesBefore.ContainsKey(SchematicConstraintsXml), exists = File.Exists(constraintsXml), deleted = constraintsXmlDeleted },
+            constraints_remaining_after_view_close = remainingAfterClose,
+            counter_consistent = ledger.Consistent,
+            // add_width: hand this block back to remove as params.baseline (nothing is stored on disk).
+            baseline = mode == WriteProbeAdd ? new
+            {
+                constraints_xml_existed = filesBefore.ContainsKey(SchematicConstraintsXml),
+                project_documents = documentsBefore,
+                constraints_sha256 = ConstraintKeysDigest(ledger.KeysBefore),
+                constraints_count = ledger.KeysBefore.Length
+            } : null,
+            baseline_supplied = baseline is not null,
+            constraints_sha256_after = ConstraintKeysDigest(ledger.KeysAfter),
+            remaining_equals_pre_add_baseline = baseline is not null && ledger.KeysAfter.Length == baseline.ConstraintsCount && ConstraintKeysDigest(ledger.KeysAfter) == baseline.ConstraintsSha256,
+            project_documents_removed = documentsRemoved,
+            constraints_xml = new { path = constraintsXml, existed_before = filesBefore.ContainsKey(SchematicConstraintsXml), exists = File.Exists(constraintsXml), deleted = constraintsXmlDeleted,
+                reason = KeepReason(mode, baseline, ledger, constraintsXmlDeleted, File.Exists(constraintsXml)) },
             files_changed = filesAfter.Where(pair => !filesBefore.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             files_removed = filesBefore.Keys.Where(key => !filesAfter.ContainsKey(key)).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             backup,

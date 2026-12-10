@@ -138,6 +138,17 @@ which always share one version number.
   committed write no longer fails reconciliation with `UNEXPECTED_DOCUMENT_OPENED`, and saves the PrjPcb the write
   marks modified, so the project closes without `UNSAVED_DOCUMENT_CHANGES`. The result reports `project_saved`,
   `project_sha256_after` and `constraints_xml` (CSTRSCH13).
+- `pcb.constraints.schematic_probe.apply` counts on the write's own manager: the manager holds Altium-seeded
+  "All Nets" defaults with no `Constraints.xml` on disk, so "no constraint left" never held and an unloaded manager
+  read 0. `add_width` returns a `baseline` block (`constraints_xml_existed`, `project_documents`,
+  `constraints_sha256`, `constraints_count`); `remove` takes it back as `params.baseline` (stateless, nothing stored
+  on disk). Only with a baseline saying etch created the file, a consistent counter and a remaining set equal to
+  the pre-add set row for row does remove delete `Constraints.xml` and take the documents add put on the project
+  off it natively (`DM_RemoveSourceDocument`, saved; `PROJECT_DOCUMENTS_NOT_RESTORED` otherwise). Without a
+  baseline it removes the constraint only (`constraints_xml.reason` `BASELINE_NOT_SUPPLIED`); a baseline that does
+  not match the project is 409 `SCHEMATIC_PROBE_BASELINE_MISMATCH` before any write. The result adds
+  `counter_consistent`, `remaining_equals_pre_add_baseline`, `project_documents_removed` and
+  `constraints_remaining_after_view_close` (CSTRSCH15/16).
 - `pcb.constraints.schematic_probe.apply` mode `remove` restores what the write created: once the schematic
   manager holds no constraint it discards Altium's document of `Constraints.xml` unsaved and deletes the file
   (inside the byte-exact rollback). The result adds `constraints_remaining`, `constraints_xml.deleted` and the
