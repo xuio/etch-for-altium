@@ -616,7 +616,9 @@ internal static class PcbRuleSystem
         }
         else
         {
-            manager.StartTransaction(true);
+            // CSTRSCH18: argInRemovalMode=true drops every row the transaction does not touch (CSTRSCH17 lost the 6
+            // persisted All Nets rows); remove the probe rows explicitly in a normal transaction.
+            manager.StartTransaction(false);
             try
             {
                 for (var index = target.GetConstraintCount() - 1; index >= 0; index--)
@@ -636,6 +638,7 @@ internal static class PcbRuleSystem
             ledger.KeysBefore = keysBefore;
             ledger.KeysAfter = keysAfter;
             ledger.Removed = removed.Count;
+            ledger.Added = addedId is null ? 0 : 1;
             ledger.AddedUniqueId = addedId;
         }
         return new
@@ -707,9 +710,10 @@ internal static class PcbRuleSystem
         public string[] KeysBefore { get; set; } = [];
         public string[] KeysAfter { get; set; } = [];
         public int Removed { get; set; }
+        public int Added { get; set; }
         public string? AddedUniqueId { get; set; }
-        /// <summary>The removal is trustworthy only when the same manager lost exactly the removed rows.</summary>
-        public bool Consistent => KeysAfter.Length == KeysBefore.Length - Removed;
+        /// <summary>The write is trustworthy only when the same manager gained exactly the added and lost exactly the removed rows.</summary>
+        public bool Consistent => KeysAfter.Length == KeysBefore.Length + Added - Removed;
     }
 
     /// <summary>One identity per constraint the manager holds (owner, kind, name, scopes, attributes, comment; plus one
@@ -875,6 +879,10 @@ internal static class PcbRuleSystem
         try
         {
             result = SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction, ledger);
+            // CM-REMOVE-DROPS-ROWS (ruling main 03:43): a write that lost or gained other rows is rolled back byte-exact.
+            if (!ledger.Consistent)
+                throw new ApiException(500, "SCHEMATIC_PROBE_ROW_COUNT_MISMATCH", "The constraint manager row count after the write is not total_before + added - removed.",
+                    new { total_before = ledger.KeysBefore.Length, total_after = ledger.KeysAfter.Length, added = ledger.Added, removed = ledger.Removed });
             projectModifiedAfterWrite = PcbBoardConstraintMigration.ProjectModified(project);
             SaveProjectAfterWrite(project, projectPath);
             remaining = ledger.KeysAfter.Length;

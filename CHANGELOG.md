@@ -129,6 +129,12 @@ which always share one version number.
 
 ### Fixed
 
+- `pcb.constraints.schematic_probe.apply` mode `remove` no longer drops the project's other schematic constraints:
+  it opened the manager transaction in removal mode (`StartTransaction(true)`), which deletes every row the
+  transaction does not touch (live: 7 -> 0 while removing 1, the 6 saved "All Nets" rows lost). Both modes now
+  use a normal transaction, and a write whose row count is not `total_before + added - removed` is rolled back
+  byte-exact and fails `SCHEMATIC_PROBE_ROW_COUNT_MISMATCH` (inside `SCHEMATIC_PROBE_ROLLED_BACK`) (CSTRSCH18).
+
 - Schematic constraint manager readback (`pcb.constraints.inspect`, flattened and per-document schematic managers) now lists
   `object_constraints`: constraints attached to nets, net classes, differential pair classes, xNet and xSignal
   classes, where `pcb.constraints.schematic_probe.apply` mode `add_width` writes; before, such constraints were

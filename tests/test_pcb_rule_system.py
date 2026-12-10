@@ -333,6 +333,21 @@ def test_schematic_probe_remove_deletes_an_empty_constraints_xml_and_reports_pro
     delete = _between(SOURCE, "internal static void DeleteConstraintsXml(", "internal static object SchematicProbeApply(")
     assert "SetModified(false)" in delete and "File.Delete(path)" in delete and "CONSTRAINTS_XML_DELETE_FAILED" in delete
 
+def test_schematic_probe_counts_rows_and_rolls_back_on_row_loss():
+    # CSTRSCH18 (ruling main 03:43, CM-REMOVE-DROPS-ROWS): StartTransaction(argInRemovalMode: true) drops every row the
+    # transaction does not touch; CSTRSCH17's remove took 7 -> 0 (the 6 persisted All Nets rows lost). Both modes use
+    # StartTransaction(false); after the write total_after == total_before + added - removed, else byte-exact rollback.
+    probe = _between(SOURCE, "internal static object SchematicConstraintWriteProbe(", "internal static RT_SchConstraintsManager.ISchConstraintsManager FlattenedManager(IProject project)")
+    assert "StartTransaction(true)" not in probe
+    assert probe.count("manager.StartTransaction(false);") == 2
+    assert "ledger.Added = addedId is null ? 0 : 1;" in probe
+    assert "public int Added { get; set; }" in SOURCE
+    apply = _between(SOURCE, "internal static object SchematicProbeApply(", "internal static object Migrate(")
+    write = apply[apply.index("SchematicManagerOpen(client"):apply.index("catch (Exception error)")]
+    check = write.index('"SCHEMATIC_PROBE_ROW_COUNT_MISMATCH"')
+    assert write.index("if (!ledger.Consistent)") < check < write.index("SaveProjectAfterWrite(project, projectPath);")
+    assert "total_before = ledger.KeysBefore.Length" in write and "total_after = ledger.KeysAfter.Length" in write
+
 def test_schematic_probe_remove_deletes_only_on_the_supplied_add_baseline_and_restores_project_documents():
     # CSTRSCH15 (ruling main 03:03): the 6 Altium-seeded "All Nets" defaults exist with no Constraints.xml on disk, so
     # "count 0" never held; CSTRSCH14's remove read 0 on an unloaded manager. Count on the write's own manager before
@@ -344,7 +359,7 @@ def test_schematic_probe_remove_deletes_only_on_the_supplied_add_baseline_and_re
     assert probe.index("var keysBefore = ManagerConstraintKeys(manager);") < probe.index("StartTransaction(")
     assert probe.rindex("SaveConstraintsXml();") < probe.index("var keysAfter = ManagerConstraintKeys(manager);")
     assert "ledger.Removed = removed.Count;" in probe
-    assert "public bool Consistent => KeysAfter.Length == KeysBefore.Length - Removed;" in SOURCE
+    assert "public bool Consistent => KeysAfter.Length == KeysBefore.Length + Added - Removed;" in SOURCE
     assert "Receipt" not in SOURCE and "schematic-probe-receipt" not in SOURCE
     may = _between(SOURCE, "internal static bool MayDeleteConstraintsXml(", "internal static string? KeepReason(")
     for part in ("ConstraintsXmlExisted: false", "ledger.Consistent", "ConstraintKeysDigest(ledger.KeysAfter)", "baseline.ConstraintsSha256", "baseline.ConstraintsCount"):
