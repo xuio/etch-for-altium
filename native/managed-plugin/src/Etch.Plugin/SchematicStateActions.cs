@@ -699,7 +699,7 @@ internal static class SchematicStateActions
                     .Select(vertex => (JsonNode?)LibraryActions.CodecPoint(new DXP.Point { X = vertex.X, Y = vertex.Y })).ToArray()),
                 ["line_width"] = SchematicActions.SignalHarnessRead(readErrors, "GetState_LineWidth", () => (int?)signal.GetState_LineWidth()),
             };
-            var harnessType = SchematicActions.SignalHarnessType(signal);
+            var harnessType = SchematicActions.SignalHarnessType((SCH.ISch_BasicContainer)value);
             encoded["harness_type"] = harnessType.Type;
             // Only a type that no native route reads adds a field, so healthy state addresses do not move.
             if (harnessType.Absent is not null)

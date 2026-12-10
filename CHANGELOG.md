@@ -6,6 +6,13 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `schematic.inspect` and the schematic state encoder read a signal harness's type from its stored record
+  (`ExportToParameters` field `HarnessType`) and no longer call `GetState_HarnessType`, which inferred a missing type
+  and set the sheet's modified flag. A harness with no stored type reports `harness_type` null and
+  `harness_type_absent` "not stored: ..." (INSPECT-DIRTY2).
+- `schematic.inspect` names where a read dirtied the sheet (INSPECT-DIRTY): a `READ_ONLY_INSPECTION_MUTATED_FILE`
+  error now carries `details.evidence.first_modified_flag_step` (primitive index, object id, getter step, last clean
+  step). Live it pointed at the signal-harness type getter on a sheet whose harness type was not yet stored.
 - Offline copper check with the board's rules (DRC-1, owner H183). `etch copper check --rules FILE.RUL` (and
   MCP `etch_copper_check` `rules`) judges Clearance, HoleToHoleClearance, MinimumSolderMaskSliver, ViasUnderSMD and
   UnRoutedNet with the highest-priority matching rule from a `pcb.rules.export` file through a scope subset (All,
@@ -15,6 +22,10 @@ which always share one version number.
 - `design.pcb.apply` move: board tracks Altium drags or re-IDs on the moved part's own pad nets are accepted when
   the segment geometry is unchanged or every changed segment touches a moved pad (+0.01 mm); listed as receipt
   `pad_net_changes` (address, net, counts). All other churn stays UNRELATED_BOARD_CHURN (CHURN-1).
+- `design.pcb.apply` move: on a moved part's pad net, a collinear re-split or merge of board tracks (same layer,
+  width and ends; split point on the line within 0.01 mm) is a re-ID, not churn; `pad_net_changes` rows gain
+  `collinear` (segments it explains). UNRELATED_BOARD_CHURN detail counts hidden rows (`pointers_more`,
+  `addresses_more`) and the message says "and N more" (CHURN-2).
 - `etch pull --only` with a relative path resolves against `ETCH_CALLER_CWD` (wrappers export it), else the
   cwd; a relative ETCH_CALLER_CWD is refused (CALLER_CWD_INVALID) (CHURN-1).
 - Sparse PcbDoc patch: component family (OWN-7). `etch pull Board.PcbDoc --select C14 --only FILE` selects a

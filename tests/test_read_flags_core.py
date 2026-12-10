@@ -226,3 +226,34 @@ def test_change_set_end_decision_per_kind_and_outcome():
         else:  # no reopen route: left open on success, reported after a rollback
             assert d == {"reopen": False, "close": False, "open_kind": None,
                          "unavailable_state": "closed-not-reopenable" if rolled else None, "keep_open_through_verify": True}
+
+
+def test_modified_flag_probe_names_first_dirtying_step():
+    # INSPECT-DIRTY: schematic.inspect reports the first primitive/getter step after which Altium's flag got set.
+    checks = [[0, 28, "iterate"], [0, 28, "unique_id"], [1, 6, "iterate"], [1, 6, "specific"], [2, 6, "iterate"]]
+    clean, dirty, at_start = check(
+        {"kind": "flag_probe", "flags": [False], "checks": checks},
+        {"kind": "flag_probe", "flags": [False, False, False, True], "checks": checks},
+        {"kind": "flag_probe", "flags": [True], "checks": checks},
+    )
+    assert clean == {"fired": False, "reads": 5, "evidence": {}}
+    assert dirty["fired"] and dirty["reads"] == 4
+    assert dirty["evidence"] == {"first_modified_flag_step": {
+        "primitive_index": 1, "object_id": 6, "step": "specific", "last_clean_step": "1:iterate"}}
+    assert at_start["evidence"]["first_modified_flag_step"]["last_clean_step"] is None
+
+
+def test_signal_harness_type_comes_from_the_stored_record_or_is_not_stored():
+    # INSPECT-DIRTY2: no stored HarnessType field -> absent "not stored"; the deriving getter is never called.
+    stored, lower, missing, empty, none = check(
+        {"kind": "harness_record_type", "record": "|RECORD=218|OWNERPARTID=-1|HARNESSTYPE=I2C|LINEWIDTH=2"},
+        {"kind": "harness_record_type", "record": "|RECORD=218|%UTF8%HarnessType=SPI"},
+        {"kind": "harness_record_type", "record": "|RECORD=218|OWNERPARTID=-1|LINEWIDTH=2|X1=10"},
+        {"kind": "harness_record_type", "record": "|RECORD=218|HARNESSTYPE="},
+        {"kind": "harness_record_type", "record": None},
+    )
+    assert stored == {"type": "I2C", "source": "ExportToParameters record field HarnessType", "absent": None}
+    assert lower["type"] == "SPI"
+    for result in (missing, empty):
+        assert result["type"] is None and result["source"] is None and result["absent"].startswith("not stored: the record has no HarnessType")
+    assert none == {"type": None, "source": None, "absent": "not stored: ExportToParameters returned no record"}
