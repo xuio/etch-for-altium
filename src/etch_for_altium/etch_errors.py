@@ -59,6 +59,12 @@ CODES: dict[str, Entry] = {
     # TENT-1: copper IR via tenting
     "COPPER_VIA_TENT_INVALID": (False, None, "tent_top/tent_bottom are booleans on via members only; fix the IR"),
     "COPPER_VIA_TENT_NOT_PERSISTED": (False, None, "a requested via tent did not read back after save/reopen; the write was rolled back, see details.vias[].trace"),
+    # UX-1 (SYM-FIX1C): name the new parameter in the registry hint too, not only in the host message
+    "INSPECTION_PARAMETER_RENAMED": (False, None, "schematic.inspect: max_primitives was renamed to page_limit (with "
+                                     "page_offset for the next page); resend with page_limit"),
+    # UX-1: a pull path without a known suffix (often cut by a shell echo at a backslash-c)
+    "PATH_TYPE_UNSUPPORTED": (False, None, "pass a design file path with one of the listed suffixes; a path cut short "
+                              "by a shell echo (backslash-c) has no suffix: build it with printf '%s'"),
     # COPPER-MAP2 (B28): plan-copper inputs named, never a traceback
     "COPPER_INPUT_NOT_FOUND": (False, None, "no file at the resolved path (relative paths resolve against the working "
                                "directory); pass an absolute path"),
@@ -564,6 +570,10 @@ def annotate_error(error: dict[str, Any], *, name: str = "", job: str = "") -> d
 STALE_KEYS = {"NATIVE_STATE_STALE": "expected_sha256", "PCB_JUMPERS_APPLY_STALE": "if_hash", "LIBRARY_HASH_STALE": "expected_library_hash"}
 #: Fixed fix-the-call hints for codes whose message alone does not say how; MCP and CLI replies use the same text.
 ERROR_HINTS = {
+    "PATH_TYPE_UNSUPPORTED": "pass a design file path with one of the listed suffixes; a path cut short by a shell "
+                             "echo at a backslash-c has no suffix: build it with printf '%s' (UX-1)",
+    "INSPECTION_PARAMETER_RENAMED": "max_primitives was renamed: resend with page_limit (and page_offset for the next "
+                                    "page); describe {name} lists the params",
     "RULES_FILE_EXTENSION_INVALID": "rules_file must end in .RUL",
     "UNKNOWN_FIELD": "a param name is not accepted: describe {name} lists them",
     "INVALID_FIELD_TYPE": "a param has the wrong type: describe {name} lists the types",
