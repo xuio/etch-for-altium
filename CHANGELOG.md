@@ -115,6 +115,12 @@ which always share one version number.
 
 ### Changed
 
+- Leaner `etch actions` text listing (LISTING-BUDGET): rows are unindented `name [flags] summary`, the summary drops
+  words the row already shows (a leading `Read-only` on `[r]` rows; a leading verb that is a segment of the action
+  name, with its article) and is capped at `LISTING_SUMMARY_CHARS` (58) in the format code. Full catalogue
+  39981 -> 31645 bytes (418 actions), so ~100 more actions fit under the unchanged 40_000 budget. `--json` rows and
+  catalogue text are unchanged.
+
 - `pcb.constraints.inspect` with `open_schematic_manager` also returns `manager_probe` (CSTRSCH2 diagnostic, read-only):
   a 10 s poll of `IDocument.DM_GetSchConstraintsManager` on every logical document while the CstrSCH view is open
   (`polled_ms`, `first_non_null_ms`), and for each opened view the manager lookup through its server document, its
