@@ -150,6 +150,13 @@
         "mutating": false
       },
       {
+        "action": "dblib.create.apply",
+        "description": "Create a NEW local database library (.DbLib) through the public SDK: ACE OLEDB 16.0 connection to an existing Access file (if_hash), mode connect_only or export_from_intlib (records via the IntLib export calls), save, close and read back through dblib.inspect; refuses an existing .DbLib, rolls the database back byte-exact on failure. No mapping setter exists: Altium derives the field mapping.",
+        "family": "library",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
         "action": "dblib.inspect",
         "description": "Read a local database library (.DbLib) through the public SDK: redacted connection string, tables (enabled, key, symbol/footprint/model fields, field->parameter mapping) and component counts; hash-checked read, no install, SVNDbLib and vault libraries refused.",
         "family": "library",
@@ -640,6 +647,13 @@
         "mutating": true
       },
       {
+        "action": "library.cmplib.create.apply",
+        "description": "Refuses (no save w/o Workspace); plan in error details",
+        "family": "library",
+        "maturity": "canary-required",
+        "mutating": true
+      },
+      {
         "action": "library.cmplib.inspect",
         "description": "Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component definitions with parameters, model links and local part choices, required parameters/models; hash-checked, no save; Workspace/vault refused.",
         "family": "library",
@@ -757,6 +771,13 @@
         "family": "library",
         "maturity": "available",
         "mutating": false
+      },
+      {
+        "action": "library.pvlib.export",
+        "description": "Export a board's pad/via templates to a new .PvLib; source guarded by if_hash, new file reopened and read back.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": true
       },
       {
         "action": "library.pvlib.inspect",
@@ -1193,6 +1214,20 @@
         "mutating": false
       },
       {
+        "action": "pcb.components.rotation.apply",
+        "description": "Apply a pcb.components.rotation.plan exactly: rotate the parts in one native transaction, safe-save, reopen and exact pose readback, DRC before and after, receipt with before/after; locked parts refused; any failure restores the file byte for byte.",
+        "family": "pcb-state",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.components.rotation.plan",
+        "description": "Optimize Selected Rotations: read-only hash-bound plan turning named or selected parts (steps 90 or 45 degrees) to the rotation with the shortest ratsnest length; ties keep the current rotation; locked, unknown or duplicate parts are refused.",
+        "family": "pcb-state",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.components.validate_placement",
         "description": "Gate declared component placement with exact native readback, native DRC and forced fresh selected-component 2D/orthographic captures.",
         "family": "pcb-state",
@@ -1236,7 +1271,7 @@
       },
       {
         "action": "pcb.constraints.inspect",
-        "description": "Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only.",
+        "description": "Rule-system readback: whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -1254,6 +1289,27 @@
         "family": "pcb",
         "maturity": "available",
         "mutating": false
+      },
+      {
+        "action": "pcb.constraints.schematic.apply",
+        "description": "Apply a schematic constraint plan: if_hash must equal the plan's state_hash; folder backup, one manager transaction, re-plan readback must be empty, byte-exact restore on failure; an empty set with the first apply's baseline removes the Constraints.xml etch created; reopened[] lists restored documents.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.constraints.schematic.plan",
+        "description": "Plan schematic constraints etch manages: diffs the flattened manager's etch-commented Width rows per net against params.constraints (add, change, remove, keep) and returns state_hash for the apply.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.constraints.schematic_probe.apply",
+        "description": "Schematic write probe: add_width adds one Width constraint to the flattened document and returns a baseline, remove deletes it (and the Constraints.xml etch created, only with that baseline); hash-checked, folder backup and restore on failure.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
       },
       {
         "action": "pcb.construction.apply",
@@ -1382,6 +1438,20 @@
         "mutating": true
       },
       {
+        "action": "pcb.embedded_components.apply",
+        "description": "Set inner placement, embed parts, add cavities",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.embedded_components.inspect",
+        "description": "Read embedded-component layers, cavities and inner parts",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.enclosure.apply",
         "description": "Apply a pcb.enclosure.plan (plan_sha256 + expected_sha256): add, replace or remove the etch-owned free enclosure bodies with backup, rollback and a forced close/reopen re-plan that must be empty; other bodies are never touched.",
         "family": "import-export",
@@ -1504,6 +1574,20 @@
         "action": "pcb.inspect",
         "description": "Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for pcb.board_shape.apply, with board_outline_warnings naming a self-touching vertex), physical bounds, layer stack, rules and controlled-impedance state.",
         "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.jumpers.apply",
+        "description": "Set pad JumperIDs on a placed part (optional kind Jumper); hash guard, save/reopen readback, byte-exact rollback.",
+        "family": "pcb-state",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.jumpers.inspect",
+        "description": "Read net jumpers, JumperID pad groups and net subnets.",
+        "family": "pcb-state",
         "maturity": "available",
         "mutating": false
       },
@@ -2390,11 +2474,32 @@
         "mutating": false
       },
       {
+        "action": "schematic.coords.round.apply",
+        "description": "Snap off-grid schematic coordinates to a grid, hash-bound",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.coords.round.plan",
+        "description": "Plan snapping off-grid schematic coordinates to a grid",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "schematic.document.set-sheet",
         "description": "Hash-bound SchDoc sheet style/orientation/custom size. Native border generator stays authoritative; etch does not draw the sheet.",
         "family": "schematic",
         "maturity": "available",
         "mutating": true
+      },
+      {
+        "action": "schematic.export",
+        "description": "SchDoc to DWG via a project OutJob",
+        "family": "import-export",
+        "maturity": "available-native-guarded",
+        "mutating": false
       },
       {
         "action": "schematic.inspect",
@@ -2950,6 +3055,20 @@
         "mutating": false
       },
       {
+        "action": "workspace.project_group.export",
+        "description": "Save the current project group to a new .DsnWrk (or in place with if_hash) natively, reopen and read back path and members.",
+        "family": "workspace",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "workspace.project_group.import",
+        "description": "Open a saved project group (.DsnWrk) as the current workspace natively; refuses unsaved changes; reads back path and members.",
+        "family": "workspace",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "workspace.save_manually_edited_sheet",
         "description": "Save an operator-edited sheet: One-time candidate-only native save of the operator-edited Top or Digital sheet with exact disk-hash preflight and byte-exact backup.",
         "family": "workspace",
@@ -2964,7 +3083,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:f1b59f77692dffffa563d4b45d0bd620c990654e2e94d9a4e61020a35f858929",
+    "content_hash": "sha256:2724879ff3a12659326b9d768549e3bd4fe13c901418b2d153938576eaf1d5a7",
     "host_sha256": "sha256:1609405a60da6024d1695d5c08135d6aa8ad6435afb804119261fedb1f5fe1e5",
     "native_modules": [
       {
@@ -3023,12 +3142,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:0cef1979cea69aa365f78e207613eec72658b9609da1a7ecfa2b61b21f20b620",
+    "provider_data_sha256": "sha256:f56c521674119c18ad96a9cad192aea0124d376e07cf33809444ed42ff0a7f24",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:ca110fa5adc4b590340fa841b441ea344a116b0be835622cf93c5c7cad307df6"
+    "worker_sha256": "sha256:8a2bd8b26baed0cf87a7f2085e2fec62d627ccce3d8be68b4cf9b86fc18c6494"
   },
-  "provider_fingerprint": "sha256:f1b59f77692dffffa563d4b45d0bd620c990654e2e94d9a4e61020a35f858929",
+  "provider_fingerprint": "sha256:2724879ff3a12659326b9d768549e3bd4fe13c901418b2d153938576eaf1d5a7",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
