@@ -15,8 +15,12 @@ namespace Etch.Plugin;
 /// <summary>
 /// <c>project.documents.compare</c>: Altium's own document comparator (the engine behind Project >
 /// Show Physical Differences) between two documents of one kind, SchDoc vs SchDoc or PcbDoc vs
-/// PcbDoc, through the public typed <c>IWSM_ProjectHelper.DoCompare(document1, document2, project1,
-/// project2, eCompareOnly, ...)</c>; the modal document chooser is never opened. Read-only: both
+/// PcbDoc, through the public typed <c>IWSM_ProjectHelper.DoCompare(document1, document2, ...)</c>; the
+/// modal document chooser is never opened. <c>mode=physical</c> (default) passes null projects and
+/// eCompareOnlyPhysical, so Altium runs its document-to-document comparators; <c>mode=logical</c> passes
+/// both projects and eCompareOnly, Altium's project-vs-project netlist synchronizer (live: it ignores the
+/// two documents, so a floating net label or an overlay text gives 0 differences). <c>identical</c> comes
+/// only from the difference count: DoCompare returns true only after edit/ECO steps. Read-only: both
 /// projects are compiled (as design.sync.check does), no ECO is created or executed, and every
 /// document and project file is hashed before and after (a change fails the call with
 /// COMPARE_MUTATED_FILE). Compact by default: one row per difference; <c>detail=true</c> returns the
@@ -25,13 +29,13 @@ namespace Etch.Plugin;
 internal static class DocumentCompareActions
 {
     internal const string Schema = "org.etch.project-documents-compare";
-    internal const string Version = "1.0.0";
+    internal const string Version = "1.1.0";
     private const int DefaultMaxRows = 200;
     private const int MaxRowsCeiling = 5000;
 
     internal static object Compare(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "project.documents.compare params", "first_path", "second_path", "first_project_path", "second_project_path", "report_path", "detail", "max_rows");
+        JsonFields.Only(parameters, "project.documents.compare params", "first_path", "second_path", "first_project_path", "second_project_path", "report_path", "detail", "max_rows", "mode");
         JsonFields.Require(parameters, "first_path", "second_path", "first_project_path");
         var config = ServerConfig.Load();
         var firstPath = config.RequireAllowedPath(JsonFields.String(parameters, "first_path")!);
@@ -40,6 +44,10 @@ internal static class DocumentCompareActions
         var secondProjectPath = JsonFields.String(parameters, "second_project_path") is string second ? config.RequireAllowedPath(second) : firstProjectPath;
         var detail = JsonFields.Bool(parameters, "detail", false);
         var maxRows = JsonFields.Int(parameters, "max_rows", DefaultMaxRows);
+        var mode = JsonFields.String(parameters, "mode") ?? "physical";
+        if (mode is not ("physical" or "logical"))
+            throw new ApiException(400, "COMPARE_MODE_INVALID", "mode must be physical (document comparators, default) or logical (project netlist compare).", new { mode });
+        var physical = mode == "physical";
         if (maxRows < 1 || maxRows > MaxRowsCeiling)
             throw new ApiException(400, "COMPARE_MAX_ROWS_INVALID", $"max_rows must be 1..{MaxRowsCeiling}.", new { max_rows = maxRows });
         var kind = Kind(firstPath);
@@ -84,11 +92,20 @@ internal static class DocumentCompareActions
             if (File.Exists(reportPath))
                 File.Delete(reportPath);
             var timer = System.Diagnostics.Stopwatch.StartNew();
+            // Physical: null projects select Prepare_DocumentToDocument (the documents themselves are
+            // compared); with projects Altium replaces both documents by the flattened project netlists.
+            var compareMode = physical ? AltiumEnum.Value<TCompareMode>("eCompareOnlyPhysical") : AltiumEnum.Value<TCompareMode>("eCompareOnly");
             var returned = new ProjectHelper().DoCompare((RT_Workspace.IDocument)documentA, (RT_Workspace.IDocument)documentB,
-                (RT_Workspace.IProject)projectA, (RT_Workspace.IProject)projectB, AltiumEnum.Value<TCompareMode>("eCompareOnly"), reportPath, string.Empty, differences);
+                physical ? null : (RT_Workspace.IProject)projectA, physical ? null : (RT_Workspace.IProject)projectB, compareMode, reportPath, string.Empty, differences);
             var compareMs = timer.Elapsed.TotalMilliseconds;
             var items = PcbEcoActions.Describe(differences, service);
             var records = JsonSerializer.SerializeToElement(items, JsonOptions.Default).EnumerateArray().ToArray();
+            // The verdict comes only from the differences; the raw return value is not a compare result.
+            var differenceCount = records.Length;
+            // Altium writes the report only when differences exist; differences without a report = failure.
+            if (differenceCount > 0 && !File.Exists(reportPath))
+                throw new ApiException(500, "COMPARE_REPORT_MISSING", "Altium reported differences but wrote no compare report.",
+                    new { report_path = reportPath, difference_count = differenceCount, compare_mode = mode });
             var byKind = records.GroupBy(item => item.GetProperty("kind").GetString() ?? "")
                 .OrderBy(group => group.Key, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count());
             var rows = new List<object?[]>();
@@ -111,8 +128,9 @@ internal static class DocumentCompareActions
                 second_project_path = secondProjectPath,
                 first_sha256 = before[firstPath],
                 second_sha256 = before[secondPath],
-                identical = records.Length == 0,
-                difference_count = records.Length,
+                compare_mode = mode,
+                identical = differenceCount == 0,
+                difference_count = differenceCount,
                 by_kind = byKind,
                 columns = new[] { "id", "kind", "first", "second", "descriptor" },
                 rows = detail ? null : rows,
@@ -121,7 +139,9 @@ internal static class DocumentCompareActions
                 comparison_returned = returned,
                 report_path = File.Exists(reportPath) ? reportPath : null,
                 compare_ms = compareMs,
-                authority = "IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) + typed IDifference descriptors; projects compiled, no ECO created",
+                authority = physical
+                    ? "IWSM_ProjectHelper.DoCompare(document1, document2, null, null, eCompareOnlyPhysical) + typed IDifference descriptors; document comparators, no ECO created"
+                    : "IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) + typed IDifference descriptors; project netlist compare, projects compiled, no ECO created",
                 read_only = true
             };
         }
