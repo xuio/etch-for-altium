@@ -83,10 +83,11 @@ def test_dev_archive_stages_site_server_keys(tmp_path, monkeypatch):
     monkeypatch.setenv("ETCH_DEV_SERVER_KEYS", str(keys))
     monkeypatch.setattr(etch_ops, "re_overlay_root", lambda: None)
     monkeypatch.setattr(etch_ops, "DEV_SOURCES", ())
+    monkeypatch.setattr(etch_ops, "_build_identity", lambda: {"commit": "0" * 40, "dirty": False})
     archive = tmp_path / "a.tar.gz"
     etch_ops._dev_archive(archive)
     with tarfile.open(archive) as tar:
-        assert tar.getnames() == ["etch-dev-server-keys.json"]
+        assert sorted(tar.getnames()) == ["etch-build-identity.json", "etch-dev-server-keys.json"]
     monkeypatch.setenv("ETCH_DEV_SERVER_KEYS", str(tmp_path / "absent.json"))
     with pytest.raises(RuntimeError, match="dev_server_keys file not found"):
         etch_ops._dev_archive(tmp_path / "b.tar.gz")

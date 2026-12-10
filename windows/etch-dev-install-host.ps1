@@ -232,6 +232,7 @@ try {
 $null = New-EtchDirectoryNoLink $WorkRoot   # outputs only (receipt / evidence JSON)
 # The full build output outlives the stage (removed below); build-plugin.ps1 names the first errors in the reply.
 $env:ETCH_BUILD_LOG = Join-Path $WorkRoot 'last-build.log'
+$env:ETCH_BUILD_KIND = 'host-install'   # worker.build.kind (build-plugin.ps1)
 $privateArchive=Join-Path $stage 'etch-dev.tar.gz'
 Copy-Item -LiteralPath $Archive -Destination $privateArchive
 $archiveSha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $privateArchive).Hash.ToLowerInvariant()
