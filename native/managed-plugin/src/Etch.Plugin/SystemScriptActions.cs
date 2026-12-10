@@ -93,9 +93,9 @@ internal static class SystemScriptActions
         if (actual != planned)
             throw new ApiException(409, "SCRIPT_HASH_MISMATCH", "The script changed after planning; re-plan and re-approve.", new { planned, actual });
         RequireAllowlisted(actual);   // re-read: a hash removed from the host allowlist after approval no longer runs
-        var project = plan["script_project_path"]?.GetValue<string>();
-        if (project is not null && Sha256(config.RequireAllowedPath(project)) != plan["script_project_sha256"]?.GetValue<string>())
-            throw new ApiException(409, "SCRIPT_PROJECT_HASH_MISMATCH", project);
+        var plannedProject = plan["script_project_path"]?.GetValue<string>();
+        if (plannedProject is not null && Sha256(config.RequireAllowedPath(plannedProject)) != plan["script_project_sha256"]?.GetValue<string>())
+            throw new ApiException(409, "SCRIPT_PROJECT_HASH_MISMATCH", plannedProject);
         var target = plan["target_project_path"]?.GetValue<string>() is { } plannedTarget ? config.RequireAllowedPath(plannedTarget) : null;
         var attribution = ApprovalAttributionActions.Require(parameters, plan);   // always: no canary shortcut for scripts
         var entry = RequireEntry(plan["entry"]!.GetValue<string>());
@@ -104,21 +104,23 @@ internal static class SystemScriptActions
         // root and names the script by absolute path: nothing is written into the script's folder (ruling main 10:23). The
         // reloadable Worker has no job id, so the folder is per run (run-<32 hex>). Closed and removed after, also on failure.
         string? wrapperPath = null;
-        if (project is null)
+        if (plannedProject is null)
         {
             var scratch = Path.Combine(ServerConfig.DailyWorkRoot, WrapperFolder, "run-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(scratch);
             wrapperPath = Path.Combine(scratch, "EtchRun-" + Guid.NewGuid().ToString("N")[..12] + ".PrjScr");
             File.WriteAllText(wrapperPath, ScriptReceiptCore.WrapperProject(Path.GetFullPath(script)));
         }
-        var runProject = project ?? wrapperPath!;
+        // The project RunScript opens: the planned script project, else this run's wrapper.
+        var project = plannedProject ?? wrapperPath!;
         try
         {
             // RunScript opens the script project and its members: leased here, the lifecycle closes them as job-owned; a member
             // outside every allowed root is refused before the run, and any other document the script opens stays unexpected.
-            AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, runProject));
-            var (before, othersBefore) = Pull(client, config, project, target);
-            var processParameters = "ProjectName=" + runProject + "|" + "ProcName=" + script + ">" + entry;
+            // The wrapper is leased like a planned project and released (closed unmodified) + deleted with its run folder below.
+            AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, project));
+            var (before, othersBefore) = Pull(client, config, plannedProject, target);
+            var processParameters = "ProjectName=" + project + "|" + "ProcName=" + script + ">" + entry;
             string? error = null;
             ActionDialogPolicy.Event? runtimeError = null;
             // A run-time error in the script raises the same one-button 'Error' TMessageForm (~3.6 s after the start, live):
@@ -131,7 +133,7 @@ internal static class SystemScriptActions
                 runtimeError = policy.Complete(TimeSpan.FromMilliseconds(500)).FirstOrDefault(value => value.Status == "handled");
             }
             if (runtimeError is not null) error ??= "The script raised a run-time error; Altium's Error message was acknowledged (OK).";
-            var (after, othersAfter) = Pull(client, config, project, target);
+            var (after, othersAfter) = Pull(client, config, plannedProject, target);
             var receipt = new JsonObject
             {
                 ["kind"] = "etch.system.script.apply.receipt/v1", ["plan_hash"] = expected, ["script_path"] = script,

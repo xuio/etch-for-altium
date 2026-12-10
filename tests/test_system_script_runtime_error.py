@@ -52,12 +52,16 @@ def test_standalone_script_runs_inside_a_temporary_wrapper_that_is_removed_also_
     assert 'internal const string WrapperFolder = "_script-runs";' in SOURCE
     # per run: the reloadable Worker (where the action runs) has no job id
     assert 'Path.Combine(ServerConfig.DailyWorkRoot, WrapperFolder, "run-" + Guid.NewGuid().ToString("N"))' in APPLY
-    assert "Path.GetDirectoryName(script)" not in APPLY and "project is null" in APPLY
-    lease = APPLY.index("AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, runProject));")
+    assert "Path.GetDirectoryName(script)" not in APPLY and "if (plannedProject is null)" in APPLY
+    # the project RunScript opens (planned, else the wrapper) is the one leased to the job before the run (rule
+    # doc-lease-script-project-before-runscript, P13-SCRIPT-ERR3); the before/after pull still reads the planned project
+    assert "var project = plannedProject ?? wrapperPath!;" in APPLY
+    lease = APPLY.index("AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, project));")
     write = APPLY.index("File.WriteAllText(wrapperPath")
     dispatch = APPLY.index('NativeProcessPolicy.Dispatch(client, "ScriptingSystem:RunScript"')
-    assert write < lease < dispatch
-    assert '"ProjectName=" + runProject + "|"' in APPLY and '(project is null ? "" : "ProjectName="' not in APPLY
+    assert write < APPLY.index("var project = plannedProject ?? wrapperPath!;") < lease < dispatch
+    assert APPLY.count("Pull(client, config, plannedProject, target)") == 2
+    assert '"ProjectName=" + project + "|"' in APPLY and '(project is null ? "" : "ProjectName="' not in APPLY
     cleanup = APPLY[APPLY.index("finally", dispatch):]
     assert "RemoveWrapper(client, wrapperPath)" in cleanup[:400]
     helper = SOURCE[SOURCE.index("private static bool RemoveWrapper("):]

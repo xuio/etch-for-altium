@@ -52,7 +52,7 @@ def test_apply_rechecks_hashes_and_allowlist_then_requires_the_sealed_approval_b
     allow = APPLY.index("RequireAllowlisted(actual);")
     seal = APPLY.index("ApprovalAttributionActions.Require(parameters, plan);")
     run = APPLY.index('NativeProcessPolicy.Dispatch(client, "ScriptingSystem:RunScript"')
-    assert stale < mismatch < allow < seal < APPLY.index("var (before, othersBefore) = Pull(client, config, project, target);") < run
+    assert stale < mismatch < allow < seal < APPLY.index("var (before, othersBefore) = Pull(client, config, plannedProject, target);") < run
     assert APPLY.index('"SCRIPT_PROJECT_HASH_MISMATCH"') < seal
     assert "Canary" not in APPLY and "canary" not in APPLY.replace("no canary shortcut", "")
     assert APPLY.index("ApprovalAttributionActions.Attach(receipt, attribution);") \
@@ -101,7 +101,8 @@ def test_pull_covers_only_targeted_projects_and_never_records_another_open_proje
     # Plan and apply pass only the plan's own targets; the plan pull happens after the allowlist check.
     assert PLAN.index("RequireAllowlisted(hash);") < PLAN.index("Pull(client, config, project, target)")
     assert '["documents_before"] = before, ["other_open_projects"] = others' in PLAN
-    assert APPLY.count("Pull(client, config, project, target)") == 2
+    # apply pulls the PLANNED project (never the run wrapper; P13-SCRIPT-ERR3 named it plannedProject)
+    assert APPLY.count("Pull(client, config, plannedProject, target)") == 2
     assert "Pull(client)" not in SOURCE and "DM_ProjectFullPath()" not in SOURCE.replace(PULL, "")
     receipt = APPLY[APPLY.index("var receipt = new JsonObject"):APPLY.index("ApprovalAttributionActions.Attach(")]
     assert '["other_open_projects"] = new JsonObject { ["before"] = othersBefore, ["after"] = othersAfter }' in receipt
@@ -144,8 +145,8 @@ def test_script_plan_is_a_reviewable_approvable_plan():
 def test_apply_leases_the_script_project_and_its_members_before_runscript_opens_them():
     # Live on par8 (SCRIPT7, jobs a2f3f009 / bd20369b): RunScript opened the PrjScr and its .pas members; not leased,
     # the lifecycle closed them as unexpected and failed the job (UNEXPECTED_DOCUMENT_OPENED) after the script had run.
-    # runProject = the planned script project, else the temporary wrapper (P13-SCRIPT-ERR1/ERR2)
-    lease = APPLY.index("AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, runProject));")
+    # project = the planned script project, else the temporary wrapper (P13-SCRIPT-ERR1/ERR2/ERR3)
+    lease = APPLY.index("AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, project));")
     assert APPLY.index("ApprovalAttributionActions.Require(parameters, plan);") < lease \
         < APPLY.index('NativeProcessPolicy.Dispatch(client, "ScriptingSystem:RunScript"')
     helper = SOURCE[SOURCE.index("internal static string[] ScriptDocuments("):]
