@@ -19,6 +19,13 @@ which always share one version number.
   context connection), pad/pad mask slivers are checked by default (`--pad-pairs` now only adds pad/pad clearance),
   obstacle-only pads keep their shape (row shape, same-size sibling pad, round NPTH) and same-named obstacles
   (`X1.NP`, two NPTHs) are both kept; a context `rule_enabled` map drops disabled classes (`disabled_classes`).
+- Sparse component patch: only the position lock (`locked`) refuses a move with `PATCH_COMPONENT_LOCKED`; Altium's
+  "Lock Primitives" (`primitive_lock`, on by default) no longer blocks moving a placed component (BUILD5D).
+- Copper apply via tenting persists (TENT-FIX1B/1C): Altium takes via tenting from the Solder Mask Expansion rule
+  while a via is in Rule mask mode, so a via with `tent_top`/`tent_bottom` now gets the rule's current expansion as
+  a manual value (same mask opening), Manual mask mode, then tenting. Such a via no longer follows later rule changes.
+  A requested tent that does not read back fails closed with `COPPER_VIA_TENT_NOT_PERSISTED` (422, rolled back)
+  carrying a per-stage trace (configured, added, reasserted, post_process, persisted).
 - Copper apply gate rows by class (MASK-GATE1, H177 amending H173): every new DRC row in the apply reply has a `class`
   (`silk`, `mask_cross_net`, `mask_other`, `mask_unclassified`, `rule`) and `blocks`; `drc_mode gate` now refuses
   on `blocking_count` (unaccepted rows that block, plus rows past the native cap). Silk rows and same-net / pad-pad

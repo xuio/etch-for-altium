@@ -393,7 +393,9 @@ def _component_edit(item: dict, base: dict | None) -> dict:
                           f"side; it also changes {', '.join(other)}")
     if not changed:
         return deepcopy(base)
-    if before.get("locked") or before.get("primitive_lock"):
+    # Only the position lock blocks a move; primitive_lock (Altium "Lock Primitives", on by default) keeps the
+    # footprint's own primitives together and moves with the component (BUILD5D).
+    if before.get("locked"):
         raise SparseError("PATCH_COMPONENT_LOCKED", f"{address} ({before.get('designator')}) is locked on the board; "
                           "etch does not move a locked component (unlock it in Altium, pull again)")
     desired = deepcopy(base)

@@ -90,3 +90,44 @@ def test_csharp_apply_sets_and_pull_reads_tenting():
     assert 'common["tent_top"]' in pull and 'common["tent_bottom"]' in pull
     apply = (PLUGIN / "PcbCopperApplyActions.cs").read_text(encoding="utf-8")
     assert "COPPER_VIA_TENT_INVALID" in apply and 'Tent(member, "tent_top")' in apply
+
+
+def test_tent_not_persisted_error_registered():
+    """TENT-FIX1B: a requested via tent that does not survive save/reopen fails closed with a named error."""
+    from etch_for_altium import etch_errors
+    assert "COPPER_VIA_TENT_NOT_PERSISTED" in etch_errors.CODES
+    assert "`COPPER_VIA_TENT_NOT_PERSISTED`" in (ROOT / "docs" / "ERROR-CODES.md").read_text(encoding="utf-8")
+    params = json.loads((ROOT / "generated" / "action-params.json").read_text(encoding="utf-8"))
+    assert params["actions"]["design.pcb.copper.apply"]["errors"]["COPPER_VIA_TENT_NOT_PERSISTED"] == 422
+
+
+def test_csharp_apply_traces_and_reasserts_tenting_after_board_add():
+    """TENT-FIX1B: mask mode before tenting, tenting re-set inside BeginModify/EndModify after AddPCBObject,
+    and a per-stage trace (configured/added/reasserted/post_process/persisted) checked on the reopened board."""
+    create = (PLUGIN / "RoomActions.cs").read_text(encoding="utf-8")
+    assert "internal static void ReassertViaTenting(" in create
+    body = create[create.index("internal static void ReassertViaTenting("):]
+    assert body.index("BeginModify()") < body.index("SetState_IsTenting_Top(") < body.index("EndModify()")
+    assert "SetState_SolderMaskExpansionMode(" in create
+    apply = (PLUGIN / "PcbCopperApplyActions.cs").read_text(encoding="utf-8")
+    assert 'new ApiException(422, "COPPER_VIA_TENT_NOT_PERSISTED"' in apply
+    add_at = apply.index("context.Board.AddPCBObject(created);")
+    assert add_at < apply.index("RoomActions.ReassertViaTenting(", add_at)
+    for stage in ("configured", "added", "reasserted", "post_process", "persisted"):
+        assert f'"{stage}"' in apply
+
+
+def test_csharp_tenting_switches_rule_mask_to_manual_keeping_expansion():
+    """TENT-FIX1C: in Rule mode Altium takes via tenting from the Solder Mask Expansion rule and ignores
+    SetState_IsTenting_* (par4 trace: false at every stage, from 'configured' on). A tent that does not read back
+    moves the via to Manual mode with the rule's expansion (same opening), then sets tenting; ConfigureGeometry
+    no longer forces Rule mode."""
+    create = (PLUGIN / "RoomActions.cs").read_text(encoding="utf-8")
+    body = create[create.index("internal static void ReassertViaTenting("):]
+    body = body[: body.index("internal static System.Text.Json.Nodes.JsonObject ViaTentState(")]
+    expansion = body.index("GetState_SolderMaskExpansion()")
+    manual = body.index('SetState_SolderMaskExpansionMode((int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"))')
+    assert body.index("BeginModify()") < expansion < body.index("eCacheManual") < manual < body.index("SetState_IsTenting_Top(")
+    configure = create[create.index("internal static void ConfigureGeometry("):]
+    configure = configure[: configure.index('case "testpoint":')]
+    assert '"eMaskExpansionMode_Rule"' not in configure
