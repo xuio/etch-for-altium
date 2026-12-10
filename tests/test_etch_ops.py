@@ -844,3 +844,15 @@ def test_build_plugin_keeps_the_log_and_names_the_errors():
     for script in ("etch-dev-install-host.ps1", "etch-dev-reload.ps1"):
         text = (root / script).read_text(encoding="utf-8")
         assert "$env:ETCH_BUILD_LOG" in text and "last-build.log" in text, script
+
+
+def test_sheets_allow_warning_goes_to_apply_only_never_to_plan():
+    bridge = RecordingBridge({"schematic.sheet_book.plan": {"plan_hash": "sha256:p", "empty": False,
+                                                            "plan": {"operations": [{"action": "update", "page_key": "MCU"}], "blockers": []}},
+                              "schematic.sheet_book.apply": {"post_harness_netlist": {"match": True}, "post_harness_compile": {"violation_count": 0}}})
+    etch_ops.sheets(bridge, NoStage(), "C:\\w\\in\\book.json", project="C:\\w\\p\\Book.PrjPcb", target="Top.SchDoc",
+                    library="C:\\l\\x.SchLib", library_hashes="C:\\l\\h.json", template="C:\\l\\t.SchDoc", apply=True,
+                    log=lambda line: None, allow_warnings=["eError_MultipleNamesForNet", "eError_MultipleNamesForNet"])
+    (plan_action, plan_params), (apply_action, apply_params) = bridge.calls
+    assert plan_action == "schematic.sheet_book.plan" and "allowed_compile_warnings" not in plan_params
+    assert apply_action == "schematic.sheet_book.apply" and apply_params["allowed_compile_warnings"] == ["eError_MultipleNamesForNet"]
