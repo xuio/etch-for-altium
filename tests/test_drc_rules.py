@@ -74,10 +74,85 @@ def test_highest_priority_matching_rule_wins(tmp_path):
     assert rs.pick("Clearance", b, c).name == "Board"
 
 
-def test_width_and_short_circuit_are_native_only_class_not_implemented(tmp_path):
+def test_width_and_short_circuit_are_checked_classes(tmp_path):
     rs = drc_rules.load(rul(tmp_path, *BASE, rec("Width", "W", MINLIMIT="8mil"), rec("ShortCircuit", "S", ALLOWED="FALSE")))
-    reasons = {r["rule"]: r["reason"] for r in rs.coverage()["native_only"]}
-    assert reasons == {"W": "class not implemented", "S": "class not implemented"}
+    cov = rs.coverage()
+    assert cov["native_only"] == [] and {"Width", "ShortCircuit"} <= set(cov["checked_classes"])
+
+
+WIDTHS = [rec("Width", "WP", "InNet('B')", priority=1, MINLIMIT="0.3mm", MAXLIMIT="0.5mm", PREFEREDWIDTH="0.4mm"),
+          rec("Width", "W", priority=2, MINLIMIT="0.15mm", MAXLIMIT="0.25mm", PREFEREDWIDTH="0.2mm")]
+
+
+def width_rows(tmp_path, nets, records):
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    v = copper_check.check_files([cp], [xp], rules=rul(tmp_path, *records), out=str(tmp_path / "all.json"))
+    rows = [r for r in json.loads((tmp_path / "all.json").read_text())["rows"] if r["class"] == "Width"]
+    return v, sorted((r["rule"], r["limit"], r["measured_mm"], r["required_mm"]) for r in rows)
+
+
+def test_width_min_and_max_per_rule_scope_and_priority(tmp_path):
+    nets = {"A": [tr((0, 0), (5, 0), w=0.1), tr((0, 0), (0, 1), w=0.2), tr((5, 0), (5, 1), w=0.3)],
+            "B": [tr((0, 2), (5, 2), w=0.2), tr((0, 2), (0, 3), w=0.4), tr((5, 2), (5, 3), w=0.6)]}
+    v, rows = width_rows(tmp_path, nets, BASE + WIDTHS)
+    assert rows == [("W", "max", 0.3, 0.25), ("W", "min", 0.1, 0.15), ("WP", "max", 0.6, 0.5), ("WP", "min", 0.2, 0.3)]
+    assert v["counts"]["Width"] == 4
+    assert "Width" not in run(tmp_path, nets, CLEAN_PADS, BASE)["counts"]  # no Width rule: not judged
+
+
+def test_width_judged_per_layer_from_the_layer_values(tmp_path):
+    # Altium stores per-layer limits; a layer without its own values falls back to MINLIMIT/MAXLIMIT
+    per_layer = rec("Width", "W", MINLIMIT="0.15mm", MAXLIMIT="0.25mm", TOPLAYER_MINWIDTH="0.3mm",
+                    TOPLAYER_MAXWIDTH="0.5mm", MIDLAYER1_MINWIDTH="0.1mm", MIDLAYER1_MAXWIDTH="0.12mm",
+                    MIDLAYER2_MINWIDTH="0.21mm", MIDLAYER2_MAXWIDTH="0.3mm")
+    nets = {"A": [tr((0, 0), (5, 0), w=0.2), tr((0, 0), (0, 1), w=0.2, layer="Bottom Layer"),
+                  tr((5, 0), (5, 1), w=0.2, layer="Mid-Layer 1")],
+            "B": [tr((0, 2), (5, 2), w=0.2, layer="GND_L03")]}
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    ctx = json.loads(open(xp).read())  # stack Top, Mid-Layer 1, GND_L03 (2nd mid signal layer), Bottom
+    ctx["layers"]["rows"][1:1] = [["Mid-Layer 1", "signal"], ["GND_L03", "signal"]]
+    open(xp, "w").write(json.dumps(ctx))
+    copper_check.check_files([cp], [xp], rules=rul(tmp_path, *BASE, per_layer), out=str(tmp_path / "all.json"))
+    rows = [r for r in json.loads((tmp_path / "all.json").read_text())["rows"] if r["class"] == "Width"]
+    assert sorted((r["layer"], r["limit"], r["required_mm"]) for r in rows) == [
+        ("GND_L03", "min", 0.21), ("Mid-Layer 1", "max", 0.12), ("Top Layer", "min", 0.3)]
+
+
+def test_width_object_under_unsupported_higher_priority_rule_is_left_to_native(tmp_path):
+    region = rec("Width", "WR", "InNet('A') And InRegion(0, 0, 400, 400)", priority=1, MINLIMIT="0.05mm",
+                 MAXLIMIT="1mm")
+    nets = {"A": [tr((0, 0), (5, 0), w=0.1)], "B": [tr((0, 2), (5, 2), w=0.1)]}
+    v, rows = width_rows(tmp_path, nets, BASE + [region, WIDTHS[1]])
+    assert rows == [("W", "min", 0.1, 0.15)]  # B only: WR cannot match B, may match A
+    assert [r["rule"] for r in v["coverage"]["native_only"]] == ["WR"]
+
+
+def short_nets():
+    # A track runs onto pad B1 (track-pad); an A via sits on pad B2 (via-pad)
+    return {"A": [tr((0, 0), (5, 0)), tr((0, 0), (0, 1.9)), via(5, 1.8, d=0.3, h=0.15)], "B": [tr((0, 2.5), (5, 2.5))]}
+
+
+def short_pads():
+    return [pad("A1", "A", 0, 0), pad("A2", "A", 5, 0), pad("B1", "B", 0, 2.2), pad("B2", "B", 5, 2.2)]
+
+
+def test_short_circuit_track_pad_and_via_pad(tmp_path):
+    rec_s = rec("ShortCircuit", "ShortCircuit", ALLOWED="FALSE")
+    v = run(tmp_path, short_nets(), short_pads(), BASE + [rec_s], out=str(tmp_path / "all.json"))
+    rows = [r for r in json.loads((tmp_path / "all.json").read_text())["rows"] if r["class"] == "ShortCircuit"]
+    pairs = sorted(tuple(sorted(o.split(":")[1].split("#")[0].split("@")[0] if ":" in o else "pad" for o in r["objects"]))
+                   for r in rows)
+    assert pairs == [("pad", "track"), ("pad", "via")]
+    assert {tuple(r["nets"]) for r in rows} == {("A", "B")} and {r["rule"] for r in rows} == {"ShortCircuit"}
+    assert v["counts"]["ShortCircuit"] == 2
+    cp, xp = write(tmp_path, short_nets(), short_pads(), name="d")
+    assert copper_check.check_files([cp], [xp])["counts"]["ShortCircuit"] == 2  # no rules file: shorts still count
+
+
+def test_short_circuit_allowed_between_named_nets(tmp_path):
+    allow = [rec("ShortCircuit", "Tie", "InNet('A')", "InNet('B')", priority=1, ALLOWED="TRUE"),
+             rec("ShortCircuit", "ShortCircuit", priority=2, ALLOWED="FALSE")]
+    assert "ShortCircuit" not in run(tmp_path, short_nets(), short_pads(), BASE + allow)["counts"]
 
 
 def test_coverage_batch_state_unknown_without_drc_options(tmp_path):

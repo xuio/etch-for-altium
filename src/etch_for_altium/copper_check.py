@@ -18,6 +18,7 @@ import hashlib
 import json
 import heapq
 import math
+import re
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -28,7 +29,9 @@ SCHEMA = "org.etch.pcb-copper-check"
 VERSION = 1
 NM = 1_000_000  # nm per mm
 CLASSES = ("Clearance", "ViasUnderSMD", "HoleToHoleClearance", "MinimumSolderMaskSliver", "UnRoutedNet",
-           "DiffPairsRouting", "DanglingVia")
+           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width")
+RULE_ONLY = ("Width",)  # judged only with a rules file (no default limit)
+WIDTH_TOL_NM = 3  # Altium stores lengths in 1/10000 mil (2.54 nm)
 DEFAULTS_NM = {"clearance": 254_000, "hole_gap": 254_000, "mask_sliver": 254_000, "mask_expansion": 101_600}
 TOUCH_NM = 10  # copper closer than one IR grid step is connected
 SAGITTA_NM = 100
@@ -346,6 +349,14 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         gap = at = None
         if shared and (not both_pads or pad_pairs or a["net"] == b["net"]):
             gap, at = _gap(a, b); n_pairs += 1
+        elif shared and a["net"] and b["net"]:  # pad/pad of two nets: measured for shorts only
+            gap, at = _gap(a, b)
+        if gap is not None and gap <= TOUCH_NM and a["net"] and b["net"] and a["net"] != b["net"]:
+            r = pick("ShortCircuit", a, b) if pick else None
+            if pick is None or (r and r.values.get("ALLOWED", "FALSE").upper() != "TRUE"):
+                rows.append(_row("ShortCircuit", [a["net"], b["net"]], [a["label"], b["label"]], at, gap, 0,
+                                 **_named(r)))
+        if gap is not None and (not both_pads or pad_pairs or a["net"] == b["net"]):
             if a["net"] == b["net"] and a["net"]:
                 if gap <= TOUCH_NM:
                     edges.setdefault(a["net"], []).append((i, j))
@@ -355,7 +366,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                     if pick is None or (r and r.values.get("ALLOWED", "FALSE").upper() != "TRUE"):
                         rows.append(_row("ViasUnderSMD", [a["net"]], [via["label"], pad["label"]], at, gap, 0,
                                          blocking=pad["label"] not in pad_ok, **_named(r)))
-            elif not both_pads or pad_pairs:
+            else:
                 r = pick("Clearance", a, b) if pick else None
                 need = max(gap_of(a["net"]), gap_of(b["net"])) if pick is None else \
                     r.nm("GAP") if r and "GAP" in r.values else None
@@ -385,15 +396,60 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         unrouted = [r if r["class"] != "UnRoutedNet" else dict(r, **_named(named.get((r["nets"] or [None])[0])))
                     for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
     rows += unrouted
+    if rule_set is not None:
+        rows += _widths(by_net, rule_set, layers)
     rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
                    pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
                    pair_total)
     disabled = sorted(c for c, on in ctx["enabled"].items() if on is False and c in CLASSES)
     rows = [r for r in rows if r["class"] not in disabled]  # the native rule is off: no rows (context rule_enabled)
     stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": len(pads), "pairs_measured": n_pairs}
-    coverage = rule_set.coverage() if rule_set is not None else drc_rules.defaults_coverage(CLASSES)
+    coverage = rule_set.coverage() if rule_set is not None else \
+        drc_rules.defaults_coverage(c for c in CLASSES if c not in RULE_ONLY)
     return {"rules": rules, "tented": tented, "planes": sorted(planes), "layers": layers, "stats": stats, "rows": rows,
             "disabled": disabled, "coverage": coverage}
+
+
+def _layer_key(layer, layers):
+    """Altium's per-layer prefix of a Width rule value: TOPLAYER, BOTTOMLAYER, MIDLAYERn ("Mid-Layer n" by name,
+    else the n-th inner signal layer of the stack); None when unknown."""
+    if layer == "Top Layer":
+        return "TOPLAYER"
+    if layer == "Bottom Layer":
+        return "BOTTOMLAYER"
+    m = re.fullmatch(r"Mid-?Layer ?(\d+)", layer or "", re.I)
+    if m:
+        return f"MIDLAYER{int(m.group(1))}"
+    inner = [n for n in layers if n not in ("Top Layer", "Bottom Layer")]
+    return f"MIDLAYER{inner.index(layer) + 1}" if layer in inner else None
+
+
+def _widths(by_net, rule_set, layers=()):
+    """Width rows: each track/arc judged by the highest-priority matching Width rule, against the value for its
+    layer (<LAYER>_MINWIDTH/_MAXWIDTH) when the rule stores one, else MINLIMIT/MAXLIMIT."""
+    rows = []
+    for net, members in sorted(by_net.items()):
+        for k, m in enumerate(members):
+            kind = m.get("kind")
+            if kind not in ("track", "arc"):
+                continue
+            r = rule_set.pick("Width", {"net": net, "kind": kind, "layers": frozenset((m["layer"],)), "component": None})
+            if r is None:
+                continue
+            w = m["width_nm"]
+            if kind == "track":
+                (x1, y1), (x2, y2) = m["start_nm"], m["end_nm"]; at = ((x1 + x2) / 2, (y1 + y2) / 2)
+            else:
+                pts = _arc_points(m); at = pts[len(pts) // 2]
+            prefix = _layer_key(m["layer"], layers)
+            for limit, summary, bad in (("min", "MINLIMIT", lambda lim: w < lim - WIDTH_TOL_NM),
+                                        ("max", "MAXLIMIT", lambda lim: w > lim + WIDTH_TOL_NM)):
+                key = f"{prefix}_{limit.upper()}WIDTH" if prefix else summary
+                key = key if key in r.values else summary
+                if key in r.values and bad(r.nm(key)):
+                    rows.append(_row("Width", [net], [f"{net}:{kind}#{k}"], at, w, r.nm(key), limit=limit, layer=m["layer"],
+                                     **_named(r)))
+    return rows
 
 
 def _named(rule):
@@ -651,6 +707,8 @@ def _blocking(row):
 def _severity(row):
     if row["measured_mm"] is None or row["required_mm"] is None:
         return 0.0
+    if row.get("limit") == "max":
+        return row["measured_mm"] - row["required_mm"]
     return row["required_mm"] - row["measured_mm"]
 
 

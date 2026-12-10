@@ -195,18 +195,23 @@ class are dropped and the reply lists them under `disabled_classes`; without it 
 
 Board rules (DRC-1, owner H183): `--rules FILE.RUL` (a `pcb.rules.export` file) judges with the board's own rules
 instead of defaults. Clearance (`GAP`), HoleToHoleClearance (`GAP`), MinimumSolderMaskSliver (`MINSOLDERMASKWIDTH`),
-ViasUnderSMD (`ALLOWED`) and UnRoutedNet take the enabled rule of highest priority (lowest number) whose scopes match
+ViasUnderSMD (`ALLOWED`), ShortCircuit (`ALLOWED`), Width and UnRoutedNet take the enabled rule of highest priority (lowest number) whose scopes match
 the object (pair, either order), as Altium does; no matching rule means no row, and each row names its `rule`.
-Disabled rules give no rows. Offline scope subset: `All`, `InNet`, `InNetClass`, `InComponent`, `OnLayer`, `IsVia`,
+Width judges each track and arc against the value its rule stores for the object's layer (`TOPLAYER_`,
+`BOTTOMLAYER_`, `MIDLAYERn_` `MINWIDTH`/`MAXWIDTH`; an inner layer is `MIDLAYERn` by its `Mid-Layer n` name, else as
+the n-th inner signal layer of the stack), else `MINLIMIT`/`MAXLIMIT`; rows carry `limit` (min/max) and `layer`; the
+preferred width is not judged. ShortCircuit: copper of two different nets touching on one layer (track, arc, via, pad,
+incl. pad/pad) is a row unless the matching rule has `ALLOWED=TRUE` (a net tie between those nets); without `--rules`
+shorts are still rows (a short is always an error). An object a higher-priority rule outside the subset may match
+(e.g. `InRegion`) is left to native DRC and gives no row. Disabled rules give no rows. Offline scope subset: `All`, `InNet`, `InNetClass`, `InComponent`, `OnLayer`, `IsVia`,
 `IsPad` with `And`/`Or` and parentheses; bare numbers in scope text are mil, as in Altium. A rule outside the subset
-(e.g. `InRegion`, `IsBGA`, `CompPinCount`), of a kind not checked offline, of Width/ShortCircuit ("class not
-implemented") or a pour kind (polygon pours stay native only; repour on apply) is listed under `coverage.native_only`
+(e.g. `InRegion`, `IsBGA`, `CompPinCount`), of a kind not checked offline or a pour kind (polygon pours stay native only; repour on apply) is listed under `coverage.native_only`
 with its reason, never skipped silently. `--drc-options PCB_DRC_JSON` (a `pcb.drc` reply, needs `--rules`) adds the
 native batch rule kinds: rules whose kind the batch DRC does not run give no rows and are listed as
 `coverage.batch_off_rules`; without it `coverage.batch_state` is `unknown` and the summary says so. `--rules` refuses
 `--clearance`, `--hole-gap` and `--mask-sliver` (the rules set those limits). Every reply carries `coverage`
 (`checked_classes`, `native_only`, `summary`; without `--rules` `source: defaults`), and the CLI prints the summary
-line to stderr (`coverage: checked 4 rule classes (4 rules); 17 rules native only; ...`).
+line to stderr (`coverage: checked 6 rule classes (7 rules); 14 rules native only; ...`).
 
 Every length needs a unit (`0.15mm`); a bare number is refused with `BARE_LENGTH`. Diff pairs measure the through-path
 (pads join at track ends inside their copper; ends from `--pair-end NET=PAD_A,PAD_B`, else the farthest pad pair);
