@@ -3331,7 +3331,7 @@ Pad/via libraries (read-only). `library.pvlib.inspect` `{path}` opens a file-bas
 `diameter_nm` or `size_x_nm`/`size_y_nm`, `template_sha256`), hashes the file before and after and closes the
 document when it opened it (`PVLIB_NOT_FOUND`, `PVLIB_OPEN_FAILED`, `PVLIB_DOCUMENT_UNAVAILABLE`).
 `pcb.padvia_links.inspect` `{path, limit?}` reports each pad and via template link as `linked`, `unlinked`,
-`out_of_date` (link revision differs from the board template, or the board template has local changes) or
+`out_of_date` (link revision differs from the board template's revision) or
 `missing_template`, with per-template counts; `links` lists up to `limit` (default 200) linked rows. Neither
 installs, uninstalls or edits a library.
 

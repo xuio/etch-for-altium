@@ -41,7 +41,6 @@ internal static class PadViaLibraryActions
                 version = "1.0.0",
                 path,
                 sha256 = guard.HashBefore,
-                library = new { library_id = PCB.IPCB_PadViaLibraryHelper.GetState_LibraryID(library) ?? "", name = PCB.IPCB_PadViaLibraryHelper.GetState_LibraryName(library) ?? "" },
                 count = templates.Count,
                 pad_count = templates.Count(row => (string?)row["kind"] == "pad"),
                 via_count = templates.Count(row => (string?)row["kind"] == "via"),
@@ -90,7 +89,6 @@ internal static class PadViaLibraryActions
                 kind = Kind(template),
                 revision_id = template.GetState_RevisionID() ?? "",
                 library_id = template.GetState_LibraryID() ?? "",
-                local_changes = PCB.IPCB_PadViaTemplateHelper.HasLocalChanges(template),
                 pad_count = linked.Count(row => (string?)row["object"] == "pad"),
                 via_count = linked.Count(row => (string?)row["object"] == "via"),
                 out_of_date = linked.Count(row => (string?)row["status"] == "out_of_date")
@@ -115,7 +113,7 @@ internal static class PadViaLibraryActions
             templates = perTemplate,
             links = new JsonArray(listed.Select(row => (JsonNode)row.DeepClone()).ToArray()),
             links_truncated = rows.Count(row => (string?)row["status"] != "unlinked") > listed.Length,
-            authority = "AD26 IPCB_Pad/IPCB_Via.TemplateLink (LibraryID, TemplateID, RevisionID) against IPCB_Board.PadViaLibrary templates (RevisionID, HasLocalChanges); out_of_date = revision differs or the board template has local changes"
+            authority = "AD26 IPCB_Pad/IPCB_Via.TemplateLink (LibraryID, TemplateID, RevisionID) against IPCB_Board.PadViaLibrary templates (RevisionID); out_of_date = the link revision differs from the board template"
         });
         return InspectionArtifacts.Complete(parameters, sealedResult);
     }
@@ -130,7 +128,7 @@ internal static class PadViaLibraryActions
         else if (!byId.TryGetValue(id, out var template))
             status = "missing_template";
         else
-            status = !string.Equals(template.GetState_RevisionID() ?? "", revision, StringComparison.OrdinalIgnoreCase) || PCB.IPCB_PadViaTemplateHelper.HasLocalChanges(template) ? "out_of_date" : "linked";
+            status = !string.Equals(template.GetState_RevisionID() ?? "", revision, StringComparison.OrdinalIgnoreCase) ? "out_of_date" : "linked";
         return new JsonObject
         {
             ["object"] = kind,
