@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **418**.
+Total actions: **419**.
 
 ## connectivity
 
@@ -96,6 +96,7 @@ Total actions: **418**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `dblib.inspect` | `available` | no | yes | Read a local database library (.DbLib) through the public SDK: redacted connection string, tables (enabled, key, symbol/footprint/model fields, field->parameter mapping) and component counts; hash-checked read, no install, SVNDbLib and vault libraries refused. |
 | `ipc_footprint.batch` | `available` | yes | yes | Generate validated PcbLibs through Altium's built-in native batch generator by default; the managed single-wizard queue is an explicit fallback. |
 | `ipc_footprint.control_profile` | `available` | no | yes | Validate and report the hot-reloaded Altium IPC batch-dialog control profile. |
 | `ipc_footprint.discover` | `available` | no | yes | Inspect the installed IPC Footprint Generator server and registered commands. |
