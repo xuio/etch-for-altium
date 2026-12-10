@@ -166,6 +166,13 @@ which always share one version number.
 
 ### Changed
 
+- Swap schematic write-back (FP3-SWAP-WRITEBACK2): `design.annotation_swap.apply` journals the Update Schematics
+  counts as `schematic_writeback` and refuses `SWAP_SCHEMATIC_WRITEBACK_EMPTY` (rolled back) when a PCB-origin swap
+  wrote no pin net back (0 sync actions, or an empty compiled delta against a declared one); FP3-CHAIN-LIVE3 got a
+  bare `NETLIST_MISMATCH` without the counts. `design.annotation_swap.plan` now runs the apply's fixture-health
+  checks and reports failed ones as blockers (`SWAP_TARGET_NET_NOT_TWO_ENDED` and six more; FP3-CHAIN-LIVE2 planned
+  0 blockers before the apply refused). Pure `SwapWritebackCore` with tools/SwapWritebackCoreTests.
+
 - Leaner `etch actions` text listing (LISTING-BUDGET): rows are unindented `name [flags] summary`, the summary drops
   words the row already shows (a leading `Read-only` on `[r]` rows; a leading verb that is a segment of the action
   name, with its article) and is capped at `LISTING_SUMMARY_CHARS` (58) in the format code. Full catalogue

@@ -3657,6 +3657,22 @@ ChangePinName or ChangeSubPartID change refuses with
 executed, the same guard as the plan-time preflight. The typed public ECO route
 cannot normalize and refuses with `NATIVE_SWAP_NORMALIZATION_UNAVAILABLE`.
 
+The apply journal records the sync as `schematic_writeback` (`direction`,
+`difference_count`, `action_count`, `report_path`, at most 50 `differences`,
+`differences_truncated`) before any refusal. A PCB-origin swap
+(typed-pad-net, native-pin-pairs, selection-command) whose Update Schematics
+ran no action, or left the compiled netlist unchanged against a non-empty
+declared delta, refuses with `SWAP_SCHEMATIC_WRITEBACK_EMPTY` (details carry
+`schematic_writeback`) and rolls back; a partial delta stays
+`NETLIST_MISMATCH`. `design.annotation_swap.plan` runs the apply's swap
+fixture-health checks when it has no other blocker and reports each failed
+check as a blocker: `SWAP_TARGET_NET_NOT_TWO_ENDED`,
+`SWAP_TARGET_NET_LABEL_MISSING`, `SWAP_SCHEMATIC_GROUP_MISSING`,
+`SWAP_PCB_PAD_MAPPING_INCOMPLETE`, `SWAP_PAD_OWNERSHIP_UNCONFIRMED`,
+`SWAP_PAD_NET_UNBOUND`, `SWAP_PAD_ROUTED`. PCB swap ids and native
+differential-pair objects are set by the apply itself and are checked there
+only. Not yet proven by a live apply.
+
 `design.annotation_swap.inspect|plan|apply` is the mirror-first annotation swap surface.
 Inspection reports compiled logical and physical designators, stable source
 and part identities, all four native pin/part/pair swap identifiers, project

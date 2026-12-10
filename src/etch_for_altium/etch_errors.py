@@ -159,6 +159,9 @@ CODES: dict[str, Entry] = {
                                            "of a .PrjHar or a free document; create the WirDoc without "
                                            "project_path (or remove it from details.project_path) and retry"),
     # design.annotation_swap.apply, schematic_update_method "pin": the sheet check compares swaps within one part only
+    # design.annotation_swap.apply, PCB-origin swap route: Update Schematics wrote no pin net back (rolled back)
+    "SWAP_SCHEMATIC_WRITEBACK_EMPTY": (False, None, "the board pads swapped but the schematic did not follow; read "
+                                       "details.schematic_writeback (sync counts), fix the swap fixture, then re-plan"),
     "SCHEMATIC_PIN_SWAP_CROSS_PART": (False, None, "the pin update method checks pin swaps within one part; plan a "
                                       "swap whose two pins are on the same part, or use the default update method"),
     # native document create: Altium's own open-document list holds a stale entry ("An item with the same key has

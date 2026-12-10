@@ -332,6 +332,10 @@ internal static partial class AnnotationSwapActions
             phase = pcbOriginRoute ? "native-schematic-sync" : "native-pcb-sync";
             var syncApply = pcbOriginRoute ? NormalizingSchematicSync(afterContext.Project, () => PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds, preexistingTargetOnlyIds, normalizePinSwaps: true)) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
             nativeSyncActionCount = syncApply.ActionCount;
+            // FP3-SWAP-WRITEBACK2: record the sync counts before any refusal (LIVE3's failed journal had none).
+            journal["schematic_writeback"] = SwapWritebackCore.WritebackJournal(pcbOriginRoute, syncApply.DifferenceCount, syncApply.ActionCount, syncApply.ReportPath, JsonSerializer.SerializeToNode(syncApply.Differences, JsonOptions.Default) as JsonArray ?? new JsonArray());
+            Write(journalPath, journal);
+            var swapCount = operations.Count(op => op.ValueKind == JsonValueKind.Object && JsonFields.String(op, "kind") == "swap");
             phase = "final-compile";
             afterContext = Context(client, JsonSerializer.SerializeToElement(new
             {
@@ -343,6 +347,15 @@ internal static partial class AnnotationSwapActions
             var expectedCanonical = CanonicalDelta(expectedDelta);
             if (fault == "netlist-mismatch")
                 actualDelta = new JsonArray(new JsonObject { { "member", "forced-canary/member" }, { "from_net", "forced-before" }, { "to_net", "forced-after" } });
+            if (fault != "netlist-mismatch" && SwapWritebackCore.WritebackEmpty(pcbOriginRoute, swapCount, syncApply.ActionCount, expectedCanonical.Count, actualDelta.Count))
+                throw new ApiException(422, "SWAP_SCHEMATIC_WRITEBACK_EMPTY", "The PCB-origin swap changed board pads but Update Schematics wrote no pin net back to the schematic.", new
+                {
+                    execution_route = executionRoute.Route,
+                    schematic_update_method = updateMethod,
+                    schematic_writeback = journal["schematic_writeback"]!.DeepClone(),
+                    expected = expectedCanonical,
+                    actual = actualDelta
+                });
             if (!JsonNode.DeepEquals(actualDelta, expectedCanonical))
                 throw new ApiException(422, "NETLIST_MISMATCH", "Compiled post-apply netlist delta differs from the exact declared contract.", new
                 {
@@ -1117,6 +1130,14 @@ internal static partial class AnnotationSwapActions
             }
             plan["blockers"] = new JsonArray(blockers.Select(value => value?.DeepClone()).ToArray());
             plan["unroute_copper"] = rows;
+        }
+        // FP3-SWAP-WRITEBACK2: an otherwise clean swap plan runs the apply's fixture-health checks (LIVE2 planned 0
+        // blockers, then the apply refused SWAP_FIXTURE_HEALTH_FAILED on a target net that was not two-ended).
+        var planBlockers = plan["blockers"]!.AsArray();
+        if (hasSwap && planBlockers.Count == 0)
+        {
+            try { _ = SwapFixtureHealth(context, operations, updateMethod, plan, planBlockers); }
+            catch (ApiException error) { planBlockers.Add(Blocker(error.Code, error.Message)); }
         }
         plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);
         return plan;
@@ -2394,7 +2415,9 @@ internal static partial class AnnotationSwapActions
         return result;
     }
 
-    private static JsonObject SwapFixtureHealth(NativeContext context, JsonElement[] operations, string? updateMethod, JsonObject plan)
+    // planBlockers non-null = plan time: failed checks become plan blockers (SwapWritebackCore.PlanBlockers) instead
+    // of the apply's SWAP_FIXTURE_HEALTH_FAILED; native pair objects are apply-established and not read then.
+    private static JsonObject SwapFixtureHealth(NativeContext context, JsonElement[] operations, string? updateMethod, JsonObject plan, JsonArray? planBlockers = null)
     {
         var swaps = operations.Where(value => Required(value, "kind") == "swap").ToArray();
         if (swaps.Length == 0)
@@ -2429,7 +2452,7 @@ internal static partial class AnnotationSwapActions
         var pcbGroupsAdvertised = pairMode ? targetRows.Length == endpointKeys.Count : targetRows.Length == endpointKeys.Count && targetRows.All(value => expectedGroups.Contains(value["swap_id_pad"]?.GetValue<string>() ?? ""));
         var padMappingComplete = targetRows.Length == endpointKeys.Count && targetRows.All(row => { var name = row["pad_name"]?.GetValue<string>() ?? ""; var pin = selectedPins.SingleOrDefault(value => value.Pin["number"]!.GetValue<string>().Equals(name, StringComparison.OrdinalIgnoreCase)); return pin.Pin is not null && row["owner_part_id"]?.GetValue<int>() == PcbOwnerPartId(pin.Pin["part_id"]!.GetValue<int>()); });
         var targetNetTopology = new JsonArray(selectedPins.Select(value => CompiledNetTopology(context.Flattened, context.Mirror, value.Part["source_unique_id"]!.GetValue<string>(), value.Pin)).OrderBy(value => value["net"]!.GetValue<string>(), StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
-        var nativePairObjects = PcbDifferentialPairEvidence(context.PcbPath, plan);
+        var nativePairObjects = planBlockers is null ? PcbDifferentialPairEvidence(context.PcbPath, plan) : new JsonArray();
         var nativePairObjectsComplete = !pairMode || nativePairObjects.Count == plan["differential_pair_contracts"]!.AsArray().Count * 2;
         var labelsPresent = selectedPins.Length == endpointKeys.Count && selectedPins.All(value => CompiledNetHasExplicitLabel(context.Flattened, value.Pin["net"]?.GetValue<string>() ?? ""));
         var twoEndedTargetNets = targetNetTopology.Count == endpointKeys.Count && targetNetTopology.OfType<JsonObject>().All(value => value["pin_count"]!.GetValue<int>() == 2 && value["remote_component_count"]!.GetValue<int>() == 1 && value["target_pin_count"]!.GetValue<int>() == 1);
@@ -2437,7 +2460,21 @@ internal static partial class AnnotationSwapActions
         var padsBound = pads.OfType<JsonObject>().All(value => !string.IsNullOrWhiteSpace(value["net"]?.GetValue<string>()));
         var plannedUnrouteNets = PlannedUnrouteNets(operations, plan);
         var padsUnrouted = pads.OfType<JsonObject>().All(value => value["routed_or_plane_connected"]?.GetValue<bool>() == false || plannedUnrouteNets.Contains(value["net"]?.GetValue<string>() ?? ""));
-        var passed = linksResolved && groupsAdvertised && pcbGroupsAdvertised && padMappingComplete && labelsPresent && twoEndedTargetNets && ownershipConfirmed && padsBound && padsUnrouted && nativePairObjectsComplete;
+        var checks = new SwapWritebackCore.HealthCheck[]
+        {
+            new("links_resolved", linksResolved), new("schematic_swap_groups_advertised", groupsAdvertised), new("pcb_swap_groups_advertised", pcbGroupsAdvertised),
+            new("pcb_pad_mapping_complete", padMappingComplete), new("explicit_net_labels", labelsPresent), new("two_ended_target_nets", twoEndedTargetNets),
+            new("ownership_confirmed", ownershipConfirmed), new("pads_bound", padsBound), new("pads_unrouted", padsUnrouted),
+            new("native_differential_pair_objects_complete", nativePairObjectsComplete),
+        };
+        if (planBlockers is not null)
+        {
+            var found = SwapWritebackCore.PlanBlockers(checks);
+            foreach (var blocker in found)
+                planBlockers.Add(blocker?.DeepClone());
+            return new JsonObject { { "status", found.Count == 0 ? "plan-checks-passed" : "plan-blocked" } };
+        }
+        var passed = SwapWritebackCore.HealthPassed(checks);
         if (!passed)
             throw new ApiException(422, "SWAP_FIXTURE_HEALTH_FAILED", "The schematic-first swap fixture must expose explicit net labels, exactly two physical pins on each target net, compiled pin/pad nets, the declared swap or Pair Group, complete pad mapping and ownership, native differential-pair objects in pair mode, complete links, and unrouted pads before a native swap attempt.", new
             {
