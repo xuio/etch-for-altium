@@ -435,6 +435,9 @@ which always share one version number.
   folder and the apply failed with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED`.
 - Validation runs: a fatal row whose inline sample was trimmed now reports the fatal-row reason; only rows past the
   capture window or truncated counts mark the capture as incomplete.
+- Validation runs (O03-MSGTRUNC1): the findings now judge every captured new error row, not the 64-row inline
+  sample, so a complete capture with more new errors than the sample holds (a failing footprint comparison adds 67)
+  no longer refuses with `messages_incomplete`; the inline `new_errors` sample in the job reply is unchanged.
 - Validation runs: a `[Fatal Error]` row now reports `fatal_error_row` even when the run wrote no report (as a
   failing footprint comparison does); `no_fresh_report` is left for runs with neither a report nor a fatal row.
 - `FIELD_REQUIRED`, `UNKNOWN_FIELD` and `INVALID_FIELD_TYPE` name the current parameter (`outjob.run` `out_dir`), not
