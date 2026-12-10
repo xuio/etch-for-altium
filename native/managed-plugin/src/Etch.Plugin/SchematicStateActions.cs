@@ -690,14 +690,24 @@ internal static class SchematicStateActions
         {
             if (value is not SCHInterfaces.ISchSignalHarness signal)
                 throw new ApiException(409, "SIGNAL_HARNESS_INTERFACE_UNAVAILABLE", "Native signal harness does not implement the typed SCHInterfaces interface.");
-            return new JsonObject
+            // Guarded getters (SCH-HARNESS-READ1): a failing one is named in read_errors, not thrown.
+            var readErrors = new List<string>();
+            var encoded = new JsonObject
             {
                 ["kind"] = "signal-harness",
-                ["vertices"] = new JsonArray(Enumerable.Range(1, signal.GetState_VerticesCount())
-                    .Select(index => { var vertex = signal.GetState_Vertex(index); return (JsonNode?)LibraryActions.CodecPoint(new DXP.Point { X = vertex.X, Y = vertex.Y }); }).ToArray()),
-                ["line_width"] = (int)signal.GetState_LineWidth(),
-                ["harness_type"] = signal.GetState_HarnessType()
+                ["vertices"] = new JsonArray(SchematicActions.SignalHarnessVertices(signal, readErrors)
+                    .Select(vertex => (JsonNode?)LibraryActions.CodecPoint(new DXP.Point { X = vertex.X, Y = vertex.Y })).ToArray()),
+                ["line_width"] = SchematicActions.SignalHarnessRead(readErrors, "GetState_LineWidth", () => (int?)signal.GetState_LineWidth()),
             };
+            var harnessType = SchematicActions.SignalHarnessType(value, signal);
+            encoded["harness_type"] = harnessType.Type;
+            // Only a type that no native route reads adds a field, so healthy state addresses do not move.
+            if (harnessType.Absent is not null)
+                encoded["harness_type_absent"] = harnessType.Absent;
+            // read_errors joins the state only when a getter failed, so healthy state addresses do not move.
+            if (readErrors.Count > 0)
+                encoded["read_errors"] = new JsonArray(readErrors.Select(error => (JsonNode?)error).ToArray());
+            return encoded;
         }
         if (objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eBusEntry"))
         {
@@ -791,13 +801,21 @@ internal static class SchematicStateActions
         {
             if (value is not SCHInterfaces.IGraphicalObject signalGraphical)
                 throw new ApiException(409, "SIGNAL_HARNESS_GRAPHICAL_INTERFACE_UNAVAILABLE", "Native signal harness lacks the typed SCHInterfaces graphical interface.");
-            var point = signalGraphical.GetState_Location();
-            specific["identifier"] = value.GetState_IdentifierString();
-            specific["description"] = value.GetState_DescriptionString();
-            specific["x_internal"] = point.X;
-            specific["y_internal"] = point.Y;
-            specific["color"] = unchecked((int)signalGraphical.GetState_Color());
-            specific["area_color"] = unchecked((int)signalGraphical.GetState_AreaColor());
+            var readErrors = new List<string>();
+            var point = SchematicActions.SignalHarnessRead(readErrors, "GetState_Location", () => { var location = signalGraphical.GetState_Location(); return ((int X, int Y)?)(location.X, location.Y); });
+            specific["identifier"] = SchematicActions.SignalHarnessRead(readErrors, "GetState_IdentifierString", value.GetState_IdentifierString);
+            specific["description"] = SchematicActions.SignalHarnessRead(readErrors, "GetState_DescriptionString", value.GetState_DescriptionString);
+            specific["x_internal"] = point?.X;
+            specific["y_internal"] = point?.Y;
+            specific["color"] = SchematicActions.SignalHarnessRead(readErrors, "GetState_Color", () => (int?)unchecked((int)signalGraphical.GetState_Color()));
+            specific["area_color"] = SchematicActions.SignalHarnessRead(readErrors, "GetState_AreaColor", () => (int?)unchecked((int)signalGraphical.GetState_AreaColor()));
+            if (readErrors.Count > 0)
+            {
+                if (specific["read_errors"] is not JsonArray all)
+                    specific["read_errors"] = all = new JsonArray();
+                foreach (var error in readErrors)
+                    all.Add(error);
+            }
             return specific;
         }
         if (value is SCH.ISch_GraphicalObject graphical)
