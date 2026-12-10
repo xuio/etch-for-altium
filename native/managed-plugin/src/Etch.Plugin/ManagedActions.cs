@@ -179,6 +179,7 @@ internal static class ManagedActions
         "library.inspect" => LibraryActions.Inspect(client, parameters),
         "library.schdoc_symbols.inspect" => LibraryActions.InspectSchDocSymbols(client, parameters),
         "library.model_transform.inspect" => LibraryModelActions.Inspect(client, parameters),
+        "library.cmplib.inspect" => CmpLibActions.Inspect(parameters),
         "library.model_transform.export_probe" => LibraryModelActions.ExportProbe(client, parameters),
         "library.model_transform.board_export_probe" => LibraryModelActions.BoardExportProbe(client, parameters),
         "library.model_transform.preview" => LibraryModelActions.Preview(client, parameters),

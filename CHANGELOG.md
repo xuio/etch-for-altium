@@ -50,6 +50,12 @@ which always share one version number.
 - Schematic unions (S14): read-only `schematic.unions.inspect` lists each SchDoc `UnionIndex` group with its
   member records (read through the public `ExportToParameters` record). Create/break is not offered: the public
   schematic object API has no union write route.
+- `library.cmplib.inspect` (gap LB2, component libraries): reads a local .CmpLib through the public SDK on a detached
+  component set (`IComponentSet.LoadFromFile`, no document, no UI): groups, component definitions with parameters,
+  model choices/links and local part choices, required parameters/models; `if_hash`, `max_components`; lower-case
+  SHA-256 before and after (`LIBRARY_CMPLIB_MUTATED_FILE`); Workspace/vault refused (`LIBRARY_CMPLIB_VAULT_REFUSED`).
+  Not yet proven live on a par instance; CmpLib writes are design-only.
+
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

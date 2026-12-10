@@ -440,6 +440,7 @@ ACTIONS: dict[str, dict] = {
         "expected_current_transform": "value", "expected_sha256": "handle", "mode": "value",
         "output_path": "output-path", "path": "design-doc",
     }),
+    'library.cmplib.inspect': _d('read', {"max_components": "value", "path": "design-doc", "if_hash": "value"}),
     'library.model_transform.inspect': _d('read', {
         "artifact_path": "output-path", "components": "value", "disable_raw_step_cache": "value",
         "export_models": "value", "include_pads": "value", "output_directory": "output-path", "path": "design-doc",

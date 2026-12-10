@@ -1379,6 +1379,19 @@
       }
     },
     {
+      "action": "library.cmplib.inspect",
+      "description": "Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component definitions with parameters, model links and local part choices, required parameters/models; hash-checked, no save; Workspace/vault refused.",
+      "effect": "read",
+      "family": "library",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "if_hash": "value",
+        "max_components": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "library.component_rule_check",
       "description": "Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation.",
       "effect": "read",
