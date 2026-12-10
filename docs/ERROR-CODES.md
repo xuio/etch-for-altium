@@ -51,6 +51,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DRAFTSMAN_ANCHOR_NOT_FOUND` | no | none: move start_mm/end_mm onto a board-view point (outline vertex, pad or hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet |
 | `DRAFTSMAN_ANGULAR_LINES_PARALLEL` | no | none: move line1_mm/line2_mm onto two board-view lines that meet at an angle (not parallel, not the same line) |
 | `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |
+| `DRILL_PAIR_IN_USE` | no | none: keep the listed pairs in pairs[] or move their vias to another span first (pcb.via_types.apply assign); details.pairs names each pair and its via_count |
 | `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `EXEC_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
 | `FANOUT_APPLY_NO_COPPER` | no | none: fanout apply is refused for now (live runs created no copper); place fanout copper with pcb.routing.topology.apply |

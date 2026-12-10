@@ -233,6 +233,10 @@ which always share one version number.
   listed harness document or the target itself is missing on disk, instead of letting the native call fail "same key".
   The `harness.document.create` rollback closes the new document through Altium before deleting it and keeps the file
   while Altium still lists it, so etch no longer creates the stale entry itself.
+- `pcb.drill_pairs.apply` replace mode refuses, before the backup, to drop a drill pair that vias still use
+  (DRILL-PAIR-REMOVE-USED): `409 DRILL_PAIR_IN_USE` lists each such pair and its `via_count`. AD26 re-creates the
+  pair of every used span on save, so the removal used to fail only at readback (`DRILL_PAIR_READBACK_MISMATCH`,
+  rolled back).
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

@@ -3357,7 +3357,12 @@ replace modes, requires native substack identities (every pair in `pairs` needs 
 non-empty `substack_ids`, otherwise `400 DRILL_PAIR_SUBSTACK_REQUIRED`; take the ids from
 `pcb.drill_pairs.inspect`), and verifies layer span,
 type, backdrill state, inversion and substack membership after reopen. Altium's
-platform-required full-stack regular pair is preserved during replace, and
+platform-required full-stack regular pair is preserved during replace. Replace
+refuses, before the backup, to drop a regular or microvia pair whose span vias
+still use (`409 DRILL_PAIR_IN_USE`, `details.pairs` lists each pair with its
+`via_count`): AD26 re-creates the pair of every used span on save, so such a
+removal could never persist. Keep the pair in `pairs` (same span, any layer
+order) or move the vias first (`pcb.via_types.apply` `assign`). The
 per-pair plot flags are inspection-only because Altium normalizes them to
 output-owned state.
 

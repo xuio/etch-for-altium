@@ -206,6 +206,19 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["decision"] = LifecycleRecovery.CloseDecision(B("modified"), B("stale"), B("force")) }.ToJsonString());
                 return 0;
             }
+            case "drill-pair-removal":
+            {
+                // DrillPairRemovalCore.UsedRemovals: --existing start|stop|kind|platform, --requested start|stop|kind, --used start|stop|count (each repeatable).
+                var existing = Values(options, "existing").Select(value => value.Split('|')).Select(p => new DrillPairRemovalCore.Pair(p[0], p[1], p[2], p[3] == "true"));
+                var requested = Values(options, "requested").Select(value => value.Split('|')).Select(p => (p[0], p[1], p[2]));
+                var used = Values(options, "used").Select(value => value.Split('|')).ToDictionary(p => p[0] + "~" + p[1], p => int.Parse(p[2], System.Globalization.CultureInfo.InvariantCulture));
+                var blocked = new JsonArray(DrillPairRemovalCore.UsedRemovals(existing, requested, used).Select(item => (JsonNode)new JsonObject
+                {
+                    ["start_layer"] = item.StartLayer, ["stop_layer"] = item.StopLayer, ["kind"] = item.Kind, ["via_count"] = item.ViaCount
+                }).ToArray());
+                Console.WriteLine(new JsonObject { ["blocked"] = blocked }.ToJsonString());
+                return 0;
+            }
             case "job-admission":
             {
                 // JobAdmission.Check (submit and replay): --action --maturity [--mutating true] [--multiboard-writes true] [--canary a..] [--owner a..].

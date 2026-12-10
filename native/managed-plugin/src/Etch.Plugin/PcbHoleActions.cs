@@ -685,6 +685,13 @@ internal static partial class PcbHoleActions
     static string SpanKey(string start, string stop) => string.Compare(start, stop, StringComparison.OrdinalIgnoreCase) <= 0 ? $"{start}~{stop}" : $"{stop}~{start}";
     static string TypeKey(string start, string stop, string kind) => SpanKey(start, stop) + "|" + kind.ToLowerInvariant();
 
+    /// <summary>Real vias per used span (SpanKey -> count); pcb.drill_pairs.apply replace refuses to drop a pair whose span is used.</summary>
+    internal static Dictionary<string, int> UsedSpanCounts(PCB.IPCB_Board board) => Vias(board)
+        .Select(via => (start: ViaStart(board, via), stop: ViaStop(board, via)))
+        .Where(span => span.start.Length > 0 && span.stop.Length > 0)
+        .GroupBy(span => SpanKey(span.start, span.stop), StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
+
     static (string start_layer, string stop_layer, int via_count)[] UncoveredSpans(PCB.IPCB_Board board, PCB.IPCB_Via[] vias)
     {
         var covered = PcbDrillActions.Read(board).Where(pair => pair.Kind is "regular" or "microvia")
