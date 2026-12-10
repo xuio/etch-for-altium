@@ -1,0 +1,71 @@
+"""library.cmplib.create.apply (gap LB2): a new local .CmpLib through the SDK's detached component set. Registered as a
+mutating, canary-required write; only the approved SDK route; never vault/GUID/item-name/dialog members; the publish
+protocol (temp file, readback, atomic move without overwrite) lives in the Altium-free CmpLibCreateCore, whose cases
+run in test_plugin_core_cases."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "native/managed-plugin/src"
+ACTION_FILE = SRC / "Etch.Plugin/CmpLibCreateActions.cs"
+CORE_FILE = SRC / "Etch.Plugin/CmpLibCreateCore.cs"
+CODES = ("LIBRARY_CMPLIB_FILE_REQUIRED", "LIBRARY_CMPLIB_VAULT_REFUSED", "LIBRARY_CMPLIB_NOT_AVAILABLE",
+         "LIBRARY_CMPLIB_LOAD_FAILED", "LIBRARY_CMPLIB_SAVE_FAILED", "LIBRARY_CMPLIB_READBACK_MISMATCH", "OUTPUT_EXISTS")
+
+
+def test_cmplib_create_registered_as_canary_write() -> None:
+    catalog = (SRC / "Etch.Plugin/CapabilityCatalog.cs").read_text(encoding="utf-8")
+    match = re.search(r'new\("library\.cmplib\.create\.apply", "library", "canary-required", true, "([^"]*)"\)', catalog)
+    assert match and len(match.group(1)) <= 58
+    assert '"library.cmplib.create.apply" => CmpLibCreateActions.Create(parameters)' in (SRC / "Etch.Plugin/ManagedActions.cs").read_text(encoding="utf-8")
+    worker = (SRC / "Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+    assert 'Include="..\\Etch.Plugin\\CmpLibCreateActions.cs"' in worker and 'Include="..\\Etch.Plugin\\CmpLibCreateCore.cs"' in worker
+    cores = (ROOT / "native/managed-plugin/tools/PluginCoreTests/PluginCoreTests.csproj").read_text(encoding="utf-8")
+    assert "CmpLibCreateCore.cs" in cores and "CmpLibCreateActions.cs" not in cores
+
+
+def test_cmplib_create_mcp_entry_and_example() -> None:
+    from etch_for_altium import etch_mcp_capabilities
+
+    entry = etch_mcp_capabilities.ACTIONS["library.cmplib.create.apply"]
+    assert entry["effect"] == "write-design" and entry["params"]["out_dir"] == "host-path"
+    example = json.loads((ROOT / "fixtures/action-schemas/params.json").read_text(encoding="utf-8"))["library.cmplib.create.apply"]
+    assert set(example) == {"out_dir", "name", "if_absent", "components"} and example["if_absent"] is True
+
+
+def test_cmplib_create_uses_only_the_approved_route() -> None:
+    action = ACTION_FILE.read_text(encoding="utf-8")
+    for member in ("CreateComponentSet()", "SaveToFile(temp)", "LoadFromFile(temp)", "DestroyAbstractObject(set)",
+                   "CreateComponentDefinition()", "SetId(spec.Id)", "SetParentGroup(top)", "CreateRequiredParameter()",
+                   "SetParameterName(name)", "CreateParameter()", "SetRequiredParameter(requiredParameter)", "SetValue(value)",
+                   "RequireAllowedPath(raw)", 'JsonFields.Only(parameters, "library.cmplib.create.apply params"'):
+        assert member in action, member
+    for banned in ("SetVaultGUID", "SetVaultName", "SetFolderGUID", "SetLifecycleDefinitionGUID", "SetRevisionNamingSchemeGUID",
+                   "SetTemplate", "LoadComponentTemplate", "GenerateItemNames", "GetItemNameGenerator",
+                   "DownloadWithReplacementComponentLinks", "RunCreateComponentDialog", "SetItemHRID", "SetRevision",
+                   "SetReservationResult", "SetSourceVaultGUID", "CreateComponentLibrary(", "DoFileSave", "ActionDialogPolicy",
+                   "File.Delete", "File.Move", "overwrite: true"):
+        assert banned not in action, banned
+
+
+def test_cmplib_create_core_never_overwrites() -> None:
+    core = CORE_FILE.read_text(encoding="utf-8")
+    assert "File.Move(temp, target, overwrite: false)" in core and "overwrite: true" not in core
+    assert core.count("File.Delete(") == 1 and "File.Delete(temp)" in core
+    assert "ToLowerInvariant()" in core
+    # Altium-free: no SDK namespace import or SDK call (the reply's authority string may name the route)
+    assert not re.search(r"^using\s+ComponentLib", core, re.M) and "GlobalVars" not in core and "IComponentSet " not in core
+
+
+def test_cmplib_create_codes_declared() -> None:
+    from etch_for_altium import etch_errors
+
+    source = ACTION_FILE.read_text(encoding="utf-8") + CORE_FILE.read_text(encoding="utf-8")
+    reference = (ROOT / "docs/ERROR-CODES.md").read_text(encoding="utf-8")
+    for code in CODES:
+        assert f'"{code}"' in source, code
+        assert etch_errors.resolve(code) is not None, code
+        assert code == "OUTPUT_EXISTS" or code in reference, code

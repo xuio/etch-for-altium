@@ -1,4 +1,4 @@
-"""etch API stubs, family library (30 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family library (31 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -73,6 +73,17 @@ def library_apply(
     path: str = ...,
 ) -> dict[str, Any]:
     """Backup-first managed PcbLib/SchLib create/update/delete with exact primitive-property guards, safe-save..."""
+
+
+# library.cmplib.create.apply  effect=write-design
+def library_cmplib_create_apply(
+    *,
+    name: str,
+    out_dir: str,
+    components: list[Any] = ...,
+    if_absent: Any = ...,
+) -> dict[str, Any]:
+    """Create a local CmpLib via the SDK, read back; no overwrite"""
 
 
 # library.cmplib.inspect  effect=read

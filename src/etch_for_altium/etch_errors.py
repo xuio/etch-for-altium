@@ -137,6 +137,10 @@ CODES: dict[str, Entry] = {
     "LIBRARY_CMPLIB_HASH_MISMATCH": (False, None, "if_hash differs from the file's lower-case sha256; re-read the file "
                                      "and pass the current hash"),
     "LIBRARY_CMPLIB_MUTATED_FILE": (False, None, _INTERNAL),
+    # library.cmplib.create.apply (gap LB2): new local .CmpLib, temp file + readback + atomic move
+    "LIBRARY_CMPLIB_SAVE_FAILED": (False, None, "IComponentSet.SaveToFile wrote no file; nothing was published and the "
+                                   "temp file was removed"),
+    "LIBRARY_CMPLIB_READBACK_MISMATCH": (False, None, _INTERNAL),
     "LIBRARY_PASTE_PERCENT_PAD_ONLY": (False, None, "Altium keeps a paste-mask percent on pads only; on a fill, region "
                                        "or track use paste_mask_expansion_mode manual or rule (details.unique_id)"),
     "ADOPT_UNION_FOREIGN": (False, None, "the keepout/dimension to adopt belongs to a union etch does not own (a user "

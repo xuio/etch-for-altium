@@ -1367,6 +1367,20 @@
       }
     },
     {
+      "action": "library.cmplib.create.apply",
+      "description": "Create a local CmpLib via the SDK, read back; no overwrite",
+      "effect": "write-design",
+      "family": "library",
+      "maturity": "canary-required",
+      "mutating": true,
+      "params": {
+        "components": "value",
+        "if_absent": "value",
+        "name": "value",
+        "out_dir": "host-path"
+      }
+    },
+    {
       "action": "library.cmplib.inspect",
       "description": "Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component definitions with parameters, model links and local part choices, required parameters/models; hash-checked, no save; Workspace/vault refused.",
       "effect": "read",

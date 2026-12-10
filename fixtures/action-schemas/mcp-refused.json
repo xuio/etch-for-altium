@@ -4,6 +4,7 @@
  "draftsman.export_pdf": "not promoted",
  "draftsman.initialize": "not promoted",
  "draftsman.inspect": "not promoted",
+ "library.cmplib.create.apply": "not promoted",
  "library.component_rule_check": "not promoted",
  "library.make_from_board": "not promoted",
  "library.model_transform.board_export_probe": "not promoted",

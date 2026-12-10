@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `library.cmplib.create.apply` (gap LB2, component libraries): writes a new local .CmpLib through the public SDK on a
+  detached component set (`CreateComponentSet` -> `SaveToFile` to a unique temp file in `out_dir` -> reload into a fresh
+  set and compare -> atomic move); params `out_dir`, `name` (*.CmpLib), optional `if_absent` (true only), optional `components` (id + string parameters);
+  `OUTPUT_EXISTS` (409), new codes `LIBRARY_CMPLIB_SAVE_FAILED` and `LIBRARY_CMPLIB_READBACK_MISMATCH` (temp file
+  deleted, target untouched); vault/GUID setters refused. `canary-required` until the live proof.
 - `library.cmplib.inspect` (gap LB2, component libraries): reads a local .CmpLib through the public SDK on a detached
   component set (`IComponentSet.LoadFromFile`, no document, no UI): groups, component definitions with parameters,
   model choices/links and local part choices, required parameters/models; `if_hash`, `max_components`; lower-case
@@ -13,7 +18,7 @@ which always share one version number.
   `a365://...` stop at the shared path guard (`PATH_ALTERNATE_DATA_STREAM_NOT_ALLOWED`, 403) before the handler's own
   `LIBRARY_CMPLIB_VAULT_REFUSED`; a missing file is `LIBRARY_CMPLIB_FILE_REQUIRED` (404). Fail-closed paths proven live on
   par8 (file required, hash mismatch, load failed without dialog, vault path); the success path is not proven yet (no
-  native .CmpLib fixture). CmpLib writes are design-only.
+  native .CmpLib fixture).
 
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the

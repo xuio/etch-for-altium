@@ -194,6 +194,7 @@
               "ipc_footprint.single_probe",
               "ipc_footprint.status",
               "library.apply",
+              "library.cmplib.create.apply",
               "library.cmplib.inspect",
               "library.component_rule_check",
               "library.converge",

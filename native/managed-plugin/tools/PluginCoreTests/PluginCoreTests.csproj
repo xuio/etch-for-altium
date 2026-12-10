@@ -18,6 +18,8 @@
     <Compile Include="..\..\src\Etch.Plugin\BomTableReader.cs" Link="BomTableReader.cs" />
     <Compile Include="..\..\src\Etch.Plugin\BomFileHash.cs" Link="BomFileHash.cs" />
     <Compile Include="..\..\src\Etch.Plugin\BuildIdentity.cs" Link="BuildIdentity.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\JsonFields.cs" Link="JsonFields.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\CmpLibCreateCore.cs" Link="CmpLibCreateCore.cs" />
   </ItemGroup>
   <Import Project="..\..\src\BuildIdentity.targets" />
 </Project>
