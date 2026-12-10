@@ -7,12 +7,12 @@ namespace Etch.Plugin;
 
 /// <summary>
 /// library.cmplib.create.apply: write a new, Workspace-free local .CmpLib through the public SDK (design approved by main
-/// 04:25, CMPLIB-FIX1). Route: ComponentLib.GlobalVars.CmplibManager -> CreateComponentSet() (detached set: no
-/// document, no editor, no dialog) -> optional definitions (CreateComponentDefinition, IAbstractItem.SetId,
-/// SetParentGroup(TopGroup)) with flat string parameters (IRequiredParameterList.Find/Add of CreateRequiredParameter
-/// + SetParameterName; CreateParameter + SetRequiredParameter + SetValue; IParameterList.Add) -> IComponentSet.SaveToFile
-/// into a temp file -> LoadFromFile on a fresh set and compare (CmpLibCreateCore) -> atomic move, no overwrite.
-/// Never sets vault/folder/lifecycle/template GUIDs, never generates item names, never opens the CmpLib editor.
+/// 04:25, CMPLIB-FIX1; save route (A) main 06:16). Route: IClient.OpenNewDocument(CmpLib) on a temp name (registered,
+/// not shown) -> IComponentLibraryManager.GetComponentLibraryByFileName -> the document's component set (or a new set
+/// attached with SetComponentSet) -> optional definitions (CreateComponentDefinition, IAbstractItem.SetId,
+/// SetParentGroup(TopGroup)) with flat string parameters -> IServerDocument.DoSafeChangeFileNameAndSave(temp) -> close
+/// -> LoadFromFile on a fresh set and compare (CmpLibCreateCore) -> atomic move, no overwrite.
+/// Never sets vault/folder/lifecycle/template GUIDs, never generates item names, never shows the CmpLib editor.
 /// </summary>
 internal static class CmpLibCreateActions
 {
@@ -33,21 +33,30 @@ internal static class CmpLibCreateActions
             temp => ReadBack(manager, temp));
     }
 
-    // Route (b), main 05:25: SaveToFile on a detached set returned false on par3 (CMPLIB-SAVE2). Create a component-library
-    // document with the explicit temp file name, attach the populated set, save it under that same name (no Save As
-    // dialog), and always close the document afterwards. The document owns the set, so it is not destroyed here.
-    // CMPLIB-SAVE4: each native step enters a named stage so a native fault names the step in details.stage.
+    // Route (A), main 06:16 (CMPLIB-SAVE5): DoSafeChangeFileNameAndSave on a manager-made document the client never
+    // registered raised an access violation in UnifiedComponent.DLL (CMPLIB-SAVE4). The client now creates the CmpLib
+    // document itself (server UnifiedComponent, kind CmpLib, explicit temp name, not shown), the manager returns the
+    // library view of that same document, the populated set is attached when the document had none, and the registered
+    // server document saves under the same name (no Save As dialog); it is always closed afterwards. Each native step
+    // enters a named stage; details.set_source says whether the document supplied the set ("document") or a new one
+    // was attached ("created").
     private static bool Save(IClient client, IComponentLibraryManager manager, IReadOnlyList<CmpLibComponentSpec> requested, string temp,
         CmpLibSaveStage stage)
     {
-        stage.Enter("create document");
-        var document = manager.CreateComponentLibrary(temp)
-            ?? throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", "CreateComponentLibrary returned no document: " + temp);
+        stage.Enter("register document");
+        try { client.StartServer("UnifiedComponent"); } catch (Exception) { /* already running; OpenNewDocument reports a real failure */ }
+        var opened = IClientHelper.OpenNewDocument(client, "CmpLib", Path.GetFileName(temp), temp, false)
+            ?? throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", "OpenNewDocument(CmpLib) returned no document: " + temp);
         try
         {
+            stage.Enter("find library document");
+            var document = manager.GetComponentLibraryByFileName(opened.GetFileName())
+                ?? manager.GetComponentLibraryByFileName(temp)
+                ?? throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", "the component library manager does not know the new document " + opened.GetFileName());
             stage.Enter("get component set");
             var set = document.GetComponentSet();
             var attach = set is null;
+            stage.SetSource = attach ? "created" : "document";
             if (attach)
                 stage.Enter("create component set");
             set ??= manager.CreateComponentSet()
@@ -68,16 +77,17 @@ internal static class CmpLibCreateActions
                 document.SetComponentSet(set);
             }
             stage.Enter("save");
-            return document.DoSafeChangeFileNameAndSave(temp, "");
+            opened.SetModified(true);
+            return opened.DoSafeChangeFileNameAndSave(temp, "");
         }
         finally
         {
-            CloseCreated(client, document, temp, stage);
+            CloseCreated(client, opened, temp, stage);
         }
     }
 
     // A fault while closing reports stage "close"; a clean close restores the stage of the step that ran before it.
-    private static void CloseCreated(IClient client, IComponentLibraryDocument document, string temp, CmpLibSaveStage stage)
+    private static void CloseCreated(IClient client, IServerDocument document, string temp, CmpLibSaveStage stage)
     {
         var before = stage.Name;
         stage.Enter("close");
@@ -85,7 +95,7 @@ internal static class CmpLibCreateActions
         stage.Enter(before);
     }
 
-    private static void CloseOpen(IClient client, IComponentLibraryDocument document, string temp)
+    private static void CloseOpen(IClient client, IServerDocument document, string temp)
     {
         try { IClientHelper.CloseDocument(client, document); } catch (Exception) { /* not registered with the client */ }
         for (var i = 0; i < 3; i++)

@@ -132,14 +132,14 @@ internal static class CmpLibCreateCore
             try { saved = save(temp, stage); }
             catch (ApiException error) when (error.Code == "LIBRARY_CMPLIB_SAVE_FAILED" && error.Details is null)
             {
-                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": stage " + stage.Name + ": " + error.Message, new { stage = stage.Name });
+                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": stage " + stage.Name + ": " + error.Message, new { stage = stage.Name, set_source = stage.SetSource });
             }
             catch (Exception error) when (error is not ApiException)
             {
-                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": stage " + stage.Name + ": " + error.Message, new { stage = stage.Name });
+                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": stage " + stage.Name + ": " + error.Message, new { stage = stage.Name, set_source = stage.SetSource });
             }
             if (!saved)
-                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": stage " + stage.Name + ": the native save returned false", new { stage = stage.Name });
+                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": stage " + stage.Name + ": the native save returned false", new { stage = stage.Name, set_source = stage.SetSource });
             if (!File.Exists(temp))
                 throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_NO_FILE", target + ": the native save returned true but wrote no file at " + temp);
             var actual = readBack(temp)
@@ -172,8 +172,8 @@ internal static class CmpLibCreateCore
         {
             status = "created", path = target, sha256, bytes, components = requested.Count,
             parameters = requested.Sum(spec => spec.Parameters.Count), readback = true, if_absent = true,
-            route = "cmplib_manager_document",
-            authority = "AD26 ComponentLib.IComponentLibraryManager.CreateComponentLibrary(temp) + SetComponentSet + IServerDocument.DoSafeChangeFileNameAndSave(temp), document closed; reloaded with LoadFromFile on a fresh set and compared before an atomic move (no overwrite)"
+            route = "cmplib_client_document",
+            authority = "AD26 IClient.OpenNewDocument(CmpLib, temp) + IComponentLibraryManager.GetComponentLibraryByFileName + SetComponentSet when the document has no set + IServerDocument.DoSafeChangeFileNameAndSave(temp), document closed; reloaded with LoadFromFile on a fresh set and compared before an atomic move (no overwrite)"
         };
     }
 }
@@ -184,4 +184,8 @@ internal sealed class CmpLibSaveStage
     internal string Name { get; private set; } = "none";
 
     internal void Enter(string name) => Name = name;
+
+    /// <summary>CMPLIB-SAVE5: "document" when the library document supplied its own component set, "created" when a new
+    /// set was attached; "unknown" before the set step ran.</summary>
+    internal string SetSource { get; set; } = "unknown";
 }

@@ -87,13 +87,13 @@ def test_cmplib_create_document_route_names_saves_and_closes() -> None:
     and closed afterwards, also on failure."""
     action = ACTION_FILE.read_text(encoding="utf-8")
     core = CORE_FILE.read_text(encoding="utf-8")
-    for member in ("manager.CreateComponentLibrary(temp)", "document.GetComponentSet()", "document.SetComponentSet(set)",
-                   'document.DoSafeChangeFileNameAndSave(temp, "")', "IClientHelper.CloseDocument(client, document)",
+    for member in ("document.GetComponentSet()", "document.SetComponentSet(set)",
+                   'opened.DoSafeChangeFileNameAndSave(temp, "")', "IClientHelper.CloseDocument(client, document)",
                    "IClientHelper.GetDocumentByPath(client, temp)"):
         assert member in action, member
-    assert re.search(r"finally\s*\{\s*CloseCreated\(client, document, temp, stage\);", action)
+    assert re.search(r"finally\s*\{\s*CloseCreated\(client, opened, temp, stage\);", action)
     assert '"library.cmplib.create.apply" => CmpLibCreateActions.Create(client, parameters)' in (ACTION_FILE.parent / "ManagedActions.cs").read_text(encoding="utf-8")
-    assert "SaveToFile" not in core and "cmplib_manager_document" in core
+    assert "SaveToFile" not in core and "cmplib_client_document" in core
 
 
 def test_cmplib_create_save_failed_names_the_native_stage() -> None:
@@ -102,14 +102,28 @@ def test_cmplib_create_save_failed_names_the_native_stage() -> None:
     carries it in details.stage and in the message."""
     action = ACTION_FILE.read_text(encoding="utf-8")
     core = CORE_FILE.read_text(encoding="utf-8")
-    stages = ("create document", "get component set", "create component set", "add components",
-              "set component set", "save", "close")
+    stages = ("register document", "find library document", "get component set", "create component set",
+              "add components", "set component set", "save", "close")
     for stage in stages:
         assert f'stage.Enter("{stage}")' in action, stage
-    assert action.index('stage.Enter("create document")') < action.index("manager.CreateComponentLibrary(temp)")
-    assert action.index('stage.Enter("save")') < action.index('document.DoSafeChangeFileNameAndSave(temp, "")')
+    assert action.index('stage.Enter("save")') < action.index('opened.DoSafeChangeFileNameAndSave(temp, "")')
     assert "internal sealed class CmpLibSaveStage" in core
-    assert re.search(r'"LIBRARY_CMPLIB_SAVE_FAILED",[^;]*stage\.Name[^;]*new \{ stage = stage\.Name \}', core)
+    assert re.search(r'"LIBRARY_CMPLIB_SAVE_FAILED",[^;]*stage\.Name[^;]*new \{ stage = stage\.Name, set_source = stage\.SetSource \}', core)
+
+
+def test_cmplib_create_registers_the_document_with_the_client() -> None:
+    """CMPLIB-SAVE5 route (A), main 06:16: DoSafeChangeFileNameAndSave on a manager-made, unregistered document raised
+    an access violation in UnifiedComponent.DLL (CMPLIB-SAVE4). The client creates the CmpLib document first (server
+    UnifiedComponent, kind CmpLib, so it has an editor); the library view of that same document is filled and saved
+    through the registered server document. details.set_source records whether the document supplied the set."""
+    action = ACTION_FILE.read_text(encoding="utf-8")
+    assert 'client.StartServer("UnifiedComponent")' in action
+    assert 'IClientHelper.OpenNewDocument(client, "CmpLib", Path.GetFileName(temp), temp, false)' in action
+    assert "manager.GetComponentLibraryByFileName(" in action
+    assert "manager.CreateComponentLibrary(" not in action
+    assert action.index('stage.Enter("register document")') < action.index("IClientHelper.OpenNewDocument(")
+    assert action.index("IClientHelper.OpenNewDocument(") < action.index("manager.GetComponentLibraryByFileName(")
+    assert 'stage.SetSource = attach ? "created" : "document"' in action
 
 
 def test_cmplib_create_derived_errors_complete() -> None:

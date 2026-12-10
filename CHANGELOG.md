@@ -12,6 +12,9 @@ which always share one version number.
   `LIBRARY_CMPLIB_SAVE_FAILED` (access violation in UnifiedComponent.DLL); no file is written, Altium stays ready.
   Each native step of the save now enters a named stage (create document, get/create component set, add components,
   set component set, save, close); `LIBRARY_CMPLIB_SAVE_FAILED` names it in `details.stage` and in the message (CMPLIB-SAVE4).
+  Save route (A) (CMPLIB-SAVE5): the client creates the CmpLib document first (`IClient.OpenNewDocument(CmpLib)`, server
+  UnifiedComponent, not shown), `GetComponentLibraryByFileName` returns its library view, and the registered server document
+  saves; new stages register document / find library document; `details.set_source` (document | created) says which set was used.
 - `library.cmplib.create.apply` save outcomes split (CMPLIB-SAVE1): `LIBRARY_CMPLIB_SAVE_FAILED` (422) now means SaveToFile
   returned false or raised; new `LIBRARY_CMPLIB_SAVE_NO_FILE` (422) means it returned true but no file exists at the temp path
   (named in the message). The temp name is plain (`etchtmp<id>.CmpLib`). The derived error list now includes the publish
