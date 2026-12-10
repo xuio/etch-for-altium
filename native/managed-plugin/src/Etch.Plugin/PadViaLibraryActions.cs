@@ -129,14 +129,14 @@ internal static class PadViaLibraryActions
         var source = config.RequireAllowedPath(JsonFields.String(parameters, "source") ?? throw new ApiException(400, "FIELD_REQUIRED", "source"));
         if (!source.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(source))
             throw new ApiException(404, "PVLIB_EXPORT_SOURCE_NOT_FOUND", source);
-        var ifHash = (JsonFields.String(parameters, "if_hash") ?? throw new ApiException(400, "FIELD_REQUIRED", "if_hash")).ToLowerInvariant();
+        var ifHash = Etch.ProviderData.FileSha256.Bare(JsonFields.String(parameters, "if_hash") ?? throw new ApiException(400, "FIELD_REQUIRED", "if_hash"));
         var outDir = config.RequireAllowedPath(JsonFields.String(parameters, "out_dir") ?? throw new ApiException(400, "FIELD_REQUIRED", "out_dir"));
         var name = JsonFields.String(parameters, "name") ?? Path.GetFileNameWithoutExtension(source);
         if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             throw new ApiException(400, "PVLIB_EXPORT_NAME_INVALID", "name must be a plain file name without extension.", new { name });
         var target = config.RequireAllowedPath(Path.Combine(outDir, name + ".PvLib"));
         var sourceSha = Etch.ProviderData.FileSha256.Hex(source);
-        if (!string.Equals(sourceSha, ifHash, StringComparison.Ordinal))
+        if (!Etch.ProviderData.FileSha256.Matches(ifHash, sourceSha))
             throw new ApiException(409, "PVLIB_EXPORT_SOURCE_HASH_MISMATCH", "The source PcbDoc does not match if_hash.", new { source, expected = ifHash, actual = sourceSha });
         if (File.Exists(target))
         {
@@ -147,68 +147,75 @@ internal static class PadViaLibraryActions
         AutomationModule.LeaseDocumentPaths([source, target]);
         var sourceWasOpen = IClientHelper.GetDocumentByPath(client, source) is not null;
         var context = PcbTopologyActions.Open(client, JsonSerializer.SerializeToElement(new { path = source }, JsonOptions.Default));
-        var guard = ReadOnlyDocumentGuard.Begin(context.Document, context.Path, "library.pvlib.export", static (message, details) => new ApiException(500, "PVLIB_EXPORT_SOURCE_MUTATED", message, details));
-        var boardLibrary = PCB.IPCB_BoardHelper.GetState_PadViaLibrary(context.Board)
-            ?? throw new ApiException(422, "PVLIB_BOARD_LIBRARY_UNAVAILABLE", "The board did not expose IPCB_Board.PadViaLibrary: " + source);
-        var sourceTemplates = Enumerable.Range(0, boardLibrary.GetState_Count())
-            .Select(index => PCB.IPCB_PadViaLibraryHelper.GetState_Template(boardLibrary, index)).Where(value => value is not null).ToArray();
-        if (sourceTemplates.Length == 0)
-            throw new ApiException(422, "PVLIB_EXPORT_NO_TEMPLATES", "The source board's pad/via library holds no templates: " + source);
-        var expected = sourceTemplates.Select(TemplateRow).ToList();
-        List<JsonObject> readback;
+        JsonObject receipt;
         try
         {
-            ProjectScaffoldActions.CreateNativeDocument(client, "PVLIB", "PCB", target);
-            var document = IClientHelper.GetDocumentByPath(client, target) ?? IClientHelper.OpenDocument(client, "PVLIB", target)
-                ?? throw new ApiException(422, "PVLIB_OPEN_FAILED", target);
-            var library = DocumentLibrary(document)
-                ?? throw new ApiException(422, "PVLIB_DOCUMENT_UNAVAILABLE", "The new document did not expose IPCB_PadViaLibraryDocument.PadViaLibrary: " + target);
-            foreach (var template in sourceTemplates)
-                PCB.IPCB_PadViaLibraryHelper.AddTemplate_1(library, template);
-            using (Etch.ProviderData.EtchSelfWriteGuard.BeginSelfSave())
+            var guard = ReadOnlyDocumentGuard.Begin(context.Document, context.Path, "library.pvlib.export", static (message, details) => new ApiException(500, "PVLIB_EXPORT_SOURCE_MUTATED", message, details));
+            var boardLibrary = PCB.IPCB_BoardHelper.GetState_PadViaLibrary(context.Board)
+                ?? throw new ApiException(422, "PVLIB_BOARD_LIBRARY_UNAVAILABLE", "The board did not expose IPCB_Board.PadViaLibrary: " + source);
+            var sourceTemplates = Enumerable.Range(0, boardLibrary.GetState_Count())
+                .Select(index => PCB.IPCB_PadViaLibraryHelper.GetState_Template(boardLibrary, index)).Where(value => value is not null).ToArray();
+            if (sourceTemplates.Length == 0)
+                throw new ApiException(422, "PVLIB_EXPORT_NO_TEMPLATES", "The source board's pad/via library holds no templates: " + source);
+            var expected = sourceTemplates.Select(TemplateRow).ToList();
+            List<JsonObject> readback;
+            try
             {
-                document.SetModified(true);
-                if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
-                    throw new ApiException(422, "PVLIB_EXPORT_SAVE_REJECTED", target);
+                ProjectScaffoldActions.CreateNativeDocument(client, "PVLIB", "PCB", target);
+                var document = IClientHelper.GetDocumentByPath(client, target) ?? IClientHelper.OpenDocument(client, "PVLIB", target)
+                    ?? throw new ApiException(422, "PVLIB_OPEN_FAILED", target);
+                var library = DocumentLibrary(document)
+                    ?? throw new ApiException(422, "PVLIB_DOCUMENT_UNAVAILABLE", "The new document did not expose IPCB_PadViaLibraryDocument.PadViaLibrary: " + target);
+                foreach (var template in sourceTemplates)
+                    PCB.IPCB_PadViaLibraryHelper.AddTemplate_1(library, template);
+                using (Etch.ProviderData.EtchSelfWriteGuard.BeginSelfSave())
+                {
+                    document.SetModified(true);
+                    if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
+                        throw new ApiException(422, "PVLIB_EXPORT_SAVE_REJECTED", target);
+                }
+                Etch.ProviderData.EtchSelfWriteGuard.Note(target);
+                Close(client, target);
+                var reopened = IClientHelper.OpenDocument(client, "PVLIB", target) ?? throw new ApiException(422, "PVLIB_OPEN_FAILED", target);
+                var reread = DocumentLibrary(reopened)
+                    ?? throw new ApiException(422, "PVLIB_DOCUMENT_UNAVAILABLE", "The reopened document did not expose IPCB_PadViaLibraryDocument.PadViaLibrary: " + target);
+                readback = Templates(reread);
+                Close(client, target);
+                var missing = expected.Select(Geometry).Except(readback.Select(Geometry), StringComparer.Ordinal).ToArray();
+                if (missing.Length > 0)
+                    throw new ApiException(500, "PVLIB_EXPORT_READBACK_MISMATCH", "The reopened .PvLib lacks templates of the source board.", new { target, missing, expected = expected.Count, actual = readback.Count });
             }
-            Etch.ProviderData.EtchSelfWriteGuard.Note(target);
-            Close(client, target);
-            var reopened = IClientHelper.OpenDocument(client, "PVLIB", target) ?? throw new ApiException(422, "PVLIB_OPEN_FAILED", target);
-            var reread = DocumentLibrary(reopened)
-                ?? throw new ApiException(422, "PVLIB_DOCUMENT_UNAVAILABLE", "The reopened document did not expose IPCB_PadViaLibraryDocument.PadViaLibrary: " + target);
-            readback = Templates(reread);
-            Close(client, target);
-            var missing = expected.Select(Geometry).Except(readback.Select(Geometry), StringComparer.Ordinal).ToArray();
-            if (missing.Length > 0)
-                throw new ApiException(500, "PVLIB_EXPORT_READBACK_MISMATCH", "The reopened .PvLib lacks templates of the source board.", new { target, missing, expected = expected.Count, actual = readback.Count });
-        }
-        catch
-        {
-            Close(client, target);
-            if (File.Exists(target))
-                File.Delete(target);
-            throw;
-        }
-        var receipt = guard.Seal(new
-        {
-            status = "exported",
-            schema = "org.etch.pvlib.export",
-            version = "1.0.0",
-            path = target,
-            sha256 = Etch.ProviderData.FileSha256.Hex(target),
-            source,
-            source_sha256 = sourceSha,
-            count = readback.Count,
-            templates = new JsonArray(readback.Select(row => (JsonNode)new JsonObject
+            catch
             {
-                ["name"] = row["name"]?.DeepClone(), ["kind"] = row["kind"]?.DeepClone(), ["template_id"] = row["template_id"]?.DeepClone(),
-                ["revision_id"] = row["revision_id"]?.DeepClone(), ["template_sha256"] = row["template_sha256"]?.DeepClone()
-            }).ToArray()),
-            closed_after = IClientHelper.GetDocumentByPath(client, target) is null,
-            authority = "AD26 IClient.OpenNewDocument(PVLIB) + IPCB_PadViaLibrary.AddTemplate_1(IPCB_Board.PadViaLibrary templates) + DoSafeFileSave, reopened and read back"
-        });
-        if (!sourceWasOpen)
-            Close(client, source);
+                Close(client, target);
+                if (File.Exists(target))
+                    File.Delete(target);
+                throw;
+            }
+            receipt = guard.Seal(new
+            {
+                status = "exported",
+                schema = "org.etch.pvlib.export",
+                version = "1.0.0",
+                path = target,
+                sha256 = Etch.ProviderData.FileSha256.Hex(target),
+                source,
+                source_sha256 = sourceSha,
+                count = readback.Count,
+                templates = new JsonArray(readback.Select(row => (JsonNode)new JsonObject
+                {
+                    ["name"] = row["name"]?.DeepClone(), ["kind"] = row["kind"]?.DeepClone(), ["template_id"] = row["template_id"]?.DeepClone(),
+                    ["revision_id"] = row["revision_id"]?.DeepClone(), ["template_sha256"] = row["template_sha256"]?.DeepClone()
+                }).ToArray()),
+                closed_after = IClientHelper.GetDocumentByPath(client, target) is null,
+                authority = "AD26 IClient.OpenNewDocument(PVLIB) + IPCB_PadViaLibrary.AddTemplate_1(IPCB_Board.PadViaLibrary templates) + DoSafeFileSave, reopened and read back"
+            });
+        }
+        finally
+        {
+            if (!sourceWasOpen)
+                Close(client, source);
+        }
         receipt["source_closed_after"] = IClientHelper.GetDocumentByPath(client, source) is null;
         return receipt;
     }

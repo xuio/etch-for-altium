@@ -3337,9 +3337,9 @@ installs, uninstalls or edits a library.
 
 `library.pvlib.export` `{source, out_dir, if_hash, if_absent?, name?}` (write) copies every template of a board's
 pad/via library (`IPCB_Board.PadViaLibrary`) into a new `.PvLib` `<out_dir>/<name>.PvLib` (`name` defaults to the
-source stem). `if_hash` (sha256 of the source `.PcbDoc`, lower case) is required; the source is opened read-only,
+source stem). `if_hash` (sha256 of the source `.PcbDoc`, as `"sha256:<hex>"` or bare hex, any case) is required; the source is opened read-only,
 hashed before and after (`PVLIB_EXPORT_SOURCE_HASH_MISMATCH` 409, `PVLIB_EXPORT_SOURCE_MUTATED` 500) and closed
-again when the call opened it. Altium creates the document (`OpenNewDocument` kind `PVLIB`), adds each template
+again when the call opened it, on refusals (`PVLIB_EXPORT_NO_TEMPLATES` 422) as well. Altium creates the document (`OpenNewDocument` kind `PVLIB`), adds each template
 with `IPCB_PadViaLibrary.AddTemplate_1`, safe-saves it, closes, reopens and reads it back; a missing template
 fails with `PVLIB_EXPORT_READBACK_MISMATCH` and any failure deletes the new file. An existing target fails with
 `PVLIB_EXPORT_TARGET_EXISTS` unless `if_absent` is true (`status: "exists"`). Other errors:

@@ -139,6 +139,9 @@ which always share one version number.
 
 ### Fixed
 
+- `library.pvlib.export` accepts `if_hash` as `"sha256:<hex>"` (as etch prints hashes) or bare hex, any case;
+  anything else is still refused with `PVLIB_EXPORT_SOURCE_HASH_MISMATCH`. A refusal after the source was opened
+  (`PVLIB_EXPORT_NO_TEMPLATES` and every other failure) now closes the source board again when the call opened it.
 - `design.pcb.apply` converges when it creates a via profile (or another resource whose ownership Altium cannot store): the re-export reads it back as observed, and that ownership-only difference no longer rolls the apply back with `DESIGN_CONVERGENCE_FAILED`. Any other difference still fails.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that

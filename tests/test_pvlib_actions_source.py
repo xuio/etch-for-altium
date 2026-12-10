@@ -94,7 +94,7 @@ def test_export_is_a_catalogued_write_action_with_if_hash_and_out_dir():
     assert re.search(rf'new\("{re.escape(action)}", "[a-z-]+", "available", true,', catalog)
     assert f'"{action}" => PadViaLibraryActions.PvLibExport(' in dispatch
     assert {"source", "out_dir", "if_hash"} <= set(params[action])
-    assert re.search(rf"'{re.escape(action)}': _d\('write', \{{[^}}]*\"out_dir\"", mcp)
+    assert re.search(rf"'{re.escape(action)}': _d\('write-design', \{{[^}}]*\"out_dir\"", mcp)
     assert f"`{action}`" in api and f"`{action}`" in unreleased
 
 
@@ -117,3 +117,29 @@ def test_export_adds_templates_natively_saves_sealed_and_reads_back():
     assert '"PVLIB_EXPORT_READBACK_MISMATCH"' in body
     rollback = body[body.index("catch"):]
     assert "File.Delete(target)" in rollback and "throw;" in rollback
+
+
+def test_export_if_hash_accepts_both_printed_forms():
+    """F06-PVLIB-FIX2: etch prints hashes as "sha256:<hex>" (native_sha256), so a caller passing one back works;
+    bare hex too, any case; anything else (wrong length, other prefix) stays the 409 mismatch refusal."""
+    body = _export_body()
+    assert 'Etch.ProviderData.FileSha256.Bare(JsonFields.String(parameters, "if_hash")' in body
+    assert "Etch.ProviderData.FileSha256.Matches(ifHash, sourceSha)" in body
+    assert 'JsonFields.String(parameters, "if_hash") ?? throw new ApiException(400, "FIELD_REQUIRED", "if_hash")).ToLowerInvariant()' not in body
+    api = (ROOT / "docs/MANAGED-API.md").read_text()
+    doc = api[api.index("`library.pvlib.export` `{source, out_dir, if_hash"):][:1500]
+    assert '"sha256:<hex>"' in doc and "bare hex" in doc
+
+
+def test_export_closes_the_source_it_opened_on_every_refusal():
+    """F06-PVLIB-FIX2 (code review): PVLIB_EXPORT_NO_TEMPLATES (and every other failure after the source was
+    opened) closes the source document again when this call opened it."""
+    body = _export_body()
+    opened = body.index("PcbTopologyActions.Open(")
+    guarded = body.index("try", opened)
+    assert guarded < body.index("ReadOnlyDocumentGuard.Begin(") < body.index('"PVLIB_BOARD_LIBRARY_UNAVAILABLE"')
+    assert guarded < body.index('"PVLIB_EXPORT_NO_TEMPLATES"')
+    final = body[body.rindex("finally"):]
+    assert body.rindex("finally") > body.index('"PVLIB_EXPORT_NO_TEMPLATES"')
+    assert "if (!sourceWasOpen)" in final and "Close(client, source)" in final
+    assert 'receipt["source_closed_after"] = IClientHelper.GetDocumentByPath(client, source) is null' in final
