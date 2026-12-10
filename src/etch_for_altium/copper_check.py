@@ -18,6 +18,7 @@ import hashlib
 import json
 import heapq
 import math
+import re
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -396,7 +397,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                     for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
     rows += unrouted
     if rule_set is not None:
-        rows += _widths(by_net, rule_set)
+        rows += _widths(by_net, rule_set, layers)
     rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
                    pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
                    pair_total)
@@ -409,8 +410,23 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             "disabled": disabled, "coverage": coverage}
 
 
-def _widths(by_net, rule_set):
-    """Width rows: each track/arc judged by the highest-priority matching Width rule (MINLIMIT/MAXLIMIT, all layers)."""
+def _layer_key(layer, layers):
+    """Altium's per-layer prefix of a Width rule value: TOPLAYER, BOTTOMLAYER, MIDLAYERn ("Mid-Layer n" by name,
+    else the n-th inner signal layer of the stack); None when unknown."""
+    if layer == "Top Layer":
+        return "TOPLAYER"
+    if layer == "Bottom Layer":
+        return "BOTTOMLAYER"
+    m = re.fullmatch(r"Mid-?Layer ?(\d+)", layer or "", re.I)
+    if m:
+        return f"MIDLAYER{int(m.group(1))}"
+    inner = [n for n in layers if n not in ("Top Layer", "Bottom Layer")]
+    return f"MIDLAYER{inner.index(layer) + 1}" if layer in inner else None
+
+
+def _widths(by_net, rule_set, layers=()):
+    """Width rows: each track/arc judged by the highest-priority matching Width rule, against the value for its
+    layer (<LAYER>_MINWIDTH/_MAXWIDTH) when the rule stores one, else MINLIMIT/MAXLIMIT."""
     rows = []
     for net, members in sorted(by_net.items()):
         for k, m in enumerate(members):
@@ -425,8 +441,11 @@ def _widths(by_net, rule_set):
                 (x1, y1), (x2, y2) = m["start_nm"], m["end_nm"]; at = ((x1 + x2) / 2, (y1 + y2) / 2)
             else:
                 pts = _arc_points(m); at = pts[len(pts) // 2]
-            for limit, key, bad in (("min", "MINLIMIT", lambda lim: w < lim - WIDTH_TOL_NM),
-                                    ("max", "MAXLIMIT", lambda lim: w > lim + WIDTH_TOL_NM)):
+            prefix = _layer_key(m["layer"], layers)
+            for limit, summary, bad in (("min", "MINLIMIT", lambda lim: w < lim - WIDTH_TOL_NM),
+                                        ("max", "MAXLIMIT", lambda lim: w > lim + WIDTH_TOL_NM)):
+                key = f"{prefix}_{limit.upper()}WIDTH" if prefix else summary
+                key = key if key in r.values else summary
                 if key in r.values and bad(r.nm(key)):
                     rows.append(_row("Width", [net], [f"{net}:{kind}#{k}"], at, w, r.nm(key), limit=limit, layer=m["layer"],
                                      **_named(r)))

@@ -100,6 +100,24 @@ def test_width_min_and_max_per_rule_scope_and_priority(tmp_path):
     assert "Width" not in run(tmp_path, nets, CLEAN_PADS, BASE)["counts"]  # no Width rule: not judged
 
 
+def test_width_judged_per_layer_from_the_layer_values(tmp_path):
+    # Altium stores per-layer limits; a layer without its own values falls back to MINLIMIT/MAXLIMIT
+    per_layer = rec("Width", "W", MINLIMIT="0.15mm", MAXLIMIT="0.25mm", TOPLAYER_MINWIDTH="0.3mm",
+                    TOPLAYER_MAXWIDTH="0.5mm", MIDLAYER1_MINWIDTH="0.1mm", MIDLAYER1_MAXWIDTH="0.12mm",
+                    MIDLAYER2_MINWIDTH="0.21mm", MIDLAYER2_MAXWIDTH="0.3mm")
+    nets = {"A": [tr((0, 0), (5, 0), w=0.2), tr((0, 0), (0, 1), w=0.2, layer="Bottom Layer"),
+                  tr((5, 0), (5, 1), w=0.2, layer="Mid-Layer 1")],
+            "B": [tr((0, 2), (5, 2), w=0.2, layer="GND_L03")]}
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    ctx = json.loads(open(xp).read())  # stack Top, Mid-Layer 1, GND_L03 (2nd mid signal layer), Bottom
+    ctx["layers"]["rows"][1:1] = [["Mid-Layer 1", "signal"], ["GND_L03", "signal"]]
+    open(xp, "w").write(json.dumps(ctx))
+    copper_check.check_files([cp], [xp], rules=rul(tmp_path, *BASE, per_layer), out=str(tmp_path / "all.json"))
+    rows = [r for r in json.loads((tmp_path / "all.json").read_text())["rows"] if r["class"] == "Width"]
+    assert sorted((r["layer"], r["limit"], r["required_mm"]) for r in rows) == [
+        ("GND_L03", "min", 0.21), ("Mid-Layer 1", "max", 0.12), ("Top Layer", "min", 0.3)]
+
+
 def test_width_object_under_unsupported_higher_priority_rule_is_left_to_native(tmp_path):
     region = rec("Width", "WR", "InNet('A') And InRegion(0, 0, 400, 400)", priority=1, MINLIMIT="0.05mm",
                  MAXLIMIT="1mm")

@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch copper check --rules` also judges Width and ShortCircuit (DRC-1C). Width: each track/arc against its
+  rule's value for the object's layer (`TOPLAYER_`/`BOTTOMLAYER_`/`MIDLAYERn_` `MINWIDTH`/`MAXWIDTH`), else
+  `MINLIMIT`/`MAXLIMIT`; rows carry `limit` and `layer`. ShortCircuit: different-net copper touching on one layer
+  (incl. pad/pad) unless the matching rule allows it; without `--rules` shorts still count. Objects a higher-priority
+  rule outside the scope subset may match are left to native DRC. BENCH1: 0 native-only rows in every class.
 - `schematic.inspect` and the schematic state encoder read a signal harness's type from its stored record
   (`ExportToParameters` field `HarnessType`) and no longer call `GetState_HarnessType`, which inferred a missing type
   and set the sheet's modified flag. A harness with no stored type reports `harness_type` null and
