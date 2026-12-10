@@ -217,6 +217,8 @@ internal static class CapabilityCatalog
         new("schematic.pin_swap_groups.apply", "schematic", "available", true, "Set swap groups on placed schematic pins (pin, part, part-pin and differential-pair swap IDs), hash-bound, with safe-save, close/reopen readback and byte-exact rollback."),
         new("schematic.coords.round.plan", "schematic", "available", false, "Plan snapping off-grid schematic coordinates to a grid"),
         new("schematic.coords.round.apply", "schematic", "available", true, "Snap off-grid schematic coordinates to a grid, hash-bound"),
+        new("schematic.junctions.cross.plan", "schematic", "available", false, "List 4-way wire crossings with/without junction"),
+        new("schematic.junctions.cross.apply", "schematic", "available", true, "Add, remove or T-split cross junctions, hash-bound"),
         new("schematic.library.make", "schematic", "available", true, "Design » Make Schematic Library: write one new SchLib with every symbol the SchDoc's project uses (quiet), read back by library reference."),
         new("pcb.reannotate.plan", "pcb", "available", false, "Positional PCB re-annotation plan (top then bottom, processing order, start index); with the back-annotation to the project's SchDocs by old designator."),
         new("pcb.reannotate.apply", "pcb", "available", true, "Write the planned PCB designators and back-annotate the SchDocs through the object APIs, save, reopen, read back and re-plan to empty; rollback from backups on any mismatch."),

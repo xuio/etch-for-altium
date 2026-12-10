@@ -18,6 +18,14 @@ which always share one version number.
   reopens and verifies every target (`ROUND_READBACK_MISMATCH`); any failure restores the backup byte-exactly
   (`ROUND_APPLY_ROLLED_BACK`, else `ROLLBACK_FAILED`). Receipt `out_dir/round-receipt.json`. Fault hook also via
   `ETCH_FAULT_ROUND_AFTER_SAVE=1`. Core `SchCoordRoundCore.Decide/Verify/Restore` unit-tested; not live-proven.
+- `schematic.junctions.cross.plan` / `.apply` (S13-JUNCTIONS, document mode; no typed Convert Cross-Junctions
+  preference key exists): the plan lists 4-way wire crossings with/without junction (`SchCoordRoundCore.Crossings`);
+  the apply {`path`, `if_hash`, `mode` `junction`|`unjunction`|`split_t`, `grid`?, `out_dir`?, `fault_after`?} adds or
+  removes junctions or splits each junctioned crossing into two T junctions, refusing `CROSS_MODE_INVALID`,
+  `CROSS_GRID_INVALID`, `CROSS_CONFLICTS`, `CROSS_OBJECT_ID_AMBIGUOUS`, `SHA256_MISMATCH`; safe-save, reopen readback of
+  every wire and junction (`CROSS_READBACK_MISMATCH`), byte-exact rollback (`CROSS_APPLY_ROLLED_BACK`, else
+  `ROLLBACK_FAILED`), receipt `out_dir/cross-receipt.json`, fault hook `ETCH_FAULT_CROSS_AFTER_SAVE=1`. Core
+  `SchCrossJunctionCore` unit-tested; not live-proven.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without

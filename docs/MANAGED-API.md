@@ -3576,6 +3576,23 @@ failure restores the backup and proves the hash equals `if_hash` (422 `ROUND_APP
 `grid` and `moved`. Test-only `fault_after` `save`|`readback` (or env `ETCH_FAULT_ROUND_AFTER_SAVE=1`) raises
 `ROUND_FAULT_INJECTED` to prove the rollback. Status: built and unit-tested (core); not live-proven.
 
+Cross junctions (document mode; SettingsUmbrella has no typed Convert Cross-Junctions key):
+`schematic.junctions.cross.plan` {`path`} reads wire vertices and junction locations through the typed SCH API and
+lists every 4-way crossing (a point interior to two wires) in the Altium-free core `SchCrossJunctionCore`:
+`crossings` ({`x`, `y`, `wire_a`, `segment_a`, `wire_b`, `segment_b`, `junction`}), `crossing_count`, `with_junction`,
+`without_junction`, `sha256` and the document `grid`. Read-only (`CROSS_PLAN_MUTATED_FILE`).
+`schematic.junctions.cross.apply` {`path`, `if_hash`, `mode`, `grid`?, `out_dir`?, `fault_after`?} re-plans on the live
+document: `junction` adds a junction at every crossing without one, `unjunction` removes the junction of every
+crossing that has one, `split_t` cuts wire B at each junctioned crossing and re-routes its rest one `grid` step along
+wire A, so the crossing becomes two T junctions (the new wire has the default wire style). Refusals: 409 `SHA256_MISMATCH`, 400 `CROSS_MODE_INVALID`,
+400 `CROSS_GRID_INVALID`, 422 `CROSS_CONFLICTS` (`CROSS_NO_ROOM`, `CROSS_NEW_TOUCH`, `CROSS_NOT_ORTHOGONAL`,
+`CROSS_WIRE_SHARED`), 422 `CROSS_OBJECT_ID_AMBIGUOUS`, 409 `UNSAVED_DOCUMENT_CHANGES`; no target = `noop` without a
+save. Writes use `RemoveSchObject`, `SchObjectFactory` + `RegisterSchObjectInContainer` and `SetState_Vertex`, then
+safe-save, close, reopen and compare every wire and junction with the expected set (`CROSS_READBACK_MISMATCH`); any
+failure restores the backup byte-exactly (422 `CROSS_APPLY_ROLLED_BACK`, else 500 `ROLLBACK_FAILED`). Receipt
+`out_dir/cross-receipt.json`; test-only `fault_after` `save`|`readback` or env `ETCH_FAULT_CROSS_AFTER_SAVE=1`
+(`CROSS_FAULT_INJECTED`). Status: code, live pending.
+
 Swap groups live on the placed schematic pins. `schematic.pin_swap_groups.inspect`
 reads them and `schematic.pin_swap_groups.apply` sets them: for each component
 (`stable_id`) and pin number, any of `swap_id_pin`, `swap_id_part`,

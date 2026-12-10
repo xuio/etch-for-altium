@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **420**.
+Total actions: **422**.
 
 ## connectivity
 
@@ -411,6 +411,8 @@ Total actions: **420**.
 | `schematic.coords.round.plan` | `available` | no | yes | Plan snapping off-grid schematic coordinates to a grid |
 | `schematic.document.set-sheet` | `available` | yes | yes | Hash-bound SchDoc sheet style/orientation/custom size. Native border generator stays authoritative; etch does not draw the sheet. |
 | `schematic.inspect` | `available` | no | yes | Inspect bounded SchDoc primitive inventories through typed ISch_Document APIs. |
+| `schematic.junctions.cross.apply` | `available` | yes | yes | Add, remove or T-split cross junctions, hash-bound |
+| `schematic.junctions.cross.plan` | `available` | no | yes | List 4-way wire crossings with/without junction |
 | `schematic.library.make` | `available` | yes | yes | Design » Make Schematic Library: write one new SchLib with every symbol the SchDoc's project uses (quiet), read back by library reference. |
 | `schematic.parts_update.apply` | `available` | yes | yes | Update exactly the planned parts from the SchLib (unique ID, placement, designator and instance parameters kept), save, reopen and re-plan to empty; rollback on failure. |
 | `schematic.parts_update.plan` | `available` | no | yes | Update From Libraries plan: per placed part, the exact symbol, parameter and footprint/model differences against a SchLib. |

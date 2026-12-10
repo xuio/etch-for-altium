@@ -5250,6 +5250,33 @@
       }
     },
     {
+      "action": "schematic.junctions.cross.apply",
+      "description": "Add, remove or T-split cross junctions, hash-bound",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "fault_after": "test-only",
+        "grid": "value",
+        "if_hash": "handle",
+        "mode": "value",
+        "out_dir": "output-path",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.junctions.cross.plan",
+      "description": "List 4-way wire crossings with/without junction",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "schematic.library.make",
       "description": "Design \u00bb Make Schematic Library: write one new SchLib with every symbol the SchDoc's project uses (quiet), read back by library reference.",
       "effect": "write-design",
