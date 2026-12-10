@@ -85,17 +85,9 @@ def library_cmplib_inspect(*, path: str, if_hash: str = ..., max_components: int
     """Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component..."""
 
 
-# library.component_report  effect=write-artifact
-def library_component_report(
-    *,
-    path: str,
-    if_hash: str = ...,
-    lib_type: str = ...,
-    mode: str = ...,
-    out_dir: str = ...,
-    overwrite: bool = False,
-) -> dict[str, Any]:
-    """Run Altium's library component report on a candidate .SchLib/.PcbLib/.LibPkg copy (.IntLib refused..."""
+# library.component_report  effect=read
+def library_component_report(*, path: str, if_hash: str = ..., lib_type: str = ..., mode: str = ...) -> dict[str, Any]:
+    """Probe-only library component report info on a candidate .SchLib/.PcbLib/.LibPkg copy (.IntLib refused..."""
 
 
 # library.component_rule_check  effect=read

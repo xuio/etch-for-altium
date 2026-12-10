@@ -396,7 +396,7 @@ ACTIONS: dict[str, dict] = {
     }),
     'library.component_rule_check': _d('read', {"mode": "value", "path": "design-doc"}),
     'library.make_from_board': _d('write-design', {"mode": "value", "overwrite": "value", "path": "design-doc"}),
-    'library.component_report': _d('write-artifact', {"if_hash": "value", "lib_type": "value", "mode": "value", "out_dir": "output-path", "overwrite": "value", "path": "design-doc"}),
+    'library.component_report': _d('read', {"if_hash": "value", "lib_type": "value", "mode": "value", "path": "design-doc"}),
     'library.report': _d('write-artifact', {"mode": "value", "output_path": "output-path", "overwrite": "value", "path": "design-doc", "style": "value"}),
     'library.converge': _d('write-design', {
         "allow_delete": "value", "approval_output_path": "output-path", "approval_path": "output-path",

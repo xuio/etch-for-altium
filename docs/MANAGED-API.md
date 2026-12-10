@@ -654,10 +654,12 @@ widen what a request may do.
 - `project.validate_outjob_corpus` and `project.audit_manufacturing` gate the
   complete generator/container matrix and aggregate native DRC, 3D, fiducial,
   polarity, paste, testpoint, BOM/CPL and fabrication evidence.
-- `library.component_report`: library component report (.SchLib/.PcbLib/.LibPkg candidate copy; .IntLib refused
-  with LIB_REPORT_INTLIB_NEEDS_SOURCE before any Altium call, it prompts Extract/Install) via the
-  typed SDK SCH.IGenerateReport; probe (read-only info) or run (report into out_dir), source hash unchanged;
-  both calls run under a refuse-any-window ActionDialogPolicy (any window closed unanswered, action fails).
+- `library.component_report` (probe-only): library component report info (.SchLib/.PcbLib/.LibPkg candidate copy;
+  .IntLib refused with LIB_REPORT_INTLIB_NEEDS_SOURCE before any Altium call, it prompts Extract/Install) via the
+  typed SDK SCH.IGetLibraryReportInfo under a refuse-any-window ActionDialogPolicy; probe reads title, component count
+  and list, source hash unchanged. `run` returns 501 LIB_REPORT_GENERATE_UNAVAILABLE right after the if_hash check,
+  before any Altium call, with the 10 tested target <- argument pairs: no reachable object implements the dispatch
+  interface SCH.IGenerateReport (each pair answered "Interface not supported", live par6 L05 CODE4).
 - `library.inspect`: bounded SchLib/PcbLib summaries and primitive-level typed
   dimensions for one named resource. Detailed extraction without a component
   selector is rejected to prevent unbounded COM traversal and response growth.

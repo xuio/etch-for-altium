@@ -160,7 +160,7 @@ def test_effect_counts_and_old_mutating_flag_differences_are_the_reviewed_ones()
                       "workspace.show_document", "system.worker.reload", "system.fault_canary",
                       # They write a report, bundle or captures on the host by default
                       "schematic.refresh", "schematic.project.refresh", "schematic.check", "pcb.drc",
-                      "library.report", "library.component_report",
+                      "library.report",
                       # They refresh <lib>.assets\.provider-cache beside the library
                       "library.state.plan", "library.state.review"}
     # pcb.eco.preview/describe are read again (default report in etch's work root, not the config root)
