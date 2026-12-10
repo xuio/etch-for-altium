@@ -559,7 +559,7 @@ internal static class LibraryMutationActions
             return SchLibMutationActions.Plan(parameters);
         var request = Parse(parameters);
         var actual = HashFile(request.Path);
-        if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(request.ExpectedSha256, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Library changed after inspection.", new
             {
                 expected = request.ExpectedSha256,
@@ -596,7 +596,7 @@ internal static class LibraryMutationActions
         JobPhases.Restart();
         var request = Parse(parameters);
         var actual = HashFile(request.Path);
-        if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(request.ExpectedSha256, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Library changed after inspection.", new
             {
                 expected = request.ExpectedSha256,
@@ -1955,7 +1955,7 @@ internal static class LibraryMutationActions
                     if (expectedModelHash.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
                         expectedModelHash = expectedModelHash[7..];
                     var actualModelHash = HashFile(modelPath);
-                    if (!actualModelHash.Equals(expectedModelHash, StringComparison.OrdinalIgnoreCase))
+                    if (!FileSha256.Matches(expectedModelHash, actualModelHash))
                         throw new ApiException(409, "MODEL_HASH_MISMATCH", modelPath, new
                         {
                             expected_sha256 = expectedModelHash,

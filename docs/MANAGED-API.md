@@ -2076,7 +2076,21 @@ widen what a request may do.
   Section, detail and region views, callouts, diametral
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,
-  kind and occurrence; items the spec does not name stay. Only typed calls to the
+  kind and occurrence; items the spec does not name stay. Removal is explicit only: a page's
+  `remove` list names items by their readback `id` and `kind` (1..256, distinct),
+  and the spec then carries `if_hash`, the drawing's `native_sha256` as the plan
+  reports it (`sha256:` + 64 lower-case hex; required with `remove` and refused
+  without it). The plan lists them as `remove_item` operations ahead of adds and
+  updates and counts them in `summary.removes`; a removed item no longer takes
+  part in kind/occurrence matching. A stale `if_hash`
+  (409 `DRAFTSMAN_DRAWING_IF_HASH_STALE`), an id the page does not have (409
+  `DRAFTSMAN_ITEM_NOT_FOUND`) or another kind (409
+  `DRAFTSMAN_REMOVE_KIND_MISMATCH`) refuses the whole plan, so nothing is
+  applied. Apply removes through the page's native `Items` collection and
+  re-checks id and kind against the open document; template title-block items
+  are never removable. The apply's second plan checks the spec without its
+  `remove` lists and `if_hash` (the removed ids are gone and the hash moved);
+  the same remove list sent again is refused as stale. Only typed calls to the
   metadata-public Draftsman model are used: the server document's own editor view
   (`MainServerDocumentEditorView.UI`, shown without focus when it has no view yet),
   the public item constructors, `Pages`/`Items`/`CurrentPage`, `SourceDocumentName`
@@ -3335,6 +3349,15 @@ type, backdrill state, inversion and substack membership after reopen. Altium's
 platform-required full-stack regular pair is preserved during replace, and
 per-pair plot flags are inspection-only because Altium normalizes them to
 output-owned state.
+
+Pad/via libraries (read-only). `library.pvlib.inspect` `{path}` opens a file-based `.PvLib` (document kind
+`PVLIB`), lists its templates (`name`, `template_id`, `kind` pad|via, `revision_id`, `library_id`, `hole_nm`,
+`diameter_nm` or `size_x_nm`/`size_y_nm`, `template_sha256`), hashes the file before and after and closes the
+document when it opened it (`PVLIB_NOT_FOUND`, `PVLIB_OPEN_FAILED`, `PVLIB_DOCUMENT_UNAVAILABLE`).
+`pcb.padvia_links.inspect` `{path, limit?}` reports each pad and via template link as `linked`, `unlinked`,
+`out_of_date` (link revision differs from the board template's revision) or
+`missing_template`, with per-template counts; `links` lists up to `limit` (default 200) linked rows. Neither
+installs, uninstalls or edits a library.
 
 `pcb.via_types.inspect/plan/apply` manages via types: `create` `{start_layer,
 stop_layer, kind}` (kind regular, microvia or backdrill), `from_used` (one type per
@@ -5763,6 +5786,17 @@ Every mutating family must pass on an isolated copy:
   reference (`result_spilled: true`, `artifact` with path, bytes and sha256);
   the client downloads it. Retained job results are bounded by both 512 jobs
   and a 64 MiB aggregate budget.
+## Schematic unions
+
+`schematic.unions.inspect` (`path`, optional `artifact_path`) is read-only: it iterates the SchDoc
+through the typed ISch container, reads each primitive's `UnionIndex` record field from
+`ExportToParameters()`, and returns `union_count` and `unions[]` {`union_index`, `member_count`,
+`members[]` {`object_id`, `object_kind`, `identifier`, `description`, `unique_id`}} with the file
+`sha256`. Hash and modified flag are checked before and after (`READ_ONLY_INSPECTION_MUTATED_FILE`).
+Gap S14: there is no public schematic union write route (the ISch object API has no UnionIndex
+setter and no union manager; union create/break exists only as UI commands), so etch has no
+create/break action.
+
 ## Reusable block actions
 
 The released managed surface includes `schematic.block.inspect`,
@@ -5877,7 +5911,7 @@ instead of passing silently. This fail-closed behaviour is intentional.
 | --- | --- |
 | `pcb.copper.inspect` | `READ_ONLY_COPPER_INSPECTION_MUTATED_FILE` |
 | `pcb.components.inspect`, `pcb.component_primitives.inspect` | `READ_ONLY_COMPONENT_INSPECTION_MUTATED_DOCUMENT` |
-| `pcb.inspect`, `pcb.room.inspect`, `pcb.room.verify`, `pcb.rooms.inspect`, `pcb.connectivity.inspect`, `pcb.component_links.inspect`, `schematic.inspect`, `schematic.block.inspect`, `schematic.component_links.inspect` | `READ_ONLY_INSPECTION_MUTATED_FILE` |
+| `pcb.inspect`, `pcb.room.inspect`, `pcb.room.verify`, `pcb.rooms.inspect`, `pcb.connectivity.inspect`, `pcb.component_links.inspect`, `schematic.inspect`, `schematic.unions.inspect`, `schematic.block.inspect`, `schematic.component_links.inspect` | `READ_ONLY_INSPECTION_MUTATED_FILE` |
 | `pcb.connectivity.plan`, `pcb.component_links.plan` | `READ_ONLY_INSPECTION_MUTATED_FILE` (target validation only; the hash-bound plan output has no `read_only_unchanged` field) |
 | `library.inspect` (SchLib) | `READ_ONLY_INSPECTION_MUTATED_FILE` |
 | `render.document` with `highlight` / `pcb_region_nm` / `camera` / `sch_region_mils` | `RENDER_MUTATED_FILE` (verified after the native selection is restored) |

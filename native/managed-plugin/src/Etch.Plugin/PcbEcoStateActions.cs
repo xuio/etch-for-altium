@@ -114,7 +114,7 @@ internal static class PcbEcoStateActions
             JobPhases.Mark("eco.compare_fresh");
             var fresh = BuildPlan(projectPath, pcbPath, freshComparison, selection);
             JobPhases.Mark("eco.replan");
-            if (fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
+            if (!FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
                 throw new ApiException(409, "ECO_PLAN_STALE", "Saved ECO plan no longer reproduces from Altium's native comparator.", new
                 {
                     expected,
@@ -553,7 +553,7 @@ internal static class PcbEcoStateActions
         var actual = PcbEcoActions.Hash(path);
         if (expected.StartsWith("sha256:", StringComparison.Ordinal))
             expected = expected[7..];
-        if (expected.Length != 64 || !expected.Equals(actual, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,

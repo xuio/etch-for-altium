@@ -81,7 +81,7 @@ internal static class SystemScriptActions
         var plan = JsonNode.Parse(File.ReadAllText(planPath))?.AsObject() ?? throw new ApiException(400, "SCRIPT_PLAN_INVALID", planPath);
         var saved = plan["content_hash"]?.GetValue<string>();
         plan.Remove("content_hash");
-        if (saved != expected || ProviderDocuments.QualifiedHash(plan) != expected || plan["kind"]?.GetValue<string>() != PlanKind
+        if (!FileSha256.Matches(expected, saved) || !FileSha256.Matches(expected, ProviderDocuments.QualifiedHash(plan)) || plan["kind"]?.GetValue<string>() != PlanKind
             || plan["policy_hash"]?.GetValue<string>() != PolicyHash || plan["provider_fingerprint"]?.GetValue<string>() != ProviderFingerprint)
             throw new ApiException(409, "SCRIPT_PLAN_STALE", "The saved plan is not the expected plan.", new { expected, saved });
         plan["content_hash"] = saved;

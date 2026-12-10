@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -24,7 +25,7 @@ internal static class SchematicActions
             });
         var expected = RequiredString(parameters, "expected_sha256");
         var before = HashFile(path);
-        if (before != expected)
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Pin-frame probe source hash changed.", new
             {
                 expected,
@@ -184,7 +185,7 @@ internal static class SchematicActions
         var request = Parse(parameters);
         PreflightComponentLibraries(request);
         var actual = HashFile(request.Path);
-        if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(request.ExpectedSha256, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Schematic changed after inspection.", new
             {
                 expected = request.ExpectedSha256,
@@ -223,7 +224,7 @@ internal static class SchematicActions
             throw new ApiException(400, "COMPARE_IS_PLAN_ONLY", "compare is a schematic.plan option; apply always writes the planned operations.");
         PreflightComponentLibraries(request);
         var actual = HashFile(request.Path);
-        if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(request.ExpectedSha256, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Schematic changed after inspection.", new
             {
                 expected = request.ExpectedSha256,
@@ -388,7 +389,7 @@ internal static class SchematicActions
         {
             var path = ServerConfig.Load().RequireAllowedPath(RequiredString(operation.Properties, "library_path"));
             var expected = operation.Properties.TryGetProperty("library_sha256", out _) ? RequiredString(operation.Properties, "library_sha256") : null;
-            if (bindings.TryGetValue(path, out var existing) && existing is not null && expected is not null && !string.Equals(existing, expected, StringComparison.Ordinal))
+            if (bindings.TryGetValue(path, out var existing) && existing is not null && expected is not null && !FileSha256.Matches(expected, existing))
                 throw new ApiException(400, "CONFLICTING_LIBRARY_SHA256", "One schematic transaction carries conflicting hashes for the same SchLib.", new
                 {
                     path,
@@ -410,7 +411,7 @@ internal static class SchematicActions
                 });
             using var stream = File.OpenRead(path);
             var actual = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-            if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(actual)))
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(FileSha256.Bare(expected)), Encoding.ASCII.GetBytes(FileSha256.Bare(actual))))
                 throw new ApiException(409, "LIBRARY_HASH_STALE", "SchLib bytes changed after the sheet plan was bound.", new
                 {
                     path,

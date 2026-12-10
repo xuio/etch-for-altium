@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Xml.Linq;
 using DXP;
 using EDP;
+using Etch.ProviderData;
 namespace Etch.Plugin;
 
 /// <summary>
@@ -128,7 +129,7 @@ internal static class PcbBoardConstraintMigration
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
         var actual = PcbRuleSystem.Sha256(path);
-        if (!string.Equals(actual, expected.Replace("sha256:", ""), StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new { expected, actual });
         var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
         if (!PcbPaths(project).Contains(Path.GetFullPath(path), StringComparer.OrdinalIgnoreCase))

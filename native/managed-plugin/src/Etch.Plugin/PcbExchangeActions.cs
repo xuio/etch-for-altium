@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 using Importer = RT_Importer;
 using NativeExchange = RT_DotNetExpImpInterface;
 
@@ -112,7 +113,7 @@ internal static class PcbExchangeActions
         var boardPath = Path(parameters, "path");
         var expected = Required(parameters, "expected_sha256");
         var before = Hash(boardPath);
-        if (before != expected)
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", boardPath, new
             {
                 expected,

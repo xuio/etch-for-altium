@@ -218,7 +218,7 @@ public static class DesignMerkle
         if (manifest["schema"]?.GetValue<string>() != "org.etch.design-manifest" || manifest["version"]?.GetValue<string>() != Version)
             throw new InvalidDataException("Unsupported design manifest.");
         var expectedManifestHash = manifest["content_hash"]?.GetValue<string>() ?? "";
-        if (expectedManifestHash != ManifestHash(manifest))
+        if (!FileSha256.Matches(expectedManifestHash, ManifestHash(manifest)))
             throw new InvalidDataException("Manifest content_hash mismatch.");
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var active = new HashSet<string>(StringComparer.Ordinal);

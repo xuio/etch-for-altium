@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -47,7 +48,7 @@ internal static partial class ReusableBlockActions
             throw new ApiException(409, "BLOCK_DELETE_NOT_CONFIRMED", "Sheet-symbol deletion requires allow_delete=true.");
         var allowUpdate = JsonFields.Bool(parameters, "allow_update", false);
         var inputHash = HashFile(path);
-        if (!inputHash.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, inputHash))
             throw new ApiException(409, "NATIVE_STATE_STALE", "SchDoc changed after inspection.", new
             {
                 expected,

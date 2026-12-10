@@ -3,6 +3,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -905,7 +906,7 @@ internal sealed class ManagedHttpHost : IDisposable
             });
         await using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         var actual = Convert.ToHexString(await SHA256.HashDataAsync(stream).ConfigureAwait(false)).ToLowerInvariant();
-        if (!actual.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expectedSha256, actual))
             throw new ApiException(409, "ARTIFACT_HASH_MISMATCH", "Artifact hash changed before download.", new
             {
                 expected = expectedSha256,
@@ -933,7 +934,7 @@ internal sealed class ManagedHttpHost : IDisposable
             throw new ApiException(400, "EXPECTED_CURRENT_HASH_REQUIRED", "Overwriting requires expected_current_sha256.");
         using var current = File.OpenRead(path);
         var currentHash = Convert.ToHexString(await SHA256.HashDataAsync(current).ConfigureAwait(false)).ToLowerInvariant();
-        if (!currentHash.Equals(expectedCurrentSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expectedCurrentSha256, currentHash))
             throw new ApiException(409, "ARTIFACT_STATE_STALE", "Destination changed before upload.", new
             {
                 expected = expectedCurrentSha256,
@@ -1075,7 +1076,7 @@ internal sealed class ManagedHttpHost : IDisposable
             await using (var verify = File.OpenRead(temporary))
             {
                 var actual = Convert.ToHexString(await SHA256.HashDataAsync(verify).ConfigureAwait(false)).ToLowerInvariant();
-                if (!actual.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
+                if (!FileSha256.Matches(expectedSha256, actual))
                     throw new ApiException(409, "ARTIFACT_UPLOAD_HASH_MISMATCH", "Uploaded artifact did not match its declared SHA-256.", new
                     {
                         expected = expectedSha256,

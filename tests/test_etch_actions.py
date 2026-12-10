@@ -215,6 +215,26 @@ def test_listing_is_grouped_filtered_and_lean():
     assert etch_actions.listing(family="render")["families"].keys() == {"render"}
 
 
+def test_listing_lines_drop_restated_words_and_cap_summaries():
+    """LISTING-BUDGET: the text listing drops words the row already shows and caps summaries in the format code
+    (catalogue text and --json rows are unchanged); every row keeps its full name and r/w flag."""
+    cap = etch_actions.LISTING_SUMMARY_CHARS
+    assert etch_actions.listing_summary("pcb.enclosure.apply", "w", "Apply a pcb.enclosure.plan") == "pcb.enclosure.plan"
+    assert etch_actions.listing_summary("x.inspect", "r", "Read-only pad report") == "pad report"
+    assert etch_actions.listing_summary("x.apply", "w", "Read-only pad report") == "Read-only pad report"
+    assert etch_actions.listing_summary("x.run", "w", "Run") == "Run"   # never empties a summary
+    long = etch_actions.listing_summary("x.y", "r", "word " * 40)
+    assert long.endswith("...") and len(long) <= cap
+    full = etch_actions.listing()
+    lines = etch_actions.listing_lines(full)
+    rows = {line.split(" ", 1)[0]: line for line in lines[1:] if not line.endswith(":")}
+    assert len(rows) == full["count"]
+    for family_rows in full["families"].values():
+        for name, flags, _ in family_rows:
+            head = f"{name} [{flags}] "
+            assert rows[name].startswith(head) and len(rows[name]) - len(head) <= cap
+    assert len("\n".join(lines).encode()) / full["count"] <= 77   # ~76 bytes/action: ~520 actions fit under 40_000
+
 def test_describe_pcb_query_and_unknown_action():
     value = etch_actions.describe("pcb.query")
     assert value["params"]["path"]["required"] and value["params"]["expression"]["required"]

@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using DXP;
 using EDP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -36,7 +37,7 @@ internal static class HarnessWiringActions
         var (connectors, wires) = Parse(parameters);
         AutomationModule.LeaseDocumentPaths([path]);
         var actual = Etch.ProviderData.FileSha256.Hex(path);
-        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (actual != expected)
             throw new ApiException(409, "NATIVE_STATE_STALE", "Wiring diagram changed after inspection.", new { expected, actual });
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())

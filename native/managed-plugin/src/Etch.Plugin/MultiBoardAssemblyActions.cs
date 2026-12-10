@@ -406,7 +406,7 @@ internal static partial class MultiBoardAssemblyActions
         JsonFields.Only(parameters, "multiboard.assembly.waivers.apply params", "path", "expected_sha256", "waiver_path", "waivers");
         var path = PathValue(parameters, "path");
         var hash = Hash(path);
-        if (hash != Required(parameters, "expected_sha256"))
+        if (!FileSha256.Matches(Required(parameters, "expected_sha256"), hash))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 actual = hash
@@ -491,7 +491,7 @@ internal static partial class MultiBoardAssemblyActions
         var path = PathValue(parameters, "path");
         var expected = Required(parameters, "expected_sha256");
         var actual = Hash(path);
-        if (actual != expected)
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,
@@ -577,7 +577,7 @@ internal static partial class MultiBoardAssemblyActions
         }, JsonOptions.Default);
         var planned = JsonSerializer.SerializeToElement(Plan(planParams), JsonOptions.Default);
         var actualPlan = planned.GetProperty("plan_hash").GetString()!;
-        if (actualPlan != Required(parameters, "expected_plan_hash"))
+        if (!FileSha256.Matches(Required(parameters, "expected_plan_hash"), actualPlan))
             throw new ApiException(409, "MBA_PLAN_STALE", "", new
             {
                 actual = actualPlan
@@ -1015,7 +1015,7 @@ internal static partial class MultiBoardAssemblyActions
                 throw new ApiException(404, "ENCLOSURE_STEP_NOT_FOUND", path);
             var expected = Required(value, "step_sha256");
             var actual = Hash(path);
-            if (actual != expected)
+            if (!FileSha256.Matches(expected, actual))
                 throw new ApiException(409, "ENCLOSURE_STEP_HASH_MISMATCH", path, new { expected, actual });
             if (!value.TryGetProperty("matrix", out var matrix))
                 throw new ApiException(400, "MBA_STEP_MATRIX_REQUIRED", path);

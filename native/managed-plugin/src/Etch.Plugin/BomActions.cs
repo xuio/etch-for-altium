@@ -649,7 +649,7 @@ internal static class BomActions
     private static void RequireHash(string path, string expected)
     {
         var actual = Hash(path);
-        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,

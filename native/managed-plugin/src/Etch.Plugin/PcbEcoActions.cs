@@ -525,7 +525,7 @@ internal static partial class PcbEcoActions
         }, JsonOptions.Default)), JsonOptions.Default));
         var actual = planned.RootElement.GetProperty("plan_hash").GetString()!;
         var expected = RequiredString(parameters, "expected_plan_hash");
-        if (expected.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(actual)))
+        if (FileSha256.Bare(expected).Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(FileSha256.Bare(expected)), Encoding.ASCII.GetBytes(FileSha256.Bare(actual))))
             throw new ApiException(409, "ECO_PLAN_STALE", "ECO plan no longer matches native state.", new
             {
                 expected,
@@ -600,7 +600,7 @@ internal static partial class PcbEcoActions
             var described = Describe(differences, differenceService);
             var previewHash = PreviewHash(projectPath, pcbPath, described);
             var expectedPreview = JsonFields.String(parameters, "expected_preview_hash");
-            if (expectedPreview is not null && !expectedPreview.Equals(previewHash, StringComparison.OrdinalIgnoreCase))
+            if (expectedPreview is not null && !FileSha256.Matches(expectedPreview, previewHash))
                 throw new ApiException(409, "ECO_PREVIEW_STALE", "Native ECO differences changed since review.", new
                 {
                     expected = expectedPreview,
@@ -1027,7 +1027,7 @@ internal static partial class PcbEcoActions
     private static void RequireHash(string path, string expected)
     {
         var actual = Hash(path);
-        if (expected.Length != 64 || !expected.Equals(actual, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,

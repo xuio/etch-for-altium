@@ -179,7 +179,7 @@ public static class ArtifactStoreCore
         var (actualHash, actualLength) = Hash(path);
         if (actualLength != expectedLength)
             throw new ArtifactStoreException("ARTIFACT_SIZE_MISMATCH", $"{path}: expected={expectedLength} actual={actualLength}");
-        if (!string.Equals(actualHash, Bare(expectedHash), StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(Bare(expectedHash), actualHash))
             throw new ArtifactStoreException("ARTIFACT_HASH_MISMATCH", $"{path}: expected={expectedHash} actual={actualHash}");
     }
     private static (string Hash, long Length) Hash(string path)

@@ -106,13 +106,15 @@ HUMAN_STEP_COMMAND = {
     "apply": "etch apply <library.PcbLib> <desired.json>",
     "clean": "etch clean --yes",
     "reuse apply": "etch reuse apply <reuse.plan.json> --pcb=<target.PcbDoc> --project=<target.PrjPcb> --book=<book.json>",
+    "reuse pcb-apply": "etch reuse pcb-apply <reuse.pcb-plan.json> --pcb=<target.PcbDoc> --receipt=<plan_sha256>",
 }
 _STEP_TEXT = {"approve": "Approving a plan", "reject": "Rejecting a plan",
               "convergence apply": "Applying an approved project convergence plan",
               "release apply": "Publishing a multi-library release",
               "apply": "Converging a library with its electrical-risk rows approved",
               "clean": "Removing host work slots (folders that hold design files)",
-              "reuse apply": "Applying a block reuse plan (sheets, ECO, placement and copper on the target board)"}
+              "reuse apply": "Applying a block reuse plan (sheets, ECO, placement and copper on the target board)",
+              "reuse pcb-apply": "Applying a PCB reuse plan (placement and copper onto parts already on the board)"}
 #: User steps a declaration can name in ``restricted``: step -> the refusal text.
 STEPS: dict[str, str] = {
     **{step: _MODEL_APPLY if step == "model apply" else _DECISION.format(what=_STEP_TEXT[step], command=command)
