@@ -745,6 +745,8 @@ ACTIONS: dict[str, dict] = {
         "from_used_kind": "value", "path": "design-doc",
     }),
     'pcb.via_types.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.padvia_links.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'library.pvlib.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.via_types.plan': _d('read', {
         "assign": "value", "create": "value", "from_used": "value", "from_used_kind": "value", "path": "design-doc",
     }),

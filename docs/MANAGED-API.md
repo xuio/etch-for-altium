@@ -3326,6 +3326,15 @@ platform-required full-stack regular pair is preserved during replace, and
 per-pair plot flags are inspection-only because Altium normalizes them to
 output-owned state.
 
+Pad/via libraries (read-only). `library.pvlib.inspect` `{path}` opens a file-based `.PvLib` (document kind
+`PVLIB`), lists its templates (`name`, `template_id`, `kind` pad|via, `revision_id`, `library_id`, `hole_nm`,
+`diameter_nm` or `size_x_nm`/`size_y_nm`, `template_sha256`), hashes the file before and after and closes the
+document when it opened it (`PVLIB_NOT_FOUND`, `PVLIB_OPEN_FAILED`, `PVLIB_DOCUMENT_UNAVAILABLE`).
+`pcb.padvia_links.inspect` `{path, limit?}` reports each pad and via template link as `linked`, `unlinked`,
+`out_of_date` (link revision differs from the board template, or the board template has local changes) or
+`missing_template`, with per-template counts; `links` lists up to `limit` (default 200) linked rows. Neither
+installs, uninstalls or edits a library.
+
 `pcb.via_types.inspect/plan/apply` manages via types: `create` `{start_layer,
 stop_layer, kind}` (kind regular, microvia or backdrill), `from_used` (one type per
 used via span without a type) and `assign` (`net` or `at_mm`, plus `start_layer` and

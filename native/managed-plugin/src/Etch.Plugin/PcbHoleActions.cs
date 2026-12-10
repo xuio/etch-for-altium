@@ -574,7 +574,7 @@ internal static partial class PcbHoleActions
     // ---------------------------------------------------------------- selection + naming
 
     /// <summary>Real vias only: the hidden counterhole drill objects (see CounterholeDrills) are left out.</summary>
-    static PCB.IPCB_Via[] Vias(PCB.IPCB_Board board)
+    internal static PCB.IPCB_Via[] Vias(PCB.IPCB_Board board)
     {
         var drills = new CounterholeDrills(board);
         return AllVias(board).Where(via => !drills.Is(via)).ToArray();
@@ -622,7 +622,7 @@ internal static partial class PcbHoleActions
         }
     }
 
-    static PCB.IPCB_Pad[] Pads(PCB.IPCB_Board board) => PcbTopologyActions.Objects(board)
+    internal static PCB.IPCB_Pad[] Pads(PCB.IPCB_Board board) => PcbTopologyActions.Objects(board)
         .Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) == "ePadObject").Cast<PCB.IPCB_Pad>().ToArray();
 
     static PCB.IPCB_Via[] SelectVias(PCB.IPCB_Board board, JsonElement spec)
@@ -664,9 +664,9 @@ internal static partial class PcbHoleActions
         return F(NativeUnits.CoordToNanometers(x) - origin[0]) + "," + F(NativeUnits.CoordToNanometers(y) - origin[1]);
     }
 
-    static string ViaAddress(PCB.IPCB_Board board, PCB.IPCB_Via via) => "via@" + BoardMm(board, via.GetState_XLocation(), via.GetState_YLocation());
+    internal static string ViaAddress(PCB.IPCB_Board board, PCB.IPCB_Via via) => "via@" + BoardMm(board, via.GetState_XLocation(), via.GetState_YLocation());
 
-    static string PadAddress(PCB.IPCB_Board board, PCB.IPCB_Pad pad) => PadName(pad) is { Length: > 0 } name && !name.StartsWith("-", StringComparison.Ordinal)
+    internal static string PadAddress(PCB.IPCB_Board board, PCB.IPCB_Pad pad) => PadName(pad) is { Length: > 0 } name && !name.StartsWith("-", StringComparison.Ordinal)
         ? $"pad:{name}@{BoardMm(board, pad.GetState_XLocation(), pad.GetState_YLocation())}"
         : "pad@" + BoardMm(board, pad.GetState_XLocation(), pad.GetState_YLocation());
 
