@@ -36,16 +36,16 @@ internal static class PcbEmbeddedComponentActions
         foreach (var value in objects.Where(value => value.Internal_GetState_ObjectID() == regionKind))
             AddCavity(board, (PCB.IPCB_Region)value, null, null, cavities);
         var embedded = components
-            .Select(component => (Designator: Designator(component), Source: component.GetState_SourceDesignator() ?? "", Layer: RoomActions.LayerName(board, component) ?? ""))
+            .Select(component => (Designator: Designator(component), Source: component.GetState_SourceDesignator() ?? "", Layer: RoomActions.LayerName(board, component) ?? "", Flipped: component.GetState_FlippedOnLayer()))
             .Where(value => inner.Contains(value.Layer))
             .OrderBy(value => value.Designator, StringComparer.OrdinalIgnoreCase)
             .ThenBy(value => value.Layer, StringComparer.OrdinalIgnoreCase)
-            .Select(value => new { designator = value.Designator, source_designator = value.Source, layer = value.Layer })
+            .Select(value => new { designator = value.Designator, source_designator = value.Source, layer = value.Layer, flipped = value.Flipped })
             .ToArray();
         return guard.Seal(new
         {
             schema = "org.etch.pcb-embedded-components",
-            version = "1.1.0",
+            version = "1.2.0",
             path = context.Path,
             sha256 = PcbTopologyActions.Hash(context.Path),
             signal_layers = signal.Select(value => new { layer_id = value.Id, name = value.Name, component_placement = value.Placement, inner = inner.Contains(value.Name) }).ToArray(),

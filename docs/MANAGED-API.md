@@ -3357,8 +3357,12 @@ inner layer, regions of kind Cavity (board-level and footprint-owned: `unique_id
 `owner_designator`, `owner_source_designator`, `layer`, `cavity_height_mm`,
 `is_embedded_component_cavity`) and the components placed on inner signal layers
 (`designator` = the component's own designator text, unique per channel;
-`source_designator` = the schematic source designator, repeated on multi-channel parts). Bytes and the modified flag are guarded
-(`EMBEDDED_COMPONENTS_INSPECT_MUTATED_FILE`).
+`source_designator` = the schematic source designator, repeated on multi-channel parts;
+`flipped` (native FlippedOnLayer, result 1.2.0) = the part is mounted body-down on its layer, as
+`embed_component` sets it for a BodyDown target). Bytes and the modified flag are guarded
+(`EMBEDDED_COMPONENTS_INSPECT_MUTATED_FILE`). Placement round trips are semantic, not byte-exact:
+the apply readback after save/reopen is an empty native re-plan of the requested state, not a
+PcbDoc byte compare (byte-exact applies only to the rollback restore).
 
 `pcb.embedded_components.apply` (mutating; `path`, `if_hash` = lower-case sha256 of the PcbDoc,
 `operations`, optional `fault_after`) runs 1..64 operations in order:

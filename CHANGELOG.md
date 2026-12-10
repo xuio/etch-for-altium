@@ -7,6 +7,8 @@ which always share one version number.
 
 ### Added
 
+- `pcb.embedded_components.inspect` reports `flipped` per embedded component from the native
+  FlippedOnLayer state (result 1.2.0); MANAGED-API notes that placement round trips are semantic.
 - `pcb.embedded_components.apply` (X03): set inner-layer component placement, embed a component
   on an inner layer and add a board-level Cavity region; if_hash, refusals before change, save,
   reopen, empty native re-plan, byte-exact restore on mismatch (`fault_after: "readback"` canary).

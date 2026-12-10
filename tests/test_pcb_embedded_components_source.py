@@ -122,3 +122,13 @@ def test_signal_layer_scan_skips_internal_planes_by_id_before_type_tests():
 def test_apply_fault_after_is_a_test_only_param():
     assert '"fault_after": "test-only"' in (ROOT / "src/etch_for_altium/etch_mcp_capabilities.py").read_text()
     assert APPLY in json.loads((ROOT / "fixtures/action-schemas/params.json").read_text())
+
+
+def test_inspect_reports_flipped_from_native_getter():
+    # X03-EMBED9: body-down embedding flips the part; report the native state, no file parsing.
+    assert "Flipped: component.GetState_FlippedOnLayer()" in ACTION
+    assert "flipped = value.Flipped" in ACTION
+    assert 'version = "1.2.0"' in ACTION
+    doc = (ROOT / "docs/MANAGED-API.md").read_text()
+    assert "`flipped` (native FlippedOnLayer" in doc
+    assert "semantic, not byte-exact" in doc
