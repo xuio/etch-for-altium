@@ -34,7 +34,8 @@ def qfn(n=6, pitch=0.5, ep=True):
     for side, (fx, fy) in (("W", (-1, 0)), ("S", (0, -1)), ("E", (1, 0)), ("N", (0, 1))):
         for i in range(n):
             t = -half + i * pitch
-            x, y = (fx * 2.0, t) if fx else (t, fy * 2.0)
+            body = max(2.0, half + 0.75)  # corner pads of adjacent sides must not overlap
+            x, y = (fx * body, t) if fx else (t, fy * body)
             sx, sy = (0.85, 0.25) if fx else (0.25, 0.85)
             rows.append([f"U2.{pin}", f"S{pin}", x, y, "Top Layer", sx, sy, 0, "round"]); pin += 1
     if ep:
@@ -44,7 +45,9 @@ def qfn(n=6, pitch=0.5, ep=True):
 
 def recheck(reply, context):
     rows = copper_check.check([{"resources": reply["resources"]}], [context], via_in_pad_ok=reply["ep"])["rows"]
-    return [r for r in rows if r["class"] in copper_fanout.REFUSE_CLASSES and r.get("blocking", True)]
+    # pad-pad rows of the context are the board's own; only rows touching a fanout primitive count
+    return [r for r in rows if r["class"] in copper_fanout.REFUSE_CLASSES and r.get("blocking", True)
+            and any(":" in o for o in r["objects"])]
 
 
 def test_soic8_dogbone_all_pins_clean():
@@ -70,6 +73,9 @@ def test_qfn_ep_via_array_and_alternate_escape():
     assert recheck(reply, c) == []
     arcs = [m for r in reply["resources"] for m in r["members"] if m["kind"] == "arc"]
     assert arcs  # 45 degree legs joined by arcs where a leg turns (H197)
+    north = copper_fanout.plan([c], "U2", sides=["N"])
+    assert set(north["patterns"]) == {"N"} and north["ep"] == ["U2.25"]  # EP found, not planned unless asked
+    assert set(copper_fanout.plan([c], "U2", sides=["EP"])["patterns"]) == {"EP"}
 
 
 def test_qfp_side_half_mm_pitch_one_side_only():
@@ -82,7 +88,7 @@ def test_qfp_side_half_mm_pitch_one_side_only():
 
 
 def test_refused_site_names_pin_and_rule():
-    blocker = ["R9.1", "OTHER", -4.6, 1.905, "Top Layer", 0.6, 0.6, 0, "rect"]  # where U1.1's via would go
+    blocker = ["R9.1", "OTHER", -4.75, 1.905, "Top Layer", 0.6, 0.6, 0, "rect"]  # 0.121 mm from U1.1's via
     c = soic8([blocker])
     reply = copper_fanout.plan([c], "U1")
     assert not reply["ok"]
@@ -94,7 +100,7 @@ def test_refused_site_names_pin_and_rule():
 
 
 def test_mask_sliver_refused_or_tented():
-    blocker = ["C9.1", "OTHER", -4.15, 2.95, "Top Layer", 0.5, 0.5, 0, "rect"]
+    blocker = ["C9.1", "OTHER", -4.15, 2.755, "Top Layer", 0.5, 0.5, 0, "rect"]  # copper 0.3 mm, mask web < 0.254
     c = soic8([blocker])
     hard = copper_fanout.plan([c], "U1", nets=["N1"])
     assert [r["rule"].split()[0] for r in hard["refused"]] == ["MinimumSolderMaskSliver"]
@@ -111,4 +117,31 @@ def test_errors_and_units(tmp_path):
     p = tmp_path / "ctx.json"; p.write_text(json.dumps(soic8()))
     out = tmp_path / "fan.json"
     reply = copper_fanout.plan_files([str(p)], "U1", out=str(out), width="0.25mm")
-    assert reply["ok"] and json.loads(out.read_text())["resources"][0]["members"][0]["width_nm"] == 250000
+    members = json.loads(out.read_text())["resources"][0]["members"]
+    assert reply["ok"] and {m["width_nm"] for m in members if m["kind"] == "track"} == {250000}
+
+
+def test_cli_and_mcp_twin_share_reply_and_exit(tmp_path, capsys):
+    """`etch copper fanout` and etch_copper_fanout: same reply; exit 0 planned, 1 refused, 2 refused input."""
+    from test_mcp_server import call, daily_server
+    from etch_for_altium import etch_cli
+    server = daily_server(object())[0]
+
+    def first_json(text):
+        return json.JSONDecoder().raw_decode(text[text.index("{"):])[0]
+
+    ok = tmp_path / "ok.json"; ok.write_text(json.dumps(soic8()))
+    bad = tmp_path / "bad.json"; bad.write_text(json.dumps(soic8([["R9.1", "OTHER", -4.75, 1.905, "Top Layer", 0.6, 0.6, 0, "rect"]])))
+    for path, rc in ((ok, 0), (bad, 1)):
+        mcp = call(server, "etch_copper_fanout", {"context": [str(path)], "part": "U1"})
+        assert not mcp.get("isError") and mcp["value"]["ok"] is (rc == 0)
+        assert etch_cli.main(["copper", "fanout", str(path), "--part", "U1"]) == rc
+        assert first_json(capsys.readouterr().out) == mcp["value"]
+    refused = call(server, "etch_copper_fanout", {"context": [str(ok)], "part": "U1", "width": "0.2"})
+    assert refused.get("isError") and refused["value"]["error"]["code"] == "BARE_LENGTH"
+    assert etch_cli.main(["copper", "fanout", str(ok), "--part", "U1", "--width", "0.2"]) == 2
+    assert "BARE_LENGTH" in "".join(capsys.readouterr())
+    refused = call(server, "etch_copper_fanout", {"context": [str(ok)], "part": "U9"})
+    assert refused.get("isError") and refused["value"]["error"]["code"] == "FANOUT_PART_UNKNOWN"
+    assert etch_cli.main(["copper", "fanout", str(ok), "--part", "U9"]) == 2
+    assert "FANOUT_PART_UNKNOWN" in "".join(capsys.readouterr())

@@ -128,8 +128,8 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
     if tent not in TENTS or ep_tent not in TENTS[:-1]:
         raise FanoutError("FANOUT_TENT_INVALID", f"tent {tent!r}/ep_tent {ep_tent!r}: one of {', '.join(TENTS)}")
     sides = [s.upper() for s in sides]
-    if any(s not in SIDES for s in sides):
-        raise FanoutError("FANOUT_SIDE_INVALID", f"sides {sides}: each one of {', '.join(SIDES)}")
+    if any(s not in (*SIDES, "EP") for s in sides):
+        raise FanoutError("FANOUT_SIDE_INVALID", f"sides {sides}: each one of {', '.join(SIDES)}, EP")
     ctx = copper_check._context(values)
     layers = ctx["layers"] or ["Top Layer", "Bottom Layer"]
     pads = {k: p for k, p in ctx["pads"].items() if k.split(".")[0] == part}
@@ -165,7 +165,7 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
         if not pad["smd"]:
             skipped.append(f"{label}: through-hole pad, no fanout via needed"); continue
         if label in ep:
-            if not sides or "EP" in sides or pattern in ("auto", "via-array"):
+            if (not sides or "EP" in sides) and pattern in ("auto", "via-array"):
                 by_side.setdefault("EP", []).append(label)
             continue
         if sides and side_of[label] not in sides:
@@ -193,6 +193,9 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
         patterns[side] = chosen
         mid = (allside[0] + allside[-1]) / 2
         step = max(pitch, size0[0] + width0 + 2 * gap) if chosen == "alternate" else pitch
+        # alternate: one 45 degree leg per pin, then straight out; both via rows sit at fixed distances
+        max_shift = max((abs((along(pads[k]) - mid) * (step / pitch - 1)) for k in labels), default=0) \
+            if chosen == "alternate" else 0
         for i, label in enumerate(labels):
             pad = pads[label]; net = pad["net"]
             size = via_size(net, label)
@@ -200,17 +203,16 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
             cx, cy = _centre(pad)
             half = pad["size"][0] / 2 if nx else pad["size"][1] / 2
             keep = max(gap, lengths.get("mask_sliver") or copper_check.DEFAULTS_NM["mask_sliver"])
-            d1 = half + keep + size[0] / 2
+            exit_d = half + gap
+            d1 = max(half + keep + size[0] / 2, exit_d + max_shift + size[0] / 2 if max_shift > 1 else 0)
             pos = along(pad)
             row = allside.index(pos) % 2 if chosen == "alternate" else 0
             d = d1 + row * (size[0] + gap + width / 2)
             lateral = mid + (pos - mid) * (step / pitch) if chosen == "alternate" else pos
             shift = lateral - pos
-            exit_d = half + gap
             pts = [(cx, cy), (cx + nx * exit_d, cy + ny * exit_d)]
             if abs(shift) > 1:
                 bend = exit_d + abs(shift)
-                d = max(d, bend + size[0] / 2)
                 pts.append((cx + nx * bend + (shift if not nx else 0), cy + ny * bend + (shift if nx else 0)))
             via_at = (round(cx + nx * d + (shift if not nx else 0)), round(cy + ny * d + (shift if nx else 0)))
             pts.append(via_at)
@@ -225,7 +227,9 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
         by_net.setdefault(s["net"], []).extend(s["members"] + [s["via"]])
     resources = [copper_ir.net_resource(net, members) for net, members in sorted(by_net.items())]
     final = _judge(planned, values, copper, ep, lengths) if planned else {"rows": []}
-    rows = [r for r in final["rows"] if r["class"] in REFUSE_CLASSES and r.get("blocking", True)]
+    mine = _owner(planned)  # rows between context objects only (pad-pad) are the board's, not the fanout's
+    rows = [r for r in final["rows"] if r["class"] in REFUSE_CLASSES and r.get("blocking", True)
+            and any(o in mine for o in r["objects"])]
     return {"schema": SCHEMA, "version": VERSION, "part": part, "patterns": patterns,
             "rules_mm": {"clearance": gap / NM, "arc_radius": None if arc_radius is None else arc_radius / NM},
             "ep": sorted(ep), "resources": resources,

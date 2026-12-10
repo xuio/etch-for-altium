@@ -233,3 +233,23 @@ array U1.49, 1 C6.2) match only with `rule_enabled` off. Silk and room rows are 
 the board's rules (DRC-1B, `--rules` from `pcb.rules.export`, 45 rules) the same tables hold with 0 native-only rows;
 with `--drc-options` the ViasUnderSMD rule is batch-off (the rule is on, but its kind is not in the native batch list)
 and the 10 etch-only rows go away without `rule_enabled`.
+
+## Copper fanout
+
+`etch copper fanout CTX_JSON... --part U1` (MCP twin `etch_copper_fanout`, same function, same reply) plans the
+fanout of one part offline: a stub and a via per signal pin, in copper IR (`--out` writes the bundle that
+`etch copper check` and `etch apply-copper` read). Patterns (`--pattern`, default `auto`):
+
+- `dogbone`: one via row, a straight stub out of the pad edge (leaded, SOIC, QFP at coarse pitch).
+- `alternate`: fine pitch (pin pitch below via diameter + clearance): two staggered via rows at fixed distances,
+  spread from the side's middle; each stub leaves the pad straight, turns 45 degrees, then runs out (arcs at turns, H197).
+- `via-array`: a via grid inside an exposed pad (`--ep-pitch`, default 1mm; `--ep-tent`, default bottom); its vias
+  are in their own pad by design (via_in_pad_ok).
+
+`--side W|E|S|N|EP` (repeatable) and `--net` restrict the pins. Via size comes from the net's RoutingVias rule in the
+context (else `--via-diameter` + `--via-hole`), stub width from the Width rule (else `--width`, default 0.2mm).
+Reserved sites: all sites are judged together by the copper check against the context's pads, `--copper` and each
+other. A site whose stub or via makes a Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver or
+ShortCircuit row is dropped and listed under `refused` (`FANOUT_SITE_REFUSED`, pin, rule, against, measured_mm,
+required_mm). With `--tent auto` a mask sliver tents that via side instead of refusing it. Pad-pad rows of the board
+itself are not the fanout's and are not counted. Exit 0 = every site planned and clean, 1 = refused sites, 2 = input.

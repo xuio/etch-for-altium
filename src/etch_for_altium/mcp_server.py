@@ -487,6 +487,17 @@ TOOLS = [
                              **{k: {"type": "array", "items": {"type": "string"}} for k in ("plane_net", "pair", "pair_end", "via_in_pad_ok", "net")},
                              **{k: {"type": "boolean"} for k in ("tented", "pair_total", "pad_pairs")},
                              "top": {"type": "integer"}, "out": {"type": "string"}}, ["copper"])},
+    {"name": "etch_copper_fanout", "description": "Fanout sites for one part (offline, no Altium): dog-bone, alternate "
+     "escape (fine pitch, 45 degree legs + arcs) or an exposed-pad via array, emitted as copper IR. A site whose stub or "
+     "via the copper check rejects (Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, ShortCircuit) "
+     "is refused with FANOUT_SITE_REFUSED naming pin, rule, measured/required. Lengths need units ('0.15mm'). "
+     "tent auto tents a via side only where its mask would make a sliver. out writes the IR bundle.",
+     "inputSchema": _schema({"context": {"type": "array", "items": {"type": "string"}}, "part": {"type": "string"},
+                             **{k: {"type": "array", "items": {"type": "string"}} for k in ("sides", "nets", "copper")},
+                             **{k: {"type": "string"} for k in ("pattern", "tent", "ep_tent", "via_diameter", "via_hole",
+                                                                "width", "clearance", "ep_pitch", "arc_radius",
+                                                                "mask_expansion", "via_mask_expansion", "mask_sliver",
+                                                                "hole_gap", "out")}}, ["context", "part"])},
     {"name": "etch_plan_copper", "description": "Three-way copper plan (preview, output only; no Altium): desired vs actual "
      "copper bundles vs last applied. Drift ops need resolve ADDRESS=adopt|revert; compact counts unless full.",
      "inputSchema": _schema({"desired": {"type": "string"}, "actual": {"type": "string"}, "prior_state": {"type": "string"},
@@ -804,6 +815,18 @@ def _etch_copper_check(arguments: dict[str, Any]) -> dict[str, Any]:
     try:
         return check_files(arguments["copper"], arguments.get("context") or (), top=arguments.get("top", 5),
                            out=arguments.get("out"), **{k: arguments.get(k) for k in CHECK_OPTIONS})
+    except LengthError as exc:  # keep BARE_LENGTH/FLOAT_QUANTITY (H169-H171), not INVALID_REPORT
+        raise etch_daily.InputError(exc.code, str(exc)) from None
+
+
+def _etch_copper_fanout(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Twin of `etch copper fanout` (same function, same reply)."""
+    from .copper_fanout import plan_files
+    from .etch_copper_digest_cli import FANOUT_OPTIONS
+    from .etch_lengths import LengthError
+    try:
+        return plan_files(arguments["context"], arguments["part"], out=arguments.get("out"),
+                          copper=arguments.get("copper") or (), **{k: arguments.get(k) for k in FANOUT_OPTIONS})
     except LengthError as exc:  # keep BARE_LENGTH/FLOAT_QUANTITY (H169-H171), not INVALID_REPORT
         raise etch_daily.InputError(exc.code, str(exc)) from None
 
@@ -2402,6 +2425,7 @@ class McpServer:
             "etch_design_review_queue": lambda: _offline_report(lambda: _etch_design_review_queue(arguments)),
             "etch_plan_copper": lambda: _offline_report(lambda: _etch_plan_copper(arguments)),
             "etch_copper_check": lambda: _offline_report(lambda: _etch_copper_check(arguments)),
+            "etch_copper_fanout": lambda: _offline_report(lambda: _etch_copper_fanout(arguments)),
             "etch_apply_copper": lambda: _etch_apply_copper(self.bridge, arguments),
             "etch_restore_copper": lambda: _etch_restore_copper(self.bridge, arguments),
             "etch_rollback_copper": lambda: _etch_rollback_copper(self.bridge, arguments),

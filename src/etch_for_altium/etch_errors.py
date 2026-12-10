@@ -73,6 +73,12 @@ CODES: dict[str, Entry] = {
     "COPPER_CHECK_INPUT_NOT_FOUND": (False, None, "no copper/context file at the path; pass the replies as written"),
     "COPPER_CHECK_INPUT_INVALID": (False, None, "pass a pull-copper --members reply (or copper IR) and mm contexts; "
                                    "pair ends as NET=PAD_A,PAD_B"),
+    # etch copper fanout (SITE-1): refused before any planning
+    "FANOUT_PART_UNKNOWN": (False, None, "pass a designator whose pads are in the context (pcb.routing.context)"),
+    "FANOUT_PATTERN_INVALID": (False, None, "pattern: auto, dogbone, alternate or via-array (via-array: exposed pad only)"),
+    "FANOUT_TENT_INVALID": (False, None, "tent: none, top, bottom, both or auto; ep_tent: none, top, bottom or both"),
+    "FANOUT_SIDE_INVALID": (False, None, "side: W, E, S, N or EP"),
+    "FANOUT_VIA_SIZE_MISSING": (False, None, "pass a context with a RoutingVias rule, or via_diameter and via_hole with units"),
     "DIGEST_INPUT_INVALID": (False, None, "pass the pcb.routing.context reply (and the pull-copper reply) as written"),
     "DIGEST_UNKNOWN_NET": (False, None, "a --nets name is not on the board; use a name from the digest"),
     "DIGEST_UNKNOWN_PART": (False, None, "a --parts designator is not on the board; use one from the digest"),

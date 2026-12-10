@@ -6,6 +6,12 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch copper fanout` / `etch_copper_fanout` (SITE-1): offline fanout sites for one part and side(s) as copper IR:
+  dog-bone (leaded/SOIC/QFP), alternate escape (fine pitch: two staggered via rows, 45 degree legs joined by arcs,
+  H197) and an exposed-pad via array (tented bottom by default). Every stub and via is judged by the copper check;
+  a site that would make a Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver or ShortCircuit row
+  is refused with `FANOUT_SITE_REFUSED` naming pin, rule, against, measured/required. `--tent auto` tents a via side
+  instead where its mask would make a sliver (TENT-1). Lengths with units (H169). Exit 0 planned, 1 refused, 2 input.
 - `pcb.rules.apply` writes Board Outline Clearance rules (B14): kind `board-outline-clearance`
   (`eRule_BoardOutlineClearance`) with `gap_nm`, read back after close/reopen and pulled in the apply shape, so a
   board-setup round trip keeps it; it was `RULE_KIND_UNSUPPORTED` before. The design header compiles the kind

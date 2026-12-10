@@ -1585,6 +1585,12 @@ VERBS: dict[str, dict] = {
         "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
         "rules": "input-path", "drc_options": "input-path",
     }),
+    'copper fanout': _d('read', {
+        "arc_radius": "value", "clearance": "value", "context": "input-path", "copper": "input-path", "ep_pitch": "value",
+        "ep_tent": "value", "hole_gap": "value", "mask_expansion": "value", "mask_sliver": "value", "nets": "value",
+        "out": "output-path", "part": "value", "pattern": "value", "sides": "value", "tent": "value",
+        "via_diameter": "value", "via_hole": "value", "via_mask_expansion": "value", "width": "value",
+    }),
     'copper freemap': _d('read', {
         "clearance_nm": "value", "context": "input-path", "copper": "input-path", "layer": "value",
         "net": "value", "out": "output-path", "region_nm": "value", "step_nm": "value", "width_nm": "value",
@@ -1938,6 +1944,12 @@ TOOLS: dict[str, dict] = {
         "pair": "value", "pair_end": "value", "pair_gap": "value", "pair_max_uncoupled": "value", "pair_total": "value",
         "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
         "rules": "input-path", "drc_options": "input-path",
+    }),
+    'etch_copper_fanout': _d('read', {
+        "arc_radius": "value", "clearance": "value", "context": "input-path", "copper": "input-path", "ep_pitch": "value",
+        "ep_tent": "value", "hole_gap": "value", "mask_expansion": "value", "mask_sliver": "value", "nets": "value",
+        "out": "output-path", "part": "value", "pattern": "value", "sides": "value", "tent": "value",
+        "via_diameter": "value", "via_hole": "value", "via_mask_expansion": "value", "width": "value",
     }),
     'etch_plan_copper': _d('read', {
         "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",
