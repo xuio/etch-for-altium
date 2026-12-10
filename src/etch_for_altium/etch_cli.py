@@ -3181,6 +3181,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 desired, named = design_sparse.resolve(args.desired, bridge)
                 value = bridge.plan_design_pcb(args.path, desired, **design_sparse.plan_options(args.desired, options))
                 design_sparse.refuse_violations(value, named)
+                if follows := design_sparse.follow_ops(args.desired):
+                    value["component_follow_ops"] = follows
             else:
                 value = (bridge.plan_design_pcb(args.path, args.desired, **options)
                      if args.path.lower().endswith(".pcbdoc")

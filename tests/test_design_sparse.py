@@ -414,3 +414,99 @@ def test_adopt_of_a_dimension_through_a_sparse_patch_is_a_storable_adopt(tmp_pat
     plan = build_pcb_plan(Path(design_sparse.resolve(patch_file)[0]), root, MIGRATION)
     assert [(op["address"], op["action"]) for op in plan["operations"]] == [(observed, "adopt")]
     assert [row["reason"] for row in plan["blockers"]] == ["exact approval tuple is absent"]
+
+
+# OWN-7: the component family (move one placed component through a sparse patch).
+def _component(designator, key, at, locked=False):
+    return {"designator": designator, "correlation_key": key, "source_unique_id": "S" + key, "at_nm": list(at),
+            "side": "top", "rotation_udeg": 0, "locked": locked, "library_address": "lib:cap", "comment": "100n"}
+
+
+def _board_with_parts(root: Path, components=None) -> Path:
+    snapshot = _snapshot([_row(0, unique_id="U0")])
+    snapshot["components"] = components or [_component("C14", "K14", (23_500_001, 14_499_999)),
+                                            _component("C15", "K15", (30_000_000, 10_000_000), locked=True)]
+    source = project(snapshot)["bundle_input"]
+    # Footprint copper of C14 (tagged with its correlation key) and one unrelated keepout.
+    from etch_for_altium.pcb_mirror import _resource
+    footprint = _resource("pcb/keepout/fp-c14", "keepout", {"name": "fp"}, "IPCB_Fill", {})
+    footprint["altium"]["component_key"] = "K14"
+    route = _resource("pcb/route/osc", "route", {"segments": [{"altium": {"component_key": "K14"}}, {"altium": {}}]},
+                      "IPCB_Track", {})
+    source["collections"].setdefault("keepouts", []).extend(
+        [footprint, _resource("pcb/keepout/free", "keepout", {"name": "free"}, "IPCB_Fill", {})])
+    source["collections"].setdefault("routes", []).append(route)
+    build_bundle(source, root)
+    return root
+
+
+def _move(patch_file: Path, at=("23mm", "14.5mm"), **spec) -> None:
+    patch = json.loads(patch_file.read_text())
+    item = patch["resources"][0]
+    item["spec"]["at"] = list(at)
+    item["spec"].update(spec)
+    patch_file.write_text(json.dumps(patch))
+
+
+def test_select_by_designator_writes_a_component_patch(tmp_path):
+    root = _board_with_parts(tmp_path / "board.observed")
+    value = design_sparse.pull_extras(root, ["C14"], tmp_path / "c14.patch.json")
+    [row] = value["selected"]["resources"]
+    assert row["resource_type"] == "component" and row["spec"]["designator"] == "C14"
+    assert row["address"].startswith("pcb/component/c-") and value["patch_addresses"] == [row["address"]]
+
+
+def test_component_move_merges_unit_strings_and_plans_one_update_plus_follow_ops(tmp_path):
+    root = _board_with_parts(tmp_path / "board.observed")
+    patch_file = tmp_path / "c14.patch.json"
+    address = design_sparse.pull_extras(root, ["C14"], patch_file)["patch_addresses"][0]
+    _move(patch_file, rotation=90)
+    desired, named = design_sparse.resolve(patch_file)
+    [row] = [r for r in read_collections(Path(desired) / "manifest.json", Path(desired))["components"] if r["address"] == address]
+    assert row["spec"]["at_nm"] == [23_000_000, 14_500_000] and row["spec"]["rotation_udeg"] == 90_000_000
+    assert row["ownership"] == "managed" and "at" not in row["spec"] and "rotation" not in row["spec"]
+    plan = build_pcb_plan(Path(desired), root, MIGRATION)
+    assert [(op["address"], op["action"]) for op in plan["operations"]] == [(address, "update")]
+    design_sparse.refuse_violations(plan, named)
+    follows = design_sparse.follow_ops(patch_file)
+    assert [(op["address"], op["action"]) for op in follows] == [("pcb/keepout/fp-c14", "follows-component"),
+                                                                 ("pcb/route/osc", "follows-component")]
+    assert follows[1]["segments"] == 1 and all(op["component"] == address for op in follows)
+    assert follows[0]["before_component_at_nm"] == [23_500_001, 14_499_999]
+
+
+@pytest.mark.parametrize("edit, code", [
+    ({"at": ["23", "14.5mm"]}, "BARE_LENGTH"),
+    ({"at": [23_000_000, "14.5mm"]}, "BARE_LENGTH"),
+    ({"at": ["23mm"]}, "PATCH_RESOURCE_INVALID"),
+    ({"designator": "C99"}, "PATCH_FIELD_NOT_WRITABLE"),
+    ({"side": "left"}, "PATCH_RESOURCE_INVALID"),
+])
+def test_component_patch_field_errors_are_named(tmp_path, edit, code):
+    root = _board_with_parts(tmp_path / "board.observed")
+    patch_file = tmp_path / "c14.patch.json"
+    design_sparse.pull_extras(root, ["C14"], patch_file)
+    patch = json.loads(patch_file.read_text())
+    patch["resources"][0]["spec"].update(edit)
+    patch_file.write_text(json.dumps(patch))
+    with pytest.raises(SparseError) as caught:
+        design_sparse.resolve(patch_file)
+    assert caught.value.code == code
+
+
+def test_locked_component_and_unknown_or_ambiguous_designators_are_refused(tmp_path):
+    root = _board_with_parts(tmp_path / "board.observed")
+    patch_file = tmp_path / "c15.patch.json"
+    design_sparse.pull_extras(root, ["C15"], patch_file)
+    _move(patch_file)
+    with pytest.raises(SparseError) as caught:
+        design_sparse.resolve(patch_file)
+    assert caught.value.code == "PATCH_COMPONENT_LOCKED"
+    with pytest.raises(SparseError) as caught:
+        design_sparse.pull_extras(root, ["C99"], None)
+    assert caught.value.code == "SELECT_NO_MATCH"
+    twins = {"components": [{"address": f"pcb/component/c-{i}", "resource_type": "component",
+                             "spec": {"designator": "C1"}} for i in range(2)]}
+    with pytest.raises(SparseError) as caught:
+        design_sparse.selected_rows(twins, ["C1"])
+    assert caught.value.code == "SELECT_DESIGNATOR_AMBIGUOUS"

@@ -5106,7 +5106,21 @@ Nothing here writes Altium yet; apply comes later.
   --select ADDR|NAME|GLOB [--select ...] [--only FILE]` (MCP `etch_pull`
   `select`, `only`) lists just the selected dimensions (C03), keepouts, text,
   fills and regions (C04), board-setup layers (B09) and rules, classes and
-  xsignals (B14), matched by resource address or `spec.name` (globs allowed).
+  xsignals (B14), matched by resource address or `spec.name` (globs allowed),
+  and placed components (OWN-7), also matched by designator (`--select C14`;
+  one designator on two components is `SELECT_DESIGNATOR_AMBIGUOUS`). A
+  component patch changes placement only: `at` (`["23mm", "14.5mm"]`, unit
+  strings, bare numbers `BARE_LENGTH`) or `at_nm`, `rotation` (degrees) or
+  `rotation_udeg`, `side` (`top`/`bottom`); any other changed field is
+  `PATCH_FIELD_NOT_WRITABLE`, a locked component `PATCH_COMPONENT_LOCKED`,
+  a component under `delete` `SELECT_FAMILY_UNSUPPORTED`. The merge makes a
+  moved component managed for that write (no hand edit of `ownership`); the
+  plan shows one `update` op for it, and the plan reply lists the footprint
+  copper that moves with it (rows or route segments tagged with its
+  correlation key) under `component_follow_ops`, one `follows-component` row
+  each with the old and new component position. Apply moves the part through
+  the component writer (`design.pcb.apply`) and fails on any other change
+  (`UNRELATED_BOARD_CHURN`).
   In local mode `DIR` must be readable on the client (`PATCH_BASE_UNREADABLE`,
   checked before the host pull). In remote mode the client mirrors the host
   root over the artifact route into `<patch stem>.base/` beside the patch

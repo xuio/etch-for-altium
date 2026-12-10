@@ -5,6 +5,14 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+- Sparse PcbDoc patch: component family (OWN-7). `etch pull Board.PcbDoc --select C14 --only FILE` selects a
+  placed component by designator; the patch moves, turns or flips it (`at` as unit strings, `rotation` in degrees,
+  `side`), and `etch release plan/apply Board.PcbDoc FILE` plans one component update plus a
+  `component_follow_ops` row per footprint copper resource that moves with it. Locked components, non-placement
+  edits and ambiguous designators are refused with named codes (`PATCH_COMPONENT_LOCKED`,
+  `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
+
 ### Fixed
 - Copper apply DRC mapping (COPPER-MAP, B25-B27): new DRC rows map to the IR members they hit from the native
   row objects (`design.pcb.copper.apply` receipt rows carry `primitives`: kind, net, bounds), so a Track-vs-Pad

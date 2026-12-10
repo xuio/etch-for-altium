@@ -349,6 +349,12 @@ CODES: dict[str, Entry] = {
                                 "previous job; restart the Altium instance (etch --instance-ctl stop, then start) and "
                                 "run the call again"),
     # lengths with units (H170, etch_lengths.py / LengthCore.cs): every length or coordinate input carries a unit
+    "PATCH_COMPONENT_LOCKED": (False, "describe", "the component is locked on the board; unlock it in Altium and pull "
+                               "again, etch never moves a locked component"),
+    "PATCH_FIELD_NOT_WRITABLE": (False, "describe", "a component patch changes only at, rotation and side; undo the "
+                                 "other field edits"),
+    "SELECT_DESIGNATOR_AMBIGUOUS": (False, "describe", "more than one component has this designator; select the one "
+                                    "you mean by its pcb/component/... address"),
     "BARE_LENGTH": (False, "describe", "a length needs a unit: give a string such as '0.25mm' or '10mil' (units nm, um, "
                     "mm, mil, in) or use the field named for its unit (*_nm, *_mil)"),
     "FLOAT_QUANTITY": (False, "describe", "a float is not an exact length; give a string with a unit such as '0.25mm'"),
