@@ -3050,6 +3050,31 @@
       }
     },
     {
+      "action": "pcb.embedded_components.apply",
+      "description": "Set inner placement, embed parts, add cavities",
+      "effect": "write-design",
+      "family": "pcb-construction",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "fault_after": "test-only",
+        "if_hash": "handle",
+        "operations": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.embedded_components.inspect",
+      "description": "Read embedded-component layers, cavities and inner parts",
+      "effect": "read",
+      "family": "pcb-construction",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.enclosure.apply",
       "description": "Apply a pcb.enclosure.plan (plan_sha256 + expected_sha256): add, replace or remove the etch-owned free enclosure bodies with backup, rollback and a forced close/reopen re-plan that must be empty; other bodies are never touched.",
       "effect": "write-design",

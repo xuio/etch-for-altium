@@ -149,6 +149,28 @@ CODES: dict[str, Entry] = {
                                   "written (details.component_pads)"),
     "PCB_JUMPERS_APPLY_ROLLED_BACK": (False, None, "the jumper write failed after the backup; the PcbDoc was restored "
                                       "(details.byte_exact, details.rollback.native_code); read details before retrying"),
+    "EMBEDDED_COMPONENTS_INSPECT_MUTATED_FILE": (False, None, _INTERNAL),
+    "EMBEDDED_LAYER_NOT_SIGNAL": (False, None, "the layer is not a signal layer of the stack; use a name from details.signal_layers"),
+    "EMBEDDED_LAYER_NOT_INNER": (False, None, "embedding needs an inner signal layer; top and bottom keep BodyUp/BodyDown"),
+    "EMBEDDED_TARGET_PLACEMENT_NONE": (False, None, "the layer's component placement is None; set it to BodyUp or BodyDown first "
+                                       "(op set_component_placement, earlier in the same call)"),
+    "EMBEDDED_LAYER_HAS_COMPONENTS": (False, None, "components sit on the layer; move them off before setting placement None"),
+    "EMBEDDED_PLACEMENT_INVALID": (False, None, "placement is None, BodyUp or BodyDown"),
+    "EMBEDDED_OPERATIONS_INVALID": (False, None, "operations is 1..64 objects with op set_component_placement, embed_component "
+                                    "or add_cavity and their fields"),
+    "EMBEDDED_FAULT_AFTER_INVALID": (False, None, "fault_after accepts only \"readback\" (rollback canary)"),
+    "EMBEDDED_COMPONENT_NOT_FOUND": (False, None, _FIX_INPUT),
+    "EMBEDDED_COMPONENT_AMBIGUOUS": (False, None, "more than one component has this designator; annotate the board first"),
+    "CAVITY_HEIGHT_INVALID": (False, None, "height_mm must be > 0 and at most the thickest dielectric next to the layer "
+                              "(details.max_height_nm)"),
+    "CAVITY_OUTLINE_INVALID": (False, None, "points_mm needs at least 3 [x, y] points with non-zero area and no self-crossing"),
+    "CAVITY_CREATE_FAILED": (False, None, _INTERNAL),
+    "EMBEDDED_APPLY_READBACK_MISMATCH": (False, None, "the reopened board did not match; the original was restored byte-exactly "
+                                         "(details.native_details.pending); report it with the job id"),
+    "EMBEDDED_APPLY_ROLLED_BACK": (False, None, "the change failed and the original was restored; read details.native_code"),
+    "LAYER_STACK_UNAVAILABLE": (False, None, "the board has no readable layer stack; reopen the PcbDoc and retry"),
+    "COMPONENT_ITERATOR_UNAVAILABLE": (False, None, "Altium returned no group iterator for the component "
+                                       "(details: designator); reopen the PcbDoc and retry"),
     "CODE_CALL_CAP": (False, None, "the script made more etch calls than max_calls allows; batch the reads "
                       "(fewer, larger calls) or raise max_calls"),
     "CODE_SANDBOX_PROTOCOL": (False, None, _INTERNAL),

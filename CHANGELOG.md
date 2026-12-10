@@ -154,6 +154,21 @@ which always share one version number.
 - Pad/via library export (F06-PVLIB3/4): `library.pvlib.export` writes a board's pad/via templates to a new
   `.PvLib` (Altium-native create, `AddTemplate_1`, safe-save, reopen and readback); the source is guarded by
   `if_hash` and must stay byte-identical.
+
+- `pcb.embedded_components.inspect` reports `flipped` per embedded component from the native
+  FlippedOnLayer state or the mirrored designator text (AD26 resets FlippedOnLayer on reopen)
+  (result 1.2.0); MANAGED-API notes that placement round trips are semantic.
+- `pcb.embedded_components.apply` (X03): set inner-layer component placement, embed a component
+  on an inner layer and add a board-level Cavity region; if_hash, refusals before change, save,
+  reopen, empty native re-plan, byte-exact restore on mismatch (`fault_after: "readback"` canary).
+  `embed_component` decides FlipComponent from the placement planned in the same call (an earlier
+  `set_component_placement` counts), not the placement read before it.
+- `pcb.embedded_components` inspect and apply skip internal planes by layer id before the signal-layer
+  test (Altium answers every type test with yes); apply `fault_after` is a test-only param.
+- `pcb.embedded_components.inspect` (X03, read-only): signal-layer component placement, Cavity
+  regions (height, layer, owner, embedded-cavity flag) and components on inner signal layers.
+  Designators are the component's own (unique per channel) with `source_designator` beside them
+  (X03-DESIGNATOR-DUP, result 1.1.0).
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
