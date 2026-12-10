@@ -23,7 +23,8 @@ def test_params_are_validated_before_any_altium_call():
     for code in ("SCH_EXPORT_FORMAT_UNSUPPORTED", "SCH_EXPORT_PATH_NOT_SCHDOC", "SCH_EXPORT_NEEDS_OUTJOB"):
         assert 0 < BODY.index(code) < run, code
     assert '"format", "path", "project_path", "outjob_path", "out_dir", "output_medium", "variant_name"' in BODY
-    assert 'Formats = ["dwg", "dxf"]' in BODY
+    # S18-DWG2: DXF dropped; the output's DWG/DXF choice has no typed or settings route (no record field known).
+    assert 'Formats = ["dwg"]' in BODY
 
 
 def test_route_is_the_outjob_never_a_process_or_dialog():
@@ -44,3 +45,30 @@ def test_schematic_dxf_member_reads_every_sheet_and_matches_its_readback_name():
     assert member["medium"] == "Folder Structure"
     rows = _check(cases=[{"family": "mcad", "type": "schematic-dxf", "natives": ["AutoCAD dwg/dxf Schematic", "AutoCAD SCH", "AutoCAD PCB"]}])["cases"]
     assert rows[0]["same_generator"] == [True, True, False]
+
+
+def test_param_drift_has_no_schematic_export_row():
+    """s18dwg1 gate red: the missing-outjob check read as a listed-rejected outjob_path."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("param_drift_s18", ROOT / "scripts/param_drift.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert [row for row in module.rows() if row[1] == "schematic.export"] == []
+
+
+def test_documents_the_outputer_opens_are_declared_for_the_lifecycle():
+    """S18-DWG-LIVE1 a153c26a: the outputer opened a project document that was not declared
+    (UNEXPECTED_DOCUMENT_OPENED); documents opened by the run under the project folder are leased, so
+    reconciliation closes them as job-owned."""
+    run = BODY.index("OutJobActions.Run(")
+    assert BODY.index("var openBefore = OpenDocumentPaths(client)") < run
+    lease = BODY.index("AutomationModule.LeaseDocumentPaths(")
+    assert lease > run and "OpenDocumentPaths(client)" in BODY[run:lease]
+    assert "finally" in BODY[run:lease + 200]
+    assert "IsUnder(path, projectFolder)" in BODY
+
+
+def test_dwg_header_is_checked_before_the_entity_readback():
+    assert "SCH_EXPORT_NOT_DWG" in BODY and "AcadVersion(" in BODY
+    assert BODY.index("SCH_EXPORT_NOT_DWG") < BODY.index("NativeDxfImport.ReadContent")
+    assert "acad_version" in BODY

@@ -90,10 +90,10 @@ def schematic_export(
     *,
     format: str,
     out_dir: str,
-    outjob_path: str,
     output_medium: str,
     path: str,
-    project_path: str,
+    outjob_path: str = ...,
+    project_path: str = ...,
     variant_name: str = ...,
 ) -> dict[str, Any]:
-    """SchDoc to DWG/DXF via a project OutJob"""
+    """SchDoc to DWG via a project OutJob"""

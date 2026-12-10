@@ -5207,7 +5207,7 @@
     },
     {
       "action": "schematic.export",
-      "description": "SchDoc to DWG/DXF via a project OutJob",
+      "description": "SchDoc to DWG via a project OutJob",
       "effect": "read",
       "family": "import-export",
       "maturity": "available-native-guarded",
