@@ -53,7 +53,13 @@ internal static class WorkspaceStateActions
             });
         if ((fresh["blockers"]?.AsArray().Count ?? 0) != 0)
             throw new ApiException(409, "WORKSPACE_PLAN_BLOCKED", "Workspace plan has blockers.", fresh["blockers"]?.DeepClone());
-        var attribution = ApprovalAttributionActions.Require(parameters, fresh);
+        var desired = DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot);
+        // Candidate-target rule (as design.pcb.apply, ServerConfig.IsCandidateOrDaily): a workspace whose own path and every
+        // desired member project path lie below <work root>\canaries\ or the daily work root, never below a release root,
+        // applies without the sealed approval and attribution ledger when no approval is supplied; the receipt says
+        // approval=candidate-target. Any other target (or a supplied approval) keeps the sealed route unchanged.
+        var candidateTarget = !ApprovalAttributionActions.InComposite && !parameters.TryGetProperty("approval_path", out _) && ServerConfig.IsCandidateOrDaily(input.Path) && MemberPaths(desired).All(CandidateMember);
+        var attribution = candidateTarget ? null : ApprovalAttributionActions.Require(parameters, fresh);
         var existed = File.Exists(input.Path);
         var nativeBefore = existed ? QualifiedHash(input.Path) : null;
         if (nativeBefore != fresh["native_sha256"]?.GetValue<string>())
@@ -62,10 +68,17 @@ internal static class WorkspaceStateActions
                 expected = fresh["native_sha256"]?.GetValue<string>(),
                 actual = nativeBefore
             });
-        var desired = DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot);
         var projectHashes = MemberHashes(desired);
         var active = LiveWorkspace();
         var activePathBefore = active.DM_WorkspaceFullPath();
+        // OPERATOR_WORKSPACE_UNSAVED (P10-FIX1 ruling): an operator workspace without its own file on disk has no original
+        // path to reopen, and restoring from the journal backup copy would leave that copy as Altium's current workspace.
+        // Refused here, before the job's first write (journal directory, backups, staged input, operator export).
+        if (OperatorWorkspaceUnsaved(activePathBefore))
+            throw new ApiException(409, "OPERATOR_WORKSPACE_UNSAVED", "The current Altium workspace has no saved file; save or reopen a workspace file before design.workspace.apply.", new
+            {
+                active_workspace_has_path = !string.IsNullOrWhiteSpace(activePathBefore)
+            });
         var focusedBefore = IWorkspaceHelper.DM_FocusedDocument((EDP.IWorkspace)(object)active)?.DM_FullPath();
         var focusedRestoreEligible = IsAllowedFocusPath(focusedBefore);
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
@@ -82,6 +95,13 @@ internal static class WorkspaceStateActions
         var operatorVerify = journalPath + ".operator-workspace.verify.DsnWrk";
         active.Export_ToFile(operatorBackup);
         var operatorHash = QualifiedHash(operatorBackup);
+        // The operator workspace is reopened from its ORIGINAL file (WORKSPACE-APPLY-OPERATOR-RESTORE): importing the backup
+        // copy would make the copy Altium's current workspace (process-local filename under out_dir) and leave the original
+        // reported as closed by the job lifecycle. The backup copy is the content reference only, and the restore source
+        // when that file changed during the job (no file on disk is refused above: OPERATOR_WORKSPACE_UNSAVED).
+        var operatorOriginal = OperatorOriginalPath(activePathBefore, journalPath, input.Path);
+        var operatorOriginalHash = operatorOriginal is null ? null : QualifiedHash(operatorOriginal);
+        var operatorSource = () => operatorOriginal is not null && QualifiedHash(operatorOriginal) == operatorOriginalHash ? operatorOriginal : operatorBackup;
         var journal = new JsonObject { { "schema", "org.etch.workspace-transaction-journal" }, { "version", DesignMerkle.Version }, { "status", "prepared" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "native_existed_before", existed }, { "backup_path", existed ? backup : null }, { "staged_native_input", staged }, { "candidate_saved_evidence", candidateSaved }, { "candidate_snapshot_evidence", candidateSnapshot }, { "operator_workspace_backup", operatorBackup }, { "operator_workspace_sha256", operatorHash }, { "active_workspace_path_before", activePathBefore }, { "focused_document_before", focusedBefore }, { "focused_document_restore_eligible", focusedRestoreEligible }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
         Stamp(journalPath, journal);
         var setters = 0;
@@ -101,14 +121,14 @@ internal static class WorkspaceStateActions
             journal["candidate_saved_sha256"] = QualifiedHash(candidateSaved);
             Stamp(journalPath, journal);
             Setter(ref setters, faultAfter, "after-native-save");
-            operatorWorkspaceSerializationNormalized |= RestoreOperator(active, operatorBackup, operatorVerify, operatorHash);
+            operatorWorkspaceSerializationNormalized |= RestoreOperator(active, operatorSource(), operatorBackup, operatorVerify, operatorHash, operatorOriginal);
             journal["native_stage"] = "operator-restored-after-save";
             Stamp(journalPath, journal);
             active.Import_FromFile(input.Path, false);
             journal["native_stage"] = "candidate-reopened";
             journal["reopened_loaded_project_count"] = active.DM_ProjectCount();
             Stamp(journalPath, journal);
-            operatorWorkspaceSerializationNormalized |= RestoreOperator(active, operatorBackup, operatorVerify, operatorHash);
+            operatorWorkspaceSerializationNormalized |= RestoreOperator(active, operatorSource(), operatorBackup, operatorVerify, operatorHash, operatorOriginal);
             journal["native_stage"] = "operator-restored-after-reopen";
             journal["active_workspace_path_after_restore"] = active.DM_WorkspaceFullPath();
             Stamp(journalPath, journal);
@@ -133,14 +153,18 @@ internal static class WorkspaceStateActions
             if (changed.Length != 0)
                 throw new ApiException(422, "WORKSPACE_MEMBER_PROJECT_CHURN", "Workspace apply changed member project bytes.", changed);
             var focusedRestored = RestoreFocus(client, focusedRestoreEligible ? focusedBefore : null);
-            var receipt = new JsonObject { { "schema", "org.etch.workspace-apply-receipt" }, { "version", DesignMerkle.Version }, { "status", "converged" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "native_sha256_after", QualifiedHash(input.Path) }, { "created", !existed }, { "second_plan_hash", second["content_hash"]?.DeepClone() }, { "second_plan_empty", true }, { "member_project_hashes_unchanged", true }, { "member_project_count", projectHashes.Count }, { "operator_workspace_temporarily_mutated", true }, { "operator_workspace_content_restored", true }, { "operator_workspace_serialization_normalized", operatorWorkspaceSerializationNormalized }, { "operator_workspace_sha256", operatorHash }, { "operator_workspace_runtime_path_before", activePathBefore }, { "operator_workspace_runtime_path_after", active.DM_WorkspaceFullPath() }, { "focused_document_before", focusedBefore }, { "focused_document_restored", focusedRestored }, { "focused_document_restore_skipped", focusedBefore is not null && !focusedRestoreEligible }, { "native_flow", "live IWSM_Workspace.Export_ToFile backup -> Import_FromFile/Export_ToFile candidate -> backup restore -> Import_FromFile reopen -> backup restore" }, { "setter_count", setters }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
-            ApprovalAttributionActions.Attach(receipt, attribution);
+            var receipt = new JsonObject { { "schema", "org.etch.workspace-apply-receipt" }, { "version", DesignMerkle.Version }, { "status", "converged" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "native_sha256_after", QualifiedHash(input.Path) }, { "created", !existed }, { "second_plan_hash", second["content_hash"]?.DeepClone() }, { "second_plan_empty", true }, { "member_project_hashes_unchanged", true }, { "member_project_count", projectHashes.Count }, { "operator_workspace_temporarily_mutated", true }, { "operator_workspace_content_restored", true }, { "operator_workspace_serialization_normalized", operatorWorkspaceSerializationNormalized }, { "operator_workspace_sha256", operatorHash }, { "operator_workspace_runtime_path_before", activePathBefore }, { "operator_workspace_runtime_path_after", active.DM_WorkspaceFullPath() }, { "operator_workspace_reopened_at_original_path", operatorOriginal is not null && string.Equals(Path.GetFullPath(active.DM_WorkspaceFullPath() ?? ""), operatorOriginal, StringComparison.OrdinalIgnoreCase) }, { "focused_document_before", focusedBefore }, { "focused_document_restored", focusedRestored }, { "focused_document_restore_skipped", focusedBefore is not null && !focusedRestoreEligible }, { "native_flow", "live IWSM_Workspace.Export_ToFile backup -> Import_FromFile/Export_ToFile candidate -> operator reopen at original path (backup copy only if no original) -> Import_FromFile reopen -> operator reopen at original path" }, { "setter_count", setters }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+            if (attribution is not null)
+                ApprovalAttributionActions.Attach(receipt, attribution);
+            else
+                receipt["approval"] = "candidate-target";
             Stamp(receiptPath, receipt);
             journal["status"] = "complete";
             journal["receipt_path"] = receiptPath;
             journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             Stamp(journalPath, journal);
-            ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
+            if (attribution is not null)
+                ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
             return new
             {
                 status = "converged",
@@ -166,7 +190,7 @@ internal static class WorkspaceStateActions
         {
             try
             {
-                operatorWorkspaceSerializationNormalized |= RestoreOperator(active, operatorBackup, operatorVerify, operatorHash);
+                operatorWorkspaceSerializationNormalized |= RestoreOperator(active, operatorSource(), operatorBackup, operatorVerify, operatorHash, operatorOriginal);
                 if (existed)
                     File.Copy(backup, input.Path, true);
                 else if (File.Exists(input.Path))
@@ -209,9 +233,28 @@ internal static class WorkspaceStateActions
         }
     }
 
-    private static bool RestoreOperator(IWSM_Workspace workspace, string backup, string verify, string expected)
+    /// <summary>True when the current workspace has no rooted path with a file on disk (an unsaved/default workspace).</summary>
+    internal static bool OperatorWorkspaceUnsaved(string? activePath)
     {
-        workspace.Import_FromFile(backup, true);
+        return string.IsNullOrWhiteSpace(activePath) || !Path.IsPathRooted(activePath) || !File.Exists(activePath);
+    }
+    /// <summary>The operator workspace's own file when it exists on disk and is neither the target nor a journal artefact;
+    /// else null (restore then falls back to the backup copy).</summary>
+    internal static string? OperatorOriginalPath(string? activePath, string journalPath, string targetPath)
+    {
+        if (string.IsNullOrWhiteSpace(activePath) || !Path.IsPathRooted(activePath) || !File.Exists(activePath))
+            return null;
+        var full = Path.GetFullPath(activePath);
+        if (string.Equals(full, Path.GetFullPath(targetPath), StringComparison.OrdinalIgnoreCase)
+            || full.StartsWith(Path.GetFullPath(journalPath) + ".", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return full;
+    }
+    private static bool RestoreOperator(IWSM_Workspace workspace, string source, string backup, string verify, string expected, string? original)
+    {
+        workspace.Import_FromFile(source, true);
+        if (original is not null && source == original && !string.Equals(Path.GetFullPath(workspace.DM_WorkspaceFullPath() ?? ""), original, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(422, "OPERATOR_WORKSPACE_PATH_DRIFT", "Native operator workspace reopen did not return to its original path.");
         workspace.Export_ToFile(verify);
         if (FileSha256.Matches(expected, QualifiedHash(verify)))
             return false;
@@ -266,6 +309,8 @@ internal static class WorkspaceStateActions
         if (faultAfter == stage || faultAfter == "after-first-setter" && count == 1)
             throw new ApiException(422, "WORKSPACE_FAULT_INJECTED", stage);
     }
+    private static IEnumerable<string> MemberPaths(JsonObject collections) => collections.SelectMany(pair => pair.Value?.AsArray().OfType<JsonObject>() ?? []).Where(value => value["resource_type"]?.GetValue<string>() == "member").Select(value => value["spec"]?["project_path"]?.GetValue<string>() ?? "");
+    private static bool CandidateMember(string path) => Path.IsPathRooted(path) && ServerConfig.IsCandidateOrDaily(path);
     private static Dictionary<string, string> MemberHashes(JsonObject collections) => collections.SelectMany(pair => pair.Value?.AsArray().OfType<JsonObject>() ?? []).Where(value => value["resource_type"]?.GetValue<string>() == "member").Select(value => value["spec"]?["project_path"]?.GetValue<string>() ?? "").Where(File.Exists).ToDictionary(value => value, QualifiedHash, StringComparer.OrdinalIgnoreCase);
     private static InputsValue Inputs(JsonElement parameters)
     {

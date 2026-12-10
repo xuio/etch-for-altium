@@ -157,7 +157,7 @@ def test_effect_counts_and_old_mutating_flag_differences_are_the_reviewed_ones()
               if (row["effect"] == "read") == row["mutating"]}
     assert differ == {"plan.approve", "plan.reject", "system.upgrade_gate.accept_canary", "system.upgrade_gate.run",
                       "design.show", "workspace.open_project", "workspace.close_document", "workspace.close_documents",
-                      "workspace.show_document", "system.worker.reload", "system.fault_canary",
+                      "workspace.project_group.import", "workspace.show_document", "system.worker.reload", "system.fault_canary",
                       # They write a report, bundle or captures on the host by default
                       "schematic.refresh", "schematic.project.refresh", "schematic.check", "pcb.drc",
                       "library.report",

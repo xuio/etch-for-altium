@@ -82,6 +82,16 @@ which always share one version number.
   reopens and verifies every target (`ROUND_READBACK_MISMATCH`); any failure restores the backup byte-exactly
   (`ROUND_APPLY_ROLLED_BACK`, else `ROLLBACK_FAILED`). Receipt `out_dir/round-receipt.json`. Fault hook also via
   `ETCH_FAULT_ROUND_AFTER_SAVE=1`. Core `SchCoordRoundCore.Decide/Verify/Restore` unit-tested; not live-proven.
+
+- Project groups open and save natively: `workspace.project_group.import` (`path` to a saved `.DsnWrk`;
+  409 `PROJECT_GROUP_UNSAVED_CHANGES` when an open document or the current workspace has unsaved changes; reads back
+  the current workspace path and members) and `workspace.project_group.export` (`out_path`, optional `if_hash` of the
+  current workspace file; 409 `PROJECT_GROUP_HASH_STALE` / `PROJECT_GROUP_OUT_EXISTS`; native export, reopen, and
+  member readback, 422 `PROJECT_GROUP_READBACK_MISMATCH`). Both use `IWSM_Workspace.Import_FromFile`/`Export_ToFile`.
+  `if_hash` matches with or without the `sha256:` prefix. Both report the previous and the new `.DsnWrk` in
+  `resource_actuals.document_paths`; the job lifecycle expects exactly those to close / stay open (new lease
+  ownership `job-retained-workspace`), any other close or open still fails `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`.
+
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
@@ -263,6 +273,20 @@ which always share one version number.
   (DRILL-PAIR-REMOVE-USED): `409 DRILL_PAIR_IN_USE` lists each such pair and its `via_count`. AD26 re-creates the
   pair of every used span on save, so the removal used to fail only at readback (`DRILL_PAIR_READBACK_MISMATCH`,
   rolled back).
+- `design.workspace.apply` follows the candidate-target rule of `design.pcb.apply` (P10-EXEMPT1): without
+  `approval_path`, outside a composite, a DsnWrk whose own path and every desired member project path are
+  candidates (canaries or the daily work root, never a release root, no reparse segment) applies with no sealed
+  approval (receipt `approval: "candidate-target"`, no attribution ledger entry). Any other target, a relative or
+  empty member path, or a supplied approval keeps the sealed route unchanged.
+- `design.workspace.apply` reopens the operator workspace at its original path (P10-FIX1,
+  WORKSPACE-APPLY-OPERATOR-RESTORE): the copy under the journal directory is a content backup only (restore source
+  only when the original has no file or changed during the job); a reopen that lands elsewhere fails
+  `OPERATOR_WORKSPACE_PATH_DRIFT`; receipt `operator_workspace_reopened_at_original_path`. The job lifecycle declares
+  `.dsnwrk` documents, and `workspace.inspect` reports `workspace_path` (below a work root only) and
+  `workspace_in_work_root`.
+- `design.workspace.apply` refuses an operator workspace without its own file on disk (P10-FIX2):
+  `OPERATOR_WORKSPACE_UNSAVED` (409) before any change, instead of restoring from the journal backup copy and
+  leaving that copy as Altium's current workspace.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

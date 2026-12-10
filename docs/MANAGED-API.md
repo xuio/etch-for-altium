@@ -4184,6 +4184,19 @@ The variant chain uses the same helper with its own code,
 | design.pcb ledger | `design.pcb.plan`, `design.pcb.apply` | `approval_ledger_path` | The file is unreadable or corrupt, or the ledger contract fails | 404 `APPROVAL_LEDGER_NOT_FOUND` (missing file), 422 `JSON_DOCUMENT_INVALID` (parseable non-object) |
 | Plan lifecycle | `plan.review`, `plan.approve`, `plan.reject` | `plan_path`, `review_path`, `assertion_path` | Any of these files is missing, unreadable, corrupt or non-object | 422 `DOCUMENT_SCHEMA_INVALID`, 409 `DOCUMENT_HASH_STALE`, 422 `PLAN_SHAPE_INVALID`, 409 `PLAN_REVIEW_STALE`, the assertion-contract codes (403) |
 
+`design.workspace.apply` follows the candidate-target rule of `design.pcb.apply`: without
+`approval_path` (and outside a composite) a DsnWrk whose own path and every desired member
+`project_path` are candidate targets applies with no sealed approval (receipt
+`approval: "candidate-target"`). A relative or empty member path is no candidate; any other
+target keeps the generic channel above.
+
+`design.workspace.apply` reopens the operator workspace from its own file (never from the
+journal's `.operator-workspace.DsnWrk` backup copy, which is used only when the original
+changed during the job); `OPERATOR_WORKSPACE_PATH_DRIFT` (422) when the reopen lands on
+another path. An operator workspace with no file on disk (unsaved/default) is refused before
+any change with `OPERATOR_WORKSPACE_UNSAVED` (409). `workspace.inspect` reports Altium's current workspace as `workspace_path` when it
+lies below a work root (else null) and `workspace_in_work_root`.
+
 Ordering: every generic-channel apply runs a plan-independent preflight
 first. The preflight reads both files and checks the stamp, decision and
 ledger shape. It runs before the action takes its provider lock, resolves or
@@ -6081,3 +6094,20 @@ if not empty). Refusals: `MECHANICAL_LAYER_NOT_FOUND`, `MECHANICAL_LAYER_NOT_CRE
 configuration) are not part of this action: they are `layer-set` resources of `design.pcb` (pull/plan/apply). A layer
 given a `mlAssemblyTop`/`mlAssemblyBottom` kind is what `pcb.assembly_designators.apply` finds when no `layer_top` /
 `layer_bottom` is named.
+
+## Project groups (`workspace.project_group.import`, `workspace.project_group.export`)
+
+Both actions work on the live native workspace (`IWSM_Workspace`): no click input, no text writes.
+
+`workspace.project_group.import` `{path}` opens a saved `.DsnWrk` as Altium's current workspace
+(`Import_FromFile(path, true)`), then checks `DM_WorkspaceFullPath` equals `path` and returns `members`
+(member project paths, sorted). It refuses with 409 `PROJECT_GROUP_UNSAVED_CHANGES` (`unsaved` lists them) when an
+open document is modified, the current workspace has no saved file, or its live members differ from its file.
+Other codes: 400 `PROJECT_GROUP_PATH_REQUIRED` / `PROJECT_GROUP_EXTENSION_INVALID`, 404 `PROJECT_GROUP_NOT_FOUND`,
+422 `PROJECT_GROUP_OPEN_PATH_DRIFT`, 500 `PROJECT_GROUP_MUTATED_FILE` (the file's bytes changed during the open).
+
+`workspace.project_group.export` `{out_path, if_hash?}` writes the current workspace with `Export_ToFile(out_path)`,
+reopens it with `Import_FromFile(out_path, true)` (it becomes the current workspace: Save As semantics) and compares
+path and members with the state before. `if_hash` is the sha256 of the current workspace file; a mismatch is 409
+`PROJECT_GROUP_HASH_STALE`. An existing `out_path` is refused (409 `PROJECT_GROUP_OUT_EXISTS`) unless it is the
+current workspace and `if_hash` is given. Readback differences are 422 `PROJECT_GROUP_READBACK_MISMATCH`.

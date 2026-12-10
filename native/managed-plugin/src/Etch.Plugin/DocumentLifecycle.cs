@@ -242,7 +242,8 @@ internal sealed class DocumentLifecycleSession
                 }
                 continue;
             }
-            var intentionalRelease = !present && (_job.Action is "workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path) || resourceActuals.ReleasedHashes.Contains(initial.ResourceHash));
+            var intentionalRelease = !present && (((_job.Action is "workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path) || resourceActuals.ReleasedHashes.Contains(initial.ResourceHash)))
+                || DocumentLifecycleCore.WorkspaceSwitchExpected(_job.Action, initial.Path, resourceActuals.DocumentPaths));
             var ownership = stale ? "stale" : present ? (IsRetained(initial.Path) ? "operator-retained" : "operator-inherited") : intentionalRelease ? "operator-released-closed" : "unexpected-closed";
             leases.Add(new(initial, ownership));
             // Already warm and still open: a successful job of the same project (e.g. an ECO that
@@ -267,6 +268,12 @@ internal sealed class DocumentLifecycleSession
             if (IsRetained(state.Path))
             {
                 leases.Add(new(state, "operator-retained"));
+                continue;
+            }
+            // P10-WSOPEN3: the project group a workspace.project_group.import/export switched to stays the live workspace.
+            if (DocumentLifecycleCore.WorkspaceSwitchExpected(_job.Action, state.Path, resourceActuals.DocumentPaths))
+            {
+                leases.Add(new(state, "job-retained-workspace"));
                 continue;
             }
             if (_retainedNativeDependencies.Contains(state.Path))
@@ -352,7 +359,8 @@ internal sealed class DocumentLifecycleSession
                 leases.Add(new(state, "operator-retained"));
         }
         var final = NativeDocuments(_client);
-        var remainingOwned = final.Values.Where(value => !_initial.ContainsKey(value.Key) && !IsRetained(value.Path) && !_retainedNativeDependencies.Contains(value.Path) && !DocumentHandoff.Store.Holds(value.Path)).ToArray();
+        var remainingOwned = final.Values.Where(value => !_initial.ContainsKey(value.Key) && !IsRetained(value.Path) && !_retainedNativeDependencies.Contains(value.Path) && !DocumentHandoff.Store.Holds(value.Path)
+            && !DocumentLifecycleCore.WorkspaceSwitchExpected(_job.Action, value.Path, resourceActuals.DocumentPaths)).ToArray();
         _job.TimingsMs["lifecycle_finish_reconcile_and_final_census"] = Math.Round(timer.Elapsed.TotalMilliseconds, 3);
         timer.Restart();
         foreach (var value in remainingOwned)

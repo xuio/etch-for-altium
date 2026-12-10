@@ -115,6 +115,8 @@ internal static class ManagedActions
         "workspace.inspect" => NoParams(parameters, "workspace.inspect", WorkspaceActions.Inspect),
         "workspace.show_document" => WorkspaceActions.ShowDocument(client, parameters),
         "workspace.open_project" => WorkspaceActions.OpenProject(client, parameters),
+        "workspace.project_group.import" => WorkspaceProjectGroupActions.Open(client, parameters),
+        "workspace.project_group.export" => WorkspaceProjectGroupActions.Save(client, parameters),
         "pcb.geometry.distance" => GeometryDistanceActions.Distance(client, parameters),
         "pcb.collision.check" => PcbCollisionActions.Check(client, parameters),
         "design.show" => ShowActions.Show(client, parameters),

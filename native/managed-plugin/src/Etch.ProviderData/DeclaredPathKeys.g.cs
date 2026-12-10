@@ -82,6 +82,7 @@ public static partial class DeclaredPathKeys
         "observed_catalog_path",
         "observed_path",
         "out_dir",
+        "out_path",
         "outjob_path",
         "output_directory",
         "output_path",

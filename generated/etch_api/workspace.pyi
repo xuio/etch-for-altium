@@ -1,4 +1,4 @@
-"""etch API stubs, family workspace (14 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family workspace (16 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -104,6 +104,16 @@ def workspace_inspect() -> dict[str, Any]:
 # workspace.open_project  effect=write-host
 def workspace_open_project(*, project_path: str, compile: bool = True) -> dict[str, Any]:
     """Open a project the way an operator does (shown, schematic and PCB documents loaded, optionally compiled) and keep it..."""
+
+
+# workspace.project_group.export  effect=write-design
+def workspace_project_group_export(*, if_hash: str = ..., out_path: str = ...) -> dict[str, Any]:
+    """Save the current project group to a new .DsnWrk (or in place with if_hash) natively, reopen and read back path and..."""
+
+
+# workspace.project_group.import  effect=write-host
+def workspace_project_group_import(*, path: str = ...) -> dict[str, Any]:
+    """Open a saved project group (.DsnWrk) as the current workspace natively; refuses unsaved changes; reads back path and..."""
 
 
 # workspace.save_manually_edited_sheet  effect=write-design

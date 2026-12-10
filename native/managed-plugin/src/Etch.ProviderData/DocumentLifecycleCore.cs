@@ -66,7 +66,7 @@ public static class DocumentLifecycleCore
         {
             _ = Required(lease, "resource_hash");
             var ownership = Required(lease, "ownership");
-            if (ownership is not ("operator-inherited" or "operator-released-closed" or "job-owned-closed" or "operator-retained" or "job-retained-native-dependency" or "unexpected-closed" or "unexpected-blocked" or "stale" or OpenedModifiedDiscarded or "job-kept-open-for-next-queued-job"))
+            if (ownership is not ("operator-inherited" or "operator-released-closed" or "job-owned-closed" or "operator-retained" or "job-retained-native-dependency" or "job-retained-workspace" or "unexpected-closed" or "unexpected-blocked" or "stale" or OpenedModifiedDiscarded or "job-kept-open-for-next-queued-job"))
                 throw new InvalidDataException("unknown document ownership: " + ownership);
         }
         if (status == "passed")
@@ -241,6 +241,27 @@ public static class DocumentLifecycleCore
         if (Long(value, name) <= 0)
             throw new InvalidDataException(name + " must be positive");
     }
+
+    /// <summary>Lower-case hex of a SHA-256 with an optional "sha256:" prefix stripped (trimmed); null when empty.</summary>
+    public static string? NormalizeSha256(string? value)
+    {
+        var text = value?.Trim().ToLowerInvariant();
+        if (text is not null && text.StartsWith("sha256:", StringComparison.Ordinal))
+            text = text["sha256:".Length..];
+        return string.IsNullOrEmpty(text) ? null : text;
+    }
+
+    /// <summary>Two SHA-256 values match after NormalizeSha256 on both sides (prefixed or not); a missing side never matches.</summary>
+    public static bool Sha256Equal(string? left, string? right) =>
+        NormalizeSha256(left) is { } normalized && normalized == NormalizeSha256(right);
+
+    /// <summary>workspace.project_group.import/export switch the live workspace: the previous .DsnWrk closing and the
+    /// new one staying open are expected, but only for the exact .DsnWrk paths the action reports in
+    /// resource_actuals.document_paths; any other close/open stays a lifecycle finding.</summary>
+    public static bool WorkspaceSwitchExpected(string? action, string? path, IEnumerable<string> reportedPaths) =>
+        action is "workspace.project_group.import" or "workspace.project_group.export"
+        && !string.IsNullOrWhiteSpace(path) && path.EndsWith(".DsnWrk", StringComparison.OrdinalIgnoreCase)
+        && reportedPaths.Contains(path, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Job end, per open document: an owned file-backed document may go to the queued-job handoff unless it is
     /// a recorded job open that is modified now (a recorded open that is still unmodified is kept like any owned one).</summary>
