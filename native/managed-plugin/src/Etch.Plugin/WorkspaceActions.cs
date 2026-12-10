@@ -716,8 +716,13 @@ internal static class WorkspaceActions
         var focusedDocument = IWorkspaceHelper.DM_FocusedDocument(workspace);
         var focusedProjectPath = focusedProject?.DM_ProjectFullPath();
         var focusedDocumentPath = focusedDocument?.DM_FullPath();
+        // Altium's current workspace (DsnWrk): its path only below a granted work root (an operator workspace elsewhere
+        // stays private, like outside projects), so a job artefact left as the current workspace is visible.
+        var workspacePath = ((WS_Interfaces.IWSM_Workspace)(object)dxpWorkspace).DM_WorkspaceFullPath();
         return new
         {
+            workspace_path = EtchPaths.IsInWorkRoot(workspacePath) ? workspacePath : null,
+            workspace_in_work_root = EtchPaths.IsInWorkRoot(workspacePath),
             project_count = projects.Count,
             outside_work_root_project_count = outsideWorkRoot,
             focused_project = EtchPaths.IsInWorkRoot(focusedProjectPath) ? focusedProjectPath : null,

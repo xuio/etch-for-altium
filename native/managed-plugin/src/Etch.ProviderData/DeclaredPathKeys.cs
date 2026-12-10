@@ -38,7 +38,7 @@ public static partial class DeclaredPathKeys
 
     /// <summary>Document extensions the job lifecycle's start snapshot treats as declared documents.</summary>
     public static readonly string[] LifecycleDocumentExtensions =
-        [".schdoc", ".schlib", ".pcbdoc", ".pcblib", ".prjpcb", ".libpkg", ".outjob", ".cam", ".camdoc", ".pcbdwf", ".mbsdoc"];
+        [".schdoc", ".schlib", ".pcbdoc", ".pcblib", ".prjpcb", ".libpkg", ".outjob", ".cam", ".camdoc", ".pcbdwf", ".mbsdoc", ".dsnwrk"];
 
     /// <summary>The documents a job's lifecycle snapshot declares: every string under a key containing "path" whose
     /// extension is a document kind, through <paramref name="requireAllowed"/> (throws on refusal). A value the action
