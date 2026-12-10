@@ -128,9 +128,9 @@ internal static class CmpLibCreateCore
                 throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": " + error.Message);
             }
             if (!saved)
-                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": SaveToFile returned false");
+                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_FAILED", target + ": the native save returned false");
             if (!File.Exists(temp))
-                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_NO_FILE", target + ": SaveToFile returned true but wrote no file at " + temp);
+                throw new ApiException(422, "LIBRARY_CMPLIB_SAVE_NO_FILE", target + ": the native save returned true but wrote no file at " + temp);
             var actual = readBack(temp)
                 ?? throw new ApiException(422, "LIBRARY_CMPLIB_LOAD_FAILED", "the saved library did not load back: " + target);
             var difference = Difference(requested, actual);
@@ -161,8 +161,8 @@ internal static class CmpLibCreateCore
         {
             status = "created", path = target, sha256, bytes, components = requested.Count,
             parameters = requested.Sum(spec => spec.Parameters.Count), readback = true, if_absent = true,
-            route = "cmplib_manager_detached_set",
-            authority = "AD26 ComponentLib.IComponentSet.SaveToFile on a detached set; reloaded with LoadFromFile on a fresh set and compared before an atomic move (no overwrite)"
+            route = "cmplib_manager_document",
+            authority = "AD26 ComponentLib.IComponentLibraryManager.CreateComponentLibrary(temp) + SetComponentSet + IServerDocument.DoSafeChangeFileNameAndSave(temp), document closed; reloaded with LoadFromFile on a fresh set and compared before an atomic move (no overwrite)"
         };
     }
 }

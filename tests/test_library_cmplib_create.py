@@ -39,7 +39,7 @@ def test_cmplib_create_mcp_entry_and_example() -> None:
 
 def test_cmplib_create_uses_only_the_approved_route() -> None:
     action = ACTION_FILE.read_text(encoding="utf-8")
-    for member in ("CreateComponentSet()", "SaveToFile(temp)", "LoadFromFile(temp)", "DestroyAbstractObject(set)",
+    for member in ("CreateComponentSet()", "LoadFromFile(temp)", "DestroyAbstractObject(set)",
                    "CreateComponentDefinition()", "SetId(spec.Id)", "SetParentGroup(top)", "CreateRequiredParameter()",
                    "SetParameterName(name)", "CreateParameter()", "SetRequiredParameter(requiredParameter)", "SetValue(value)",
                    "RequireAllowedPath(raw)", 'JsonFields.Only(parameters, "library.cmplib.create.apply params"'):
@@ -47,7 +47,7 @@ def test_cmplib_create_uses_only_the_approved_route() -> None:
     for banned in ("SetVaultGUID", "SetVaultName", "SetFolderGUID", "SetLifecycleDefinitionGUID", "SetRevisionNamingSchemeGUID",
                    "SetTemplate", "LoadComponentTemplate", "GenerateItemNames", "GetItemNameGenerator",
                    "DownloadWithReplacementComponentLinks", "RunCreateComponentDialog", "SetItemHRID", "SetRevision",
-                   "SetReservationResult", "SetSourceVaultGUID", "CreateComponentLibrary(", "DoFileSave", "ActionDialogPolicy",
+                   "SetReservationResult", "SetSourceVaultGUID", "DoFileSave", "SaveToFile(", "ActionDialogPolicy",
                    "File.Delete", "File.Move", "overwrite: true"):
         assert banned not in action, banned
 
@@ -73,12 +73,27 @@ def test_cmplib_create_codes_declared() -> None:
 
 
 def test_cmplib_create_save_outcomes_split() -> None:
-    """CMPLIB-SAVE1: SaveToFile returning false and returning true without a file are two codes; the temp name is
+    """CMPLIB-SAVE1: the native save returning false and returning true without a file are two codes; the temp name is
     plain (no extra dots) and named in the no-file message so a misplaced file can be searched for."""
     core = CORE_FILE.read_text(encoding="utf-8")
     assert re.search(r'if \(!saved\)\s*throw new ApiException\(422, "LIBRARY_CMPLIB_SAVE_FAILED"', core)
     assert re.search(r'if \(!File\.Exists\(temp\)\)\s*throw new ApiException\(422, "LIBRARY_CMPLIB_SAVE_NO_FILE"[^;]*temp', core)
     assert ".etch-tmp-" not in core and '"etchtmp"' in core
+
+
+def test_cmplib_create_document_route_names_saves_and_closes() -> None:
+    """CMPLIB-SAVE2 (route b, main 05:25): SaveToFile on a detached set returned false on par3, so the file is written
+    through a component-library document created with an explicit file name, saved under that same name (no Save As),
+    and closed afterwards, also on failure."""
+    action = ACTION_FILE.read_text(encoding="utf-8")
+    core = CORE_FILE.read_text(encoding="utf-8")
+    for member in ("manager.CreateComponentLibrary(temp)", "document.GetComponentSet()", "document.SetComponentSet(set)",
+                   'document.DoSafeChangeFileNameAndSave(temp, "")', "IClientHelper.CloseDocument(client, document)",
+                   "IClientHelper.GetDocumentByPath(client, temp)"):
+        assert member in action, member
+    assert re.search(r"finally\s*\{\s*CloseCreated\(client, document, temp\);", action)
+    assert '"library.cmplib.create.apply" => CmpLibCreateActions.Create(client, parameters)' in (ACTION_FILE.parent / "ManagedActions.cs").read_text(encoding="utf-8")
+    assert "SaveToFile" not in core and "cmplib_manager_document" in core
 
 
 def test_cmplib_create_derived_errors_complete() -> None:
