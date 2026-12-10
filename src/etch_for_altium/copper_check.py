@@ -9,8 +9,9 @@ Classes are named after the native DRC rule kinds so rows compare with a DRC exp
 HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting; DanglingVia has no native twin.
 Pad-to-pad clearance is placement, not copper: skipped unless pad_pairs (pad/pad mask slivers are always checked,
 as natively). Nets with context pads but no copper are UnRoutedNet per context connection. A context
-``rule_enabled`` map (class -> bool) drops the rows of disabled classes. Pad drill sizes are not in the context,
-so hole-to-hole covers vias only. Required clearance for a net pair is the larger of the two nets' gaps (the
+``rule_enabled`` map (class -> bool) drops the rows of disabled classes. Hole-to-hole covers via holes and the
+holes of through-hole pads whose context row carries ``hole_mm`` (round or slot, PADHOLE-H2H); a through-hole pad
+without it (an older context, an obstacle-only pad) is not judged and a note says how many. Required clearance for a net pair is the larger of the two nets' gaps (the
 dominant native rule can only be smaller or equal, so the check never misses a native row on that account)."""
 from __future__ import annotations
 
@@ -165,6 +166,8 @@ def _context(values: list[Any]) -> dict[str, Any]:
         for row in _rows(value.get("pads")):
             sx, sy = _mm(row["size_x"]), _mm(row["size_y"]); x, y = _mm(row["x"]), _mm(row["y"])
             out["pads"][row["pad"]] = _pad(row["pad"], row.get("net"), row["layer"], x, y, sx, sy, row.get("shape"))
+            if "hole_mm" in row and row["layer"] == "Multi-Layer" and row["hole_mm"]:
+                out["pads"][row["pad"]]["drill"] = _pad_hole(row, x, y)
         sizes = {(ref.split(".")[0], p["size"]): p["shape"] for ref, p in out["pads"].items()}
         obstacles = [row for row in _rows(value.get("obstacles")) if row.get("kind") == "pad"]
         seen: dict[str, int] = {}
@@ -203,6 +206,22 @@ def _context(values: list[Any]) -> dict[str, Any]:
         out["planes"].update(value.get("planes") or [])
         out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
     return out
+
+
+def _pad_hole(row, x, y):
+    """The drilled hole of a through-hole pad row as a core + radius (nm): a point for a round (or square) hole, a
+    segment for a slot (hole_width_mm its length, along pad rotation + hole_rotation_deg)."""
+    d = _mm(row["hole_mm"]); half = 0.0
+    if row.get("hole_shape") == "slot" and row.get("hole_width_mm"):
+        half = max(0, _mm(row["hole_width_mm"]) - d) / 2
+    ang = math.radians((row.get("rotation") or 0) + (row.get("hole_rotation_deg") or 0))
+    dx, dy = round(half * math.cos(ang)), round(half * math.sin(ang))
+    return {"core": ("seg", (x - dx, y - dy), (x + dx, y + dy)), "r": d / 2}
+
+
+def _hole(it):
+    """A via's or a through-hole pad's hole as {core, r}, or None (an SMD pad, a pad without hole_mm)."""
+    return {"core": it["core"], "r": it["hole"]} if it["kind"] == "via" else it.get("drill")
 
 
 def _obstacle_shape(row, ref, sx, sy, sizes):
@@ -406,9 +425,13 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                 if need is not None and gap < need:
                     rows.append(_row("Clearance", [a["net"], b["net"]], [a["label"], b["label"]], at, gap, need,
                                      **_named(r)))
-        if a["kind"] == "via" and b["kind"] == "via":
-            (ax, ay), (bx, by) = a["core"][1], b["core"][1]
-            hg = math.hypot(ax - bx, ay - by) - a["hole"] - b["hole"]
+        ha, hb = _hole(a), _hole(b)
+        if ha and hb:  # via/via, via/pad and pad/pad holes (PADHOLE-H2H)
+            hg, hat = _gap(ha, hb)
+            if a["kind"] == "via" and b["kind"] == "via":
+                (ax, ay), (bx, by) = a["core"][1], b["core"][1]
+            else:
+                (ax, ay), (bx, by) = hat, hat
             r = pick("HoleToHoleClearance", a, b) if pick else None
             need = rules["hole_gap_nm"] if pick is None else r.nm("GAP") if r and "GAP" in r.values else None
             if need is not None and hg < need:
@@ -438,6 +461,11 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     rows = [r for r in rows if r["class"] not in disabled]  # the native rule is off: no rows (context rule_enabled)
     stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": len(pads), "pairs_measured": n_pairs}
     notes = list(ctx["notes"])
+    holeless = sorted(p["label"] for p in pads if p["layer"] == "Multi-Layer" and "drill" not in p)
+    if holeless:
+        notes.append(f"HoleToHoleClearance: {len(holeless)} through-hole pads without hole_mm in the context (an older "
+                     f"context or obstacle-only pads): pad holes not judged, vias only: {', '.join(holeless[:12])}"
+                     + (f" (+{len(holeless) - 12} more)" if len(holeless) > 12 else ""))
     if boxed:
         names = sorted(boxed)
         notes.append(f"Clearance: {len(names)} pads known only as obstacle bounding boxes (not in the pads block; "

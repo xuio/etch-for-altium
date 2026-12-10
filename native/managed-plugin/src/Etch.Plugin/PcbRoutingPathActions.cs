@@ -122,9 +122,10 @@ internal static partial class PcbRoutingPathActions
         if (include.Contains("pads"))
         {
             var rows = pads.Where(p => (p.Designator is not null && components.Contains(p.Designator)) || (p.Net is not null && selected.Contains(p.Net) && (components.Count == 0 || parameters.TryGetProperty("nets", out _))))
-                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }).ToArray();
+                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }.Concat(PadHole(p)).ToArray()).ToArray();
             // size_x/size_y: copper extent along the board axes (rotation applied); rotation: absolute pad rotation (degrees).
-            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape"], rows.Take(maxRows), rows.Length);
+            // hole_mm..hole_shape: the drilled hole of a through-hole pad (null on SMD pads), see PadHole.
+            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm", "hole_rotation_deg", "plated", "hole_shape"], rows.Take(maxRows), rows.Length);
             var listed = rows.Select(r => ((string)r[0]!).Split('#')[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var dup = warnings.Where(w => listed.Contains(w.Split(' ')[1])).ToArray();
             if (dup.Length > 0)
@@ -324,6 +325,20 @@ internal static partial class PcbRoutingPathActions
             warnings?.Add($"pad {group.Key} appears {copies.Length} times: refs " + string.Join(", ", copies.Select((r, i) => $"{r.Ref}#{i + 1} ({R(r.XNm)}, {R(r.YNm)})")));
         }
         return rows;
+    }
+
+    /// <summary>The hole columns of a pad row (PADHOLE-H2H): hole_mm = hole diameter (slot width), hole_width_mm = slot length
+    /// (slots only), hole_rotation_deg = hole rotation relative to the pad, plated, hole_shape round/square/slot. All null for a
+    /// pad without a drilled hole (not on the Multi-Layer, as RoomActions.LayerName names it; or hole size 0), so the offline H2H check never judges an SMD pad.</summary>
+    static object?[] PadHole(PadRow p)
+    {
+        var pad = p.Native;
+        var holeNm = Nm(pad.GetState_HoleSize());
+        if (holeNm <= 0 || !string.Equals(p.Layer, "Multi-Layer", StringComparison.Ordinal))
+            return [null, null, null, null, null];
+        var type = pad.Internal_GetState_HoleType().ToString();
+        var shape = type.Contains("Slot", StringComparison.OrdinalIgnoreCase) ? "slot" : type.Contains("Square", StringComparison.OrdinalIgnoreCase) ? "square" : "round";
+        return [R(holeNm), shape == "slot" ? R(Nm(pad.GetState_HoleWidth())) : null, Math.Round(pad.GetState_HoleRotation(), 3), pad.GetState_Plated(), shape];
     }
 
     static long[]? PadBox(List<PadRow> pads, ISet<string> nets, ISet<string> components)

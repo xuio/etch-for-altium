@@ -55,6 +55,10 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- `etch copper check` measures HoleToHoleClearance for pad holes too (PADHOLE-H2H): `pcb.routing.context` pad rows
+  carry `hole_mm` (diameter or slot width), `hole_width_mm` (slot length), `hole_rotation_deg`, `plated` and
+  `hole_shape` (`round`/`square`/`slot`; all null on SMD pads), and the check judges via/pad and pad/pad holes as it
+  did via/via. A context without `hole_mm` keeps the via-only result and notes the through-hole pads not judged.
 - `etch copper check` classifies a track's layer for per-layer Width values by its stack position (first signal
   layer TOPLAYER, last BOTTOMLAYER, n-th inner MIDLAYERn), not by the names "Top Layer"/"Bottom Layer"/"Mid-Layer n"
   (LAYERKEY): boards with user-named signal layers no longer shift every inner index by one.

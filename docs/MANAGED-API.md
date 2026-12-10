@@ -3069,7 +3069,9 @@ with `include_pours`; internal-plane copper is not checked.
 
 `pcb.routing.context` pad rows now carry `size_x`/`size_y` as the copper extent along the board axes (rotation
 applied; for rotations that are not a multiple of 90 degrees, the bounding box of the rotated pad), plus `rotation`
-(absolute, degrees) and `shape` (`round` or `rect`). A pad name used by several pads of one component (for example the
+(absolute, degrees) and `shape` (`round` or `rect`), and the drilled hole of a through-hole pad: `hole_mm` (diameter or
+slot width), `hole_width_mm` (slot length, slots only), `hole_rotation_deg` (relative to the pad), `plated` and
+`hole_shape` (`round`, `square` or `slot`); these five are null on a pad without a hole (SMD). A pad name used by several pads of one component (for example the
 shell or VBUS pads of a USB-C receptacle) gets `#1`, `#2`, ... on every copy in board order (x, then y), and the
 context lists a warning; `etch pcb route plan` refuses the plain ref and names the copies. When a path ends on the
 corner point of another path of its net that a `miter_mm` chamfer removed, the plan moves that end onto the chamfer
