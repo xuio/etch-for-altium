@@ -485,7 +485,8 @@ TOOLS = [
      "byte-exact rollback; writes the last-applied state and a receipt. adopt resolutions change only the IR.",
      "inputSchema": _schema({"path": {"type": "string"}, "plan": {"type": "string"}, "plan_hash": {"type": "string"},
                              "desired": {"type": "string"}, "state": {"type": "string"}, "work_dir": {"type": "string"},
-                             "drc": {"type": "boolean"}, "drc_allowed_new": {"type": "integer"}},
+                             "drc": {"type": "boolean"}, "drc_mode": {"type": "string", "enum": ["report", "gate"]},
+                             "drc_allowed_new": {"type": "integer"}},
                             ["path", "plan", "plan_hash", "desired"])},
     {"name": "etch_cross_probe", "description": "Resolve one hash-bound native sync difference to exact live schematic and PCB objects; optional captures use the resolved UniqueIDs.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "sync_artifact_path": {"type": "string"}, "difference_id": {"type": "string"}, "artifact_path": {"type": "string"}, "capture_directory": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["project_path", "pcb_path", "sync_artifact_path", "difference_id", "artifact_path"])},
     {"name": "etch_process_policy_inspect", "description": "Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without dispatching Altium.", "inputSchema": _schema({"probe_process": {"type": "string"}, "probe_action": {"type": "string"}, "artifact_path": {"type": "string"}})},
@@ -751,7 +752,8 @@ def _etch_apply_copper(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict
     from . import copper_apply
     return copper_apply.apply_files(bridge, arguments["path"], arguments["plan"], arguments["plan_hash"], arguments["desired"],
                                     state=arguments.get("state"), work_dir=arguments.get("work_dir"),
-                                    drc=arguments.get("drc", True), drc_allowed_new=int(arguments.get("drc_allowed_new") or 0))
+                                    drc=arguments.get("drc", True), drc_mode=arguments.get("drc_mode", "report"),
+                                    drc_allowed_new=None if arguments.get("drc_allowed_new") is None else int(arguments["drc_allowed_new"]))
 
 
 def _etch_plan_copper(arguments: dict[str, Any]) -> dict[str, Any]:

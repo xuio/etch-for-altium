@@ -106,11 +106,11 @@ internal static class RouteApplyGuard
             : $"The {what} has {delta.Added.Count} DRC violation(s) the original did not have (the plan declared {allowed}); the original was restored.";
 
     /// <summary>The receipt fields every guarded write reports (copper apply, route apply, via fence).</summary>
-    internal static System.Text.Json.Nodes.JsonObject Receipt(Delta delta, int allowed, int maxViolations) => new()
+    internal static System.Text.Json.Nodes.JsonObject Receipt(Delta delta, int allowed, int maxViolations, int rowLimit = 50) => new()
     {
         ["before"] = delta.Before, ["after"] = delta.After, ["added_count"] = delta.Added.Count, ["removed_count"] = delta.RemovedCount,
         ["allowed_new"] = allowed, ["added_by_rule"] = JsonSerializer.SerializeToNode(delta.AddedByRule),
-        ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(50).Select(row => new { rule = row.Rule, descriptor = row.Text })),
+        ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(rowLimit).Select(row => new { rule = row.Rule, descriptor = row.Text })),
         ["unrouted_total"] = new System.Text.Json.Nodes.JsonArray(delta.UnroutedBefore, delta.UnroutedAfter),
         ["max_violations"] = maxViolations, ["capped"] = delta.Capped, ["excluded_count"] = delta.ExcludedCount
     };
