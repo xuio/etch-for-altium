@@ -21,7 +21,7 @@ def test_cmplib_create_registered_as_canary_write() -> None:
     catalog = (SRC / "Etch.Plugin/CapabilityCatalog.cs").read_text(encoding="utf-8")
     match = re.search(r'new\("library\.cmplib\.create\.apply", "library", "canary-required", true, "([^"]*)"\)', catalog)
     assert match and len(match.group(1)) <= 58
-    assert '"library.cmplib.create.apply" => CmpLibCreateActions.Create(parameters)' in (SRC / "Etch.Plugin/ManagedActions.cs").read_text(encoding="utf-8")
+    assert '"library.cmplib.create.apply" => CmpLibCreateActions.Create(client, parameters)' in (SRC / "Etch.Plugin/ManagedActions.cs").read_text(encoding="utf-8")
     worker = (SRC / "Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
     assert 'Include="..\\Etch.Plugin\\CmpLibCreateActions.cs"' in worker and 'Include="..\\Etch.Plugin\\CmpLibCreateCore.cs"' in worker
     cores = (ROOT / "native/managed-plugin/tools/PluginCoreTests/PluginCoreTests.csproj").read_text(encoding="utf-8")
