@@ -184,10 +184,10 @@ def multiboard_inspect(
 # multiboard.project.create  effect=write-design
 def multiboard_project_create(
     *,
+    child_projects: list[str],
     project_path: str,
     assembly_path: str = ...,
     assembly_pcb_paths: list[str] = ...,
-    child_projects: list[str] = ...,
     expected_module_count: int = ...,
     import_children: bool = True,
     system_path: str = ...,

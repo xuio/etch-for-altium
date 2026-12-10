@@ -156,6 +156,7 @@ def project_package_unpack(*, archive_path: str, destination: str) -> dict[str, 
 def release_run(
     *,
     artifact_path: str,
+    expected_paths: list[str],
     expected_products: list[Any],
     output_directory: str,
     output_kind: str,
@@ -165,7 +166,6 @@ def release_run(
     project_path: str,
     run_id: str,
     document_paths: list[str] = ...,
-    expected_paths: list[str] = ...,
     library_paths: list[str] = ...,
     variant_name: str = ...,
 ) -> dict[str, Any]:

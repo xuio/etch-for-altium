@@ -49,6 +49,9 @@
     "type": "string"
    },
    "status": {
+    "enum": [
+     "ok"
+    ],
     "type": "string"
    },
    "timestamp_utc": {
@@ -56,6 +59,37 @@
    },
    "ui_thread_id": {
     "type": "integer"
+   },
+   "worker": {
+    "properties": {
+     "build": {
+      "properties": {
+       "built_at": {
+        "type": "string"
+       },
+       "commit": {
+        "type": "string"
+       },
+       "dirty": {
+        "type": "boolean"
+       },
+       "kind": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "built_at",
+       "commit",
+       "dirty",
+       "kind"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "build"
+    ],
+    "type": "object"
    }
   },
   "required": [
@@ -69,15 +103,19 @@
   "type": "object"
  },
  "source": {
-  "files": 1,
+  "files": 2,
   "listed": [
    {
     "path": "fixtures:system.ping/host.json",
     "sha256": "143fb68fe7fc7743140b8aa2cfee41255e4fcba6da5eea8e081fbe443bcb2c8d"
+   },
+   {
+    "path": "fixtures:system.ping/worker-build-contract.json",
+    "sha256": "cd96549fd8faeba5d6275558557592a678bf302696643b4a317213fdd6f8c4d8"
    }
   ],
-  "replies": 1,
-  "sha256": "c08cddd6c3bebbd7e7da13def51529664fc7587a0acbf1d39ba8e499ec6ddf05"
+  "replies": 2,
+  "sha256": "e05534c25df78fbccb4f58f21505df1fc453462242ce8276c15226dc06981ff1"
  },
  "version": "1.0.0"
 }

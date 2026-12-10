@@ -1160,6 +1160,8 @@ static int Run(string[] args)
                 var outcome=ProjectFolderSnapshot.Compare(before.ToDictionary(pair=>pair.Key,pair=>pair.Value!.GetValue<string>()),project,ignore);
                 Console.WriteLine(new JsonObject{["clean"]=outcome.Clean,["declared"]=outcome.DeclaredJson(),["changed"]=new JsonArray(outcome.Changed.Select(value=>(JsonNode?)value).ToArray()),["created"]=new JsonArray(outcome.Created.Select(value=>(JsonNode?)value).ToArray()),["removed"]=new JsonArray(outcome.Removed.Select(value=>(JsonNode?)value).ToArray())}.ToJsonString());return 0;
             }
+            case "restart-rollback-summary":
+                Console.WriteLine(RestartRollbackCore.Summary(ProviderDocuments.Read(Required(options,"input"))).ToJsonString());return 0;
             case "restart-rollback-track":
             {
                 // Input: {ledger, steps:[{op:"track",path,backup}|{op:"write",path,text}|{op:"seal"}|{op:"sealed",saved}]}: replay an action's

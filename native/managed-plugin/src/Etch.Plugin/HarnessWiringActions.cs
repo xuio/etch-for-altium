@@ -41,6 +41,8 @@ internal static class HarnessWiringActions
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified WirDoc.", new { path });
+        // Altium connects harness wire ends only in a .PrjHar or a free document (HARNESS-WIRE-ENDPOINTS-NULL).
+        RequireSupportedWiringProject(UnsupportedWiringProject(path), path);
 
         // Idempotence: when the saved content already matches, do not touch the file.
         var before = ReadContent(client, path);
@@ -121,7 +123,41 @@ internal static class HarnessWiringActions
         }
     }
 
-    private const string Authority = "SCH.ISch_ServerInterfaceHelper.SchObjectFactory(eHarnessComponent/eHarnessPin/eHarnessWire) + ISch_Document.RegisterSchObjectInContainer + IServerDocument.DoSafeFileSave; connectivity read back from ISch_HarnessWire/ISch_HarnessPin after reopen";
+    private const string Authority = "SCH.ISch_ServerInterfaceHelper.SchObjectFactory(eHarnessComponent/eHarnessPin/eHarnessWire) + ISch_Document.RegisterSchObjectInContainer + IServerDocument.DoSafeFileSave; connectivity read back from ISch_HarnessWire/ISch_HarnessPin after reopen and IDocument.DM_ScrapCompile (project DM_Compile when the scrap compile fills no wire end)";
+
+    /// <summary>The open project file (other than a .PrjHar) that holds <paramref name="path"/>, or null when the
+    /// WirDoc is in a .PrjHar, in Free Documents or in no open project (then Altium opens it as a free document).</summary>
+    internal static string? UnsupportedWiringProject(string path)
+    {
+        if (DXP.GlobalVars.DXPWorkSpace is not { } dxpWorkspace)
+            return null;
+        var workspace = (IWorkspace)(object)dxpWorkspace;
+        for (var projectIndex = 0; projectIndex < workspace.DM_ProjectCount(); projectIndex++)
+        {
+            var project = IWorkspaceHelper.DM_Projects(workspace, projectIndex);
+            var projectPath = project?.DM_ProjectFullPath() ?? "";
+            if (project is null || !Path.GetExtension(projectPath).StartsWith(".Prj", StringComparison.OrdinalIgnoreCase)
+                || Path.GetExtension(projectPath).Equals(".PrjHar", StringComparison.OrdinalIgnoreCase))
+                continue;
+            for (var documentIndex = 0; documentIndex < project.DM_LogicalDocumentCount(); documentIndex++)
+                if (IProjectHelper.DM_LogicalDocuments(project, documentIndex) is { } logical
+                    && string.Equals(logical.DM_FullPath(), path, StringComparison.OrdinalIgnoreCase))
+                    return projectPath;
+        }
+        return null;
+    }
+
+    /// <summary>Refuses (422, before any write) a wiring diagram whose project is not a .PrjHar: Altium's harness
+    /// engine models a WirDoc only in a harness project or in Free Documents; elsewhere its wire ends stay unconnected.</summary>
+    internal static void RequireSupportedWiringProject(string? projectPath, string path)
+    {
+        if (projectPath is null || Path.GetExtension(projectPath).Equals(".PrjHar", StringComparison.OrdinalIgnoreCase))
+            return;
+        throw new ApiException(422, "HARNESS_WIRING_PROJECT_UNSUPPORTED",
+            "Altium connects harness wires only in a wiring diagram that belongs to a .PrjHar harness project or is a free document (Free Documents); "
+            + $"{Path.GetFileName(projectPath)} is not a harness project.",
+            new { path, project_path = projectPath, supported = new[] { ".PrjHar", "Free Documents" } });
+    }
 
     private static (ConnectorSpec[] Connectors, WireSpec[] Wires) Parse(JsonElement parameters)
     {
@@ -369,7 +405,48 @@ internal static class HarnessWiringActions
             ?? throw new ApiException(422, "HARNESS_DOCUMENT_OPEN_FAILED", path, new { kind });
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var document = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path);
-        return document is null ? new HarnessContent(false, null, null, [], [], [], []) : ReadContent(document, kind);
+        if (document is null)
+            return new HarnessContent(false, null, null, [], [], [], []);
+        // Wire ends and the wires on each pin are compile output: Altium clears them when the file is reopened.
+        var compile = CompileConnectivity(client, path, document);
+        return ReadContent(document, kind) with { Compile = compile };
+    }
+
+    /// <summary>Fills the compile-derived connectivity (wire ends, pin wires) of a reopened harness document: the
+    /// document's scrap compile first, the owning project's compile when the scrap compile leaves every wire end empty.
+    /// Read-only: the file bytes must not change and the modified flag is restored.</summary>
+    private static HarnessCompile CompileConnectivity(IClient client, string path, SCH.ISch_Document document)
+    {
+        var wires = TopLevel(document).Where(item => AltiumEnum.NameOf((SCH.TObjectId)item.Internal_GetState_ObjectId()) == "eHarnessWire").Select(item => (SCH.ISch_HarnessWire)item).ToArray();
+        int Connected() => wires.Count(wire => wire.GetState_IsEndVertex1ConnectedToAnyObject() || wire.GetState_IsEndVertex2ConnectedToAnyObject());
+        var workspace = DXP.GlobalVars.DXPWorkSpace;
+        var logical = workspace is null ? null : IWorkspaceHelper.DM_GetDocumentFromPath((IWorkspace)(object)workspace, path);
+        if (wires.Length == 0 || logical is null)
+            return new HarnessCompile(logical is null ? "no-logical-document" : "no-wires", wires.Length, null, Connected(), null, null);
+        var open = IClientHelper.GetDocumentByPath(client, path);
+        var modified = open?.GetModified() ?? false;
+        var sha = Etch.ProviderData.FileSha256.Hex(path);
+        try
+        {
+            var scrap = logical.DM_ScrapCompile(true);
+            var afterScrap = Connected();
+            bool? project = null;
+            int? afterProject = null;
+            if (afterScrap == 0)
+            {
+                var owner = IDocumentHelper.DM_Project(logical);
+                project = owner?.DM_Compile();
+                afterProject = Connected();
+            }
+            return new HarnessCompile(afterScrap > 0 ? "scrap-compile" : afterProject > 0 ? "project-compile" : "not-filled", wires.Length, scrap, afterScrap, project, afterProject);
+        }
+        finally
+        {
+            open?.SetModified(modified);
+            var now = Etch.ProviderData.FileSha256.Hex(path);
+            if (!now.Equals(sha, StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(500, "HARNESS_READBACK_MUTATED_FILE", "Compiling the harness document for readback changed the file.", new { path, before = sha, after = now });
+        }
     }
 
     internal static HarnessContent ReadContent(SCH.ISch_Document document, string? nativeKind = null)
@@ -548,4 +625,9 @@ internal sealed record HarnessPinContent([property: JsonPropertyName("unique_id"
 internal sealed record HarnessConnectorContent([property: JsonPropertyName("unique_id")] string UniqueId, [property: JsonPropertyName("object_kind")] string ObjectKind, [property: JsonPropertyName("harness_component")] bool HarnessComponent, [property: JsonPropertyName("designator")] string? Designator, [property: JsonPropertyName("designator_at")] int[]? DesignatorAt, [property: JsonPropertyName("lib_reference")] string? LibReference, [property: JsonPropertyName("location")] int[] Location, [property: JsonPropertyName("pins")] HarnessPinContent[] Pins, [property: JsonPropertyName("wiring_origin")] string? WiringOrigin);
 internal sealed record HarnessWireContent([property: JsonPropertyName("unique_id")] string UniqueId, [property: JsonPropertyName("object_kind")] string ObjectKind, [property: JsonPropertyName("designator")] string? Designator, [property: JsonPropertyName("designator_at")] int[]? DesignatorAt, [property: JsonPropertyName("color_name")] string? ColorName, [property: JsonPropertyName("vertices")] int[][] Vertices, [property: JsonPropertyName("end1_connected")] string? End1Connected, [property: JsonPropertyName("end2_connected")] string? End2Connected, [property: JsonPropertyName("cables")] string[] Cables, [property: JsonPropertyName("inline_splices")] string[] InlineSplices, [property: JsonPropertyName("wiring_origin")] string? WiringOrigin);
 internal sealed record HarnessObjectContent([property: JsonPropertyName("unique_id")] string UniqueId, [property: JsonPropertyName("object_kind")] string ObjectKind, [property: JsonPropertyName("connected")] string[]? Connected, [property: JsonPropertyName("length")] long? Length, [property: JsonPropertyName("wiring_origin")] string? WiringOrigin);
-internal sealed record HarnessContent([property: JsonPropertyName("schematic_api")] bool SchematicApi, [property: JsonPropertyName("harness_kind")] string? HarnessKind, [property: JsonPropertyName("length_unit")] string? LengthUnit, [property: JsonPropertyName("connectors")] HarnessConnectorContent[] Connectors, [property: JsonPropertyName("wires")] HarnessWireContent[] Wires, [property: JsonPropertyName("others")] HarnessObjectContent[] Others, [property: JsonPropertyName("read_errors")] string[] ReadErrors);
+internal sealed record HarnessContent([property: JsonPropertyName("schematic_api")] bool SchematicApi, [property: JsonPropertyName("harness_kind")] string? HarnessKind, [property: JsonPropertyName("length_unit")] string? LengthUnit, [property: JsonPropertyName("connectors")] HarnessConnectorContent[] Connectors, [property: JsonPropertyName("wires")] HarnessWireContent[] Wires, [property: JsonPropertyName("others")] HarnessObjectContent[] Others, [property: JsonPropertyName("read_errors")] string[] ReadErrors)
+{
+    [JsonPropertyName("connectivity_compile")] public HarnessCompile? Compile { get; init; }
+}
+
+internal sealed record HarnessCompile([property: JsonPropertyName("filled_by")] string FilledBy, [property: JsonPropertyName("wires")] int Wires, [property: JsonPropertyName("scrap_compile")] bool? ScrapCompile, [property: JsonPropertyName("connected_after_scrap")] int ConnectedAfterScrap, [property: JsonPropertyName("project_compile")] bool? ProjectCompile, [property: JsonPropertyName("connected_after_project")] int? ConnectedAfterProject);

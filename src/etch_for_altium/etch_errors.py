@@ -132,9 +132,17 @@ CODES: dict[str, Entry] = {
     "ADOPT_UNION_FOREIGN": (False, None, "the keepout/dimension to adopt belongs to a union etch does not own (a user "
                             "union or another etch feature); leave it observed, or remove it from that union in Altium "
                             "first (details.address, details.union_index)"),
+    # harness.wiring.apply / harness.document.create: Altium models a WirDoc only in a .PrjHar or Free Documents
+    "HARNESS_WIRING_PROJECT_UNSUPPORTED": (False, None, "Altium connects harness wires only in a wiring diagram "
+                                           "of a .PrjHar or a free document; create the WirDoc without "
+                                           "project_path (or remove it from details.project_path) and retry"),
     # design.annotation_swap.apply, schematic_update_method "pin": the sheet check compares swaps within one part only
     "SCHEMATIC_PIN_SWAP_CROSS_PART": (False, None, "the pin update method checks pin swaps within one part; plan a "
                                       "swap whose two pins are on the same part, or use the default update method"),
+    # native document create: Altium's own open-document list holds a stale entry ("An item with the same key has
+    # already been added" from OpenNewDocument, HARNESS-DUPKEY); a retry repeats it, only an instance restart clears it
+    "ALTIUM_DOCUMENT_LIST_STALE": (False, None, "Altium's open-document list holds a stale entry; restart the Altium "
+                                   "instance (etch --instance-ctl stop, then start) and run the call again"),
     # host start: an interrupted job's restart rollback left files it could not restore safely (JOURNAL-NO-RESTART-ROLLBACK)
     "JOB_RESTART_ROLLBACK_NEEDS_ATTENTION": (False, None, "the host restarted during a writing job and a file it wrote "
                                              "was changed since or lost its backup, so it was left as found; compare "
@@ -306,6 +314,9 @@ ERROR_HINTS = {
     "UNKNOWN_FIELD": "a param name is not accepted: describe {name} lists them",
     "INVALID_FIELD_TYPE": "a param has the wrong type: describe {name} lists the types",
     "FIELD_REQUIRED": "params.{message} is required: describe {name} lists the params",
+    # not a hash refusal despite the suffix: Altium's own document list is stale until the instance restarts
+    "ALTIUM_DOCUMENT_LIST_STALE": "restart the Altium instance (etch --instance-ctl stop, then start), then run {name} "
+                                  "again; a retry in the same session fails the same way",
 }
 
 
@@ -314,14 +325,14 @@ def hint(error: dict[str, Any], *, name: str = "") -> str | None:
     never repeats the refused value."""
     code = str(error.get("code") or "")
     name = name or "<action>"
+    if code in ERROR_HINTS:
+        return ERROR_HINTS[code].format(name=name, message=error.get("message") or "?")
     if code.endswith("_STALE"):
         key = STALE_KEYS.get(code)
         what = f"{key} (the hash this call was planned against)" if key else "the expected hash"
         return (f"{what} is not the file's current hash: the file changed since it was read, or the value was not read "
                 f"from it. Re-read or re-plan the document, check the plan still holds, then pass the hash that read "
                 f"returned; never copy the refused value back")
-    if code in ERROR_HINTS:
-        return ERROR_HINTS[code].format(name=name, message=error.get("message") or "?")
     if code.endswith("_EXTENSION_INVALID"):
         return f"wrong file extension: describe {name}"
     return None

@@ -35,10 +35,34 @@ def test_apply_is_hash_bound_with_backup_rollback_and_idempotence():
     assert '"HARNESS_WIRING_READBACK_MISMATCH"' in body
 
 
+def test_apply_refuses_a_wiring_diagram_outside_a_harness_project_before_any_write():
+    # HARNESS-WIRE-ENDPOINTS-NULL: Altium's harness engine models a WirDoc only in a .PrjHar or as a free
+    # document; in a .PrjPcb its wire ends stay unconnected, so the apply refuses before it touches the file.
+    body = _apply_body()
+    guard = body.index("RequireSupportedWiringProject(UnsupportedWiringProject(path), path);")
+    assert guard < body.index("var before = ReadContent(client, path);") < body.index("File.Copy(path, backup, false);")
+    helper = SOURCE[SOURCE.index("internal static string? UnsupportedWiringProject("):]
+    assert '".PrjHar"' in helper and "DM_LogicalDocuments(project," in helper
+    require = SOURCE[SOURCE.index("internal static void RequireSupportedWiringProject("):]
+    assert '422, "HARNESS_WIRING_PROJECT_UNSUPPORTED"' in require and "Free Documents" in require
+
+
 def test_readback_checks_altiums_connectivity_and_text_positions():
     matches = SOURCE[SOURCE.index("private static List<object> Matches("):]
     assert '"connectivity"' in matches and "actual.End1Connected, actual.End2Connected" in matches
     assert '"designator location"' in matches and '"label location"' in matches
+
+
+def test_readback_compiles_before_reading_connectivity():
+    # Wire ends and pin wire lists are compile output (Altium clears them on reopen); read them only after a compile.
+    reader = SOURCE[SOURCE.index("internal static HarnessContent ReadContent(IClient client"):SOURCE.index("internal static HarnessContent ReadContent(SCH.ISch_Document")]
+    assert "CompileConnectivity(" in reader
+    assert reader.index("CompileConnectivity(") < reader.index("ReadContent(document, kind)")
+    compile_ = SOURCE[SOURCE.index("private static HarnessCompile CompileConnectivity("):]
+    assert "DM_ScrapCompile(true)" in compile_
+    assert "DM_Compile()" in compile_
+    assert "SetModified(modified)" in compile_
+    assert "HARNESS_READBACK_MUTATED_FILE" in compile_
 
 
 def test_no_cross_kind_type_tests_on_altium_objects():
