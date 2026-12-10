@@ -340,8 +340,17 @@ internal static class PcbConvertActions
                 // Typed copy route: a free replica of every child primitive, then the component/polygon (with its
                 // children) is removed, all inside the one PreProcess/PostProcess block.
                 phase = kind + ":typed-copy";
+                // Live par2 (job 03b6f32d): bare replicas kept the component as owner and vanished with it (18 of
+                // 18 missing after reopen). Each replica is made free (no component) and registered on the board,
+                // the LibraryModelActions clone pattern.
                 foreach (var child in GroupChildren(group))
-                    board.AddPCBObject((PCB.IPCB_Primitive)child.Internal_Replicate());
+                {
+                    var clone = (PCB.IPCB_Primitive)child.Internal_Replicate();
+                    PCB.IPCB_PrimitiveHelper.SetState_Board(clone, board);
+                    PCB.IPCB_PrimitiveHelper.SetState_Component(clone, null);
+                    board.AddPCBObject(clone);
+                    PCB.IPCB_BoardHelper.DispatchMessage(board, clone, null, 2, clone);
+                }
                 phase = kind + ":typed-copy-remove";
                 board.RemovePCBObject(source);
                 phase = kind;

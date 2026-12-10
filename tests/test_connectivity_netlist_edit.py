@@ -418,6 +418,8 @@ def test_convert_explode_route_switch_is_one_internal_option() -> None:
     assert '"CONVERT_EXPLODE_ROUTE_INVALID"' in CONVERT
     execute = CONVERT[CONVERT.index("private static void Execute("):CONVERT.index("private static (PCB.IPCB_Primitive? Source")]
     copy = execute[execute.index('if (route == "typed-copy")'):execute.index('phase = kind + ":free-primitives";')]
-    assert copy.index("board.AddPCBObject((PCB.IPCB_Primitive)child.Internal_Replicate());") < copy.index("board.RemovePCBObject(source);")
+    assert copy.index("var clone = (PCB.IPCB_Primitive)child.Internal_Replicate();") < copy.index("board.RemovePCBObject(source);")
+    # replicas are free (no component owner) and registered, else they vanish with the component (job 03b6f32d)
+    assert copy.index("SetState_Component(clone, null);") < copy.index("board.AddPCBObject(clone);") < copy.index("DispatchMessage(board, clone, null, 2, clone);") < copy.index("board.RemovePCBObject(source);")
     assert "FreePrimitives" not in copy
     assert 'phase = kind + ":free-primitives-check";' in execute
