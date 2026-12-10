@@ -118,6 +118,101 @@ internal static class PadViaLibraryActions
         return InspectionArtifacts.Complete(parameters, sealedResult);
     }
 
+    /// <summary><c>library.pvlib.export</c>: a new .PvLib made by Altium itself (OpenNewDocument PVLIB) holding a copy
+    /// (IPCB_PadViaLibrary.AddTemplate_1) of every template in the source board's pad/via library. The source is guarded
+    /// read-only (if_hash before, hash after); the new file is safe-saved, closed, reopened and read back. A failure
+    /// deletes the new file (it is this call's own).</summary>
+    internal static object PvLibExport(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "library.pvlib.export params", "source", "out_dir", "if_hash", "if_absent", "name");
+        var config = ServerConfig.Load();
+        var source = config.RequireAllowedPath(JsonFields.String(parameters, "source") ?? throw new ApiException(400, "FIELD_REQUIRED", "source"));
+        if (!source.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(source))
+            throw new ApiException(404, "PVLIB_EXPORT_SOURCE_NOT_FOUND", source);
+        var ifHash = (JsonFields.String(parameters, "if_hash") ?? throw new ApiException(400, "FIELD_REQUIRED", "if_hash")).ToLowerInvariant();
+        var outDir = config.RequireAllowedPath(JsonFields.String(parameters, "out_dir") ?? throw new ApiException(400, "FIELD_REQUIRED", "out_dir"));
+        var name = JsonFields.String(parameters, "name") ?? Path.GetFileNameWithoutExtension(source);
+        if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new ApiException(400, "PVLIB_EXPORT_NAME_INVALID", "name must be a plain file name without extension.", new { name });
+        var target = config.RequireAllowedPath(Path.Combine(outDir, name + ".PvLib"));
+        var sourceSha = Etch.ProviderData.FileSha256.Hex(source);
+        if (!string.Equals(sourceSha, ifHash, StringComparison.Ordinal))
+            throw new ApiException(409, "PVLIB_EXPORT_SOURCE_HASH_MISMATCH", "The source PcbDoc does not match if_hash.", new { source, expected = ifHash, actual = sourceSha });
+        if (File.Exists(target))
+        {
+            if (parameters.TryGetProperty("if_absent", out var absent) && absent.ValueKind == JsonValueKind.True)
+                return new { status = "exists", path = target, sha256 = Etch.ProviderData.FileSha256.Hex(target), source, source_sha256 = sourceSha };
+            throw new ApiException(409, "PVLIB_EXPORT_TARGET_EXISTS", target);
+        }
+        AutomationModule.LeaseDocumentPaths([source, target]);
+        var context = PcbTopologyActions.Open(client, JsonSerializer.SerializeToElement(new { path = source }, JsonOptions.Default));
+        var guard = ReadOnlyDocumentGuard.Begin(context.Document, context.Path, "library.pvlib.export", static (message, details) => new ApiException(500, "PVLIB_EXPORT_SOURCE_MUTATED", message, details));
+        var boardLibrary = PCB.IPCB_BoardHelper.GetState_PadViaLibrary(context.Board)
+            ?? throw new ApiException(422, "PVLIB_BOARD_LIBRARY_UNAVAILABLE", "The board did not expose IPCB_Board.PadViaLibrary: " + source);
+        var sourceTemplates = Enumerable.Range(0, boardLibrary.GetState_Count())
+            .Select(index => PCB.IPCB_PadViaLibraryHelper.GetState_Template(boardLibrary, index)).Where(value => value is not null).ToArray();
+        if (sourceTemplates.Length == 0)
+            throw new ApiException(422, "PVLIB_EXPORT_NO_TEMPLATES", "The source board's pad/via library holds no templates: " + source);
+        var expected = sourceTemplates.Select(TemplateRow).ToList();
+        List<JsonObject> readback;
+        try
+        {
+            ProjectScaffoldActions.CreateNativeDocument(client, "PVLIB", "PCB", target);
+            var document = IClientHelper.GetDocumentByPath(client, target) ?? IClientHelper.OpenDocument(client, "PVLIB", target)
+                ?? throw new ApiException(422, "PVLIB_OPEN_FAILED", target);
+            var library = (document is PCB.IPCB_PadViaLibraryDocument created ? PCB.IPCB_PadViaLibraryDocumentHelper.GetState_PadViaLibrary(created) : null)
+                ?? throw new ApiException(422, "PVLIB_DOCUMENT_UNAVAILABLE", "The new document did not expose IPCB_PadViaLibraryDocument.PadViaLibrary: " + target);
+            foreach (var template in sourceTemplates)
+                PCB.IPCB_PadViaLibraryHelper.AddTemplate_1(library, template);
+            using (Etch.ProviderData.EtchSelfWriteGuard.BeginSelfSave())
+            {
+                document.SetModified(true);
+                if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
+                    throw new ApiException(422, "PVLIB_EXPORT_SAVE_REJECTED", target);
+            }
+            Etch.ProviderData.EtchSelfWriteGuard.Note(target);
+            Close(client, target);
+            var reopened = IClientHelper.OpenDocument(client, "PVLIB", target) ?? throw new ApiException(422, "PVLIB_OPEN_FAILED", target);
+            var reread = (reopened is PCB.IPCB_PadViaLibraryDocument again ? PCB.IPCB_PadViaLibraryDocumentHelper.GetState_PadViaLibrary(again) : null)
+                ?? throw new ApiException(422, "PVLIB_DOCUMENT_UNAVAILABLE", "The reopened document did not expose IPCB_PadViaLibraryDocument.PadViaLibrary: " + target);
+            readback = Templates(reread);
+            Close(client, target);
+            var missing = expected.Select(Geometry).Except(readback.Select(Geometry), StringComparer.Ordinal).ToArray();
+            if (missing.Length > 0)
+                throw new ApiException(500, "PVLIB_EXPORT_READBACK_MISMATCH", "The reopened .PvLib lacks templates of the source board.", new { target, missing, expected = expected.Count, actual = readback.Count });
+        }
+        catch
+        {
+            Close(client, target);
+            if (File.Exists(target))
+                File.Delete(target);
+            throw;
+        }
+        return guard.Seal(new
+        {
+            status = "exported",
+            schema = "org.etch.pvlib.export",
+            version = "1.0.0",
+            path = target,
+            sha256 = Etch.ProviderData.FileSha256.Hex(target),
+            source,
+            source_sha256 = sourceSha,
+            count = readback.Count,
+            templates = new JsonArray(readback.Select(row => (JsonNode)new JsonObject
+            {
+                ["name"] = row["name"]?.DeepClone(), ["kind"] = row["kind"]?.DeepClone(), ["template_id"] = row["template_id"]?.DeepClone(),
+                ["revision_id"] = row["revision_id"]?.DeepClone(), ["template_sha256"] = row["template_sha256"]?.DeepClone()
+            }).ToArray()),
+            closed_after = IClientHelper.GetDocumentByPath(client, target) is null,
+            authority = "AD26 IClient.OpenNewDocument(PVLIB) + IPCB_PadViaLibrary.AddTemplate_1(IPCB_Board.PadViaLibrary templates) + DoSafeFileSave, reopened and read back"
+        });
+    }
+
+    /// <summary>Template identity for the export readback: kind, name and geometry (ids may be reissued by the new library).</summary>
+    static string Geometry(JsonObject row) => string.Join("|", new[] { "kind", "name", "hole_nm", "diameter_nm", "size_x_nm", "size_y_nm", "plated" }
+        .Select(key => row[key]?.ToJsonString() ?? "-"));
+
+
     static JsonObject LinkRow(string kind, string address, PCB.IPCB_PadViaTemplateLink? link, Dictionary<string, PCB.IPCB_PadViaTemplate> byId)
     {
         var id = link?.GetState_TemplateID() ?? "";
