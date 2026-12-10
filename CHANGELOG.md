@@ -196,6 +196,14 @@ which always share one version number.
   validates it (the `plan` of `pcb.room.verify`, `pcb.room.apply` and `pcb.cutouts.apply`: `plan_hash`, `operations`
   and the `instance_id`, `family`, `address` and `properties` of each operation). Other keys in such an object stay
   allowed. The action schema examples carry these fields.
+- Generated action schemas now mark more params required the way the handlers already refuse them: a list
+  refused when empty (`pcb.routing.fanout.plan/apply` components), an object field refused when missing or not an
+  object (`pcb.geometry.distance` first/second, now typed object), a `.json` suffix check on a path read through a
+  helper (six `project.review` report paths, now with a schema pattern), and a required-if resolved at a fixed
+  `apply` dispatch (`schematic.block.sync.apply` expected hashes). Also newly required: `design.snippet.create.*`
+  designators, `fpga.pins.compare` designator, `multiboard.project.create` child_projects, `project.import`
+  source_paths, `release.run` expected_paths, `workspace.save_manually_edited_sheet` path/expected_disk_sha256.
+  No param was renamed; the action schema examples carry the newly required fields.
 - Generated action schemas also follow a core that hands the request object on to another core (up to three
   hops, cycles stop), so `vcs.refs.apply` now requires `operation` like `vcs.refs.plan`.
 - Generated action schemas now list the canonical name of a renamed param (for example `project.snapshot`

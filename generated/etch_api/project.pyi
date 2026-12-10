@@ -8,11 +8,11 @@ from typing import Any, Literal
 # design.snippet.create.apply  effect=write-design
 def design_snippet_create_apply(
     *,
+    designators: list[Any],
     expected_sha256: str,
     name: str,
     path: str,
     snippet_dir: str,
-    designators: list[Any] = ...,
     include_copper: bool = ...,
 ) -> dict[str, Any]:
     """Create a schematic snippet: a local snippet file from named SchDoc components through Altium's native snippet writer..."""
@@ -21,10 +21,10 @@ def design_snippet_create_apply(
 # design.snippet.create.plan  effect=read
 def design_snippet_create_plan(
     *,
+    designators: list[Any],
     name: str,
     path: str,
     snippet_dir: str,
-    designators: list[Any] = ...,
     include_copper: bool = ...,
 ) -> dict[str, Any]:
     """Plan a local snippet: read-only; resolves named components of a SchDoc (PcbDoc: planned with a warning, Altium..."""
@@ -170,8 +170,8 @@ def project_import(
     *,
     format: str,
     output_directory: str,
+    source_paths: list[str],
     project_name: str = ...,
-    source_paths: list[str] = ...,
 ) -> dict[str, Any]:
     """Import another tool's design (EAGLE; KiCad, PADS and OrCAD are refused until proven) as a new Altium project through..."""
 

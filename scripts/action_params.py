@@ -134,6 +134,9 @@ class Source:
         self.owner_of: dict[tuple[str, str, str], set[str]] = {}
         self.object_methods: dict[str, list[tuple[str, str, str]]] = {}  # name -> (file, JsonObject param, body)
         self.throwing: set[str] = set()  # getters (JsonElement x, string name) that hand ``name`` to a throwing read
+        self.kinds: dict[str, str] = {}  # getter -> param type its presence check demands (``x.ValueKind != Object``)
+        self.suffixes: dict[str, str | None] = {}  # getter -> case-insensitive suffix its ``EndsWith`` check demands
+        self.leading: dict[str, list[tuple[bool, str | None]]] = {}  # getters (..., JsonElement x, string name)
         passing: dict[str, list[bool]] = {}
         # Handlers may live in subfolders (e.g. OptionalRe/); build output is skipped.
         for path in sorted(root.rglob("*.cs")):
@@ -154,6 +157,17 @@ class Source:
                 taker = re.fullmatch(r'\s*(?:this\s+)?JsonElement\??\s+(\w+)\s*,\s*string\s+(\w+)\s*', match.group("sig"))
                 if taker:
                     passing.setdefault(match.group("name"), []).append(_hands_on(entry[2], taker.group(1), taker.group(2)))
+                    kind = _demanded_kind(entry[2], taker.group(1), taker.group(2))
+                    if kind and self.kinds.setdefault(match.group("name"), kind) != kind:
+                        self.kinds[match.group("name")] = ""
+                lead = re.fullmatch(r'\s*[^,]+(?:,[^,]+)*?,\s*JsonElement\??\s+(\w+)\s*,\s*string\s+(\w+)\s*', match.group("sig"))
+                if lead:
+                    self.leading.setdefault(match.group("name"), []).append(
+                        (_hands_on(entry[2], lead.group(1), lead.group(2)), cs_type(match.group("ret"))))
+                if taker or lead:
+                    suffix = _demanded_suffix(entry[2])
+                    if self.suffixes.setdefault(match.group("name"), suffix) != suffix:
+                        self.suffixes[match.group("name")] = None
                 if re.match(r'\s*(?:this\s+)?JsonElement\??\s', match.group("sig")):
                     self.returns.setdefault(match.group("name"), set()).add(cs_type(match.group("ret")))
             for match in OBJECT_METHOD.finditer(text):
@@ -180,7 +194,34 @@ def _hands_on(body: str, var: str, name: str) -> bool:
     """True when a getter body fails on a missing field: it hands its name argument to a ``Require*`` read or
     ends in ``: throw new ApiException(.., "..REQUIRED", ..)`` (ProjectOptionsActions.Path)."""
     return bool(re.search(rf'\bRequire\w*\(\s*{var}\s*,\s*{name}\s*\)', body)
-                or re.search(rf'TryGetProperty\(\s*{name}\b[^;]*:\s*throw\s+new\s+ApiException\(\s*\d{{3}}\s*,\s*"[A-Z_]*REQUIRED"', body))
+                or re.search(rf'TryGetProperty\(\s*{name}\b[^;]*:\s*throw\s+new\s+ApiException\(\s*\d{{3}}\s*,\s*"[A-Z_]*REQUIRED"', body)
+                or _presence_throw(body, var, name) is not None)
+
+
+def _presence_throw(body: str, var: str, name: str) -> "re.Match[str] | None":
+    """``if (!var.TryGetProperty(name, out var t) [|| ...]) throw new ApiException(.., "..REQUIRED"`` on the getter's
+    base level (alternatives only: an ``&&`` would let a missing field through)."""
+    hit = re.search(rf'^[ \t]*if\s*\(\s*!\s*{var}\.TryGetProperty\(\s*{name}\s*,\s*out\s+(?:var|JsonElement)\s+(?P<out>\w+)\s*\)'
+                    rf'(?P<rest>[^;]*?)\)\s*throw\s+new\s+ApiException\(\s*\d{{3}}\s*,\s*"[A-Z_]*REQUIRED"', body, re.M)
+    return hit if hit and "&&" not in hit.group("rest") else None
+
+
+_KINDS = {"Object": "object", "Array": "array", "String": "string", "Number": "number"}
+
+
+def _demanded_kind(body: str, var: str, name: str) -> str | None:
+    """The param type a presence check also demands: ``|| t.ValueKind != JsonValueKind.Object`` -> object."""
+    hit = _presence_throw(body, var, name)
+    kind = hit and re.fullmatch(rf'\s*\|\|\s*{hit.group("out")}\.ValueKind\s*!=\s*JsonValueKind\.(\w+)\s*', hit.group("rest"))
+    return _KINDS.get(kind.group(1)) if kind else None
+
+
+def _demanded_suffix(body: str) -> str | None:
+    """``if (!x.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new ApiException(400`` in a getter: the
+    value must end in that suffix (any letter case)."""
+    hits = set(re.findall(r'\bif\s*\(\s*!\s*\w+\.EndsWith\(\s*"([^"]+)"\s*,\s*StringComparison\.OrdinalIgnoreCase\s*\)\s*\)'
+                          r'\s*throw\s+new\s+ApiException\(\s*400\b', body))
+    return hits.pop() if len(hits) == 1 else None
 
 
 def _base_indent(body: str) -> int:
@@ -217,6 +258,63 @@ def _unconditional(body: str, position: int) -> bool:
 _EMPTY = (r"(\w+)\.(?:Length|Count)\s*==\s*0", r"(\w+)\s+is\s+null", r"(\w+)\s*==\s*null",
           r"string\.IsNullOrWhiteSpace\((\w+)\)", r"string\.IsNullOrEmpty\((\w+)\)", r"!\s*(\w+)\.Any\(\)")
 _EITHER = re.compile(r'\bif\s*\((?P<cond>[^()]*(?:\([^()]*\)[^()]*)*)\)\s*throw\s+new\s+\w+\(\s*400\b')
+
+
+#: Emptiness tests that also count as one alternative (``||``) of a throwing check: ``x.Length is < 1 or > 16``.
+_EMPTY_ALT = _EMPTY + (r"(\w+)\.(?:Length|Count)\s*(?:<\s*1|<=\s*0|is\s+0|is\s+<\s*1(?:\s+or\s+>\s*\d+)?)",)
+
+
+def _top_split(text: str, operator: str) -> list[str]:
+    """``text`` split at ``operator`` outside parentheses."""
+    parts, depth, last, i = [], 0, 0, 0
+    while i < len(text):
+        depth += {"(": 1, ")": -1}.get(text[i], 0)
+        if depth == 0 and text.startswith(operator, i):
+            parts.append(text[last:i]); i += len(operator); last = i
+            continue
+        i += 1
+    return [part.strip() for part in parts + [text[last:]]]
+
+
+def _throw_400_checks(body: str):
+    """(position, condition) of every ``if (<condition>) throw new X(400, ...)`` (balanced parentheses)."""
+    for hit in re.finditer(r'\bif\s*\(', body):
+        depth, end = 0, hit.end() - 1
+        for end in range(hit.end() - 1, len(body)):
+            depth += {"(": 1, ")": -1}.get(body[end], 0)
+            if depth == 0:
+                break
+        if re.match(r'\s*throw\s+new\s+\w+\(\s*400\b', body[end + 1:]):
+            yield hit.start(), body[hit.end():end]
+
+
+_EMPTY_VALUE = re.compile(r'\[\]|null|default|Array\.Empty<[\w?]+>\(\)|new\s+\w+\??\[\s*0\s*\]|""|string\.Empty')
+
+
+def _empty_fallback(before: str, local: str) -> bool:
+    """True when the local's binding has no fallback (``a ? b : c``, ``a ?? c``) or only an empty one (``[]``,
+    ``null``): a missing field then leaves the local empty. ``: KnownGenerators`` fills it instead."""
+    rhs = re.search(rf'\bvar\s+{re.escape(local)}\s*=(?!=)(?P<rhs>[^;]*)', before).group("rhs")
+    rhs = re.sub(r'\?\.', ".", re.sub(r'"[^"]*"', '""', rhs))
+    fallbacks = [part.split(":")[-1] for part in _top_split(rhs, "??")[1:]]
+    if re.search(r'\?(?!\?)', rhs.replace("??", "")):
+        fallbacks.append(_top_split(rhs.replace("??", "\0\0"), ":")[-1])
+    return all(_EMPTY_VALUE.fullmatch(re.sub(r'\.To(?:Array|List)\(\)$', "", fallback.strip())) for fallback in fallbacks)
+
+
+def _empty_alternatives(body: str, var: str) -> list[tuple[str, int]]:
+    """(field, position): a 400 check where one ``||`` alternative on its own is an emptiness test of a local bound
+    from one param field (``if (components.Length is < 1 or > 16 || ...) throw``): a missing field fails the call."""
+    found = []
+    for position, condition in _throw_400_checks(body):
+        for part in _top_split(condition, "||"):
+            if len(_top_split(part, "&&")) > 1:
+                continue
+            local = next((match.group(1) for pattern in _EMPTY_ALT if (match := re.fullmatch(pattern, part))), None)
+            field = _local_field(body[:position], local, [var]) if local else None
+            if field and _empty_fallback(body[:position], local):
+                found.append((field, position))
+    return found
 
 
 def _local_field(before: str, local: str, variables: list[str]) -> str | None:
@@ -335,6 +433,8 @@ def _reads(body: str, variables: list[str], throwing: "set[str] | frozenset[str]
                 throws = True
             reads.append({"field": field, "pos": getter.start(), "fn": fn, "rest": rest,
                           "local": local.group(1) if local else None, "throws": throws})
+        for field, position in _empty_alternatives(body, var):
+            reads.append({"field": field, "pos": position, "fn": "", "rest": "", "local": None, "throws": True})
         # Presence checks: ``if (!p.TryGetProperty("k", ...) ...) throw ..._REQUIRED`` and
         # ``p.TryGetProperty("k", ...) ... ? ... : throw ..._REQUIRED`` (the field's own statement only).
         for probe in re.finditer(rf'(?P<neg>if\s*\(\s*!\s*)?\b{var}\.TryGetProperty\(\s*"(?P<field>[a-z][a-z0-9_]*)"', body):
@@ -522,6 +622,8 @@ def _type(fn: str, source: "Source | None" = None) -> str | None:
     # a bool return is the param type only for a boolean reader (Bool/GetBool), not a predicate (Present, Matches)
     if len(declared) == 1 and None not in declared and (declared != {"boolean"} or re.search(r'Bool|Flag', fn)):
         return next(iter(declared))
+    if source is not None and source.kinds.get(fn):
+        return source.kinds[fn]
     for marker, kind in TYPE_BY_NAME:
         if marker in fn:
             return kind
@@ -752,6 +854,22 @@ def describe(source: Source, cls: str, method: str, follow: Follow | None = None
                     conditions = row.setdefault("required_if", [])
                     if condition not in conditions:
                         conditions.append(condition)
+        for var in variables:   # Getter(config, p, "k"): getters taking leading arguments before (JsonElement, name)
+            for call in re.finditer(rf'\b(?P<fn>[A-Z]\w*)\([^;()"]+?,\s*{var}\s*,\s*"(?P<field>[a-z][a-z0-9_]*)"\s*\)', body):
+                overloads = source.leading.get(call.group("fn"))
+                if not overloads:
+                    continue
+                row = fields.setdefault(call.group("field"), {})
+                kinds = {kind for _, kind in overloads}
+                if len(kinds) == 1 and None not in kinds:
+                    row.setdefault("type", next(iter(kinds)))
+                if (strict and all(throws for throws, _ in overloads) and _unconditional(body, call.start())
+                        and not inherited and not _guards(body, call.start())):
+                    row["required"] = True
+        for read_fn, field in ((m.group("fn"), m.group("field")) for var in variables for m in re.finditer(
+                rf'\b(?P<fn>[A-Z]\w*)\((?:[^;()"]+?,\s*)?{var}\s*,\s*"(?P<field>[a-z][a-z0-9_]*)"\s*\)', body)):
+            if source.suffixes.get(read_fn) and field in fields:
+                fields[field].setdefault("suffix", source.suffixes[read_fn])
         if strict and depth <= 1 and not inherited:
             for group in _either_of(body, variables):
                 for field in group:
@@ -888,11 +1006,56 @@ def _plan_handle_params(values: dict[str, dict]) -> None:
         errors(value, extra)
 
 
+def dispatch_args(managed_actions: Path) -> dict[str, list[str]]:
+    """Action -> the argument texts its dispatch line passes to the handler (``Sync(client, parameters, true)``)."""
+    text = managed_actions.read_text(encoding="utf-8")
+    table: dict[str, list[str]] = {}
+    for match in DISPATCH.finditer(text):
+        call = CALL.search(match.group("target"))
+        if call:
+            table[match.group("action")] = [arg.strip() for arg in _args(match.group("target"), call.end())]
+    return table
+
+
+def bind_literals(params: dict[str, dict[str, object]], signature: str, args: list[str]) -> None:
+    """Resolve ``<p> (local)`` conjuncts of required_if where ``p`` is a bool handler parameter the dispatch binds to
+    a literal: ``true`` drops the conjunct (an empty alternative makes the field required), ``false`` drops the
+    alternative (none left: the field is optional)."""
+    names = [re.split(r'\s+', piece.strip())[-1] for piece in signature.split(",") if piece.strip()]
+    bound = {name: arg for name, arg, piece in zip(names, args, signature.split(","))
+             if re.match(r'\s*bool\s', piece) and arg in ("true", "false")}
+    if not bound:
+        return
+    for row in params.values():
+        if not row.get("required_if"):
+            continue
+        alternatives, required = [], False
+        for alternative in str(row["required_if"]).split(" || "):
+            parts, dead = [], False
+            for part in alternative.split(" && "):
+                local = re.fullmatch(r'(\w+) \(local\)', part.strip())
+                if local and local.group(1) in bound:
+                    dead = dead or bound[local.group(1)] == "false"
+                else:
+                    parts.append(part.strip())
+            if dead:
+                continue
+            if not parts:
+                required = True
+            alternatives.append(" && ".join(parts))
+        row.pop("required_if")
+        if required:
+            row["required"] = True
+        elif alternatives:
+            row["required_if"] = " || ".join(alternatives)
+
+
 def params_manifest(source_dir: Path, rows: list[dict[str, object]]) -> str:
     source = Source(source_dir)
     provider_dir = source_dir.parent / "Etch.ProviderData"
     follow = Follow(source, *([Source(provider_dir)] if provider_dir.is_dir() else []))
     table = dispatch(source_dir / "ManagedActions.cs")
+    arguments = dispatch_args(source_dir / "ManagedActions.cs")
     lines = []
     values: dict[str, dict[str, object]] = {}
     for row in rows:
@@ -904,6 +1067,11 @@ def params_manifest(source_dir: Path, rows: list[dict[str, object]]) -> str:
             value = {"derived": "ManagedActions.cs:NoParams", "params": {}, "errors": {"UNKNOWN_FIELD": 400}}
         else:
             value = describe(source, *target, follow=follow)
+            literal_args = arguments.get(action, [])
+            overloads = [sig for _file, sig, _body in source.methods.get(target, [])
+                         if len([p for p in sig.split(",") if p.strip()]) == len(literal_args)]
+            if len(overloads) == 1 and "params" in value:
+                bind_literals(value["params"], overloads[0], literal_args)
         values[action] = value
     reached: set[str] = set()
     problems: list[str] = []
