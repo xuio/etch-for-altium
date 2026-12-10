@@ -7,6 +7,7 @@ which always share one version number.
 
 ### Added
 
+- `etch job <id>` (GET /v1/jobs/{id}) of a job interrupted by a host restart now shows its restart rollback as `restart_rollback` {status: restored | needs_attention | none, reason (e.g. changed_since_write, save_unconfirmed, ledger_unreadable), restored_paths}; GET /v1/recovery lists the same reason and restored_paths per job. New read-only `etch recovery` prints GET /v1/recovery (the CLI twin of the etch_recovery MCP tool; also `etch host recovery`).
 - `design.pin_swap_option.set` sets native PCB pad swap IDs per pad (PADSWAP-SET): `pad_swap_ids` =
   `[{designator, pad, swap_id_pad?, swap_id_part?}]` through `IPCB_Pad.SetState_SwapID_Pad/SwapID_Part` in the same
   native transaction as `EnablePinSwapping`; `plan_only` returns the per-pad from/to plan with no write; a missing

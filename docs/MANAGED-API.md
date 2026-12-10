@@ -123,7 +123,10 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   start, and at its terminal outcome. On extension startup, leftover queued or
   running journals become `interrupted`—never silently successful—and stale
   per-document mutation leases are recovered. `GET /v1/recovery` exposes that
-  startup report. `POST /v1/jobs/{id}/replay` hash-verifies the exact stored
+  startup report. A job restarted mid-write is rolled back from its byte backups where
+  that is safe; `GET /v1/recovery` lists each such job's `restart_rollback` {job_id, status,
+  reason, restored_paths}, and `GET /v1/jobs/{id}` of that job carries the same
+  `restart_rollback` {status, reason, restored_paths} (`etch job <id>`, `etch recovery`). `POST /v1/jobs/{id}/replay` hash-verifies the exact stored
   action/params and requires a fresh idempotency key (and normal request
   signature when enabled) before enqueuing a linked replay job.
   The Altium recovery canary proves terminal replay, tamper rejection, queued-job
