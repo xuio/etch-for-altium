@@ -496,6 +496,14 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+- Component `locked` is now the position lock (Altium "Locked", `IPCB_Primitive` Moveable) instead of the group's
+  primitive lock; the primitive lock is a separate optional `primitive_lock` field (pull, plan, apply, schema). A part
+  whose primitives are locked but whose position is free is now moved by the placement planner,
+  `pcb.components.rotation.apply`, `pcb.groups.apply`, `pcb.groups.move` and `pcb.room.apply` (target components);
+  each guard (`ROT_COMPONENT_LOCKED`, `GROUPS_COMPONENT_LOCKED`, `TARGET_COMPONENT_LOCKED`) reads the position lock,
+  and a move clears and restores both locks. An IR written before the field existed omits `primitive_lock`: the plan
+  ignores it and apply keeps the board's value; an old `locked: true` that meant the primitive lock shows as a plain
+  `/spec/locked` change.
 - `schematic.sheet_book.apply` with `allowed_compile_warnings` (CLI `etch sheets apply --allow-warning`) no longer
   fails `400 UNKNOWN_FIELD` at its internal re-plan: apply now removes the apply-only field before it calls the plan,
   as it already did for `expected_plan_hash`, `receipt_path` and `fault_after_page`. The plan request from the CLI

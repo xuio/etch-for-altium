@@ -308,6 +308,10 @@ def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[
     # Free text/fill/region (C04) too; their net is readback only (altium.properties.net_name, never written).
     if after.get("resource_type") in {"dimension", "text", "fill", "region"}:
         ignored.add("/altium/properties")
+    # A component IR written before primitive_lock existed omits it: the writer keeps the board's primitive lock, so the
+    # omitted field is no change (the C# twin DesignPlanCore agrees). /spec/locked is the position lock.
+    if after.get("resource_type") == "component" and "primitive_lock" not in (after.get("spec") or {}):
+        ignored.add("/spec/primitive_lock")
     changes: list[dict[str, Any]] = []
     _walk("/spec", None if before is None else before.get("spec"), after.get("spec"), ignored, changes)
     _walk("/altium", None if before is None else before.get("altium"), after.get("altium"), ignored, changes)

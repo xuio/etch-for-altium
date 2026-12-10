@@ -1039,16 +1039,25 @@ internal static class DesignPcbStateActions
             var primitive = (PCB.IPCB_Primitive)component;
             var group = (PCB.IPCB_Group)component;
             var spec = resource["spec"]!.AsObject();
+            // locked = position lock (IPCB_Primitive Moveable); primitive_lock = the group's primitive lock. An IR that
+            // omits primitive_lock (written before the field existed) keeps the board's value.
+            var locked = spec["locked"]!.GetValue<bool>();
+            var primitiveLock = spec["primitive_lock"] is JsonValue primitiveValue ? primitiveValue.GetValue<bool>() : group.GetState_PrimitiveLock();
             if (Etch.ProviderData.DesignChurnCore.PlacementUnchanged(spec, prior["spec"] as JsonObject))
             {
                 // Lock/unlock only: write the flag and nothing else. Re-placing the part (rotation/layer/flip/anchor
                 // setters inside Begin/EndModify) re-routes its connected tracks and its nets get re-analysed, which
                 // re-segments board routing that no operation asked for (UNRELATED_BOARD_CHURN on pcb/route/*).
-                if (group.GetState_PrimitiveLock() != spec["locked"]!.GetValue<bool>())
-                    group.SetState_PrimitiveLock(spec["locked"]!.GetValue<bool>());
+                if (primitive.GetState_Moveable() == locked)
+                    primitive.SetState_Moveable(!locked);
+                if (group.GetState_PrimitiveLock() != primitiveLock)
+                    group.SetState_PrimitiveLock(primitiveLock);
                 setter();
                 continue;
             }
+            // Clear both locks for the move; both are written back from the spec below.
+            if (!primitive.GetState_Moveable())
+                primitive.SetState_Moveable(true);
             if (group.GetState_PrimitiveLock())
                 group.SetState_PrimitiveLock(false);
             var at = spec["at_nm"]!.AsArray();
@@ -1065,7 +1074,8 @@ internal static class DesignPcbStateActions
                 group.SetState_YLocation(NativeUnits.NanometersToCoord(at[1]!.GetValue<long>()));
             }
             finally { primitive.EndModify(); }
-            group.SetState_PrimitiveLock(spec["locked"]!.GetValue<bool>());
+            group.SetState_PrimitiveLock(primitiveLock);
+            primitive.SetState_Moveable(!locked);
             moved.Add(key);
             setter();
         }

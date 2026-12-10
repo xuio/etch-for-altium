@@ -568,7 +568,8 @@ internal static class PcbMirrorActions
             ["side"] = bottom ? "bottom" : "top",
             ["at_nm"] = new JsonArray(NativeUnits.CoordToNanometers(group.GetState_XLocation()), NativeUnits.CoordToNanometers(group.GetState_YLocation())),
             ["rotation_udeg"] = NormalizeRotation(value.GetState_Rotation()),
-            ["locked"] = group.GetState_PrimitiveLock(),
+            ["locked"] = !((PCB.IPCB_Primitive)value).GetState_Moveable(),
+            ["primitive_lock"] = group.GetState_PrimitiveLock(),
             ["unique_id"] = value.GetState_UniqueId() ?? ""
         };
     }
