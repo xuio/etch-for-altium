@@ -1727,6 +1727,17 @@ widen what a request may do.
   409 `NATIVE_STATE_STALE` when the file hash differs from
   `expected_sha256` before or after reading the sheet. Reusable sheet symbols and native signal-harness
   objects are separately promoted writers with their own exact readback rules.
+- `schematic.apply` component `update` keeps every field it does not name (APPLY-KEEPLOC): the placed
+  `at_internal`, `rotation`, `mirrored`, `designator`, `comment` and `part_id`, and for the designator and
+  comment text their `visible`, `offset_internal` (symbol frame) and Autoposition flag. Text rotation is kept
+  only while the part's rotation and mirror stay; an auto-positioned text on a part whose rotation or mirror
+  changes is placed by Altium (native behaviour). `library_path` and `lib_reference` are named together
+  (re-copy from that SchLib; one without the other is 400 `FIELD_REQUIRED`) or not at all (the part is
+  re-copied from its placed self, so parameters and model links stay). A rotation/mirror change first
+  returns the part to rotation 0 unmirrored, then mirrors and rotates; every native Mirror call is checked
+  against the state it must leave (422 `SCHEMATIC_COMPONENT_MIRROR_FAILED`, rolled back). An explicit text
+  `offset_internal` sets Autoposition false, so a later native rotate/mirror keeps the offset; the post-save
+  readback checks the merged fields, and the designator/comment text records report `autoposition`.
 - Production `schematic.sheet_plan.apply` needs a sealed, single-use approval
   of the exact native plan: write it with `schematic.sheet_plan.plan`
   `plan_artifact_path`, run `plan.review` and `plan.approve` (tier `low`; the

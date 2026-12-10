@@ -57,6 +57,10 @@ which always share one version number.
 ### Fixed
 - `render.document` on a SchDoc (whole-sheet render, `focus: document`) no longer leaves the sheet modified in memory, which made a later `workspace.close_project` refuse with UNSAVED_DOCUMENT_CHANGES. Every SchDoc render now runs the read-only guard (from before the show when the sheet is already loaded): a flag-only mark is cleared when the file bytes and the in-memory fingerprint are unchanged, any real change fails RENDER_MUTATED_FILE. Guarded replies state `documents_modified_after` (empty unless the sheet was modified before the render).
 - `workspace.close_documents` with `force_modified: true` closes a modified document without saving instead of failing ALTIUM_OPERATION_FAILED E_UNEXPECTED: the plain close raised Altium's save prompt, which the worker fails closed. The forced close now clears the modified flag first, then closes (decision `discard`); the reply lists `discarded_modified`, and a flag that does not clear fails DOCUMENT_DISCARD_FAILED with the document left open.
+- `schematic.apply` component `update` keeps every field it does not name (APPLY-KEEPLOC): an update without
+  `at_internal` keeps the location, rotation, mirror and the designator/comment text offsets instead of re-placing
+  the part at (0,0); `library_path`/`lib_reference` are optional on update (both or neither); an explicit text
+  `offset_internal` sets Autoposition false. See docs/MANAGED-API.md.
 - `etch copper check` read a context saved as an `etch job` envelope as an empty context (0 pads, 2 layers, no mask), silently. It now reads the envelope's `result` and says so under `notes`; a failed envelope or a context with no known block is refused with `COPPER_CHECK_INPUT_INVALID` (DRC-4).
 - `etch copper check --rules`: a Clearance rule scoped `InPolygon` no longer leaves every pair to native DRC. Tracks/arcs carry polygon ownership, vias and pads are never polygon primitives, so only polygon-owned strokes defer and all other objects go to the next rule (DRC-4).
 - Mirrored schematic parts at rotation 90/270 (SCH-LINT2A): Altium rotates counter-clockwise first, then flips X

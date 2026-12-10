@@ -545,7 +545,7 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/SchematicActions.cs|as|SCH.ISch_Component": {
-      "count": 1,
+      "count": 2,
       "category": "single-kind-source"
     },
     "Etch.Plugin/SchematicActions.cs|as|SCH.ISch_GraphicalObject": {
@@ -569,7 +569,7 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/SchematicActions.cs|is not|SCH.ISch_GraphicalObject": {
-      "count": 2,
+      "count": 3,
       "category": "single-kind-source"
     },
     "Etch.Plugin/SchematicActions.cs|is not|SCH.ISch_Parameter": {
@@ -577,7 +577,7 @@
       "category": "id-checked"
     },
     "Etch.Plugin/SchematicActions.cs|is|SCH.ISch_ComplexText": {
-      "count": 2,
+      "count": 3,
       "category": "single-kind-source"
     },
     "Etch.Plugin/SchematicDocumentActions.cs|as|SCH.ISch_Label": {
