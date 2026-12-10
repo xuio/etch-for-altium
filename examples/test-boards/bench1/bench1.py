@@ -105,7 +105,7 @@ class Bench1(Board):
         Copper("Top Layer", "35um"), Dielectric("0.2mm", er="4.4"),
         Copper("GND1", "15.2um", plane_net="GND"), Dielectric("1.065mm", er="4.6"),
         Copper("GND2", "15.2um", plane_net="GND"), Dielectric("0.2mm", er="4.4"),
-        Copper("Bottom Layer", "35um"), Dielectric("12.6mil", er="4.8"),  # ASSUMED: bottom mask as read back
+        Copper("Bottom Layer", "35um"),  # the applied 12.6mil er 4.8 below it is Altium's V7 placeholder (IR-3B)
     )
     rules = [
         Rule("Clearance", "clearance", gap="0.15mm"),

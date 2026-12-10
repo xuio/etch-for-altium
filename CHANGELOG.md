@@ -42,6 +42,14 @@ which always share one version number.
   SYMBOL_PINS_MISMATCH, FOOTPRINT_MODEL_UNBOUND, PAD_MAP_INCOMPLETE, LIBRARY_BINDING_INCOMPLETE,
   LIBRARY_RESOURCE_CONFLICT. Sibling imports of a design source are linted transitively. BENCH1 parts now bind
   `bench1_library.py`; the emitted bundles equal the BENCH1 library IR (`library-ir/`).
+- Design source board header (1.9.0, IR-3): a `Board` declares `unit` first (mm|mil, required), then `Outline`,
+  `Hole`, `Stackup` (`Copper`, `Dielectric`), `Rule`, `NetClass` and `DiffPair`; all lengths carry units, scopes
+  keep unit-suffixed `InRegion` text. The compiler emits a canonical `header` (integer nm, sorted) with register
+  `gaps` up front (B14 kinds) and refuses HEADER_UNIT_MISSING, HEADER_UNIT_LATE, HEADER_UNIT_INVALID,
+  HEADER_ITEM_INVALID, HEADER_RULE_KIND_UNKNOWN, and a Dielectric after the last copper layer.
+  `compare_applied` tables a header against an applied-header readback (equal at Altium coordinate rounding,
+  `differs (B21)` for bare-number scopes, `ignored` for the V7 placeholder dielectric); Bench1: 15 equal,
+  2 differs (B21), 1 ignored.
 - Lengths with units, core (H170 U1): `etch_lengths.py` (Python) and `LengthCore.cs` (Etch.ProviderData) parse
   `<number><unit>` (nm, um, mm, mil, in) to exact integer nm, format nm back to the shortest exact decimal with
   its unit; bare numbers, floats, unknown units and inexact user text are refused with `BARE_LENGTH`,

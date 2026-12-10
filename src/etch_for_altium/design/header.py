@@ -19,6 +19,20 @@ lengths; other constraints are ints, bools or enum strings (floats refused).
 Rule scopes are query text with SUFFIXED lengths inside ``InRegion(...)``/``InRegionAbsolute(...)`` (H169);
 the IR keeps that suffixed text only; the Altium encoding (bare mil, B21/B17FIX3) is etch's concern.
 
+Stackup: Copper layers top to bottom, each but the last followed by the Dielectric below it; a Dielectric after
+the last copper is refused (Altium's V7 layer stack reads a placeholder dielectric under the bottom layer, default
+12.6mil er 4.8; that is not a declared resource and ``compare_applied`` reports it as ``ignored``).
+
+Canonical IR (``header``): keys sorted by ``canonical_bytes``; holes sorted by (at, diameter); rules, net classes
+and pairs sorted by name; lengths integer nm; ``unit`` kept so the splitter can write board-unit text (H169).
+
+Equality with a board (``compare_applied``): a length is equal when both sides land on the same Altium coordinate
+(``nm_to_coord``, +-1 coordinate = 2.54 nm for origin-offset rounding); only declared constraint keys are
+compared (Altium adds defaults such as ``*_ohm``); undeclared applied rules (Altium defaults, schematic-generated)
+are counted, not compared. Row status: ``equal``, ``differs``, ``differs (B21)`` (applied scope holds the same
+numbers without units: Altium reads bare numbers as mil, SCOPE-MEANING), ``gap`` (declared kind etch cannot
+write, see ``gaps``), ``ignored`` (applied placeholder, see Stackup).
+
 Refusals (DesignError codes): HEADER_UNIT_MISSING (header items without ``unit``), HEADER_UNIT_LATE (``unit``
 declared after another header item), HEADER_UNIT_INVALID (not mm|mil), HEADER_ITEM_INVALID (wrong type or
 shape), HEADER_RULE_KIND_UNKNOWN (kind not in ``RULE_KINDS``). Kinds in ``RULE_KINDS_NO_WRITE`` compile and
@@ -30,7 +44,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from ..etch_lengths import ALTIUM_UNITS, Length, LengthError, parse_length
+from ..etch_lengths import ALTIUM_UNITS, Length, LengthError, nm_to_coord, parse_length
 from .core import DesignError
 
 HEADER_ITEMS = ("unit", "outline", "holes", "stackup", "rules", "net_classes", "diff_pairs")
@@ -149,6 +163,9 @@ class Stackup:
                 raise _bad(f"Stackup takes Copper, each optionally followed by one Dielectric; got {it!r}")
         if not self.layers:
             raise _bad("Stackup needs at least one Copper layer")
+        if self.layers[-1]["dielectric"] is not None:
+            raise _bad(f"Stackup: a Dielectric after the last copper layer {self.layers[-1]['name']!r} is not a stackup "
+                       "dielectric (solder mask/coating); drop it")
 
 
 class Rule:
@@ -274,3 +291,80 @@ def compile_header(board: Any, net_names: set[str] | None = None) -> dict[str, A
         if missing:
             raise _bad(f"header names nets that the design does not have: {missing}")
     return ir
+
+
+def _same_len(a: Any, b: Any) -> bool:
+    return isinstance(a, int) and isinstance(b, int) and abs(nm_to_coord(a) - nm_to_coord(b)) <= 1
+
+
+def _bare_scope(text: str, unit: str) -> str:
+    """Scope text with the board-unit suffix dropped inside InRegion (how B17FIX2 stored it, B21)."""
+    return _REGION.sub(lambda m: f"{m.group(1)}(" + ", ".join(
+        re.sub(rf"(?<=\d){unit}$", "", a.strip()) for a in m.group(2).split(",")) + ")", text)
+
+
+def compare_applied(header: dict[str, Any], applied: dict[str, Any]) -> dict[str, Any]:
+    """Compiled header vs an applied-header readback -> {"rows": [[item, status, detail]], "counts", "undeclared"}."""
+    rows: list[list[str]] = []
+
+    def add(item: str, ok: bool, detail: str = "", status: str | None = None) -> None:
+        rows.append([item, status or ("equal" if ok else "differs"), detail])
+
+    add("unit", header["unit"] == applied.get("unit"), f"{header['unit']} vs {applied.get('unit')}")
+    if "outline" in header:
+        mine, theirs = header["outline"]["vertices_nm"], applied.get("outline") or []
+        add("outline", len(mine) == len(theirs) and all(
+            _same_len(a, b) for p, q in zip(mine, theirs) for a, b in zip(p, q)), f"{len(mine)} vs {len(theirs)} vertices")
+    theirs = applied.get("cutouts") or []
+    add("holes", len(header["holes"]) == len(theirs) and all(
+        _same_len(h["diameter_nm"], c.get("diameter_nm")) and all(_same_len(a, b) for a, b in zip(h["at_nm"], c.get("at_nm", [])))
+        for h, c in zip(header["holes"], sorted(theirs, key=lambda c: (c.get("at_nm"), c.get("diameter_nm"))))),
+        f"{len(header['holes'])} vs {len(theirs)}")
+    layers = {L["name"]: L for L in applied.get("stackup") or []}
+    for L in (header.get("stackup") or {}).get("layers", []):
+        A = layers.get(L["name"])
+        if A is None:
+            add(f"stackup.{L['name']}", False, "layer not on the board")
+            continue
+        bad = [k for k in ("role", "plane_net") if L[k] != A.get(k)]
+        bad += [] if _same_len(L["copper_thickness_nm"], A.get("copper_thickness_nm")) else ["copper_thickness_nm"]
+        d, ad = L["dielectric"], A.get("dielectric")
+        if d is None and ad is not None:
+            add(f"stackup.{L['name']}.dielectric", True, "applied V7 placeholder below the last copper", "ignored")
+        elif d is not None:
+            bad += [f"dielectric.{k}" for k in ("height_nm", "dielectric_constant_ppm", "material")
+                    if ad is None or not (_same_len(d[k], ad.get(k)) if k == "height_nm" else d[k] == ad.get(k))]
+        add(f"stackup.{L['name']}", not bad, ", ".join(bad))
+    by_name = {r["name"]: r for r in applied.get("rules") or []}
+    for r in header["rules"]:
+        A, item = by_name.get(r["name"]), f"rules.{r['name']}"
+        if r["kind"] in RULE_KINDS_NO_WRITE:
+            add(item, False, RULE_KINDS_NO_WRITE[r["kind"]][0], "gap")
+            continue
+        if A is None:
+            add(item, False, "rule not on the board")
+            continue
+        bad = [k for k in ("priority", "enabled") if r[k] != A.get(k)]
+        bad += [] if r["altium_kind"] == A.get("rule_kind") else ["kind"]
+        for k, v in r["constraints"].items():
+            if not (_same_len(v, A["constraints"].get(k)) if k.endswith("_nm") else v == A["constraints"].get(k)):
+                bad.append(k)
+        b21 = []
+        for k in ("scope1", "scope2"):
+            if r[k] != A.get(k):
+                (b21 if _bare_scope(r[k], header["unit"]) == A.get(k) else bad).append(k)
+        if b21 and not bad:
+            add(item, False, f"{'/'.join(b21)} stored without units", "differs (B21)")
+        else:
+            add(item, not bad, ", ".join(bad + b21))
+    mine_c = {c["name"]: c["nets"] for c in header["net_classes"]}
+    theirs_c = {c["name"]: sorted(c.get("nets", [])) for c in applied.get("net_classes") or []}
+    add("net_classes", mine_c == theirs_c, f"{len(mine_c)} vs {len(theirs_c)} user classes")
+    theirs_p = {p["name"]: (p["positive"], p["negative"]) for p in applied.get("diff_pairs") or []}
+    for p in header["diff_pairs"]:
+        add(f"diff_pairs.{p['name']}", theirs_p.get(p["name"]) == (p["positive"], p["negative"]))
+    counts: dict[str, int] = {}
+    for _, status, _ in rows:
+        counts[status] = counts.get(status, 0) + 1
+    declared = {r["name"] for r in header["rules"]}
+    return {"rows": rows, "counts": counts, "undeclared_rules": sorted(set(by_name) - declared)}
