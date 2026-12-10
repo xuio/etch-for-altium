@@ -194,6 +194,33 @@ def leaf_keys(value: Any, prefix: str = "") -> list[str]:
     return [prefix]
 
 
+# H188: actions that create or place PCB components, and the parameter that carries the designator default.
+DESIGNATOR_DEFAULT_SITES = {"pcb.eco_from_schematic": "show_designators",
+                            "design.snippet.place.apply": "show_designators",
+                            "pcb.room.apply": "show_designators", "pcb.room.verify": "show_designators"}
+
+
+def designator_visible(profile: DrawingProfile | None = None) -> bool:
+    """H188: whether etch shows the designator of a PCB component it creates (``board.designator.visible``; false when absent)."""
+    value = (profile or active()).get("board.designator.visible", False)
+    if not isinstance(value, bool):
+        raise ProfileError(f"drawing profile {(profile or active()).name}: board.designator.visible must be true or false")
+    return value
+
+
+def designator_defaults(action: str, params: dict | None, profile: DrawingProfile | None = None) -> tuple[dict | None, dict | None]:
+    """Fill the creation-site designator parameter from the profile when the call does not set it.
+
+    Returns ``(params, identity)``; ``identity`` ({name, hash}) is ``None`` when the call set the parameter itself
+    or the action is not a creation site (precedence: per-call param > profile > false). ``pcb.silkscreen.apply``
+    is not a site: without ``designator_visibility`` it changes no visibility."""
+    key = DESIGNATOR_DEFAULT_SITES.get(action)
+    if key is None or (params is not None and key in params):
+        return params, None
+    used = profile or active()
+    return {**(params or {}), key: designator_visible(used)}, {"name": used.name, "hash": used.hash}
+
+
 def designator_auto(profile: DrawingProfile | None = None) -> dict:
     """The ``auto`` object of pcb.silkscreen.plan/apply from ``board.designator`` (mm in the profile, nm on the wire)."""
     profile = profile or active()

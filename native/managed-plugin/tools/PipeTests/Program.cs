@@ -312,7 +312,10 @@ try
         Case("designators: placed components are hidden unless the call opts in",
             !DesignatorVisibilityCore.PlacedVisible(null) && !DesignatorVisibilityCore.PlacedVisible(false) && DesignatorVisibilityCore.PlacedVisible(true));
         Case("designators: design.pcb overlay hides the designator by default, keeps the comment",
-            !DesignatorVisibilityCore.OverlayDefault("designator") && DesignatorVisibilityCore.OverlayDefault("comment"));
+            !DesignatorVisibilityCore.OverlayDefault("designator", null) && DesignatorVisibilityCore.OverlayDefault("comment", null));
+        Case("designators: show_designators (H188 profile default) shows the overlay designator; false keeps it hidden",
+            DesignatorVisibilityCore.OverlayDefault("designator", true) && !DesignatorVisibilityCore.OverlayDefault("designator", false)
+            && DesignatorVisibilityCore.OverlayDefault("comment", false));
         var parsed = new[] { DesignatorVisibilityCore.Parse(null), DesignatorVisibilityCore.Parse("hidden"), DesignatorVisibilityCore.Parse("shown"), DesignatorVisibilityCore.Parse("off") };
         Case("designators: visibility parses hidden/shown and refuses anything else",
             parsed[0] == (null, true) && parsed[1] == (false, true) && parsed[2] == (true, true) && !parsed[3].Valid);

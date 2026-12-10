@@ -43,7 +43,7 @@ def test_snippet_placement_hides_designators_unless_asked():
 def test_design_pcb_overlay_designator_defaults_to_hidden():
     rooms = _src("RoomActions.cs")
     assert '"visible", true)' not in rooms                       # apply and plan compare share one default
-    assert rooms.count("DesignatorVisibilityCore.OverlayDefault(name)") == 2
+    assert rooms.count("DesignatorVisibilityCore.OverlayDefault(name, showDesignators)") == 2
 
 
 def test_silkscreen_hides_or_shows_existing_designators_and_reads_back():

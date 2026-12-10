@@ -842,7 +842,8 @@
    "silk_to_mask_mm": 0.1,
    "board_edge_mm": 0.2,
    "inside_body_fallback": true,
-   "use_board_rules": true
+   "use_board_rules": true,
+   "visible": false
   }
  },
  "gates": {

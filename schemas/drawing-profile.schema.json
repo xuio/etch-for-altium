@@ -20,7 +20,8 @@
     "model3d": {"type": "object"},
     "naming": {"type": "object"},
     "clone_import": {"type": "object"},
-    "board": {"type": "object"},
+    "board": {"type": "object", "properties": {"designator": {"type": "object", "properties": {
+      "visible": {"type": "boolean", "description": "H188: designator of a PCB component etch creates or places (ECO, snippet place, room overlay) shown; per-call show_designators / overlay visible wins"}}}}},
     "gates": {"type": "object"},
     "part_data": {"type": "object", "description": "Per-part input (unit splits, reviewed minimums, abbreviations) that is data, not style"},
     "exceptions": {

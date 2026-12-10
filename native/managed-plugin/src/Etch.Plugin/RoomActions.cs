@@ -89,7 +89,7 @@ internal static partial class RoomActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.room.apply params", "path", "expected_sha256", "plan", "allow_replace_owned", "allow_locked_components");
+        JsonFields.Only(parameters, "pcb.room.apply params", "path", "expected_sha256", "plan", "allow_replace_owned", "allow_locked_components", "show_designators");
         var path = RequirePath(parameters);
         var expected = RequiredString(parameters, "expected_sha256");
         var inputHash = HashFile(path);
@@ -104,6 +104,7 @@ internal static partial class RoomActions
         ValidatePlan(plan);
         var replace = JsonFields.Bool(parameters, "allow_replace_owned", false);
         var lockedAllowed = JsonFields.Bool(parameters, "allow_locked_components", false);
+        var showDesignators = PcbDesignatorVisibility.ShowParameter(parameters);   // H188: overlay designator default
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new
@@ -166,7 +167,7 @@ internal static partial class RoomActions
                     }
                     if (family == "component-placement")
                     {
-                        var component = ApplyComponent(board, properties, lockedAllowed);
+                        var component = ApplyComponent(board, properties, lockedAllowed, showDesignators);
                         placed.Add(RequiredString(properties, "designator"));
                         members.GetValueOrDefault(instance)?.Add(component);
                         if (!members.ContainsKey(instance))
@@ -240,7 +241,7 @@ internal static partial class RoomActions
             phase = "reopen";
             var reopened = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(500, "PCBDOC_REOPEN_FAILED", path);
             phase = "verify";
-            var verification = VerifyCore(Board(path), plan);
+            var verification = VerifyCore(Board(path), plan, showDesignators);
             if (!verification.passed)
                 throw new ApiException(422, "ROOM_READBACK_MISMATCH", "Reusable-room postconditions did not survive save/close/reopen.", verification);
             return new
@@ -302,7 +303,8 @@ internal static partial class RoomActions
 
     internal static object Verify(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.room.verify params", "path", "plan", "artifact_path");
+        JsonFields.Only(parameters, "pcb.room.verify params", "path", "plan", "artifact_path", "show_designators");
+        var showDesignators = PcbDesignatorVisibility.ShowParameter(parameters);   // H188: same overlay default as apply
         var path = RequirePath(parameters);
         if (!parameters.TryGetProperty("plan", out var plan) || plan.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "PLAN_REQUIRED", "pcb.room.verify requires params.plan.");
@@ -310,11 +312,11 @@ internal static partial class RoomActions
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, "pcb.room.verify", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
         {
-            return InspectionArtifacts.Complete(parameters, guard.Seal(VerifyCore(Board(path), plan)));
+            return InspectionArtifacts.Complete(parameters, guard.Seal(VerifyCore(Board(path), plan, showDesignators)));
         }
     }
 
-    private static Verification VerifyCore(PCB.IPCB_Board board, JsonElement plan)
+    private static Verification VerifyCore(PCB.IPCB_Board board, JsonElement plan, bool? showDesignators)
     {
         var primitives = Objects(board);
         var byOwnership = primitives.Where(value => GeometryIds.Contains(value.Internal_GetState_ObjectID()) && value.GetState_UnionIndex() >= 0x40000000).GroupBy(value => value.GetState_UnionIndex()).ToDictionary(value => value.Key, value => value.ToArray());
@@ -399,7 +401,7 @@ internal static partial class RoomActions
                         },
                         actual = detail
                     });
-                if (props.TryGetProperty("overlay", out var overlay) && !OverlayMatches(board, component, overlay))
+                if (props.TryGetProperty("overlay", out var overlay) && !OverlayMatches(board, component, overlay, showDesignators))
                     differences.Add(new
                     {
                         address,
@@ -532,7 +534,7 @@ internal static partial class RoomActions
         return new(differences.Count == 0, checkedCount, differences.Count, [.. differences], JsonFields.String(plan, "plan_hash"), HashNative(primitives));
     }
 
-    private static PCB.IPCB_Component ApplyComponent(PCB.IPCB_Board board, JsonElement properties, bool allowLocked)
+    private static PCB.IPCB_Component ApplyComponent(PCB.IPCB_Board board, JsonElement properties, bool allowLocked, bool? showDesignators)
     {
         var designator = RequiredString(properties, "designator");
         var component = PCB.IPCB_BoardHelper.GetPcbComponentByRefDes(board, designator) ?? throw new ApiException(404, "TARGET_COMPONENT_NOT_FOUND", designator);
@@ -563,13 +565,13 @@ internal static partial class RoomActions
             if (component.GetState_FlippedOnLayer() != bottom)
                 component.FlipComponent();
             if (properties.TryGetProperty("overlay", out var overlay))
-                ApplyOverlay(board, component, overlay);
+                ApplyOverlay(board, component, overlay, showDesignators);
         });
         ((PCB.IPCB_Primitive)component).SetState_Moveable(!JsonFields.Bool(properties, "locked", false));
         return component;
     }
 
-    private static void ApplyOverlay(PCB.IPCB_Board board, PCB.IPCB_Component component, JsonElement overlay)
+    private static void ApplyOverlay(PCB.IPCB_Board board, PCB.IPCB_Component component, JsonElement overlay, bool? showDesignators)
     {
         if (overlay.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "INVALID_COMPONENT_OVERLAY", "overlay must be an object.");
@@ -602,7 +604,7 @@ internal static partial class RoomActions
                 text.SetState_Size(NativeUnits.NanometersToCoord(RequiredInteger(spec, "text_height_nm")));
             if (spec.TryGetProperty("stroke_width_nm", out _))
                 text.SetState_Width(NativeUnits.NanometersToCoord(RequiredInteger(spec, "stroke_width_nm")));
-            var visible = JsonFields.Bool(spec, "visible", DesignatorVisibilityCore.OverlayDefault(name));   // H187: designator hidden unless visible true
+            var visible = JsonFields.Bool(spec, "visible", DesignatorVisibilityCore.OverlayDefault(name, showDesignators));   // H187: designator hidden unless visible true
             if (name == "designator")
                 component.SetState_NameOn(visible);
             else
@@ -1048,7 +1050,7 @@ internal static partial class RoomActions
             stroke_width_nm = NativeUnits.CoordToNanometers(value.GetState_Width())
         };
     }
-    private static bool OverlayMatches(PCB.IPCB_Board board, PCB.IPCB_Component component, JsonElement overlay)
+    private static bool OverlayMatches(PCB.IPCB_Board board, PCB.IPCB_Component component, JsonElement overlay, bool? showDesignators)
     {
         foreach (var name in new[] { "designator", "comment" })
         {
@@ -1070,7 +1072,7 @@ internal static partial class RoomActions
             if (layer is not null && !RenderLayerResolver.SameLayerName(layer, LayerName(board, text)))
                 return false;
             var visible = name == "designator" ? component.GetState_NameOn() : component.GetState_CommentOn();
-            if (visible != JsonFields.Bool(spec, "visible", DesignatorVisibilityCore.OverlayDefault(name)))
+            if (visible != JsonFields.Bool(spec, "visible", DesignatorVisibilityCore.OverlayDefault(name, showDesignators)))
                 return false;
             if (spec.TryGetProperty("mirror", out _) && text.GetState_Mirror() != JsonFields.Bool(spec, "mirror", false))
                 return false;

@@ -3349,6 +3349,18 @@ new ones before the save); pass `show_designators: true` to keep them shown. A
 (`SILKSCREEN_READBACK_MISMATCH` on a residual). Absent = no visibility change. Auto
 placement skips hidden designators.
 
+The creation-site default comes from the drawing profile (H188): rule
+`board.designator.visible` (etch-default `false`), overridable by a user profile
+(`extends: etch-default`, `.etch/profile.json`, `--drawing-profile`,
+`ETCH_DRAWING_PROFILE`). When a call to `pcb.eco_from_schematic`,
+`design.snippet.place.apply`, `pcb.room.apply` or `pcb.room.verify` has no
+`show_designators`, the bridge sets it from the active profile and adds
+`designator_profile: {name, hash}` to the reply; an explicit `show_designators` wins
+and no profile is echoed. The room overlay (the component overlay `designator`
+without `visible`) follows `show_designators`; `pcb.room.apply` and `pcb.room.verify`
+take the same parameter, so apply and its readback agree. `pcb.silkscreen.apply` is
+not a creation site.
+
 `pcb.silkscreen.plan/apply` set designator and comment autoposition (`designator`
 / `comment`: `manual|top-left|center-left|bottom-left|top-center|center|
 bottom-center|top-right|center-right|bottom-right`) for all or the named

@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- The PCB designator default lives in the drawing profile (H188, DESIG-PROFILE): rule `board.designator.visible`
+  (etch-default false). The bridge fills `show_designators` from the active profile at the creation sites
+  (`pcb.eco_from_schematic`, `design.snippet.place.apply`, `pcb.room.apply`/`pcb.room.verify` overlays) when the call
+  omits it and echoes `designator_profile: {name, hash}`; an explicit param wins. `pcb.room.apply` and
+  `pcb.room.verify` take `show_designators` for the overlay designator default.
 - PCB designators are hidden by default (H187, DESIG-HIDE-DEFAULT): `pcb.eco_from_schematic` and
   `design.snippet.place.apply` hide the designators of components they create (`show_designators: true` opts in);
   a `design.pcb.apply` designator overlay without `visible` means hidden. `pcb.silkscreen.plan/apply` take

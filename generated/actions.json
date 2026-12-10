@@ -2968,7 +2968,8 @@
         "allow_replace_owned": "value",
         "expected_sha256": "handle",
         "path": "design-doc",
-        "plan": "value"
+        "plan": "value",
+        "show_designators": "value"
       }
     },
     {
@@ -3843,7 +3844,8 @@
         "allow_replace_owned": "value",
         "expected_sha256": "handle",
         "path": "design-doc",
-        "plan": "value"
+        "plan": "value",
+        "show_designators": "value"
       }
     },
     {
@@ -3900,7 +3902,8 @@
       "params": {
         "artifact_path": "output-path",
         "path": "design-doc",
-        "plan": "value"
+        "plan": "value",
+        "show_designators": "value"
       }
     },
     {

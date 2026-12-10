@@ -3,6 +3,7 @@ import contextlib as _contextlib
 from .dialog_privacy import scrub as scrub_dialog_text
 from . import etch_async
 from .etch_product import env_get
+from .drawing_profile import designator_defaults as _designator_defaults
 
 """Authenticated client for the HTTP server hosted inside the Altium extension."""
 
@@ -960,6 +961,7 @@ class ManagedBridge:
             # and dedupes transport retries, while a re-run of the command is a new job.
             idempotency_key = "etch-" + uuid.uuid4().hex
         refuse_non_cam_path(action, params)
+        params, _ = _designator_defaults(action, params)   # H188: creation sites get the profile's designator default
         if self.before_submit is not None:
             self.before_submit(action, dict(params or {}))
         from .project_scaffold import expand_request
@@ -1171,6 +1173,7 @@ class ManagedBridge:
 
     def call_job(self, action: str, params: dict | None = None,
                  *, idempotency_key: str | None = None) -> dict:
+        params, designator_profile = _designator_defaults(action, params)
         job = self.submit(action, params, idempotency_key=idempotency_key)
         if self.on_submit is not None:
             self.on_submit(job)
@@ -1180,7 +1183,10 @@ class ManagedBridge:
         if job["status"] != "succeeded":
             raise ManagedBridgeError(500, {"error": job.get("error") or {
                 "code": "JOB_NOT_SUCCEEDED", "message": f"job ended as {job['status']}"}})
-        return self._expand_spilled(job)
+        job = self._expand_spilled(job)
+        if designator_profile is not None and isinstance(job.get("result"), dict):
+            job = {**job, "result": {**job["result"], "designator_profile": designator_profile}}   # H188 receipt
+        return job
 
     def _expand_spilled(self, job: dict) -> dict:
         """A result over the plugin's 16 MiB in-memory job limit comes back as a file (``result_spilled``, under

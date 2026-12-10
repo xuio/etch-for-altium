@@ -19,8 +19,10 @@ internal static class DesignatorVisibilityCore
     /// <summary>Visibility for a component etch creates or places: hidden unless the call opts in.</summary>
     internal static bool PlacedVisible(bool? showDesignators) => showDesignators ?? false;
 
-    /// <summary>design.pcb overlay default when <c>visible</c> is omitted: designator hidden, comment shown.</summary>
-    internal static bool OverlayDefault(string text) => text != "designator";
+    /// <summary>pcb.room overlay default when <c>visible</c> is omitted: the designator follows <c>show_designators</c>
+    /// (H188: the bridge fills it from the drawing profile's <c>board.designator.visible</c>; absent = hidden), the
+    /// comment is shown. pcb.room.apply and pcb.room.verify take the same parameter, so they agree.</summary>
+    internal static bool OverlayDefault(string text, bool? showDesignators) => text != "designator" || PlacedVisible(showDesignators);
 
     /// <summary>null when absent; (null, false) for an unknown value.</summary>
     internal static (bool? Visible, bool Valid) Parse(string? value) => value switch

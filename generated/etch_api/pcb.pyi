@@ -251,6 +251,7 @@ def pcb_cutouts_apply(
     plan: dict[str, Any],
     allow_locked_components: bool = False,
     allow_replace_owned: bool = False,
+    show_designators: Any = ...,
 ) -> dict[str, Any]:
     """Create or replace ownership-tagged native board-cutout regions with exact typed readback."""
 
@@ -538,6 +539,7 @@ def pcb_room_apply(
     plan: dict[str, Any],
     allow_locked_components: bool = False,
     allow_replace_owned: bool = False,
+    show_designators: Any = ...,
 ) -> dict[str, Any]:
     """Apply a conflict-free hash-bound reusable-room replication plan with rollback and close/reopen verification."""
 
@@ -581,7 +583,13 @@ def pcb_room_plan(
 
 
 # pcb.room.verify  effect=read
-def pcb_room_verify(*, path: str, plan: dict[str, Any], artifact_path: str = ...) -> dict[str, Any]:
+def pcb_room_verify(
+    *,
+    path: str,
+    plan: dict[str, Any],
+    artifact_path: str = ...,
+    show_designators: Any = ...,
+) -> dict[str, Any]:
     """Verify every native placement, room membership, net and geometry postcondition from a replication plan."""
 
 
