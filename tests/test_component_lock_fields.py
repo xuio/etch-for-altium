@@ -148,20 +148,20 @@ def test_rotation_guard_reads_the_position_lock():
     text = _guard_source("PcbComponentRotationActions.cs")
     guard = text[:text.index('ApiException(409, "ROT_COMPONENT_LOCKED"')]
     guard = guard[guard.rindex("var locked ="):]
-    assert "PcbMirrorActions.PositionLocked(" in guard and "GetState_PrimitiveLock" not in guard
+    assert "PcbComponentLock.PositionLocked(" in guard and "GetState_PrimitiveLock" not in guard
 
 
 def test_groups_guards_read_the_position_lock_and_restore_both_locks():
     text = _guard_source("PcbGroupActions.cs")
     assert "GetState_PrimitiveLock" not in text and "SetState_PrimitiveLock" not in text
-    assert text.count("PcbMirrorActions.PositionLocked(") >= 2
-    assert text.count("PcbMirrorActions.MoveUnlocked(") >= 2
+    assert text.count("PcbComponentLock.PositionLocked(") >= 2
+    assert text.count("PcbComponentLock.MoveUnlocked(") >= 2
 
 
 def test_room_target_guard_reads_the_position_lock_and_keeps_the_primitive_lock():
     text = _guard_source("RoomActions.cs")
     body = text[text.index('"TARGET_COMPONENT_LOCKED"') - 200:]
     body = body[:body.index("return component;")]
-    assert "PcbMirrorActions.PositionLocked(component)" in body
+    assert "PcbComponentLock.PositionLocked(component)" in body
     assert "GetState_PrimitiveLock" not in body and "SetState_PrimitiveLock" not in body
     assert 'SetState_Moveable(!JsonFields.Bool(properties, "locked", false))' in body

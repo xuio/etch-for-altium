@@ -545,14 +545,14 @@ internal static partial class RoomActions
                 actual = actualPath
             });
         // "locked" is the position lock (Moveable); the primitive lock is cleared for the move and kept.
-        if (PcbMirrorActions.PositionLocked(component) && !allowLocked)
+        if (PcbComponentLock.PositionLocked(component) && !allowLocked)
             throw new ApiException(409, "TARGET_COMPONENT_LOCKED", designator, new
             {
                 override_parameter = "allow_locked_components"
             });
         var at = Point(properties, "at_nm");
         var bottom = (JsonFields.String(properties, "side") ?? "top") == "bottom";
-        PcbMirrorActions.MoveUnlocked(component, () =>
+        PcbComponentLock.MoveUnlocked(component, () =>
         {
             // A component is a native primitive group. Writing only the group's
             // X/Y state moves its display transform but leaves child pads at their

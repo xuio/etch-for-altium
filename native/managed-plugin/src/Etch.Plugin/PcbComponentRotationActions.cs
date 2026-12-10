@@ -74,7 +74,7 @@ internal static class PcbComponentRotationActions
         var missing = moves.Select(move => move["designator"]!.GetValue<string>()).Where(value => !native.ContainsKey(value)).ToArray();
         if (missing.Length != 0)
             throw new ApiException(404, "ROT_COMPONENT_NOT_FOUND", "Planned designators are not on the board.", new { missing });
-        var locked = moves.Select(move => move["designator"]!.GetValue<string>()).Where(value => PcbMirrorActions.PositionLocked(native[value])).ToArray();
+        var locked = moves.Select(move => move["designator"]!.GetValue<string>()).Where(value => PcbComponentLock.PositionLocked(native[value])).ToArray();
         if (locked.Length != 0)
             throw new ApiException(409, "ROT_COMPONENT_LOCKED", "Locked parts are never rotated; unlock them first.", new { locked });
         var runDrc = JsonFields.Bool(parameters, "drc", true);

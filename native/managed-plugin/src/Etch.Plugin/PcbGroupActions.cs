@@ -120,11 +120,11 @@ internal static class PcbGroupActions
                     var designator = move["designator"]!.GetValue<string>();
                     var component = native.GetValueOrDefault(designator) ?? throw new ApiException(404, "PCB_COMPONENT_NOT_FOUND", designator);
                     var now = PcbMirrorActions.Component(component);
-                    if (PcbMirrorActions.PositionLocked(component) && plan["allow_locked"]?.GetValue<bool>() != true)
+                    if (PcbComponentLock.PositionLocked(component) && plan["allow_locked"]?.GetValue<bool>() != true)
                         throw new ApiException(409, "GROUPS_COMPONENT_LOCKED", designator);
                     if (now["at_nm"]!.ToJsonString() != move["from"]!["at_nm"]!.ToJsonString() || now["rotation_udeg"]!.GetValue<long>() != move["from"]!["rotation_udeg"]!.GetValue<long>())
                         throw new ApiException(409, "GROUPS_COMPONENT_MOVED_SINCE_PLAN", designator);
-                    PcbMirrorActions.MoveUnlocked(component, () => SetPose(component, move["to"]!.AsObject()));
+                    PcbComponentLock.MoveUnlocked(component, () => SetPose(component, move["to"]!.AsObject()));
                 }
                 if (plan["component_class"]?.GetValue<bool>() == true)
                     foreach (var group in groups)
@@ -194,7 +194,7 @@ internal static class PcbGroupActions
         {
             var now = PcbMirrorActions.Component(native[designator]);
             var at = now["at_nm"]!.AsArray();
-            if (PcbMirrorActions.PositionLocked(native[designator]) && !allowLocked)
+            if (PcbComponentLock.PositionLocked(native[designator]) && !allowLocked)
                 throw new ApiException(409, "GROUPS_COMPONENT_LOCKED", designator + " is locked; pass allow_locked to move it (it stays locked).");
             return new JsonObject
             {
@@ -219,7 +219,7 @@ internal static class PcbGroupActions
                 foreach (var move in moves)
                 {
                     var component = native[move["designator"]!.GetValue<string>()];
-                    PcbMirrorActions.MoveUnlocked(component, () => SetPose(component, move["to"]!.AsObject()));
+                    PcbComponentLock.MoveUnlocked(component, () => SetPose(component, move["to"]!.AsObject()));
                 }
             }
             finally { context.Server.PostProcess(); }
