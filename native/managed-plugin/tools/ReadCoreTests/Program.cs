@@ -139,5 +139,55 @@ foreach (var kind in SchTextIdentity.TextKinds)
         text["identifier"]?.GetValue<string>() == "=CurrentTime" && !text.ContainsKey("description"), text.ToJsonString());
 }
 
+// ------------------------------------------------------------ pcb.inspect report=<name> (PCB Reports menu data)
+JsonObject Report(string name, params PcbReportItem[] items) =>
+    System.Text.Json.JsonSerializer.SerializeToNode(PcbReportCore.Build(name, items))!.AsObject();
+PcbReportItem[] Board() =>
+[
+    new("net", "GND"), new("net", "VCC"), new("net", "NC_SPARE"),
+    new("component", null, Side: "top"), new("component", null, Side: "top"), new("component", null, Side: "bottom"),
+    new("pad", "GND", HoleNm: 1_000_000), new("pad", "VCC", HoleNm: 1_000_000), new("pad", "GND"), new("pad", "VCC"),
+    new("pad", null, HoleNm: 3_200_000, Plated: false),
+    new("via", "GND", HoleNm: 300_000), new("via", "GND", HoleNm: 300_000), new("via", "VCC", HoleNm: 1_000_000),
+    new("track", "GND"), new("track", "GND"), new("arc", "VCC"), new("track", null),
+    new("connection", "VCC"), new("connection", "VCC"),
+];
+Case("pcb report: known names only", PcbReportCore.Known("board_information") && PcbReportCore.Known("netlist_status")
+    && !PcbReportCore.Known("bom") && !PcbReportCore.Known("") && !PcbReportCore.Known("Board_Information"));
+{
+    var info = Report("board_information", Board());
+    var counts = info["primitive_counts"]!.AsObject();
+    Case("pcb report: board information counts by family", info["report"]!.GetValue<string>() == "board_information"
+        && counts["pad"]!.GetValue<int>() == 5 && counts["via"]!.GetValue<int>() == 3 && counts["track"]!.GetValue<int>() == 3
+        && counts["connection"]!.GetValue<int>() == 2 && string.Join(",", counts.Select(kv => kv.Key)) == "arc,component,connection,net,pad,track,via", info.ToJsonString());
+    var parts = info["components"]!.AsObject();
+    Case("pcb report: components split top/bottom", parts["total"]!.GetValue<int>() == 3 && parts["top"]!.GetValue<int>() == 2
+        && parts["bottom"]!.GetValue<int>() == 1, parts.ToJsonString());
+    var pads = info["pads"]!.AsObject();
+    var drills = info["drill_table"]!.AsArray().Select(row => row!.ToJsonString()).ToArray();
+    Case("pcb report: drill table by size and plating, smd pads excluded", pads["total"]!.GetValue<int>() == 5
+        && pads["surface_mount"]!.GetValue<int>() == 2 && pads["through_hole"]!.GetValue<int>() == 3
+        && info["drill_hole_count"]!.GetValue<int>() == 6 && drills.Length == 3
+        && drills[0] == "{\"hole_size_nm\":300000,\"plated\":true,\"pads\":0,\"vias\":2,\"total\":2}"
+        && drills[1] == "{\"hole_size_nm\":1000000,\"plated\":true,\"pads\":2,\"vias\":1,\"total\":3}"
+        && drills[2] == "{\"hole_size_nm\":3200000,\"plated\":false,\"pads\":1,\"vias\":0,\"total\":1}", string.Join(" ", drills));
+    Case("pcb report: board information net and unrouted totals", info["net_count"]!.GetValue<int>() == 3
+        && info["unrouted_connection_count"]!.GetValue<int>() == 2, info.ToJsonString());
+}
+{
+    var status = Report("netlist_status", Board());
+    var nets = status["nets"]!.AsArray().Select(row => row!.AsObject()).ToArray();
+    Case("pcb report: netlist status rows sorted with node and unrouted counts", status["net_count"]!.GetValue<int>() == 3
+        && status["unrouted_connection_count"]!.GetValue<int>() == 2 && status["nets_with_unrouted"]!.GetValue<int>() == 1
+        && string.Join(",", nets.Select(n => n["name"]!.GetValue<string>())) == "GND,NC_SPARE,VCC"
+        && nets[0].ToJsonString() == "{\"name\":\"GND\",\"node_count\":2,\"vias\":2,\"tracks\":2,\"arcs\":0,\"unrouted_connections\":0,\"fully_routed\":true}"
+        && nets[2]["unrouted_connections"]!.GetValue<int>() == 2 && !nets[2]["fully_routed"]!.GetValue<bool>(), status.ToJsonString());
+    Case("pcb report: net without primitives listed with zero nodes",
+        nets[1].ToJsonString() == "{\"name\":\"NC_SPARE\",\"node_count\":0,\"vias\":0,\"tracks\":0,\"arcs\":0,\"unrouted_connections\":0,\"fully_routed\":true}", nets[1].ToJsonString());
+    var reversed = Report("netlist_status", Board().Reverse().ToArray());
+    Case("pcb report: output independent of iteration order", reversed.ToJsonString() == status.ToJsonString()
+        && Report("board_information", Board().Reverse().ToArray()).ToJsonString() == Report("board_information", Board()).ToJsonString());
+}
+
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

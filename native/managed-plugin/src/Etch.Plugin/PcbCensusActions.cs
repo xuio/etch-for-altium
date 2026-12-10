@@ -302,7 +302,7 @@ internal static class PcbCensusActions
         _ => typeof(PCB.IPCB_Primitive)
     };
 
-    private static string Family(PCB.IPCB_Primitive primitive) => AltiumEnum.NameOf((PCB.TObjectId)primitive.Internal_GetState_ObjectID()) switch
+    internal static string Family(PCB.IPCB_Primitive primitive) => AltiumEnum.NameOf((PCB.TObjectId)primitive.Internal_GetState_ObjectID()) switch
     {
         "ePadObject" => "pad",
         "eComponentObject" => "component",

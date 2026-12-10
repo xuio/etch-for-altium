@@ -161,6 +161,7 @@
     <Compile Include="..\Etch.Plugin\PcbActions.cs" Link="PcbActions.cs" />
     <Compile Include="..\Etch.Plugin\DrcCollisionCore.cs" Link="DrcCollisionCore.cs" />
     <Compile Include="..\Etch.Plugin\PcbCensusActions.cs" Link="PcbCensusActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbReportCore.cs" Link="PcbReportCore.cs" />
     <Compile Include="..\Etch.Plugin\PcbMirrorActions.cs" Link="PcbMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbPolygonNative.cs" Link="PcbPolygonNative.cs" />
     <Compile Include="..\Etch.Plugin\PcbKeepoutState.cs" Link="PcbKeepoutState.cs" />

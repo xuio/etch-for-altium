@@ -56,6 +56,14 @@ CASES = [
     "sch key and sch ir agree on identity (x/)",
     "sch key and sch ir agree on identity (null/*)",
     "sch key: receipt raw-text kinds are the old RawTextKinds set",
+    "pcb report: known names only",
+    "pcb report: board information counts by family",
+    "pcb report: components split top/bottom",
+    "pcb report: drill table by size and plating, smd pads excluded",
+    "pcb report: board information net and unrouted totals",
+    "pcb report: netlist status rows sorted with node and unrouted counts",
+    "pcb report: net without primitives listed with zero nodes",
+    "pcb report: output independent of iteration order",
 ]
 
 
@@ -120,3 +128,14 @@ def test_compile_incremental_uses_the_guarded_compile_and_leases_its_documents()
     assert "WorkspaceActions.CompileLeased(project, client)" in helper[:300]  # COMPILEX2: shared guarded helper
     explain = (PLUGIN / "CompileExplainActions.cs").read_text(encoding="utf-8")
     assert '"full-native-sources-not-loaded" =>' in explain
+
+
+def test_pcb_inspect_report_uses_the_tested_core():
+    # B16-REPORTS1: pcb.inspect report=<name> builds the PCB Reports menu data through PcbReportCore only, read-only.
+    source = (PLUGIN / "PcbActions.cs").read_text(encoding="utf-8")
+    body = source[source.index("internal static object Inspect(IClient client, JsonElement parameters)"):]
+    body = body[:body.index("\n    }\n")]
+    assert '"report"' in body and "PcbReportCore.Known(" in body and "PCB_REPORT_UNKNOWN" in body
+    assert "ReportItems(board)" in body and "guard.Seal(" in body
+    worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+    assert "PcbReportCore.cs" in worker

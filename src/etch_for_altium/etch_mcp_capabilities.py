@@ -761,7 +761,7 @@ ACTIONS: dict[str, dict] = {
         "allow_content_outside_board": "value", "output_path": "output-path", "overwrite": "replace-flag",
         "template_path": "design-doc", "vertices_nm": "value",
     }),
-    'pcb.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc", "report": "value"}),
     'pcb.maintenance.run': _d('write-design', {
         "expected_sha256": "handle", "operation": "value", "path": "design-doc", "selected_unique_ids": "handle",
     }),

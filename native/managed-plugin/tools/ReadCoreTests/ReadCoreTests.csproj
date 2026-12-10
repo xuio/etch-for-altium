@@ -17,5 +17,6 @@
     <Compile Include="..\..\src\Etch.Plugin\CompileTransientRules.cs" Link="CompileTransientRules.cs" />
     <Compile Include="..\..\src\Etch.Plugin\SchTextIdentity.cs" Link="SchTextIdentity.cs" />
     <Compile Include="..\..\src\Etch.Plugin\AltiumKindMatch.cs" Link="AltiumKindMatch.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\PcbReportCore.cs" Link="PcbReportCore.cs" />
   </ItemGroup>
 </Project>

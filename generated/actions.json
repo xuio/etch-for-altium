@@ -3234,14 +3234,15 @@
     },
     {
       "action": "pcb.inspect",
-      "description": "Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for pcb.board_shape.apply, with board_outline_warnings naming a self-touching vertex), physical bounds, layer stack, rules and controlled-impedance state.",
+      "description": "Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for pcb.board_shape.apply, with board_outline_warnings naming a self-touching vertex), physical bounds, layer stack, rules and controlled-impedance state. report=board_information|netlist_status returns only path, native_state_hash and the typed PCB Reports menu data instead (primitive counts, components top/bottom, pads, drill table, net/unrouted totals; per-net nodes, vias, tracks, arcs, unrouted connections) from the board as it stands, no connectivity refresh; unknown report 400 PCB_REPORT_UNKNOWN.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",
       "mutating": false,
       "params": {
         "artifact_path": "output-path",
-        "path": "design-doc"
+        "path": "design-doc",
+        "report": "value"
       }
     },
     {

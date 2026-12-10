@@ -1560,6 +1560,16 @@ widen what a request may do.
   Artifact catalogs and immutable request parameters are retained in the atomic
   job journal, so downloads and HMAC-signed explicit replay remain available
   after an Altium restart.
+- `pcb.inspect` with `report` (`board_information` or `netlist_status`) returns the typed data behind the AD26
+  PCB Reports menu commands Board Information (`PCB:ReportBoardSpecs`) and Netlist Status
+  (`PCB:ReportNetlistStatus`) as `{path, native_state_hash, report}` instead of the full snapshot. Board information:
+  `primitive_counts` by census family, `components` (total/top/bottom), `pads` (total/surface_mount/through_hole),
+  `vias`, `drill_table` (hole_size_nm, plated, pads, vias, total), `drill_hole_count`, `net_count`,
+  `unrouted_connection_count`. Netlist status: per net `node_count` (pads), `vias`, `tracks`, `arcs`,
+  `unrouted_connections`, `fully_routed`, plus totals. Unrouted connections are the board's connection objects as they
+  stand (no connectivity refresh); read-only (source hash and modified flag unchanged). Unknown name: 400
+  `PCB_REPORT_UNKNOWN`. Code complete, live proof pending. The other Reports entries stay with their own actions or
+  are process-only file writers (BOM/Simple BOM/Project Reports, Measure*, Stackup Compatibility).
 - `pcb.inspect`: native layer-stack and design-rule readback, including
   controlled-impedance state, board/content bounds, physical-plausibility
   warnings and a deterministic state hash; large snapshots can be written as

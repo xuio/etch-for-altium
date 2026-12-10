@@ -503,9 +503,13 @@ internal static class PcbActions
 
     internal static object Inspect(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.inspect params", "path", "artifact_path");
+        JsonFields.Only(parameters, "pcb.inspect params", "path", "artifact_path", "report");
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("path", out var pathValue) || pathValue.ValueKind != JsonValueKind.String)
             throw new ApiException(400, "PATH_REQUIRED", "pcb.inspect requires params.path.");
+        // B16-REPORTS1: report=<name> adds the typed PCB Reports menu data (Board Information, Netlist Status).
+        var report = parameters.TryGetProperty("report", out var reportValue) ? reportValue.ValueKind == JsonValueKind.String ? reportValue.GetString() : "" : null;
+        if (report is not null && !PcbReportCore.Known(report))
+            throw new ApiException(400, "PCB_REPORT_UNKNOWN", $"pcb.inspect report must be one of: {string.Join(", ", PcbReportCore.Names)}.", new { report, known = PcbReportCore.Names });
         var path = ServerConfig.Load().RequireAllowedPath(pathValue.GetString() ?? "");
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", $"PcbDoc not found: {path}");
@@ -519,8 +523,32 @@ internal static class PcbActions
             ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", "The requested PcbDoc is not available by path.");
 
         {
-            return InspectionArtifacts.Complete(parameters, guard.Seal(BuildSnapshot(path, board)));
+            var snapshot = BuildSnapshot(path, board);
+            if (report is null)
+                return InspectionArtifacts.Complete(parameters, guard.Seal(snapshot));
+            var data = PcbReportCore.Build(report, ReportItems(board));
+            return InspectionArtifacts.Complete(parameters, guard.Seal(new { snapshot.path, snapshot.native_state_hash, report = data }));
         }
+    }
+
+    /// <summary>One pass over the board (census families) for PcbReportCore; no connectivity refresh, read-only.</summary>
+    private static List<PcbReportItem> ReportItems(PCB.IPCB_Board board)
+    {
+        var items = new List<PcbReportItem>();
+        var bottom = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
+        foreach (var primitive in PcbRuleActions.Objects(board))
+        {
+            var family = PcbCensusActions.Family(primitive);
+            items.Add(family switch
+            {
+                "pad" => new PcbReportItem(family, RoomActions.NetName(primitive), NativeUnits.CoordToNanometers(((PCB.IPCB_Pad)primitive).GetState_HoleSize()), ((PCB.IPCB_Pad)primitive).GetState_Plated()),
+                "via" => new PcbReportItem(family, RoomActions.NetName(primitive), NativeUnits.CoordToNanometers(((PCB.IPCB_Via)primitive).GetState_HoleSize())),
+                "component" => new PcbReportItem(family, null, Side: (int)primitive.Internal_GetState_Layer() == bottom ? "bottom" : "top"),
+                "net" => new PcbReportItem(family, ((PCB.IPCB_Net)primitive).GetState_Name()),
+                _ => new PcbReportItem(family, RoomActions.NetName(primitive))
+            });
+        }
+        return items;
     }
 
     // Retained as a private research adapter. The public capability remains
