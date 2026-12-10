@@ -149,9 +149,7 @@ def test_demo_footprints_follow_the_default_profile():
     # The demo library predates etch-default 1.3.0: its SOT-23-5 and SOIC-8 lands are still rectangular
     # (footprint.pad_shape), which the lint reports; nothing else may fire.
     assert [f for f in report["findings"] if f["rule"] not in ("courtyard_line_width", "pad_shape")] == [], lines
-    # owner H196: USB_C_RECEPT_TOP_16P matches no family; its long signal lands (aspect >= 2.5) want rounded corners
-    assert {f["footprint"] for f in report["findings"] if f["rule"] == "pad_shape"} <= {"SOT95P280X145-5N", "SOIC127P600X175-8N",
-                                                                                        "USB_C_RECEPT_TOP_16P"}
+    assert {f["footprint"] for f in report["findings"] if f["rule"] == "pad_shape"} <= {"SOT95P280X145-5N", "SOIC127P600X175-8N"}
     assert '".Designator"' not in json.dumps(bundle)
 
 

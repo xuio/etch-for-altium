@@ -229,3 +229,21 @@ def test_exempt_footprint_and_fallback_off(tmp_path):
                                "footprint": {"pad_shape": {"aspect_ratio_fallback": {"enabled": False}}}}))
     _, changes = pad_convention.apply_to_bundle(_bundle(LONG, SQUAT), dp.load(off))
     assert changes == []
+
+
+USB_C = _five("USB_C_RECEPT_TOP_16P", "rectangular", w=1.5, h=0.3)  # connector: long lands, aspect 5.0
+
+
+def test_connectors_are_ungoverned_by_lint_and_apply():
+    # main ruling 00:36: connector pads stay as the vendor/wizard made them; the aspect fallback skips them
+    rule = dp.load("etch-default").get("footprint.pad_shape")
+    assert {"BGA", "USB", "CONN", "HDR", "JST"} <= set(rule["ungoverned_name_prefixes"])
+    pads = expand(_bundle(USB_C))["resources"][0]["spec"]["primitives"]
+    assert pad_convention.family("USB_C_RECEPT_TOP_16P", pads=pads) is None
+    for name in ("CONN_2X5_P1.27", "HDR1X4_P254", "JST_PH_S2B"):
+        assert pad_convention.family(name, pads=pads) is None, name
+    desired, changes = pad_convention.apply_to_bundle(_bundle(USB_C, LONG))
+    assert set(_shapes(desired)["USB_C_RECEPT_TOP_16P"].values()) == {"rectangular"}
+    assert {c["footprint"] for c in changes} == {"ACME-SENSOR-5"}               # non-connector fallback still applies
+    report = lint_footprint_bundle(_bundle(USB_C))
+    assert not [f for f in report["findings"] if f["rule"] == "pad_shape"]

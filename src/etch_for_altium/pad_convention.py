@@ -5,7 +5,7 @@ no-lead packages (QFN, DFN, SON, LCC); every other SMD package (SOT/SC70, SOD, D
 gets rectangular lands. The family comes from the IPC-7351 footprint name prefix (the names Altium's IPC Compliant
 Footprint Wizard writes; ``rounded_name_prefixes`` / ``rectangular_name_prefixes``, the longest prefix wins); a name
 that matches neither list is decided by the land aspect ratio (``aspect_ratio_fallback``). The exposed / die-attach
-pad stays rectangular; BGAs (``ungoverned_name_prefixes``, or all-round lands) and through-hole pads are not touched.
+pad stays rectangular; BGAs and connectors (``ungoverned_name_prefixes``, or all-round lands) and through-hole pads are not touched.
 
 :func:`apply_to_bundle` rewrites a PcbLib bundle (short or long form) in place; :func:`pad_shape_findings` is the
 footprint lint (``check: pad_shape``) on expanded primitives.
