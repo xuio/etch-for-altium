@@ -21,7 +21,7 @@ import math
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import copper_ir
+from . import copper_ir, drc_rules
 from .etch_lengths import parse_length
 
 SCHEMA = "org.etch.pcb-copper-check"
@@ -294,8 +294,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
           tented: bool | None = None, plane_net: Iterable[str] = (), pair: Iterable[str] = (),
           pair_gap: int | None = None, pair_max_uncoupled: int | None = None, pad_pairs: bool = False,
           net: Iterable[str] = (), via_in_pad_ok: Iterable[str] = (), pair_end: Iterable[str] = (),
-          pair_total: bool = False) -> dict[str, Any]:
-    """All rows (unsorted classes in CLASSES order); lengths in nm, the reply in mm."""
+          pair_total: bool = False, rule_set: "drc_rules.RuleSet | None" = None) -> dict[str, Any]:
+    """All rows (unsorted classes in CLASSES order); lengths in nm, the reply in mm. With a rule_set (the board's
+    exported rules) Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver and UnRoutedNet are judged
+    by the highest-priority matching rule (no matching rule: no row; each row names its rule)."""
     ctx = _context(list(context))
     layers = ctx["layers"] or ["Top Layer", "Bottom Layer"]
     nets = set(net) or None
@@ -314,6 +316,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                                       _mm(mask["via_expansion"]) if "via_expansion" in mask else rules["mask_expansion_nm"])
     if mask_expansion is None and "via_expansion" in mask:
         rules["mask_expansion_nm"] = _mm(mask["via_expansion"])  # the via-sites reply reads one expansion for both
+    if rule_set is not None:  # the widest limit of each kind (search reach, rules_mm)
+        rules.update(clearance_default_nm=rule_set.max_nm("Clearance", "GAP"),
+                     hole_gap_nm=rule_set.max_nm("HoleToHoleClearance", "GAP"),
+                     mask_sliver_nm=rule_set.max_nm("MinimumSolderMaskSliver", "MINSOLDERMASKWIDTH"))
     tented = bool(mask.get("tented")) if tented is None else tented
     planes = set(plane_net) | ctx["planes"]
     pad_ok = set(via_in_pad_ok)
@@ -324,6 +330,9 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     pads = list(ctx["pads"].values())
     for it in items + pads:
         it["L"] = _layers_of(it, layers)
+        it["o"] = {"net": it["net"], "kind": it["kind"], "layers": it["L"],
+                   "component": it["label"].split(".")[0] if it["kind"] == "pad" else None}
+    pick = (lambda kind, a, b=None: rule_set.pick(kind, a["o"], None if b is None else b["o"])) if rule_set else None
     allx = items + pads
     rows: list[dict[str, Any]] = []
     reach = max([gap_of(n) for n in {i["net"] for i in allx}] + [rules["hole_gap_nm"],
@@ -342,30 +351,53 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                     edges.setdefault(a["net"], []).append((i, j))
                 via, pad = (a, b) if a["kind"] == "via" else (b, a)
                 if via["kind"] == "via" and pad["kind"] == "pad" and pad["smd"] and gap < 0:
-                    rows.append(_row("ViasUnderSMD", [a["net"]], [via["label"], pad["label"]], at, gap, 0,
-                                     blocking=pad["label"] not in pad_ok))
+                    r = pick("ViasUnderSMD", via, pad) if pick else None
+                    if pick is None or (r and r.values.get("ALLOWED", "FALSE").upper() != "TRUE"):
+                        rows.append(_row("ViasUnderSMD", [a["net"]], [via["label"], pad["label"]], at, gap, 0,
+                                         blocking=pad["label"] not in pad_ok, **_named(r)))
             elif not both_pads or pad_pairs:
-                need = max(gap_of(a["net"]), gap_of(b["net"]))
-                if gap < need:
-                    rows.append(_row("Clearance", [a["net"], b["net"]], [a["label"], b["label"]], at, gap, need))
+                r = pick("Clearance", a, b) if pick else None
+                need = max(gap_of(a["net"]), gap_of(b["net"])) if pick is None else \
+                    r.nm("GAP") if r and "GAP" in r.values else None
+                if need is not None and gap < need:
+                    rows.append(_row("Clearance", [a["net"], b["net"]], [a["label"], b["label"]], at, gap, need,
+                                     **_named(r)))
         if a["kind"] == "via" and b["kind"] == "via":
             (ax, ay), (bx, by) = a["core"][1], b["core"][1]
             hg = math.hypot(ax - bx, ay - by) - a["hole"] - b["hole"]
-            if hg < rules["hole_gap_nm"]:
+            r = pick("HoleToHoleClearance", a, b) if pick else None
+            need = rules["hole_gap_nm"] if pick is None else r.nm("GAP") if r and "GAP" in r.values else None
+            if need is not None and hg < need:
                 rows.append(_row("HoleToHoleClearance", [a["net"], b["net"]], [a["label"], b["label"]],
-                                 ((ax + bx) / 2, (ay + by) / 2), hg, rules["hole_gap_nm"]))
+                                 ((ax + bx) / 2, (ay + by) / 2), hg, need, **_named(r)))
         if "via" in (a["kind"], b["kind"]) or both_pads:  # native checks pad/pad mask slivers too
-            rows += _sliver(a, b, layers, rules, tented)
-    rows += _connectivity(by_net, allx, edges, planes, layers)
-    rows += _bare_nets(bare, allx, ctx["connections"])
+            r = pick("MinimumSolderMaskSliver", a, b) if pick else None
+            if pick is None:
+                rows += _sliver(a, b, layers, rules, tented)
+            elif r and "MINSOLDERMASKWIDTH" in r.values:
+                rows += [dict(x, **_named(r)) for x in
+                         _sliver(a, b, layers, dict(rules, mask_sliver_nm=r.nm("MINSOLDERMASKWIDTH")), tented)]
+    unrouted = _connectivity(by_net, allx, edges, planes, layers) + _bare_nets(bare, allx, ctx["connections"])
+    if rule_set is not None:  # UnRoutedNet rows only for nets a rule judges (DanglingVia has no native rule)
+        named = {}
+        for n in {r["nets"][0] for r in unrouted if r["class"] == "UnRoutedNet" and r["nets"]}:
+            named[n] = rule_set.pick("UnRoutedNet", {"net": n, "kind": "net"})
+        unrouted = [r if r["class"] != "UnRoutedNet" else dict(r, **_named(named.get((r["nets"] or [None])[0])))
+                    for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
+    rows += unrouted
     rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
                    pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
                    pair_total)
     disabled = sorted(c for c, on in ctx["enabled"].items() if on is False and c in CLASSES)
     rows = [r for r in rows if r["class"] not in disabled]  # the native rule is off: no rows (context rule_enabled)
     stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": len(pads), "pairs_measured": n_pairs}
+    coverage = rule_set.coverage() if rule_set is not None else drc_rules.defaults_coverage(CLASSES)
     return {"rules": rules, "tented": tented, "planes": sorted(planes), "layers": layers, "stats": stats, "rows": rows,
-            "disabled": disabled}
+            "disabled": disabled, "coverage": coverage}
+
+
+def _named(rule):
+    return {"rule": rule.name} if rule is not None else {}
 
 
 def _sliver(a, b, layers, rules, tented):
@@ -633,6 +665,8 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
              "counts": {k: v for k, v in counts.items() if v}, "checked": result["stats"],
              "rules_mm": {k.removesuffix("_nm"): round(v / NM, 4) for k, v in result["rules"].items()},
              "tented": result["tented"], "top": ranked[:top], "truncated": len(ranked) > top}
+    if result.get("coverage"):
+        value["coverage"] = result["coverage"]
     if result.get("disabled"):
         value["disabled_classes"] = result["disabled"]
     soft = {c: sum(1 for r in rows if r["class"] == c and r.get("blocking") is False) for c in CLASSES}
@@ -678,8 +712,28 @@ def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int 
     context = [context] if isinstance(context, str) else list(context or [])
     if not copper:
         raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "pass at least one copper file (pull-copper reply or IR)")
+    rules_path, drc_path = options.pop("rules", None), options.pop("drc_options", None)
+    if drc_path and not rules_path:
+        raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "--drc-options needs --rules (it marks rules the native "
+                               "batch DRC does not run)")
+    flags = [k for k in ("clearance", "hole_gap", "mask_sliver") if options.get(k) is not None]
+    if rules_path and flags:
+        raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"--rules sets the limits; drop "
+                               f"{', '.join('--' + k.replace('_', '-') for k in flags)}")
     loaded = [_load(p, "copper") for p in copper]; ctx = [_load(p, "context") for p in context]
     sources = {"copper": [{"path": p, "sha256": h} for p, (_, h) in zip(copper, loaded)],
                "context": [{"path": p, "sha256": h} for p, (_, h) in zip(context, ctx)]}
-    result = check([v for v, _ in loaded], [v for v, _ in ctx], **parse_options(options))
+    rule_set = None
+    if rules_path:
+        if not Path(rules_path).is_file():
+            raise CopperCheckError("COPPER_CHECK_INPUT_NOT_FOUND", f"rules: no file at {Path(rules_path).resolve()}")
+        drc = _load(drc_path, "drc options") if drc_path else None
+        try:
+            rule_set = drc_rules.load(rules_path, drc[0] if drc else None)
+        except drc_rules.RulesError as exc:
+            raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", str(exc)) from exc
+        sources["rules"] = {"path": rules_path, "sha256": hashlib.sha256(Path(rules_path).read_bytes()).hexdigest()}
+        if drc:
+            sources["drc_options"] = {"path": drc_path, "sha256": drc[1]}
+    result = check([v for v, _ in loaded], [v for v, _ in ctx], rule_set=rule_set, **parse_options(options))
     return report(result, top=top, out=out, sources=sources)

@@ -13,6 +13,12 @@ which always share one version number.
 - `schematic.inspect` names where a read dirtied the sheet (INSPECT-DIRTY): a `READ_ONLY_INSPECTION_MUTATED_FILE`
   error now carries `details.evidence.first_modified_flag_step` (primitive index, object id, getter step, last clean
   step). Live it pointed at the signal-harness type getter on a sheet whose harness type was not yet stored.
+- Offline copper check with the board's rules (DRC-1, owner H183). `etch copper check --rules FILE.RUL` (and
+  MCP `etch_copper_check` `rules`) judges Clearance, HoleToHoleClearance, MinimumSolderMaskSliver, ViasUnderSMD and
+  UnRoutedNet with the highest-priority matching rule from a `pcb.rules.export` file through a scope subset (All,
+  InNet, InNetClass, InComponent, OnLayer, IsVia, IsPad, And/Or); rows name their rule. Every reply carries
+  `coverage` (checked classes, native-only rules with reasons, disabled rules); `--drc-options` (a `pcb.drc` reply)
+  marks rules the native batch DRC does not run. BENCH1: 0 native-only rows vs native DRC.
 - `design.pcb.apply` move: board tracks Altium drags or re-IDs on the moved part's own pad nets are accepted when
   the segment geometry is unchanged or every changed segment touches a moved pad (+0.01 mm); listed as receipt
   `pad_net_changes` (address, net, counts). All other churn stays UNRELATED_BOARD_CHURN (CHURN-1).

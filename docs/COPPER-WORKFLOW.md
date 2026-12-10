@@ -193,6 +193,21 @@ footprint, else round for a square no-net drilled pad (an NPTH hole); two obstac
 `X1.NP#1`/`X1.NP#2`. A context may carry `"rule_enabled": {"ViasUnderSMD": false}` (class names): rows of a disabled
 class are dropped and the reply lists them under `disabled_classes`; without it every class is checked.
 
+Board rules (DRC-1, owner H183): `--rules FILE.RUL` (a `pcb.rules.export` file) judges with the board's own rules
+instead of defaults. Clearance (`GAP`), HoleToHoleClearance (`GAP`), MinimumSolderMaskSliver (`MINSOLDERMASKWIDTH`),
+ViasUnderSMD (`ALLOWED`) and UnRoutedNet take the enabled rule of highest priority (lowest number) whose scopes match
+the object (pair, either order), as Altium does; no matching rule means no row, and each row names its `rule`.
+Disabled rules give no rows. Offline scope subset: `All`, `InNet`, `InNetClass`, `InComponent`, `OnLayer`, `IsVia`,
+`IsPad` with `And`/`Or` and parentheses; bare numbers in scope text are mil, as in Altium. A rule outside the subset
+(e.g. `InRegion`, `IsBGA`, `CompPinCount`), of a kind not checked offline, of Width/ShortCircuit ("class not
+implemented") or a pour kind (polygon pours stay native only; repour on apply) is listed under `coverage.native_only`
+with its reason, never skipped silently. `--drc-options PCB_DRC_JSON` (a `pcb.drc` reply, needs `--rules`) adds the
+native batch rule kinds: rules whose kind the batch DRC does not run give no rows and are listed as
+`coverage.batch_off_rules`; without it `coverage.batch_state` is `unknown` and the summary says so. `--rules` refuses
+`--clearance`, `--hole-gap` and `--mask-sliver` (the rules set those limits). Every reply carries `coverage`
+(`checked_classes`, `native_only`, `summary`; without `--rules` `source: defaults`), and the CLI prints the summary
+line to stderr (`coverage: checked 4 rule classes (4 rules); 17 rules native only; ...`).
+
 Every length needs a unit (`0.15mm`); a bare number is refused with `BARE_LENGTH`. Diff pairs measure the through-path
 (pads join at track ends inside their copper; ends from `--pair-end NET=PAD_A,PAD_B`, else the farthest pad pair);
 `--pair-total` adds the uncoupled share of the total length. The reply holds counts per class and the first `--top`
@@ -205,4 +220,7 @@ Parity: on the Bench1 r3b board the pair lengths, coupled/uncoupled lengths and 
 in an SMD pad shows up only here. Against a native DRC of BENCH1 (pcb.drc, 444 rows; CHECK-2, offline over the saved
 rows): `MinimumSolderMaskSliver` 109/109 and `UnRoutedNet` 28/28 match row for row (no native-only, no etch-only),
 Clearance/HoleToHole 0/0; the native run reports no `ViasUnderSMD` rows, so etch's 10 via-in-pad rows (9 EP
-array U1.49, 1 C6.2) match only with `rule_enabled` off. Silk and room rows are not copper and not checked.
+array U1.49, 1 C6.2) match only with `rule_enabled` off. Silk and room rows are not copper and not checked. With
+the board's rules (DRC-1B, `--rules` from `pcb.rules.export`, 45 rules) the same tables hold with 0 native-only rows;
+with `--drc-options` the ViasUnderSMD rule is batch-off (the rule is on, but its kind is not in the native batch list)
+and the 10 etch-only rows go away without `rule_enabled`.

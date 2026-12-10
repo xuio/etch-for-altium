@@ -477,8 +477,10 @@ TOOLS = [
     {"name": "etch_design_review_queue", "description": "Build an interactive hash-bound agent review queue from native diagnostics and capture results.", "inputSchema": _schema({"report_path": {"type": "string"}, "render_result_paths": {"type": "array", "items": {"type": "string"}}, "output_path": {"type": "string"}, "html_path": {"type": "string"}}, ["report_path", "output_path", "html_path"])},
     {"name": "etch_copper_check", "description": "Offline copper check (no Altium), rows named as native DRC kinds: "
      "Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting, DanglingVia. "
-     "Lengths need units ('0.15mm'). Reply: counts + top rows (capped, truncated marked); out writes every row.",
+     "Lengths need units ('0.15mm'). rules: a pcb.rules.export .RUL file sets limits/scopes (coverage lists native-only "
+     "rules); drc_options: a pcb.drc reply. Reply: counts + top rows (capped, truncated marked); out writes every row.",
      "inputSchema": _schema({"copper": {"type": "array", "items": {"type": "string"}}, "context": {"type": "array", "items": {"type": "string"}},
+                             "rules": {"type": "string"}, "drc_options": {"type": "string"},
                              **{k: {"type": "string"} for k in ("clearance", "hole_gap", "mask_sliver", "mask_expansion",
                                                                 "via_mask_expansion", "pair_gap", "pair_max_uncoupled")},
                              **{k: {"type": "array", "items": {"type": "string"}} for k in ("plane_net", "pair", "pair_end", "via_in_pad_ok", "net")},

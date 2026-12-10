@@ -1582,6 +1582,7 @@ VERBS: dict[str, dict] = {
         "mask_expansion": "value", "mask_sliver": "value", "net": "value", "out": "output-path", "pad_pairs": "value",
         "pair": "value", "pair_end": "value", "pair_gap": "value", "pair_max_uncoupled": "value", "pair_total": "value",
         "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
+        "rules": "input-path", "drc_options": "input-path",
     }),
     'copper freemap': _d('read', {
         "clearance_nm": "value", "context": "input-path", "copper": "input-path", "layer": "value",
@@ -1935,6 +1936,7 @@ TOOLS: dict[str, dict] = {
         "mask_expansion": "value", "mask_sliver": "value", "net": "value", "out": "output-path", "pad_pairs": "value",
         "pair": "value", "pair_end": "value", "pair_gap": "value", "pair_max_uncoupled": "value", "pair_total": "value",
         "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
+        "rules": "input-path", "drc_options": "input-path",
     }),
     'etch_plan_copper': _d('read', {
         "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",
