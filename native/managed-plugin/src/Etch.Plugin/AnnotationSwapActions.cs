@@ -314,6 +314,9 @@ internal static partial class AnnotationSwapActions
             }
             fixtureHealth["execution_route"] = executionRoute.Route;
             fixtureHealth["execution_evidence"] = routeEvidence.DeepClone();
+            // PS-MEM-PEAK10 (c): native-pass boundaries; a live sample over the hard cap K aborts here (507) and the
+            // catch below restores every candidate resource byte-exact.
+            AutomationModule.MemoryBoundary();
             phase = "save";
             if (saveRoute == "native-save-prompt")
             {
@@ -344,6 +347,7 @@ internal static partial class AnnotationSwapActions
             heldProbes["reopen_context"] = new WeakReference(afterContext);
             heldProbes["reopen_flattened_rcw"] = new WeakReference(afterContext.Flattened);
             RecordMemoryStep(memorySteps, "after-reopen-compile", Held());
+            AutomationModule.MemoryBoundary();
             Fault(fault, "compiled");
             if (updateMethod is not null && (afterContext.Mirror["project_swap_settings"]!["by_netlabel"]!.GetValue<bool>() != true || afterContext.Mirror["project_swap_settings"]!["by_pin"]!.GetValue<bool>() != false))
                 throw new ApiException(422, "SCHEMATIC_UPDATE_METHOD_READBACK_MISMATCH", updateMethod);
@@ -352,6 +356,7 @@ internal static partial class AnnotationSwapActions
             nativeSyncActionCount = syncApply.ActionCount;
             afterContext = null!;
             RecordMemoryStep(memorySteps, "after-native-sync", Held());
+            AutomationModule.MemoryBoundary();
             phase = "final-compile";
             afterContext = Context(client, JsonSerializer.SerializeToElement(new
             {
@@ -360,6 +365,7 @@ internal static partial class AnnotationSwapActions
             }, JsonOptions.Default), true);
             heldProbes["final_context"] = new WeakReference(afterContext);
             RecordMemoryStep(memorySteps, "after-final-compile", Held());
+            AutomationModule.MemoryBoundary();
             phase = "netlist-delta";
             var actualDelta = Delta(beforeNet, NetState(afterContext.Flattened));
             var expectedCanonical = CanonicalDelta(expectedDelta);
@@ -376,6 +382,7 @@ internal static partial class AnnotationSwapActions
             VerifyLinks(beforeLinks, LinkState(afterContext), operations);
             phase = "swap-pad-readback";
             var swapDelta = VerifySwapPadNetGuard(beforePadState, PcbPadStateMap(pcbPath), saved);
+            AutomationModule.MemoryBoundary();
             phase = "sync";
             _ = PcbEcoActions.SyncCheckCompiled(client, afterContext.Project, JsonSerializer.SerializeToElement(new
             {
@@ -494,13 +501,24 @@ internal static partial class AnnotationSwapActions
             catch (Exception rollback) { throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_FAILED", "Native annotation/swap apply and rollback both failed.", new { phase, failure = "rollback-exception", apply_code = (error as ApiException)?.Code, apply_details = (error as ApiException)?.Details, apply_error = error.ToString(), rollback_error = rollback.ToString(), journal_path = journalPath }); }
             if (journal["status"]?.GetValue<string>() != "rolled-back")
                 throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_FAILED", "Apply failed and the bytes were restored, but Altium still holds the executed change in memory.", new { phase, failure = "in-memory-oracle", apply_error = error.Message, apply_code = (error as ApiException)?.Code, in_memory_oracle = oracle, journal_path = journalPath });
-            if (error is ApiException api && api.Code == "NETLIST_MISMATCH")
-                throw new ApiException(422, "NETLIST_MISMATCH", "Compiled netlist delta mismatched the declared contract; the complete candidate transaction was rolled back.", new
-                {
-                    phase,
-                    details = api.Details,
-                    journal_path = journalPath
-                });
+            if (error is ApiException api)
+            {
+                if (api.Code == "NETLIST_MISMATCH")
+                    throw new ApiException(422, "NETLIST_MISMATCH", "Compiled netlist delta mismatched the declared contract; the complete candidate transaction was rolled back.", new
+                    {
+                        phase,
+                        details = api.Details,
+                        journal_path = journalPath
+                    });
+                // PS-MEM-PEAK10 (c): the hard-cap abort keeps its 507 after the byte-exact rollback; restart Altium.
+                if (api.Code == "MEMORY_BUDGET_EXCEEDED_DURING_APPLY")
+                    throw new ApiException(507, "MEMORY_BUDGET_EXCEEDED_DURING_APPLY", "Private memory passed the lifecycle hard cap during apply; the complete candidate transaction was rolled back.", new
+                    {
+                        phase,
+                        details = api.Details,
+                        journal_path = journalPath
+                    });
+            }
             throw new ApiException(422, "ANNOTATION_SWAP_APPLY_ROLLED_BACK", "Native annotation/swap apply failed; every candidate resource was restored.", new
             {
                 phase,

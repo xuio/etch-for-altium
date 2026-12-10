@@ -1560,7 +1560,16 @@ static int Run(string[] args)
                 long Num(string name)=>raw[name]?.GetValue<long>()??throw new ArgumentException(name+" required");
                 var ceiling=DocumentLifecycleCore.EffectiveMemoryCeiling(Num("configured"),raw["open_baseline"]?.GetValue<long>(),Num("headroom"),Num("hard_cap"));
                 var exceeded=DocumentLifecycleCore.MemoryBudgetExceeded(Num("peak"),ceiling);
-                Console.WriteLine(new JsonObject{{"ceiling_bytes",ceiling},{"exceeded",exceeded},{"status",exceeded?"failed":"passed"}}.ToJsonString());return 0;
+                var output=new JsonObject{{"ceiling_bytes",ceiling},{"exceeded",exceeded},{"status",exceeded?"failed":"passed"},{"hard_cap_abort",DocumentLifecycleCore.HardCapExceeded(Num("peak"),Num("hard_cap"))}};
+                // PS-MEM-PEAK11: restart rules only when the job-end private memory is given: over cfg advisory, over K sticky.
+                if(raw["end_private"] is not null)
+                {
+                    var armed=DocumentLifecycleCore.MemoryRestartArmed(Num("end_private"),Num("hard_cap"));
+                    output["memory_restart_required"]=DocumentLifecycleCore.MemoryRestartRequired(Num("end_private"),Num("configured"));
+                    output["memory_restart_armed"]=armed;
+                    output["restart_required"]=armed;
+                }
+                Console.WriteLine(output.ToJsonString());return 0;
             }
             case "verify-document-lifecycle":
             {

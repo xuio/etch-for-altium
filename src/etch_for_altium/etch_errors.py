@@ -147,6 +147,18 @@ CODES: dict[str, Entry] = {
     "JOB_RESTART_ROLLBACK_NEEDS_ATTENTION": (False, None, "the host restarted during a writing job and a file it wrote "
                                              "was changed since or lost its backup, so it was left as found; compare "
                                              "details.files (path, backup, hashes) and restore or keep each file by hand"),
+    # lifecycle hard cap K (PS-MEM-PEAK10/11): a live private-memory sample over K aborted the apply at a native-pass
+    # boundary (507) after a byte-exact rollback; a retry in the same process repeats it (the family regex would say
+    # "describe" for *_EXCEEDED_*)
+    "MEMORY_BUDGET_EXCEEDED_DURING_APPLY": (False, None, "Altium's private memory passed the lifecycle hard cap during "
+                                            "the apply and every candidate file was restored (details.journal_path); "
+                                            "restart the Altium instance (etch --instance-ctl stop, then start) and "
+                                            "run the call again"),
+    # private memory after a job's closes stayed over K: the next lifecycle preflight refuses until a restart (the
+    # family regex would class *_RESTART_* as retryable/doctor, but waiting does not clear it)
+    "MEMORY_RESTART_REQUIRED": (False, None, "Altium's private memory stayed over the lifecycle hard cap after the "
+                                "previous job; restart the Altium instance (etch --instance-ctl stop, then start) and "
+                                "run the call again"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

@@ -112,6 +112,21 @@ public static class DocumentLifecycleCore
     /// <summary>Over the effective ceiling C the lifecycle report is "failed" (MEMORY_BUDGET_EXCEEDED); at or under C it is not.</summary>
     public static bool MemoryBudgetExceeded(long peakPrivateMemory, long ceiling) => peakPrivateMemory > ceiling;
 
+    /// <summary>PS-MEM-PEAK10 (c): code of the live abort. A private-memory sample over the hard cap K before the final
+    /// save aborts the mutating action at its next native-pass boundary (507, byte-exact rollback).</summary>
+    public const string HardCapAbortCode = "MEMORY_BUDGET_EXCEEDED_DURING_APPLY";
+
+    /// <summary>PS-MEM-PEAK10 (c): a live sample over K (not over C: C governs the report, K the live abort).</summary>
+    public static bool HardCapExceeded(long privateMemorySample, long hardCap) => privateMemorySample > hardCap;
+
+    /// <summary>PS-MEM-PEAK11 (e): private memory at job end over the configured ceiling cfg is reported as an advisory
+    /// (restart_policy.memory_restart_required); it does not force a restart and does not refuse the next job.</summary>
+    public static bool MemoryRestartRequired(long endPrivateMemory, long configured) => endPrivateMemory > configured;
+
+    /// <summary>PS-MEM-PEAK11 (e): private memory after the closes over the hard cap K arms the sticky refusal: the next
+    /// lifecycle preflight refuses (MEMORY_RESTART_REQUIRED) until Altium is restarted, and restart_required is true.</summary>
+    public static bool MemoryRestartArmed(long endPrivateMemory, long hardCap) => endPrivateMemory > hardCap;
+
     private static void VerifyMemoryCeiling(JsonObject report, JsonObject budget, JsonObject actual)
     {
         Positive(budget, "config_ceiling_bytes");
@@ -130,6 +145,25 @@ public static class DocumentLifecycleCore
             .OfType<JsonObject>().Any(value => value["code"]?.GetValue<string>() == "MEMORY_BUDGET_EXCEEDED");
         if (finding != exceeded)
             throw new InvalidDataException($"MEMORY_BUDGET_EXCEEDED finding ({finding}) contradicts peak vs memory ceiling ({exceeded})");
+        var hardCap = Long(budget, "hard_cap_bytes");
+        foreach (var abort in ((JsonArray)report["findings"]!).OfType<JsonObject>().Where(value => value["code"]?.GetValue<string>() == HardCapAbortCode))
+        {
+            var sample = Long(abort, "actual");
+            if (Long(abort, "maximum") != hardCap || !HardCapExceeded(sample, hardCap) || sample > Long(actual, "peak_private_memory_bytes")
+                || report["status"]?.GetValue<string>() != "failed")
+                throw new InvalidDataException($"{HardCapAbortCode} finding needs maximum = hard_cap_bytes, actual over it and at most the peak, and status failed");
+        }
+        var restart = report["restart_policy"] as JsonObject ?? throw new InvalidDataException("restart_policy object is required");
+        if (restart["memory_restart_required"] is not JsonValue flag || !flag.TryGetValue<bool>(out var memoryRestart))
+            throw new InvalidDataException("restart_policy.memory_restart_required (bool) is required");
+        if (memoryRestart != MemoryRestartRequired(Long(restart, "end_private_memory_bytes"), Long(budget, "config_ceiling_bytes")))
+            throw new InvalidDataException("restart_policy.memory_restart_required contradicts end_private_memory_bytes vs config_ceiling_bytes");
+        if (restart["memory_restart_armed"] is not JsonValue armedFlag || !armedFlag.TryGetValue<bool>(out var armed))
+            throw new InvalidDataException("restart_policy.memory_restart_armed (bool) is required");
+        if (armed != MemoryRestartArmed(Long(restart, "end_private_memory_bytes"), hardCap))
+            throw new InvalidDataException("restart_policy.memory_restart_armed contradicts end_private_memory_bytes vs hard_cap_bytes");
+        if (armed && restart["restart_required"]?.GetValue<bool>() != true)
+            throw new InvalidDataException("restart_policy.restart_required must be true when memory_restart_armed is");
     }
 
     /// <summary>Lease ownership of a job document that was modified only by opening and was closed without saving.</summary>

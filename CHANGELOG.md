@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- Lifecycle hard cap K at run time: a private-memory sample over K during `design.annotation_swap.apply` aborts the
+  apply at the next native-pass boundary with 507 `MEMORY_BUDGET_EXCEEDED_DURING_APPLY` after a byte-exact rollback.
+  The lifecycle report's `restart_policy` adds `end_private_memory_bytes`, `memory_restart_required` (advisory: end
+  over cfg) and `memory_restart_armed` (end over K); only an armed job sets `restart_required` and makes the next
+  lifecycle preflight refuse with `MEMORY_RESTART_REQUIRED` until Altium is restarted.
 - `design.annotation_swap.apply`: the journal now records `memory_steps` at the 8 native phases of the apply (private
   and managed MB, the last GC's per-generation sizes and fragmentation for gen0/gen1/gen2/LOH/POH, gen2 count, the size
   of the apply's own long-lived sheet readback and whether each context the apply dropped is still alive). No

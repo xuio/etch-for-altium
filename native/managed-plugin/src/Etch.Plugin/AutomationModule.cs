@@ -247,6 +247,12 @@ public sealed class AutomationModule : ServerModule
     // WorkspaceActions is compiled into the host too, but only the reloadable worker tracks the invocation document census.
     internal static bool WasDocumentOpenAtInvocation(string path) => throw new InvalidOperationException("Worker invocation document census is unavailable in the host.");
     internal static void LeaseDocumentPaths(string[] paths) => DocumentLifecycleSession.LeaseDocumentPaths(paths);
+    /// <summary>PS-MEM-PEAK10 (c): native-pass boundary; over the lifecycle hard cap K the action aborts with 507.</summary>
+    internal static void MemoryBoundary()
+    {
+        try { DocumentLifecycleSession.LeaseDocumentPaths([]); }
+        catch (InsufficientMemoryException error) { throw new ApiException(507, Etch.ProviderData.DocumentLifecycleCore.HardCapAbortCode, error.Message, new { actual = error.Data["actual"], maximum = error.Data["maximum"] }, error); }
+    }
     internal static void RetainNativeDependencyPaths(string[] paths) => DocumentLifecycleSession.RetainNativeDependencyPaths(paths);
     internal static object? OwnCommandLauncher => Instance?.CommandLauncher;
     internal static IntPtr MainWindowHandle => _uiDispatcher is null ? IntPtr.Zero : Process.GetCurrentProcess().MainWindowHandle;
