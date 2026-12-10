@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `validate-sheet-plan` runs an offline schematic compile check (SCH-CHECK1): `NET_MULTIPLE_NAMES` when net
+  labels, power ports, ports, sheet entries or harness members (carrier.entry) give one sheet net several names
+  (Altium's eError_MultipleNamesForNet, BENCH1 B5/B6), and `HARNESS_FILE_NOT_SHEET_NAMED` when a harness
+  definition file is not named after a sheet that holds its connector (B3). Findings name the sheet and object.
 - `pcb.rules.apply` writes Board Outline Clearance rules (B14): kind `board-outline-clearance`
   (`eRule_BoardOutlineClearance`) with `gap_nm`, read back after close/reopen and pulled in the apply shape, so a
   board-setup round trip keeps it; it was `RULE_KIND_UNSUPPORTED` before. The design header compiles the kind
