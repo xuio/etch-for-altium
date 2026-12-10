@@ -32,13 +32,25 @@ public static class ProjectStateCore
         return Path.Combine(start, ".etch", "state.json");
     }
 
-    public static JsonObject Empty() => new() { ["schema"] = Schema, ["version"] = Version, ["serial"] = 0, ["resources"] = new JsonArray() };
+    public static JsonObject Empty() => new() { ["schema"] = Schema, ["version"] = Version, ["serial"] = 0L, ["resources"] = new JsonArray() };
+
+    /// <summary>B12: the serial as a non-negative JSON integer, whatever CLR type backs the node. A JsonValue built in
+    /// memory from an int (the empty state) answers TryGetValue&lt;long&gt; false, so the check reads the JSON number text.</summary>
+    public static bool TrySerial(JsonNode? node, out long serial)
+    {
+        serial = 0;
+        return node is JsonValue value && value.GetValueKind() == System.Text.Json.JsonValueKind.Number
+            && long.TryParse(value.ToJsonString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out serial);
+    }
+
+    public static long Serial(JsonObject state) => TrySerial(state["serial"], out var serial) ? serial
+        : throw new InvalidDataException("PROJECT_STATE_INVALID: serial must be a non-negative integer and resources a list");
 
     public static JsonObject Validate(JsonObject state)
     {
         if (state["schema"]?.GetValue<string>() != Schema || state["version"]?.GetValue<string>() != Version)
             throw new InvalidDataException("PROJECT_STATE_INVALID: unsupported project state schema or version");
-        if (state["serial"] is not JsonValue serial || !serial.TryGetValue<long>(out var value) || value < 0 || state["resources"] is not JsonArray rows)
+        if (!TrySerial(state["serial"], out _) || state["resources"] is not JsonArray rows)
             throw new InvalidDataException("PROJECT_STATE_INVALID: serial must be a non-negative integer and resources a list");
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in rows)
@@ -136,7 +148,7 @@ public static class ProjectStateCore
     {
         var result = state.DeepClone().AsObject();
         result["resources"] = new JsonArray(rows.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => (JsonNode?)pair.Value).ToArray());
-        result["serial"] = (state["serial"]?.GetValue<long>() ?? 0) + 1;
+        result["serial"] = Serial(state) + 1;
         return result;
     }
 
@@ -169,7 +181,7 @@ public static class ProjectStateCore
     /// <summary>The plan's state section (hashed with the plan).</summary>
     public static JsonObject PlanSection(JsonObject state, List<string> imported, bool importState) => new()
     {
-        ["serial"] = state["serial"]?.GetValue<long>() ?? 0,
+        ["serial"] = Serial(state),
         ["hash"] = Hash(state),
         ["state_backed"] = new JsonArray(StateBacked.Select(kind => (JsonNode?)kind).ToArray()),
         ["imported_in_memory"] = new JsonArray(imported.Select(address => (JsonNode?)address).ToArray()),

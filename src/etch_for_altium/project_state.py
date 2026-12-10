@@ -44,7 +44,9 @@ def empty_state() -> dict[str, Any]:
 def validate(state: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(state, dict) or state.get("schema") != SCHEMA or state.get("version") != VERSION:
         raise ValueError("PROJECT_STATE_INVALID: unsupported project state schema or version")
-    if not isinstance(state.get("serial"), int) or state["serial"] < 0 or not isinstance(state.get("resources"), list):
+    # B12: a JSON integer (bool is an int subclass in Python, never a number in JSON or in the C# twin).
+    serial = state.get("serial")
+    if not isinstance(serial, int) or isinstance(serial, bool) or serial < 0 or not isinstance(state.get("resources"), list):
         raise ValueError("PROJECT_STATE_INVALID: serial must be a non-negative integer and resources a list")
     seen: set[str] = set()
     for row in state["resources"]:

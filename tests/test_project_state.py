@@ -76,22 +76,29 @@ class StateTwin:
         build_bundle(source, out)
         return out
 
-    def plan(self, desired: Path, observed: Path, state: dict, import_state: bool = False) -> dict:
-        if not self.cli:
-            return build_pcb_plan(desired, observed, MIGRATION, state=state, import_state=import_state)
+    def plan(self, desired: Path, observed: Path, state: dict | None, import_state: bool = False) -> dict:
+        """`state` None: no state file exists (B12: the first write), each twin loads the missing path itself."""
         state_path, out = self._next("state.json"), self._next("plan.json")
-        state_path.write_text(project_state.canonical(state))
+        if not self.cli:
+            loaded = project_state.load(state_path) if state is None else state
+            return build_pcb_plan(desired, observed, MIGRATION, state=loaded, import_state=import_state)
+        if state is not None:
+            state_path.write_text(project_state.canonical(state))
         self._cli("plan-design-pcb", "--desired-manifest", desired / "manifest.json", "--desired-objects", desired,
                   "--observed-manifest", observed / "manifest.json", "--observed-objects", observed,
                   "--migration-fingerprint", MIGRATION, "--state", state_path, "--output", out,
                   *(["--import-state", "true"] if import_state else []))
         return json.loads(out.read_text())
 
-    def after_apply(self, state: dict, plan: dict, after: Path) -> dict:
-        if not self.cli:
-            return project_state.after_apply(state, plan, self.index(after))
+    def after_apply(self, state: dict | None, plan: dict, after: Path) -> dict:
         state_path, plan_path, out = self._next("state.json"), self._next("plan.json"), self._next("state-after.json")
-        state_path.write_text(project_state.canonical(state))
+        if not self.cli:
+            loaded = project_state.load(state_path) if state is None else state
+            written = project_state.after_apply(loaded, plan, self.index(after))
+            project_state.write(out, written)
+            return project_state.validate(json.loads(out.read_text()))
+        if state is not None:
+            state_path.write_text(project_state.canonical(state))
         plan_path.write_text(json.dumps(plan))
         self._cli("project-state-after-apply", "--state", state_path, "--plan", plan_path,
                   "--observed-manifest", after / "manifest.json", "--observed-objects", after, "--output", out)
@@ -195,3 +202,36 @@ def test_marker_owned_room_without_state_is_imported_in_memory_and_needs_an_impo
     assert [row["address"] for row in state["resources"]] == [address]
     final = twin.plan(desired, observed, state)
     assert final["state"]["imported_in_memory"] == [] and final["state"]["import_required"] is False
+
+
+def test_b12_first_write_without_a_state_file_plans_applies_and_converges(twin: StateTwin):
+    """B12 (LIVE-B25): no .etch/state.json yet. The missing file is the empty state; plan, the state write after
+    apply and the second plan must work (C# once refused its own empty state: PROJECT_STATE_INVALID)."""
+    uids = {name: f"UID{index}ROOM" for index, name in enumerate(ROOMS)}
+    observed, written = twin.pull(_board(uids)), twin.pull(_board(uids, x_nm=5_000_000))
+    desired = twin.desired(observed, _manage("room", written))
+    first = twin.plan(desired, observed, None)
+    assert first["state"]["serial"] == 0 and _no_adopt_blocker(first)
+    assert {op["action"] for op in first["operations"]} == {"update"} and len(first["operations"]) == 3
+    state = twin.after_apply(None, first, written)
+    assert state["serial"] == 1 and len(state["resources"]) == 3
+    second = twin.plan(desired, written, state)
+    assert (second["operations"], second["blockers"]) == ([], [])
+
+
+@pytest.mark.parametrize("serial", [True, 1.5, -1, "0"])
+@pytest.mark.parametrize("use_cli", [False, True], ids=["python", "csharp"])
+def test_b12_serial_must_be_a_non_negative_json_integer(serial, use_cli: bool, tmp_path: Path):
+    state = project_state.empty_state() | {"serial": serial}
+    if not use_cli:
+        with pytest.raises(ValueError, match="PROJECT_STATE_INVALID"):
+            project_state.validate(state)
+        return
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps(state))
+    missing = tmp_path / "absent"
+    # The state is loaded (and refused) before the plan and the bundle are read.
+    result = subprocess.run(["dotnet", str(LAZY_CLI), "project-state-after-apply", "--state", path, "--plan", missing,
+                             "--observed-manifest", missing, "--observed-objects", missing, "--output", tmp_path / "out.json"],
+                            capture_output=True, text=True)
+    assert result.returncode != 0 and "PROJECT_STATE_INVALID" in result.stderr

@@ -509,6 +509,10 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+- design.pcb plan/apply on a project without `.etch/state.json` (the first write) no longer fails with
+  `PROJECT_STATE_INVALID` (B12): the C# empty state carried an in-memory int serial that the long-typed check
+  refused. The serial is now read as any non-negative JSON integer (validate, after-apply, plan state section,
+  apply reply); the Python twin also refuses a boolean serial, as JSON and C# do.
 - Component `locked` is now the position lock (Altium "Locked", `IPCB_Primitive` Moveable) instead of the group's
   primitive lock; the primitive lock is a separate optional `primitive_lock` field (pull, plan, apply, schema). A part
   whose primitives are locked but whose position is free is now moved by the placement planner,

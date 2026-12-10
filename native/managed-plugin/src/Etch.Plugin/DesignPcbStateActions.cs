@@ -1844,7 +1844,7 @@ internal static class DesignPcbStateActions
     private static JsonObject StateInfo(string path, JsonObject state, string hash) => new()
     {
         ["path"] = path,
-        ["serial"] = state["serial"]?.GetValue<long>() ?? 0,
+        ["serial"] = ProjectStateCore.Serial(state),
         ["hash"] = hash
     };
 
