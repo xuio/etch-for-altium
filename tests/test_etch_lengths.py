@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from etch_for_altium import etch_errors  # noqa: E402
 from etch_for_altium.etch_lengths import (  # noqa: E402
-    UNIT_NM, Length, LengthError, coord_to_nm, format_for_altium, format_length, nm_to_coord, parse_length,
-    parse_length_field, unit_of_field)
+    UNIT_NM, Length, LengthError, coord_to_nm, format_for_altium, format_length, nm_to_coord, parse_altium_length,
+    parse_length, parse_length_field, unit_of_field)
 from providerdata_cli import LAZY_CLI  # noqa: E402
 
 VECTORS = Path(__file__).resolve().parent / "fixtures/length_vectors.json"
@@ -23,7 +23,7 @@ CODES = ("BARE_LENGTH", "FLOAT_QUANTITY", "LENGTH_UNIT_UNKNOWN", "LENGTH_SYNTAX"
 
 
 def _run(case: dict) -> dict:
-    op, value = case["op"], case["value"]
+    op, value, strict = case["op"], case["value"], case.get("strict", False)
     try:
         if op == "parse":
             result = parse_length(value)
@@ -32,11 +32,14 @@ def _run(case: dict) -> dict:
         elif op == "format":
             result = format_length(value, case["unit"])
         elif op == "altium":
-            result = format_for_altium(value, case["unit"])
+            text = format_for_altium(value, case["unit"], strict)
+            result = {"text": text.text, "coord": text.coord, "rounding_nm": text.rounding_nm}
+        elif op == "readback":
+            result = parse_altium_length(value)
         elif op == "to_coord":
-            result = nm_to_coord(value)
+            result = nm_to_coord(value, strict)
         elif op == "from_coord":
-            result = coord_to_nm(value)
+            result = coord_to_nm(value, strict)
         else:
             raise AssertionError(f"unknown op {op}")
     except LengthError as error:
@@ -51,7 +54,9 @@ def _expected(case: dict) -> dict:
 def test_vectors_cover_every_refusal_and_op():
     assert len(CASES) >= 60
     assert {case["code"] for case in CASES if "code" in case} == set(CODES)
-    assert {case["op"] for case in CASES} == {"parse", "field", "format", "altium", "to_coord", "from_coord"}
+    assert {case["op"] for case in CASES} == {"parse", "field", "format", "altium", "readback", "to_coord",
+                                                   "from_coord"}
+    assert {case["op"] for case in CASES if case.get("strict")} == {"altium", "to_coord", "from_coord"}
 
 
 @pytest.mark.parametrize("index", range(len(CASES)))
@@ -84,9 +89,31 @@ def test_format_parse_round_trip():
             assert parse_length(text) == nm, text
             checked += 1
         if nm % 127 == 0 and abs(nm * 50 // 127) <= 2**31 - 1:
-            assert coord_to_nm(nm_to_coord(nm)) == nm
+            assert coord_to_nm(nm_to_coord(nm, strict=True), strict=True) == nm
             for unit in ("mm", "mil"):
-                assert parse_length(format_for_altium(nm, unit)) == nm
+                exact = format_for_altium(nm, unit, strict=True)
+                assert parse_length(exact.text) == nm and exact.rounding_nm == 0
+    assert checked > 1500
+
+
+def test_altium_rounding_round_trip():
+    """Rounding rule (main 15:34): nm -> coord within 1.27 nm, coord -> nm within 0.5 nm, readback within 1 nm."""
+    rng = random.Random(1534)
+    limit = 5_454_608_000  # |coord| <= int32 max
+    values = [0, 1, -1, 2, 63, 64, 1_000_000, -1_000_000, 10_400_000, 25_400_000, limit, -limit]
+    values += [rng.randint(-limit, limit) for _ in range(600)] + [rng.randint(-10**7, 10**7) for _ in range(300)]
+    checked = 0
+    for nm in values:
+        coord = nm_to_coord(nm)
+        assert abs(coord * 254 - nm * 100) <= 127, nm  # |coord x 2.54 - nm| <= 1.27
+        assert abs(coord_to_nm(coord) * 50 - coord * 127) <= 25, coord  # <= 0.5 nm
+        for unit in ("mm", "mil"):
+            out = format_for_altium(nm, unit)
+            back = parse_altium_length(out.text)
+            assert out.coord == coord and out.rounding_nm in (-1, 0, 1)
+            assert abs(back - nm) <= 1, (nm, unit, out)
+            assert back == (nm if unit == "mm" else nm + out.rounding_nm), (nm, unit, out)
+            checked += 1
     assert checked > 1500
 
 

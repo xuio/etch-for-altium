@@ -1,7 +1,7 @@
 """Lengths with units (H170): the one parser and formatter for every length or coordinate etch takes.
 
 Twin of ``native/managed-plugin/src/Etch.ProviderData/LengthCore.cs``; both read the shared vectors in
-``tests/data/length_vectors.json`` and must give the same nm or the same code for every case.
+``tests/fixtures/length_vectors.json`` and must give the same nm or the same code for every case.
 
 Internal unit: integer nanometres (nm), converted once at the input edge, exact or refused.
 
@@ -31,12 +31,25 @@ that is not an exact decimal in that unit (mil and in need nm divisible by 127) 
 unknown unit ``LENGTH_UNIT_UNKNOWN``; non-int nm ``FLOAT_QUANTITY``/``LENGTH_SYNTAX``. ``parse_length(
 format_length(x, u)) == x`` for every accepted x and u.
 
-Altium internal coordinates (1 mil = 10000 coord, 1 coord = 2.54 nm): ``nm_to_coord`` is exact or
-``COORD_UNREPRESENTABLE`` (nm not divisible by 127); ``coord_to_nm`` is exact or ``QUANTITY_PRECISION`` (coord
-not divisible by 50); coordinates must fit Altium's int32 (``LENGTH_OUT_OF_RANGE``).
-``format_for_altium(nm, board_unit)`` (board unit ``mm`` or ``mil``) is the text etch writes into rule strings:
-refused unless coord-exact (Altium would round it otherwise), then ``format_length`` in the board unit (a
-coord-exact value is exact in both mm and mil).
+Altium boundary (rounding rule, main 15:34; 1 mil = 10000 coord, 1 coord = 2.54 nm). User text -> nm stays exact
+or refused (above); nm <-> Altium coordinate rounds, because Altium itself rounds every mm value:
+- ``nm_to_coord(nm)`` rounds nm x 50 / 127 to the nearest coord, ties away from zero (no tie exists: 127 is odd);
+  error at most 1.27 nm. ``coord_to_nm(coord)`` rounds coord x 127 / 50 to the nearest nm, ties away from zero
+  (``25`` -> 64, ``-25`` -> -64); error at most 0.5 nm. Never refused for inexactness; coordinates must fit
+  Altium's int32 (``LENGTH_OUT_OF_RANGE``). ``strict=True`` keeps the exact-or-refused form for callers that must
+  prove exactness: ``nm_to_coord`` ``COORD_UNREPRESENTABLE`` (nm not divisible by 127), ``coord_to_nm``
+  ``QUANTITY_PRECISION`` (coord not divisible by 50).
+- ``format_for_altium(nm, board_unit)`` (board unit ``mm`` or ``mil``) returns ``AltiumText(text, coord,
+  rounding_nm)``: ``text`` is what etch writes into a rule string or query, ``coord`` the coordinate Altium stores
+  for it, ``rounding_nm = coord_to_nm(coord) - nm`` (in -1..1; report it next to the text). In ``mm`` the text is
+  the exact decimal of nm (an integer nm is at most 6 decimals, finer than Altium's 0.00000254 mm, so Altium does
+  the rounding and rounding_nm says by how much: ``1mm`` -> coord 393701, rounding_nm 1). In ``mil`` the text is
+  the coordinate at Altium's resolution of 0.0001 mil (exact ``10mil`` when nm is a multiple of 127, else rounded:
+  1000000 nm -> ``39.3701mil``). ``strict=True`` refuses with ``COORD_UNREPRESENTABLE`` unless coord-exact.
+- ``parse_altium_length(text)`` reads a length back from Altium text (same grammar and units as ``parse_length``)
+  and rounds to the nearest nm, ties away from zero (``"0.0001mil"`` -> 3, ``"-0.0025mil"`` -> -64), instead of
+  ``QUANTITY_PRECISION``. Never use it on user input. ``parse_altium_length(format_for_altium(x, u).text)`` is
+  within 1 nm of x (equal to x in mm; equal to x + rounding_nm in mil).
 
 ``Length`` is the typed quantity for Python sources (``Length.of("0.25mm")``; ``+``/``-`` with Lengths, ``*``
 with ints only); it replaces the private Length of design/schematic.py when the IR branch integrates.
@@ -44,7 +57,7 @@ with ints only); it replaces the private Length of design/schematic.py when the 
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
 UNIT_NM: dict[str, int] = {"nm": 1, "um": 1_000, "mm": 1_000_000, "mil": 25_400, "in": 25_400_000}
 ALTIUM_UNITS = ("mm", "mil")
@@ -52,6 +65,14 @@ MAX_NM = 10**12
 MAX_TEXT = 64
 COORDS_PER_MIL = 10_000
 INT32_MAX = 2**31 - 1
+
+class AltiumText(NamedTuple):
+    """Rule-string text for Altium, the coordinate Altium stores for it and coord_to_nm(coord) - requested nm."""
+
+    text: str
+    coord: int
+    rounding_nm: int
+
 
 _TEXT = re.compile(r"[ \t]*([+-]?[0-9]+(?:\.[0-9]+)?)[ \t]*([A-Za-z]*)[ \t]*")
 
@@ -89,6 +110,30 @@ def parse_length(value: Any, what: str = "length") -> int:
         raise LengthError("BARE_LENGTH", f"{what}: {value!r} has no unit; give a string such as '0.25mm' or '10mil'")
     if not isinstance(value, str):
         raise LengthError("LENGTH_SYNTAX", f"{what}: {value!r} is not a length; give a string such as '0.25mm'")
+    number, unit = _match(value, what)
+    return _check_range(_scaled(number, UNIT_NM[unit], value, what), what)
+
+
+def parse_altium_length(value: Any, what: str = "Altium length") -> int:
+    """Altium readback text -> integer nm rounded to nearest, ties away from zero (never for user input)."""
+    if not isinstance(value, str):
+        return parse_length(value, what)
+    number, unit = _match(value, what)
+    negative = number.startswith("-")
+    whole, _, frac = number.lstrip("+-").partition(".")
+    nm = _round_div(int(whole + frac) * UNIT_NM[unit], 10 ** len(frac))
+    return _check_range(-nm if negative else nm, what)
+
+
+def _round_div(numerator: int, denominator: int) -> int:
+    """numerator / denominator (denominator > 0) rounded to nearest, ties away from zero."""
+    q, r = divmod(abs(numerator), denominator)
+    if 2 * r >= denominator:
+        q += 1
+    return q if numerator >= 0 else -q
+
+
+def _match(value: str, what: str) -> tuple[str, str]:
     if len(value) > MAX_TEXT:
         raise LengthError("LENGTH_SYNTAX", f"{what}: text longer than {MAX_TEXT} characters")
     m = _TEXT.fullmatch(value)
@@ -99,7 +144,7 @@ def parse_length(value: Any, what: str = "length") -> int:
         raise LengthError("BARE_LENGTH", f"{what}: {value!r} has no unit; write e.g. '{number}mm' or '{number}mil'")
     if unit not in UNIT_NM:
         raise LengthError("LENGTH_UNIT_UNKNOWN", f"{what}: unit {m.group(2)!r} is not one of nm, um, mm, mil, in")
-    return _check_range(_scaled(number, UNIT_NM[unit], value, what), what)
+    return number, unit
 
 
 def _scaled(number: str, factor: int, text: str, what: str) -> int:
@@ -150,34 +195,40 @@ def format_length(nm: Any, unit: str) -> str:
     return ("-" if nm < 0 else "") + text + unit
 
 
-def nm_to_coord(nm: Any) -> int:
-    """Integer nm -> Altium internal coordinate (1 mil = 10000), exact or ``COORD_UNREPRESENTABLE``."""
+def nm_to_coord(nm: Any, strict: bool = False) -> int:
+    """Integer nm -> nearest Altium coordinate (1 mil = 10000); ``strict`` refuses unless exact."""
     nm = _check_range(_reject_non_int(nm, "nm"), "nm")
-    if nm % 127:
+    if strict and nm % 127:
         raise LengthError("COORD_UNREPRESENTABLE", f"{nm} nm is not a whole Altium coordinate (2.54 nm); use a "
                           "multiple of 127 nm")
-    coord = nm * 50 // 127
+    coord = _round_div(nm * 50, 127)
     if abs(coord) > INT32_MAX:
         raise LengthError("LENGTH_OUT_OF_RANGE", f"{nm} nm is beyond Altium's coordinate range")
     return coord
 
 
-def coord_to_nm(coord: Any) -> int:
-    """Altium internal coordinate -> integer nm, exact or ``QUANTITY_PRECISION`` (coord not divisible by 50)."""
+def coord_to_nm(coord: Any, strict: bool = False) -> int:
+    """Altium internal coordinate -> nearest integer nm; ``strict`` refuses (``QUANTITY_PRECISION``) unless exact."""
     coord = _reject_non_int(coord, "coord")
     if abs(coord) > INT32_MAX:
         raise LengthError("LENGTH_OUT_OF_RANGE", f"coordinate {coord} is beyond Altium's int32 range")
-    if coord % 50:
+    if strict and coord % 50:
         raise LengthError("QUANTITY_PRECISION", f"coordinate {coord} is not a whole number of nm")
-    return coord * 127 // 50
+    return _round_div(coord * 127, 50)
 
 
-def format_for_altium(nm: Any, board_unit: str) -> str:
-    """The text for an Altium rule or query: coord-exact nm in the board unit (``mm`` or ``mil``)."""
+def format_for_altium(nm: Any, board_unit: str, strict: bool = False) -> AltiumText:
+    """Rule-string text in the board unit (``mm`` or ``mil``), the stored coordinate and the rounding in nm."""
     if board_unit not in ALTIUM_UNITS:
         raise LengthError("LENGTH_UNIT_UNKNOWN", f"board unit {board_unit!r} is not mm or mil")
-    nm_to_coord(nm)
-    return format_length(nm, board_unit)
+    coord = nm_to_coord(nm, strict)
+    if board_unit == "mm":
+        text = format_length(nm, "mm")
+    else:
+        whole, frac = divmod(abs(coord), COORDS_PER_MIL)
+        digits = f"{frac:04d}".rstrip("0")
+        text = ("-" if coord < 0 else "") + str(whole) + ("." + digits if digits else "") + "mil"
+    return AltiumText(text, coord, coord_to_nm(coord) - nm)
 
 
 class Length:

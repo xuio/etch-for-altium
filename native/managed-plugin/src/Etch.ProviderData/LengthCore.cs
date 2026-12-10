@@ -6,6 +6,9 @@ using System.Text.RegularExpressions;
 
 namespace Etch.ProviderData;
 
+/// <summary>Rule-string text for Altium, the coordinate Altium stores for it and CoordToNm(coord) - requested nm.</summary>
+public readonly record struct AltiumText(string Text, int Coord, long RoundingNm);
+
 /// <summary>A refused length; <see cref="Code"/> is the etch error code (etch_errors.CODES).</summary>
 public sealed class LengthException(string code, string message) : Exception(message)
 {
@@ -14,10 +17,12 @@ public sealed class LengthException(string code, string message) : Exception(mes
 
 /// <summary>
 /// Lengths with units (H170): twin of src/etch_for_altium/etch_lengths.py (the spec is its module docstring);
-/// both read tests/data/length_vectors.json and give the same nm or the same code for every case.
+/// both read tests/fixtures/length_vectors.json and give the same nm or the same code for every case.
 /// Internal unit: integer nm. Units nm, um, mm, mil, in (ASCII case-insensitive); refusals BARE_LENGTH,
 /// FLOAT_QUANTITY, LENGTH_UNIT_UNKNOWN, LENGTH_SYNTAX, QUANTITY_PRECISION, LENGTH_OUT_OF_RANGE,
-/// COORD_UNREPRESENTABLE. Altium coordinates: 1 mil = 10000 coord, 1 coord = 2.54 nm. No Altium types here.
+/// COORD_UNREPRESENTABLE. Altium coordinates: 1 mil = 10000 coord, 1 coord = 2.54 nm. User text -> nm is exact or
+/// refused; nm &lt;-> coord rounds to nearest, ties away from zero (rounding rule, main 15:34), strict variants refuse
+/// unless exact. No Altium types here.
 /// </summary>
 public static class LengthCore
 {
@@ -45,6 +50,41 @@ public static class LengthCore
     {
         if (value is null)
             throw new LengthException("LENGTH_SYNTAX", $"{what}: null is not a length; give a string such as '0.25mm'");
+        var (number, factor) = Match(value, what);
+        return CheckRange(Scaled(number, factor, value, what), what);
+    }
+
+    /// <summary>Altium readback text -> integer nm rounded to nearest, ties away from zero (never for user input).</summary>
+    public static long ParseAltiumLength(string? value, string what = "Altium length")
+    {
+        if (value is null)
+            throw new LengthException("LENGTH_SYNTAX", $"{what}: null is not a length; give a string such as '0.25mm'");
+        var (number, factor) = Match(value, what);
+        var negative = number.StartsWith('-');
+        var digits = number.TrimStart('+', '-');
+        var dot = digits.IndexOf('.');
+        var frac = dot < 0 ? "" : digits[(dot + 1)..];
+        var whole = dot < 0 ? digits : digits[..dot];
+        var nm = RoundDiv(BigInteger.Parse(whole + frac, NumberStyles.None, CultureInfo.InvariantCulture) * factor,
+            BigInteger.Pow(10, frac.Length));
+        return CheckRange(negative ? -nm : nm, what);
+    }
+
+    /// <summary>A JSON value read back from Altium: strings round (<see cref="ParseAltiumLength(string?, string)"/>),
+    /// anything else is refused as in <see cref="ParseLength(JsonNode?, string)"/>.</summary>
+    public static long ParseAltiumLength(JsonNode? value, string what = "Altium length") =>
+        value is JsonValue v && v.TryGetValue<string>(out var s) ? ParseAltiumLength(s, what) : ParseLength(value, what);
+
+    /// <summary>numerator / denominator (denominator > 0) rounded to nearest, ties away from zero.</summary>
+    static BigInteger RoundDiv(BigInteger numerator, BigInteger denominator)
+    {
+        var q = BigInteger.DivRem(BigInteger.Abs(numerator), denominator, out var r);
+        if (r * 2 >= denominator) q += 1;
+        return numerator.Sign < 0 ? -q : q;
+    }
+
+    static (string Number, long Factor) Match(string value, string what)
+    {
         if (value.Length > MaxText)
             throw new LengthException("LENGTH_SYNTAX", $"{what}: text longer than {MaxText} characters");
         var m = Text.Match(value);
@@ -56,7 +96,7 @@ public static class LengthCore
             throw new LengthException("BARE_LENGTH", $"{what}: '{value}' has no unit; write e.g. '{number}mm' or '{number}mil'");
         if (!UnitNm.TryGetValue(unit, out var factor))
             throw new LengthException("LENGTH_UNIT_UNKNOWN", $"{what}: unit '{m.Groups[2].Value}' is not one of nm, um, mm, mil, in");
-        return CheckRange(Scaled(number, factor, value, what), what);
+        return (number, factor);
     }
 
     static BigInteger Scaled(string number, long factor, string text, string what)
@@ -149,34 +189,49 @@ public static class LengthCore
         return (nm < 0 ? "-" : "") + text + unit;
     }
 
-    /// <summary>Integer nm -> Altium internal coordinate (1 mil = 10000), exact or COORD_UNREPRESENTABLE.</summary>
-    public static int NmToCoord(long nm)
+    /// <summary>Integer nm -> nearest Altium coordinate (1 mil = 10000), ties away from zero; <paramref name="strict"/>
+    /// refuses (COORD_UNREPRESENTABLE) unless exact.</summary>
+    public static int NmToCoord(long nm, bool strict = false)
     {
         CheckRange(nm, "nm");
-        if (nm % 127 != 0)
+        if (strict && nm % 127 != 0)
             throw new LengthException("COORD_UNREPRESENTABLE", $"{nm} nm is not a whole Altium coordinate (2.54 nm); use a multiple of 127 nm");
-        var coord = nm * 50 / 127;
+        var coord = (long)RoundDiv((BigInteger)nm * 50, 127);
         if (Math.Abs(coord) > int.MaxValue)
             throw new LengthException("LENGTH_OUT_OF_RANGE", $"{nm} nm is beyond Altium's coordinate range");
         return (int)coord;
     }
 
-    /// <summary>Altium internal coordinate -> integer nm, exact or QUANTITY_PRECISION (coord not divisible by 50).</summary>
-    public static long CoordToNm(long coord)
+    /// <summary>Altium internal coordinate -> nearest integer nm, ties away from zero; <paramref name="strict"/>
+    /// refuses (QUANTITY_PRECISION) unless exact.</summary>
+    public static long CoordToNm(long coord, bool strict = false)
     {
         if (coord > int.MaxValue || coord < -int.MaxValue)
             throw new LengthException("LENGTH_OUT_OF_RANGE", $"coordinate {coord} is beyond Altium's int32 range");
-        if (coord % 50 != 0)
+        if (strict && coord % 50 != 0)
             throw new LengthException("QUANTITY_PRECISION", $"coordinate {coord} is not a whole number of nm");
-        return coord * 127 / 50;
+        return (long)RoundDiv((BigInteger)coord * 127, 50);
     }
 
-    /// <summary>The text for an Altium rule or query: coord-exact nm in the board unit (mm or mil).</summary>
-    public static string FormatForAltium(long nm, string boardUnit)
+    /// <summary>Rule-string text in the board unit (mm: exact decimal of nm; mil: the coordinate at 0.0001 mil), the
+    /// coordinate Altium stores and the rounding in nm; <paramref name="strict"/> refuses unless coord-exact.</summary>
+    public static AltiumText FormatForAltium(long nm, string boardUnit, bool strict = false)
     {
         if (Array.IndexOf(AltiumUnits, boardUnit) < 0)
             throw new LengthException("LENGTH_UNIT_UNKNOWN", $"board unit '{boardUnit}' is not mm or mil");
-        NmToCoord(nm);
-        return FormatLength(nm, boardUnit);
+        var coord = NmToCoord(nm, strict);
+        string text;
+        if (boardUnit == "mm")
+        {
+            text = FormatLength(nm, "mm");
+        }
+        else
+        {
+            var magnitude = Math.Abs((long)coord);
+            var digits = (magnitude % CoordsPerMil).ToString("D4", CultureInfo.InvariantCulture).TrimEnd('0');
+            text = (coord < 0 ? "-" : "") + (magnitude / CoordsPerMil).ToString(CultureInfo.InvariantCulture)
+                + (digits.Length > 0 ? "." + digits : "") + "mil";
+        }
+        return new AltiumText(text, coord, CoordToNm(coord) - nm);
     }
 }

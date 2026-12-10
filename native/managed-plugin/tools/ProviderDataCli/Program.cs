@@ -106,6 +106,7 @@ static int Run(string[] args)
                 {
                     var c = item!.AsObject();
                     var value = c["value"];
+                    var strict = c["strict"]?.GetValue<bool>() ?? false;
                     try
                     {
                         JsonNode? result = c["op"]!.GetValue<string>() switch
@@ -113,9 +114,11 @@ static int Run(string[] args)
                             "parse" => LengthCore.ParseLength(value),
                             "field" => LengthCore.ParseLengthField(c["field"]!.GetValue<string>(), value),
                             "format" => LengthCore.FormatLength(value!.GetValue<long>(), c["unit"]!.GetValue<string>()),
-                            "altium" => LengthCore.FormatForAltium(value!.GetValue<long>(), c["unit"]!.GetValue<string>()),
-                            "to_coord" => LengthCore.NmToCoord(value!.GetValue<long>()),
-                            "from_coord" => LengthCore.CoordToNm(value!.GetValue<long>()),
+                            "altium" => LengthCore.FormatForAltium(value!.GetValue<long>(), c["unit"]!.GetValue<string>(), strict) is var a
+                                ? new JsonObject { ["text"] = a.Text, ["coord"] = a.Coord, ["rounding_nm"] = a.RoundingNm } : null,
+                            "readback" => LengthCore.ParseAltiumLength(value),
+                            "to_coord" => LengthCore.NmToCoord(value!.GetValue<long>(), strict),
+                            "from_coord" => LengthCore.CoordToNm(value!.GetValue<long>(), strict),
                             var op => throw new InvalidDataException("unknown op " + op),
                         };
                         results.Add((JsonNode?)new JsonObject { ["result"] = result });
