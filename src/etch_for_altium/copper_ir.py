@@ -484,6 +484,11 @@ def pull_select(scope: str | None, select: Iterable[str] | None) -> list[str] | 
     return items
 
 
+#: UX-1 (CHECKPOINT-LIVE): a selected net with no copper comes back in ``missing`` with no resource; say what to do.
+MISSING_HINT = ("the nets in missing have no copper on this board (or no such net): a desired resource for one of them "
+                "is planned by plan-copper as an add (all its copper new); check the net name if you expected copper")
+
+
 def pull_reply(value: dict[str, Any], select: list[str], members: bool = False,
                grid_nm: int = DEFAULT_GRID_NM, full: bool = False) -> dict[str, Any]:
     """Turn design.pcb.pull's raw ``copper_routes`` into normalized copper resources (summary only unless members).
@@ -496,6 +501,8 @@ def pull_reply(value: dict[str, Any], select: list[str], members: bool = False,
     rows = value.pop("copper_routes"); missing = value.pop("copper_missing", []); value.pop("copper_scope", None)
     copper = from_route_rows(rows, select, grid_nm)
     copper["missing"] = [address(name) for name in missing]
+    if copper["missing"]:
+        copper["missing_hint"] = MISSING_HINT
     value["copper"] = copper if members or full else compact_pull(copper)
     if not full and isinstance(value.get("dirty_addresses"), list):
         value["dirty_address_count"] = len(value.pop("dirty_addresses"))

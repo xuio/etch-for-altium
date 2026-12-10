@@ -137,6 +137,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `HEADER_UNIT_MISSING` | no | none: the board declares header items without unit; add unit = 'mm' (or 'mil') as the first item |
 | `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `IF_HASH_REQUIRED` | no | `etch_exec name={plan}` / `etch call {plan}` |
+| `INSPECTION_PARAMETER_RENAMED` | no | none: schematic.inspect: max_primitives was renamed to page_limit (with page_offset for the next page); resend with page_limit |
 | `INVALID_PARAMS` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `IPC_CSV_UNTERMINATED_QUOTE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `JOB_RESTART_ROLLBACK_NEEDS_ATTENTION` | no | none: the host restarted during a writing job and a file it wrote was changed since or lost its backup, so it was left as found; compare details.files (path, backup, hashes) and restore or keep each file by hand |
@@ -164,6 +165,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
 | `PATCH_COMPONENT_LOCKED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `PATCH_FIELD_NOT_WRITABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `PATH_TYPE_UNSUPPORTED` | no | none: pass a design file path with one of the listed suffixes; a path cut short by a shell echo (backslash-c) has no suffix: build it with printf '%s' |
 | `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `PCB_FANOUT_PLAN_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
 | `PCB_JUMPERS_APPLY_ROLLED_BACK` | no | none: the jumper write failed after the backup; the PcbDoc was restored (details.byte_exact, details.rollback.native_code); read details before retrying |

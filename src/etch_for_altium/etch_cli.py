@@ -133,7 +133,8 @@ def _pull_kind(path: str) -> str:
         return "workspace"
     if lower.endswith(".prjpcb"):
         return "project"
-    raise etch_daily.InputError("PATH_TYPE_UNSUPPORTED", f"unsupported etch pull path: {path}")
+    raise etch_daily.unsupported_path(path, "etch pull", (".PcbDoc", ".SchDoc", ".PcbLib", ".SchLib", ".PrjPcb",
+                                                          ".MbaDoc", ".OutJob", ".PcbDwf", ".DsnWrk"))
 
 
 def _schematic_desired(path: str) -> bool:
