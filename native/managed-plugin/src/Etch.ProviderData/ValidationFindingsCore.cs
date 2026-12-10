@@ -136,4 +136,29 @@ public static class ValidationFindingsCore
     }
 
     private static string FileName(string? path) => (path ?? "").Replace('/', '\\').Split('\\')[^1].Trim();
+    /// <summary>The file names Altium's <c>Status Report.Txt</c> says the run generated (its
+    /// <c>Generated File[...]</c> lines), in report order, without duplicates.</summary>
+    public static IReadOnlyList<string> ReportedFiles(string statusReportText) =>
+        System.Text.RegularExpressions.Regex.Matches(statusReportText ?? "", @"Generated File\[([^\]\r\n]+)\]")
+            .Select(match => match.Groups[1].Value.Trim()).Where(name => name.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    /// <summary>The reported files (see <see cref="ReportedFiles"/>) that are not under the run's output folder.
+    /// <paramref name="existing"/> holds every file under that folder after the run, relative to it. A reported name
+    /// with a folder part must match a relative path; a bare name matches any file of that name in the folder tree.
+    /// Compared case-insensitively with '/' and '\' treated alike. A run whose report names a file that is not
+    /// there must not succeed (reported_output_missing).</summary>
+    public static IReadOnlyList<string> MissingReportedFiles(string statusReportText, IEnumerable<string> existing)
+    {
+        static string Norm(string value) => value.Replace('/', '\\').Trim().TrimStart('\\');
+        var paths = existing.Select(Norm).ToArray();
+        var names = paths.Select(value => value[(value.LastIndexOf('\\') + 1)..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var relative = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return ReportedFiles(statusReportText).Where(reported =>
+        {
+            var name = Norm(reported);
+            return name.Contains('\\') ? !relative.Contains(name) : !names.Contains(name);
+        }).ToArray();
+    }
+
 }

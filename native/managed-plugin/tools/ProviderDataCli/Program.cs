@@ -1202,6 +1202,16 @@ static int Run(string[] args)
                 var reason=ValidationFindingsCore.Apply(raw["action"]?.GetValue<string>()??"",result,capture,ValidationFindingsCore.ProjectDocuments(raw["project_text"]?.GetValue<string>()??"",raw["project_path"]?.GetValue<string>()??""));
                 Console.WriteLine(new JsonObject{{"run_fails",reason is not null},{"reason",reason},{"result",result}}.ToJsonString());return 0;
             }
+            case "reported-outputs":
+            {
+                // Input: {status_report_text, existing:[paths relative to the output folder]}. Output: {reported, missing}.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var text=raw["status_report_text"]?.GetValue<string>()??"";
+                var existing=(raw["existing"] as JsonArray??[]).Select(item=>item?.GetValue<string>()??"").ToArray();
+                var reported=new JsonArray(ValidationFindingsCore.ReportedFiles(text).Select(value=>(JsonNode?)value).ToArray());
+                var missing=new JsonArray(ValidationFindingsCore.MissingReportedFiles(text,existing).Select(value=>(JsonNode?)value).ToArray());
+                Console.WriteLine(new JsonObject{{"reported",reported},{"missing",missing}}.ToJsonString());return 0;
+            }
             case "outjob-plan-rules":
             {
                 // --spec: {existing:[container], wanted:[container], validation:[{container, output, identity?}], files:[...]}.

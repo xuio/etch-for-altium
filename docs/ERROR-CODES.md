@@ -139,6 +139,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |
+| `REPORTED_OUTPUT_MISSING` | no | none: Altium reported a generated file it did not write (details.missing_files); check the OutJob output in Altium; a rerun repeats it |
 | `RESULT_TOO_LARGE` | no | none: the reply could not be spilled to disk; free space in the etch state folder |
 | `REUSE_PCB_DESIGNATOR_MAP` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |

@@ -417,6 +417,10 @@ which always share one version number.
   that template's old -> new unique id; such rows and the template rows are listed in the receipt's
   `sheet_readback.benign_reidentified`. Every other difference still rolls back.
 
+- `outjob.run` no longer succeeds when the run's Status Report names a generated file that is not on disk: every
+  `Generated File[...]` in a fresh `Status Report.Txt` must exist under `out_dir`, else the run fails with 422
+  `REPORTED_OUTPUT_MISSING` (`details.reason` `reported_output_missing`, `missing_files`, `status_report`). Altium
+  reports a footprint-comparison html this way without writing it.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

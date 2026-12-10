@@ -1583,6 +1583,25 @@ internal static class OutJobActions
                 output_medium = medium,
                 files = zeroByteFiles
             });
+        // Altium's Status Report.Txt names each file the run generated. A run whose report names a file that is not
+        // under the output folder did not produce what it reported (seen live: a footprint comparison reported its
+        // html report and wrote none), so it must not succeed (reported_output_missing).
+        var statusReport = files.FirstOrDefault(value => Path.GetFileName(value.path).Equals("Status Report.Txt", StringComparison.OrdinalIgnoreCase));
+        if (statusReport is not null)
+        {
+            var missingReported = Etch.ProviderData.ValidationFindingsCore.MissingReportedFiles(File.ReadAllText(statusReport.path),
+                Directory.EnumerateFiles(outputDirectory, "*", SearchOption.AllDirectories).Select(value => Path.GetRelativePath(outputDirectory, value)));
+            if (missingReported.Count > 0)
+                throw new ApiException(422, "REPORTED_OUTPUT_MISSING", "The native status report names generated files that are not in the output folder.", new
+                {
+                    reason = "reported_output_missing",
+                    path,
+                    output_directory = outputDirectory,
+                    output_medium = medium,
+                    status_report = statusReport.path,
+                    missing_files = missingReported
+                });
+        }
         if (kind == "folder" && expectsBom && !files.Any(value => value.path.Contains(Path.DirectorySeparatorChar + "BOM" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || Path.GetFileName(value.path).Contains("Bill of Materials", StringComparison.OrdinalIgnoreCase)
                 // A BOM report writes "<output name>-<project>.<ext>", whatever the output is called.
                 || bomViews.Any(view => view.Length > 0 && Path.GetFileName(value.path).StartsWith(view + "-", StringComparison.OrdinalIgnoreCase))))

@@ -238,6 +238,9 @@ CODES: dict[str, Entry] = {
     # already been added" from OpenNewDocument, HARNESS-DUPKEY); a retry repeats it, only an instance restart clears it
     "ALTIUM_DOCUMENT_LIST_STALE": (False, None, "Altium's open-document list holds a stale entry; restart the Altium "
                                    "instance (etch --instance-ctl stop, then start) and run the call again"),
+    # outjob.run: Altium's Status Report names a generated file it did not write (footprint-comparison html)
+    "REPORTED_OUTPUT_MISSING": (False, None, "Altium reported a generated file it did not write (details.missing_files);"
+                                " check the OutJob output in Altium; a rerun repeats it"),
     # host start: an interrupted job's restart rollback left files it could not restore safely (JOURNAL-NO-RESTART-ROLLBACK)
     "JOB_RESTART_ROLLBACK_NEEDS_ATTENTION": (False, None, "the host restarted during a writing job and a file it wrote "
                                              "was changed since or lost its backup, so it was left as found; compare "
