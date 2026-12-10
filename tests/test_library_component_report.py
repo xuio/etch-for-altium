@@ -53,8 +53,8 @@ def test_typed_sdk_route_only_no_process():
 def test_both_typed_calls_run_under_an_explicit_refuse_any_window_policy():
     body = _section()
     # Main 09:35: the global monitor is not enough; an explicit policy fails fast with the window title + class.
-    assert "RefusingAnyWindow(() => getInfo.Internal_GetLibraryReportInfo(path, libType))" in body
-    assert "RefusingAnyWindow(() => { generator!.GenerateComponentReportAdvanced(reportInfo, output!, libType); return true; })" in body
+    assert "RefusingAnyWindow(() => ((SCH.IGetLibraryReportInfo)c.Value).Internal_GetLibraryReportInfo(path, libType))" in body
+    assert "RefusingAnyWindow(() => { ((SCH.IGenerateReport)target.Value!).GenerateComponentReportAdvanced(argument.Value, output!, libType); return true; })" in body
     assert body.count("dialog_policy = ComponentReportDialogPolicy") == 2
     assert 'internal const string ComponentReportDialogPolicy = "refuse-any-window";' in body
     helper = body[body.index("private static T RefusingAnyWindow<T>("):]
@@ -92,27 +92,44 @@ def test_run_lists_written_files_and_refuses_existing_reports_unless_overwrite()
 def test_probe_is_read_only():
     body = _section()
     probe = body[body.index('if (mode == "probe")'):body.index("foreach (var file in replaced)")]
-    assert "GetComponentCount()" in probe and "File.Delete" not in probe
+    assert "File.Delete" not in probe and "GenerateComponentReportAdvanced(" not in probe
+    assert "GetComponentCount()" in body[body.index("private static object? ReportInfoSummary("):]
+    # The source hash is checked after discovery, before any reply.
+    assert body.index('"REPORT_MUTATED_LIBRARY", "Reading the report info') < body.index('if (mode == "probe")')
 
 
 def test_route_discovery_is_guarded_per_step_and_reported():
     # Live par6 (job cd6c4d88): a bare Delphi "Interface not supported" escaped as ALTIUM_OPERATION_FAILED.
     body = _section()
     assert "catch (Exception error) { failures.Add(new { step, error = error.GetType().Name, message = error.Message }); return null; }" in body
-    for step in ('Step<object>("SCH.GlobalVars.SchServer"', 'Step<object>("IClientHelper.GetServerModuleByName(SCH)"',
-                 'c.Route + " as IGetLibraryReportInfo"', 'c.Route + " as IGenerateReport"'):
+    for step in ('Step<SCH.ISch_ServerInterface>("SCH.GlobalVars.SchServer"', 'Step<object>("IClientHelper.GetServerModuleByName(SCH)"',
+                 'c.Route + " Internal_GetLibraryReportInfo"', 'c.Route + ".SupportsService(GenerateReport)"'):
         assert step in body, step
     assert '"REPORT_SERVICE_UNAVAILABLE", "The SCH server exposes no typed library report service.", new { routes, failures }' in body
     # Typed-call errors of any kind (not our own ApiException, e.g. the dialog policy's) carry their type.
-    assert body.count("catch (Exception error) when (error is not ApiException)") == 3
+    assert body.count("catch (Exception error) when (error is not ApiException)") == 2
     assert "COMException or InvalidCastException" not in body
 
 
 def test_run_passes_the_report_info_not_the_service():
     # Live par6 (L05 CODE3, job f33300e8): passing the IGetLibraryReportInfo service -> COMException "Interface not supported".
     body = _section()
+    # CODE4: both first arguments are tried per target; the report info first.
     run = body[body.index("var snapshot = Snapshot(outDir);"):]
-    assert "GenerateComponentReportAdvanced(getInfo," not in body
-    assert "GenerateComponentReportAdvanced(reportInfo, output!, libType)" in run
-    assert run.index("getInfo.Internal_GetLibraryReportInfo(path, libType)") < run.index("GenerateComponentReportAdvanced(")
-    assert '"REPORT_INFO_UNAVAILABLE"' in run
+    assert '("ILibraryReportInfo", reportInfo!), ("IGetLibraryReportInfo service", getInfo)' in run
+    assert "GenerateComponentReportAdvanced(argument.Value, output!, libType)" in run
+    assert body.index('"REPORT_INFO_UNAVAILABLE"') < body.index("foreach (var file in replaced)")
+
+
+def test_interface_support_is_proved_by_a_dispatched_call_not_a_type_test():
+    # SCH.IGenerateReport & co. carry the IDispatch IID: `is`/`as` always succeed (L05 CODE3: is_generate true, call E_NOINTERFACE).
+    body = _section()
+    for banned in ("is SCH.", "as SCH.", "is not SCH.", "as DXP.", "is DXP."):
+        assert banned not in body, banned
+    assert body.count("AltiumCast.TryTyped(") >= 3
+    assert "implements_get_library_report_info = implementsGetInfo" in body
+    assert "implements_generate_report = implemented" in body
+    run = body[body.index("var snapshot = Snapshot(outDir);"):]
+    for target in ('("ILibraryReportInfo", reportInfo)', '"SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath"', '"IClientHelper.GetDocumentByPath"'):
+        assert target in run, target
+    assert '501, "LIB_REPORT_GENERATE_UNAVAILABLE"' in run and "new { attempts, routes, failures }" in run
