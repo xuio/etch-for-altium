@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `library.cmplib.create.apply` save route (b) (CMPLIB-SAVE2): the library is written through a component-library
+  document (`IComponentLibraryManager.CreateComponentLibrary(temp)` -> its component set -> `DoSafeChangeFileNameAndSave`),
+  which is then closed; detached `SaveToFile` is gone. Live on par3 this route still fails with
+  `LIBRARY_CMPLIB_SAVE_FAILED` (access violation in UnifiedComponent.DLL); no file is written, Altium stays ready.
 - `library.cmplib.create.apply` save outcomes split (CMPLIB-SAVE1): `LIBRARY_CMPLIB_SAVE_FAILED` (422) now means SaveToFile
   returned false or raised; new `LIBRARY_CMPLIB_SAVE_NO_FILE` (422) means it returned true but no file exists at the temp path
   (named in the message). The temp name is plain (`etchtmp<id>.CmpLib`). The derived error list now includes the publish
