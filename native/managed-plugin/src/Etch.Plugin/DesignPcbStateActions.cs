@@ -1034,6 +1034,16 @@ internal static class DesignPcbStateActions
             var primitive = (PCB.IPCB_Primitive)component;
             var group = (PCB.IPCB_Group)component;
             var spec = resource["spec"]!.AsObject();
+            if (Etch.ProviderData.DesignChurnCore.PlacementUnchanged(spec, prior["spec"] as JsonObject))
+            {
+                // Lock/unlock only: write the flag and nothing else. Re-placing the part (rotation/layer/flip/anchor
+                // setters inside Begin/EndModify) re-routes its connected tracks and its nets get re-analysed, which
+                // re-segments board routing that no operation asked for (UNRELATED_BOARD_CHURN on pcb/route/*).
+                if (group.GetState_PrimitiveLock() != spec["locked"]!.GetValue<bool>())
+                    group.SetState_PrimitiveLock(spec["locked"]!.GetValue<bool>());
+                setter();
+                continue;
+            }
             if (group.GetState_PrimitiveLock())
                 group.SetState_PrimitiveLock(false);
             var at = spec["at_nm"]!.AsArray();

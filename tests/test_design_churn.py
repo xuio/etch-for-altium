@@ -237,3 +237,47 @@ def test_room_and_footprint_movers_analyse_their_components_nets_before_the_save
     shared = (NATIVE / "Etch.Plugin/PcbConnectionLines.cs").read_text(encoding="utf-8")
     assert "internal static string[] ReanalyzeNetsOfDesignators(" in shared
     assert "StringComparer.OrdinalIgnoreCase" in shared and "? []" in shared
+
+
+def _locked(spec_board: dict, locked: bool) -> dict:
+    out = copy.deepcopy(spec_board)
+    out[COMPONENT]["spec"]["side"] = "top"
+    out[COMPONENT]["spec"]["locked"] = locked
+    return out
+
+
+def test_lock_only_operation_is_not_a_placement(tmp_path):
+    # PL4-LOCK-CHURN1: unlocking parts through design.pcb re-placed them, Altium re-segmented the board tracks on
+    # their pads and the apply refused with UNRELATED_BOARD_CHURN on pcb/route/*. A lock-only operation keeps the
+    # placement fields and is told apart from a move.
+    before = _locked(board(), True)
+    assert churn(tmp_path, before, before)["unrelated"] == []
+    path = tmp_path / "lock.json"
+    for desired, expected in ((_locked(board(), False), [COMPONENT]), (_locked(board(dx=10_000_000), False), [])):
+        path.write_text(json.dumps({"before": before, "after": before, "desired": desired, "operations": [COMPONENT]}),
+                        encoding="utf-8")
+        result = subprocess.run(["dotnet", str(ensure_cli()), "design-churn", "--input", str(path)], text=True,
+                                capture_output=True)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["lock_only"] == expected
+
+
+def test_apply_writes_only_the_lock_for_a_lock_only_component():
+    body = _section((NATIVE / "Etch.Plugin/DesignPcbStateActions.cs").read_text(encoding="utf-8"),
+                    "private static HashSet<string> ApplyComponents(", "internal static string[] ReanalyzeNetsOf(")
+    branch = body.index("DesignChurnCore.PlacementUnchanged(spec, prior[\"spec\"] as JsonObject)")
+    skip = body.index("continue;", branch)
+    assert branch < skip < body.index("primitive.BeginModify();") < body.index("moved.Add(key);")
+    assert "SetState_Rotation" not in body[branch:skip] and "moved.Add" not in body[branch:skip]
+    core = (NATIVE / "Etch.ProviderData/DesignChurnCore.cs").read_text(encoding="utf-8")
+    assert 'PlacementFields = ["at_nm", "rotation_udeg", "side"]' in core
+
+
+def test_component_lock_refusals_are_not_retryable():
+    from etch_for_altium import etch_errors
+    for code in ("SWAP_COMPONENT_LOCKED", "GROUPS_COMPONENT_LOCKED", "TARGET_COMPONENT_LOCKED"):
+        retryable, kind, reason = etch_errors.resolve(code)
+        assert (retryable, kind) == (False, None) and "unlock" in reason
+        annotated = etch_errors.annotate_error({"code": code, "message": "R1"})
+        assert annotated["retryable"] is False and "next" not in annotated
+    assert etch_errors.resolve("HOST_DOCUMENT_LOCKED")[0] is True

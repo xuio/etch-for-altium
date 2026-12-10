@@ -1433,6 +1433,9 @@ static int Run(string[] args)
                     ["component_keys"]=new JsonArray(keys.Order(StringComparer.Ordinal).Select(v=>(JsonNode?)v).ToArray()),
                     ["expected"]=new JsonArray(expected.Select(v=>(JsonNode?)v).ToArray()),
                     ["unrelated"]=new JsonArray(unrelated.Select(v=>(JsonNode?)v).ToArray()),
+                    ["lock_only"]=new JsonArray(operations.Where(a=>a.StartsWith("pcb/component/",StringComparison.Ordinal)
+                        &&raw["desired"]?[a]?["spec"] is JsonObject d&&before.TryGetValue(a,out var o)
+                        &&DesignChurnCore.PlacementUnchanged(d,o["spec"] as JsonObject)).Order(StringComparer.Ordinal).Select(v=>(JsonNode?)v).ToArray()),
                     ["detail"]=DesignChurnCore.Describe(unrelated,before,after,DesignMerkle.QualifiedHash)}.ToJsonString());
                 return 0;
             }

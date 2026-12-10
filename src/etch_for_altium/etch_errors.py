@@ -33,6 +33,7 @@ _INSPECT = "the operation ran and failed; read message/details (and the job diag
 _EXISTS = "the target already exists or clashes; choose another target or pass the overwrite option"
 _STATE = "the design is not in the state this call needs; read message/details"
 _INTERNAL = "an internal or integrity fault; report it with the job id"
+_COMPONENT_LOCKED = "the part is locked in the design; unlock it first (design.pcb locked:false), then call again"
 
 #: (retryable, next kind or None, reason when next is None)
 Entry = tuple[bool, "str | None", str]
@@ -50,6 +51,11 @@ CODES: dict[str, Entry] = {
     # pcb route/stitch apply: repouring stale pours added DRC rows; rolled back. Repour first or opt in
     # with --allow-stale-pour-rows (a user decision, not a retry).
     "STALE_POUR_DRC_ROWS": (False, None, _USER),
+    # a locked part is design state, not a busy host: retrying or waiting never clears it (the LOCKED family
+    # below is for host locks). Unlock it first (design.pcb locked:false, or pass allow_locked where offered).
+    "SWAP_COMPONENT_LOCKED": (False, None, _COMPONENT_LOCKED),
+    "GROUPS_COMPONENT_LOCKED": (False, None, _COMPONENT_LOCKED),
+    "TARGET_COMPONENT_LOCKED": (False, None, _COMPONENT_LOCKED),
     "EXEC_TIMEOUT": (True, "job", ""),
     "JOB_WAIT_TIMEOUT": (True, "job", ""),
     "RESULT_TOO_LARGE": (False, None, "the reply could not be spilled to disk; free space in the etch state folder"),

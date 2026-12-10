@@ -31,6 +31,17 @@ public static class DesignChurnCore
         return keys;
     }
 
+    /// <summary>The placement fields of a component resource: a change to any of them moves the part (and Altium
+    /// re-places it, dragging and splitting the board tracks connected to its pads).</summary>
+    public static readonly string[] PlacementFields = ["at_nm", "rotation_udeg", "side"];
+
+    /// <summary>True when the desired component spec places the part where the observed spec has it (same
+    /// <see cref="PlacementFields"/>): such an operation only changes the lock flag and must not re-place the part or
+    /// enter the moved set (a lock-only apply re-placing the part split connected tracks = UNRELATED_BOARD_CHURN).</summary>
+    public static bool PlacementUnchanged(JsonObject? desired, JsonObject? observed)
+        => desired is not null && observed is not null
+           && PlacementFields.All(field => JsonNode.DeepEquals(desired[field], observed[field]));
+
     /// <summary>The component key of a route segment that is a footprint primitive, or null for board routing.</summary>
     public static string? SegmentComponentKey(JsonNode? segment)
         => segment?["altium"]?["component_key"] is JsonValue value && value.TryGetValue<string>(out var key) && key.Length > 0 ? key : null;
