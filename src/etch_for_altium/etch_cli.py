@@ -2226,6 +2226,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     copper_a.add_argument("--no-drc", action="store_true", help="Skip the before/after DRC delta")
     copper_a.add_argument("--drc-mode", choices=("report", "gate"), default="report", help="report keeps the write and lists new DRC rows; gate restores on rows outside accepted_drc")
     copper_a.add_argument("--drc-allowed-new", type=int, default=None, help="gate only: uncovered new rows still accepted")
+    copper_a.add_argument("--partial", action="store_true", help="Land the nets that pass; failing nets come back as failed_nets (board-level failures still roll back)")
 
     copper_r = sub.add_parser("restore-copper", help="Undo one apply-copper from its receipt (hash-checked backup restore + state reset)")
     copper_r.add_argument("--receipt", required=True, help="Receipt file of the apply (reply receipt_path)")
@@ -3032,7 +3033,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             try:
                 value = copper_apply.apply_files(bridge, args.path, args.plan, args.plan_hash, args.desired, state=args.state,
                                                  work_dir=args.work_dir, drc=not args.no_drc,
-                                                 drc_mode=args.drc_mode, drc_allowed_new=args.drc_allowed_new)
+                                                 drc_mode=args.drc_mode, drc_allowed_new=args.drc_allowed_new,
+                                                 partial=args.partial)
             except copper_apply.CopperApplyError as exc:
                 ux.emit_error({"error": {"code": exc.code, "message": str(exc), "details": exc.details}})
                 return 2

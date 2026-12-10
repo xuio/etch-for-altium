@@ -482,11 +482,12 @@ TOOLS = [
                              "output": {"type": "string"}}, ["desired", "actual"])},
     {"name": "etch_apply_copper", "description": "Apply an applicable copper plan (etch_plan_copper output file) to a candidate "
      "PcbDoc: plan_hash + fresh scoped re-pull must match (PLAN_STALE), native write, normalized readback = desired else "
-     "byte-exact rollback; writes the last-applied state and a receipt. adopt resolutions change only the IR.",
+     "byte-exact rollback; writes the last-applied state and a receipt. adopt resolutions change only the IR. partial: land "
+     "the nets that pass, failing nets come back as failed_nets (board-level failures still roll back).",
      "inputSchema": _schema({"path": {"type": "string"}, "plan": {"type": "string"}, "plan_hash": {"type": "string"},
                              "desired": {"type": "string"}, "state": {"type": "string"}, "work_dir": {"type": "string"},
                              "drc": {"type": "boolean"}, "drc_mode": {"type": "string", "enum": ["report", "gate"]},
-                             "drc_allowed_new": {"type": "integer"}},
+                             "drc_allowed_new": {"type": "integer"}, "partial": {"type": "boolean"}},
                             ["path", "plan", "plan_hash", "desired"])},
     {"name": "etch_restore_copper", "description": "Undo one etch_apply_copper from its receipt (reply receipt_path): native "
      "restore of the sidecar backup only while the board still has the written bytes (else COPPER_RESTORE_BOARD_CHANGED), "
@@ -757,7 +758,8 @@ def _etch_apply_copper(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict
     return copper_apply.apply_files(bridge, arguments["path"], arguments["plan"], arguments["plan_hash"], arguments["desired"],
                                     state=arguments.get("state"), work_dir=arguments.get("work_dir"),
                                     drc=arguments.get("drc", True), drc_mode=arguments.get("drc_mode", "report"),
-                                    drc_allowed_new=None if arguments.get("drc_allowed_new") is None else int(arguments["drc_allowed_new"]))
+                                    drc_allowed_new=None if arguments.get("drc_allowed_new") is None else int(arguments["drc_allowed_new"]),
+                                    partial=bool(arguments.get("partial", False)))
 
 
 def _etch_restore_copper(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
