@@ -14,6 +14,11 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- `etch copper check` / `etch_copper_check` match a native DRC of BENCH1 for mask slivers (109/109) and unrouted
+  nets (28/28), 0 native-only rows (CHECK-2): nets with context pads but no copper are checked (UnRoutedNet per
+  context connection), pad/pad mask slivers are checked by default (`--pad-pairs` now only adds pad/pad clearance),
+  obstacle-only pads keep their shape (row shape, same-size sibling pad, round NPTH) and same-named obstacles
+  (`X1.NP`, two NPTHs) are both kept; a context `rule_enabled` map drops disabled classes (`disabled_classes`).
 - Copper apply gate rows by class (MASK-GATE1, H177 amending H173): every new DRC row in the apply reply has a `class`
   (`silk`, `mask_cross_net`, `mask_other`, `mask_unclassified`, `rule`) and `blocks`; `drc_mode gate` now refuses
   on `blocking_count` (unaccepted rows that block, plus rows past the native cap). Silk rows and same-net / pad-pad

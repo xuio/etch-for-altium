@@ -7,7 +7,9 @@ block: expansion, sliver, tenting). Geometry is integer nm; arcs become chords w
 
 Classes are named after the native DRC rule kinds so rows compare with a DRC export: Clearance, ViasUnderSMD,
 HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting; DanglingVia has no native twin.
-Pad-to-pad pairs are placement, not copper: skipped unless pad_pairs. Pad drill sizes are not in the context,
+Pad-to-pad clearance is placement, not copper: skipped unless pad_pairs (pad/pad mask slivers are always checked,
+as natively). Nets with context pads but no copper are UnRoutedNet per context connection. A context
+``rule_enabled`` map (class -> bool) drops the rows of disabled classes. Pad drill sizes are not in the context,
 so hole-to-hole covers vias only. Required clearance for a net pair is the larger of the two nets' gaps (the
 dominant native rule can only be smaller or equal, so the check never misses a native row on that account)."""
 from __future__ import annotations
@@ -132,7 +134,7 @@ def _rows(block: Any) -> list[dict[str, Any]]:
 
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
-                           "pairs": []}
+                           "pairs": [], "connections": [], "enabled": {}}
     for value in values:
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
@@ -145,11 +147,26 @@ def _context(values: list[Any]) -> dict[str, Any]:
         for row in _rows(value.get("pads")):
             sx, sy = _mm(row["size_x"]), _mm(row["size_y"]); x, y = _mm(row["x"]), _mm(row["y"])
             out["pads"][row["pad"]] = _pad(row["pad"], row.get("net"), row["layer"], x, y, sx, sy, row.get("shape"))
-        for row in _rows(value.get("obstacles")):
-            if row.get("kind") == "pad" and row["ref"] not in out["pads"]:
-                l, b, r, t = (_mm(row[k]) for k in ("l", "b", "r", "t"))
-                out["pads"][row["ref"]] = _pad(row["ref"], row.get("net"), row["layer"], (l + r) // 2, (b + t) // 2,
-                                               r - l, t - b, "rect")
+        sizes = {(ref.split(".")[0], p["size"]): p["shape"] for ref, p in out["pads"].items()}
+        obstacles = [row for row in _rows(value.get("obstacles")) if row.get("kind") == "pad"]
+        seen: dict[str, int] = {}
+        for row in obstacles:
+            seen[row["ref"]] = seen.get(row["ref"], 0) + 1
+        dup = {ref for ref, n in seen.items() if n > 1}; seen = {}
+        for row in obstacles:
+            ref = row["ref"]
+            if ref in dup:  # a footprint with two same-named pads (two NPTHs): keep both, as the pads block does
+                seen[ref] = seen.get(ref, 0) + 1; ref = f"{ref}#{seen[ref]}"
+            if ref in out["pads"]:
+                continue
+            l, b, r, t = (_mm(row[k]) for k in ("l", "b", "r", "t"))
+            out["pads"][ref] = _pad(ref, row.get("net"), row["layer"], (l + r) // 2, (b + t) // 2, r - l, t - b,
+                                    _obstacle_shape(row, ref, r - l, t - b, sizes))
+        for row in _rows(value.get("connections")):
+            out["connections"].append((row["net"], row["from"], row["to"], (_mm(row["x1"]), _mm(row["y1"]))))
+        enabled = value.get("rule_enabled")
+        if isinstance(enabled, dict):
+            out["enabled"].update({k: bool(v) for k, v in enabled.items()})
         rules = value.get("rules") or {}
         if isinstance(rules, list):  # via-sites reply: [{rule, gap}] board rules without a net column
             board = [r for r in rules if isinstance(r, dict) and r.get("rule") == "Clearance" and "gap" in r]
@@ -168,13 +185,28 @@ def _context(values: list[Any]) -> dict[str, Any]:
     return out
 
 
+def _obstacle_shape(row, ref, sx, sy, sizes):
+    """Obstacle rows are bounding boxes: the row's own shape, else the shape of a same-size pad of the same
+    footprint in the pads block, else round for a square no-net drilled pad (an NPTH hole), else rect."""
+    if row.get("shape"):
+        return row["shape"]
+    comp = ref.split(".")[0]
+    shape = sizes.get((comp, (sx, sy))) or sizes.get((comp, (sy, sx)))
+    if shape:
+        return shape
+    if row.get("net") is None and row["layer"] == "Multi-Layer" and sx == sy:
+        return "round"
+    return "rect"
+
+
 def _pad(ref, net, layer, x, y, sx, sy, shape):
     if shape in ("round", "oval", "rounded") :  # board-frame sizes: a stadium along the long side
         r = min(sx, sy) / 2; dx = max(0, sx - sy) // 2; dy = max(0, sy - sx) // 2
         core = ("seg", (x - dx, y - dy), (x + dx, y + dy))
     else:
         r = 0.0; core = ("rect", (x - sx // 2, y - sy // 2, x + sx // 2, y + sy // 2))
-    return {"kind": "pad", "net": net, "layer": layer, "core": core, "r": r, "label": ref, "smd": layer != "Multi-Layer"}
+    return {"kind": "pad", "net": net, "layer": layer, "core": core, "r": r, "label": ref, "smd": layer != "Multi-Layer",
+            "size": (sx, sy), "shape": shape}
 
 
 def _copper(values: list[Any], nets: set[str] | None) -> dict[str, list[dict[str, Any]]]:
@@ -268,7 +300,9 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     layers = ctx["layers"] or ["Top Layer", "Bottom Layer"]
     nets = set(net) or None
     by_net = _copper(list(copper), nets)
-    if not by_net:
+    bare = sorted({p["net"] for p in ctx["pads"].values() if p["net"] and p["net"] not in by_net
+                   and (nets is None or p["net"] in nets)})  # nets without copper: unrouted from context pads
+    if not by_net and not bare:
         raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "no copper resources to check (empty input or --net "
                                "matched nothing)")
     mask = ctx["mask"]
@@ -320,14 +354,18 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             if hg < rules["hole_gap_nm"]:
                 rows.append(_row("HoleToHoleClearance", [a["net"], b["net"]], [a["label"], b["label"]],
                                  ((ax + bx) / 2, (ay + by) / 2), hg, rules["hole_gap_nm"]))
-        if "via" in (a["kind"], b["kind"]) or pad_pairs and both_pads:
+        if "via" in (a["kind"], b["kind"]) or both_pads:  # native checks pad/pad mask slivers too
             rows += _sliver(a, b, layers, rules, tented)
     rows += _connectivity(by_net, allx, edges, planes, layers)
+    rows += _bare_nets(bare, allx, ctx["connections"])
     rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
                    pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
                    pair_total)
-    stats = {"nets": len(by_net), "copper_items": len(items), "pads": len(pads), "pairs_measured": n_pairs}
-    return {"rules": rules, "tented": tented, "planes": sorted(planes), "layers": layers, "stats": stats, "rows": rows}
+    disabled = sorted(c for c, on in ctx["enabled"].items() if on is False and c in CLASSES)
+    rows = [r for r in rows if r["class"] not in disabled]  # the native rule is off: no rows (context rule_enabled)
+    stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": len(pads), "pairs_measured": n_pairs}
+    return {"rules": rules, "tented": tented, "planes": sorted(planes), "layers": layers, "stats": stats, "rows": rows,
+            "disabled": disabled}
 
 
 def _sliver(a, b, layers, rules, tented):
@@ -394,6 +432,27 @@ def _connectivity(by_net, allx, edges, planes, layers):
                 if len(touched & it["L"]) < 2:
                     rows.append(_row("DanglingVia", [net], [it["label"]], it["core"][1], None, None,
                                      layers_touched=len(touched & it["L"])))
+    return rows
+
+
+def _bare_nets(nets, allx, connections):
+    """UnRoutedNet for a net with pads but no copper: one row per context connection (the native ratsnest),
+    else one per pad island beyond the first (pads that touch are one island)."""
+    rows = []
+    for net in nets:
+        conns = [c for c in connections if c[0] == net]
+        if conns:
+            rows += [_row("UnRoutedNet", [net], [a, b], at, None, None, island_objects=1) for _, a, b, at in conns]
+            continue
+        pads = [it for it in allx if it["kind"] == "pad" and it["net"] == net]
+        groups: list[list[dict[str, Any]]] = []
+        for p in pads:
+            hit = [g for g in groups if any(p["L"] & q["L"] and _gap(p, q)[0] <= TOUCH_NM for q in g)]
+            merged = [p] + [q for g in hit for q in g]
+            groups = [g for g in groups if g not in hit] + [merged]
+        for g in groups[1:]:
+            rows.append(_row("UnRoutedNet", [net], [groups[0][0]["label"], g[0]["label"]], _centre(g[0]), None, None,
+                             island_objects=len(g)))
     return rows
 
 
@@ -574,6 +633,8 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
              "counts": {k: v for k, v in counts.items() if v}, "checked": result["stats"],
              "rules_mm": {k.removesuffix("_nm"): round(v / NM, 4) for k, v in result["rules"].items()},
              "tented": result["tented"], "top": ranked[:top], "truncated": len(ranked) > top}
+    if result.get("disabled"):
+        value["disabled_classes"] = result["disabled"]
     soft = {c: sum(1 for r in rows if r["class"] == c and r.get("blocking") is False) for c in CLASSES}
     if any(soft.values()):
         value["non_blocking"] = {k: v for k, v in soft.items() if v}
