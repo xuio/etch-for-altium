@@ -42,6 +42,16 @@ internal sealed class ReadOnlyDocumentGuard
     /// "evidence", so a failure records which step flipped the flag. Never part of a successful result.</summary>
     internal void Note(string key, JsonNode? value) => evidence[key] = value;
 
+    private bool reportModifiedAfter;
+
+    /// <summary>SCH-RENDER-DIRTY: Seal also states documents_modified_after (the guarded document when it is still modified
+    /// after the verify, i.e. only when it was modified before the call; otherwise []).</summary>
+    internal ReadOnlyDocumentGuard ReportingModifiedAfter()
+    {
+        reportModifiedAfter = true;
+        return this;
+    }
+
     internal static ReadOnlyDocumentGuard Begin(IServerDocument document, string path, string action, Func<string, object, ApiException> fail) =>
         new(document, path, action, fail);
 
@@ -76,6 +86,8 @@ internal sealed class ReadOnlyDocumentGuard
         var node = result as JsonObject ?? JsonSerializer.SerializeToNode(result, JsonOptions.Default)?.AsObject()
             ?? throw new InvalidOperationException("Read-only result must serialise to a JSON object.");
         node["read_only_unchanged"] = unchanged;
+        if (reportModifiedAfter)
+            node["documents_modified_after"] = document.GetModified() ? new JsonArray(JsonValue.Create(path)) : new JsonArray();
         return node;
     }
 
