@@ -142,7 +142,7 @@ def test_close_project_reports_its_closed_members_and_refuses_modified_ones() ->
     assert "internal static object CloseProject(JsonElement parameters) => CloseProject(null, parameters);" in source
     assert '"workspace.close_project" => WorkspaceActions.CloseProject(client, parameters),' in (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
     lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
-    assert '"workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path))' in lifecycle
+    assert '"workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path) || resourceActuals.ReleasedHashes.Contains(initial.ResourceHash))' in lifecycle
 
 
 def test_public_build_has_no_test_diagnostics() -> None:

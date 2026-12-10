@@ -245,6 +245,33 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["inside"] = inside }.ToJsonString());
                 return 0;
             }
+            case "outside-project-handle":
+            {
+                // OutsideProjectHandle.Of: the opaque workspace.inspect handle of a project outside the work roots.
+                var salt = Convert.FromHexString(options["salt-hex"][0]);
+                var handle = Etch.OutsideProjectHandle.Of(int.Parse(options["ordinal"][0]), options["path"][0], salt);
+                Console.WriteLine(new JsonObject { ["handle"] = handle }.ToJsonString());
+                return 0;
+            }
+            case "outside-receipt-path":
+            {
+                // OutsideProjectHandle.ReceiptPath: inside the --root(s) the path, else outside:<salted hash>.
+                var salt = Convert.FromHexString(options["salt-hex"][0]);
+                var paths = new JsonObject();
+                foreach (var path in options.TryGetValue("path", out var values) ? values : [])
+                    paths[path] = Etch.OutsideProjectHandle.ReceiptPath(path, options["root"], salt);
+                Console.WriteLine(new JsonObject { ["paths"] = paths }.ToJsonString());
+                return 0;
+            }
+            case "outside-project-handle-parse":
+            {
+                // OutsideProjectHandle.TryParse: the hash part of a well-formed handle, else null.
+                var parsed = new JsonObject();
+                foreach (var handle in options.TryGetValue("handle", out var handles) ? handles : [])
+                    parsed[handle] = Etch.OutsideProjectHandle.TryParse(handle);
+                Console.WriteLine(new JsonObject { ["parsed"] = parsed }.ToJsonString());
+                return 0;
+            }
             case "work-roots-partition":
             {
                 // server.json additionalWorkRoots against allowedRoots (EtchPaths.PartitionWorkRoots): kept + ignored.

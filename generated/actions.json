@@ -6252,12 +6252,13 @@
     },
     {
       "action": "workspace.close_project",
-      "description": "Close an explicit project through the native workspace and verify it is no longer loaded.",
+      "description": "Close an explicit project (project_path, or project_handle from workspace.inspect for a project outside the work roots, never saved) through the native workspace and verify it is no longer loaded.",
       "effect": "write-host",
       "family": "workspace",
       "maturity": "available",
       "mutating": true,
       "params": {
+        "project_handle": "handle",
         "project_path": "design-doc"
       }
     },

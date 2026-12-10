@@ -33,6 +33,19 @@ which always share one version number.
   `REUSE_RECEIPT_MISMATCH`, `REUSE_IF_HASH_MISMATCH`, `REUSE_PLAN_STALE`, `REUSE_PCB_DESIGNATOR_MAP`,
   `REUSE_PCB_COMPONENT_MISSING`, `REUSE_PCB_DESIGNATOR_REUSED`, `REUSE_VERIFY_FAILED`). Altium's own
   `PCB:PlaceReuseBlock` places Workspace items and is not driven.
+
+- Projects outside the work roots can be closed without revealing their paths (OUTSIDE-ROOT-NO-CLOSE):
+  `workspace.inspect` lists them as `outside_work_root_projects` [{`handle`}] with opaque handles
+  `outside:<n>-<hash>` (HMAC-SHA256 of the path under a per-worker random salt; no path, no file name), and
+  `workspace.close_project` takes `project_handle` instead of `project_path` and closes that project without saving
+  it (a modified project or member refuses with 409 `UNSAVED_DOCUMENT_CHANGES` and a count only). Result and errors
+  carry the handle only; the released member documents reach the lifecycle as `resource_actuals.released_resource_hashes`.
+  New errors: `PROJECT_HANDLE_INVALID` (400), `PROJECT_PATH_AND_HANDLE` (400), `PROJECT_HANDLE_NOT_FOUND` (404).
+  Closing such a project also releases its open project document by hash, so the lifecycle records it as
+  `operator-released-closed` instead of `OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED`.
+- Lifecycle receipts no longer name documents outside the work roots (RECEIPT-OUTSIDE-PATHS): `advisory.leases[].path`
+  keeps paths inside the work roots and writes `outside:<hash>` (HMAC-SHA256 under a per-process random salt) for any
+  other document.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

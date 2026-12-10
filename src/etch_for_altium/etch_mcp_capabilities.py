@@ -1343,7 +1343,7 @@ ACTIONS: dict[str, dict] = {
         "force_modified": "value", "include_focused_document": "value", "include_loaded_project_documents": "value",
         "paths": "design-doc",
     }),
-    'workspace.close_project': _d('write-host', {"project_path": "design-doc"}),
+    'workspace.close_project': _d('write-host', {"project_path": "design-doc", "project_handle": "handle"}),
     'workspace.inspect': _d('read', {}),
     'workspace.messages': _d('read', {
         "artifact_path": "output-path", "document": "value", "errors_only": "value", "message_class": "value",

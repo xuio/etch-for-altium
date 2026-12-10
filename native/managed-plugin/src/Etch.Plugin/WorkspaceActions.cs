@@ -409,10 +409,17 @@ internal static class WorkspaceActions
     /// resource_actuals so the lifecycle treats them as an intentional release, and a modified member refuses first.</summary>
     internal static object CloseProject(IClient? client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "workspace.close_project params", "project_path");
+        JsonFields.Only(parameters, "workspace.close_project params", "project_path", "project_handle");
         var supplied = JsonFields.String(parameters, "project_path");
+        var handle = JsonFields.String(parameters, "project_handle");
+        if (!string.IsNullOrWhiteSpace(handle))
+        {
+            if (!string.IsNullOrWhiteSpace(supplied))
+                throw new ApiException(400, "PROJECT_PATH_AND_HANDLE", "workspace.close_project takes project_path or project_handle, not both.");
+            return CloseOutsideProject(client, handle);
+        }
         if (string.IsNullOrWhiteSpace(supplied))
-            throw new ApiException(400, "PROJECT_PATH_REQUIRED", "workspace.close_project requires project_path.");
+            throw new ApiException(400, "PROJECT_PATH_REQUIRED", "workspace.close_project requires project_path (or project_handle from workspace.inspect).");
         var path = ServerConfig.Load().RequireAllowedPath(supplied);
         var workspace = GetWorkspace();
         IProject? loaded = null;
@@ -478,6 +485,82 @@ internal static class WorkspaceActions
                 document_paths = closed
             },
             authority = "typed IWorkspace.DM_CloseProject with immediate native project-inventory readback; closed member documents reported as an intentional release"
+        };
+    }
+
+    /// <summary>Per-process salt of the outside-root project handles: a handle cannot be matched against a guessed path from
+    /// outside this worker and expires with it (re-run workspace.inspect after a reload or restart).</summary>
+    private static readonly byte[] OutsideHandleSalt = RandomNumberGenerator.GetBytes(32);
+
+    /// <summary>OUTSIDE-ROOT-NO-CLOSE: close a project outside the granted work roots by its workspace.inspect handle. The
+    /// project is not etch's: it is never saved (a modified project or member refuses, so no save prompt can appear), and
+    /// its path, file name and member paths appear nowhere in the result or an error. The released member documents are
+    /// reported to the lifecycle by resource hash only.</summary>
+    private static object CloseOutsideProject(IClient? client, string handle)
+    {
+        var hash = OutsideProjectHandle.TryParse(handle)
+            ?? throw new ApiException(400, "PROJECT_HANDLE_INVALID", "project_handle must be an outside:<n>-<hash> handle from workspace.inspect.");
+        ServerConfig.Load();
+        var workspace = GetWorkspace();
+        IProject? loaded = null;
+        for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+        {
+            var project = IWorkspaceHelper.DM_Projects(workspace, index);
+            var candidate = project?.DM_ProjectFullPath();
+            if (project is not null && !EtchPaths.IsInWorkRoot(candidate) && OutsideProjectHandle.Hash(candidate ?? "", OutsideHandleSalt) == hash)
+            {
+                loaded = project;
+                break;
+            }
+        }
+        if (loaded is null)
+            throw new ApiException(404, "PROJECT_HANDLE_NOT_FOUND", "No loaded project outside the work roots has this handle (closed already, or the worker restarted: run workspace.inspect again).", new { project_handle = handle });
+        var target = loaded.DM_ProjectFullPath();
+        var members = new List<string>();
+        var memberStates = new List<(string Path, bool Modified)>();
+        for (var documentIndex = 0; client is not null && documentIndex < loaded.DM_LogicalDocumentCount(); documentIndex++)
+        {
+            var memberPath = IProjectHelper.DM_LogicalDocuments(loaded, documentIndex)?.DM_FullPath();
+            if (string.IsNullOrWhiteSpace(memberPath) || IClientHelper.GetDocumentByPath(client, memberPath) is not { } open)
+                continue;
+            members.Add(memberPath);
+            memberStates.Add((memberPath, open.GetModified()));
+        }
+        // The project document itself is not a logical document: when it is open it closes too and is released as well
+        // (live OUTSIDE-CLOSE1: without it the lifecycle saw OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED).
+        var projectDocument = client is null ? null : IClientHelper.GetDocumentByPath(client, target);
+        if (projectDocument is not null)
+            members.Add(target);
+        var projectModified = projectDocument?.GetModified() == true;
+        var modifiedCount = DocumentLifecycleCore.ProjectCloseModified(target, projectModified, memberStates).Length;
+        if (modifiedCount > 0)
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "The outside project has modified documents; etch never saves it; save or close it in Altium. Nothing was closed.", new
+            {
+                project_handle = handle,
+                modified_count = modifiedCount
+            });
+        // Hashes before the close: the lifecycle compares them with its own pre-job hashes of the same documents.
+        var memberHashes = members.ToDictionary(member => member, member => OutsideProjectHandle.ReleaseHash(member, Path.GetExtension(member).TrimStart('.')), StringComparer.OrdinalIgnoreCase);
+        workspace.DM_CloseProject(target);
+        for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+        {
+            var project = IWorkspaceHelper.DM_Projects(workspace, index);
+            if (project is not null && string.Equals(project.DM_ProjectFullPath(), target, StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(422, "PROJECT_CLOSE_FAILED", "The outside project is still loaded after the native close.", new { project_handle = handle });
+        }
+        var closedMembers = members.Where(member => IClientHelper.GetDocumentByPath(client!, member) is null).ToArray();
+        var released = closedMembers.Select(member => memberHashes[member]).Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal).ToArray();
+        return new
+        {
+            status = "closed",
+            project_handle = handle,
+            closed_document_count = closedMembers.Length,
+            saved = false,
+            resource_actuals = new
+            {
+                released_resource_hashes = released
+            },
+            authority = "typed IWorkspace.DM_CloseProject of an outside-work-root project resolved by its salted handle, immediate native project-inventory readback; never saved; no path reported"
         };
     }
 
@@ -656,6 +739,7 @@ internal static class WorkspaceActions
         ServerConfig.Load();
         var projects = new List<object>();
         var outsideWorkRoot = 0;
+        var outsideHandles = new List<object>();
         for (var index = 0; index < workspace.DM_ProjectCount(); index++)
         {
             var project = IWorkspaceHelper.DM_Projects(workspace, index);
@@ -664,6 +748,8 @@ internal static class WorkspaceActions
             if (!EtchPaths.IsInWorkRoot(project.DM_ProjectFullPath()))
             {
                 outsideWorkRoot++;
+                // Only an opaque handle (no path, no file name): workspace.close_project { project_handle } closes it.
+                outsideHandles.Add(new { handle = OutsideProjectHandle.Of(outsideWorkRoot, project.DM_ProjectFullPath(), OutsideHandleSalt) });
                 continue;
             }
             var documents = new List<object>();
@@ -720,6 +806,7 @@ internal static class WorkspaceActions
         {
             project_count = projects.Count,
             outside_work_root_project_count = outsideWorkRoot,
+            outside_work_root_projects = outsideHandles,
             focused_project = EtchPaths.IsInWorkRoot(focusedProjectPath) ? focusedProjectPath : null,
             focused_document = EtchPaths.IsInWorkRoot(focusedDocumentPath) ? focusedDocumentPath : null,
             projects
