@@ -158,36 +158,44 @@ internal static class LibraryProcessActions
         }
 
         // Typed services: the SCH server object first, the SCH server module second (both QueryInterface on Altium's object).
+        // Every discovery step is guarded: Altium raises Delphi EIntfCastError ("Interface not supported") from
+        // casts/lookups that do not hold, and the reply must name the step instead of failing the whole action.
+        var failures = new System.Collections.Generic.List<object>();
+        T? Step<T>(string step, Func<T?> read) where T : class
+        {
+            try { return read(); }
+            catch (Exception error) { failures.Add(new { step, error = error.GetType().Name, message = error.Message }); return null; }
+        }
         var candidates = new (string Route, object? Value)[]
         {
-            ("SCH.GlobalVars.SchServer", SCH.GlobalVars.SchServer),
-            ("IClientHelper.GetServerModuleByName(SCH)", IClientHelper.GetServerModuleByName(client, "SCH"))
+            ("SCH.GlobalVars.SchServer", Step<object>("SCH.GlobalVars.SchServer", () => SCH.GlobalVars.SchServer)),
+            ("IClientHelper.GetServerModuleByName(SCH)", Step<object>("IClientHelper.GetServerModuleByName(SCH)", () => IClientHelper.GetServerModuleByName(client, "SCH")))
         };
         var routes = candidates.Select(c => (object)new
         {
             route = c.Route,
             present = c.Value is not null,
-            supports_get_info = (c.Value as DXP.ISupportService)?.SupportsService("GetLibraryReportInfo"),
-            supports_generate = (c.Value as DXP.ISupportService)?.SupportsService("GenerateReport"),
-            is_get_info = c.Value is SCH.IGetLibraryReportInfo,
-            is_generate = c.Value is SCH.IGenerateReport
+            supports_get_info = Step<object>(c.Route + ".SupportsService(GetLibraryReportInfo)", () => (c.Value as DXP.ISupportService)?.SupportsService("GetLibraryReportInfo")),
+            supports_generate = Step<object>(c.Route + ".SupportsService(GenerateReport)", () => (c.Value as DXP.ISupportService)?.SupportsService("GenerateReport")),
+            is_get_info = Step<object>(c.Route + " is IGetLibraryReportInfo", () => c.Value is SCH.IGetLibraryReportInfo) is true,
+            is_generate = Step<object>(c.Route + " is IGenerateReport", () => c.Value is SCH.IGenerateReport) is true
         }).ToArray();
-        var getInfo = candidates.Select(c => c.Value as SCH.IGetLibraryReportInfo).FirstOrDefault(v => v is not null);
-        var generator = candidates.Select(c => c.Value as SCH.IGenerateReport).FirstOrDefault(v => v is not null);
+        var getInfo = candidates.Select(c => Step<SCH.IGetLibraryReportInfo>(c.Route + " as IGetLibraryReportInfo", () => c.Value as SCH.IGetLibraryReportInfo)).FirstOrDefault(v => v is not null);
+        var generator = candidates.Select(c => Step<SCH.IGenerateReport>(c.Route + " as IGenerateReport", () => c.Value as SCH.IGenerateReport)).FirstOrDefault(v => v is not null);
         if (getInfo is null || (mode == "run" && generator is null))
-            throw new ApiException(422, "REPORT_SERVICE_UNAVAILABLE", "The SCH server exposes no typed library report service.", new { routes });
+            throw new ApiException(422, "REPORT_SERVICE_UNAVAILABLE", "The SCH server exposes no typed library report service.", new { routes, failures });
 
         if (mode == "probe")
         {
             object info;
             try
             {
-                var raw = getInfo.Internal_GetLibraryReportInfo(path, libType);
+                var raw = RefusingAnyWindow(() => getInfo.Internal_GetLibraryReportInfo(path, libType));
                 info = raw is SCH.ILibraryReportInfo report
                     ? new { title = report.GetTitle(), component_count = report.GetComponentCount(), component_list = Bounded(report.GetComponentList()) }
                     : new { unexpected_type = raw?.GetType().FullName ?? "null" };
             }
-            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidCastException or ArgumentException)
+            catch (Exception error) when (error is not ApiException)
             {
                 info = new { error = error.GetType().Name, message = error.Message };
             }
@@ -205,6 +213,7 @@ internal static class LibraryProcessActions
                 mode,
                 routes,
                 info,
+                dialog_policy = ComponentReportDialogPolicy,
                 native_sha256_before = before,
                 native_sha256_after = afterProbe,
                 source_unchanged = true
@@ -220,12 +229,11 @@ internal static class LibraryProcessActions
         var started = DateTime.UtcNow;
         try
         {
-            generator!.GenerateComponentReportAdvanced(getInfo, output!, libType);
-            System.Windows.Forms.Application.DoEvents();
+            RefusingAnyWindow(() => { generator!.GenerateComponentReportAdvanced(getInfo, output!, libType); return true; });
         }
-        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidCastException or ArgumentException)
+        catch (Exception error) when (error is not ApiException)
         {
-            throw new ApiException(422, "REPORT_GENERATION_FAILED", error.Message, new { error = error.GetType().Name, routes });
+            throw new ApiException(422, "REPORT_GENERATION_FAILED", error.Message, new { error = error.GetType().Name, routes, failures });
         }
         var after = Hash(path);
         if (after != before)
@@ -258,8 +266,24 @@ internal static class LibraryProcessActions
             written_count = written.Length,
             written_files = written,
             written_beside_source = writtenBesideSource,
+            dialog_policy = ComponentReportDialogPolicy,
             authority = "typed SDK SCH.IGenerateReport.GenerateComponentReportAdvanced on the SCH server; no process call, no dialog answered"
         };
+    }
+
+    internal const string ComponentReportDialogPolicy = "refuse-any-window";
+
+    /// <summary>Run one typed report call under an explicit refuse-any-window dialog policy: any window it opens
+    /// is closed unanswered and fails the action fast (ACTION_DIALOG_UNKNOWN with the window title and class).</summary>
+    private static T RefusingAnyWindow<T>(Func<T> call)
+    {
+        using var policy = ActionDialogPolicy.StartRefuseAll("library.component_report", TimeSpan.FromSeconds(180));
+        T value;
+        try { value = call(); }
+        catch (Exception) when (policy.Failure is not null) { throw policy.Failure!; }
+        System.Windows.Forms.Application.DoEvents();
+        policy.Complete(TimeSpan.FromMilliseconds(800));
+        return value;
     }
 
     private static string Bounded(string? value) =>

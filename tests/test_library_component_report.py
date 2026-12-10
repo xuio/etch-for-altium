@@ -30,14 +30,38 @@ def test_only_intlib_and_libpkg_sources_are_accepted():
     assert body.index('"LIBRARY_KIND_UNSUPPORTED"') < body.index("GenerateComponentReportAdvanced(")
 
 
-def test_typed_sdk_route_only_no_process_and_no_dialog_policy():
+def test_typed_sdk_route_only_no_process():
     body = _section()
     assert "SCH.GlobalVars.SchServer" in body and "SCH.IGenerateReport" in body and "SCH.IGetLibraryReportInfo" in body
     assert "Internal_GetLibraryReportInfo(" in body and "GenerateComponentReportAdvanced(" in body
-    # No declared dialog: no ActionDialogPolicy (an empty allow-list is invalid); the global monitor fails any modal closed.
-    assert "ActionDialogPolicy.Start(" not in body and "DispatchWithPolicy(" not in body
+    assert "DispatchWithPolicy(" not in body
     assert "NativeProcessPolicy.Dispatch(" not in body and "RunCensused(" not in body
     assert '"REPORT_SERVICE_UNAVAILABLE"' in body
+
+
+def test_both_typed_calls_run_under_an_explicit_refuse_any_window_policy():
+    body = _section()
+    # Main 09:35: the global monitor is not enough; an explicit policy fails fast with the window title + class.
+    assert "RefusingAnyWindow(() => getInfo.Internal_GetLibraryReportInfo(path, libType))" in body
+    assert "RefusingAnyWindow(() => { generator!.GenerateComponentReportAdvanced(getInfo, output!, libType); return true; })" in body
+    assert body.count("dialog_policy = ComponentReportDialogPolicy") == 2
+    assert 'internal const string ComponentReportDialogPolicy = "refuse-any-window";' in body
+    helper = body[body.index("private static T RefusingAnyWindow<T>("):]
+    assert 'ActionDialogPolicy.StartRefuseAll("library.component_report", TimeSpan.FromSeconds(180))' in helper
+    assert "catch (Exception) when (policy.Failure is not null) { throw policy.Failure!; }" in helper
+    assert helper.index("call()") < helper.index("policy.Complete(")
+    # No allow-list at all: nothing may ever be pressed.
+    assert "ActionDialogPolicy.Allow(" not in body and "ActionDialogPolicy.Start(" not in body
+
+
+def test_refuse_all_mode_keeps_empty_allow_lists_invalid_elsewhere():
+    policy = (PLUGIN / "ActionDialogPolicy.cs").read_text(encoding="utf-8")
+    assert "internal static Driver StartRefuseAll(string action, TimeSpan timeout) =>\n        Begin(new Session(action, [], timeout, refuseAll: true));" in policy
+    assert "internal static Driver Start(string action, IEnumerable<Allow> allowList, TimeSpan timeout) =>\n        Begin(new Session(action, allowList.ToArray(), timeout));" in policy
+    # refuseAll requires an empty list and an empty list requires refuseAll: ACTION_DIALOG_ALLOW_LIST_INVALID otherwise.
+    assert 'if (refuseAll != (allowList.Length == 0) || ' in policy
+    unknown = policy[policy.index("var allowed = Match(window, fingerprint, preferred);"):]
+    assert '"ACTION_DIALOG_UNKNOWN"' in unknown[:2500] and "fingerprint.Title" in unknown[:2500] and "PostMessage(window, WmClose, 0, 0)" in unknown[:2500]
 
 
 def test_source_hash_is_bound_and_must_stay_unchanged():
@@ -58,3 +82,16 @@ def test_probe_is_read_only():
     body = _section()
     probe = body[body.index('if (mode == "probe")'):body.index("foreach (var file in replaced)")]
     assert "GetComponentCount()" in probe and "File.Delete" not in probe
+
+
+def test_route_discovery_is_guarded_per_step_and_reported():
+    # Live par6 (job cd6c4d88): a bare Delphi "Interface not supported" escaped as ALTIUM_OPERATION_FAILED.
+    body = _section()
+    assert "catch (Exception error) { failures.Add(new { step, error = error.GetType().Name, message = error.Message }); return null; }" in body
+    for step in ('Step<object>("SCH.GlobalVars.SchServer"', 'Step<object>("IClientHelper.GetServerModuleByName(SCH)"',
+                 'c.Route + " as IGetLibraryReportInfo"', 'c.Route + " as IGenerateReport"'):
+        assert step in body, step
+    assert '"REPORT_SERVICE_UNAVAILABLE", "The SCH server exposes no typed library report service.", new { routes, failures }' in body
+    # Typed-call errors of any kind (not our own ApiException, e.g. the dialog policy's) carry their type.
+    assert body.count("catch (Exception error) when (error is not ApiException)") == 2
+    assert "COMException or InvalidCastException" not in body

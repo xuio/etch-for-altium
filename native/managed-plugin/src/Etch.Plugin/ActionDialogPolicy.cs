@@ -120,10 +120,12 @@ internal static class ActionDialogPolicy
         return Structures(value).Any(profile => DialogStructuralIdentity.Matches(profile, element));
     }
 
-    internal static Driver Start(string action, IEnumerable<Allow> allowList, TimeSpan timeout)
+    internal static Driver Start(string action, IEnumerable<Allow> allowList, TimeSpan timeout) =>
+        Begin(new Session(action, allowList.ToArray(), timeout));
+
+    private static Driver Begin(Session session)
     {
         QuietGate.BeforeVisualWork();   // a dialog may appear: Altium paints normally from here on
-        var session = new Session(action, allowList.ToArray(), timeout);
         lock (Gate)
         {
             if (Active is not null)
@@ -136,6 +138,12 @@ internal static class ActionDialogPolicy
         session.Begin();
         return new Driver(session);
     }
+
+    /// <summary>Explicit refuse-any-window session for a call that must open no dialog at all: the first
+    /// window is closed with WM_CLOSE (nothing pressed) and fails the action with its title and class.
+    /// Separate from <see cref="Start"/> so an accidentally empty allow-list stays invalid there.</summary>
+    internal static Driver StartRefuseAll(string action, TimeSpan timeout) =>
+        Begin(new Session(action, [], timeout, refuseAll: true));
 
     internal sealed class Session
     {
@@ -155,9 +163,9 @@ internal static class ActionDialogPolicy
         private readonly ConcurrentDictionary<nint, int> MonitorSettles = new();
         private readonly ConcurrentDictionary<nint, int> AckRechecks = new();
 
-        internal Session(string action, Allow[] allowList, TimeSpan timeout)
+        internal Session(string action, Allow[] allowList, TimeSpan timeout, bool refuseAll = false)
         {
-            if (allowList.Length == 0 || allowList.GroupBy(value => (value.IdentityAlias, value.ControlClass, value.ControlText)).Any(group => group.Count() != 1))
+            if (refuseAll != (allowList.Length == 0) || allowList.GroupBy(value => (value.IdentityAlias, value.ControlClass, value.ControlText)).Any(group => group.Count() != 1))
                 throw new ApiException(400, "ACTION_DIALOG_ALLOW_LIST_INVALID", action);
             if (allowList.Any(value => Denied(string.Join(" ", value.DialogClass, value.DialogTitle, value.ControlText, value.AfterChild?.ControlText, value.Then?.ControlText))))
                 throw new ApiException(403, "ACTION_DIALOG_DENIED_ALLOW_LIST", action);

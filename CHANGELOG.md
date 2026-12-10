@@ -8,7 +8,8 @@ which always share one version number.
 ### Added
 - `library.component_report` (canary-only, gap L05): Altium's integrated-library component report on a candidate
   .IntLib/.LibPkg copy through the typed SDK (SCH.IGetLibraryReportInfo + SCH.IGenerateReport on the SCH server; no
-  process call, no dialog answered, any modal fails closed). `probe` reads title, component count and list; `run`
+  process call, no dialog answered; an explicit refuse-any-window dialog policy closes any window unanswered and
+  fails fast with `ACTION_DIALOG_UNKNOWN`, window title and class). `probe` reads title, component count and list; `run`
   writes `<name>-components.html` into `out_dir` and lists every file written; `if_hash` binds the source, whose
   bytes must stay unchanged (`REPORT_MUTATED_LIBRARY`); other sources refused (`LIBRARY_KIND_UNSUPPORTED`).
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
