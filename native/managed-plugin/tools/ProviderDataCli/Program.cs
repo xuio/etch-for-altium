@@ -2497,6 +2497,31 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["status"] = "assembled", ["content_hash"] = "sha256:" + hash, ["resource_count"] = resources.Length }.ToJsonString());
                 return 0;
             }
+            case "round-coords-plan":
+            {
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(SchCoordRoundCore.Plan(spec).ToJsonString());
+                return 0;
+            }
+            case "round-coords-decide":
+            {
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(SchCoordRoundCore.Decide(spec).ToJsonString());
+                return 0;
+            }
+            case "round-coords-verify":
+            {
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(SchCoordRoundCore.Verify(spec).ToJsonString());
+                return 0;
+            }
+            case "round-coords-restore":
+            {
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                try { Console.WriteLine(new JsonObject { ["sha256"] = SchCoordRoundCore.Restore(spec["path"]!.GetValue<string>(), spec["backup"]!.GetValue<string>(), spec["sha256"]!.GetValue<string>()) }.ToJsonString()); }
+                catch (IOException error) { Console.WriteLine(new JsonObject { ["code"] = "ROLLBACK_FAILED", ["error"] = error.Message }.ToJsonString()); }
+                return 0;
+            }
             case "hash-document":
             {
                 var path = Required(options, "input");

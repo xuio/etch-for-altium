@@ -331,6 +331,8 @@
     "schematic.component_links.inspect",
     "schematic.component_links.plan",
     "schematic.connectivity.inspect",
+    "schematic.coords.round.apply",
+    "schematic.coords.round.plan",
     "schematic.document.set-sheet",
     "schematic.inspect",
     "schematic.library.make",

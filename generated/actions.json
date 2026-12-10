@@ -5243,6 +5243,33 @@
       }
     },
     {
+      "action": "schematic.coords.round.apply",
+      "description": "Snap off-grid schematic coordinates to a grid, hash-bound",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "fault_after": "test-only",
+        "grid": "value",
+        "if_hash": "handle",
+        "out_dir": "output-path",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.coords.round.plan",
+      "description": "Plan snapping off-grid schematic coordinates to a grid",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "grid": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "schematic.document.set-sheet",
       "description": "Hash-bound SchDoc sheet style/orientation/custom size. Native border generator stays authoritative; etch does not draw the sheet.",
       "effect": "write-design",

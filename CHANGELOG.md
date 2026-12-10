@@ -65,6 +65,18 @@ which always share one version number.
   revision, `template_sha256`) and `pcb.padvia_links.inspect` reports pad/via template links as linked, unlinked,
   out_of_date or missing_template. No library install, uninstall or edit. The PvLib document is read through a
   kind-checked cast (no Altium type test); another kind answers 422 `PVLIB_DOCUMENT_UNAVAILABLE`.
+
+- `schematic.coords.round.plan` (S13-ROUND1, read-only): off-grid part, port, net label, junction, power object
+  locations and wire vertices of a SchDoc against `grid` (default the document's snap grid), the snapped target per
+  object, and the conflicts the snap would create (`SEGMENT_COLLAPSED`, `WIRE_OVERLAP`, `WIRE_NEW_TOUCH`); pure core
+  `SchCoordRoundCore`, hash-guarded (`ROUND_PLAN_MUTATED_FILE`). The apply half is designed, not built.
+- `schematic.coords.round.apply` (S13-ROUND3, write): {`path`, `if_hash` (required), `grid`?, `out_dir`?,
+  `fault_after`? `save`|`readback`} re-plans on the live SchDoc; refuses `SHA256_MISMATCH` (409), `ROUND_CONFLICTS`,
+  `ROUND_OBJECT_ID_AMBIGUOUS`, `UNSAVED_DOCUMENT_CHANGES`; noop without save when nothing is off grid; moves parts
+  (`MoveToXY`), ports/labels/junctions/power (`SetState_Location`) and wire vertices (`SetState_Vertex`), safe-saves,
+  reopens and verifies every target (`ROUND_READBACK_MISMATCH`); any failure restores the backup byte-exactly
+  (`ROUND_APPLY_ROLLED_BACK`, else `ROLLBACK_FAILED`). Receipt `out_dir/round-receipt.json`. Fault hook also via
+  `ETCH_FAULT_ROUND_AFTER_SAVE=1`. Core `SchCoordRoundCore.Decide/Verify/Restore` unit-tested; not live-proven.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
