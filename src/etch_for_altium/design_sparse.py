@@ -6,7 +6,9 @@ desired root beside the patch (deterministic, so plan and apply bind the same ha
 does not name equals its observed row there, so it plans as no-op; a plan that still touches one is refused.
 
 Selectable families (resource addresses, ``spec.name`` or globs): dimensions (C03), free primitives (C04),
-board-setup layers (B09) and rules / classes / xsignals (B14). Copper nets keep the scoped copper pull.
+board-setup layers (B09), rules / classes / xsignals (B14) and placed components (OWN-7: selected by designator, a
+patch moves, turns or flips one; ``follow_ops`` lists the footprint copper that moves with it). Copper nets keep the
+scoped copper pull.
 
 Remote mode (the host folder is not visible here): the pull mirrors the host root into a client folder over the
 artifact route (manifest hash-checked, content-addressed objects fetched only when missing), the patch records the
@@ -31,7 +33,11 @@ FAMILIES = {
     "C04": ("text", "fill", "region", "keepout"),
     "B09": ("layer-stack", "mechanical-layer", "layer-pair", "layer-set"),
     "B14": ("rule", "class", "xsignal"),
+    "OWN7": ("component",),
 }
+# The only component fields a patch may change (placement); written as the IR fields or as `at` (two unit strings,
+# H170) and `rotation` (degrees). Everything else on a component row is read-only here (PATCH_FIELD_NOT_WRITABLE).
+COMPONENT_WRITABLE = ("at_nm", "rotation_udeg", "side")
 SPARSE_TYPES = frozenset(kind for kinds in FAMILIES.values() for kind in kinds)
 COPPER_PREFIX = "pcb.copper"
 # Collection of a family the board does not have yet (first fill/region/keepout/dimension in a patch); names as
@@ -39,7 +45,7 @@ COPPER_PREFIX = "pcb.copper"
 NEW_FAMILY_HOMES = {"dimension": "dimensions", "fill": "fills", "region": "regions", "keepout": "keepouts"}
 
 __all__ = ["FAMILIES", "PATCH_SCHEMA", "SPARSE_TYPES", "is_copper_select", "merge", "mirror", "pull", "pull_extras",
-           "refuse_violations", "require_readable", "resolve", "select", "selected_rows", "upload_root"]
+           "follow_ops", "refuse_violations", "require_readable", "resolve", "select", "selected_rows", "upload_root"]
 
 
 def is_copper_select(scope: str | None, selectors: Iterable[str] | None) -> bool:
@@ -73,9 +79,10 @@ def _manifest(root: Path) -> dict[str, Any]:
 
 
 def _matches(resource: dict, selector: str) -> bool:
-    name = (resource.get("spec") or {}).get("name")
+    spec = resource.get("spec") or {}
+    designator = spec.get("designator") if resource.get("resource_type") == "component" else None
     return any(isinstance(value, str) and (value == selector or fnmatchcase(value, selector))
-               for value in (resource.get("address"), name))
+               for value in (resource.get("address"), spec.get("name"), designator))
 
 
 def selected_rows(collections: dict[str, list[dict]], selectors: Iterable[str]) -> list[tuple[str, dict]]:
@@ -86,6 +93,12 @@ def selected_rows(collections: dict[str, list[dict]], selectors: Iterable[str]) 
     if missing:
         raise SparseError("SELECT_NO_MATCH", f"no PcbDoc resource matches {', '.join(missing)} "
                           "(selectors match a resource address or name; globs allowed)")
+    for selector in selectors:
+        twins = [item["address"] for _, item in rows if item.get("resource_type") == "component"
+                 and (item.get("spec") or {}).get("designator") == selector]
+        if len(twins) > 1:
+            raise SparseError("SELECT_DESIGNATOR_AMBIGUOUS", f"designator {selector} names {len(twins)} components "
+                              f"({', '.join(twins[:3])}); select one by its address")
     picked = [(name, deepcopy(item)) for name, item in rows if any(_matches(item, selector) for selector in selectors)]
     other = sorted({item.get("resource_type") or "?" for _, item in picked} - SPARSE_TYPES)
     if other:
@@ -304,6 +317,10 @@ def merge(base_root: Path, patch: dict, output: Path) -> dict:
             raise SparseError("SELECT_FAMILY_UNSUPPORTED", f"{item['address']}: resource_type "
                               f"{item.get('resource_type')!r} is not in a sparse PcbDoc family")
         named[item["address"]] = item
+    base_rows = {item.get("address"): item for items in collections.values() for item in items}
+    for address, item in list(named.items()):
+        if item.get("resource_type") == "component":
+            named[address] = _component_edit(item, base_rows.get(address))
     deletes = _deletes(patch, collections, named)
     merged: dict[str, list[dict]] = {}
     for name, items in sorted(collections.items()):
@@ -321,6 +338,104 @@ def merge(base_root: Path, patch: dict, output: Path) -> dict:
     source["loss_report"] = read_root_document(manifest_path, base_root, "loss")
     source["assets"] = read_root_document(manifest_path, base_root, "assets")
     return build_bundle(source, Path(output))["manifest"]
+
+
+def _rotation_udeg(value: Any, address: str) -> int:
+    from decimal import Decimal, InvalidOperation
+    text = value.strip().removesuffix("deg").strip() if isinstance(value, str) else value
+    if isinstance(text, bool) or not isinstance(text, (int, float, str)):
+        raise SparseError("PATCH_RESOURCE_INVALID", f"{address}: rotation {value!r} must be degrees (90, 45.5 or '90deg')")
+    try:
+        udeg = Decimal(str(text)) * 1_000_000
+    except InvalidOperation:
+        raise SparseError("PATCH_RESOURCE_INVALID", f"{address}: rotation {value!r} must be degrees (90, 45.5 or '90deg')") from None
+    if udeg != udeg.to_integral_value():
+        raise SparseError("PATCH_RESOURCE_INVALID", f"{address}: rotation {value!r} is finer than 1 microdegree")
+    return int(udeg) % 360_000_000
+
+
+def _component_edit(item: dict, base: dict | None) -> dict:
+    """A patch component row -> the desired row: the base row with only the placement fields changed.
+
+    ``at`` (two unit strings) and ``rotation`` (degrees) are read into ``at_nm`` / ``rotation_udeg``. A changed
+    placement makes the row managed (declared ownership: authorizes this write only); an unchanged one stays the base
+    row (no op). Any other changed field is PATCH_FIELD_NOT_WRITABLE; a locked component is PATCH_COMPONENT_LOCKED."""
+    from . import etch_lengths
+    address = item["address"]
+    if base is None or base.get("resource_type") != "component":
+        raise SparseError("PATCH_RESOURCE_INVALID", f"{address}: a patch moves a placed component of its base root; "
+                          "it never creates one (pull with --select <designator> --only)")
+    spec = dict(item.get("spec") or {})
+    if "at" in spec:
+        at = spec.pop("at")
+        if not isinstance(at, list) or len(at) != 2:
+            raise SparseError("PATCH_RESOURCE_INVALID", f"{address}: at must be [x, y] with units, e.g. [\"23mm\", \"14.5mm\"]")
+        try:
+            spec["at_nm"] = [etch_lengths.parse_length(value, f"{address} at[{index}]") for index, value in enumerate(at)]
+        except etch_lengths.LengthError as error:
+            raise SparseError(error.code, str(error)) from None
+    if "rotation" in spec:
+        spec["rotation_udeg"] = _rotation_udeg(spec.pop("rotation"), address)
+    if spec.get("side") not in ("top", "bottom"):
+        raise SparseError("PATCH_RESOURCE_INVALID", f"{address}: side must be \"top\" or \"bottom\"")
+    at_nm = spec.get("at_nm")
+    if (not isinstance(at_nm, list) or len(at_nm) != 2
+            or not all(isinstance(value, int) and not isinstance(value, bool) for value in at_nm)):
+        raise SparseError("PATCH_RESOURCE_INVALID", f"{address}: at_nm must be two integer nm values (or write at)")
+    rotation = spec.get("rotation_udeg")
+    if isinstance(rotation, bool) or not isinstance(rotation, int) or not 0 <= rotation < 360_000_000:
+        raise SparseError("PATCH_RESOURCE_INVALID", f"{address}: rotation_udeg must be 0..359999999 (or write rotation)")
+    before = base.get("spec") or {}
+    changed = sorted(key for key in set(spec) | set(before) if spec.get(key) != before.get(key))
+    other = [key for key in changed if key not in COMPONENT_WRITABLE]
+    if other:
+        raise SparseError("PATCH_FIELD_NOT_WRITABLE", f"{address}: a component patch changes only at, rotation and "
+                          f"side; it also changes {', '.join(other)}")
+    if not changed:
+        return deepcopy(base)
+    if before.get("locked") or before.get("primitive_lock"):
+        raise SparseError("PATCH_COMPONENT_LOCKED", f"{address} ({before.get('designator')}) is locked on the board; "
+                          "etch does not move a locked component (unlock it in Altium, pull again)")
+    desired = deepcopy(base)
+    desired["spec"].update({key: spec[key] for key in COMPONENT_WRITABLE})
+    desired["ownership"] = "managed"
+    return desired
+
+
+def follow_ops(desired: str | os.PathLike) -> list[dict]:
+    """Plan reply rows for a component patch: every base resource that carries a moved component's footprint copper
+    (``altium.component_key`` on the row or on its route segments) as its own ``follows-component`` op, so a move
+    never changes copper silently. The host apply accepts exactly these (DesignChurnCore); [] for anything else."""
+    path = Path(desired).expanduser()
+    patch = _load_patch(path)
+    if patch is None or not patch[PATCH_KEY].get("base"):
+        return []
+    base = Path(str(patch[PATCH_KEY]["base"]))
+    collections = _collections(base if base.is_absolute() else path.parent / base)
+    index = {item.get("address"): item for items in collections.values() for item in items}
+    ops: list[dict] = []
+    for item in patch.get("resources") or []:
+        prior = index.get(item.get("address")) if isinstance(item, dict) else None
+        if prior is None or prior.get("resource_type") != "component":
+            continue
+        after = _component_edit(deepcopy(item), prior)
+        key = ((prior.get("spec") or {}).get("source_link") or {}).get("correlation_key")
+        if after["spec"] == prior["spec"] or not key:
+            continue
+        for row in index.values():
+            if row is prior or not isinstance(row, dict):
+                continue
+            own = (row.get("altium") or {}).get("component_key") == key
+            segments = sum(1 for segment in (row.get("spec") or {}).get("segments") or []
+                           if isinstance(segment, dict) and (segment.get("altium") or {}).get("component_key") == key)
+            if own or segments:
+                op = {"address": row["address"], "action": "follows-component", "resource_type": row.get("resource_type"),
+                      "component": prior["address"], "designator": prior["spec"].get("designator"),
+                      "before_component_at_nm": prior["spec"].get("at_nm"), "after_component_at_nm": after["spec"]["at_nm"]}
+                if segments:
+                    op["segments"] = segments
+                ops.append(op)
+    return sorted(ops, key=lambda op: op["address"])
 
 
 def ownership_hint(resources: Iterable[dict]) -> str | None:
@@ -352,6 +467,8 @@ def _deletes(patch: dict, collections: dict[str, list[dict]], named: dict[str, d
         if item.get("resource_type") not in SPARSE_TYPES:
             raise SparseError("SELECT_FAMILY_UNSUPPORTED", f"{address}: resource_type {item.get('resource_type')!r} "
                               "is not in a sparse PcbDoc family")
+        if item.get("resource_type") == "component":
+            raise SparseError("SELECT_FAMILY_UNSUPPORTED", f"{address}: a patch moves a component, it never deletes one")
         if item.get("ownership") != "managed":
             raise SparseError("PATCH_DELETE_NOT_MANAGED", f"{address} is \"ownership\": \"{item.get('ownership')}\"; "
                               "only a managed resource can be deleted (etch never removes what it does not own)")

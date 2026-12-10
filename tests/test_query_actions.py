@@ -73,13 +73,14 @@ def test_pcb_query_validates_non_modally_and_restores_selection_exactly():
 
 
 def test_both_actions_are_read_only_with_hash_and_modified_guards():
-    for start, end in (("internal static object Pcb(", "private static void RestoreSelection("),
-                       ("internal static object Sch(", "private static void Evaluate(")):
+    # pcb.query seals its reply with the H170 unit fields added (U7A: ReplyUnits.WithNm, board_unit + *_nm).
+    for start, end, seal in (("internal static object Pcb(", "private static void RestoreSelection(", "return guard.Seal(ReplyUnits.WithNm(new"),
+                             ("internal static object Sch(", "private static void Evaluate(", "return guard.Seal(new")):
         body = _section(start, end)
         # ReadOnlyDocumentGuard (RO-GUARD-2): bytes and flag verified by guard.Seal on the result; the flag is never reset.
         # review-P #3: one full-file hash per call, the guard's pre-read hash is the source hash
         assert "Sha256(path)" not in body
-        assert body.index("ReadOnlyDocumentGuard.Begin(document, path, ") < body.index("var sha = guard.HashBefore;") < body.index("return guard.Seal(new")
+        assert body.index("ReadOnlyDocumentGuard.Begin(document, path, ") < body.index("var sha = guard.HashBefore;") < body.index(seal)
         assert "SetModified" not in body and "finally\n        {\n            if (!modified)" not in body
         assert "AutomationModule.LeaseDocumentPaths([path]);" in body
     assert SOURCE.count('new ApiException(500, "QUERY_MUTATED_FILE", message, details)') == 2

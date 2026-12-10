@@ -915,6 +915,8 @@ def _etch_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
         value = bridge.plan_design_pcb(arguments["path"], desired,
                                        **design_sparse.plan_options(arguments["desired_bundle_path"], options))
         design_sparse.refuse_violations(value, named)
+        if follows := design_sparse.follow_ops(arguments["desired_bundle_path"]):
+            value["component_follow_ops"] = follows
         return value
     if arguments["path"].lower().endswith(".outjob"):
         return bridge.plan_design_outjob(arguments["path"], arguments["desired_bundle_path"], **options)
