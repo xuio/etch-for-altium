@@ -12,6 +12,8 @@ which always share one version number.
   reopen, empty native re-plan, byte-exact restore on mismatch (`fault_after: "readback"` canary).
   `embed_component` decides FlipComponent from the placement planned in the same call (an earlier
   `set_component_placement` counts), not the placement read before it.
+- `pcb.embedded_components` inspect and apply skip internal planes by layer id before the signal-layer
+  test (Altium answers every type test with yes); apply `fault_after` is a test-only param.
 - `pcb.embedded_components.inspect` (X03, read-only): signal-layer component placement, Cavity
   regions (height, layer, owner, embedded-cavity flag) and components on inner signal layers.
   Designators are the component's own (unique per channel) with `source_designator` beside them

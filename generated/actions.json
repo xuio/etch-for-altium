@@ -2974,7 +2974,7 @@
       "maturity": "available",
       "mutating": true,
       "params": {
-        "fault_after": "value",
+        "fault_after": "test-only",
         "if_hash": "handle",
         "operations": "value",
         "path": "design-doc"

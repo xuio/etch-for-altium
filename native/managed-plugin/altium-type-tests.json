@@ -344,6 +344,14 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/PcbEmbeddedComponentActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 2,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/PcbEmbeddedComponentActions.cs|is|PCB.IPCB_SignalLayer": {
+      "count": 2,
+      "category": "id-checked"
+    },
     "Etch.Plugin/PcbMirrorActions.cs|as|PCB.IPCB_ElectricalLayer": {
       "count": 1,
       "category": "single-kind-source"

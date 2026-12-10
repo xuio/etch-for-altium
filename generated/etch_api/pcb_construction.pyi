@@ -61,13 +61,7 @@ def pcb_drill_pairs_inspect(*, path: str, artifact_path: str = ...) -> dict[str,
 
 
 # pcb.embedded_components.apply  effect=write-design
-def pcb_embedded_components_apply(
-    *,
-    if_hash: str,
-    path: str,
-    fault_after: str = ...,
-    operations: list[Any] = ...,
-) -> dict[str, Any]:
+def pcb_embedded_components_apply(*, if_hash: str, path: str, operations: list[Any] = ...) -> dict[str, Any]:
     """Set inner placement, embed parts, add cavities"""
 
 

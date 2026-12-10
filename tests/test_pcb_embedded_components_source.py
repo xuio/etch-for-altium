@@ -109,3 +109,16 @@ def test_embed_flip_uses_planned_placement_of_same_call():
     assert "Change(context, layers, op, placement);" in ACTION
     side = ACTION.split("static string SidePlacement(", 1)[1].split(";", 1)[0]
     assert "placement[layer.Name]" in side and "layer.Placement" not in side
+
+
+def test_signal_layer_scan_skips_internal_planes_by_id_before_type_tests():
+    # Altium answers every `is` test with yes, so the stack iterator's planes are told apart by layer id.
+    assert 'static bool IsPlaneLayer(int id) => id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1")' in ACTION
+    guarded = 'if (!IsPlaneLayer((int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer)) && layer is PCB.IPCB_SignalLayer signalLayer'
+    assert ACTION.count(guarded) == 2
+    assert ACTION.count("is PCB.IPCB_SignalLayer") == 2
+
+
+def test_apply_fault_after_is_a_test_only_param():
+    assert '"fault_after": "test-only"' in (ROOT / "src/etch_for_altium/etch_mcp_capabilities.py").read_text()
+    assert APPLY in json.loads((ROOT / "fixtures/action-schemas/params.json").read_text())

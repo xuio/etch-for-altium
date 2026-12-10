@@ -22,7 +22,7 @@ internal static class PcbEmbeddedComponentActions
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
         var signal = new List<(int Id, string Name, string Placement)>();
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
-            if (layer is PCB.IPCB_SignalLayer signalLayer && layer is PCB.IPCB_LayerObject named)
+            if (!IsPlaneLayer((int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer)) && layer is PCB.IPCB_SignalLayer signalLayer && layer is PCB.IPCB_LayerObject named)
                 signal.Add(((int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer), named.GetState_LayerName() ?? "", PCB.IPCB_SignalLayerHelper.GetState_ComponentPlacement(signalLayer).ToString()));
         var inner = new HashSet<string>(signal.Skip(1).Take(Math.Max(0, signal.Count - 2)).Select(value => value.Name), StringComparer.OrdinalIgnoreCase);
         var objects = ConnectivityActions.Objects(board);
@@ -185,12 +185,16 @@ internal static class PcbEmbeddedComponentActions
     static string Text(JsonElement item, string name) => JsonFields.String(item, name) is { Length: > 0 } value ? value : throw new ApiException(400, "EMBEDDED_OPERATIONS_INVALID", name + " is required.");
     static long Nm(double mm) => (long)Math.Round(mm * 1_000_000.0);
 
+    // The layer-stack iterator yields signal and internal-plane layers; Altium answers every `is` test with yes,
+    // so planes are told apart by layer id before the signal-layer cast.
+    static bool IsPlaneLayer(int id) => id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
+
     static List<SignalLayer> SignalLayers(PCB.IPCB_Board board)
     {
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
         var values = new List<(string Name, int Id, string Placement, PCB.IPCB_SignalLayer Native, PCB.IPCB_LayerObject_V7 Object)>();
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
-            if (layer is PCB.IPCB_SignalLayer signalLayer && layer is PCB.IPCB_LayerObject named)
+            if (!IsPlaneLayer((int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer)) && layer is PCB.IPCB_SignalLayer signalLayer && layer is PCB.IPCB_LayerObject named)
                 values.Add((named.GetState_LayerName() ?? "", (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer), PCB.IPCB_SignalLayerHelper.GetState_ComponentPlacement(signalLayer).ToString(), signalLayer, layer));
         return values.Select((value, index) => new SignalLayer(value.Name, value.Id, index > 0 && index < values.Count - 1, value.Placement, value.Native, value.Object)).ToList();
     }
