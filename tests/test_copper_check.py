@@ -392,3 +392,48 @@ def test_routing_context_pad_rows_carry_the_hole_with_units():
     cols = '"size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm", "hole_rotation_deg", "plated", "hole_shape"'
     assert cols in src
     assert "GetState_HoleSize()" in src and "GetState_HoleWidth()" in src and "Internal_GetState_HoleType()" in src
+
+
+# ---------------------------------------------------------------- PADHOLE-FIX2: the hole shape from Altium's number
+def _ms4_slot_row(shape, slot=1.7):
+    """X1.5#1 of the ms4 board: a 0.6 mm hole at (26.675, 38.71), pad 0.9 x 2.0 at 90 deg; slot 0.6 x 1.7 vertical."""
+    return ["X1.5", "SHLD", 26.675, 38.71, ML, 0.9, 2.0, 90, "round", 0.6, slot if shape == "slot" else None, 0, True,
+            shape]
+
+
+def _ms4_h2h(tmp_path, row):
+    nets = clean_nets()
+    nets["A"] += [via(27.15, 38.15)]  # the via native DRC flags against X1.5#1 (hole 0.3 mm)
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    _ctx_extra(xp, pads={"columns": HOLE_COLS, "rows": [hpad(r[0], r[1], r[2], r[3], hole=None, layer=TOP)
+                                                         for r in CLEAN_PADS] + [row]})
+    v = copper_check.check_files([cp], [xp], top=50)
+    return [r for r in v["top"] if r["class"] == "HoleToHoleClearance" and "X1.5" in r["objects"]]
+
+
+def test_ms4_slot_pad_hole_violates_hole_to_hole(tmp_path):
+    rows = _ms4_h2h(tmp_path, _ms4_slot_row("slot"))
+    assert len(rows) == 1 and rows[0]["measured_mm"] == pytest.approx(0.0251, abs=1e-3)
+    assert rows[0]["required_mm"] == 0.254
+
+
+def test_ms4_pad_hole_read_as_round_passes(tmp_path):
+    assert _ms4_h2h(tmp_path, _ms4_slot_row("round")) == []  # 0.7343 - 0.30 - 0.15 = 0.284 >= 0.254
+
+
+def test_square_pad_hole_is_judged_like_a_round_hole_of_its_side(tmp_path):
+    row = _ms4_slot_row("square")
+    row[2:4] = [27.15, 38.15 + 0.7]  # centres 0.7 apart: 0.7 - 0.3 - 0.15 = 0.25 < 0.254
+    rows = _ms4_h2h(tmp_path, row)
+    assert len(rows) == 1 and rows[0]["measured_mm"] == pytest.approx(0.25)
+
+
+def test_routing_context_pad_hole_shape_reads_the_hole_type_number_by_name():
+    """Internal_GetState_HoleType() returns Int32: its ToString() is "0"/"1"/"2", never "Slot" (PADHOLE-FIX1)."""
+    import re
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbRoutingPathActions.cs").read_text()
+    body = re.search(r"static object\?\[\] PadHole\(PadRow p\)\n    \{\n(.*?)\n    \}\n", src, re.S).group(1)
+    assert "ToString()" not in body and "Contains(" not in body
+    assert "AltiumEnum.KindName<PCB.TExtendedHoleType>(" in src
+    assert '"eSlotHole" => "slot"' in src and '"eSquareHole" => "square"' in src

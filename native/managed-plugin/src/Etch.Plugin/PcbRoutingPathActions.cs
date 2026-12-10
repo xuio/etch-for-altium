@@ -336,10 +336,19 @@ internal static partial class PcbRoutingPathActions
         var holeNm = Nm(pad.GetState_HoleSize());
         if (holeNm <= 0 || !string.Equals(p.Layer, "Multi-Layer", StringComparison.Ordinal))
             return [null, null, null, null, null];
-        var type = pad.Internal_GetState_HoleType().ToString();
-        var shape = type.Contains("Slot", StringComparison.OrdinalIgnoreCase) ? "slot" : type.Contains("Square", StringComparison.OrdinalIgnoreCase) ? "square" : "round";
+        var shape = HoleShape(pad.Internal_GetState_HoleType());
         return [R(holeNm), shape == "slot" ? R(Nm(pad.GetState_HoleWidth())) : null, Math.Round(pad.GetState_HoleRotation(), 3), pad.GetState_Plated(), shape];
     }
+
+    /// <summary>hole_shape of a pad: Internal_GetState_HoleType() returns the TExtendedHoleType number (Int32), so its
+    /// ToString() is "0"/"1"/"2" and never names the shape (PADHOLE-FIX2); the member name is looked up in the running
+    /// Altium. An unknown number reads as round.</summary>
+    static string HoleShape(long holeType) => AltiumEnum.KindName<PCB.TExtendedHoleType>(holeType) switch
+    {
+        "eSlotHole" => "slot",
+        "eSquareHole" => "square",
+        _ => "round",
+    };
 
     static long[]? PadBox(List<PadRow> pads, ISet<string> nets, ISet<string> components)
     {
