@@ -453,6 +453,8 @@ internal static class ManagedActions
         "pcb.assembly_designators.apply" => PcbPrimitiveActions.AssemblyApply(client, parameters),
         "pcb.mechanical_layers.inspect" => PcbLayerActions.Inspect(client, parameters),
         "pcb.mechanical_layers.apply" => PcbLayerActions.Apply(client, parameters),
+        "pcb.wirebonds.inspect" => PcbWirebondActions.Inspect(client, parameters),
+        "pcb.wirebonds.apply" => PcbWirebondActions.Apply(client, parameters),
         "pcb.exchange.discover" => PcbExchangeActions.Discover(client, parameters),
         "pcb.import" => PcbExchangeActions.Import(client, parameters),
         "pcb.export" => PcbExchangeActions.Export(client, parameters),

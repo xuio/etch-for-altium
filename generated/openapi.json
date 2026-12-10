@@ -386,6 +386,8 @@
               "pcb.via_types.apply",
               "pcb.via_types.inspect",
               "pcb.via_types.plan",
+              "pcb.wirebonds.apply",
+              "pcb.wirebonds.inspect",
               "pcb.xsignals.apply",
               "pcb.xsignals.plan",
               "plan.approve",

@@ -4332,6 +4332,32 @@
       }
     },
     {
+      "action": "pcb.wirebonds.apply",
+      "description": "Add a wire bond between a die pad and a bond-finger pad via IPCB_Board2Ex.CreateWirebond(template), or remove bonds by unique id; hash guard, save/reopen readback, rollback.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "add": "value",
+        "dry_run": "value",
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "remove": "value"
+      }
+    },
+    {
+      "action": "pcb.wirebonds.inspect",
+      "description": "List wire bonds (chip on board): typed IPCB_Wirebond with start/end primitives, template, 3D length, layer; templates and wire-bonding layers.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.xsignals.apply",
       "description": "Hash-bound xSignals: create from pins or between components, rename, replace or delete native xSignals (board pin pairs) and set xSignal class members, then save, reopen and re-plan to empty; restores the file otherwise. Works on classic and Constraint Manager boards without converting them.",
       "effect": "write-design",

@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **423**.
+Total actions: **425**.
 
 ## connectivity
 
@@ -245,6 +245,8 @@ Total actions: **423**.
 | `pcb.rules.export` | `available` | no | yes | Export a board's design rules to a .RUL file through Altium's own Rules Editor (Export Rules..., every rule checked, the save dialog, then Cancel on the editor); every dialog is declared and anything else fails closed; readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input. |
 | `pcb.rules.import` | `available` | yes | yes | Import an Altium-authored .RUL file; through Altium's own Rules Editor (Import Rules..., all file rules, Default Rule Set) with mode replace-all (default), add or add-replace; every dialog is declared and anything else fails closed; native save, close/reopen, full rule and clearance-matrix census with a per-mode oracle, byte-exact rollback on failure. |
 | `pcb.stackup.apply` | `available` | yes | yes | Update an exact reviewed physical topology's copper and dielectric material properties; topology changes require native template initialization. |
+| `pcb.wirebonds.apply` | `available` | yes | yes | Add a wire bond between a die pad and a bond-finger pad via IPCB_Board2Ex.CreateWirebond(template), or remove bonds by unique id; hash guard, save/reopen readback, rollback. |
+| `pcb.wirebonds.inspect` | `available` | no | yes | List wire bonds (chip on board): typed IPCB_Wirebond with start/end primitives, template, 3D length, layer; templates and wire-bonding layers. |
 
 ## pcb-construction
 

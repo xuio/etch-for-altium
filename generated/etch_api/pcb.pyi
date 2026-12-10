@@ -1,4 +1,4 @@
-"""etch API stubs, family pcb (53 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb (55 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -586,3 +586,20 @@ def pcb_rules_import(
 # pcb.stackup.apply  effect=write-design
 def pcb_stackup_apply(*, expected_sha256: str, layers: list[Any], path: str) -> dict[str, Any]:
     """Update an exact reviewed physical topology's copper and dielectric material properties; topology changes require..."""
+
+
+# pcb.wirebonds.apply  effect=write-design
+def pcb_wirebonds_apply(
+    *,
+    expected_sha256: str,
+    path: str,
+    add: list[Any] = ...,
+    dry_run: bool = False,
+    remove: list[str] = ...,
+) -> dict[str, Any]:
+    """Add a wire bond between a die pad and a bond-finger pad via IPCB_Board2Ex.CreateWirebond(template), or remove bonds..."""
+
+
+# pcb.wirebonds.inspect  effect=read
+def pcb_wirebonds_inspect(*, path: str) -> dict[str, Any]:
+    """List wire bonds (chip on board): typed IPCB_Wirebond with start/end primitives, template, 3D length, layer..."""

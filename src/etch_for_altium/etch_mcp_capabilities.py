@@ -803,6 +803,10 @@ ACTIONS: dict[str, dict] = {
         "remove_pairs": "value",
     }),
     'pcb.mechanical_layers.inspect': _d('read', {"all": "value", "path": "design-doc"}),
+    'pcb.wirebonds.apply': _d('write-design', {
+        "add": "value", "dry_run": "value", "expected_sha256": "handle", "path": "design-doc", "remove": "value",
+    }),
+    'pcb.wirebonds.inspect': _d('read', {"path": "design-doc"}),
     'pcb.primitives.apply': _d('write-design', {
         "dry_run": "value", "expected_sha256": "handle", "path": "design-doc", "place": "value", "remove": "value",
     }),

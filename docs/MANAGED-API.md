@@ -6023,6 +6023,7 @@ mechanical interface: refused with `MECHANICAL_LAYER_NOT_CREATABLE` (add it in t
 `dry_run: true` returns the plan (`changes: []` when converged); a converged spec applied returns `status: unchanged`.
 A Top/Bottom layer kind (for example `mlAssemblyTop`, `mlComponentOutlineBottom`) persists only on a layer that is in a
 component layer pair (live, AD26): give the pair in the same call; a kind change to a Top/Bottom kind on a layer that
+
 is not paired after the call is refused at plan time (`MECHANICAL_LAYER_KIND_NEEDS_PAIR`, nothing written). So is a `remove_pairs` entry that leaves a layer with a Top/Bottom kind (kept, or set in the same call) outside
 every pair (`cause: remove_pair`): set a kind without a side or pair the layer again in the same call. A layer kind other than
 `mlUndefined` lives on one mechanical layer only (live, AD26: a second layer given the same kind comes back
@@ -6037,3 +6038,12 @@ if not empty). Refusals: `MECHANICAL_LAYER_NOT_FOUND`, `MECHANICAL_LAYER_NOT_CRE
 configuration) are not part of this action: they are `layer-set` resources of `design.pcb` (pull/plan/apply). A layer
 given a `mlAssemblyTop`/`mlAssemblyBottom` kind is what `pcb.assembly_designators.apply` finds when no `layer_top` /
 `layer_bottom` is named.
+
+### Wire bonds (`pcb.wirebonds.inspect`, `pcb.wirebonds.apply`)
+
+`pcb.wirebonds.inspect {path}` lists every wire bond as a shared PCB record plus start/end (mm), 3D length, template
+and the primitives at both ends, with the board's wire-bond templates and enabled wire-bonding layers. `pcb.wirebonds.apply
+{path, expected_sha256, add:[{die_pad, finger, template?}], remove:[unique_id], dry_run}` creates each bond through
+`IPCB_Board2Ex.CreateWirebond(template)` from the die-pad centre to the finger-pad centre (pads as `"U1-3"` or
+`{"unique_id"}`), then save, close, reopen and readback; errors `WIREBONDS_NO_WIREBONDING_LAYER`, `WIREBONDS_NO_TEMPLATE`,
+`WIREBONDS_NO_BOND_FINGER`, `WIREBONDS_DIE_PAD_NOT_FOUND`, `WIREBONDS_READBACK_MISMATCH` (rolled back).
