@@ -37,7 +37,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CODE_SKILL_TOO_LARGE` | no | none: a skill holds at most 16 KB of code: split it or save a shorter one |
 | `CODE_SKILL_UNKNOWN` | no | none: no skill of that name: etch_api.skills.list() lists the saved ones |
 | `CONNECTIVITY_OPERATION_MUST_RUN_ALONE` | no | none: this operation runs alone: send it as the only operation of its own plan/apply (details.kind, details.operation_count) |
-| `CONSTRAINTS_REQUIRED` | no | pass `constraints`: the full desired set of etch-managed schematic rows (`[]` removes them all) |
+| `CONSTRAINTS_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `CONSTRAINT_DELETE_CM_UNSUPPORTED` | no | none: the public API cannot remove a rule from a Constraint Manager board's constraint data; remove it in the Constraint Manager UI (classic boards: pcb.rules.apply) |
 | `CONSTRAINT_DELETE_VALUES_FORBIDDEN` | no | none: op delete removes the whole rule; send it without params.values (params.kind is optional and only checked) |
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
@@ -52,7 +52,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
 | `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait-idle` |
-| `IF_HASH_REQUIRED` | no | run `pcb.constraints.schematic.plan` and pass its `state_hash` as `if_hash` |
+| `IF_HASH_REQUIRED` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `INVALID_PARAMS` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `IPC_CSV_UNTERMINATED_QUOTE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `JOB_RESTART_ROLLBACK_NEEDS_ATTENTION` | no | none: the host restarted during a writing job and a file it wrote was changed since or lost its backup, so it was left as found; compare details.files (path, backup, hashes) and restore or keep each file by hand |
@@ -77,12 +77,12 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `SCAFFOLD_TEMPLATE_NOT_FOUND` | no | none: the resolved scaffold template (details.resolved) does not exist; put the template there or name an existing one and plan again |
 | `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` | no | none: a scaffold or sheet-book template must be a full path under an allowed root or a plain name under etch's template root (details.template_root); correct the template and plan again |
-| `SCHEMATIC_APPLY_READBACK_MISMATCH` | no | none: the written manager does not re-plan empty; the folder was restored; report it with the job id |
-| `SCHEMATIC_APPLY_ROLLED_BACK` | no | none: the apply failed and the project folder was restored byte-exact; see details.code |
-| `SCHEMATIC_CONSTRAINT_KIND_UNSUPPORTED` | no | use kind `width` (the kinds the schematic write route stores) |
-| `SCHEMATIC_CONSTRAINT_NET_REQUIRED` | no | give every `constraints[]` row a constraint net name |
+| `SCHEMATIC_APPLY_READBACK_MISMATCH` | no | none: the written constraints do not re-plan empty; the project folder was restored; report it with the job id |
+| `SCHEMATIC_APPLY_ROLLED_BACK` | no | none: the apply failed and the project folder was restored byte-exact; read details.code |
+| `SCHEMATIC_CONSTRAINT_KIND_UNSUPPORTED` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `SCHEMATIC_CONSTRAINT_NET_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `SCHEMATIC_PIN_SWAP_CROSS_PART` | no | none: the pin update method checks pin swaps within one part; plan a swap whose two pins are on the same part, or use the default update method |
-| `SCHEMATIC_PLAN_STALE` | no | the project or Constraints.xml changed since the plan; plan again and apply with the new `state_hash` |
+| `SCHEMATIC_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `SWAP_OPTIMIZER_CONFIGURATION_DIALOG` | no | none: Altium opened its pin-swap configuration dialog; etch cancelled it and rolled the run back; configure swap information first |
 | `SWAP_OPTIMIZER_DISCOVERY_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
