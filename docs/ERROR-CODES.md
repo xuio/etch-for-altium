@@ -104,6 +104,11 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `GROUPS_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `HARNESS_WIRING_PROJECT_UNSUPPORTED` | no | none: Altium connects harness wires only in a wiring diagram of a .PrjHar or a free document; create the WirDoc without project_path (or remove it from details.project_path) and retry |
+| `HEADER_ITEM_INVALID` | no | none: a header item has the wrong type or shape; see the message for the expected form |
+| `HEADER_RULE_KIND_UNKNOWN` | no | none: the rule kind is not an etch rule kind; use one named in the message |
+| `HEADER_UNIT_INVALID` | no | none: the board unit is mm or mil |
+| `HEADER_UNIT_LATE` | no | none: unit must be the first header item of the board class; move it above outline/rules |
+| `HEADER_UNIT_MISSING` | no | none: the board declares header items without unit; add unit = 'mm' (or 'mil') as the first item |
 | `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `IF_HASH_REQUIRED` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `INVALID_PARAMS` | no | `etch_describe name={name}` / `etch describe {name}` |

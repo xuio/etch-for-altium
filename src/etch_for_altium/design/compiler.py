@@ -15,6 +15,7 @@ import re
 import sys
 from typing import Any
 
+from .header import compile_header
 from .core import Board, DesignError, Footprint, Library, Module, Net, Part, Pin, Symbol
 
 IR_SCHEMA = "etch.design.ir"
@@ -330,6 +331,10 @@ def compile_design(board: Board, *, source_root: str | None = None) -> dict[str,
     if libraries:
         ir["libraries"] = libraries
         ir["links"] = links
+    names = {n.get("name") for n in ir.get("nets", []) if isinstance(n, dict)} - {None}
+    header = compile_header(board, names or None)
+    if header is not None:
+        ir["header"] = header
     ir["content_hash"] = content_hash(ir)
     ir["source_map"] = dict(sorted(source_map.items()))
     return ir

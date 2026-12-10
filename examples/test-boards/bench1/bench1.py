@@ -3,7 +3,8 @@
 Compile offline: ``compile_file("examples/test-boards/bench1/bench1.py")``. Connectivity only; the drawn book,
 placement and copper stay where they are (BENCH1 is not migrated).
 """
-from etch_for_altium.design import Board, Interface, Module, Net
+from etch_for_altium.design import (Board, Copper, Dielectric, DiffPair, Interface, Module, Net, Outline, Rule,
+                                    Stackup)
 from bench1_parts import (Ap2112k33, Button, Cap, Crystal4, I2cHeader, Led, Lm75, Res, Stm32f103cbu6, SwdHeader,
                           UsbC2, Usblc6)
 
@@ -95,6 +96,36 @@ class Mcu(Module):
 class Bench1(Board):
     """USB-C, ESD, I2C sensor on the top sheet; power and MCU as child sheets."""
     name = "Bench1"
+    # IR-3 header (H169: unit first). Values = the applied BENCH1 header (applied-header.json); the
+    # remaining applied rules are Altium defaults or schematic-generated and are not declared here.
+    unit = "mm"
+    outline = Outline.rect("40mm", "30mm")
+    holes: list = []
+    stackup = Stackup(
+        Copper("Top Layer", "35um"), Dielectric("0.2mm", er="4.4"),
+        Copper("GND1", "15.2um", plane_net="GND"), Dielectric("1.065mm", er="4.6"),
+        Copper("GND2", "15.2um", plane_net="GND"), Dielectric("0.2mm", er="4.4"),
+        Copper("Bottom Layer", "35um"), Dielectric("12.6mil", er="4.8"),  # ASSUMED: bottom mask as read back
+    )
+    rules = [
+        Rule("Clearance", "clearance", gap="0.15mm"),
+        Rule("Width", "width", priority=4, min="0.2mm", preferred="0.2mm", max="1mm"),
+        Rule("WidthPower", "width", priority=3, scope1="InNet('VBUS') Or InNet('+3V3') Or InNet('GND')",
+             min="0.4mm", preferred="0.4mm", max="1mm"),
+        Rule("Width_U1_GND", "width", priority=2,
+             scope1="InNet('GND') And InRegion(25.4mm, 10.4mm, 33.6mm, 18.6mm)",
+             min="0.2mm", preferred="0.25mm", max="0.4mm"),
+        Rule("PlaneConnect_U1_EP", "plane-connect", scope1="IsVia And InNet('GND') And InRegion(26.7mm, 11.7mm, "
+             "32.3mm, 17.3mm)", connect_style="direct", expansion="20mil", air_gap="10mil", relief_width="10mil"),
+        Rule("PlaneClearance", "plane-clearance", gap="0.2mm"),
+        Rule("RoutingVias", "routing-via-style", min_diameter="0.6mm", preferred_diameter="0.6mm",
+             max_diameter="0.6mm", min_hole="0.3mm", preferred_hole="0.3mm", max_hole="0.3mm"),
+        Rule("DiffPairsUSB_D", "differential-pairs-routing", scope1="InDifferentialPair('USB_D')",
+             min_width="0.2mm", preferred_width="0.2mm", max_width="0.2mm", min_gap="0.15mm",
+             preferred_gap="0.15mm", max_gap="0.15mm", max_uncoupled="250mil"),
+    ]
+    net_classes: list = []
+    diff_pairs = [DiffPair("USB_D", "USB_D_P", "USB_D_N")]
 
     def build(self):
         vbus, v33, gnd = Net("VBUS"), Net("+3V3"), Net("GND")

@@ -3,10 +3,12 @@ from .compiler import (altium_auto_net_name, canonical_bytes, compile_design, co
                        load_design, split_documents)
 from .core import (Board, DesignError, Footprint, Interface, Library, Module, Net, Part, Pin, Symbol, deg, mil, mm, nm,
                    parse_value, um)
+from .header import (Copper, Dielectric, DiffPair, Hole, NetClass, Outline, Rule,
+                     Stackup)
 from .schematic import Length, PinEnd, PlacedSymbol, Sheet, from_tcoord, length, pins, point, to_tcoord
 
 __all__ = [
-    "Board", "DesignError", "Footprint", "Interface", "Length", "Library", "Module", "Net", "Part", "Pin", "altium_auto_net_name",
+    "Board", "Copper", "Dielectric", "DiffPair", "Hole", "NetClass", "Outline", "Rule", "Stackup", "DesignError", "Footprint", "Interface", "Length", "Library", "Module", "Net", "Part", "Pin", "altium_auto_net_name",
     "canonical_bytes", "compile_design", "compile_file", "content_hash", "deg", "lint_source", "load_design",
     "from_tcoord", "length", "mil", "mm", "nm", "parse_value", "PinEnd", "pins", "PlacedSymbol", "point", "Sheet",
     "split_documents", "Symbol", "to_tcoord", "um",

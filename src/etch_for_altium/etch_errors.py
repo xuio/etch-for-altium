@@ -45,6 +45,12 @@ CODES: dict[str, Entry] = {
     "MODULE_BUILT_TWICE": (False, None, _INTERNAL),
     # etch design compile (IR-2A)
     "DESIGN_SOURCE_UNREADABLE": (False, None, "the design source could not be read or imported; fix the path or the Python"),
+    # etch_for_altium.design.header (IR-3): board header as declared resources
+    "HEADER_UNIT_MISSING": (False, None, "the board declares header items without unit; add unit = 'mm' (or 'mil') as the first item"),
+    "HEADER_UNIT_LATE": (False, None, "unit must be the first header item of the board class; move it above outline/rules"),
+    "HEADER_UNIT_INVALID": (False, None, "the board unit is mm or mil"),
+    "HEADER_ITEM_INVALID": (False, None, "a header item has the wrong type or shape; see the message for the expected form"),
+    "HEADER_RULE_KIND_UNKNOWN": (False, None, "the rule kind is not an etch rule kind; use one named in the message"),
     "DESIGN_IR_STALE": (False, None, "the IR file differs from the compiled source; rerun etch design compile without --check"),
     # etch_for_altium.design.schematic (SCH-TOOLS2: Q1 pins, G2 wire, G3 attach), offline helpers
     "SCH_UNIT_UNREPRESENTABLE": (False, None, "the length is not a whole number of schematic tcoord; use mil steps"),
