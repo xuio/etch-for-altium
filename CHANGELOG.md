@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch pcb place-audit SOURCE` (PLACE-AUDIT1A): advisory decoupling-cap audit (served IC pin, edge distance, side,
+  ground-via distance, smallest value nearest) and passive-size audit (R/C/L above `placement.passive_size.default`
+  without a `size_reason`); new drawing-profile section `placement` (docs/DRAWING-PROFILE.md); exit 0 with findings.
 - `etch lint SHEET.SchDoc` reports advisory layout rows (SCH-LINT2B) under the new report key `advisory`:
   designator/comment text over a part body, pin, wire or other text, overlapping part bodies, and texts with
   autoposition off. Each row carries kind, sheet, designators, location in mil and a fix hint. Advisory only:

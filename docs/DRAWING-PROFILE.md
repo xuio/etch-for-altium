@@ -244,6 +244,24 @@ finding below. A key covers all keys below it.
 | designators on the overlay of the component's side, 1.0 mm text with a 0.15 mm stroke, readable from the bottom or the right edge (0 then 90 degrees), outside the courtyard on a fixed position order, inside the body only for dense parts; silk-to-silk 0.15 mm, silk-to-mask 0.1 mm (raised to the board's enabled silk rules), 0.2 mm from the board edge; a part without a clear place is reported, never overlapped | `board.designator` | `pcb.silkscreen.plan/apply` `auto` (`drawing_profile.designator_auto()`), lint rows `auto.check_current` / `auto.check_planned` |
 | designators of PCB components etch creates or places are hidden (H187/H188): `pcb.eco_from_schematic`, `design.snippet.place.apply` and the `pcb.room.apply`/`pcb.room.verify` component overlay without `visible`; a per-call `show_designators` (overlay: `visible`) beats the profile; `pcb.silkscreen.apply` without `designator_visibility` changes nothing; the reply echoes `designator_profile: {name, hash}` | `board.designator.visible` | the bridge fills `show_designators` (drawing_profile.designator_defaults) |
 
+### Placement
+
+Thresholds for the advisory `etch pcb place-audit SOURCE` (PLACE-AUDIT1A, owner H195). Lengths carry a unit (H169).
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `placement.decoupling.max_pin_distance` | `"1.0mm"` | cap power pad to the IC pin it serves, edge to edge |
+| `placement.decoupling.same_side` | `true` | cap on the same board side as its IC |
+| `placement.decoupling.max_gnd_via_distance` | `"0.5mm"` | cap ground pad to the nearest ground via, edge to edge |
+| `placement.passive_size.default` | `"0402"` | largest R/C/L imperial size without a `size_reason` |
+
+A decoupling cap is a two-pad C part with one pad on a ground net and the other on a net an IC (U) pin uses; the
+served pin is the nearest such IC pad. Per served pin, the smallest known value should sit nearest. Sizes come from
+IPC names (RESC/CAPC/INDC + metric code: CAPC1005 = 0402) or a plain imperial code in the footprint name. A larger
+part is not a finding when it carries `size_reason` (component field or parameter, or `--annotations` JSON
+`{"parts": {"C5": {"value": "10uF", "size_reason": "bulk 10uF/10V"}}}`). Findings: `DECOUPLING_PIN_DISTANCE`,
+`DECOUPLING_SIDE`, `DECOUPLING_GND_VIA`, `DECOUPLING_VALUE_ORDER`, `PASSIVE_SIZE`; exit 0 with findings.
+
 ### Names
 
 | rule | profile key | enforced by |

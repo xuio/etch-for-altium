@@ -846,6 +846,16 @@
    "visible": false
   }
  },
+ "placement": {
+  "decoupling": {
+   "max_pin_distance": "1.0mm",
+   "same_side": true,
+   "max_gnd_via_distance": "0.5mm"
+  },
+  "passive_size": {
+   "default": "0402"
+  }
+ },
  "gates": {
   "required": [
    "datasheet_pin_map_before_style",
