@@ -55,6 +55,10 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- Saving a PcbDoc no longer writes DRC violation objects into the file (B29, DRC-MARKERS-SAVE): every etch document
+  save runs one pre-save step (`PcbPreSave.Clear`) that removes the in-memory violation objects of a PcbDoc right
+  before the native save; the reply of a job that saved a PcbDoc states `cleared_violation_count`. `pcb.drc` still
+  leaves its markers in memory for `design.show`.
 - `schematic.apply` component `update` keeps every field it does not name (APPLY-KEEPLOC): an update without
   `at_internal` keeps the location, rotation, mirror and the designator/comment text offsets instead of re-placing
   the part at (0,0); `library_path`/`lib_reference` are optional on update (both or neither); an explicit text

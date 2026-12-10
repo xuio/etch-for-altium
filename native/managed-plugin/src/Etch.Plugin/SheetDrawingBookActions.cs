@@ -719,6 +719,7 @@ internal static class SheetDrawingBookActions
         }, JsonOptions.Default));
         var serverDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
         serverDocument.SetModified(true);
+        PcbPreSave.Clear(serverDocument);
         if (!Etch.ProviderData.RestartRollbackCore.Sealed(serverDocument.DoSafeFileSave("")))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
         return new JsonObject { ["before_sha256"] = before, ["after_sha256"] = HashFile(projectPath) };
@@ -1075,6 +1076,7 @@ internal static class SheetDrawingBookActions
             added.Add(new JsonObject { ["page_key"] = key, ["path"] = path, ["native_sha256"] = HashFile(path) });
         }
         serverDocument.SetModified(true);
+        PcbPreSave.Clear(serverDocument);
         if (!Etch.ProviderData.RestartRollbackCore.Sealed(serverDocument.DoSafeFileSave("")))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
         WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new
@@ -1205,6 +1207,7 @@ internal static class SheetDrawingBookActions
                 var projectDocument = IProjectHelper.DM_ServerDocument(project)
                     ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
                 projectDocument.SetModified(true);
+                PcbPreSave.Clear(projectDocument);
                 { projectDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             results.Add(new JsonObject

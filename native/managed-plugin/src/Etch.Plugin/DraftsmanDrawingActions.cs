@@ -948,6 +948,7 @@ internal static class DraftsmanDrawingActions
         model.Document.IsModified = true;
         model.ServerDocument.SetModified(true);
         Step("save", "saving the drawing");
+        PcbPreSave.Clear(model.ServerDocument);
         if (!Etch.ProviderData.RestartRollbackCore.Sealed(model.ServerDocument.DoSafeFileSave("")))
             throw new ApiException(422, "DRAFTSMAN_SAVE_REJECTED", input.Path);
         Step("close", "closing the drawing");
@@ -1496,6 +1497,7 @@ internal static class DraftsmanDrawingActions
                 project.DM_RemoveSourceDocument(input.Path);
                 var server = IProjectHelper.DM_ServerDocument(project) ?? throw new IOException("Project server document unavailable for the rollback.");
                 server.SetModified(true);
+                PcbPreSave.Clear(server);
                 { server.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             if (projectBefore is not null && FileSha256.Hex(input.ProjectPath) != projectBefore)

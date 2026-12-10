@@ -107,6 +107,7 @@ internal static partial class MultiBoardActions
         var model = UnwrapAdapter(CallRequired(context.ServerDocument, "GetCurrentDocument"));
         SetProperty(model, "IsModified", true);
         context.ClientDocument.SetModified(true);
+        PcbPreSave.Clear(context.ClientDocument);
         if (!Etch.ProviderData.RestartRollbackCore.Sealed(context.ClientDocument.DoSafeFileSave("")) || context.ClientDocument.GetModified())
             throw new ApiException(422, "MULTIBOARD_NATIVE_SAVE_REJECTED", "SystemDesigner document-owned FileSave rejected the MbsDoc.");
         Close(client, path);
@@ -153,6 +154,7 @@ internal static partial class MultiBoardActions
                 File.Copy(template, path, true);
                 var document = Open(client, path).ClientDocument;
                 document.SetModified(true);
+                PcbPreSave.Clear(document);
                 { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             Close(client, path);

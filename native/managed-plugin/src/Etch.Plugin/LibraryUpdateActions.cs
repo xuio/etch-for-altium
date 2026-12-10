@@ -87,6 +87,7 @@ internal static class LibraryUpdateActions
             schematic.GraphicallyInvalidate();
             var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "SCHDOC_NOT_OPEN", path);
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
             phase = "close";
@@ -500,6 +501,7 @@ internal static class LibraryUpdateActions
         phase = "close-created";
         if (IClientHelper.GetDocumentByPath(client, output) is { } created)
         {
+            PcbPreSave.Clear(created);
             if (!File.Exists(output) && !Etch.ProviderData.RestartRollbackCore.Sealed(created.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHLIB_SAVE_REJECTED", output);
             Close(client, output);
@@ -620,6 +622,7 @@ internal static class LibraryUpdateActions
             phase = "save";
             var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN", path);
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "PCBDOC_SAVE_REJECTED", path);
             phase = "close";

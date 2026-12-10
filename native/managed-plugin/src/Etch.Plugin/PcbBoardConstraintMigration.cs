@@ -187,7 +187,10 @@ internal static class PcbBoardConstraintMigration
                     trail["after_constraint_manager_save"] = ProjectModified(project);
                     phase = "save-board";
                     if (IClientHelper.GetDocumentByPath(client, path) is { } doc && doc.GetModified())
-                        { doc.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+                        {
+                            PcbPreSave.Clear(doc);
+                            doc.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved();
+                        }
                     Pump(500, policy);
                     if (IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true)
                         throw new ApiException(422, "PCBDOC_SAVE_FAILED", path);
@@ -360,6 +363,7 @@ internal static class PcbBoardConstraintMigration
     {
         if (IProjectHelper.DM_ServerDocument(project) is not { } document || !document.GetModified())
             return;
+        PcbPreSave.Clear(document);
         { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         Pump(500, policy);
         if (document.GetModified())

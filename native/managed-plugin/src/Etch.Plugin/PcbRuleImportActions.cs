@@ -120,6 +120,7 @@ internal static class PcbRuleImportActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
+                PcbPreSave.Clear(document);
                 if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave(""))) throw new ApiException(422, "NATIVE_SAVE_FAILED", path);
             }
             EtchSelfWriteGuard.Note(path);

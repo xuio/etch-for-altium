@@ -463,6 +463,7 @@ internal static class PcbActions
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             ClosePcbPath(client, path);
             var clearedDocument = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", path);
@@ -623,6 +624,7 @@ internal static class PcbActions
             server.PostProcess();
             preprocessed = false;
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             // Discard the live object graph and require persistence to survive
             // an actual Altium close/reopen before accepting the mutation.
@@ -834,6 +836,7 @@ internal static class PcbActions
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             ClosePcbPath(client, path);
             var reopened = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(500, "PCBDOC_REOPEN_FAILED", path);

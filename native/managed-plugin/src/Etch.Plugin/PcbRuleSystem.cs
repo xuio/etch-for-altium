@@ -705,6 +705,7 @@ internal static class PcbRuleSystem
     {
         if (IProjectHelper.DM_ServerDocument(project) is not { } document || !document.GetModified())
             return;
+        PcbPreSave.Clear(document);
         { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         if (document.GetModified())
             throw new ApiException(422, "PROJECT_SAVE_FAILED", projectPath);
@@ -851,6 +852,7 @@ internal static class PcbRuleSystem
         var shaBefore = Sha256(projectPath);
         var modifiedBefore = server.GetModified();
         server.SetModified(true);
+        PcbPreSave.Clear(server);
         var saved = Etch.ProviderData.RestartRollbackCore.Sealed(server.DoSafeFileSave(""));
         var modifiedAfter = server.GetModified();
         var shaAfter = Sha256(projectPath);
@@ -1413,7 +1415,10 @@ internal static class PcbRuleSystem
             returned = ((RT_ClientServerInterface.IDXPProject)(object)project).DM_MigrateToConstraintManagerFlow();
             foreach (var path in pcbs)
                 if (IClientHelper.GetDocumentByPath(client, path) is { } doc && doc.GetModified())
-                    { doc.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+                    {
+                        PcbPreSave.Clear(doc);
+                        doc.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved();
+                    }
             if (project is WS_Interfaces.IWSM_Project wsm)
                 wsm.Save();
         }

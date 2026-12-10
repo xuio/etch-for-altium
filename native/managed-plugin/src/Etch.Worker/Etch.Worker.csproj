@@ -196,6 +196,7 @@
     <Compile Include="..\Etch.Plugin\PinTerminalSources.cs" Link="PinTerminalSources.cs" />
     <Compile Include="..\Etch.Plugin\SymbolPlacementActions.cs" Link="SymbolPlacementActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbAdvancedActions.cs" Link="PcbAdvancedActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbPreSave.cs" Link="PcbPreSave.cs" />
     <Compile Include="..\Etch.Plugin\PcbConstructionActions.cs" Link="PcbConstructionActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbDrillActions.cs" Link="PcbDrillActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbHoleActions.cs" Link="PcbHoleActions.cs" />

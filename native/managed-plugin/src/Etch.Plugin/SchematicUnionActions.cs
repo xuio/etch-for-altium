@@ -123,6 +123,7 @@ internal static class SchematicUnionActions
                 binding!.Set(assignment.To);
             phase = "save";
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
             if (faultAfter == "save")

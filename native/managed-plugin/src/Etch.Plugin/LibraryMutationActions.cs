@@ -503,6 +503,7 @@ internal static class LibraryMutationActions
         }
         finally { server.PostProcess(); }
         document.SetModified(true);
+        PcbPreSave.Clear(document);
         { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         return components.Length;
     }
@@ -515,6 +516,7 @@ internal static class LibraryMutationActions
         try { client.StartServer("SCH"); } catch (Exception) { /* already running; OpenNewDocument reports a real failure */ }
         var created = IClientHelper.OpenNewDocument(client, "SCHLIB", Path.GetFileName(path), path, false) ?? throw new ApiException(422, "SCHLIB_CREATE_FAILED", path);
         created.SetModified(true);
+        PcbPreSave.Clear(created);
         if (!created.DoSafeChangeFileNameAndSave(path, ""))
             throw new ApiException(422, "SCHLIB_SAVE_REJECTED", path, new
             {
@@ -547,6 +549,7 @@ internal static class LibraryMutationActions
         using (Etch.ProviderData.EtchSelfWriteGuard.BeginSelfSave())
         {
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         }
         Etch.ProviderData.EtchSelfWriteGuard.Note(path);

@@ -81,6 +81,7 @@ internal static class DbLibCreateActions
                 steps.Add(new { call = "ExportNewRecordFromIntLib", count = results.Count, returned = results });
             }
             created.SetModified(true);
+            PcbPreSave.Clear(created);
             if (!created.DoSafeChangeFileNameAndSave(path, ""))
                 throw new ApiException(422, "DBLIB_CREATE_SAVE_REJECTED", path, new { kind, native_filename = created.GetFileName() });
             if (!File.Exists(path) || new FileInfo(path).Length == 0)

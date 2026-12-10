@@ -1728,6 +1728,7 @@ internal static class IpcFootprintActions
         }
         finally { server.PostProcess(); }
         document.SetModified(true);
+        PcbPreSave.Clear(document);
         { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         IClientHelper.CloseDocument(client, document);
     }

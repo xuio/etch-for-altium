@@ -91,6 +91,7 @@ internal static class LibraryTransferActions
                 preprocessed = false;
             }
             open.Destination.SetModified(true);
+            PcbPreSave.Clear(open.Destination);
             { open.Destination.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, request.DestinationPath);
             var reopened = IClientHelper.OpenDocument(client, request.Kind.ToUpperInvariant(), request.DestinationPath) ?? throw new ApiException(422, "LIBRARY_TRANSFER_REOPEN_FAILED", request.DestinationPath);

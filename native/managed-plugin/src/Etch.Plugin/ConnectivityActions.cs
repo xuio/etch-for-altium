@@ -407,6 +407,7 @@ internal static class ConnectivityActions
             catch { if (preprocessed) server.PostProcess(); throw; }
             phase = "save";
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "close";
             Close(client, path);

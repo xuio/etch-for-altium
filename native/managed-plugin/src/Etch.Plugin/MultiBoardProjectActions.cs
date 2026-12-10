@@ -283,6 +283,7 @@ internal static class MultiBoardProjectActions
         var document = IProjectHelper.DM_ServerDocument(project) ?? IClientHelper.GetDocumentByPath(client, temporary)
             ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", temporary);
         document.SetModified(true);
+        PcbPreSave.Clear(document);
         if (!document.DoSafeChangeFileNameAndSave(projectPath, ""))
         {
             var name = document.GetFileName();
@@ -356,6 +357,7 @@ internal static class NativeNewDocument
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var created = IClientHelper.OpenNewDocument(client, kind, Path.GetFileName(path), path, false) ?? throw new ApiException(422, "NATIVE_NEW_DOCUMENT_FAILED", path, new { kind });
         created.SetModified(true);
+        PcbPreSave.Clear(created);
         if (!created.DoSafeChangeFileNameAndSave(path, ""))
             throw new ApiException(422, "NATIVE_NEW_DOCUMENT_SAVE_REJECTED", path, new { kind, native_filename = created.GetFileName() });
         if (!File.Exists(path) || new FileInfo(path).Length == 0)

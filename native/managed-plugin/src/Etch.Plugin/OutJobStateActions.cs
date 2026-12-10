@@ -96,6 +96,7 @@ internal static class OutJobStateActions
             Stamp(journalPath, journal);
             ApplyResources(model, desired, observed, operations, () => Fault(ref setters, faultAfter));
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, input.Path);
             _ = IClientHelper.OpenDocument(client, "OUTPUTJOB", input.Path) ?? throw new ApiException(422, "OUTJOB_REOPEN_FAILED", input.Path);

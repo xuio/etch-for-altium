@@ -366,6 +366,7 @@ internal static class DesignPcbStateActions
                     reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys);
             var profSave = Prof.Span("design_pcb.save_reopen");
             document.SetModified(true);
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, input.Path);
             _ = IClientHelper.OpenDocument(client, "PCB", input.Path) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", input.Path);

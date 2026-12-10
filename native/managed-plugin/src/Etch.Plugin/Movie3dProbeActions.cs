@@ -40,6 +40,7 @@ internal static class Movie3dProbeActions
         var saved = false;
         if (save && modifiedAfter)
         {
+            PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             saved = true;
         }

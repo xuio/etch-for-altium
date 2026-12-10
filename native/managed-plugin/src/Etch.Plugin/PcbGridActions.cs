@@ -83,6 +83,7 @@ internal static class PcbGridActions
             phase = "save";
             context.Board.SetState_DocumentHasChanged();
             context.Document.SetModified(true);
+            PcbPreSave.Clear(context.Document);
             { context.Document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "readback";
             var readback = Snapshot(context.Path, context.Board);

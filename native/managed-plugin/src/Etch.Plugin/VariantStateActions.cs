@@ -131,6 +131,7 @@ internal static class VariantStateActions
             Stamp(journalPath, journal);
             var currentBefore = ApplyResources(project, desired, operations, () => Fault(ref setters, faultAfter)).UniqueId;
             projectDocument.SetModified(true);
+            PcbPreSave.Clear(projectDocument);
             { projectDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             SaveFault(faultAfter);
             CloseProject(input.ProjectPath);

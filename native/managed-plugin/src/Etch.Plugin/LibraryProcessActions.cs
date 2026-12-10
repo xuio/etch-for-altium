@@ -488,6 +488,7 @@ internal static class LibraryProcessActions
         var events = DispatchWithPolicy(client, "library.make_from_board", process, "AddLibraryToProject=False", []);
         var created = IClientHelper.GetDocumentByPath(client, output)
             ?? throw new ApiException(422, "MAKE_LIBRARY_NOT_CREATED", "Altium returned without opening the new library.", new { output_path = output, dialogs = Dialogs(events) });
+        PcbPreSave.Clear(created);
         { created.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         var saved = !created.GetModified();
         CloseDiscarding(client, output);
