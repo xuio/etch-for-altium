@@ -61,18 +61,17 @@ def test_census_detail_reads_every_signal_harness_getter_through_the_helper():
         assert f'SignalHarnessRead(readErrors, "{getter}"' in primitive, getter
 
 
-def test_harness_type_reads_one_native_route_and_names_both_failed_routes_when_absent():
+def test_harness_type_reads_the_stored_record_and_never_the_deriving_getter():
+    # INSPECT-DIRTY2: GetState_HarnessType infers a missing type and stores it, which dirtied MCU in a read-only
+    # inspect (INSPECT-DIRTY, par6 SH239). The type comes from the ExportToParameters record; no getter is called.
     body = _body(SCHEMATIC, "internal static (string? Type, string? Source, string? Absent) SignalHarnessType(")
-    first = body.index('SignalHarnessRead(errors, "ISchSignalHarness.GetState_HarnessType", () => (Ok: true, Value: signal.GetState_HarnessType()))')
-    # The IHarnessTypeHolder route failed live and a COM type test cannot select it: no type test, no call.
-    assert "IHarnessTypeHolder" not in body.replace("HarnessTypeHolderLiveFailure", "")
-    assert first < body.index("errors.Add(HarnessTypeHolderLiveFailure);")
-    assert 'return (null, null, string.Join("; ", errors));' in body
-    assert 'HarnessTypeHolderLiveFailure = "IHarnessTypeHolder.GetState_HarnessType: failed live (COMException 0x00000000' in SCHEMATIC
+    assert "GetState_HarnessType" not in body and "IHarnessTypeHolder" not in body
+    assert 'SignalHarnessRead(errors, "ExportToParameters", () => (string?)value.ExportToParameters())' in body
+    assert "Etch.ProviderData.SignalHarnessRecord.StoredType(record)" in body
     detail = _body(SCHEMATIC, "private static object SignalHarnessDetail(")
     assert "harness_type_source = harnessType.Source" in detail and "harness_type_absent = harnessType.Absent" in detail
     encoder = _body(STATE, "private static JsonObject? EncodeDocumentKind(")
-    assert "SchematicActions.SignalHarnessType(signal)" in encoder
+    assert "SchematicActions.SignalHarnessType((SCH.ISch_BasicContainer)value)" in encoder
     assert 'if (harnessType.Absent is not null)' in encoder
 
 

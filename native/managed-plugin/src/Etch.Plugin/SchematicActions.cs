@@ -1084,7 +1084,7 @@ internal static class SchematicActions
             throw new ApiException(409, "SIGNAL_HARNESS_INTERFACE_UNAVAILABLE", "Native signal harness does not implement the typed SCHInterfaces interface.");
         var vertices = SignalHarnessVertices(signal, readErrors).Select(vertex => new { X = vertex.X, Y = vertex.Y }).ToArray();
         var lineWidth = SignalHarnessRead(readErrors, "GetState_LineWidth", () => (int?)signal.GetState_LineWidth());
-        var harnessType = SignalHarnessType(signal);
+        var harnessType = SignalHarnessType(value);
         return new
         {
             kind = "signal-harness",
@@ -1097,21 +1097,18 @@ internal static class SchematicActions
         };
     }
 
-    // Harness type of a signal harness. SCHInterfaces.ISchSignalHarness.GetState_HarnessType threw 0x8000FFFF
-    // E_UNEXPECTED on a freshly applied sheet (SCH-HARNESS-READ1, par4 B2e). The SDK IHarnessTypeHolder getter
-    // failed live there too (COMException 0x00000000) and is not tried: a C# type test on a COM object always
-    // succeeds, so it cannot pick the route. When the getter fails, the type is absent and the reason names both
-    // failed routes (AD infers a signal harness's type from its connector on compile; the create path sets none).
-    internal const string HarnessTypeHolderLiveFailure = "IHarnessTypeHolder.GetState_HarnessType: failed live (COMException 0x00000000, SCH-HARNESS-READ1), not tried";
-
-    internal static (string? Type, string? Source, string? Absent) SignalHarnessType(SCHInterfaces.ISchSignalHarness signal)
+    // Harness type of a signal harness, read from what the file STORES (INSPECT-DIRTY2). The getters are not called:
+    // ISchSignalHarness.GetState_HarnessType threw E_UNEXPECTED on a freshly applied sheet (SCH-HARNESS-READ1) and,
+    // when no type is stored, infers one from the connector and stores it in memory, which set MCU's modified flag
+    // in a read-only schematic.inspect (INSPECT-DIRTY, par6 SH239). The IHarnessTypeHolder getter failed live too
+    // (COMException 0x00000000). A record without the field reports the type absent ("not stored").
+    internal static (string? Type, string? Source, string? Absent) SignalHarnessType(SCH.ISch_BasicContainer value)
     {
         var errors = new List<string>();
-        var typed = SignalHarnessRead(errors, "ISchSignalHarness.GetState_HarnessType", () => (Ok: true, Value: signal.GetState_HarnessType()));
-        if (typed.Ok)
-            return (typed.Value, "ISchSignalHarness.GetState_HarnessType", null);
-        errors.Add(HarnessTypeHolderLiveFailure);
-        return (null, null, string.Join("; ", errors));
+        var record = SignalHarnessRead(errors, "ExportToParameters", () => (string?)value.ExportToParameters());
+        if (errors.Count > 0)
+            return (null, null, "not read: " + string.Join("; ", errors));
+        return Etch.ProviderData.SignalHarnessRecord.StoredType(record);
     }
 
     // Vertices 1..count; a failing count or vertex read is recorded once and ends the list there.

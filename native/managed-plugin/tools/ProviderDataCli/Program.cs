@@ -1752,6 +1752,8 @@ static int Run(string[] args)
                         "refusal" => (JsonNode?)ReadOnlyFlagsCore.Refusal(S("hash_before"), S("hash_after"), S("fingerprint_before"), S("fingerprint_after")),
                         "restore_allowed" => ReadOnlyFlagsCore.RestoreAllowed(S("action")),
                         "flag_probe" => FlagProbeSamples.FlagProbeCase(c),
+                        "harness_record_type" => Etch.ProviderData.SignalHarnessRecord.StoredType(S("record")) is var h
+                            ? new JsonObject { ["type"] = h.Type, ["source"] = h.Source, ["absent"] = h.Absent } : null,
                         "without_derived_extent" => ReadOnlyFlagsCore.WithoutDerivedExtent(S("line")!),
                         "drc_read_flag" => ReadOnlyFlagsCore.DrcReadFlagOutcome(c["initially_modified"]!.GetValue<bool>(), c["modified_now"]!.GetValue<bool>(),
                             c["opened_by_action"]!.GetValue<bool>(), S("refusal")),

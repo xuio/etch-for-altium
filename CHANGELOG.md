@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `schematic.inspect` and the schematic state encoder read a signal harness's type from its stored record
+  (`ExportToParameters` field `HarnessType`) and no longer call `GetState_HarnessType`, which inferred a missing type
+  and set the sheet's modified flag. A harness with no stored type reports `harness_type` null and
+  `harness_type_absent` "not stored: ..." (INSPECT-DIRTY2).
 - `schematic.inspect` names where a read dirtied the sheet (INSPECT-DIRTY): a `READ_ONLY_INSPECTION_MUTATED_FILE`
   error now carries `details.evidence.first_modified_flag_step` (primitive index, object id, getter step, last clean
   step). Live it pointed at the signal-harness type getter on a sheet whose harness type was not yet stored.
