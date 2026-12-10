@@ -211,7 +211,6 @@ def pcb_components_rotation_apply(
     path: str,
     plan: dict[str, Any],
     drc: bool = True,
-    fault_after: str = ...,
 ) -> dict[str, Any]:
     """Apply a pcb.components.rotation.plan exactly: rotate the parts in one native transaction, safe-save, reopen and..."""
 
