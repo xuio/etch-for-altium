@@ -1638,6 +1638,18 @@
       }
     },
     {
+      "action": "library.pvlib.inspect",
+      "description": "Inspect a .PvLib pad/via library: templates with kind, sizes, revision and a content hash; read-only.",
+      "effect": "read",
+      "family": "pcb-construction",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "library.recover",
       "description": "Inspect or roll back interrupted whole-library transactions using durable staging and backup journals.",
       "effect": "write-design",
@@ -3406,6 +3418,19 @@
         "mode": "value",
         "nets": "value",
         "objects": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.padvia_links.inspect",
+      "description": "Inspect pad/via template links: linked, unlinked, out_of_date, missing_template per pad and via; read-only.",
+      "effect": "read",
+      "family": "pcb-construction",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "limit": "value",
         "path": "design-doc"
       }
     },

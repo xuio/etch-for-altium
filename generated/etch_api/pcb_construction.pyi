@@ -1,8 +1,13 @@
-"""etch API stubs, family pcb_construction (11 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb_construction (13 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
 from typing import Any, Literal
+
+
+# library.pvlib.inspect  effect=read
+def library_pvlib_inspect(*, path: str, artifact_path: str = ...) -> dict[str, Any]:
+    """Inspect a .PvLib pad/via library: templates with kind, sizes, revision and a content hash; read-only."""
 
 
 # pcb.board_regions.apply  effect=write-design
@@ -63,6 +68,11 @@ def pcb_drill_pairs_inspect(*, path: str, artifact_path: str = ...) -> dict[str,
 # pcb.holes.inspect  effect=read
 def pcb_holes_inspect(*, path: str, artifact_path: str = ...) -> dict[str, Any]:
     """Inspect per-hole back drilling (stop layers, unused stubs, oversize), counterholes on pads and vias, and the..."""
+
+
+# pcb.padvia_links.inspect  effect=read
+def pcb_padvia_links_inspect(*, path: str, artifact_path: str = ..., limit: int = 200) -> dict[str, Any]:
+    """Inspect pad/via template links: linked, unlinked, out_of_date, missing_template per pad and via; read-only."""
 
 
 # pcb.via_types.apply  effect=write-design
