@@ -371,6 +371,8 @@ internal static class ManagedActions
         "pcb.placement.plan" => PcbPlacementActions.Plan(client, parameters),
         "pcb.groups.derive" => PcbGroupActions.Derive(client, parameters),
         "pcb.groups.plan" => PcbGroupActions.Plan(client, parameters),
+        "pcb.components.rotation.plan" => PcbComponentRotationActions.Plan(client, parameters),
+        "pcb.components.rotation.apply" => PcbComponentRotationActions.Apply(client, parameters),
         "pcb.groups.apply" => PcbGroupActions.Apply(client, parameters),
         "pcb.groups.move" => PcbGroupActions.Move(client, parameters),
         "pcb.silkscreen.apply" => PcbBoardFinishActions.SilkscreenApply(client, parameters),

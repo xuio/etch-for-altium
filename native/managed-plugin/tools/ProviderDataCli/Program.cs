@@ -1488,6 +1488,12 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "components-rotation-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{Console.WriteLine(RotationCore.Plan(raw).ToJsonString());return 0;}
+                catch(RotationCore.RotationException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
             case "groups-derive":
             case "groups-plan":
             {

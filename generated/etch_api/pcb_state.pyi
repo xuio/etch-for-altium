@@ -1,4 +1,4 @@
-"""etch API stubs, family pcb_state (24 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb_state (26 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -202,6 +202,30 @@ def pcb_component_primitives_inspect(
 # pcb.components.inspect  effect=read
 def pcb_components_inspect(*, path: str, artifact_path: str = ..., designators: list[Any] = ...) -> dict[str, Any]:
     """Inspect exact native component XY, microdegree rotation, side, lock, stable source correlation and containing-room..."""
+
+
+# pcb.components.rotation.apply  effect=write-design
+def pcb_components_rotation_apply(
+    *,
+    expected_sha256: str,
+    path: str,
+    plan: dict[str, Any],
+    drc: bool = True,
+    fault_after: str = ...,
+) -> dict[str, Any]:
+    """Apply a pcb.components.rotation.plan exactly: rotate the parts in one native transaction, safe-save, reopen and..."""
+
+
+# pcb.components.rotation.plan  effect=read
+def pcb_components_rotation_plan(
+    *,
+    path: str,
+    designators: list[str] = ...,
+    objective: str = ...,
+    selection: bool = False,
+    steps: int = ...,
+) -> dict[str, Any]:
+    """Optimize Selected Rotations: read-only hash-bound plan turning named or selected parts (steps 90 or 45 degrees) to..."""
 
 
 # pcb.components.validate_placement  effect=write-design

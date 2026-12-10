@@ -7,6 +7,13 @@ which always share one version number.
 
 ### Added
 
+- `pcb.components.rotation.plan` / `pcb.components.rotation.apply` (Altium's Optimize Selected Rotations): turn
+  named or selected PCB parts in steps of 90 or 45 degrees to the rotation with the shortest ratsnest length (sum
+  over the part's netted pins of the distance to the nearest same-net pin on another part); ties keep the current
+  rotation and parts are revisited until stable, so a re-plan after apply is empty. The plan is read-only and
+  hash-bound (SDK-free `RotationCore`, ProviderDataCli `components-rotation-plan`); apply checks the plan and file
+  hashes, refuses locked parts, writes all rotations in one native transaction, safe-saves, reopens, reads every
+  pose back and returns a before/after receipt; any failure restores the file byte for byte. Live proof pending.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
