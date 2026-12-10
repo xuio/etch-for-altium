@@ -30,7 +30,6 @@ public static class OutputFamilyCore
     private const string Files = "Generate Files";
     private const string Folder = "Folder Structure";
     private const string Pdf = "PDF";
-    private const string FormatUntyped = "the export format is chosen in Altium's properties form and is not a typed etch parameter (format is refused until a live readback shows a readable native parameter; see stored_parameters in the apply reply); a new output runs with Altium's default format";
 
     // Altium's stock "Test Points For Assembly" record (CSV, imperial, both sides).
     public const string TestPointRecord = "AssyAdjacencyDistance=250000|AssyGenerateCSVFormat=True|AssyGenerateIPCFormat=False|AssyGenerateSpreadSheetFormat=False|AssyGenerateTextFormat=False|AssyOriginPosition=Relative|AssyOutlineLayer=56|AssyOutputAdjancencies=False|AssyOutputBoardOutline=False|AssyOutputTraces=False|AssyReportBottomLayerTestpoints=True|AssyReportTopLayerTestpoints=True|AssyUnits=Imperial|Record=TestPointView";
@@ -111,12 +110,10 @@ public static class OutputFamilyCore
         new("mcad", "idf", "Export", "ExportIDF", "Export IDF", "pcb", Files, Folder),
         new("mcad", "dxf", "Export", "AutoCAD dwg/dxf PCB", "AutoCAD dwg/dxf File PCB", "pcb", Files, Folder, Aliases: ["AutoCAD PCB"]),
 
-        // Altium's Universal Exporter (UniExporterPCBSaveAS.OUT / UniExporterSCHSaveAs.OUT, OUT_UniExporter, properties
-        // form), the only OutJob route to P-CAD ASCII, PADS Logic, HyperLynx, Specctra and the other Save As formats.
-        // Altium reads both new outputs back as generator "Universal Exporter" (live readback).
+        // Save As/Export PCB / Schematic (Altium's Universal Exporter, UniExporterPCBSaveAS.OUT / UniExporterSCHSaveAs.OUT)
+        // are not offered: a new one stores no export format (Altium's properties form chooses it), and run live it
+        // generated no file and raised a native error (see NotRunnable).
         // Ansys EDB (OUT_AnsysEDB) is not offered: run live it opened a modal "Select Folder" window (see NotRunnable).
-        new("export", "save-as-export-pcb", "Export", "Save As/Export PCB", "Save As/Export PCB", "pcb", Files, Folder, Aliases: ["Universal Exporter"], Untyped: FormatUntyped, ReadbackParameters: true),
-        new("export", "save-as-export-schematic", "Export", "Save As/Export Schematic", "Save As/Export Schematic", "project", Files, Folder, Aliases: ["Universal Exporter"], Untyped: FormatUntyped, ReadbackParameters: true),
     ];
 
     public static readonly string[] Families = Members.Select(member => member.Family).Distinct().ToArray();
@@ -124,6 +121,7 @@ public static class OutputFamilyCore
     /// <summary>The member of a family entry, or an error code with the supported types.</summary>
     public static (Member? Member, string? Error, string[] Supported) Resolve(string family, string? type)
     {
+        if (NotRunnableMessage(family, type) is not null) return (null, "OUTJOB_OUTPUT_NOT_RUNNABLE", []);
         var members = Members.Where(member => member.Family == family).ToArray();
         if (members.Length == 0) return (null, "OUTPUT_KIND_UNSUPPORTED", Families);
         if (string.IsNullOrWhiteSpace(type)) return (null, "OUTPUT_TYPE_REQUIRED", members.Select(member => member.Type).ToArray());
@@ -221,6 +219,7 @@ public static class OutputFamilyCore
     public sealed record StoredParameter(string Name, int Length, SortedDictionary<string, string> Fields, string? Text, bool Truncated);
 
     private const string ErrorBox = "raised a blocking Altium Error message box live";
+    private const string SaveAsExport = "stores no export format (Altium's properties form chooses it): run live it generated no file (Status Report \"Files Generated : 0\") and raised a native error";
     private const string GostBom = "failed live in Altium's output batch with COMException \"Interface not supported\"";
 
     /// <summary>An output <c>outjob.run</c> never runs: its etch type and why (what the output did when run live).</summary>
@@ -235,8 +234,18 @@ public static class OutputFamilyCore
         ["PDF3D"] = new("pdf3d", ErrorBox),
         ["GOSTBOM"] = new("gost-bom", GostBom),
         ["GOST BOM"] = new("gost-bom", GostBom),
+        ["Save As/Export PCB"] = new("save-as-export-pcb", SaveAsExport),
+        ["Save As/Export Schematic"] = new("save-as-export-schematic", SaveAsExport),
         ["AnsysEDB"] = new("ansys-edb", "opened Altium's modal \"Select Folder\" window live, which blocks an unattended run"),
     };
+
+    /// <summary>Why plan/apply refuse <paramref name="family"/>/<paramref name="type"/> when the type is a
+    /// <see cref="NotRunnable"/> output (any family), else null.</summary>
+    public static string? NotRunnableMessage(string family, string? type) =>
+        string.IsNullOrWhiteSpace(type) ? null
+        : NotRunnable.Values.FirstOrDefault(item => item.Type.Equals(type.Trim(), StringComparison.OrdinalIgnoreCase)) is { } hit
+            ? $"{family}/{hit.Type} is not offered because outjob.run never runs it: it {hit.Reason}."
+            : null;
 
     /// <summary>One <see cref="NotRunnable"/> output found in a container: its OutJob index, name, native type, etch type and reason.</summary>
     public sealed record BlockedOutput(int Index, string Name, string NativeType, string Type, string Reason);

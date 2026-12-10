@@ -468,6 +468,8 @@ internal static class OutJobOutputsActions
             else
             {
                 var (resolved, error, supported) = Etch.ProviderData.OutputFamilyCore.Resolve(kind, JsonFields.String(item, "type"));
+                if (error == "OUTJOB_OUTPUT_NOT_RUNNABLE")
+                    throw new ApiException(400, error, Etch.ProviderData.OutputFamilyCore.NotRunnableMessage(kind, JsonFields.String(item, "type"))!, new { type = JsonFields.String(item, "type") });
                 if (resolved is null) throw new ApiException(400, error!, kind, new { supported = error == "OUTPUT_KIND_UNSUPPORTED" ? Presets.Select(value => value.Kind).Concat(supported).ToArray() : supported });
                 member = resolved;
                 preset = FamilyPreset(member);

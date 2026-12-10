@@ -5297,17 +5297,11 @@ supported ones.
   back as `ExportSTEP` and a DXF output as `AutoCAD PCB`; both count as the same generator. `pcb.export` with
   `format` `parasolid`, `vrml` or `idf` plus `project_path`, `outjob_path`, `output_directory` and `output_medium` runs
   such an OutJob (`dxf` keeps its own route with a DXF readback).
-- `export` (2, container `Folder Structure`): `save-as-export-pcb` (`Save As/Export PCB`, the board) and
-  `save-as-export-schematic` (`Save As/Export Schematic`, the project). Altium reads both back as generator
-  `Universal Exporter`, which counts as the same output. They take
-  no settings: a new output runs with Altium's defaults, and any `settings` entry fails with 400
-  `OUTPUT_SETTINGS_NOT_TYPED` naming the refused keys and the reason. The Save As/Export format (P-CAD ASCII, PADS
-  Logic, HyperLynx, Specctra, ...) is chosen in Altium's properties form and is not a typed parameter: `format` is
-  refused until a live readback shows that Altium stores it as a readable native parameter. To show how it is stored,
-  the apply readback of the two Save As/Export outputs carries `stored_parameters` (per outputer parameter: `name`,
-  `length`, the first 40 `key=value` `fields` with values cut to 120 characters, or `text` for a value without
-  fields, and `truncated`); live, a new Universal Exporter output stores no parameters. Not offered: GOST BOM
-  (`GOSTBOM`) and Ansys EDB (`AnsysEDB`); `outjob.run` refuses a container holding either (below).
+- Not offered (refused by plan/apply with 400 `OUTJOB_OUTPUT_NOT_RUNNABLE`, the message naming the reason,
+  `details.type` the requested type): `save-as-export-pcb` and `save-as-export-schematic` (`Save As/Export PCB` /
+  `Save As/Export Schematic`, Altium's Universal Exporter: a new one stores no export format, and run live it
+  generated no file and raised a native error), `gost-bom` (`GOSTBOM`) and `ansys-edb` (`AnsysEDB`). `outjob.run`
+  refuses a container holding any of them, also one an existing Altium OutJob already carries (below).
 
 Not offered: the board stack report and BOM checks (Altium 26.12's outputer factory refuses both registrations;
 `bom.validate` covers the BOM checks), and two outputs Altium accepts but that wrote no file live (`Files Generated: 0`

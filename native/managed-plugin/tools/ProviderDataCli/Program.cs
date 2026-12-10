@@ -526,7 +526,8 @@ static int Run(string[] args)
                 foreach (var item in spec["cases"] as JsonArray ?? [])
                 {
                     var (member, error, supported) = OutputFamilyCore.Resolve(item!["family"]!.GetValue<string>(), item["type"]?.GetValue<string>());
-                    var row = new JsonObject { ["error"] = error, ["supported"] = new JsonArray(supported.Select(value => (JsonNode?)value).ToArray()) };
+                    var row = new JsonObject { ["error"] = error, ["supported"] = new JsonArray(supported.Select(value => (JsonNode?)value).ToArray()),
+                        ["message"] = OutputFamilyCore.NotRunnableMessage(item["family"]!.GetValue<string>(), item["type"]?.GetValue<string>()) };
                     if (member is not null)
                     {
                         var settings = new Dictionary<string, object>(StringComparer.Ordinal);

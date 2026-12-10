@@ -21,6 +21,10 @@ which always share one version number.
   longer offered: run live, GOST BOM failed with COMException "Interface not supported" and Ansys EDB opened a modal
   "Select Folder" window; `outjob.run` refuses a container holding either with `OUTJOB_OUTPUT_NOT_RUNNABLE`, whose
   `details.outputs` now carry a `reason` per output.
+- Fixed (OUTJOB-KINDS-FIX1, live finding): `save-as-export-pcb`/`-schematic` are no longer offered: a new Save As/Export
+  output stores no export format, and run live it generated no file ("Files Generated : 0") and raised a native
+  error. `outjob.outputs.plan`/`apply` now refuse any not-runnable type (these two, `gost-bom`, `ansys-edb`) with 400
+  `OUTJOB_OUTPUT_NOT_RUNNABLE` naming the reason, and `outjob.run` refuses a container holding a Save As/Export output.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
