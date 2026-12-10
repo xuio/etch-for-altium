@@ -164,7 +164,7 @@ CONVERT = (ROOT / "native/managed-plugin/src/Etch.Plugin/PcbConvertActions.cs").
 def test_convert_names_its_source_by_unique_id_or_guid_everywhere() -> None:
     # plan (Effect) and apply (Execute) resolve the source through FindSource; every operation kind accepts "guid".
     assert CONVERT.count("FindSource(board, objects, op)") == 2
-    assert CONVERT.count('"unique_id", "guid", "fingerprint"') == 3
+    assert CONVERT.count('"unique_id", "guid", "fingerprint"') == 4  # pad-to-via, via-to-pad, outline, explode-*
     assert "locator.fingerprint_sha256 == sourceRef.Value" in CONVERT and '"geo:" + GeoKey(source)' in CONVERT
     assert "NetEditRulesCore.Source(" in CONVERT and "PRIMITIVE_ID_AMBIGUOUS" in CONVERT
 
@@ -322,3 +322,168 @@ def test_apply_refuses_free_shape_assignments_before_any_write() -> None:
     assert apply.index("RefuseFreeShapeAssignments(plannedEffects);") < apply.index('status = "unchanged"') < apply.index("var backup = Backup(path);")
     refuse = conn[conn.index("private static void RefuseFreeShapeAssignments("):conn.index("private static bool NoChangeEffect(")]
     assert '"ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED"' in refuse and '"unsupported_free_shape", "assignments"' in refuse
+
+
+def test_convert_explode_source_refuses_wrong_kind_locked_and_empty(tmp_path: Path) -> None:
+    def source(kind, family, locked=False, children=3):
+        return rules(tmp_path, {"op": "explode-source", "kind": kind, "family": family, "locked": locked, "children": children})
+    assert source("explode-component", "eComponentObject") == {"group": "component"}
+    assert source("explode-polygon", "ePolyObject") == {"group": "polygon"}
+    assert source("explode-component", "ePolyObject") == {"error": "CONVERT_SOURCE_KIND"}
+    assert source("explode-polygon", "eRegionObject") == {"error": "CONVERT_SOURCE_KIND"}
+    assert source("explode-component", "eComponentObject", locked=True) == {"error": "CONVERT_SOURCE_LOCKED"}
+    assert source("explode-polygon", "ePolyObject", children=0) == {"error": "CONVERT_GROUP_EMPTY"}
+    assert source("explode-region", "eRegionObject") == {"error": "CONVERT_OPERATION_UNKNOWN"}
+
+
+def test_convert_explode_readback_counts_freed_primitives_per_geometry_key(tmp_path: Path) -> None:
+    def missing(planned, before, after):
+        return rules(tmp_path, {"op": "explode-missing", "planned": planned, "before": before, "after": after})["missing"]
+    assert missing(["geo:a", "geo:a", "geo:b"], {}, {"geo:a": 2, "geo:b": 1}) == []
+    assert missing(["geo:a", "geo:a"], {"geo:a": 1}, {"geo:a": 2}) == ["geo:a"]  # a free twin existed before
+    assert missing(["geo:a", "geo:b"], {}, {"geo:a": 1}) == ["geo:b"]
+    assert missing([], {}, {}) == []
+
+
+def test_convert_explode_component_and_polygon_are_promoted_on_free_primitives() -> None:
+    effect = CONVERT[CONVERT.index("private static object Effect("):CONVERT.index("private static void Execute(")]
+    assert 'case "explode-component":' in effect and 'case "explode-polygon":' in effect
+    assert "NetEditRulesCore.ExplodeSource(" in effect and "freed = freed" in effect and "pour_style" in effect
+    default = effect[effect.index("default:"):]
+    assert 'StartsWith("explode"' not in default  # explode-* no longer CONVERT_OPERATION_NOT_PROMOTED
+    execute = CONVERT[CONVERT.index("private static void Execute("):]
+    assert ".FreePrimitives()" in execute and "CONVERT_EXPLODE_INCOMPLETE" in execute
+    # typed route only: no process command, no dialog policy (any modal fails closed through the global monitor)
+    assert "RunProcess" not in CONVERT and "GroupPrimitives" not in CONVERT and "ActionDialogPolicy" not in CONVERT
+    apply = CONVERT[CONVERT.index("internal static object Apply("):CONVERT.index("private sealed record Created(")]
+    assert "NetEditRulesCore.ExplodeMissing(" in apply and "freed_count" in apply and "CONVERT_READBACK_MISMATCH" in apply
+    assert apply.index("FreeKeyCounts(ConnectivityActions.Objects(board)") < apply.index("server.PreProcess();")
+    plan = CONVERT[CONVERT.index("internal static object Plan("):CONVERT.index("internal static object Apply(")]
+    assert "freed_count" in plan
+
+
+def test_convert_explode_window_fails_closed_through_the_global_monitor_with_class_and_title() -> None:
+    # explode-* runs no process command and starts no ActionDialogPolicy (an empty allow-list is invalid);
+    # a modal raised inside FreePrimitives is therefore an unknown window for the global monitor.
+    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
+    monitor = (plugin / "DialogPolicyMonitor.cs").read_text(encoding="utf-8")
+    dispatcher = (plugin / "MainThreadDispatcher.cs").read_text(encoding="utf-8")
+    assert "ActionDialogPolicy" not in CONVERT
+    # unknown blocking window -> incident receipt + hard stop carrying the raw class and the public title
+    assert 'Block("DIALOG_POLICY_UNKNOWN", receipt, fingerprint,' in monitor
+    block = monitor[monitor.index("private static void Block("):monitor.index("private static DialogIncidentSummary WriteIncident(")]
+    assert "Volatile.Write(ref _hardStop, 1);" in block
+    assert "_dispatcher?.EnterDialogHardStop(code, reason, receipt?.ReceiptPath, fingerprint?.ClassName," in block
+    assert "DialogPrivacy.PublicText(fingerprint.Title)" in block
+    # every queued job fails with dialog_class + dialog_title; the health event carries both
+    stop = dispatcher[dispatcher.index("internal void EnterDialogHardStop("):dispatcher.index("internal void SampleUiState(")]
+    assert '"health.dialog.operator_attention"' in stop and stop.count("dialog_class = dialogClass") == 2
+    assert stop.count("dialog_title = dialogTitle") == 2 and 'JobJournal.Persist(job, "failed")' in stop
+    # and no new job is admitted until the operator clears it
+    admit = dispatcher[dispatcher.index("private static ActionCapability AdmitAction("):]
+    assert admit.index('"DIALOG_OPERATOR_ATTENTION"') < admit.index("NativeProcessPolicy.RequireActionAllowed(")
+
+
+def test_convert_explode_polygon_uses_the_sdk_tobjectid_name() -> None:
+    # PCB.TObjectId names the polygon ePolyObject; "ePolygonObject" made the AltiumSurface check hide
+    # pcb.convert.* (CAPABILITY_NOT_PROMOTED, enum-member-missing) on par2.
+    core = (ROOT / "native/managed-plugin/src/Etch.ProviderData/NetEditRulesCore.cs").read_text(encoding="utf-8")
+    assert "ePolygonObject" not in CONVERT and "ePolygonObject" not in core
+    assert '"explode-polygon" => "ePolyObject"' in core and 'or "ePolyObject" ? GroupChildren(' in CONVERT
+
+
+def test_convert_explode_removes_the_group_only_if_free_primitives_left_it() -> None:
+    # Live par2 (job 49aad1a4): FreePrimitives then an unconditional RemovePCBObject of the component raised
+    # "Dead primitive is found in the connectivity graph". The group goes only if it is still on the board.
+    execute = CONVERT[CONVERT.index("private static void Execute("):CONVERT.index("private static (PCB.IPCB_Primitive? Source")]
+    explode = execute[execute.index('effect.TryGetProperty("freed"'):execute.index("var net = source.Internal_GetState_Net()")]
+    assert explode.index("var sourceUid = source.GetState_UniqueId();") < explode.index(".FreePrimitives()")
+    # the default route only (the typed-copy block above it removes the source on its own route)
+    explode = explode[explode.index('phase = kind + ":free-primitives";'):]
+    assert 'phase = kind + ":free-primitives";' in explode and 'phase = kind + ":remove-group";' in explode
+    assert explode.index("if (StillOnBoard(board, sourceUid, sourceKind))") < explode.index("board.RemovePCBObject(source);")
+    assert "catch (COMException)" not in explode  # a failed removal is an apply failure (rollback), never swallowed
+    assert "ref string phase" in execute
+
+
+def test_convert_apply_rollback_reopens_from_the_backup_without_touching_live_objects() -> None:
+    apply = CONVERT[CONVERT.index("internal static object Apply("):CONVERT.index("private sealed record Created(")]
+    # no PostProcess (connectivity rebuild over the live board) after a failed explode
+    assert 'catch { if (preprocessed && !phase.StartsWith("explode", StringComparison.Ordinal)) server.PostProcess(); throw; }' in apply
+    assert "RollbackFromBackup(client, path, backup, inputHash)" in apply
+    assert '"ROLLBACK_FAILED"' in apply and "error_type = error.GetType().Name, rollback_error = rollback.Message" in apply
+    rollback = CONVERT[CONVERT.index("private static string RollbackFromBackup("):]
+    rollback = rollback[:rollback.index("\n    }\n") + 6]
+    # close without save (modified flag cleared first), restore the backup bytes, hash-check, reopen, hash-check again
+    steps = ["SetModified(false)", "ConnectivityActions.Close(client, path)", "File.Copy(backup, path, true)",
+             "restored hash mismatch", "IClientHelper.OpenDocument(client, \"PCB\", path)", "reopened hash mismatch"]
+    positions = [rollback.index(s) for s in steps]
+    assert positions == sorted(positions)
+    assert "RemovePCBObject" not in rollback and "PostProcess" not in rollback and "AddPCBObject" not in rollback
+
+
+def test_convert_explode_altium_exception_makes_no_further_altium_call_and_reports_instance_unsafe() -> None:
+    # C06 ruling 10:44: after an Altium exception inside an explode (live par2 jobs 49aad1a4, 857f6c76: "Dead primitive",
+    # then an access violation in the rollback) the board gets no save, no close, no reopen.
+    apply = CONVERT[CONVERT.index("internal static object Apply("):CONVERT.index("private sealed record Created(")]
+    handler = apply[apply.index("catch (Exception error)"):]
+    floor = handler[:handler.index("string reopened;")]
+    assert 'phase.StartsWith("explode", StringComparison.Ordinal) && error is not ApiException' in floor
+    assert 'new ApiException(500, "PCB_EXPLODE_INSTANCE_UNSAFE"' in floor
+    for field in ("backup,", "input_sha256 = inputHash", "backup_sha256 = ConnectivityActions.HashFile(backup)",
+                  "file_sha256 = ConnectivityActions.HashFile(path)", "instance_restart_required = true", "saved = false", "route"):
+        assert field in floor, field
+    for call in ("RollbackFromBackup", "Close(", "OpenDocument", "DoSafeFileSave", "SetModified", "PostProcess", "GetDocumentByPath"):
+        assert call not in floor, call
+    assert handler.index("PCB_EXPLODE_INSTANCE_UNSAFE") < handler.index("RollbackFromBackup(client, path, backup, inputHash)")
+
+
+def test_instance_unsafe_worker_error_latches_the_host_hard_stop() -> None:
+    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
+    host = (plugin / "ReloadableWorkerHost.cs").read_text(encoding="utf-8")
+    decode = host[host.index("private static object Decode("):]
+    decode = decode[:decode.index("\n    }\n")]
+    assert 'code.EndsWith("_INSTANCE_UNSAFE", StringComparison.Ordinal)' in decode
+    assert decode.index("DialogPolicyMonitor.BlockInstanceUnsafe(code,") < decode.index("throw new ApiException(status, code, message, details);")
+    monitor = (plugin / "DialogPolicyMonitor.cs").read_text(encoding="utf-8")
+    assert "internal static void BlockInstanceUnsafe(string code, string reason) => Block(code, null, null, reason);" in monitor
+    block = monitor[monitor.index("private static void Block(string code,"):]
+    assert "Volatile.Write(ref _hardStop, 1);" in block[:block.index("\n    }\n")]
+    # the health gate reads the same latch (503 while latched)
+    assert "!DialogPolicyMonitor.HardStop" in (plugin / "ManagedHttpHost.cs").read_text(encoding="utf-8")
+
+
+def test_convert_explode_route_switch_is_one_internal_option() -> None:
+    apply = CONVERT[CONVERT.index("internal static object Apply("):CONVERT.index("private sealed record Created(")]
+    assert '"operations", "explode_route");' in apply and "var route = ExplodeRoute(parameters);" in apply
+    assert 'var wrap = route != "free-primitives-unwrapped";' in apply
+    assert "if (wrap) { server.PreProcess(); preprocessed = true; }" in apply and "if (wrap) server.PostProcess();" in apply
+    assert 'ExplodeRoutes = ["typed-copy", "free-primitives", "free-primitives-unwrapped"]' in CONVERT
+    assert '"CONVERT_EXPLODE_ROUTE_INVALID"' in CONVERT
+    execute = CONVERT[CONVERT.index("private static void Execute("):CONVERT.index("private static (PCB.IPCB_Primitive? Source")]
+    copy = execute[execute.index('if (route == "typed-copy")'):execute.index('phase = kind + ":free-primitives";')]
+    assert copy.index("var clone = (PCB.IPCB_Primitive)child.Internal_Replicate();") < copy.index("board.RemovePCBObject(source);")
+    # replicas are free (no component owner) and registered, else they vanish with the component (job 03b6f32d)
+    assert copy.index("SetState_Component(clone, null);") < copy.index("board.AddPCBObject(clone);") < copy.index("DispatchMessage(board, clone, null, 2, clone);") < copy.index("board.RemovePCBObject(source);")
+    assert "FreePrimitives" not in copy
+    assert 'phase = kind + ":free-primitives-check";' in execute
+
+
+def test_convert_explode_component_default_route_is_typed_copy() -> None:
+    # C06 ruling 11:23 (owner H160): typed-copy proven live on par2 (job 48b1599e: 18 freed read back after reopen,
+    # re-plan PRIMITIVE_NOT_FOUND); FreePrimitives raised "Dead primitive" (jobs 49aad1a4, c93639e3).
+    assert 'internal const string DefaultExplodeRoute = "typed-copy";' in CONVERT
+    route = CONVERT[CONVERT.index("private static string ExplodeRoute("):]
+    route = route[:route.index("\n    }\n")]
+    assert "return DefaultExplodeRoute;" in route and "ExplodeRoutes[0]" not in route
+
+
+def test_convert_explode_polygon_is_501_naming_the_tested_routes() -> None:
+    # C06 ruling 11:23: the polygon explode crashed Altium at close on the default route (par2 job 44457b7e,
+    # rolled back); no route is proven for polygons, so plan and apply refuse before touching the group.
+    case = CONVERT[CONVERT.index('case "explode-polygon":'):CONVERT.index("internal static readonly string[] ExplodeRoutes")]
+    guard = case[:case.index("GroupChildren((PCB.IPCB_Group)source)")]
+    assert 'if (kind == "explode-polygon")' in guard
+    assert 'new ApiException(501, "CONVERT_EXPLODE_POLYGON_UNSUPPORTED"' in guard
+    for text in ("tested_routes", '"free-primitives"', "44457b7e", "untested_routes", '"typed-copy"'):
+        assert text in guard, text

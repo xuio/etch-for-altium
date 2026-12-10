@@ -393,6 +393,10 @@ internal static class ReloadableWorkerHost
         object? details = error.TryGetProperty("details", out var detailsValue) ? detailsValue.Clone() : null;
         if (error.TryGetProperty("exception_type", out var typeValue) && typeValue.ValueKind == JsonValueKind.String)
             details = WithExceptionType(details, typeValue.GetString()!);
+        // A worker action that reports the instance unsafe (an Altium exception left live state poisoned, e.g.
+        // PCB_EXPLODE_INSTANCE_UNSAFE) latches the hard-stop: health 503, queued jobs refused, restart before the next job.
+        if (code.EndsWith("_INSTANCE_UNSAFE", StringComparison.Ordinal))
+            DialogPolicyMonitor.BlockInstanceUnsafe(code, $"{action}: {message}");
         throw new ApiException(status, code, message, details);
     }
 

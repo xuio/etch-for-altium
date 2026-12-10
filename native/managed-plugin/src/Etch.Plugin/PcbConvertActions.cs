@@ -12,8 +12,9 @@ using EDP;
 
 namespace Etch.Plugin;
 
-/// <summary>Convert/explode on the object API: a free pad to a via and back, and a track outline around a primitive on a
-/// chosen layer. Plan lists every created and removed object; apply re-plans, mutates in one PreProcess/PostProcess bracket,
+/// <summary>Convert/explode on the object API: a free pad to a via and back, a track outline around a primitive on a
+/// chosen layer, and a component or polygon exploded to free primitives (IPCB_Group.FreePrimitives, then the empty group
+/// is removed; no process command, so no dialog: any modal fails closed through the global monitor). Plan lists every created and removed object; apply re-plans, mutates in one PreProcess/PostProcess bracket,
 /// safe-saves, closes, reopens, reads the created objects back and restores the original bytes on any failure.</summary>
 internal static class PcbConvertActions
 {
@@ -38,7 +39,7 @@ internal static class PcbConvertActions
             effects = operations.Select(op => Effect(board, objects, op, seen)).ToArray();
             guard.Verify();
         }
-        var counts = JsonSerializer.SerializeToElement(effects, JsonOptions.Default).EnumerateArray().Select(e => (e.GetProperty("created").GetArrayLength(), e.GetProperty("removed").GetArrayLength())).ToArray();
+        var counts = JsonSerializer.SerializeToElement(effects, JsonOptions.Default).EnumerateArray().Select(e => (e.GetProperty("created").GetArrayLength(), e.GetProperty("removed").GetArrayLength(), e.TryGetProperty("freed", out var f) ? f.GetArrayLength() : 0)).ToArray();
         var plan = new { schema = "org.etch.pcb-convert-plan", version = "1.0.0", path, input_sha256 = expected, operations, effects };
         return new
         {
@@ -46,13 +47,15 @@ internal static class PcbConvertActions
             plan_hash = ConnectivityActions.HashJson(JsonSerializer.SerializeToElement(plan, JsonOptions.Default)),
             created_count = counts.Sum(c => c.Item1),
             removed_count = counts.Sum(c => c.Item2),
+            freed_count = counts.Sum(c => c.Item3),
             authority = "hash-bound typed AD26 PCB convert planning"
         };
     }
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.convert.apply params", "path", "expected_sha256", "expected_plan_hash", "operations");
+        JsonFields.Only(parameters, "pcb.convert.apply params", "path", "expected_sha256", "expected_plan_hash", "operations", "explode_route");
+        var route = ExplodeRoute(parameters);
         var planned = JsonSerializer.SerializeToElement(Plan(client, JsonSerializer.SerializeToElement(new
         {
             path = ConnectivityActions.RequiredString(parameters, "path"),
@@ -80,22 +83,29 @@ internal static class PcbConvertActions
             var board = ConnectivityActions.Board(path);
             var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
             var touchedNets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // explode-*: free primitives per geometry key before the mutation, so a free twin that already existed is not
+            // taken for a freed child at readback (NetEditRulesCore.ExplodeMissing).
+            var freedKeys = effects.SelectMany(e => e.TryGetProperty("freed", out var f) ? f.EnumerateArray().Select(v => v.GetProperty("geometry_key").GetString()!) : Enumerable.Empty<string>()).ToArray();
+            var freeBefore = FreeKeyCounts(ConnectivityActions.Objects(board), freedKeys);
             var preprocessed = false;
+            // Route probe (C06): free-primitives-unwrapped runs the explode outside PreProcess/PostProcess.
+            var wrap = route != "free-primitives-unwrapped";
             try
             {
-                server.PreProcess();
-                preprocessed = true;
+                if (wrap) { server.PreProcess(); preprocessed = true; }
                 for (var i = 0; i < operations.Length; i++)
                 {
                     phase = ConnectivityActions.RequiredString(operations[i], "kind");
-                    Execute(server, board, operations[i], effects[i], touchedNets);
+                    Execute(server, board, operations[i], effects[i], touchedNets, route, ref phase);
                 }
                 phase = "connectivity";
                 PcbConnectionLines.ValidateNetsForSave(board, touchedNets);
-                server.PostProcess();
+                if (wrap) server.PostProcess();
                 preprocessed = false;
             }
-            catch { if (preprocessed) server.PostProcess(); throw; }
+            // After a failed explode the live board is not touched again (no PostProcess connectivity rebuild): the
+            // rollback closes it unsaved and reopens the pre-job backup.
+            catch { if (preprocessed && !phase.StartsWith("explode", StringComparison.Ordinal)) server.PostProcess(); throw; }
             phase = "save";
             document.SetModified(true);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
@@ -109,6 +119,9 @@ internal static class PcbConvertActions
             var keys = after.Select(v => NetEditRulesCore.MemberKey(v.GetState_UniqueId(), null)).OfType<string>().ToHashSet(StringComparer.Ordinal);
             HashSet<string>? geometry = null;
             var byGeometry = 0;
+            var missingFreed = NetEditRulesCore.ExplodeMissing(freedKeys, freeBefore, FreeKeyCounts(after, freedKeys));
+            if (missingFreed.Length > 0)
+                throw new ApiException(422, "CONVERT_READBACK_MISMATCH", "freed primitives missing after reopen", new { missing = missingFreed.Take(20).ToArray(), missing_count = missingFreed.Length });
             var createdGeometry = new List<object>();
             foreach (var effect in effects)
             {
@@ -146,6 +159,7 @@ internal static class PcbConvertActions
                 plan_hash = planHash,
                 created_count = planned.GetProperty("created_count").GetInt32(),
                 removed_count = planned.GetProperty("removed_count").GetInt32(),
+                freed_count = freedKeys.Length,
                 created_read_back_by_geometry = byGeometry,
                 created_geometry = createdGeometry,
                 authority = "AD26 typed object conversion, safe-save, close/reopen readback and rollback"
@@ -153,20 +167,42 @@ internal static class PcbConvertActions
         }
         catch (Exception error)
         {
-            try
-            {
-                ConnectivityActions.Close(client, path);
-                File.Copy(backup, path, true);
-                if (!ConnectivityActions.HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("restored hash mismatch");
-            }
-            catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Convert apply failed and rollback verification failed.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
-            throw new ApiException(422, "CONVERT_APPLY_ROLLED_BACK", "Convert apply failed; original PcbDoc restored.", new { phase, error = error.Message, error_type = error.GetType().Name, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
+            // Rollback floor (C06 ruling 10:44): after an Altium exception inside an explode the board may be poisoned (a
+            // rollback close/reopen hit an access violation twice). No further Altium call on it: no save, no close, no
+            // reopen. Nothing was saved, so the file on disk is unchanged; the host latches the hard-stop on the
+            // *_INSTANCE_UNSAFE code (ReloadableWorkerHost.Decode) so the instance is restarted before the next job.
+            if (phase.StartsWith("explode", StringComparison.Ordinal) && error is not ApiException)
+                throw new ApiException(500, "PCB_EXPLODE_INSTANCE_UNSAFE", "Altium failed inside the explode; the board is not touched again and the instance needs a restart.", new
+                {
+                    phase, route, error = error.Message, error_type = error.GetType().Name, path, backup,
+                    input_sha256 = inputHash, backup_sha256 = ConnectivityActions.HashFile(backup), file_sha256 = ConnectivityActions.HashFile(path),
+                    saved = false, instance_restart_required = true
+                });
+            string reopened;
+            try { reopened = RollbackFromBackup(client, path, backup, inputHash); }
+            catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Convert apply failed and rollback verification failed.", new { phase, apply_error = error.Message, error_type = error.GetType().Name, rollback_error = rollback.Message, rollback_error_type = rollback.GetType().Name, backup }); }
+            throw new ApiException(422, "CONVERT_APPLY_ROLLED_BACK", "Convert apply failed; original PcbDoc restored.", new { phase, error = error.Message, error_type = error.GetType().Name, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup, reopened_from_backup = reopened });
         }
+    }
+
+    /// <summary>File-level rollback: never repairs live objects. Clears the modified flag so the close cannot save, closes,
+    /// restores the pre-job backup bytes, checks the hash, reopens the restored file and checks the hash again.</summary>
+    private static string RollbackFromBackup(IClient client, string path, string backup, string inputHash)
+    {
+        IClientHelper.GetDocumentByPath(client, path)?.SetModified(false);
+        ConnectivityActions.Close(client, path);
+        File.Copy(backup, path, true);
+        if (!ConnectivityActions.HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("restored hash mismatch");
+        _ = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new IOException("restored PcbDoc did not reopen");
+        if (!ConnectivityActions.HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("reopened hash mismatch");
+        return path;
     }
 
     private sealed record Created(string unique_id, string family, string? layer, string? net, long x_nm, long y_nm, long size_nm, long hole_nm, long width_nm, long? x2_nm = null, long? y2_nm = null);
     private sealed record Removed(string key, string family);
+    private sealed record Freed(string family, int layer, string geometry_key, string? net);
 
     /// <summary>What one operation creates and removes, from the board as planned. Ids of created objects derive from the
     /// source id, the operation index within its kind and the shape, so a re-plan of the same file lists the same objects.</summary>
@@ -250,19 +286,97 @@ internal static class PcbConvertActions
                 var tracks = Enumerable.Range(0, 4).Select(k => new Created(NewId(id, $"outline-{k}:" + layer), "track", layer, null, corners[k].Item1, corners[k].Item2, 0, 0, width, corners[(k + 1) % 4].Item1, corners[(k + 1) % 4].Item2)).ToArray();
                 return Outline(kind, board, objects, tracks);
             }
+            case "explode-component":
+            case "explode-polygon":
+            {
+                JsonFields.Only(op, kind, "kind", "unique_id", "guid", "fingerprint");
+                // C06 ruling 11:23: no explode route is proven for polygons; the default route crashed Altium at close
+                // (live par2 job 44457b7e, rolled back), so plan and apply refuse before touching the group.
+                if (kind == "explode-polygon")
+                    throw new ApiException(501, "CONVERT_EXPLODE_POLYGON_UNSUPPORTED", $"{id}: explode-polygon is not supported: route free-primitives crashed Altium at close (live par2 job 44457b7e, rolled back); free-primitives-unwrapped and typed-copy were tested on components only.",
+                        new { kind, tested_routes = new[] { "free-primitives" }, untested_routes = new[] { "free-primitives-unwrapped", "typed-copy" } });
+                // Cast to the group only for a group family: an interface cast of another primitive raises in AD26.
+                var children = family is "eComponentObject" or "ePolyObject" ? GroupChildren((PCB.IPCB_Group)source) : Array.Empty<PCB.IPCB_Primitive>();
+                string group;
+                try { group = NetEditRulesCore.ExplodeSource(kind, family ?? "", !source.GetState_Moveable(), children.Length); }
+                catch (NetEditRulesCore.RuleException error) { throw new ApiException(409, error.Code, $"{id}: {error.Message}", new { family }); }
+                var freed = children.Select(c => new Freed(AltiumEnum.NameOf((PCB.TObjectId)c.Internal_GetState_ObjectID()) ?? "unknown", c.Internal_GetState_Layer(), "geo:" + GeoKey(c), ConnectivityActions.NetName(c))).ToArray();
+                var removedGroup = new[] { new Removed(RemovedKey(sourceRef, source), group) };
+                return group == "polygon"
+                    ? new { kind, created = Array.Empty<Created>(), removed = removedGroup, freed = freed, pour_style = (string?)AltiumEnum.NameOf(PCB.IPCB_PolygonHelper.GetState_PolyHatchStyle((PCB.IPCB_Polygon)source)) }
+                    : new { kind, created = Array.Empty<Created>(), removed = removedGroup, freed = freed, pour_style = (string?)null };
+            }
             default:
-                if (kind.StartsWith("explode", StringComparison.Ordinal) || kind.Contains("polygon", StringComparison.Ordinal) || kind.Contains("region", StringComparison.Ordinal))
-                    throw new ApiException(409, "CONVERT_OPERATION_NOT_PROMOTED", $"{kind} is not promoted yet; this action converts pad-to-via, via-to-pad and outline.", new { kind });
+                if (kind.Contains("polygon", StringComparison.Ordinal) || kind.Contains("region", StringComparison.Ordinal))
+                    throw new ApiException(409, "CONVERT_OPERATION_NOT_PROMOTED", $"{kind} is not promoted yet; this action converts pad-to-via, via-to-pad, outline, explode-component and explode-polygon.", new { kind });
                 throw new ApiException(400, "CONVERT_OPERATION_UNKNOWN", kind);
         }
     }
 
-    private static void Execute(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, JsonElement effect, HashSet<string> touchedNets)
+    internal static readonly string[] ExplodeRoutes = ["typed-copy", "free-primitives", "free-primitives-unwrapped"];
+
+    /// <summary>Default explode route (C06 ruling 11:23): typed copy, proven live on par2 (job 48b1599e); FreePrimitives
+    /// raised "Dead primitive" (jobs 49aad1a4, c93639e3).</summary>
+    internal const string DefaultExplodeRoute = "typed-copy";
+
+    /// <summary>Internal option for the explode route (C06 route probe); default <see cref="DefaultExplodeRoute"/> inside PreProcess.</summary>
+    private static string ExplodeRoute(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("explode_route", out var value))
+            return DefaultExplodeRoute;
+        var route = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        return route is not null && ExplodeRoutes.Contains(route, StringComparer.Ordinal) ? route
+            : throw new ApiException(422, "CONVERT_EXPLODE_ROUTE_INVALID", "explode_route must be one of " + string.Join(", ", ExplodeRoutes) + ".");
+    }
+
+    private static void Execute(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, JsonElement effect, HashSet<string> touchedNets, string route, ref string phase)
     {
         var objects = ConnectivityActions.Objects(board);
         if (effect.TryGetProperty("already_applied", out _))
             return;
         var source = FindSource(board, objects, op).Source ?? throw new ApiException(404, "PRIMITIVE_NOT_FOUND", "convert source vanished between plan and apply");
+        if (effect.TryGetProperty("freed", out var freedList))
+        {
+            var group = (PCB.IPCB_Group)source;
+            var kind = phase;
+            var sourceUid = source.GetState_UniqueId();
+            var sourceKind = source.Internal_GetState_ObjectID();
+            foreach (var f in freedList.EnumerateArray())
+                if (f.TryGetProperty("net", out var n) && n.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(n.GetString()))
+                    touchedNets.Add(n.GetString()!);
+            if (route == "typed-copy")
+            {
+                // Typed copy route: a free replica of every child primitive, then the component/polygon (with its
+                // children) is removed, all inside the one PreProcess/PostProcess block.
+                phase = kind + ":typed-copy";
+                // Live par2 (job 03b6f32d): bare replicas kept the component as owner and vanished with it (18 of
+                // 18 missing after reopen). Each replica is made free (no component) and registered on the board,
+                // the LibraryModelActions clone pattern.
+                foreach (var child in GroupChildren(group))
+                {
+                    var clone = (PCB.IPCB_Primitive)child.Internal_Replicate();
+                    PCB.IPCB_PrimitiveHelper.SetState_Board(clone, board);
+                    PCB.IPCB_PrimitiveHelper.SetState_Component(clone, null);
+                    board.AddPCBObject(clone);
+                    PCB.IPCB_BoardHelper.DispatchMessage(board, clone, null, 2, clone);
+                }
+                phase = kind + ":typed-copy-remove";
+                board.RemovePCBObject(source);
+                phase = kind;
+                return;
+            }
+            phase = kind + ":free-primitives";
+            group.FreePrimitives();
+            phase = kind + ":free-primitives-check";
+            if (GroupChildren(group).Length > 0)
+                throw new ApiException(422, "CONVERT_EXPLODE_INCOMPLETE", "IPCB_Group.FreePrimitives left child primitives in the group.");
+            // The emptied group goes only if FreePrimitives left it on the board; the reopen readback (removed key) proves it.
+            phase = kind + ":remove-group";
+            if (StillOnBoard(board, sourceUid, sourceKind))
+                board.RemovePCBObject(source);
+            phase = kind;
+            return;
+        }
         var net = source.Internal_GetState_Net() as PCB.IPCB_Net;
         foreach (var c in effect.GetProperty("created").EnumerateArray())
         {
@@ -357,6 +471,34 @@ internal static class PcbConvertActions
         if (matches.Length > 1)
             throw new ApiException(409, "PRIMITIVE_ID_AMBIGUOUS", sourceRef.Key, new { field = sourceRef.Field });
         return (matches.FirstOrDefault(), sourceRef);
+    }
+
+    private static bool StillOnBoard(PCB.IPCB_Board board, string uniqueId, int objectId) =>
+        ConnectivityActions.Objects(board).Any(v => v.Internal_GetState_ObjectID() == objectId && v.GetState_UniqueId() == uniqueId);
+
+    /// <summary>The child primitives of a component or polygon (IPCB_GroupIterator, all object kinds).</summary>
+    private static PCB.IPCB_Primitive[] GroupChildren(PCB.IPCB_Group group)
+    {
+        var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create(group) ?? throw new ApiException(422, "CONVERT_GROUP_ITERATOR_FAILED", "IPCB_Group.GroupIterator_Create returned null.");
+        var children = new List<PCB.IPCB_Primitive>();
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var child = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); child is not null; child = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                children.Add(child);
+        }
+        finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
+        return children.ToArray();
+    }
+
+    /// <summary>Free primitives (in no component, in no polygon) per geometry key, for the object types of <paramref name="keys"/>.</summary>
+    private static Dictionary<string, int> FreeKeyCounts(PCB.IPCB_Primitive[] objects, string[] keys)
+    {
+        if (keys.Length == 0)
+            return new Dictionary<string, int>(StringComparer.Ordinal);
+        var types = keys.Select(k => int.Parse(k[4..k.IndexOf(':', 4)], System.Globalization.CultureInfo.InvariantCulture)).ToHashSet();
+        return objects.Where(v => types.Contains(v.Internal_GetState_ObjectID()) && !v.GetState_InComponent() && !v.GetState_InPolygon())
+            .GroupBy(v => "geo:" + GeoKey(v), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
     }
 
     /// <summary>Removed-object key for the reopen readback: the unique id, else the geometry key (guids regenerate per open).</summary>

@@ -71,6 +71,34 @@ public static class NetEditRulesCore
         return matches == 1 ? ConvertReplan.AlreadyApplied : ConvertReplan.Ambiguous;
     }
 
+    /// <summary>Source check for explode-component / explode-polygon (IPCB_Group.FreePrimitives): the kind's group type
+    /// only, not locked (Locked = not moveable), at least one child primitive. Returns "component" or "polygon".</summary>
+    public static string ExplodeSource(string kind, string family, bool locked, int children)
+    {
+        var expected = kind switch
+        {
+            "explode-component" => "eComponentObject",
+            "explode-polygon" => "ePolyObject",
+            _ => throw new RuleException("CONVERT_OPERATION_UNKNOWN", kind)
+        };
+        var group = expected == "eComponentObject" ? "component" : "polygon";
+        if (family != expected)
+            throw new RuleException("CONVERT_SOURCE_KIND", $"source is {family}, not a {group}.");
+        if (locked)
+            throw new RuleException("CONVERT_SOURCE_LOCKED", $"the {group} is locked; unlock it before exploding.");
+        if (children <= 0)
+            throw new RuleException("CONVERT_GROUP_EMPTY", $"the {group} has no primitives to free (unpoured or shelved polygon?).");
+        return group;
+    }
+
+    /// <summary>Explode readback: geometry keys planned as freed that are not present as free primitives after reopen.
+    /// Per key, the free count after minus the free count before must reach the planned count (a free twin at the same
+    /// geometry that existed before does not count). Each missing key is listed once.</summary>
+    public static string[] ExplodeMissing(IEnumerable<string> planned, IReadOnlyDictionary<string, int> before, IReadOnlyDictionary<string, int> after)
+        => planned.GroupBy(k => k, StringComparer.Ordinal)
+            .Where(g => (after.TryGetValue(g.Key, out var a) ? a : 0) - (before.TryGetValue(g.Key, out var b) ? b : 0) < g.Count())
+            .Select(g => g.Key).ToArray();
+
     public enum MergeReplan { Plan, AlreadyMerged, NetNotFound }
 
     /// <summary>Merge re-plan decision for one source net. <paramref name="memberNet"/> gives the current net of a member key

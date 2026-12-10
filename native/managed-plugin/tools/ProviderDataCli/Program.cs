@@ -1527,8 +1527,10 @@ static int Run(string[] args)
                 //   | {"op": "via-mask", "mode", "expansion_nm"?, "tenting_top", "tenting_bottom", "from_hole_edge"?}
                 //   | {"op": "no-change", "kind", "already_applied"?, "assignment_count"?, "net_count"?}
                 //   | {"op": "assign-supported", "family"}
+                //   | {"op": "explode-source", "kind", "family", "locked"?, "children"} | {"op": "explode-missing", "planned", "before", "after"}
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 string? S(string k)=>raw[k]?.GetValue<string>();
+                Dictionary<string,int> C(string k)=>raw[k]!.AsObject().ToDictionary(v=>v.Key,v=>v.Value!.GetValue<int>(),StringComparer.Ordinal);
                 JsonObject output;
                 try
                 {
@@ -1544,6 +1546,8 @@ static int Run(string[] args)
                         "split-pieces"=>new JsonObject{{"pieces",NetEditRulesCore.ShapeGeometry(S("id")!) is { } sk&&NetEditRulesCore.SplitPieces(sk,raw["rects"]!.AsArray().Select(r=>r!.AsArray().Select(v=>v!.GetValue<long>()).ToArray()).ToList()) is { } sp?new JsonArray(sp.Select(v=>(JsonNode)v).ToArray()):null}},
                         "net-member-recreate"=>new JsonObject{{"recreate",NetEditRulesCore.RecreateForNet(raw["has_unique_id"]!.GetValue<bool>(),raw["in_component"]!.GetValue<bool>())}},
                         "assign-supported"=>new JsonObject{{"supported",NetEditRulesCore.AssignSupported(S("family")!)}},
+                        "explode-source"=>new JsonObject{{"group",NetEditRulesCore.ExplodeSource(S("kind")!,S("family")!,raw["locked"]?.GetValue<bool>()??false,raw["children"]!.GetValue<int>())}},
+                        "explode-missing"=>new JsonObject{{"missing",new JsonArray(NetEditRulesCore.ExplodeMissing(raw["planned"]!.AsArray().Select(v=>v!.GetValue<string>()),C("before"),C("after")).Select(v=>(JsonNode)v).ToArray())}},
                         "no-change"=>new JsonObject{{"no_change",NetEditRulesCore.NoChange(S("kind")!,raw["already_applied"]?.GetValue<bool>()??false,raw["assignment_count"]?.GetValue<int>(),raw["net_count"]?.GetValue<int>())}},
                         var op=>throw new ArgumentException("unknown op "+op)
                     };

@@ -6227,6 +6227,21 @@ outline is an empty plan (`already_applied`). After pad-to-via the new via has l
 receipt's `created_geometry[].geometry_key` back as the op's `applied_geometry` and the re-plan is `already_applied`
 (no key: `PRIMITIVE_NOT_FOUND`; two matches: `PRIMITIVE_ID_AMBIGUOUS`).
 
+Explode: `explode-component` (op fields `kind` plus one source locator) adds a free, board-registered typed copy
+(`Internal_Replicate`) of every child primitive and removes the component (`IPCB_Group.FreePrimitives` raised "Dead
+primitive" live and stays an internal `explode_route` option only). `explode-polygon` is refused in plan and apply with
+501 `CONVERT_EXPLODE_POLYGON_UNSUPPORTED` (`tested_routes`: `free-primitives`, which crashed Altium at close and was
+rolled back; `untested_routes`: `free-primitives-unwrapped`, `typed-copy`); the polygon fields below describe the plan
+shape kept for a later route. No process
+command runs, so no dialog policy starts and any window fails closed. The plan effect lists `freed[]` (`family`,
+`layer`, `geometry_key`, `net`) and, for polygons, `pour_style` (hatch style; solid pours free regions, hatched pours
+tracks and arcs); `freed_count` sums them. Refused: another object kind (`CONVERT_SOURCE_KIND`), a locked group
+(`CONVERT_SOURCE_LOCKED`), a group without children such as an unpoured or shelved polygon (`CONVERT_GROUP_EMPTY`).
+Readback after reopen: the group is gone and every freed geometry key is present as a free primitive (a free twin
+that existed before does not count; `CONVERT_READBACK_MISMATCH` with `missing`, then rollback). A re-plan after
+explode finds no source (`PRIMITIVE_NOT_FOUND`). polygon-to-region and region-to-fill stay
+`CONVERT_OPERATION_NOT_PROMOTED`.
+
 Via mask round trip: via-to-pad records the removed via's solder mask in the plan effect and the receipt
 (`created_geometry[].via_mask`: `mode` rule|manual|none, `expansion_nm` for manual, `tenting_top`, `tenting_bottom`,
 `from_hole_edge`). Pass it back as the pad-to-via op's `via_mask` and the new via gets that mask and tenting

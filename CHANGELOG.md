@@ -22,6 +22,20 @@ which always share one version number.
   target/argument pairs: SCH.IGenerateReport is a dispatch interface and no reachable object implements it (each
   dispatched call answered "Interface not supported"); interface support is proved by a dispatched call under
   `AltiumCast.TryTyped`, never by a .NET type test (always true on IDispatch interfaces).
+- `pcb.convert.plan`/`apply` (coverage C06): `explode-component` and `explode-polygon` free a component's or a
+  polygon's primitives on the typed `IPCB_Group.FreePrimitives` and remove the emptied group; the plan lists the freed
+  primitives (`freed`, `freed_count`, polygon `pour_style`), the reopen readback checks them per geometry key; wrong
+  kind, locked or empty groups are refused (`CONVERT_SOURCE_KIND`, `CONVERT_SOURCE_LOCKED`, `CONVERT_GROUP_EMPTY`). The
+  emptied group is removed only if `FreePrimitives` left it on the board; a failed apply rolls back at file level
+  (close unsaved, restore the backup, hash-check, reopen; no PostProcess after a failed explode; `phase` names the step).
+- `pcb.convert.apply` explode floor: an Altium exception inside an explode makes no further Altium call on the board
+  (no save, close or reopen) and returns 500 `PCB_EXPLODE_INSTANCE_UNSAFE` with the backup path and the input, backup
+  and file hashes; the host latches the hard-stop on any `*_INSTANCE_UNSAFE` worker error (health 503 until
+  restart). Internal probe option `explode_route` (`free-primitives`, `free-primitives-unwrapped`, `typed-copy`).
+- `pcb.convert.apply` explode route (C06 ruling, owner H160): `explode-component` defaults to the typed copy (a free,
+  board-registered `Internal_Replicate` of every child primitive, then the component is removed; proven live with the
+  reopen readback). `explode-polygon` is refused in plan and apply with 501 `CONVERT_EXPLODE_POLYGON_UNSUPPORTED`
+  naming the tested route (`free-primitives`: Altium crash at close, rolled back) and the untested ones.
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
   manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and
