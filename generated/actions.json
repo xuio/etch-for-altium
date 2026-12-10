@@ -5606,7 +5606,7 @@
     },
     {
       "action": "schematic.unions.apply",
-      "description": "Apply a union plan through the typed SchGraphicalObject UnionIndex setter with backup, safe-save, close/reopen readback and byte-exact rollback.",
+      "description": "Apply a union plan through the typed SCH UnionIndex setter (COM interface first) with backup, safe-save, close/reopen readback and byte-exact rollback.",
       "effect": "write-design",
       "family": "schematic",
       "maturity": "available",

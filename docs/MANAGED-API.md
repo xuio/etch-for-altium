@@ -5775,10 +5775,13 @@ snapshot and the assignments.
 
 `schematic.unions.apply` takes the plan's `path`/`create`/`break` plus `expected_sha256` (the plan's
 `source_sha256`) and `if_hash`; it refuses `SHA256_MISMATCH`, `UNSAVED_DOCUMENT_CHANGES` and
-`IF_HASH_MISMATCH`, then backs the SchDoc up, sets each assignment through the typed engine object
-(`Altium.Sch.DataModel.EngineObjects.SchGraphicalObject.SetState_UnionIndex`; the owning public interface
-is `Altium.Sch.Interfaces.Objects.ISchDataGraphicalObject.SetUnionIndex`; the SDK `SCH.ISch_*` projection
-has no union member), safe-saves, closes, reopens and compares the `ExportToParameters` membership with
+`IF_HASH_MISMATCH`, then backs the SchDoc up and sets each assignment through a typed setter. The SDK
+iterator hands out COM RCWs (`System.__ComObject` on 26.12.2.9) and the SDK `SCH.ISch_*` projection has no
+union member, so the setter is resolved per object in order: the COM-visible
+`SCHInterfaces.IGraphicalObject.SetState_UnionIndex`, then the engine class
+`Altium.Sch.DataModel.EngineObjects.SchGraphicalObject.SetState_UnionIndex` (owning public interface
+`Altium.Sch.Interfaces.Objects.ISchDataGraphicalObject.SetUnionIndex`); the reply names the `route` used. It
+then safe-saves, closes, reopens and compares the `ExportToParameters` membership with
 `unions_after`. Any failure restores the backup byte-exactly (`SCH_UNION_APPLY_ROLLED_BACK`, else
 `ROLLBACK_FAILED`); an object without the typed setter is refused before any change
 (`SCH_UNION_WRITE_UNAVAILABLE`); `fault_after: "save"` is a test-only failure after the save

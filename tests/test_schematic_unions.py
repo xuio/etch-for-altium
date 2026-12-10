@@ -1,9 +1,12 @@
 """schematic.unions.inspect/plan/apply (gap S14): SchDoc union census, create and break.
 
-Read route: the record field UnionIndex through ISch_BasicContainer.ExportToParameters. Write route: the typed,
-public Altium.Sch.DataModel.EngineObjects.SchGraphicalObject.SetState_UnionIndex (owning public interface
-ISchDataGraphicalObject.SetUnionIndex); the SDK SCH.ISch_* projection has no union member. No union manager, no
-process call. The pure planner (SchematicUnionPlanCore) is exercised through ProviderDataCli.
+Read route: the record field UnionIndex through ISch_BasicContainer.ExportToParameters. Write route: the SDK
+iterator hands out COM RCWs (System.__ComObject on 26.12.2.9), so the setter is resolved by typed interface tests
+in order: the COM-visible SCHInterfaces.IGraphicalObject.SetState_UnionIndex, then the engine class
+Altium.Sch.DataModel.EngineObjects.SchGraphicalObject.SetState_UnionIndex; neither = 501 before any change. The
+SDK SCH.ISch_* projection has no union member. No union manager, no process call, no reflection. The pure planner
+(SchematicUnionPlanCore) is exercised through ProviderDataCli; the route resolver (SchUnionWriteRouteCore) through
+tools/AltiumCastTests (tests/test_altium_type_tests.py, __ComObject-shaped fake).
 """
 from __future__ import annotations
 
@@ -60,7 +63,14 @@ def test_source_uses_typed_routes_only():
     assert "ExportToParameters()" in source
     assert "ReadOnlyDocumentGuard.Begin(" in source
     assert "READ_ONLY_INSPECTION_MUTATED_FILE" in source
-    assert "EngineObjects.SchGraphicalObject)row.Native).SetState_UnionIndex(" in source
+    # S14-UNION-COM1: the iterator objects are COM RCWs, so a class cast alone can never match live; the COM
+    # interface route comes first, the engine class second, both as typed `is` tests through the resolver.
+    assert "is not Altium.Sch.DataModel.EngineObjects.SchGraphicalObject" not in source
+    assert "SchUnionWriteRouteCore.Resolve(" in source
+    com = source.index("native is SCHInterfaces.IGraphicalObject graphical")
+    engine = source.index("native is Altium.Sch.DataModel.EngineObjects.SchGraphicalObject engine")
+    assert com < engine
+    assert "runtime_type" in source and "routes = WriteRoutes.Select(" in source
     for forbidden in ("Edp.", "IUnionManager", "UnionManager.", "OptionalRe(", "RunProcess", "ManageUnions\""):
         assert forbidden not in source, forbidden
     # every write path is guarded: refuse before change, backup, rollback with a verified hash, fault hook after save

@@ -13,17 +13,26 @@ namespace Etch.Plugin;
 
 // Schematic unions (gap S14). Read: the record field UnionIndex through the public
 // ISch_BasicContainer.ExportToParameters() (the serialized authority, also the readback after reopen).
-// Write: the SDK SCH.ISch_* projection has no union member; the owning public interface is
-// Altium.Sch.Interfaces.Objects.ISchDataGraphicalObject (int GetUnionIndex(), void SetUnionIndex(int)),
-// reached through the metadata-public engine class Altium.Sch.DataModel.EngineObjects.SchGraphicalObject
-// (GetState_UnionIndex/SetState_UnionIndex, DataObject). Typed object API only: no Sch:ManageUnions process
+// Write: the SDK SCH.ISch_* projection has no union member, and its iterator hands out COM RCWs
+// (System.__ComObject on 26.12.2.9). The setter is resolved per object by typed interface tests in order
+// (SchUnionWriteRouteCore): the COM-visible SCHInterfaces.IGraphicalObject.SetState_UnionIndex (the RCW answers
+// QueryInterface, as for the other SCHInterfaces casts), then the engine class
+// Altium.Sch.DataModel.EngineObjects.SchGraphicalObject.SetState_UnionIndex (owning public interface
+// ISchDataGraphicalObject.SetUnionIndex); neither = 501 before any change. Typed object API only: no Sch:ManageUnions process
 // call, no non-SDK UnionManager, no reflection, no dialog. Planning lives in SchematicUnionPlanCore.
 internal static class SchematicUnionActions
 {
     internal const string Action = "schematic.unions.inspect";
     internal const string PlanAction = "schematic.unions.plan";
     internal const string ApplyAction = "schematic.unions.apply";
-    private const string WriteRoute = "typed Altium.Sch.DataModel.EngineObjects.SchGraphicalObject.SetState_UnionIndex (ISchDataGraphicalObject.SetUnionIndex)";
+    private const string WriteRoute = "typed SCHInterfaces.IGraphicalObject.SetState_UnionIndex (COM), else Altium.Sch.DataModel.EngineObjects.SchGraphicalObject.SetState_UnionIndex";
+    private static readonly SchUnionWriteRouteCore.Route[] WriteRoutes =
+    [
+        new("SCHInterfaces.IGraphicalObject.SetState_UnionIndex",
+            native => native is SCHInterfaces.IGraphicalObject graphical ? new Action<int>(graphical.SetState_UnionIndex) : null),
+        new("Altium.Sch.DataModel.EngineObjects.SchGraphicalObject.SetState_UnionIndex",
+            native => native is Altium.Sch.DataModel.EngineObjects.SchGraphicalObject engine ? new Action<int>(engine.SetState_UnionIndex) : null),
+    ];
 
     private sealed record Row(SCH.ISch_BasicContainer Native, SchematicUnionPlanCore.Member Member, string Kind, string Identifier, string Description);
 
@@ -96,18 +105,20 @@ internal static class SchematicUnionActions
             throw new ApiException(409, "IF_HASH_MISMATCH", "The SchDoc membership or the request differs from the plan.", new { expected = ifHash, actual = plan.IfHash });
         if (plan.Assignments.Count == 0)
             return new { status = "noop", path, sha256 = expected, plan = SchematicUnionPlanCore.ToJson(plan), authority = "UnionIndex readback: already as requested, document not saved" };
-        var targets = plan.Assignments.Select(assignment => (assignment, row: rows.Single(row => row.Member.UniqueId.Equals(assignment.UniqueId, StringComparison.OrdinalIgnoreCase) && row.Member.ObjectId == assignment.ObjectId))).ToArray();
-        var unsupported = targets.Where(target => target.row.Native is not Altium.Sch.DataModel.EngineObjects.SchGraphicalObject)
+        var targets = plan.Assignments.Select(assignment => (assignment, row: rows.Single(row => row.Member.UniqueId.Equals(assignment.UniqueId, StringComparison.OrdinalIgnoreCase) && row.Member.ObjectId == assignment.ObjectId)))
+            .Select(target => (target.assignment, target.row, binding: SchUnionWriteRouteCore.Resolve(target.row.Native, WriteRoutes))).ToArray();
+        var unsupported = targets.Where(target => target.binding is null)
             .Select(target => new { unique_id = target.assignment.UniqueId, runtime_type = target.row.Native.GetType().FullName }).ToArray();
         if (unsupported.Length > 0)
-            throw new ApiException(501, "SCH_UNION_WRITE_UNAVAILABLE", "These objects expose no typed union setter; nothing was changed.", new { objects = unsupported, route = WriteRoute });
+            throw new ApiException(501, "SCH_UNION_WRITE_UNAVAILABLE", "These objects expose no typed union setter; nothing was changed.", new { objects = unsupported, routes = WriteRoutes.Select(route => route.Name).ToArray() });
+        var routesUsed = string.Join(" + ", targets.Select(target => target.binding!.Route).Distinct(StringComparer.Ordinal));
 
         var backup = Backup(path);
         var phase = "set";
         try
         {
-            foreach (var (assignment, row) in targets)
-                ((Altium.Sch.DataModel.EngineObjects.SchGraphicalObject)row.Native).SetState_UnionIndex(assignment.To);
+            foreach (var (assignment, _, binding) in targets)
+                binding!.Set(assignment.To);
             phase = "save";
             document.SetModified(true);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
@@ -131,7 +142,8 @@ internal static class SchematicUnionActions
                 input_sha256 = expected,
                 output_sha256 = Hash(path),
                 plan = SchematicUnionPlanCore.ToJson(plan),
-                authority = $"{WriteRoute}, safe-save, close/reopen ExportToParameters readback and byte-exact rollback"
+                route = routesUsed,
+                authority = $"typed {routesUsed}, safe-save, close/reopen ExportToParameters readback and byte-exact rollback"
             };
         }
         catch (Exception error)

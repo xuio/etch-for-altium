@@ -554,7 +554,7 @@ def schematic_unions_apply(
     fault_after: str = ...,
     path: str = ...,
 ) -> dict[str, Any]:
-    """Apply a union plan through the typed SchGraphicalObject UnionIndex setter with backup, safe-save, close/reopen..."""
+    """Apply a union plan through the typed SCH UnionIndex setter (COM interface first) with backup, safe-save..."""
 
 
 # schematic.unions.inspect  effect=read
