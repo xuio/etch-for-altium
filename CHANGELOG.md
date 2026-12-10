@@ -201,6 +201,9 @@ which always share one version number.
 
 ### Fixed
 
+- `cam.verify.inspect`, `cam.verify.capture` and `cam.verify.dialog_probe` lease the CAM input before opening it,
+  so the Gerber/drill document is job-owned and the reply survives the lifecycle check (was
+  `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` / `UNEXPECTED_DOCUMENT_OPENED` on 26.12).
 - `cam.verify.inspect` and `cam.verify.capture` work on Altium 26.12.2.9 (O05-ABI-2612): the CAM viewer binding is
   now pinned per build (26.10.1.5 and 26.12.2.9); other builds still answer `CAM_NATIVE_ABI_UNVERIFIED` (412), whose
   detail now lists the bound builds.
