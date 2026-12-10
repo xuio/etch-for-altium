@@ -459,6 +459,9 @@ def pcb_primitives_inspect(
     kinds: list[str] = ...,
     layer: str = ...,
     owned_only: bool = False,
+    probe_indices: Any = ...,
+    probe_tolerance_nm: Any = ...,
+    reference_probe: bool = False,
 ) -> dict[str, Any]:
     """List free PCB text, fills, regions and coordinates; on request (kind dimension) board dimensions with their measured..."""
 

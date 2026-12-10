@@ -804,6 +804,7 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.primitives.inspect': _d('read', {
         "full": "value", "kinds": "value", "layer": "value", "owned_only": "value", "path": "design-doc",
+        "probe_indices": "value", "probe_tolerance_nm": "value", "reference_probe": "value",
     }),
     'pcb.query': _d('read', {"expression": "value", "limit": "value", "path": "design-doc"}),
     'pcb.layout.replicate.plan': _d('read', {"path": "design-doc", "source_room": "value", "target_rooms": "value", "placement": "value", "room_shape": "value", "copper": "value"}),
