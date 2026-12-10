@@ -256,6 +256,95 @@ sealed class DemoCore
     assert not params["note"].get("required")
 
 
+_HOP_ACTIONS = '''
+static class DemoActions
+{
+    internal static object Apply(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "demo params", "operation", "name", "plan_hash");
+        var expected = JsonFields.String(parameters, "plan_hash");
+        return Run(core => core.ApplyThings(Request(parameters), expected));
+    }
+
+    private static JsonObject Request(JsonElement parameters)
+    {
+        return new JsonObject
+        {
+            ["operation"] = JsonFields.String(parameters, "operation"),
+            ["name"] = JsonFields.String(parameters, "name"),
+        };
+    }
+}
+'''
+
+_STR = '''
+    private static string? Str(JsonObject request, string key) => request[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+'''
+
+
+def test_a_core_handing_the_request_on_to_another_core_makes_its_reads_required(tmp_path: Path) -> None:
+    params = _describe_file(tmp_path, _HOP_ACTIONS + '''
+sealed class DemoCore
+{
+    internal JsonObject ApplyThings(JsonObject request, string expected)
+    {
+        var planned = PlanThings(request, 2);
+        if (expected == null)
+            throw new DemoRefusal(409, "STALE", "stale");
+        return planned;
+    }
+
+    internal JsonObject PlanThings(JsonObject request, int depth)
+    {
+        var operation = Str(request, "operation") ?? throw new DemoRefusal(400, "OPERATION_REQUIRED", "operation");
+        return request;
+    }
+''' + _STR + "}\n", "DemoActions", "Apply")
+    assert params["operation"].get("required") is True
+    assert not params["name"].get("required")
+
+
+def test_a_conditional_hand_on_to_another_core_stays_optional(tmp_path: Path) -> None:
+    params = _describe_file(tmp_path, _HOP_ACTIONS + '''
+sealed class DemoCore
+{
+    internal JsonObject ApplyThings(JsonObject request, string expected)
+    {
+        if (expected != null)
+        {
+            return PlanThings(request, 2);
+        }
+        return request;
+    }
+
+    internal JsonObject PlanThings(JsonObject request, int depth)
+    {
+        var operation = Str(request, "operation") ?? throw new DemoRefusal(400, "OPERATION_REQUIRED", "operation");
+        return request;
+    }
+''' + _STR + "}\n", "DemoActions", "Apply")
+    assert not params["operation"].get("required")
+
+
+def test_cores_handing_the_request_to_each_other_terminate(tmp_path: Path) -> None:
+    params = _describe_file(tmp_path, _HOP_ACTIONS + '''
+sealed class DemoCore
+{
+    internal JsonObject ApplyThings(JsonObject request, string expected)
+    {
+        return CheckThings(request);
+    }
+
+    internal JsonObject CheckThings(JsonObject request)
+    {
+        var name = Str(request, "name") ?? throw new DemoRefusal(400, "NAME_REQUIRED", "name");
+        return ApplyThings(request, name);
+    }
+''' + _STR + "}\n", "DemoActions", "Apply")
+    assert params["name"].get("required") is True
+    assert not params["operation"].get("required")
+
+
 def test_an_object_param_handed_to_a_validator_lists_its_nested_fields(tmp_path: Path) -> None:
     params = _describe_file(tmp_path, '''
 static class DemoActions

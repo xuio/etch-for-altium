@@ -135,6 +135,13 @@ which always share one version number.
 - `pcb.rules.import` no longer refuses an unchanged board with `NATIVE_STATE_STALE` when `expected_sha256` or
   `expected_rules_file_sha256` is upper case or `sha256:`-prefixed (RULES-STALE1): both checks, and the
   `pcb.rules.export` check, now use the one hash normalization (`FileSha256.Matches`) like every other hash-bound check.
+- `etch dev install` / `etch dev reload` no longer fail with `JSONDECODEERROR 'Extra data: line 4 column 20'` and drop
+  the install summary (INSTALL-CLIENT-MULTIJSON): the client parsed the host script's stdout from its last `{`, which
+  is the nested `host_build.instance_pins` object of the pretty-printed summary as soon as any instance has a host pin.
+  The client now reads every top-level JSON value (`etch_platform.json_values`) and returns the last object as the
+  summary, with earlier JSON values in `remote_events` and non-JSON lines (icacls/robocopy chatter) in
+  `remote_diagnostics`; stdout with no JSON object keeps the output tail and names `summary_error`
+  `DEV_DEPLOY_NO_SUMMARY` (exit code unchanged).
 - PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
   ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
   places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
@@ -167,6 +174,8 @@ which always share one version number.
   validates it (the `plan` of `pcb.room.verify`, `pcb.room.apply` and `pcb.cutouts.apply`: `plan_hash`, `operations`
   and the `instance_id`, `family`, `address` and `properties` of each operation). Other keys in such an object stay
   allowed. The action schema examples carry these fields.
+- Generated action schemas also follow a core that hands the request object on to another core (up to three
+  hops, cycles stop), so `vcs.refs.apply` now requires `operation` like `vcs.refs.plan`.
 - Generated action schemas now list the canonical name of a renamed param (for example `project.snapshot`
   project) with the type, required-ness and conditions the old name had; the old name stays listed as a
   deprecated alias that is never required, and giving both names is refused in the schema as it is in the call.
