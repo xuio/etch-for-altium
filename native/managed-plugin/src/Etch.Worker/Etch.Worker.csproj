@@ -214,6 +214,7 @@
     <Compile Include="..\Etch.Plugin\SchematicExchangeActions.cs" Link="SchematicExchangeActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbGridActions.cs" Link="PcbGridActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleActions.cs" Link="PcbRuleActions.cs" />
+    <Compile Include="..\Etch.Plugin\RuleLayerWidthPlan.cs" Link="RuleLayerWidthPlan.cs" />
     <Compile Include="..\Etch.Plugin\PcbDfmFixActions.cs" Link="PcbDfmFixActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoutingPathActions.cs" Link="PcbRoutingPathActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoutingQualityActions.cs" Link="PcbRoutingQualityActions.cs" />

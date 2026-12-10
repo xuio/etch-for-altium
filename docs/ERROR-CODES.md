@@ -246,6 +246,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `UNKNOWN_ACTION` | no | `etch_search query={name}` / `etch search {name}` |
 | `USAGE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `USER_STEP` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `WIDTH_LAYERS_INVALID` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `WIDTH_LAYER_NOT_SIGNAL` | no | none: a Width rule has values only for signal layers; use a name from details.signal_layers |
 
 ## Code families (first match wins)
 

@@ -132,6 +132,9 @@ internal static class PcbRuleActions
         // B17: every scope is normalized (unit-suffixed literals -> bare numbers in the board unit) and validated
         // natively before the backup; AD26 would store an invalid scope and raise a modal box on close/reopen.
         var prepared = specs.Select(spec => PrepareScopes(board, spec)).ToArray();
+        // RULES-LAYERWIDTH: per-layer Width entries are parsed and their layers resolved before the backup.
+        var layerWidths = specs.Select(spec => PrepareLayerWidths(board, spec)).ToArray();
+        var expectedLayers = new Dictionary<string, Dictionary<int, (long Min, long Preferred, long Max)>>(StringComparer.OrdinalIgnoreCase);
         var backup = Backup(path);
         var applied = new List<object>();
         int[] batchAdded = [];
@@ -160,6 +163,8 @@ internal static class PcbRuleActions
                             prior.BeginModify();
                             try { Configure(prior, spec, kindName, board); }
                             finally { prior.EndModify(); }
+                            if (layerWidths[index].Length > 0)
+                                expectedLayers[name] = ExpectedLayerWidths(prior, board);
                             applied.Add(new
                             {
                                 name,
@@ -173,6 +178,8 @@ internal static class PcbRuleActions
                     }
                     var rule = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, kind) ?? throw new ApiException(422, "RULE_CREATE_FAILED", kindName);
                     Configure(rule, prepared[index].Spec, kindName, board);
+                    if (layerWidths[index].Length > 0)
+                        expectedLayers[name] = ExpectedLayerWidths(rule, board);
                     board.AddPCBObject(rule);
                     applied.Add(new
                     {
@@ -231,6 +238,21 @@ internal static class PcbRuleActions
                         actual = Detail(actual, readbackBoard)
                     });
             }
+            // Every signal layer of a rule with named layers, read from the reopened board: the named layers carry the
+            // requested values, the others the values they had (or the rule's scalars) before the save.
+            var layerReadback = new List<object>();
+            foreach (var (name, expectedWidths) in expectedLayers)
+            {
+                var actual = (PCB.IPCB_MaxMinWidthConstraint)readbackRules.Single(value => value.GetState_Name().Equals(name, StringComparison.OrdinalIgnoreCase));
+                var actualWidths = ExpectedLayerWidths(actual, readbackBoard);
+                if (!LayerWidthsMatch(expectedWidths, actualWidths, out var mismatched))
+                    throw new ApiException(422, "RULE_READBACK_MISMATCH", $"{name}: per-layer width values did not survive save/reopen.", new { rule = name, layers = mismatched });
+                layerReadback.Add(new
+                {
+                    name,
+                    layers = SignalLayerRows(readbackBoard).Select(row => new { layer = row.Name, layer_id = row.LayerId, min_nm = actualWidths[row.LayerId].Min, preferred_nm = actualWidths[row.LayerId].Preferred, max_nm = actualWidths[row.LayerId].Max }).ToArray()
+                });
+            }
             var readback = readbackRules.Select(value => Detail(value, readbackBoard)).ToArray();
             return new
             {
@@ -244,6 +266,7 @@ internal static class PcbRuleActions
                 batch_added = batchAdded.Select(kind => KindName((PCB.TRuleKind)kind) ?? kind.ToString()).ToArray(),
                 batch_rule_kinds = batchReadback,
                 readback,
+                layer_widths = layerReadback,
                 authority = "AD26 typed PCBRuleFactory, subtype setters, safe-save and close/reopen readback"
             };
         }
@@ -308,11 +331,24 @@ internal static class PcbRuleActions
         {
             case "width":
                 var width = (PCB.IPCB_MaxMinWidthConstraint)rule;
+                // Without properties.layers the three scalars are required and set every signal layer (as before).
+                // With it, a given scalar still sets every layer first, an absent one leaves each layer's value; then
+                // the named layers get their own values (RuleLayerWidthPlan, native per-layer setters).
+                var named = PrepareLayerWidths(board, spec);
                 foreach (var layer in SignalLayers(board))
                 {
-                    width.SetState_MinWidth(layer, Coord(p, "min_nm"));
-                    width.SetState_FavoredWidth(layer, Coord(p, "preferred_nm"));
-                    width.SetState_MaxWidth(layer, Coord(p, "max_nm"));
+                    if (named.Length == 0 || p.TryGetProperty("min_nm", out _)) width.SetState_MinWidth(layer, Coord(p, "min_nm"));
+                    if (named.Length == 0 || p.TryGetProperty("preferred_nm", out _)) width.SetState_FavoredWidth(layer, Coord(p, "preferred_nm"));
+                    if (named.Length == 0 || p.TryGetProperty("max_nm", out _)) width.SetState_MaxWidth(layer, Coord(p, "max_nm"));
+                }
+                foreach (var (entry, target) in named)
+                {
+                    var layer = SignalLayerRows(board).Single(row => row.LayerId == target.LayerId).Layer;
+                    var (min, preferred, max) = RuleLayerWidthPlan.Merge(entry, Nm(width.GetState_MinWidth(layer)), Nm(width.GetState_FavoredWidth(layer)), Nm(width.GetState_MaxWidth(layer)));
+                    RuleLayerWidthPlan.CheckOrder(target.Name, min, preferred, max);
+                    width.SetState_MinWidth(layer, NativeUnits.NanometersToCoord(min));
+                    width.SetState_FavoredWidth(layer, NativeUnits.NanometersToCoord(preferred));
+                    width.SetState_MaxWidth(layer, NativeUnits.NanometersToCoord(max));
                 }
                 width.SetState_ImpedanceDriven(Bool(p, "impedance_driven", false));
                 if (p.TryGetProperty("preferred_ohm", out _))
@@ -561,6 +597,8 @@ internal static class PcbRuleActions
         var actualProperties = JsonSerializer.SerializeToElement(Properties(actual, board), JsonOptions.Default);
         foreach (var property in expected.EnumerateObject())
         {
+            if (kindName == "width" && property.Name == "layers")
+                continue;               // per-layer values: LayerWidthsMatch over every signal layer in Apply
             if (!actualProperties.TryGetProperty(property.Name, out var observed))
                 return false;
             if (property.Value.ValueKind == JsonValueKind.Number)
@@ -585,7 +623,7 @@ internal static class PcbRuleActions
     }
     internal static string[] PropertyFields(string kind) => kind switch
     {
-        "width" => ["min_nm", "preferred_nm", "max_nm", "impedance_driven", "min_ohm", "preferred_ohm", "max_ohm", "check_connected_copper"],
+        "width" => ["min_nm", "preferred_nm", "max_nm", "impedance_driven", "min_ohm", "preferred_ohm", "max_ohm", "check_connected_copper", "layers"],
         // AD26 resets the three legacy impedance scalars to 50 ohm on save.
         // Controlled impedance is authored by pcb.impedance.apply profiles.
         "differential-pairs-routing" => ["min_width_nm", "preferred_width_nm", "max_width_nm", "min_gap_nm", "preferred_gap_nm", "max_gap_nm", "max_uncoupled_nm", "impedance_driven"],
@@ -636,6 +674,56 @@ internal static class PcbRuleActions
         var degrees = Double(p, "min_angle_degrees");
         return degrees > 0 && degrees < 180 ? degrees : throw new ApiException(400, "RULE_VALUE_OUT_OF_RANGE", "acute-angle min_angle_degrees must be between 0 and 180.", new { min_angle_degrees = degrees });
     }
+    /// <summary>A signal layer of the stack: native V7 layer, native layer id, board name (stack order).</summary>
+    internal sealed record SignalLayerRow(PCB.IV7_Layer Layer, int LayerId, string Name);
+    internal static SignalLayerRow[] SignalLayerRows(PCB.IPCB_Board board)
+    {
+        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
+        var result = new List<SignalLayerRow>();
+        for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
+            if (layer is PCB.IPCB_ElectricalLayer && layer is PCB.IPCB_LayerObject value)
+                result.Add(new(PCB.IPCB_LayerObjectHelper.V7_LayerID(value), (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer), value.GetState_LayerName() ?? ""));
+        if (result.Count == 0)
+            throw new ApiException(422, "SIGNAL_LAYERS_UNAVAILABLE", "");
+        return [.. result];
+    }
+
+    /// <summary>The per-layer Width entries of a width spec, each resolved to a signal layer of the board: the board's
+    /// layer name first, then TOPLAYER/BOTTOMLAYER/MIDLAYERn by native layer id (RenderLayerResolver.StackLayer).
+    /// Empty for other kinds and for width specs without properties.layers.</summary>
+    internal static RuleLayerWidthPlan.Resolved[] PrepareLayerWidths(PCB.IPCB_Board board, JsonElement spec)
+    {
+        if (JsonFields.String(spec, "kind") != "width" || !spec.TryGetProperty("properties", out var properties))
+            return [];
+        var entries = RuleLayerWidthPlan.Parse(properties);
+        if (entries.Length == 0)
+            return [];
+        var (rows, top, bottom) = RoomActions.StackLayerRows(board);
+        var signal = SignalLayerRows(board);
+        var signalIds = signal.Select(row => row.LayerId).ToHashSet();
+        return RuleLayerWidthPlan.Resolve(entries,
+            requested => RenderLayerResolver.StackLayer(requested, rows, top, bottom) is { } row
+                ? new RuleLayerWidthPlan.Target(row.LayerId, row.Name, signalIds.Contains(row.LayerId) ? "signal" : row.Kind == "signal" ? "other" : row.Kind)
+                : null,
+            requested => RenderLayerResolver.StackLayerNotFound(requested, rows),
+            signal.Select(row => row.Name).ToArray());
+    }
+
+    /// <summary>Min/preferred/max (nm) of a Width rule on every signal layer, keyed by native layer id.</summary>
+    internal static Dictionary<int, (long Min, long Preferred, long Max)> ExpectedLayerWidths(PCB.IPCB_Rule rule, PCB.IPCB_Board board)
+    {
+        var width = (PCB.IPCB_MaxMinWidthConstraint)rule;
+        return SignalLayerRows(board).ToDictionary(row => row.LayerId, row => (Nm(width.GetState_MinWidth(row.Layer)), Nm(width.GetState_FavoredWidth(row.Layer)), Nm(width.GetState_MaxWidth(row.Layer))));
+    }
+
+    internal static bool LayerWidthsMatch(Dictionary<int, (long Min, long Preferred, long Max)> expected, Dictionary<int, (long Min, long Preferred, long Max)> actual, out object[] mismatched)
+    {
+        mismatched = expected.Where(pair => !actual.TryGetValue(pair.Key, out var got) || !RuleLayerWidthPlan.Same(pair.Value, got))
+            .Select(pair => (object)new { layer_id = pair.Key, expected = new { min_nm = pair.Value.Min, preferred_nm = pair.Value.Preferred, max_nm = pair.Value.Max }, actual = actual.TryGetValue(pair.Key, out var got) ? new { min_nm = got.Min, preferred_nm = got.Preferred, max_nm = got.Max } : null })
+            .ToArray();
+        return mismatched.Length == 0 && actual.Count == expected.Count;
+    }
+
     internal static PCB.IV7_Layer[] SignalLayers(PCB.IPCB_Board board)
     {
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");

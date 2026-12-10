@@ -3726,6 +3726,17 @@ Physical construction is split per concern: `pcb.stackup.apply`,
 `pcb.cutouts.apply` (`generated/actions.json` lists each request's params). `pcb.eco_from_schematic` is separate so schematic import
 can preserve routing and placement independently of physical construction.
 
+Per-layer Width values (RULES-LAYERWIDTH): a `width` rule takes `properties.layers`, a non-empty array of
+`{layer, min, preferred, max}`. `layer` is a board layer name or TOPLAYER/BOTTOMLAYER/MIDLAYERn (native layer id);
+the lengths are unit strings (a bare number is `BARE_LENGTH`), each optional (an absent one keeps the layer's value).
+With `layers`, `min_nm`/`preferred_nm`/`max_nm` are optional; layers not named keep their values. The values are
+written through the native per-layer setters of the width constraint (never a .rul edit). Refusals before the
+backup: `WIDTH_LAYERS_INVALID` (shape), `WIDTH_LAYER_NOT_SIGNAL` (plane or non-copper layer; details.signal_layers),
+`PCB_LAYER_NOT_FOUND`, `DUPLICATE_LAYER`, `RULE_VALUE_OUT_OF_RANGE` (min <= preferred <= max per layer). The reply
+carries `layer_widths`: every signal layer's min/preferred/max after close/reopen; a layer that differs from the
+expected values (named ones as asked, the others as before) is `RULE_READBACK_MISMATCH`. `pcb.rules.export` still
+reads the first layer's width only.
+
 `pcb.rules.apply` also writes the mask and silk manufacturing rules: `minimum-solder-mask-sliver`
 (`min_sliver_nm`), `silk-to-solder-mask-clearance` (`gap_nm`, optional `clearance_to_exposed_copper`) and
 `silk-to-silk-clearance` (`gap_nm`). Each is a native rule object of that kind, read back after close/reopen. A new
