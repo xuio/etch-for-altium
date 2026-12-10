@@ -491,6 +491,9 @@
     "schematic.connectivity.inspect": {
       "project_path": "project"
     },
+    "schematic.export": {
+      "project_path": "project"
+    },
     "schematic.parts_update.apply": {
       "expected_plan_hash": "if_hash"
     },

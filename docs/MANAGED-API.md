@@ -6157,6 +6157,25 @@ No-op apply: when every operation changes nothing (`pcb.convert`: all `already_a
 takes no backup and does not save; `output_sha256` equals `input_sha256`. An apply with an empty operation list
 still saves (unchanged behaviour).
 
+### Schematic DWG export (`schematic.export`)
+
+`schematic.export {format: dwg, path, project_path, outjob_path, out_dir, output_medium, variant_name?}` writes a
+schematic as AutoCAD DWG through a project OutJob's `AutoCAD dwg/dxf Schematic` output (add it with
+`outjob.outputs.apply` kind `mcad`, type `schematic-dxf`). Altium's other route, the SchDwgUtility File > Export filter,
+is an interactive save dialog and is not used. Only `dwg` is accepted: the output's DWG/DXF choice has no typed or
+settings route, so `dxf` is refused with 400 `SCH_EXPORT_FORMAT_UNSUPPORTED` (`details.reason`). `path` (the `.SchDoc`)
+is hashed before and after the run (500 `SCH_EXPORT_MUTATED_FILE` on change). Altium names the file after the output's
+source, e.g. `[Project Physical Documents].dwg`; every fresh `.dwg` under `out_dir` must carry an AutoCAD header (AC10xx,
+else 422 `SCH_EXPORT_NOT_DWG`), is read back with the Altium.Dxf parser and is listed with `bytes`, `sha256`,
+`acad_version`, `layers` and `model_space_entities`. Documents the OutJob run opens under the project folder or `out_dir`
+are declared and closed by the action. The outputer also opens its virtual source document (server `SCH`, name exactly
+`[Project Physical Documents]`, no file), which no path lease matches, and leaves the OutJob document open; the action
+closes both itself when the run opened them and they are unmodified (exact server + name, exact OutJob path; a modified
+one stays for lifecycle reconciliation, which fails closed). Errors: 400 `SCH_EXPORT_FORMAT_UNSUPPORTED`, 400 `SCH_EXPORT_PATH_NOT_SCHDOC`,
+409 `SCH_EXPORT_NEEDS_OUTJOB` (no `project_path`/`outjob_path`; `details.route`), 422 `SCH_EXPORT_MISSING`, 422
+`SCH_EXPORT_FORMAT_MISMATCH` (the output wrote DXF only), 422 `SCH_EXPORT_NOT_DWG`, 422 `SCH_EXPORT_EMPTY`. The DWG
+version is the output's own setting. Not yet proven live.
+
 ### Port cross references (`schematic.port_refs.*`)
 
 `schematic.port_refs.inspect {project_path}` lists every port (sheet, name, cross_ref) and returns `sheets_sha256`.

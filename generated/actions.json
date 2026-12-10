@@ -5432,6 +5432,23 @@
       }
     },
     {
+      "action": "schematic.export",
+      "description": "SchDoc to DWG via a project OutJob",
+      "effect": "read",
+      "family": "import-export",
+      "maturity": "available-native-guarded",
+      "mutating": false,
+      "params": {
+        "format": "value",
+        "out_dir": "output-path",
+        "outjob_path": "design-doc",
+        "output_medium": "value",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "variant_name": "value"
+      }
+    },
+    {
       "action": "schematic.inspect",
       "description": "Inspect bounded SchDoc primitive inventories through typed ISch_Document APIs.",
       "effect": "read",

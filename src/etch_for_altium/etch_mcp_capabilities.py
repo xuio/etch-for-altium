@@ -744,6 +744,10 @@ ACTIONS: dict[str, dict] = {
         "output_kind": "value", "output_medium": "value", "project_path": "design-doc",
         "variant_name": "value",
     }),
+    'schematic.export': _d('read', {
+        "format": "value", "out_dir": "output-path", "outjob_path": "design-doc", "output_medium": "value",
+        "path": "design-doc", "project_path": "design-doc", "variant_name": "value",
+    }),
     'pcb.geometry.distance': _d('read', {"full": "value", "method": "value", 
         "first": "value", "path": "design-doc", "rule_check": "value", "second": "value",
     }),

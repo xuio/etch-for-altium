@@ -343,6 +343,7 @@
     "schematic.coords.round.apply",
     "schematic.coords.round.plan",
     "schematic.document.set-sheet",
+    "schematic.export",
     "schematic.inspect",
     "schematic.library.make",
     "schematic.parts_update.apply",

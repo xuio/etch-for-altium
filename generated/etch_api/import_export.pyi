@@ -1,4 +1,4 @@
-"""etch API stubs, family import_export (8 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family import_export (9 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -83,3 +83,17 @@ def pcb_mcad_export_step(
 # pcb.mcad.inspect  effect=read
 def pcb_mcad_inspect(*, path: str, include_vias: bool = False) -> dict[str, Any]:
     """Read the MCAD view of a PcbDoc: origin, thickness, outline contour with arcs, board cutouts (the board shape itself, i.e"""
+
+
+# schematic.export  effect=read
+def schematic_export(
+    *,
+    format: str,
+    out_dir: str,
+    output_medium: str,
+    path: str,
+    outjob_path: str = ...,
+    project_path: str = ...,
+    variant_name: str = ...,
+) -> dict[str, Any]:
+    """SchDoc to DWG via a project OutJob"""

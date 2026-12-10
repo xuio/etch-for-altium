@@ -63,6 +63,13 @@ which always share one version number.
   of the apply's own long-lived sheet readback and whether each context the apply dropped is still alive). No
   collection is forced. A lifecycle report that fails verification (for example over the memory ceiling) now stays
   on the job and shows in the compact `etch job` view once the job ends and in the archived job view.
+
+- `schematic.export` (format `dwg`; `dxf` refused with 400 `SCH_EXPORT_FORMAT_UNSUPPORTED`): a SchDoc as AutoCAD DWG
+  through a project OutJob's `AutoCAD dwg/dxf Schematic` output (new `outjob.outputs` member `mcad`/`schematic-dxf`);
+  source hash checked unchanged, documents the run opens are declared and closed, fresh files need an AC10xx header
+  (422 `SCH_EXPORT_NOT_DWG`) and are read back (bytes, sha256, acad_version, layers, entities). The outputer's virtual
+  source document (server SCH, `[Project Physical Documents]`) and the OutJob document, when the run opened them and they
+  are unmodified, are closed by the action itself (matched by exact name/path, not by folder). Not yet proven live.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
