@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Copper apply via tenting persists (TENT-FIX1B): a created via with `tent_top`/`tent_bottom` gets the solder mask mode
+  first, then tenting, and the tenting is re-set inside BeginModify/EndModify after the board add. A requested tent
+  that does not read back after save/reopen now fails closed with `COPPER_VIA_TENT_NOT_PERSISTED` (422, rolled back)
+  carrying a per-stage trace (configured, added, reasserted, post_process, persisted).
 - Copper apply gate rows by class (MASK-GATE1, H177 amending H173): every new DRC row in the apply reply has a `class`
   (`silk`, `mask_cross_net`, `mask_other`, `mask_unclassified`, `rule`) and `blocks`; `drc_mode gate` now refuses
   on `blocking_count` (unaccepted rows that block, plus rows past the native cap). Silk rows and same-net / pad-pad

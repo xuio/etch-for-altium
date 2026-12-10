@@ -633,6 +633,30 @@ internal static partial class RoomActions
 
     /// <summary>The typed setters of <see cref="CreateGeometry"/> on an existing primitive of that family (layer, geometry, net,
     /// lock). An in-place update keeps everything the props do not name (UniqueID, font, mirror, justification).</summary>
+    /// <summary>TENT-FIX1B: re-sets requested via tenting on a via already on the board, inside BeginModify/EndModify
+    /// (an IsTenting set on the factory via before AddPCBObject did not survive save/reopen on AD 26.10).</summary>
+    internal static void ReassertViaTenting(PCB.IPCB_Via via, bool? top, bool? bottom)
+    {
+        via.BeginModify();
+        try
+        {
+            if (top is { } t)
+                via.SetState_IsTenting_Top(t);
+            if (bottom is { } b)
+                via.SetState_IsTenting_Bottom(b);
+        }
+        finally { via.EndModify(); }
+    }
+
+    /// <summary>TENT-FIX1B trace row: native tenting + solder mask mode of a via at one apply stage.</summary>
+    internal static System.Text.Json.Nodes.JsonObject ViaTentState(PCB.IPCB_Via via, string stage) => new()
+    {
+        ["stage"] = stage,
+        ["tent_top"] = via.GetState_IsTenting_Top(),
+        ["tent_bottom"] = via.GetState_IsTenting_Bottom(),
+        ["mask_mode"] = PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode((PCB.IPCB_Primitive2)via).ToString()
+    };
+
     internal static void ConfigureGeometry(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, string family, string uniqueId,
         JsonElement props, Dictionary<string, PCB.IPCB_Net> nets)
     {
@@ -671,10 +695,16 @@ internal static partial class RoomActions
                 via.SetState_HoleSize(NativeUnits.NanometersToCoord(RequiredInteger(props, "hole_diameter_nm")));
                 SetViaSpan(board, via, JsonFields.String(props, "start_layer") ?? "Top Layer", JsonFields.String(props, "stop_layer") ?? "Bottom Layer");
                 // TENT-1: copper IR tenting through the via object API; an absent field leaves Altium's default.
-                if (props.TryGetProperty("tent_top", out var tentTop))
-                    via.SetState_IsTenting_Top(tentTop.GetBoolean());
-                if (props.TryGetProperty("tent_bottom", out var tentBottom))
-                    via.SetState_IsTenting_Bottom(tentBottom.GetBoolean());
+                // TENT-FIX1B: as the proven via mask writers do, the mask mode goes first (a mode change rebuilds
+                // the projected tenting fields), then tenting; the caller re-asserts after the board add.
+                var tentTopValue = props.TryGetProperty("tent_top", out var tentTop) ? tentTop.GetBoolean() : (bool?)null;
+                var tentBottomValue = props.TryGetProperty("tent_bottom", out var tentBottom) ? tentBottom.GetBoolean() : (bool?)null;
+                if (tentTopValue is not null || tentBottomValue is not null)
+                    ((PCB.IPCB_Primitive2)via).SetState_SolderMaskExpansionMode((int)AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule"));
+                if (tentTopValue is { } top)
+                    via.SetState_IsTenting_Top(top);
+                if (tentBottomValue is { } bottom)
+                    via.SetState_IsTenting_Bottom(bottom);
                 break;
             case "testpoint":
                 var point = (PCB.IPCB_Via)primitive;

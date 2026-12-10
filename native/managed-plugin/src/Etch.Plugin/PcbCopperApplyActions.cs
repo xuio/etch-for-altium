@@ -96,6 +96,7 @@ internal static class PcbCopperApplyActions
         var backup = PcbTopologyActions.Backup(context.Path);
         var input = PcbTopologyActions.Hash(context.Path);
         var changes = new List<object>();
+        var tentTraces = new List<(string Net, PCB.IPCB_Via Via, int X, int Y, bool? Top, bool? Bottom, JsonArray Stages)>();
         try
         {
             context.Server.PreProcess();
@@ -109,12 +110,26 @@ internal static class PcbCopperApplyActions
                     {
                         var family = Kind(member)!;
                         var created = RoomActions.CreateGeometry(context.Server, context.Board, family, Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), Props(member, plan.Net), nets);
+                        bool? top = member.TryGetProperty("tent_top", out var t) ? t.GetBoolean() : null, bottom = member.TryGetProperty("tent_bottom", out var b) ? b.GetBoolean() : null;
+                        var tented = created is PCB.IPCB_Via v && (top is not null || bottom is not null) ? v : null;
+                        var stages = new JsonArray();
+                        if (tented is not null)
+                            stages.Add(RoomActions.ViaTentState(tented, "configured"));
                         context.Board.AddPCBObject(created);
+                        if (tented is not null)
+                        {
+                            stages.Add(RoomActions.ViaTentState(tented, "added"));
+                            RoomActions.ReassertViaTenting(tented, top, bottom);
+                            stages.Add(RoomActions.ViaTentState(tented, "reasserted"));
+                            tentTraces.Add((plan.Net, tented, tented.GetState_XLocation(), tented.GetState_YLocation(), top, bottom, stages));
+                        }
                     }
                     changes.Add(new { net = plan.Net, removed_native = plan.Remove.Length, created = plan.Add.Length });
                 }
             }
             finally { context.Server.PostProcess(); }
+            foreach (var trace in tentTraces)
+                trace.Stages.Add(RoomActions.ViaTentState(trace.Via, "post_process"));
             PcbTopologyActions.SaveReopen(client, context);
             var persisted = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var after = PcbTopologyActions.Objects(persisted);
@@ -130,6 +145,19 @@ internal static class PcbCopperApplyActions
             }
             if (differences.Count > 0)
                 throw new ApiException(422, "COPPER_READBACK_MISMATCH", "The written copper did not survive save/close/reopen.", new { differences });
+            // TENT-FIX1B: every requested via tent must read back on the reopened board (fail closed, with the stage trace).
+            var lostTents = new List<object>();
+            foreach (var trace in tentTraces)
+            {
+                var placed = after.OfType<PCB.IPCB_Via>().FirstOrDefault(value => value.GetState_XLocation() == trace.X && value.GetState_YLocation() == trace.Y
+                    && string.Equals(RoomActions.NetName(value), trace.Net, StringComparison.OrdinalIgnoreCase));
+                if (placed is not null)
+                    trace.Stages.Add(RoomActions.ViaTentState(placed, "persisted"));
+                if (placed is null || (trace.Top is { } top && placed.GetState_IsTenting_Top() != top) || (trace.Bottom is { } bottom && placed.GetState_IsTenting_Bottom() != bottom))
+                    lostTents.Add(new { net = trace.Net, at_nm = new[] { NativeUnits.CoordToNanometers(trace.X), NativeUnits.CoordToNanometers(trace.Y) }, tent_top = trace.Top, tent_bottom = trace.Bottom, found = placed is not null, trace = trace.Stages });
+            }
+            if (lostTents.Count > 0)
+                throw new ApiException(422, "COPPER_VIA_TENT_NOT_PERSISTED", "A requested via tent did not survive save/close/reopen.", new { vias = lostTents });
             JsonObject? drc = null;
             if (drcBefore is not null)
             {
