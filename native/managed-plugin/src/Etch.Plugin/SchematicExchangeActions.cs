@@ -16,6 +16,10 @@ internal static class SchematicExchangeActions
     // known from a native readback (no typed or outputs[].settings route), so only the default DWG is requested.
     internal static readonly string[] Formats = ["dwg"];
 
+    // The schematic outputer's source is a virtual SCH document of this exact name (no file behind it).
+    internal const string VirtualSourceServer = "SCH";
+    internal const string VirtualSourceName = "[Project Physical Documents]";
+
     private const string OutJobHint = "outjob.outputs.apply outputs [{kind: \"mcad\", type: \"schematic-dxf\"}] adds the 'AutoCAD dwg/dxf Schematic' output to a project OutJob; then pass project_path, outjob_path and output_medium";
 
     public static object Export(IClient client, JsonElement parameters)
@@ -39,7 +43,9 @@ internal static class SchematicExchangeActions
         var sourceBefore = Hash(source);
         var before = DxfFiles(outDir).ToDictionary(file => file.Path, file => (file.Sha256, file.WriteTicks), StringComparer.OrdinalIgnoreCase);
         var projectFolder = Path.GetDirectoryName(config.RequireAllowedPath(projectPath))!;
+        var outjobFull = config.RequireAllowedPath(outjobPath);
         var openBefore = OpenDocumentPaths(client);
+        var documentsBefore = OpenDocuments(client).Select(item => item.State).ToArray();
         object run;
         try { run = OutJobActions.Run(client, JsonSerializer.SerializeToElement(request, JsonOptions.Default)); }
         finally
@@ -50,6 +56,10 @@ internal static class SchematicExchangeActions
             // anything opened elsewhere stays unexpected.
             var opened = OpenDocumentPaths(client).Where(path => !openBefore.Contains(path) && (IsUnder(path, projectFolder) || IsUnder(path, outDir))).ToArray();
             AutomationModule.LeaseDocumentPaths(opened);
+            // The outputer also opens its virtual source "[Project Physical Documents]" (server SCH, no file), which no
+            // path lease matches (live S18-DWG-LIVE2 507fe972), and leaves the OutJob open as a free document. The run
+            // closes both itself, by exact server + name / exact path, only when it opened them and they are unmodified.
+            CloseJobOpenedDocuments(client, documentsBefore, outjobFull);
         }
         var sourceAfter = Hash(source);
         if (sourceAfter != sourceBefore)
@@ -88,6 +98,47 @@ internal static class SchematicExchangeActions
         return stream.Read(head, 0, head.Length) == head.Length && head[0] == (byte)'A' && head[1] == (byte)'C' && head.Skip(2).All(value => value is >= (byte)'0' and <= (byte)'9')
             ? Encoding.ASCII.GetString(head)
             : null;
+    }
+
+    internal readonly record struct OpenDocument(string Server, string Name, bool Modified);
+
+    /// <summary>The documents schematic.export closes after its OutJob run: the outputer's virtual source document
+    /// (server SCH, name exactly "[Project Physical Documents]") and the OutJob document (exact full path), each only
+    /// when it was not open before the run and is unmodified. A modified one stays for lifecycle reconciliation, which
+    /// fails closed; nothing is matched by folder.</summary>
+    internal static OpenDocument[] JobOpenedToClose(IReadOnlyCollection<OpenDocument> before, IEnumerable<OpenDocument> after, string outjobPath)
+    {
+        static bool Same(OpenDocument left, OpenDocument right) =>
+            left.Server.Equals(right.Server, StringComparison.OrdinalIgnoreCase)
+            && left.Name.Equals(right.Name, Path.IsPathFullyQualified(left.Name) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        return after.Where(document => !document.Modified && !before.Any(previous => Same(previous, document))
+                && ((document.Server.Equals(VirtualSourceServer, StringComparison.OrdinalIgnoreCase) && document.Name.Equals(VirtualSourceName, StringComparison.Ordinal))
+                    || document.Name.Equals(outjobPath, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+    }
+
+    /// <summary>Every named document open in any server module (server, name or normalised full path, modified flag).</summary>
+    private static List<(OpenDocument State, IServerDocument Document)> OpenDocuments(IClient client)
+    {
+        var result = new List<(OpenDocument, IServerDocument)>();
+        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+        {
+            var module = client.GetServerModule(moduleIndex);
+            if (module is null)
+                continue;
+            var server = module.GetModuleName() ?? "";
+            for (var documentIndex = 0; documentIndex < module.GetDocumentCount(); documentIndex++)
+                if (module.GetDocuments(documentIndex) is { } document && document.GetFileName() is { Length: > 0 } name)
+                    result.Add((new(server, Path.IsPathFullyQualified(name) ? Path.GetFullPath(name) : name, document.GetModified()), document));
+        }
+        return result;
+    }
+
+    private static void CloseJobOpenedDocuments(IClient client, OpenDocument[] before, string outjobPath)
+    {
+        var after = OpenDocuments(client);
+        foreach (var state in JobOpenedToClose(before, after.Select(item => item.State).ToArray(), outjobPath))
+            IClientHelper.CloseDocument(client, after.First(item => item.State == state).Document);
     }
 
     /// <summary>Full paths of every file-backed document open in any server module.</summary>

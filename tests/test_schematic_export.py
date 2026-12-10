@@ -72,3 +72,33 @@ def test_dwg_header_is_checked_before_the_entity_readback():
     assert "SCH_EXPORT_NOT_DWG" in BODY and "AcadVersion(" in BODY
     assert BODY.index("SCH_EXPORT_NOT_DWG") < BODY.index("NativeDxfImport.ReadContent")
     assert "acad_version" in BODY
+
+
+def _close_selection():
+    start = BODY.index("internal static OpenDocument[] JobOpenedToClose(")
+    return BODY[start:BODY.index("\n    }\n", start)]
+
+
+def test_virtual_source_document_is_closed_by_exact_name_and_server():
+    """S18-DWG-LIVE2 507fe972: the outputer's virtual SCH document "[Project Physical Documents]" (no file) was
+    reconciled as UNEXPECTED_DOCUMENT_OPENED; the folder-based lease never matches it. schematic.export closes it
+    itself, matched by exact server + exact name (ordinal), only when the run opened it and it is unmodified."""
+    assert 'VirtualSourceServer = "SCH"' in BODY
+    assert 'VirtualSourceName = "[Project Physical Documents]"' in BODY
+    selection = _close_selection()
+    assert "VirtualSourceName, StringComparison.Ordinal" in selection
+    assert "VirtualSourceServer, StringComparison.OrdinalIgnoreCase" in selection
+    assert "!document.Modified" in selection and "before.Any(" in selection
+    assert "IsUnder" not in selection and "StartsWith" not in selection
+
+
+def test_outjob_document_the_run_opened_is_closed_so_cleanup_leaves_none():
+    """S18-DWG-LIVE2: S18.OutJob stayed open as a free document after the export; the OutJob the run opened
+    (exact full path, not open before) is closed in the same finally, after the lease, before any readback."""
+    assert "outjobPath, StringComparison.OrdinalIgnoreCase" in _close_selection()
+    run = BODY.index("OutJobActions.Run(")
+    assert BODY.index("var documentsBefore = OpenDocuments(client)") < run
+    lease = BODY.index("AutomationModule.LeaseDocumentPaths(")
+    close = BODY.index("CloseJobOpenedDocuments(client, documentsBefore, outjobFull)")
+    assert run < lease < close < BODY.index("var sourceAfter = Hash(source)")
+    assert "IClientHelper.CloseDocument(client," in BODY
