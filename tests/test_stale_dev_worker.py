@@ -154,7 +154,7 @@ def test_installer_copy_of_the_release_worker_is_reported_as_release():
     assert "var dev = staged && !sameAsRelease;" in describe
     assert "string.Equals(workerSha256, releaseSha256, StringComparison.OrdinalIgnoreCase)" in describe
     assert "!string.IsNullOrEmpty(workerSha256)" in describe          # no hash on either side: keep the path rule
-    assert "_active?.Sha256, ReleaseWorkerSha256()));" in source
+    assert "_active?.Sha256, ReleaseWorkerSha256(), " in source
     release = source[source.index("private static string? ReleaseWorkerSha256()"):]
     release = release[:release.index("\n    }\n") + 6]
     assert "ReleaseWorkerPath()" in release and "SHA256.HashData" in release and "LastWriteTimeUtc" in release

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import io
 import json
 from datetime import datetime, timezone
 from urllib.parse import urlencode, urlsplit
@@ -377,6 +378,24 @@ def _target_health() -> dict | None:
         return None
 
 
+def _build_identity() -> dict | None:
+    """Commit and dirty flag of the tool tree for the host build stamp (etch-build-identity.json; worker.build).
+
+    Read here, on the developer machine, at pack time; the host build and the worker never call git. None when
+    TOOL_ROOT is not a git checkout or git is missing (the build then reports commit null / kind as passed).
+    """
+    try:
+        head = subprocess.run(["git", "-C", str(TOOL_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              timeout=20, check=True).stdout.strip()
+        status = subprocess.run(["git", "-C", str(TOOL_ROOT), "status", "--porcelain"],
+                                capture_output=True, text=True, timeout=60, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not re.fullmatch(r"[0-9a-f]{40}", head):
+        return None
+    return {"commit": head, "dirty": bool(status.strip())}
+
+
 def _dev_archive(archive: Path) -> None:
     """Pack DEV_SOURCES, plus the private RE overlay when one is found above the tree (remote and local deploy)."""
     overlay = re_overlay_root()
@@ -386,6 +405,12 @@ def _dev_archive(archive: Path) -> None:
         for name in DEV_SOURCES:
             tar.add(TOOL_ROOT / name, arcname=name,
                     filter=lambda info: None if Path(info.name).name in {"bin", "obj", ".DS_Store"} else info)
+        identity = _build_identity()
+        if identity is not None:  # build stamp (build-plugin.ps1 reads it): system.ping / health worker.build
+            data = json.dumps(identity, sort_keys=True).encode()
+            info = tarfile.TarInfo("etch-build-identity.json")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
         keys = etch_site.dev_server_keys()
         if keys is not None:  # site policy keys (dev_server_keys): the host script applies them before Altium starts
             if not keys.is_file():

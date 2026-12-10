@@ -120,6 +120,7 @@
     <Compile Include="..\Etch.Plugin\ProviderStateLock.cs" Link="ProviderStateLock.cs" />
     <Compile Include="..\Etch.Plugin\LibraryTransferActions.cs" Link="LibraryTransferActions.cs" />
     <Compile Include="..\Etch.Plugin\ManagedActions.cs" Link="ManagedActions.cs" />
+    <Compile Include="..\Etch.Plugin\BuildIdentity.cs" Link="BuildIdentity.cs" />
     <Compile Include="..\Etch.Plugin\AltiumSurfaceAttribute.cs" Link="AltiumSurfaceAttribute.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardActions.cs" Link="MultiBoardActions.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardAssemblyActions.cs" Link="MultiBoardAssemblyActions.cs" />
@@ -314,5 +315,6 @@
   </ItemGroup>
   <Import Project="..\EtchReOverlay.targets" />
   <Import Project="..\NativeBuildStamp.targets" />
+  <Import Project="..\BuildIdentity.targets" />
   <Import Project="..\AltiumSurface.targets" />
 </Project>
