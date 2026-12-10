@@ -607,7 +607,7 @@
    "enabled": true,
    "shape": "rounded",
    "min_corner_radius_percent": 100,
-   "leaded_name_prefixes": [
+   "rounded_name_prefixes": [
     "SOIC",
     "SOP",
     "SSOP",
@@ -623,18 +623,6 @@
     "BQFP",
     "CQFP",
     "PLCC",
-    "SOT",
-    "SC70",
-    "SOD",
-    "TO252",
-    "TO263",
-    "DPAK",
-    "D2PAK",
-    "CFP",
-    "SODFL",
-    "SOTFL"
-   ],
-   "no_lead_name_prefixes": [
     "QFN",
     "VQFN",
     "WQFN",
@@ -648,53 +636,54 @@
     "PSON",
     "LCC"
    ],
-   "rectangular_small": {
+   "rectangular_name_prefixes": [
+    "SOT",
+    "SC70",
+    "SC-70",
+    "SC88",
+    "SC-88",
+    "SC89",
+    "SC-89",
+    "SOD",
+    "TO252",
+    "TO-252",
+    "TO263",
+    "TO-263",
+    "DPAK",
+    "D2PAK",
+    "SOTFL",
+    "SODFL",
+    "CFP",
+    "RESC",
+    "CAPC",
+    "CAPCP",
+    "CAPCAE",
+    "INDC",
+    "DIOC",
+    "LEDC",
+    "FUSC",
+    "RESM",
+    "CAPM",
+    "CAPMP",
+    "INDM",
+    "DIOM",
+    "LEDM",
+    "RESMELF",
+    "DIOMELF"
+   ],
+   "ungoverned_name_prefixes": [
+    "BGA"
+   ],
+   "aspect_ratio_fallback": {
     "enabled": true,
-    "shape": "rectangular",
-    "units": "mm",
-    "ipc_pitch_name_prefixes": [
-     "SOT"
-    ],
-    "max_pitch_mm": 0.95,
-    "ipc_span_name_prefixes": [
-     "SOD"
-    ],
-    "max_span_mm": 2.6,
-    "name_prefixes": [
-     "SOT23",
-     "SOT-23",
-     "SOT323",
-     "SOT-323",
-     "SOT353",
-     "SOT-353",
-     "SOT363",
-     "SOT-363",
-     "SOT523",
-     "SOT-523",
-     "SOT563",
-     "SOT-563",
-     "SOT723",
-     "SOT-723",
-     "SC70",
-     "SC-70",
-     "SC88",
-     "SC-88",
-     "SC89",
-     "SC-89",
-     "SOD323",
-     "SOD-323",
-     "SOD523",
-     "SOD-523",
-     "SOD923",
-     "SOD-923"
-    ],
-    "note": "owner H194: small SOT/SC70 (IPC <prefix><pitch>P..., pitch in 0.01 mm, <= max_pitch_mm) and small SOD (IPC <prefix><span><width>X..., span and width in 0.1 mm, span <= max_span_mm) packages and the plain names in name_prefixes (matched only when no digit follows) keep rectangular lands; the longer match wins over leaded_name_prefixes, so SOT-89 (SOT150P...), SOT-223 (SOT230P...), SOD-123 (SOD3716...) and DPAK stay rounded"
+    "min_length_to_width": 2.5,
+    "note": "owner H196: an SMD footprint whose name matches neither list gets rounded signal lands when its median land length / width is at least min_length_to_width, else rectangular; a footprint whose lands are all round (BGA style) is not governed"
    },
    "exposed_pad": "rectangular",
    "through_hole": "unchanged",
    "ipc_generator_default": "profile",
    "exempt_footprints": [],
-   "note": "rounded (full-radius) lands on leaded SMD packages and on QFN/DFN/SON signal pins, pin 1 included, except the small SOT/SC70/SOD packages of rectangular_small; the exposed / die-attach pad (footprint.mask_and_paste exposed-pad test) stays rectangular; chip passives, BGAs and through-hole pads are not governed"
+   "note": "owner H196: rounded (full-radius) lands only on IC lead families (SOIC/SOP/SSOP/TSSOP/MSOP/QSOP/SOJ, QFP, PLCC) and on QFN/DFN/SON/LCC signal pins (rounded_name_prefixes); every other SMD package rectangular (rectangular_name_prefixes: SOT/SC70/SC88/SC89, SOD, DPAK/D2PAK, CFP, chip and molded passives); the longest prefix wins; unknown names by aspect_ratio_fallback; the exposed / die-attach pad (footprint.mask_and_paste exposed-pad test) stays rectangular; BGAs (ungoverned_name_prefixes) and through-hole pads are not governed"
   }
  },
  "model3d": {

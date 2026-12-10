@@ -1,10 +1,11 @@
-"""Pad-shape convention of the drawing profile (``footprint.pad_shape``, docs/DRAWING-PROFILE.md).
+"""Pad-shape convention of the drawing profile (``footprint.pad_shape``, docs/DRAWING-PROFILE.md, owner H196).
 
-Leaded SMD packages (gull-wing and J-lead: SOIC, SOP/SSOP/TSSOP, QFP, SOT, SOD, DPAK ...) and the signal pins of
-no-lead packages (QFN, DFN, SON ...) get rounded lands; the exposed / die-attach pad of a no-lead package stays
-rectangular. Small SOT/SC70 (pitch <= 0.95 mm) and small SOD (lead span <= 2.6 mm) packages keep rectangular lands
-(``rectangular_small``, the more specific match wins over the leaded family). The family comes from the IPC-7351 footprint name prefix (the names Altium's IPC Compliant Footprint
-Wizard writes). Chip passives, BGAs and through-hole pads are not touched.
+Rounded lands only on IC lead families (SOIC/SOP/SSOP/TSSOP/MSOP/QSOP/SOJ, QFP, PLCC) and on the signal pins of
+no-lead packages (QFN, DFN, SON, LCC); every other SMD package (SOT/SC70, SOD, DPAK/D2PAK, chip and molded passives)
+gets rectangular lands. The family comes from the IPC-7351 footprint name prefix (the names Altium's IPC Compliant
+Footprint Wizard writes; ``rounded_name_prefixes`` / ``rectangular_name_prefixes``, the longest prefix wins); a name
+that matches neither list is decided by the land aspect ratio (``aspect_ratio_fallback``). The exposed / die-attach
+pad stays rectangular; BGAs (``ungoverned_name_prefixes``, or all-round lands) and through-hole pads are not touched.
 
 :func:`apply_to_bundle` rewrites a PcbLib bundle (short or long form) in place; :func:`pad_shape_findings` is the
 footprint lint (``check: pad_shape``) on expanded primitives.
@@ -30,53 +31,56 @@ def _exempt(name: str, rule: dict) -> bool:
     return any(str(item.get("target")) == name for item in rule.get("exempt_footprints") or [])
 
 
-_IPC_PITCH = re.compile(r"(\d+)P")          # SOT95P280X145-5N: pitch 95 x 0.01 mm
-_IPC_SPAN = re.compile(r"(\d\d)(\d\d)X")     # SOD2513X100N: lead span 25 x 0.1 mm, body width 13 x 0.1 mm
-SMALL = "rectangular_small"
+ROUNDED, RECTANGULAR = "rounded", "rectangular"
 
 
-def _small_match(upper: str, rule: dict) -> int:
-    """Length of the ``rectangular_small`` match on an upper-case name (0 = none).
+def _prefix_match(upper: str, prefixes) -> int:
+    return max((len(str(p)) for p in prefixes or [] if upper.startswith(str(p).upper())), default=0)
 
-    IPC-7351 names: ``<prefix><pitch>P...`` with the pitch in 0.01 mm (``ipc_pitch_name_prefixes``, at most
-    ``max_pitch_mm``) and ``<prefix><span><width>X...`` with lead span and body width in 0.1 mm
-    (``ipc_span_name_prefixes``, span at most ``max_span_mm``). Plain names (``name_prefixes``) match when no
-    digit follows, so SOT23 never matches SOT230P... (SOT-223).
+
+def _median_aspect(pads: list[dict], profile=None) -> float | None:
+    """Median length / width of the SMD signal lands (exposed pads left out); None when every land is round."""
+    from .footprint_quality import bounds, is_exposed_pad
+    smd = [pad for pad in pads if _is_smd(pad)]
+    ratios = []
+    for pad in smd:
+        box = bounds(pad)
+        if box is None or is_exposed_pad(pad, smd, profile):
+            continue
+        w, h = box[2] - box[0], box[3] - box[1]
+        if min(w, h) > 0:
+            ratios.append(max(w, h) / min(w, h))
+    if not ratios:
+        return None
+    if all(_pad_shape(pad) in _ROUNDED for pad in smd) and max(ratios) < 1.0 + 1e-6:
+        return None     # BGA-style round lands
+    ratios.sort()
+    return ratios[len(ratios) // 2]
+
+
+def family(name: str, description: str = "", profile=None, pads: list[dict] | None = None) -> str | None:
+    """``rounded``, ``rectangular`` or None (not governed) for a footprint.
+
+    The IPC-7351 name prefix decides first (longest match over ``rounded_name_prefixes`` and
+    ``rectangular_name_prefixes``; ``ungoverned_name_prefixes`` -> None); a name matching no list is decided by the
+    median land aspect ratio of the expanded ``pads`` (``aspect_ratio_fallback.min_length_to_width``, None without
+    pads or when the fallback is off).
     """
-    small = rule.get("rectangular_small") or {}
-    if not small or not small.get("enabled", True):
-        return 0
-    best = 0
-    for prefix in small.get("ipc_pitch_name_prefixes") or []:
-        prefix = str(prefix).upper()
-        hit = _IPC_PITCH.match(upper, len(prefix)) if upper.startswith(prefix) else None
-        if hit and int(hit.group(1)) / 100 <= float(small.get("max_pitch_mm", 0)) + 1e-9:
-            best = max(best, hit.end())
-    for prefix in small.get("ipc_span_name_prefixes") or []:
-        prefix = str(prefix).upper()
-        hit = _IPC_SPAN.match(upper, len(prefix)) if upper.startswith(prefix) else None
-        if hit and int(hit.group(1)) / 10 <= float(small.get("max_span_mm", 0)) + 1e-9:
-            best = max(best, hit.end())
-    for prefix in small.get("name_prefixes") or []:
-        prefix = str(prefix).upper()
-        if upper.startswith(prefix) and not upper[len(prefix):len(prefix) + 1].isdigit():
-            best = max(best, len(prefix))
-    return best
-
-
-def family(name: str, description: str = "", profile=None) -> str | None:
-    """``leaded``, ``no_lead``, ``rectangular_small`` or None for a footprint name (IPC-7351 prefix, longest match wins)."""
     rule = _rule(profile)
     upper = str(name or "").upper()
-    best: tuple[int, str] | None = None
-    for kind, key in (("leaded", "leaded_name_prefixes"), ("no_lead", "no_lead_name_prefixes")):
-        for prefix in rule.get(key) or []:
-            if upper.startswith(str(prefix).upper()) and (best is None or len(prefix) > best[0]):
-                best = (len(prefix), kind)
-    small = _small_match(upper, rule)
-    if small and (best is None or small >= best[0]):
-        best = (small, SMALL)
-    return best[1] if best else None
+    ungoverned = _prefix_match(upper, rule.get("ungoverned_name_prefixes"))
+    rounded = _prefix_match(upper, rule.get("rounded_name_prefixes"))
+    rectangular = _prefix_match(upper, rule.get("rectangular_name_prefixes"))
+    best = max(ungoverned, rounded, rectangular)
+    if best:
+        return None if ungoverned == best else ROUNDED if rounded > rectangular else RECTANGULAR
+    fallback = rule.get("aspect_ratio_fallback") or {}
+    if not pads or not fallback.get("enabled", True) or "min_length_to_width" not in fallback:
+        return None
+    ratio = _median_aspect(pads, profile)
+    if ratio is None:
+        return None
+    return ROUNDED if ratio >= float(fallback["min_length_to_width"]) - 1e-9 else RECTANGULAR
 
 
 def _is_smd(pad: dict) -> bool:
@@ -110,9 +114,7 @@ def _expected(pad: dict, pads: list[dict], fam: str, profile=None) -> str | None
         return None
     if is_exposed_pad(pad, pads, profile):
         return "rectangular" if _rule(profile).get("exposed_pad") == "rectangular" else None
-    if fam == SMALL:
-        return "rectangular"
-    return "rounded"
+    return fam
 
 
 def _copper(primitives: list[dict]) -> list[dict]:
@@ -121,14 +123,14 @@ def _copper(primitives: list[dict]) -> list[dict]:
 
 
 def pad_shape_findings(name: str, primitives: list[dict], profile=None, description: str = "") -> list[dict]:
-    """footprint.pad_shape: a rectangular signal land in a leaded or no-lead family, or a rounded exposed pad."""
+    """footprint.pad_shape: a land whose shape is not the one its family (or aspect ratio) wants, or a rounded exposed pad."""
     rule = _rule(profile)
     if not rule or not rule.get("enabled", True) or _exempt(name, rule):
         return []
-    fam = family(name, description, profile)
+    pads = _copper(primitives)
+    fam = family(name, description, profile, pads)
     if fam is None:
         return []
-    pads = _copper(primitives)
     out = []
     for pad in pads:
         expected = _expected(pad, pads, fam, profile)
@@ -137,13 +139,13 @@ def pad_shape_findings(name: str, primitives: list[dict], profile=None, descript
         rounded = _rounded(pad, rule)
         if expected == "rounded" and not rounded:
             out.append({"footprint": name, "check": "pad_shape", "pad": str(pad.get("designator")),
-                        "reason": f"{_pad_shape(pad)} land in a {fam.replace('_', '-')} package; the profile wants rounded "
+                        "reason": f"{_pad_shape(pad)} land in an IC lead family package; the profile wants rounded "
                                   f"signal pads (corner radius {rule.get('min_corner_radius_percent', 100)} %)"})
         elif expected == "rectangular" and _pad_shape(pad) != "rectangular":
             out.append({"footprint": name, "check": "pad_shape", "pad": str(pad.get("designator")),
-                        "reason": f"{_pad_shape(pad)} land in a small SOT/SC70/SOD package; the profile wants rectangular "
-                                  "lands (footprint.pad_shape.rectangular_small)" if fam == SMALL
-                                  else "the exposed / die-attach pad stays rectangular"})
+                        "reason": "the exposed / die-attach pad stays rectangular" if fam == ROUNDED
+                                  else f"{_pad_shape(pad)} land in a package outside the IC lead families; the profile "
+                                  "wants rectangular lands (footprint.pad_shape, owner H196)"})
     return out
 
 
@@ -160,11 +162,11 @@ def apply_to_bundle(bundle: dict, profile=None) -> tuple[dict, list[dict]]:
         if resource.get("kind") != "footprint" or _exempt(resource.get("name", ""), rule):
             continue
         name = resource.get("name", "")
-        fam = family(name, resource.get("spec", {}).get("description", ""), profile)
-        if fam is None:
-            continue
         long_form = expanded.get(resource.get("address") or name, {}).get("spec", {}).get("primitives", [])
         long_pads = _copper(long_form)
+        fam = family(name, resource.get("spec", {}).get("description", ""), profile, long_pads)
+        if fam is None:
+            continue
         short = [item for item in resource.get("spec", {}).get("primitives", []) if item.get("kind") == "pad"]
         if len(short) != len(long_pads):
             raise ValueError(f"{name}: pad count differs between the bundle and its expanded form")
@@ -179,7 +181,7 @@ def apply_to_bundle(bundle: dict, profile=None) -> tuple[dict, list[dict]]:
                 pad.pop("corner_radius_internal", None)
                 changes.append({"footprint": name, "pad": str(pad.get("designator")), "from": before,
                                 "to": rule.get("shape", "rounded")})
-            elif expected == "rectangular" and fam == SMALL and _pad_shape(full) != "rectangular":
+            elif expected == "rectangular" and _pad_shape(full) != "rectangular":
                 before = _pad_shape(full)
                 for key in _SHAPE_KEYS:
                     if key in pad or key == "shape":
