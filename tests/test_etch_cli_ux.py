@@ -204,7 +204,7 @@ def test_missing_relative_project_fails_locally_without_contacting_the_host(monk
     err = capsys.readouterr().err
     assert "PATH_NOT_FOUND" in err and "file not found: nothere.PrjPcb" in err
     for argv in (["render", "missing.SchDoc"], ["eco", "sub/missing.PrjPcb"], ["pcb", "gaps", "/nope/b.PcbDoc", "--net", "X",
-                                                                               "--within", "1"]):
+                                                                               "--within", "1mm"]):
         assert etch_cli.main(argv) == 2, argv
         assert "PATH_NOT_FOUND" in capsys.readouterr().err
 

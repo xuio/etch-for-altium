@@ -32,7 +32,7 @@ etch check P.PrjPcb [--drc]             # compile/ERC (+ DRC) table; exit 3 on e
 etch render P.PrjPcb --all-sheets       # Altium's own renders -> ./etch-render/<stem>/
 etch render L.PcbLib --only NAME        # one library item (--only is required for a SchLib)
 etch export P.PrjPcb --out design.json  # parts, nets, placement, stackup, rules as JSON
-etch view part U1 P.PrjPcb              # also: view net NAME, view near U1 P.PrjPcb --within 5, view parts|netlist
+etch view part U1 P.PrjPcb              # also: view net NAME, view near U1 P.PrjPcb --within 5mm, view parts|netlist
 etch pull L.PcbLib                      # library -> L.observed.json (+ .assets/) to edit
 etch apply L.PcbLib desired.json --dry-run   # diff + electrical-risk table; then without --dry-run
 etch find B.PcbDoc "InNet('GND') and IsPad"  # Altium query language, read-only

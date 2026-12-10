@@ -27,4 +27,4 @@ options:
 
 examples:
   etch pcb geometry boards/main/Main.PcbDoc
-  etch pcb gaps boards/main/Main.PcbDoc --net CLK --within 0.5
+  etch pcb gaps boards/main/Main.PcbDoc --net CLK --within 0.5mm

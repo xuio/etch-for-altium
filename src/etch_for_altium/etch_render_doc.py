@@ -21,7 +21,7 @@ import re
 from pathlib import Path, PureWindowsPath
 from typing import Any, Callable
 
-from . import etch_daily, etch_render_tiles, etch_svg_raster
+from . import etch_daily, etch_lengths, etch_render_tiles, etch_svg_raster
 from .managed_bridge import JobWaitTimeout, ManagedBridgeError
 
 DOCUMENT_SUFFIXES = (".schdoc", ".pcbdoc", ".prjpcb")
@@ -127,20 +127,15 @@ def _nm(mm: float) -> int:
     return int(round(mm * 1_000_000))
 
 
-def parse_region(text: str | None) -> list[int] | None:
-    """``x1,y1,x2,y2`` in millimetres -> integer nanometres (the frame is the caller's: board origin, absolute, sheet)."""
+def parse_region(text: str | None, what: str = "--region") -> list[int] | None:
+    """``x1,y1,x2,y2``, each with a unit (``10mm,20mm,40mm,45mm``; H170: a bare number is ``BARE_LENGTH``) ->
+    integer nanometres (the frame is the caller's: board origin, absolute, sheet)."""
     if not text:
         return None
-    try:
-        values = [float(part) for part in text.split(",")]
-    except ValueError:
-        values = []
-    if len(values) != 4:
-        raise ValueError(f"--region must be x1,y1,x2,y2 in mm, got {text!r}")
-    x1, y1, x2, y2 = values
+    x1, y1, x2, y2 = etch_lengths.parse_length_list(text, what, 4)
     if x1 == x2 or y1 == y2:
-        raise ValueError(f"--region {text}: needs a non-zero width and height")
-    return [_nm(min(x1, x2)), _nm(min(y1, y2)), _nm(max(x1, x2)), _nm(max(y1, y2))]
+        raise ValueError(f"{what} {text}: needs a non-zero width and height")
+    return [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
 
 
 def parse_layers(values: list[str] | None) -> list[str]:

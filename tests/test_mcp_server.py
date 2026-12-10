@@ -721,7 +721,7 @@ def test_render_document_runs_the_document_core(env, monkeypatch, tmp_path):
     monkeypatch.setattr(etch_render_doc, "render_documents", render_documents)
     server, _ = daily_server(Mock())
     value = call(server, "etch_render", {"document": "C:\\w\\b.PcbDoc", "part": ["U1,U2"], "layers": ["Top"],
-                                         "region": "0,0,10,10", "size": "800x600"})["value"]
+                                         "region": "0mm,0mm,10mm,10mm", "size": "800x600"})["value"]
     assert seen["target"] == "C:\\w\\b.PcbDoc" and seen["parts"] == ["U1", "U2"] and seen["size"] == (800, 600)
     assert value["file_count"] == 2 and value["exit_code"] == 0
 

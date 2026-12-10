@@ -10,11 +10,11 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-from typing import Any
+from typing import Any, Callable, NamedTuple
 
 from .etch_product import env_get, env_has
 from . import etch_cli_ux as ux
-from . import etch_async, etch_actions, etch_board, etch_ibis, etch_circuit, etch_daily, design_sparse, etch_design, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
+from . import etch_async, etch_actions, etch_board, etch_lengths, etch_ibis, etch_circuit, etch_daily, design_sparse, etch_design, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
 from .etch_client import _print as _print_full, url_given
 from .managed_bridge import JobDetached, JobInterrupted, JobWaitTimeout, ManagedBridgeError
 from .schematic_state import DRC_NOT_IN_DOMAIN
@@ -32,6 +32,40 @@ def _error_code(exc: BaseException) -> str:
     """Stable error code of a client-side exception: its ``code`` attribute, else the class name."""
     code = getattr(exc, "code", None)
     return code if isinstance(code, str) and code else type(exc).__name__.upper()
+
+class _PendingLength(NamedTuple):
+    """A length option's raw text until :func:`_resolve_lengths` parses it (so a refusal carries its error code)."""
+    option: str
+    text: str
+    count: int
+    sep: str
+
+
+def _length_arg(option: str, count: int = 1, sep: str = ",") -> Callable[[str], _PendingLength]:
+    """argparse ``type`` for a length option (H170): the text must state its unit ("0.2mm", "8mil"); a list option
+    takes ``count`` such lengths separated by ``sep``. The value becomes integer nm in :func:`_resolve_lengths`."""
+    def length(text: str) -> _PendingLength:
+        return _PendingLength(option, text, count, sep)
+    return length
+
+
+def _resolve_lengths(args: argparse.Namespace) -> None:
+    """Every pending length option -> integer nm (a list option -> list of nm); a bare number is ``BARE_LENGTH``
+    naming the option, other refusals carry the ``etch_lengths`` codes."""
+    for dest, value in list(vars(args).items()):
+        if isinstance(value, _PendingLength):
+            setattr(args, dest, etch_lengths.parse_length(value.text, value.option) if value.count == 1 else
+                    etch_lengths.parse_length_list(value.text, value.option, value.count, value.sep))
+
+
+def _mm_each(values: list[int]) -> list[float]:
+    return [nm / 1_000_000 for nm in values]
+
+
+def _mm(nm: int | None) -> float | None:
+    """Integer nm -> mm for the helpers whose parameter names state mm."""
+    return None if nm is None else nm / 1_000_000
+
 
 #: `etch --inline` for this run (set by main); ETCH_REPLY_INLINE=1 does the same for every run.
 _INLINE_RUN = [False]
@@ -364,7 +398,7 @@ def _view(args: argparse.Namespace) -> int:
             print("WARNING: this export is partial (a design scope could not be read); the view may be incomplete",
                   file=sys.stderr)
         filters = etch_views.Filters(sheet=args.sheet, net=args.net_glob, part=args.part_glob, fitted_only=args.fitted_only)
-        text = etch_views.render(document, args.kind, target=target, within=args.within, filters=filters, fmt=args.view_format)
+        text = etch_views.render(document, args.kind, target=target, within=_mm(args.within_nm), filters=filters, fmt=args.view_format)
     except etch_snapshot.SnapshotError as exc:
         ux.emit_error({"error": {"code": exc.code, "message": str(exc)}}, indent=None)
         return 2
@@ -757,7 +791,7 @@ def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
             raise etch_daily.InputError("ARGUMENT_INVALID", str(exc)) from None
         value = etch_render_doc.render_documents(
             _with(bridge, detach=False), args.path, args.output_directory, size=etch_render_doc.parse_size(args.size),
-            layers=etch_render_doc.parse_layers(args.layers), parts=parts, margin=args.margin, net=args.net,
+            layers=etch_render_doc.parse_layers(args.layers), parts=parts, margin=_mm(args.margin_nm), net=args.net,
             region=etch_render_doc.parse_region(args.region), region_absolute=args.region_absolute,
             all_sheets=args.all_sheets, pdf=args.pdf,
             force=args.force, overwrite_host=args.overwrite_host, log=_note, drc=getattr(args, "drc", False),
@@ -1372,7 +1406,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                              "the designator or net name")
     view_p.add_argument("--snapshot", dest="snapshot_handle", default=argparse.SUPPRESS,
                         help="read from this `etch snapshot` handle; never contacts Altium (also ETCH_SNAPSHOT)")
-    view_p.add_argument("--within", type=float, help="near: centre distance in mm")
+    view_p.add_argument("--within", dest="within_nm", type=_length_arg("--within"), metavar="LENGTH", help="near: centre distance with a unit, e.g. 5mm")
     view_p.add_argument("--sheet", help="Only parts on matching sheets (glob, SchDoc file name)")
     view_p.add_argument("--net", dest="net_glob", help="Only nets matching this glob (parts/placement: parts touching them)")
     view_p.add_argument("--part", dest="part_glob", help="Only parts matching this designator glob (netlist: nets touching them)")
@@ -1403,18 +1437,18 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                                              "escape track, mask slivers).")
     route_p.add_argument("route_mode", choices=("context", "quality", "corridors", "vias", "plan", "apply"), help="context | quality | corridors | vias | plan | apply")
     route_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (context, quality, corridors, vias, plan)")
-    route_p.add_argument("--from", dest="start", help="corridors: X,Y start of the straight track (board mm)")
-    route_p.add_argument("--to", dest="end", help="corridors: X,Y end of the straight track (board mm)")
+    route_p.add_argument("--from", dest="start_nm", type=_length_arg("--from", 2), metavar="X,Y", help="corridors: X,Y start of the straight track (board frame, each with a unit, e.g. 10mm,5mm)")
+    route_p.add_argument("--to", dest="end_nm", type=_length_arg("--to", 2), metavar="X,Y", help="corridors: X,Y end of the straight track (board frame, each with a unit, e.g. 20mm,5mm)")
     route_p.add_argument("--net", help="corridors: the net routed (its copper is no obstacle; its width rule is the default width)")
     route_p.add_argument("--layers", help="corridors: comma list of signal layers (default all)")
-    route_p.add_argument("--width", type=float, help="corridors, vias: track width in mm (default: the net's preferred width rule)")
-    route_p.add_argument("--search", type=float, help="corridors: offsets searched on each side of the line, mm (default 2, max 25)")
+    route_p.add_argument("--width", dest="width_nm", type=_length_arg("--width"), metavar="LENGTH", help="corridors, vias: track width with a unit, e.g. 0.2mm (default: the net's preferred width rule)")
+    route_p.add_argument("--search", dest="search_nm", type=_length_arg("--search"), metavar="LENGTH", help="corridors: offsets searched on each side of the line (default 2mm, max 25mm)")
     route_p.add_argument("--max-bands", type=int, help="corridors: bands per layer, nearest the line first (default 3)")
     route_p.add_argument("--pads", help="vias: comma list of pad refs (a pad row: earlier pads' first sites are obstacles for later ones)")
     route_p.add_argument("--count", type=int, help="vias: sites per pad (default 3)")
-    route_p.add_argument("--max-escape", type=float, help="vias: furthest via centre from the pad edge, mm (default 2)")
-    route_p.add_argument("--step", type=float, help="vias: search step along each direction, mm (default 0.05)")
-    route_p.add_argument("--via", help="vias: DIAMETER/HOLE in mm (default: the net's routing via style rule)")
+    route_p.add_argument("--max-escape", dest="max_escape_nm", type=_length_arg("--max-escape"), metavar="LENGTH", help="vias: furthest via centre from the pad edge (default 2mm)")
+    route_p.add_argument("--step", dest="step_nm", type=_length_arg("--step"), metavar="LENGTH", help="vias: search step along each direction (default 0.05mm)")
+    route_p.add_argument("--via", dest="via_nm", type=_length_arg("--via", 2, "/"), metavar="D/H", help="vias: DIAMETER/HOLE, each with a unit, e.g. 0.6mm/0.3mm (default: the net's routing via style rule)")
     route_p.add_argument("--layer", help="vias: layer of the escape track (default: the pad's layer)")
     route_p.add_argument("--angles", help="vias: comma list of escape directions in degrees (default 0,45,...,315)")
     route_p.add_argument("--tented", choices=("yes", "no"), help="vias: whether new vias are tented (default: like most vias on the board)")
@@ -1422,7 +1456,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     route_p.add_argument("--nets", help="context: comma-separated nets")
     route_p.add_argument("--net-class", help="context: a net class")
     route_p.add_argument("--component", help="context: component designator(s), comma-separated (their nets and pads, one read)")
-    route_p.add_argument("--area", help="context, quality: l,b,r,t in board mm (connections and obstacles inside; quality of copper inside)")
+    route_p.add_argument("--area", dest="area_nm", type=_length_arg("--area", 4), metavar="L,B,R,T", help="context, quality: l,b,r,t in the board frame, each with a unit (e.g. 0mm,0mm,20mm,10mm; connections and obstacles inside; quality of copper inside)")
     route_p.add_argument("--pairs", help="quality: extra differential pairs POS/NEG[,POS/NEG...] (the board's pair objects are always included)")
     route_p.add_argument("--include", help="context: comma list of layers,rules,connections,pads,obstacles (default all)")
     route_p.add_argument("--max-rows", type=int, default=400, help="context: rows per table (default 400)")
@@ -1480,9 +1514,9 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
         spatial[name] = spatial_p
     spatial["under"].add_argument("--part", required=True, help="Designator(s), comma separated: the area is the union of their boxes")
     spatial["under"].add_argument("--layer", required=True, help="Layer name or L1..Ln (stack order)")
-    spatial["under"].add_argument("--margin", type=float, default=0.0, help="mm added around each part box (default 0)")
+    spatial["under"].add_argument("--margin", dest="margin_nm", type=_length_arg("--margin"), metavar="LENGTH", default=0, help="added around each part box, with a unit, e.g. 0.5mm (default 0mm)")
     spatial["gaps"].add_argument("--net", required=True)
-    spatial["gaps"].add_argument("--within", type=float, required=True, help="mm, edge to edge")
+    spatial["gaps"].add_argument("--within", dest="within_nm", type=_length_arg("--within"), metavar="LENGTH", required=True, help="edge to edge, with a unit, e.g. 0.5mm")
     spatial["gaps"].add_argument("--layer", help="Comma list of layers (default: every layer the net uses)")
     spatial["gaps"].add_argument("--plan-view", action="store_true", help="Also count copper on other layers, projected (plan-view distance)")
     spatial["gaps"].add_argument("--kinds", help="Only these neighbour kinds: track,arc,pad,via,pour,region,fill (default all)")
@@ -1498,7 +1532,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     spatial["distance"].add_argument("--from", dest="from_pad", required=True, help="DESIGNATOR-PIN, e.g. U1-5 (U1.5 works too)")
     spatial["distance"].add_argument("--to", dest="to_pad", required=True, help="DESIGNATOR-PIN, e.g. U1-5 (U1.5 works too)")
     spatial["pair"].add_argument("--nets", required=True, help="A,B")
-    spatial["pair"].add_argument("--coupled-within", type=float, help="mm edge gap that counts as coupled (default 3 x widest track)")
+    spatial["pair"].add_argument("--coupled-within", dest="coupled_within_nm", type=_length_arg("--coupled-within"), metavar="LENGTH", help="edge gap that counts as coupled, with a unit, e.g. 0.3mm (default 3 x widest track)")
     spatial["pair"].add_argument("--layer", help="Comma list of layers (default: all)")
     spatial["reference"].add_argument("--net", required=True)
     spatial["reference"].add_argument("--reference-nets", required=True,
@@ -1514,7 +1548,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     cam_compare_p.add_argument("--fab", metavar="DIR", help="Fab package directory (RS-274X copper Gerbers + Excellon drill, "
                                "e.g. from `etch outputs`); default: the board's own copper database")
     cam_compare_p.add_argument("--ipc356", metavar="FILE", help="Reference netlist from an IPC-D-356/356A file instead of the board's pads")
-    cam_compare_p.add_argument("--resolution", type=float, metavar="MM", help="Raster resolution in mm (default 0.02)")
+    cam_compare_p.add_argument("--resolution", dest="resolution_nm", type=_length_arg("--resolution"), metavar="LENGTH", help="Raster resolution with a unit, e.g. 0.02mm (default 0.02mm)")
     cam_compare_p.add_argument("--json", action="store_true", help="Full JSON result")
     cam_compare_p.add_argument("--no-cache", action="store_true", help="Refetch the board geometry even when cached")
     islands_p = sub.add_parser("islands", help="Galvanic islands: net groups without a DC path between them, and the "
@@ -1754,10 +1788,10 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                               'Windows PowerShell 5.1 needs the inner quotes doubled: ""model_rotation_deg"")')
     model_p.add_argument("--views", nargs="+", choices=("top", "front", "right", "2d", "bottom"))
     model_p.add_argument("--zoom", action="append", default=[], metavar="NAME=VIEW:A,B:SPAN",
-                         help="zoomed capture for every candidate, on a pad or coordinates: pin1=top:pad=1:1.5 or "
-                              "end=front:-9.8,0:3[:0.02] (coordinates in mm on the view's axes: top/bottom x,y; front "
-                              "x,height; right y,height; then visible width in mm; optional grid step in mm)")
-    model_p.add_argument("--grid", type=float, help="grid step in mm for all overlays (default: finer automatically when zoomed in)")
+                         help="zoomed capture for every candidate, on a pad or coordinates: pin1=top:pad=1:1.5mm or "
+                              "end=front:-9.8mm,0mm:3mm[:0.02mm] (coordinates on the view's axes, each with a unit: "
+                              "top/bottom x,y; front x,height; right y,height; then visible width; optional grid step)")
+    model_p.add_argument("--grid", dest="grid_nm", type=_length_arg("--grid"), metavar="LENGTH", help="grid step for all overlays, with a unit, e.g. 0.5mm (default: finer automatically when zoomed in)")
     model_p.add_argument("--body", help="body_unique_id when the footprint has several 3D bodies")
     model_p.add_argument("--seat", choices=("none", "center", "center-bottom"),
                          help="preview: move each candidate's body centre onto the pad-field centre (and its bottom onto "
@@ -1971,8 +2005,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     cross_probe.add_argument("--difference-id", required=True)
     cross_probe.add_argument("--artifact", required=True)
     cross_probe.add_argument("--capture-directory")
-    cross_probe.add_argument("--width", type=int, default=1600)
-    cross_probe.add_argument("--height", type=int, default=1000)
+    cross_probe.add_argument("--width", type=int, default=1600, metavar="PX", help="capture width in px (default 1600)")
+    cross_probe.add_argument("--height", type=int, default=1000, metavar="PX", help="capture height in px (default 1000)")
 
     # No prefix matching: "--plan" must not silently become "--plan-id" (the daily apply has no plan file).
     apply = sub.add_parser(
@@ -2056,7 +2090,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     render.add_argument("--part", action="append", default=[], metavar="DESIGNATORS",
                         help="PcbDoc: frame these components (U500 or U500,C505; repeatable): their bounds + --margin; "
                              "SchDoc: crop the sheet to their bounds + --margin")
-    render.add_argument("--margin", type=float, default=3.0, help="mm around --part bounds (default 3)")
+    render.add_argument("--margin", dest="margin_nm", type=_length_arg("--margin"), metavar="LENGTH", default=3_000_000, help="around --part bounds, with a unit, e.g. 3mm (default 3mm)")
     render.add_argument("--net", help="PcbDoc: highlight this net (net-color, the rest dimmed); combinable with --part/--region; "
                                       "with another focus flag or --highlight-mode it joins that query as InNet('<net>')")
     render.add_argument("--highlight-part", action="append", default=[], metavar="DESIGNATORS",
@@ -2072,9 +2106,9 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                         help="Altium's highlight method for the focus: dim (default: the rest dimmed), filter, dim-thicken, "
                              "graph-thicken (SchDoc: filter only)")
     render.add_argument("--region", metavar="X1,Y1,X2,Y2",
-                        help="PcbDoc: frame this area in mm relative to the board origin (the frame of etch export placement, "
+                        help="PcbDoc: frame this area relative to the board origin, each coordinate with a unit, e.g. 10mm,20mm,40mm,45mm (the frame of etch export placement, "
                              "etch view and copper geometry; --region-absolute for absolute coordinates); "
-                             "SchDoc: crop to this sheet area in mm (+y up)")
+                             "SchDoc: crop to this sheet area (+y up)")
     render.add_argument("--region-absolute", action="store_true",
                         help="PcbDoc: --region is in absolute board coordinates (the frame etch find reports bounds_mm in)")
     render.add_argument("--layers", action="append", default=[], metavar="NAMES",
@@ -2246,6 +2280,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         return _update_command(args)
     try:
         _require_input_paths(args)
+        _resolve_lengths(args)
     except ValueError as exc:
         return _report_error(exc, args)
     etch_daily.localize_args(args)
@@ -2808,12 +2843,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         name, _, spec = item.partition("=")
                         view, center, span, *grid = spec.split(":")
                         target = ({"pad": center.split("=", 1)[1]} if center.startswith("pad=")
-                                  else {"center_mm": [float(v) for v in center.split(",")]})
-                        zooms.append({"name": name, "view": view, "span_mm": float(span), **target,
-                                      **({"grid_mm": float(grid[0])} if grid else {})})
+                                  else {"center_mm": _mm_each(etch_lengths.parse_length_list(center, "--zoom", 2))})
+                        zooms.append({"name": name, "view": view, "span_mm": _mm(etch_lengths.parse_length(span, "--zoom")),
+                                      **target, **({"grid_mm": _mm(etch_lengths.parse_length(grid[0], "--zoom"))} if grid else {})})
                     _print(etch_model.preview(bridge, args.library, args.footprint, etch_daily.load_settings().state_dir, log,
                                               coarse=args.coarse, candidates=candidates, body=args.body, views=args.views, seat=args.seat,
-                                              zooms=zooms, grid_mm=args.grid))
+                                              zooms=zooms, grid_mm=_mm(args.grid_nm)))
                 else:
                     if args.plan:
                         picks = json.loads(args.plan.read_text(encoding="utf-8"))

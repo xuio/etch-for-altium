@@ -83,7 +83,7 @@ def test_quality_and_apply_lines_are_compact():
 
 def test_cli_quality_mode_passes_pairs_and_area():
     bridge = _Bridge()
-    args = argparse.Namespace(route_mode="quality", pcb="C:\\w\\b.PcbDoc", nets="A,B", net_class=None, area="0,0,10,10",
+    args = argparse.Namespace(route_mode="quality", pcb="C:\\w\\b.PcbDoc", nets="A,B", net_class=None, area_nm=[0, 0, 10_000_000, 10_000_000],
                               pairs="USB_DP/USB_DM", max_rows=50, out=None, json=False)
     assert rp.run(args, lambda: bridge) == 0
     action, params = bridge.calls[0]

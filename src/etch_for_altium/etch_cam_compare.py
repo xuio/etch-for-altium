@@ -1219,7 +1219,7 @@ def run(args: Any, bridge_factory: Callable[[], Any] | None) -> int:
     name = re.split(r"[\\/]", str(args.source))[-1]
     value = compare(result, fab_dir=Path(args.fab).expanduser() if args.fab else None,
                     ipc356=Path(args.ipc356).expanduser() if args.ipc356 else None,
-                    resolution=args.resolution or RESOLUTION_MM, source_name=name)
+                    resolution=args.resolution_nm / 1_000_000 if args.resolution_nm else RESOLUTION_MM, source_name=name)
     value["inputs"]["board"]["geometry"] = provenance.get("source")
     if args.json:
         print(json.dumps(value, indent=2))

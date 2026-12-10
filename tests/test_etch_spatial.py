@@ -119,7 +119,7 @@ def test_cli_runs_from_saved_json_without_host(tmp_path, capsys):
     assert etch_cli.main(["pcb", "under", str(path), "--part", "U1", "--layer", "L2", "--json"]) == 0
     value = json.loads(capsys.readouterr().out)
     assert value["geometry"]["source"] == "saved" and "SPI" in value["foreign_track_nets"]
-    assert etch_cli.main(["pcb", "gaps", str(path), "--net", "SPI", "--within", "0.5"]) == 0
+    assert etch_cli.main(["pcb", "gaps", str(path), "--net", "SPI", "--within", "0.5mm"]) == 0
     assert "SW" in capsys.readouterr().out
     assert etch_cli.main(["pcb", "distance", str(path), "--from", "C1.1", "--to", "U2.9"]) == 2
 
@@ -234,8 +234,8 @@ def test_cli_exit_codes_and_kind_validation(tmp_path, capsys):
     truncated = geometry()
     truncated["truncated_kinds"] = ["tracks"]
     path.write_text(json.dumps({"result": truncated}), encoding="utf-8")
-    assert etch_cli.main(["pcb", "gaps", str(path), "--net", "SPI", "--within", "0.5"]) == 3
-    assert etch_cli.main(["pcb", "gaps", str(path), "--net", "SPI", "--within", "0.5", "--kinds", "tracks"]) == 2
+    assert etch_cli.main(["pcb", "gaps", str(path), "--net", "SPI", "--within", "0.5mm"]) == 3
+    assert etch_cli.main(["pcb", "gaps", str(path), "--net", "SPI", "--within", "0.5mm", "--kinds", "tracks"]) == 2
     with pytest.raises(sp.SpatialError):
         sp.near(geometry(), "SPI", 0.5, kinds={"track", "poly"})
     capsys.readouterr()

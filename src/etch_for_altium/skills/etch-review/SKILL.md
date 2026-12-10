@@ -14,7 +14,7 @@ Read-only. Never apply, ECO or save during a review unless the user asks for a f
 3. **Export once, then read offline:**
    `etch export P.PrjPcb --out design.json` (or `etch snapshot P.PrjPcb` and `ETCH_SNAPSHOT=<handle>` for
    several agents), then `etch view parts|netlist|placement|stackup design.json`,
-   `etch view part U1 design.json`, `etch view net NAME design.json`, `etch view near U1 design.json --within 5`.
+   `etch view part U1 design.json`, `etch view net NAME design.json`, `etch view near U1 design.json --within 5mm`.
 4. **Structure:** `etch islands design.json` (galvanic islands and the parts bridging them),
    `etch trace` (parts and nets within N hops of a net or part), `etch pcb geometry` once, then
    `etch pcb clearance` / `etch pcb distance` / `etch pcb gaps` / `etch pcb copper-at` for copper questions.

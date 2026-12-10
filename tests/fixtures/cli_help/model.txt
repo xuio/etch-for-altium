@@ -1,6 +1,6 @@
 usage: etch model [-h] [--coarse] [--set ID=JSON]
                   [--views {top,front,right,2d,bottom} [{top,front,right,2d,bottom} ...]]
-                  [--zoom NAME=VIEW:A,B:SPAN] [--grid GRID] [--body BODY]
+                  [--zoom NAME=VIEW:A,B:SPAN] [--grid LENGTH] [--body BODY]
                   [--seat {none,center,center-bottom}] [--receipt RECEIPT] [--id PREVIEW_ID]
                   [--plan PLAN]
                   {inspect,preview,apply} LIBRARY [FOOTPRINT]
@@ -26,11 +26,11 @@ options:
                         Views to capture
   --zoom NAME=VIEW:A,B:SPAN
                         zoomed capture for every candidate, on a pad or coordinates:
-                        pin1=top:pad=1:1.5 or end=front:-9.8,0:3[:0.02] (coordinates in mm on the
-                        view's axes: top/bottom x,y; front x,height; right y,height; then visible
-                        width in mm; optional grid step in mm)
-  --grid GRID           grid step in mm for all overlays (default: finer automatically when zoomed
-                        in)
+                        pin1=top:pad=1:1.5mm or end=front:-9.8mm,0mm:3mm[:0.02mm] (coordinates on
+                        the view's axes, each with a unit: top/bottom x,y; front x,height; right
+                        y,height; then visible width; optional grid step)
+  --grid LENGTH         grid step for all overlays, with a unit, e.g. 0.5mm (default: finer
+                        automatically when zoomed in)
   --body BODY           body_unique_id when the footprint has several 3D bodies
   --seat {none,center,center-bottom}
                         preview: move each candidate's body centre onto the pad-field centre (and

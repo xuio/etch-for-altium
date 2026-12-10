@@ -1443,7 +1443,7 @@ VERBS: dict[str, dict] = {
     }, reaches=[["design.check", "writes", "if:design", "unless:verify"],
                 ["schematic.check", "unless:design", "unless:verify"]]),
     'render': _d('write-artifact', {
-        "all_sheets": "value", "force": "value", "layers": "value", "margin": "value", "net": "value",
+        "all_sheets": "value", "force": "value", "layers": "value", "margin_nm": "value", "net": "value",
         "only": "value", "options": "options", "options_file": "options", "output_directory": "output-path",
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "part": "value", "path": "input-path", "pdf": "value", "region": "value",
         "region_absolute": "value", "release": "value", "size": "value", "strict": "value",
@@ -1466,7 +1466,7 @@ VERBS: dict[str, dict] = {
     'view': _d('read', {
         "fitted_only": "value", "kind": "value", "net_glob": "value", "no_cache": "value",
         "operands": "input-path", "part_glob": "value", "sheet": "value", "snapshot_handle": "value",
-        "view_format": "value", "within": "value",
+        "view_format": "value", "within_nm": "value",
     }),
     'board pull': _d('write-design', {
         "file": "output-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "pcb": "value", "project": "input-path",
@@ -1574,11 +1574,11 @@ VERBS: dict[str, dict] = {
     }),
     'pcb geometry': _d('read', {"no_cache": "value", "source": "input-path"}),
     'pcb under': _d('read', {
-        "layer": "value", "margin": "value", "no_cache": "value", "part": "value", "source": "input-path",
+        "layer": "value", "margin_nm": "value", "no_cache": "value", "part": "value", "source": "input-path",
     }),
     'pcb gaps': _d('read', {
         "kinds": "value", "layer": "value", "net": "value", "no_cache": "value", "plan_view": "value",
-        "source": "input-path", "within": "value",
+        "source": "input-path", "within_nm": "value",
     }),
     'pcb net': _d('read', {"net": "value", "no_cache": "value", "source": "input-path"}),
     'pcb clearance': _d('read', {
@@ -1587,7 +1587,7 @@ VERBS: dict[str, dict] = {
     }),
     'pcb distance': _d('read', {"from_pad": "value", "no_cache": "value", "source": "input-path", "to_pad": "value"}),
     'pcb pair': _d('read', {
-        "coupled_within": "value", "layer": "value", "nets": "value", "no_cache": "value",
+        "coupled_within_nm": "value", "layer": "value", "nets": "value", "no_cache": "value",
         "source": "input-path",
     }),
     'pcb reference': _d('read', {
@@ -1595,13 +1595,13 @@ VERBS: dict[str, dict] = {
     }),
     # plan only reads, but apply/remove write the board: the verb is declared by its strongest mode.
     'pcb route': _d('write-design', {
-        "allow_stale_pour_rows": "value", "allow_violations": "value", "area": "value", "component": "value", "include": "value",
+        "allow_stale_pour_rows": "value", "allow_violations": "value", "area_nm": "value", "component": "value", "include": "value",
         "max_rows": "value", "net_class": "value", "nets": "value", "out": "output-path", "paths": "input-path",
         "no_drc": "value", "no_quality": "value", "pairs": "value", "pcb": "design-doc", "plan": "input-path",
         "no_repour": "value", "repour_all": "value", "replace": "value", "route_mode": "value",
-        "angles": "value", "count": "value", "end": "value", "include_pours": "value", "layer": "value", "layers": "value",
-        "max_bands": "value", "max_escape": "value", "net": "value", "pads": "value", "search": "value", "start": "value",
-        "step": "value", "tented": "value", "via": "value", "width": "value",
+        "angles": "value", "count": "value", "end_nm": "value", "include_pours": "value", "layer": "value", "layers": "value",
+        "max_bands": "value", "max_escape_nm": "value", "net": "value", "pads": "value", "search_nm": "value", "start_nm": "value",
+        "step_nm": "value", "tented": "value", "via_nm": "value", "width_nm": "value",
     }),
     'pcb stitch': _d('write-design', {
         "allow_stale_pour_rows": "value", "dry_run": "value", "net": "value", "no_drc": "value", "no_repour": "value", "out": "output-path", "pcb": "design-doc",
@@ -1638,17 +1638,17 @@ VERBS: dict[str, dict] = {
     }),
     'open': _d('write-host', {"close": "value", "no_compile": "value", "project": "input-path"}),
     'model inspect': _d('read', {
-        "body": "value", "coarse": "value", "footprint": "value", "grid": "value", "library": "input-path",
+        "body": "value", "coarse": "value", "footprint": "value", "grid_nm": "value", "library": "input-path",
         "plan": "input-path", "preview_id": "handle", "receipt": "input-path", "seat": "value", "set": "value",
         "views": "value", "zoom": "value",
     }),
     'model preview': _d('write-host', {
-        "body": "value", "coarse": "value", "footprint": "value", "grid": "value", "library": "input-path",
+        "body": "value", "coarse": "value", "footprint": "value", "grid_nm": "value", "library": "input-path",
         "plan": "input-path", "preview_id": "handle", "receipt": "input-path", "seat": "value", "set": "value",
         "views": "value", "zoom": "value",
     }),
     'model apply': _d('write-design', {
-        "body": "value", "coarse": "value", "footprint": "value", "grid": "value", "library": "input-path",
+        "body": "value", "coarse": "value", "footprint": "value", "grid_nm": "value", "library": "input-path",
         "plan": {"role": "embedded-paths", "pointers": [["/*/receipt", "cwd", "skip-host"]]}, "preview_id": "handle", "receipt": "output-path", "seat": "value", "set": "value",
         "views": "value", "zoom": "value",
     }, restricted='model apply'),
@@ -1686,7 +1686,7 @@ VERBS: dict[str, dict] = {
     'lint': _d('write-design', {"drawing_profile": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
                                 "path": "input-path", "svg": "input-path"}),
     'ibis-check': _d('read', {"component": "value", "file": "input-path", "pins": "value"}),
-    'cam compare': _d('read', {"fab": "input-path", "ipc356": "input-path", "no_cache": "value", "resolution": "value",
+    'cam compare': _d('read', {"fab": "input-path", "ipc356": "input-path", "no_cache": "value", "resolution_nm": "value",
                                "source": "input-path"}),
     'reuse capture': _d('read', {"anchor": "value", "block_id": "value", "book": "input-path", "margin_mm": "value",
                                  "out": "output-path", "page": "value", "pcb": "input-path"}),

@@ -817,12 +817,13 @@ def plan_lines(value: dict[str, Any]) -> list[str]:
     return lines
 
 
-def _xy(text: str, flag: str) -> list[float]:
-    try:
-        x, y = (float(v) for v in text.split(","))
-    except ValueError:
-        raise RouteError(f"{flag} is X,Y in board mm") from None
-    return [x, y]
+def _mm(nm: int | None) -> float | None:
+    """Integer nm (the CLI parses every length with its unit, H170) -> mm for the host params named *_mm."""
+    return None if nm is None else nm / 1_000_000
+
+
+def _mm_list(values: list[int] | None) -> list[float] | None:
+    return None if values is None else [nm / 1_000_000 for nm in values]
 
 
 def _angles(text: str) -> list[float]:
@@ -841,7 +842,7 @@ def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
     if args.route_mode == "context":
         if not args.pcb:
             raise RouteError("etch pcb route context needs the PcbDoc host path")
-        area = [float(v) for v in args.area.split(",")] if args.area else None
+        area = _mm_list(args.area_nm)
         components = [c for c in (args.component or "").split(",") if c]
         value = host_context(bridge_factory(), args.pcb, nets=args.nets.split(",") if args.nets else None, net_class=args.net_class,
                              component=components[0] if len(components) == 1 else None, components=components if len(components) > 1 else None, area_mm=area, include=args.include.split(",") if args.include else None, max_rows=args.max_rows)
@@ -849,7 +850,7 @@ def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
     elif args.route_mode == "quality":
         if not args.pcb:
             raise RouteError("etch pcb route quality needs the PcbDoc host path")
-        area = [float(v) for v in args.area.split(",")] if args.area else None
+        area = _mm_list(args.area_nm)
         pairs = [p.split("/") for p in args.pairs.split(",")] if getattr(args, "pairs", None) else None
         if pairs and any(len(p) != 2 for p in pairs):
             raise RouteError("--pairs is POS/NEG[,POS/NEG...]")
@@ -857,26 +858,21 @@ def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
                              area_mm=area, pairs=pairs, max_rows=args.max_rows)
         lines = quality_lines(value)
     elif args.route_mode == "corridors":
-        if not args.pcb or not args.start or not args.end:
+        if not args.pcb or not args.start_nm or not args.end_nm:
             raise RouteError("etch pcb route corridors needs the PcbDoc host path, --from X,Y and --to X,Y")
-        value = host_corridors(bridge_factory(), args.pcb, from_mm=_xy(args.start, "--from"), to_mm=_xy(args.end, "--to"), net=args.net,
-                               layers=args.layers.split(",") if args.layers else None, width_mm=args.width, search_mm=args.search,
+        value = host_corridors(bridge_factory(), args.pcb, from_mm=_mm_list(args.start_nm), to_mm=_mm_list(args.end_nm), net=args.net,
+                               layers=args.layers.split(",") if args.layers else None, width_mm=_mm(args.width_nm), search_mm=_mm(args.search_nm),
                                max_bands=args.max_bands, include_pours=True if args.include_pours else None)
         lines = corridor_lines(value)
     elif args.route_mode == "vias":
         if not args.pcb or not args.pads:
             raise RouteError("etch pcb route vias needs the PcbDoc host path and --pads U1.1[,U1.2...]")
         via = None
-        if args.via:
-            d, _, h = args.via.partition("/")
-            try:
-                via = {"diameter_mm": float(d), "hole_mm": float(h)} if h else None
-            except ValueError:
-                via = None
-            if via is None:
-                raise RouteError("--via is DIAMETER/HOLE in mm, e.g. 0.6/0.3")
-        value = host_vias(bridge_factory(), args.pcb, pads=args.pads.split(","), count=args.count, max_escape_mm=args.max_escape,
-                          step_mm=args.step, via=via, width_mm=args.width, layer=args.layer,
+        if args.via_nm:
+            diameter, hole = _mm_list(args.via_nm)
+            via = {"diameter_mm": diameter, "hole_mm": hole}
+        value = host_vias(bridge_factory(), args.pcb, pads=args.pads.split(","), count=args.count, max_escape_mm=_mm(args.max_escape_nm),
+                          step_mm=_mm(args.step_nm), via=via, width_mm=_mm(args.width_nm), layer=args.layer,
                           directions=_angles(args.angles) if args.angles else None,
                           tented={"yes": True, "no": False}.get(args.tented or ""), include_pours=True if args.include_pours else None)
         lines = via_lines(value)

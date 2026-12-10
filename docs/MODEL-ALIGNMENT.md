@@ -15,7 +15,7 @@ etch model inspect libs/work/conn.PcbLib USB-C-16P          # pads, courtyard, 3
 etch model preview libs/work/conn.PcbLib USB-C-16P --coarse # all 24 axis-aligned orientations in one contact sheet
 etch model preview libs/work/conn.PcbLib USB-C-16P \
   --set 'fix1={"model_rotation_deg":[90,0,180],"origin_mm":[0,0.25]}' \
-  --views top front right --zoom pin1=top:pad=1:1.5         # candidate poses, close-ups on pads or coordinates
+  --views top front right --zoom pin1=top:pad=1:1.5mm         # candidate poses, close-ups on pads or coordinates
 etch model apply libs/work/conn.PcbLib --receipt <preview receipt> --id fix1   # write one previewed pose
 etch model apply libs/work/conn.PcbLib --plan accepted.json                    # write many in one guarded write
 ```

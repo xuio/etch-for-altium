@@ -114,6 +114,18 @@ def parse_length(value: Any, what: str = "length") -> int:
     return _check_range(_scaled(number, UNIT_NM[unit], value, what), what)
 
 
+def parse_length_list(text: Any, what: str, count: int, sep: str = ",") -> list[int]:
+    """``"0mm,2.5mm"`` -> ``[0, 2500000]``: exactly ``count`` lengths split on ``sep``, each with its unit
+    (``parse_length``); a wrong count is ``LENGTH_SYNTAX``."""
+    if not isinstance(text, str):
+        return [parse_length(text, what)]
+    parts = text.split(sep)
+    if len(parts) != count:
+        raise LengthError("LENGTH_SYNTAX", f"{what}: {text!r} needs {count} lengths separated by {sep!r}, "
+                          f"each with a unit (e.g. {sep.join(['1mm'] * count)!r})")
+    return [parse_length(part, what) for part in parts]
+
+
 def parse_altium_length(value: Any, what: str = "Altium length") -> int:
     """Altium readback text -> integer nm rounded to nearest, ties away from zero (never for user input)."""
     if not isinstance(value, str):

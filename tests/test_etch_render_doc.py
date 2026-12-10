@@ -133,19 +133,19 @@ def test_part_region_is_union_plus_margin_in_nm(tmp_path):
 
 def test_region_is_board_relative_unless_region_absolute(tmp_path):
     bridge = FakeBridge()
-    manifest = rd.render_documents(bridge, PCB, str(tmp_path), region=rd.parse_region("0,0,10,5"))
+    manifest = rd.render_documents(bridge, PCB, str(tmp_path), region=rd.parse_region("0mm,0mm,10mm,5mm"))
     (params,) = _jobs(bridge)
     assert params["pcb_region_nm"] == [0, 0, 10_000_000, 5_000_000] and params["pcb_region_frame"] == "board"
     assert manifest["documents"][0]["selection"] == {"region_frame": "board", "region_mm": [0, 0, 10, 5]}
     bridge = FakeBridge()
-    manifest = rd.render_documents(bridge, PCB, str(tmp_path), region=rd.parse_region("0,0,10,5"), region_absolute=True)
+    manifest = rd.render_documents(bridge, PCB, str(tmp_path), region=rd.parse_region("0mm,0mm,10mm,5mm"), region_absolute=True)
     (params,) = _jobs(bridge)
     assert "pcb_region_frame" not in params and manifest["documents"][0]["selection"]["region_frame"] == "absolute"
 
 
 def test_cli_region_absolute_flag(tmp_path):
     bridge = FakeBridge()
-    value, code = etch_cli._render(_args(output_directory=str(tmp_path), region="1,2,3,4", region_absolute=True), bridge)
+    value, code = etch_cli._render(_args(output_directory=str(tmp_path), region="1mm,2mm,3mm,4mm", region_absolute=True), bridge)
     assert code == 0 and value["documents"][0]["selection"]["region_frame"] == "absolute"
     with pytest.raises(ValueError, match="--region-absolute apply to SchDoc/PcbDoc/PrjPcb"):
         etch_cli._render(_args(path="x.SchLib", region_absolute=True), FakeBridge())
@@ -176,10 +176,14 @@ def test_unknown_net_lists_close_matches(tmp_path):
 
 
 def test_region_mm_parses_to_nm_and_orders():
-    assert rd.parse_region("10,20.5,0,0") == [0, 0, 10_000_000, 20_500_000]
-    for bad in ("1,2,3", "a,b,c,d", "1,1,1,5"):
+    assert rd.parse_region("10mm,20.5mm,0mm,0mm") == [0, 0, 10_000_000, 20_500_000]
+    for bad in ("1,2,3", "a,b,c,d", "1mm,1mm,1mm,5mm", "0,0,10,5", "0mm,0mm,10mm,5"):
         with pytest.raises(ValueError, match="--region"):
             rd.parse_region(bad)
+    with pytest.raises(ValueError, match="BARE|no unit") as error:
+        rd.parse_region("0,0,10,5")
+    assert error.value.code == "BARE_LENGTH"
+    assert rd.parse_region("0mil,0mil,100mil,1in") == [0, 0, 2_540_000, 25_400_000]
 
 
 def test_layers_canonical_and_stack_names_pass_through():
@@ -300,7 +304,7 @@ def test_local_schdoc_stages_its_project(tmp_path, monkeypatch):
 
 
 def _args(**changes):
-    base = dict(path=PCB, output_directory=None, only=[], strict=False, detach=False, part=[], margin=3.0, net=None,
+    base = dict(path=PCB, output_directory=None, only=[], strict=False, detach=False, part=[], margin_nm=3_000_000, net=None,
                 region=None, region_absolute=False, layers=[], size=None, all_sheets=False, pdf=False, force=False, overwrite_host=False,
                 options="{}", options_file=None, release=False)
     base.update(changes)
@@ -309,7 +313,7 @@ def _args(**changes):
 
 def test_cli_routes_documents_and_splits_part_lists(tmp_path):
     bridge = FakeBridge()
-    value, code = etch_cli._render(_args(output_directory=str(tmp_path), part=["U500,C505"], margin=0.0), bridge)
+    value, code = etch_cli._render(_args(output_directory=str(tmp_path), part=["U500,C505"], margin_nm=0), bridge)
     assert code == 0 and value["documents"][0]["selection"]["part"]["parts"] == ["U500", "C505"]
 
 
@@ -482,7 +486,7 @@ def test_schdoc_part_crop_without_label_records_reports_why():
 
 def test_schdoc_region_mm_becomes_sheet_mils_without_selection(tmp_path):
     bridge = FakeBridge()
-    rd.render_documents(bridge, SCH, str(tmp_path), region=rd.parse_region("25.4,0,0,50.8"))
+    rd.render_documents(bridge, SCH, str(tmp_path), region=rd.parse_region("25.4mm,0mm,0mm,50.8mm"))
     params = _jobs(bridge)[0]
     assert params["sch_region_mils"] == [0.0, 0.0, 1000.0, 2000.0] and "selected_unique_ids" not in params
 

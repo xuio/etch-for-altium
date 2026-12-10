@@ -67,8 +67,8 @@ class Bridge:
 
 
 def _args(**kw):
-    base = dict(route_mode=None, pcb="C:/w/b.PcbDoc", start=None, end=None, net=None, layers=None, width=None, search=None, max_bands=None,
-                pads=None, count=None, max_escape=None, step=None, via=None, layer=None, angles=None, tented=None, include_pours=False,
+    base = dict(route_mode=None, pcb="C:/w/b.PcbDoc", start_nm=None, end_nm=None, net=None, layers=None, width_nm=None, search_nm=None, max_bands=None,
+                pads=None, count=None, max_escape_nm=None, step_nm=None, via_nm=None, layer=None, angles=None, tented=None, include_pours=False,
                 json=False, out=None)
     return argparse.Namespace(**{**base, **kw})
 
@@ -80,7 +80,7 @@ def test_corridors_cli_passes_the_query_and_prints_one_line_per_band(capsys):
                          {"layer": "Bottom Layer", "width": 0.2, "pitch": 0.4, "obstacles": 3, "bands": {"columns": [], "rows": []}}],
               "rules": [{"rule": "Clearance", "gap": 0.2}], "not_checked": ["internal-plane copper (negative)"]}
     bridge = Bridge(result)
-    assert rp.run(_args(route_mode="corridors", start="1,2", end="9,2", net="SPI_SCK", layers="Top Layer,Bottom Layer", search=2.0, max_bands=1), lambda: bridge) == 0
+    assert rp.run(_args(route_mode="corridors", start_nm=[1_000_000, 2_000_000], end_nm=[9_000_000, 2_000_000], net="SPI_SCK", layers="Top Layer,Bottom Layer", search_nm=2_000_000, max_bands=1), lambda: bridge) == 0
     action, params = bridge.calls[0]
     assert action == "pcb.routing.corridors"
     assert params == {"path": "C:/w/b.PcbDoc", "from_mm": [1.0, 2.0], "to_mm": [9.0, 2.0], "net": "SPI_SCK", "layers": ["Top Layer", "Bottom Layer"],
@@ -93,9 +93,7 @@ def test_corridors_cli_passes_the_query_and_prints_one_line_per_band(capsys):
 
 def test_corridors_cli_needs_two_points():
     with pytest.raises(rp.RouteError, match="--from X,Y and --to X,Y"):
-        rp.run(_args(route_mode="corridors", start="1,2"), lambda: Bridge({}))
-    with pytest.raises(rp.RouteError, match="--from is X,Y"):
-        rp.run(_args(route_mode="corridors", start="1;2", end="3,4"), lambda: Bridge({}))
+        rp.run(_args(route_mode="corridors", start_nm=[1_000_000, 2_000_000]), lambda: Bridge({}))
 
 
 def test_vias_cli_passes_pads_via_and_tenting_and_lists_blocked_pads(capsys):
@@ -104,24 +102,17 @@ def test_vias_cli_passes_pads_via_and_tenting_and_lists_blocked_pads(capsys):
               "rows": [["U2.5", "SPI_SCK", 1, 10.2, 4.1, 0.35, 90, "pad U2.4 +0.012", "clear", "ok"]]}, "blocked": ["U2.6"],
               "warnings": ["pad X1.6 appears 2 times: refs X1.6#1 (1, 2), X1.6#2 (5, 2)"], "rules": [], "not_checked": []}
     bridge = Bridge(result)
-    rp.run(_args(route_mode="vias", pads="U2.5,U2.6", via="0.6/0.3", tented="no", angles="90,270", count=2), lambda: bridge)
+    rp.run(_args(route_mode="vias", pads="U2.5,U2.6", via_nm=[600_000, 300_000], tented="no", angles="90,270", count=2), lambda: bridge)
     assert bridge.calls[0] == ("pcb.routing.vias.suggest", {"path": "C:/w/b.PcbDoc", "pads": ["U2.5", "U2.6"], "count": 2,
                                                             "via": {"diameter_mm": 0.6, "hole_mm": 0.3}, "directions": [90.0, 270.0], "tented": False})
     text = capsys.readouterr().out
     assert "via d/hole per net: SPI_SCK 0.6/0.3; mask: open, expansion 0.05 (parameter), sliver 0.1" in text
     assert "  U2.5\tSPI_SCK\t1\t10.2\t4.1\t0.35\t90\tpad U2.4 +0.012\tclear\tok" in text
     assert "no legal site within reach (most frequent refusals): U2.6 (raise --max-escape or give --angles)" in text and "warning: pad X1.6 appears 2 times" in text
-    with pytest.raises(rp.RouteError, match="DIAMETER/HOLE"):
-        rp.run(_args(route_mode="vias", pads="U2.5", via="0.6"), lambda: Bridge({}))
 
 
-@pytest.mark.parametrize("via, angles, message", [
-    ("a/0.3", None, "DIAMETER/HOLE"),
-    ("0.6/x", None, "DIAMETER/HOLE"),
-    (None, "90,down", "--angles is a comma list"),
-    (None, "nan", "--angles is a comma list"),
-    (None, ",".join(["10"] * 37), "--angles is a comma list"),
-])
-def test_vias_cli_refuses_bad_via_and_angles_before_calling_the_host(via, angles, message):
-    with pytest.raises(rp.RouteError, match=message):
-        rp.run(_args(route_mode="vias", pads="U2.5", via=via, angles=angles), lambda: Bridge({}))
+@pytest.mark.parametrize("angles", ["90,down", "nan", ",".join(["10"] * 37)])
+def test_vias_cli_refuses_bad_angles_before_calling_the_host(angles):
+    # A malformed --via (a/0.3, 0.6/x, 0.6) is refused by the parser now (test_etch_cli_lengths, H170).
+    with pytest.raises(rp.RouteError, match="--angles is a comma list"):
+        rp.run(_args(route_mode="vias", pads="U2.5", angles=angles), lambda: Bridge({}))

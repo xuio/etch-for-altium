@@ -534,7 +534,7 @@ HYBRID_TOOLS = [
      "inputSchema": _schema({"project": {}, "drc": {}, "pcb": {}, "limit": {},
                              "full": {}}, ["project"])},
     {"name": "etch_render", "description": "Render a library (only = names) or a document (SchDoc/PcbDoc/PrjPcb; "
-                                           "part/net/region mm/layers/size WxH) to local PNGs (`etch render`).",
+                                           "part/net/region l,b,r,t with units e.g. 0mm,0mm,20mm,10mm/layers/size WxH px) to local PNGs (`etch render`).",
      "inputSchema": _schema({"library": _PATH, "document": {}, "output_directory": {}, "only": {},
                              "strict": {}, "part": {}, "net": {}, "region": {}, "layers": {},
                              "size": {}, "all_sheets": {}, "pdf": {}})},
@@ -1359,7 +1359,7 @@ def _render_document(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[s
         bridge, document, arguments.get("output_directory"), size=etch_render_doc.parse_size(arguments.get("size")),
         layers=etch_render_doc.parse_layers(_strings(arguments.get("layers"))), parts=parts,
         margin=float(arguments.get("margin", 3.0)), net=arguments.get("net"),
-        region=etch_render_doc.parse_region(arguments.get("region")), region_absolute=bool(arguments.get("region_absolute")),
+        region=etch_render_doc.parse_region(arguments.get("region"), "region"), region_absolute=bool(arguments.get("region_absolute")),
         all_sheets=bool(arguments.get("all_sheets")), pdf=bool(arguments.get("pdf")), force=bool(arguments.get("force")),
         overwrite_host=bool(arguments.get("overwrite_host")), log=log, drc=bool(arguments.get("drc")),
         violation=arguments.get("violation"), projection=arguments.get("projection"),

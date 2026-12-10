@@ -1430,6 +1430,9 @@ def run(args: Any, bridge_factory: Callable[[], Any] | None) -> int:
     result, provenance = load_geometry(args.source, bridge_factory=bridge_factory, no_cache=getattr(args, "no_cache", False),
                                        log=lambda m: print(m, file=sys.stderr))
     params = dict(vars(args))
+    for key in ("margin", "within", "coupled_within"):      # CLI lengths arrive as integer nm (H170); queries take mm
+        if params.get(key + "_nm") is not None:
+            params[key] = params.pop(key + "_nm") / 1_000_000
     query = getattr(args, "pcb_command", None) or args.command      # `etch pcb gaps` -> "gaps"
     specs = ",".join(str(params.get(key) or "") for key in ("source_nets", "target_nets"))
     if query == "clearance" and any(t.strip().partition(":")[0].lower() in SELECTOR_KINDS for t in specs.split(",")):

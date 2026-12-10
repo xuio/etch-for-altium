@@ -14,7 +14,7 @@ user approves; apply is bound to the preview receipt.
 etch model inspect L.PcbLib FP                     # pads (center_mm, size_mm, hole_size_mm), courtyard, bodies + transform
 etch model preview L.PcbLib FP --coarse            # 24 axis-aligned orientations, seated, one contact sheet
 etch model preview L.PcbLib FP --set 'a={"model_rotation_deg":[rx,ry,rz],"origin_mm":[x,y],"model_dz_mm":dz}' \
-  --views top bottom front right --zoom pin1=top:pad=1:1.5 --zoom seat=front:0,0:3
+  --views top bottom front right --zoom pin1=top:pad=1:1.5mm --zoom seat=front:0mm,0mm:3mm
 etch model apply L.PcbLib --plan accepted.json     # user runs this: [{"receipt": ..., "id": ...}]
 ```
 

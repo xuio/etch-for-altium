@@ -99,16 +99,16 @@ etch apply libs/work/mylib.PcbLib libs/desired/mylib.pcblib.json
 etch apply libs/work/mylib.PcbLib libs/desired/mylib.pcblib.json --dry-run   # diff + electrical-risk table only
 etch render libs/work/mylib.PcbLib --only SOD-323   # PNGs into ./etch-render/mylib
 etch render path/to/Board.PcbDoc [out_dir] [--size 1920x1080]   # SchDoc/PcbDoc (local: staged with its project) -> PNGs + manifest.json in ./etch-render/<stem>/
-etch render path/to/Board.PcbDoc --part U500,C505 [--margin 3] [--net VDD_3V3]   # frame parts (pcb.query bounds + margin), net-color highlight
+etch render path/to/Board.PcbDoc --part U500,C505 [--margin 3mm] [--net VDD_3V3]   # frame parts (pcb.query bounds + margin), net-color highlight
 etch render path/to/Board.PcbDoc --highlight-part U2 [--net-class Power] [--component-class 'All Components'] [--query "IsVia"] [--highlight-mode dim|filter|dim-thicken|graph-thicken]   # Altium's own highlight of one query (terms joined with Or; default dim: the rest dimmed)
 etch render path/to/Sheet.SchDoc --query IsPart   # SchDoc: schematic query, Altium's filter highlight (whole sheet, no --part/--region)
 # --net alone keeps the net-color highlight; with another focus flag or --highlight-mode it joins the query as InNet('<net>').
 # Names are quoted for Altium ('All Nets' is fine); a name containing ' is refused (write the term with --query). No match fails
 # HIGHLIGHT_QUERY_EMPTY. Highlights are 2D (and single-layer --layers captures); 3D views are not highlighted.
-etch render path/to/Board.PcbDoc --region 10,20,40,45 | --layers "Top Layer,Top Overlay"   # region: mm from the board origin (frame of etch view/export); add --region-absolute for etch find's absolute bounds_mm
+etch render path/to/Board.PcbDoc --region 10mm,20mm,40mm,45mm | --layers "Top Layer,Top Overlay"   # region: each coordinate with a unit, from the board origin (frame of etch view/export); add --region-absolute for etch find's absolute bounds_mm
 etch render path/to/project.PrjPcb --all-sheets --pdf   # every SchDoc (+ PcbDocs) as PNGs and one <stem>.pdf; read-only, no OutJob
 etch render path/to/Board.PcbDoc --drc   # run Altium's DRC, capture Altium's own violation display (DRC error + detail markers), then clear the violations
-etch render path/to/Board.PcbDoc --violation 3 [--margin 3]   # frame DRC violation 3 (etch check --drc row order) with Altium's violation display (implies --drc)
+etch render path/to/Board.PcbDoc --violation 3 [--margin 3mm]   # frame DRC violation 3 (etch check --drc row order) with Altium's violation display (implies --drc)
 etch render libs/work/mylib.PcbLib --only SOD-323 --options '{"views":["isometric"]}' --projection perspective   # 3D: Altium's own perspective projection (default orthographic)
 etch render path/to/Board.PcbDoc --views isometric [--projection perspective] [--force]   # PcbDoc/PrjPcb 3D: Altium's own cameras (2d, top, bottom, front, back, left, right, isometric; comma list), same as --options '{"views":[...]}'
 # A document render takes only views in --options (any other key is refused, not ignored). 3D views are whole-board captures:
@@ -137,7 +137,7 @@ etch export path/to/project.PrjPcb [--out design.json]  # the design as JSON: pa
 etch view netlist|parts|placement|stackup path/to/project.PrjPcb [--sheet G] [--net G] [--part G] [--fitted-only] [--format text|tsv|json]   # compact views of the export
 etch view part U500 path/to/project.PrjPcb             # card: value, part number, datasheet, sheet, position, every pin with its net
 etch view net VCC_3V3 path/to/project.PrjPcb           # every pin on the net; two-pin parts show the net on their other side
-etch view near U500 path/to/project.PrjPcb --within 5  # parts whose centre lies within 5 mm (centre distance)
+etch view near U500 path/to/project.PrjPcb --within 5mm  # parts whose centre lies within 5 mm (centre distance)
 etch snapshot path/to/project.PrjPcb                  # read once (read-only scopes) -> handle; ETCH_SNAPSHOT=<handle> etch view parts reads offline
 etch islands path/to/project.PrjPcb|design.json [--r-bridge 1M] [--rules r.yaml] [--main NET] [--json]   # galvanic islands and the parts bridging them
 etch summary path/to/project.PrjPcb|design.json [--erc P|--no-erc] [--json]   # sheets, counts, part kinds, rails, classes, pairs, variants, parameters, compile state, ERC setup
