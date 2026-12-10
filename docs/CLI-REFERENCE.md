@@ -972,6 +972,16 @@ another object's text or part body, no wire through a designator or comment, and
 ports that are not at a wire end are warnings. Exit 0 is clean, 4 means violations. Without `--svg` the text
 checks are skipped.
 
+The same report carries advisory layout rows under `advisory` that never change the status or the exit code:
+a designator or comment text over a part body, a pin, a wire or another text (`text-over-body`, `text-over-pin`,
+`text-over-wire`, `text-over-text`), two overlapping part bodies (`body-overlap`), and a text whose autoposition
+is off (`manual-position`). Each row names the kind, the sheet, the designators, a location in mil and a fix hint
+(for example "move part X by >= N mil" on the 100 mil grid, or "drop designator_text offset_internal to let Altium
+autoposition"). Pass `--symbols LIB.SchLib.observed.json` (a pulled or desired SchLib bundle) so part bodies and
+pins are known; they are placed rotate-then-flip like Altium. Without it only the text-over-wire, text-over-text
+and manual-position rows can fire. Text boxes are an approximation (anchor bottom-left, horizontal, 65 mil per
+character, height font size pt x 10 mil), not Altium's font metrics; treat the rows as hints.
+
 ## Canonical footprint IR
 
 The IR tool (`python -m etch_for_altium.ir_cli`) provides a deterministic, versioned footprint interchange format
