@@ -1196,7 +1196,7 @@ internal static class ConnectivityActions
                 .Take(8)
                 .Select(t => new { kind = t.v.Internal_GetState_ObjectID(), key = PcbConvertActions.GeoKey(t.v), net = NetName(t.v), uid = t.v.GetState_UniqueId(), same = ReferenceEquals(t.v, r.Value) || t.v.Equals(r.Value) })
                 .ToArray();
-            var track = r.Value as PCB.IPCB_Track;
+            var track = AltiumCast.Pcb<PCB.IPCB_Track>(r.Value, "eTrackObject");
             return (object)new
             {
                 old = r.Old,
