@@ -3777,8 +3777,17 @@ computes the designators and writes them through the SCH object API; no annotate
   back; `PCB_ECO_APPLY_ROLLED_BACK` details now carry the inner error's details as `apply_details`). Finish with a
   forward `pcb.eco.plan` (`default_action: update-target`, `allow_kinds` NetName + class member kinds) and
   `pcb.eco_from_schematic`. A board-level annotated project keeps physical designators in its `.Annotation`
-  document, so back-annotating them changes no sheet: refused and rolled back
-  (`SCHDOC_NOT_MODIFIED_AFTER_BACK_ANNOTATION`); Board Level Annotate itself is not offered.
+  document, so back-annotating them would change no sheet: `pcb.eco.plan` (and `pcb.eco_from_schematic`) refuse an
+  `update-source` policy that can select `eDifference_ComponentDesignator` (no `allow_kinds`, or `allow_kinds` naming
+  it, and not denied) when a `*.Annotation` file sits in the project folder, with 409 `ECO_BOARD_LEVEL_ANNOTATION`
+  (details `project_path`, `annotation_files`, `hint`) before any sheet is loaded or ECO built; deny that kind to
+  back-annotate other kinds. Board Level Annotate itself is not offered.
+- After a rolled-back ECO the restored sheets are marked stale: the next ECO job (plan, preview or apply) on their
+  project reloads them from disk (`IServerDocument.DoFileLoad`) and resets the project's compile time stamps
+  (`DM_ResetLastCompileTimeForAllDocuments`) instead of reusing Altium's loaded data model, which can still hold the
+  rolled-back content (was: the next plan saw rolled-back designators and the apply refused `ECO_PLAN_STALE`). A
+  stale sheet that is open with unsaved changes is refused (409 `PROJECT_SOURCE_MODIFIED`) and stays marked. The
+  marks live in the worker process (a worker reload drops them).
 
 Shared by both plans: parts that share one unique ID (copied objects) are refused before any plan is built (409
 `ANNOTATE_DUPLICATE_STABLE_ID`, details `stable_ids`, compared case-insensitively).

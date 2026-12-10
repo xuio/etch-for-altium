@@ -632,7 +632,7 @@ def _type(fn: str, source: "Source | None" = None) -> str | None:
 
 #: Helpers whose codes always reach the caller (a project/document is resolved through them), attributed even
 #: when they live in another class: ``Type.Method`` names.
-ERROR_HELPERS = ("WorkspaceActions.ResolveProject",)
+ERROR_HELPERS = ("WorkspaceActions.ResolveProject", "PcbEcoStateActions.RefuseBoardLevelAnnotation")
 #: An auto-followed helper called by more actions than this is a shared utility: its codes are listed once as a
 #: "common errors" group, not per action.
 SHARED_HELPER_ACTIONS = 5

@@ -964,16 +964,38 @@ internal static partial class PcbEcoActions
     /// of its sheets; for a sheet that is not loaded that view can be stale (seen live: the second of two child
     /// sheets added from the same template in one sheet apply shows 0 parts and the compile reports "Missing child
     /// sheet"), and the ECO would then plan to remove its parts. A loaded sheet always compiles from its real content.
-    /// Sheets the person already had open, or that were already loaded, are left alone.
+    /// Sheets the person already had open, or that were already loaded, are left alone, except sheets marked stale
+    /// (MarkStale): an ECO rollback restores their bytes on disk while Altium's data model can keep the rolled-back
+    /// content loaded (seen live: the next plan saw the rolled-back designators and the apply refused with
+    /// ECO_PLAN_STALE). A stale sheet is reloaded from disk (DoFileLoad) and the project's compile time stamps are
+    /// reset, so the compile reads the restored sheets.
     /// </summary>
     internal sealed class SchematicSourcesLoaded : IDisposable
     {
+        private static readonly object StaleGate = new();
+        private static readonly HashSet<string> Stale = new(StringComparer.OrdinalIgnoreCase);
         private readonly IClient _client;
         private readonly List<string> _loaded = new();
+
+        /// <summary>Marks sheets whose bytes a rollback restored; the next load of their project reloads them.</summary>
+        internal static void MarkStale(IEnumerable<string> paths)
+        {
+            lock (StaleGate)
+                foreach (var path in paths)
+                    if (Path.GetExtension(path).Equals(".SchDoc", StringComparison.OrdinalIgnoreCase))
+                        Stale.Add(Path.GetFullPath(path));
+        }
+
+        private static bool TakeStale(string path)
+        {
+            lock (StaleGate)
+                return Stale.Remove(Path.GetFullPath(path));
+        }
 
         internal SchematicSourcesLoaded(IClient client, EDP.IProject project)
         {
             _client = client;
+            var refreshed = false;
             for (var index = 0; index < project.DM_LogicalDocumentCount(); index++)
             {
                 var source = IProjectHelper.DM_LogicalDocuments(project, index);
@@ -981,6 +1003,27 @@ internal static partial class PcbEcoActions
                     continue;
                 var path = source.DM_FullPath();
                 AutomationModule.LeaseDocumentPaths([path]);
+                if (TakeStale(path))
+                {
+                    refreshed = true;
+                    var openBeforeRefresh = IClientHelper.GetDocumentByPath(client, path);
+                    if (openBeforeRefresh?.GetModified() == true)
+                    {
+                        MarkStale([path]);
+                        Dispose();
+                        throw new ApiException(409, "PROJECT_SOURCE_MODIFIED", path);
+                    }
+                    var sheet = openBeforeRefresh ?? IClientHelper.OpenDocument(client, "SCH", path);
+                    if (sheet is null || !sheet.DoFileLoad())
+                    {
+                        MarkStale([path]);
+                        Dispose();
+                        throw new ApiException(422, "PROJECT_SOURCE_LOAD_FAILED", path);
+                    }
+                    if (openBeforeRefresh is null)
+                        _loaded.Add(path);
+                    continue;
+                }
                 if (source.DM_DocumentIsLoaded())
                     continue;
                 var openBefore = IClientHelper.GetDocumentByPath(client, path) is not null;
@@ -992,6 +1035,8 @@ internal static partial class PcbEcoActions
                 if (!openBefore)
                     _loaded.Add(path);
             }
+            if (refreshed)
+                ((RT_Workspace.IProject)project).DM_ResetLastCompileTimeForAllDocuments();
         }
 
         /// <summary>Sheets this call loaded (the ones it closes again).</summary>
