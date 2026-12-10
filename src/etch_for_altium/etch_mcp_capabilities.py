@@ -242,7 +242,7 @@ ACTIONS: dict[str, dict] = {
         "import_state": "value", "state_path": "output-path",
     }),
     'design.pcb.copper.apply': _d('write-design', {
-        "drc": "value", "drc_allowed_new": "value", "drc_mode": "value", "expected_sha256": "handle", "grid_nm": "value",
+        "drc": "value", "drc_accepted": "value", "drc_allowed_new": "value", "drc_mode": "value", "expected_sha256": "handle", "grid_nm": "value",
         "nets": "value", "path": "design-doc", "plan_hash": "handle", "preflight": "value", "restore_sha256": "handle",
         "rollback_backup": "handle",
     }),

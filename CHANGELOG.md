@@ -6,6 +6,14 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Copper apply DRC mapping (COPPER-MAP, B25-B27): new DRC rows map to the IR members they hit from the native
+  row objects (`design.pcb.copper.apply` receipt rows carry `primitives`: kind, net, bounds), so a Track-vs-Pad
+  clearance row maps to the track; descriptor coordinates stay the fallback and now read the one end of an
+  un-routed `Track on layer ... (x,y)`. A row that maps to nothing says why (`unmapped`). accepted_drc object
+  entries are counted on the whole after-write DRC (new param `drc_accepted`, receipt `accepted_present`): an entry
+  for a pre-existing row reports `present` and is no longer in `accepted_unmatched`. plan-copper refuses a
+  summaries-only pull at input with `COPPER_PULL_SUMMARY_ONLY` (pull with `--members`). New codes
+  `COPPER_DRC_ACCEPTED_INVALID`, `COPPER_PULL_SUMMARY_ONLY`.
 - Copper apply verify (B23): `design.pcb.copper.apply` no longer fails `COPPER_APPLY_VERIFY_FAILED` on every
   net whose sizes are not whole AD26 coords (0.4 mm reads back as 399999 nm). Canonical copper members now
   grid-round `width_nm`, `diameter_nm` and `hole_diameter_nm` like coordinates; the native remove match accepts a
