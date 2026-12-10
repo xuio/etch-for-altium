@@ -28,7 +28,7 @@ def plan_cases():
 
 @pytest.mark.parametrize("case", [
     "operation_state_table", "unknown_action_refused", "converged_only_when_all_noop", "port_cross_ref_process_parameters", "sheet_set_digest_order_and_case_free",
-    "port_cross_ref_readback_table", "changed_port_count_table",
+    "port_cross_ref_readback_table", "port_cross_ref_persisted_table", "changed_port_count_table",
     "alignment_round_trip", "alignment_native_names", "alignment_unknown_refused",
     "diff_pair_adds_marker", "diff_pair_keeps_rule_parameters", "diff_pair_false_refused",
     "no_erc_suppress_all", "no_erc_subset", "no_erc_all_with_subset_refused", "no_erc_empty_subset_refused",

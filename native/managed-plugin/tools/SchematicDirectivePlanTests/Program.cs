@@ -80,6 +80,22 @@ Case("port_cross_ref_repeat_add_after_reload_counts_every_port", () =>
     && PortCrossRefScope == "session" && PortCrossRefSessionNote.Contains("session-only"));
 Case("port_cross_ref_process_parameters", () => PortCrossRefProcessParameters("add") == "Action=AddToProject" && PortCrossRefProcessParameters("remove") == "Action=RemoveFromProject"
     && Code(() => PortCrossRefProcessParameters("toggle")) == "INVALID_PORT_CROSS_REF_MODE");
+Case("port_cross_ref_persisted_table", () =>
+    // persisted = native project save + readback after a project close/reopen: add needs the project flag and > 0 ports
+    PortCrossRefPersisted("add", projectSaved: true, addedAfterReload: true, withCrossRefAfterReload: 81)
+    && !PortCrossRefPersisted("add", projectSaved: false, addedAfterReload: true, withCrossRefAfterReload: 81)
+    && !PortCrossRefPersisted("add", projectSaved: true, addedAfterReload: true, withCrossRefAfterReload: 0)
+    && !PortCrossRefPersisted("add", projectSaved: true, addedAfterReload: false, withCrossRefAfterReload: 81)
+    && !PortCrossRefPersisted("add", projectSaved: true, addedAfterReload: null, withCrossRefAfterReload: 81)
+    && PortCrossRefPersisted("remove", projectSaved: true, addedAfterReload: false, withCrossRefAfterReload: 0)
+    && !PortCrossRefPersisted("remove", projectSaved: true, addedAfterReload: true, withCrossRefAfterReload: 0)
+    && !PortCrossRefPersisted("remove", projectSaved: true, addedAfterReload: false, withCrossRefAfterReload: 3)
+    && !PortCrossRefPersisted("remove", projectSaved: false, addedAfterReload: false, withCrossRefAfterReload: 0)
+    && PortCrossRefScopeFor(true) == "project" && PortCrossRefScopeFor(false) == "session"
+    && Code(() => PortCrossRefPersisted("toggle", true, true, 1)) == "INVALID_PORT_CROSS_REF_MODE"
+    // the note follows the proof: add and remove differ, not persisted = session note
+    && PortCrossRefNoteFor("add", true) == PortCrossRefProjectNote && PortCrossRefNoteFor("remove", true) == PortCrossRefRemovedNote
+    && PortCrossRefNoteFor("add", false) == PortCrossRefSessionNote && PortCrossRefNoteFor("remove", false) == PortCrossRefSessionNote);
 Case("sheet_set_digest_order_and_case_free", () => SheetSetDigest([("C:\\a.SchDoc", "AB"), ("C:\\b.SchDoc", "cd")]) == SheetSetDigest([("c:\\B.schdoc", "CD"), ("c:\\A.schdoc", "ab")])
     && SheetSetDigest([("C:\\a.SchDoc", "ab")]) != SheetSetDigest([("C:\\a.SchDoc", "ac")]));
 Case("port_cross_ref_readback_table", () =>
