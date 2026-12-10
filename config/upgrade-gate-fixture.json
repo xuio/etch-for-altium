@@ -184,6 +184,7 @@
     "pcb.eco.plan",
     "pcb.eco.preview",
     "pcb.eco_from_schematic",
+    "pcb.embedded_components.inspect",
     "pcb.enclosure.apply",
     "pcb.enclosure.plan",
     "pcb.exchange.discover",

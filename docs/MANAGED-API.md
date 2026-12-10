@@ -3351,6 +3351,13 @@ receipt carries `repoured`, `drc` (`violations_before`, `violations_repoured_bas
 `violations_after`, `compared_against`, `repour_only_by_violation`, `new_by_violation`)
 and `native.counterhole_list_from`.
 
+`pcb.embedded_components.inspect` (read-only, `path`) reads embedded-component data: per
+signal layer the stack `component_placement` (None/BodyUp/BodyDown) and whether it is an
+inner layer, regions of kind Cavity (board-level and footprint-owned: `unique_id`,
+`owner_designator`, `layer`, `cavity_height_mm`, `is_embedded_component_cavity`) and the
+components placed on inner signal layers. Bytes and the modified flag are guarded
+(`EMBEDDED_COMPONENTS_INSPECT_MUTATED_FILE`).
+
 `pcb.board_regions.inspect` reads rigid-flex board regions (name, layer sub-stack,
 flex, priority, 3D lock, bending lines), the outline split lines and the layer
 sub-stacks. `pcb.board_regions.plan/apply` take `split_lines` (the full desired set,

@@ -94,6 +94,10 @@ CODES: dict[str, Entry] = {
                                "place fanout copper with pcb.routing.topology.apply"),
     "FANOUT_RULE_PERSISTED": (False, None, _INSPECT),
     "PCB_FANOUT_PLAN_MUTATED_FILE": (False, None, _INTERNAL),
+    "EMBEDDED_COMPONENTS_INSPECT_MUTATED_FILE": (False, None, _INTERNAL),
+    "LAYER_STACK_UNAVAILABLE": (False, None, "the board has no readable layer stack; reopen the PcbDoc and retry"),
+    "COMPONENT_ITERATOR_UNAVAILABLE": (False, None, "Altium returned no group iterator for the component "
+                                       "(details: designator); reopen the PcbDoc and retry"),
     "CODE_CALL_CAP": (False, None, "the script made more etch calls than max_calls allows; batch the reads "
                       "(fewer, larger calls) or raise max_calls"),
     "CODE_SANDBOX_PROTOCOL": (False, None, _INTERNAL),

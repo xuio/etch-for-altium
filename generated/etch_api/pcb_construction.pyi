@@ -1,4 +1,4 @@
-"""etch API stubs, family pcb_construction (11 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb_construction (12 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -58,6 +58,11 @@ def pcb_drill_pairs_apply(
 # pcb.drill_pairs.inspect  effect=read
 def pcb_drill_pairs_inspect(*, path: str, artifact_path: str = ...) -> dict[str, Any]:
     """Inspect exact native regular, microvia, backdrill and counterhole layer-pair topology, plot flags and substack..."""
+
+
+# pcb.embedded_components.inspect  effect=read
+def pcb_embedded_components_inspect(*, path: str) -> dict[str, Any]:
+    """Read embedded-component layers, cavities and inner parts"""
 
 
 # pcb.holes.inspect  effect=read
