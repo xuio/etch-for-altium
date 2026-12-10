@@ -26,9 +26,11 @@ def test_assign_makes_the_primitive_a_net_member():
         "Reassign(primitive, net);",
     )]
     assert order == sorted(order)
-    helper = _section(source, "internal static void Reassign(", "private static object? Effect(")
+    helper = _section(source, "internal static string? Reassign(", "private static object? Effect(")
     order = [helper.index(step) for step in (
+        "NetEditRulesCore.MintUniqueId(",
         "primitive.BeginModify();",
+        "primitive.SetState_UniqueID(minted);",
         "primitive.SetState_Net(net);",
         "primitive.EndModify();",
         "NetEditRulesCore.AddToNetMembers(",

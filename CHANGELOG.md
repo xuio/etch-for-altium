@@ -126,8 +126,10 @@ which always share one version number.
 
 - `pcb.connectivity.apply` `assign-copper-nets` keeps free route copper without a unique id (B11-ASSIGN-READBACK): the
   re-net added such tracks to the net's member list (`net.AddPCBObject`) and the save dropped them, so the apply rolled
-  back with CONNECTIVITY_READBACK_MISMATCH (no shape near the planned key after reopen). Such copper now takes its net
-  by `SetState_Net` alone; pads and identified primitives still join the member list (`NetEditRulesCore.AddToNetMembers`).
+  back with CONNECTIVITY_READBACK_MISMATCH (no shape near the planned key after reopen); with `SetState_Net` alone the
+  track survived but lost its net on save. Such copper now first gets a minted unique id (eight letters A-Z,
+  `NetEditRulesCore.MintUniqueId`) and then takes the identified path: `SetState_Net` plus net member, as pads and
+  convert vias do (`NetEditRulesCore.AddToNetMembers`).
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
   The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
   from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes

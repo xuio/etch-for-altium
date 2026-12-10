@@ -283,6 +283,21 @@ def test_reassign_adds_only_identified_or_component_primitives_to_net_members(tm
     assert [add(u, c, True) for u in (False, True) for c in (False, True)] == [False] * 4
 
 
+def test_reassign_mints_a_unique_id_for_free_copper_without_one(tmp_path: Path) -> None:
+    # Live B11-FIX1: free route copper without a unique id kept its geometry but lost the net on save when only
+    # SetState_Net ran, and net.AddPCBObject dropped it. B11-FIX2 (Idea B): such copper first gets a minted unique id
+    # (8 letters A-Z like AD26's own), then takes the identified path (SetState_Net + net member).
+    def mint(has_uid, in_component, seed="00112233445566778899aabbccddeeff"):
+        return rules(tmp_path, {"op": "net-member-uid", "has_unique_id": has_uid, "in_component": in_component, "seed": seed})["unique_id"]
+    uid = mint(False, False)
+    assert isinstance(uid, str) and len(uid) == 8 and uid.isalpha() and uid.isupper()
+    assert mint(False, False) == uid
+    assert mint(False, False, "ffeeddccbbaa99887766554433221100") != uid
+    assert mint(True, False) is None and mint(False, True) is None and mint(True, True) is None
+    conn = (ROOT / "native/managed-plugin/src/Etch.Plugin/ConnectivityActions.cs").read_text(encoding="utf-8")
+    assert "primitive.SetState_UniqueID(minted)" in conn
+
+
 def test_apply_refuses_free_shape_assignments_before_any_write() -> None:
     conn = (ROOT / "native/managed-plugin/src/Etch.Plugin/ConnectivityActions.cs").read_text(encoding="utf-8")
     assert "unsupported_free_shape = rows.Where(v => !ProviderData.NetEditRulesCore.AssignSupported(v.family))" in conn

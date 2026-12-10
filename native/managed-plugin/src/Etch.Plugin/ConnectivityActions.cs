@@ -1100,17 +1100,22 @@ internal static class ConnectivityActions
     /// <summary>Re-nets one primitive. AD26 writes a pad's net from the nets' member lists: SetState_Net alone on a pad
     /// that had no net leaves it outside every net, the save drops the net and the reopened pad has none
     /// (CONNECTIVITY_READBACK_MISMATCH). The net's own AddPCBObject makes it a member, as the footprint update does when it
-    /// restores pad nets. Free copper without a unique id is not added (NetEditRulesCore.AddToNetMembers): live
-    /// B11-ASSIGN-READBACK, the save dropped such tracks after AddPCBObject.</summary>
-    internal static void Reassign(PCB.IPCB_Primitive primitive, PCB.IPCB_Net net)
+    /// restores pad nets. Free copper without a unique id first gets a minted one (NetEditRulesCore.MintUniqueId) and then
+    /// takes the same path: live B11-FIX1, such a track lost its net on save with SetState_Net alone and was dropped
+    /// after AddPCBObject without an id. Returns the minted id (null when the primitive kept its own).</summary>
+    internal static string? Reassign(PCB.IPCB_Primitive primitive, PCB.IPCB_Net net)
     {
+        var inComponent = primitive.GetState_InComponent();
+        var minted = ProviderData.NetEditRulesCore.MintUniqueId(!string.IsNullOrEmpty(primitive.GetState_UniqueId()), inComponent, Guid.NewGuid().ToByteArray());
         primitive.BeginModify();
+        if (minted is not null)
+            primitive.SetState_UniqueID(minted);
         primitive.SetState_Net(net);
         primitive.EndModify();
         var hasUniqueId = !string.IsNullOrEmpty(primitive.GetState_UniqueId());
-        var inComponent = primitive.GetState_InComponent();
         if (ProviderData.NetEditRulesCore.AddToNetMembers(hasUniqueId, inComponent, (hasUniqueId || inComponent) && IsNetMember(net, primitive)))
             ((PCB.IPCB_Group)net).AddPCBObject(primitive);
+        return minted;
     }
     /// <summary>What a whole-board operation changes, computed on the board as planned and bound into the plan hash
     /// (merge-nets: moved primitive count; remove-empty-nets: the nets; assign-copper-nets: every assignment and conflict).</summary>
