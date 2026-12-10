@@ -5922,6 +5922,18 @@ No-op apply: when every operation changes nothing (`pcb.convert`: all `already_a
 takes no backup and does not save; `output_sha256` equals `input_sha256`. An apply with an empty operation list
 still saves (unchanged behaviour).
 
+### Schematic DWG/DXF export (`schematic.export`)
+
+`schematic.export {format: dwg|dxf, path, project_path, outjob_path, out_dir, output_medium, variant_name?}` writes a
+schematic as AutoCAD DWG/DXF through a project OutJob's `AutoCAD dwg/dxf Schematic` output (add it with
+`outjob.outputs.apply` kind `mcad`, type `schematic-dxf`). Altium's other route, the SchDwgUtility File > Export filter,
+is an interactive save dialog and is not used. `path` (the `.SchDoc`) is hashed before and after the run (500
+`SCH_EXPORT_MUTATED_FILE` on change); every fresh `.dwg`/`.dxf` under `out_dir` is read back with the Altium.Dxf parser
+and listed with `bytes`, `sha256`, `layers` and `model_space_entities`. Errors: 400 `SCH_EXPORT_FORMAT_UNSUPPORTED`,
+400 `SCH_EXPORT_PATH_NOT_SCHDOC`, 409 `SCH_EXPORT_NEEDS_OUTJOB` (no `project_path`/`outjob_path`; `details.route`),
+422 `SCH_EXPORT_MISSING`, 422 `SCH_EXPORT_FORMAT_MISMATCH` (the output's own setting picks DWG or DXF), 422
+`SCH_EXPORT_EMPTY`. The DWG version is the output's own setting. Not yet proven live.
+
 ### Port cross references (`schematic.port_refs.*`)
 
 `schematic.port_refs.inspect {project_path}` lists every port (sheet, name, cross_ref) and returns `sheets_sha256`.

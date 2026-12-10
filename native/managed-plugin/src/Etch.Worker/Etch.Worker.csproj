@@ -195,6 +195,7 @@
     <Compile Include="..\Etch.Plugin\PcbEcoActions.cs" Link="PcbEcoActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbEcoStateActions.cs" Link="PcbEcoStateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbExchangeActions.cs" Link="PcbExchangeActions.cs" />
+    <Compile Include="..\Etch.Plugin\SchematicExchangeActions.cs" Link="SchematicExchangeActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbGridActions.cs" Link="PcbGridActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleActions.cs" Link="PcbRuleActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbDfmFixActions.cs" Link="PcbDfmFixActions.cs" />

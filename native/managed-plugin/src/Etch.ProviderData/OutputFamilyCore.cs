@@ -102,6 +102,8 @@ public static class OutputFamilyCore
         new("mcad", "vrml", "Export", "ExportVRML", "Export VRML", "pcb", Files, Folder, Aliases: ["ExportSTEP"]),
         new("mcad", "idf", "Export", "ExportIDF", "Export IDF", "pcb", Files, Folder),
         new("mcad", "dxf", "Export", "AutoCAD dwg/dxf PCB", "AutoCAD dwg/dxf File PCB", "pcb", Files, Folder, Aliases: ["AutoCAD PCB"]),
+        // Schematic DWG/DXF (SchDwgUtility.out, registered as "AutoCAD SCH"); every physical sheet. Not yet proven live.
+        new("mcad", "schematic-dxf", "Export", "AutoCAD dwg/dxf Schematic", "AutoCAD dwg/dxf File Schematic", "schematics", Files, Folder, Aliases: ["AutoCAD SCH"]),
     ];
 
     public static readonly string[] Families = Members.Select(member => member.Family).Distinct().ToArray();

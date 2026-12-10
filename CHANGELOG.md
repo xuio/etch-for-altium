@@ -7,6 +7,9 @@ which always share one version number.
 
 ### Added
 
+- `schematic.export` (format `dwg`|`dxf`): a SchDoc as AutoCAD DWG/DXF through a project OutJob's
+  `AutoCAD dwg/dxf Schematic` output (new `outjob.outputs` member `mcad`/`schematic-dxf`); source hash checked
+  unchanged, fresh files read back (bytes, sha256, layers, entities). Not yet proven live.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without

@@ -451,6 +451,7 @@ internal static class ManagedActions
         "pcb.exchange.discover" => PcbExchangeActions.Discover(client, parameters),
         "pcb.import" => PcbExchangeActions.Import(client, parameters),
         "pcb.export" => PcbExchangeActions.Export(client, parameters),
+        "schematic.export" => SchematicExchangeActions.Export(client, parameters),
         "project.scaffold.plan" => ProjectScaffoldActions.Plan(parameters),
         "project.scaffold.apply" => ProjectScaffoldActions.Apply(client, parameters),
         "project.convergence.plan" => ProjectConvergenceActions.Plan(client, parameters),

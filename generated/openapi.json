@@ -442,6 +442,7 @@
               "schematic.component_links.plan",
               "schematic.connectivity.inspect",
               "schematic.document.set-sheet",
+              "schematic.export",
               "schematic.inspect",
               "schematic.library.make",
               "schematic.parts_update.apply",

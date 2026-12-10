@@ -317,6 +317,7 @@
  "schema.migration.compatibility":{},
  "schema.migration.preview":{},
  "schema.migration.rollback":{},
+ "schematic.export":{"format":"dwg","out_dir":"C:\\AltiumAutomation\\canaries\\demo\\out","outjob_path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.OutJob","output_medium":"Folder Structure","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.SchDoc","project":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PrjPcb"},
  "schematic.annotate.apply":{"if_hash":"0000000000000000000000000000000000000000000000000000000000000000"},
  "schematic.annotate.plan":{},
  "schematic.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","operations":[],"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},

@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **418**.
+Total actions: **419**.
 
 ## connectivity
 
@@ -91,6 +91,7 @@ Total actions: **418**.
 | `pcb.mcad.apply` | `available` | yes | yes | Write MCAD-owned board outline (lines and arcs), board cutouts, free-pad mounting holes and keepout regions; each sent section replaces only mcad-owned objects, with backup, rollback and save/reopen readback. |
 | `pcb.mcad.export_step` | `available` | no | yes | Run the ExportSTEP outputer of a project OutJob with per-run parameter overrides (default: all pad holes included) through IWSM_Outputer.DM_Generate_OutputFilesTo; the OutJob file is unchanged. |
 | `pcb.mcad.inspect` | `available` | no | yes | Read the MCAD view of a PcbDoc: origin, thickness, outline contour with arcs, board cutouts (the board shape itself, i.e. a planning region or an outline-sized cutout covering >= 99 % of the outline, is listed under excluded_cutouts with reason, same predicate as pcb.copper.inspect), drilled pads, component placement/height/bounds and keepouts, with mcad/ecad ownership. |
+| `schematic.export` | `available-native-guarded` | no | yes | SchDoc to DWG/DXF via a project OutJob |
 
 ## library
 

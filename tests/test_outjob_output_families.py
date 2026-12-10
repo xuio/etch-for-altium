@@ -370,7 +370,7 @@ def test_a_blocked_print_counts_whatever_its_global_enable_flag_says():
 def test_mcad_exchange_outputs_are_folder_files_with_their_readback_names():
     members = _members()
     mcad = {t: m for (f, t), m in members.items() if f == "mcad"}
-    assert set(mcad) == {"parasolid", "vrml", "idf", "dxf"}
+    assert set(mcad) == {"parasolid", "vrml", "idf", "dxf", "schematic-dxf"}
     assert {m["medium"] for m in mcad.values()} == {"Folder Structure"}
     # 26.12 reads a new Parasolid/VRML output back as ExportSTEP and a DXF output as "AutoCAD PCB".
     rows = _check(cases=[
