@@ -5,7 +5,20 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+- Sparse PcbDoc patch: component family (OWN-7). `etch pull Board.PcbDoc --select C14 --only FILE` selects a
+  placed component by designator; the patch moves, turns or flips it (`at` as unit strings, `rotation` in degrees,
+  `side`), and `etch release plan/apply Board.PcbDoc FILE` plans one component update plus a
+  `component_follow_ops` row per footprint copper resource that moves with it. Locked components, non-placement
+  edits and ambiguous designators are refused with named codes (`PATCH_COMPONENT_LOCKED`,
+  `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
+
 ### Fixed
+- Copper apply gate rows by class (MASK-GATE1, H177 amending H173): every new DRC row in the apply reply has a `class`
+  (`silk`, `mask_cross_net`, `mask_other`, `mask_unclassified`, `rule`) and `blocks`; `drc_mode gate` now refuses
+  on `blocking_count` (unaccepted rows that block, plus rows past the native cap). Silk rows and same-net / pad-pad
+  mask sliver rows no longer roll back a gated apply; a mask sliver between a via or track and a pad of another net
+  still does unless `accepted_drc` names it. Report mode is unchanged apart from the new fields.
 - Copper accepted rows and plan input (COPPER-MAP2, B26 + B28): an accepted_drc object entry also matches a row
   whose objects are that component or belong to it (receipt `primitives` carry `component`), so `Top`/`X1`
   counts the room row "Room Definition Between Component on TopLayer ..." as present; the native count and the
@@ -71,6 +84,9 @@ which always share one version number.
   / `etch_copper_check` check pulled copper without Altium and name rows as native DRC kinds (Clearance,
   ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DanglingVia, DiffPairsRouting with a
   pad-to-pad through-path uncoupled length); lengths need units; capped rows, `--out` for all; exit 0/1/2.
+- Copper IR vias carry optional `tent_top` / `tent_bottom` (solder-mask tenting, default false = untented,
+  absent = byte-identical old IR): plan shows a tent change as an `update` op, `design.pcb.copper.apply` sets the
+  native via tenting and the pull reads it back; bad values fail with `COPPER_VIA_TENT_INVALID` (TENT-1).
 - Iterative copper apply (H172, [docs/COPPER-WORKFLOW.md](docs/COPPER-WORKFLOW.md)): `etch apply-copper` /
   `etch_apply_copper` take `--drc-mode report|gate` (default `report`: a new DRC row keeps the write and the reply
   lists the new rows per rule with object, net address and member id; `gate` rolls back on rows outside the IR's
@@ -552,6 +568,12 @@ which always share one version number.
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
 ### Changed
+- Replies state their units (H170 U7A): `pcb.query` and MCP `etch_spatial` replies add a top-level
+  `board_unit` (`mm`/`mil`) and an integer `<base>_nm` next to every `<base>_mm` (`pcb.copper.inspect`: `board_unit`); `library.inspect` on a
+  PcbLib adds `<base>_nm` next to every `<base>_internal` plus `internal_unit: "altium_coord"`. Existing fields
+  are unchanged. Shape change: `multiboard.assembly.mating_candidates` `ray_origin` is now `{x, y, z}` unit
+  strings (`"12.5mm"`) instead of numbers, and a mate item's `ray_origin` must be unit strings (a number is
+  `BARE_LENGTH`); `ray_direction` stays unitless.
 - Action and MCP lengths need units (H170 U6): `schematic.coords.round.plan`/`.apply` and
   `schematic.junctions.cross.apply` `grid`, `multiboard.assembly.mating_candidates` `ray_radius` and the mate
   items' `ray_radius` (the candidates reply now gives it as `"1mm"`), and the MCP `etch_spatial` `margin`/`within`/

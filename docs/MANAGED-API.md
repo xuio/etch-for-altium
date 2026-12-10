@@ -687,6 +687,9 @@ widen what a request may do.
 - `library.inspect`: bounded SchLib/PcbLib summaries and primitive-level typed
   dimensions for one named resource. Detailed extraction without a component
   selector is rejected to prevent unbounded COM traversal and response growth.
+  PcbLib replies add a `<base>_nm` integer next to every `<base>_internal` Altium
+  coordinate (nested contour arrays too) and `internal_unit: "altium_coord"`
+  (H170, U7A); the `*_internal` fields are unchanged. SchLib replies are unchanged.
 - `library.model.normalize`: let Altium import a STEP into a detached component
   body and write it back out (`SaveModelToFile`) until its STEP identity stops
   changing (at most 3 rounds, else `MODEL_NORMALIZE_NOT_STABLE`). Returns
@@ -1000,7 +1003,9 @@ widen what a request may do.
 - `multiboard.assembly.initialize`, `multiboard.assembly.mating_candidates`,
   `multiboard.assembly.plan` and `multiboard.assembly.apply` use typed
   `IMBA2_SDK_Document` APIs, stable ray-resolved face identities and the native
-  serializer. A lightweight two-board canary verifies initialization and mate
+  serializer. A mate item's `ray_origin` is `{x, y, z}` unit strings (`"12.5mm"`, as the candidates
+  reply gives it; a bare number is `BARE_LENGTH`), `ray_radius` a unit string; `ray_direction`
+  stays a unitless vector. A lightweight two-board canary verifies initialization and mate
   create/update/remove using forced close/reopen readback. Apply remains
   hash-bound, preserves unowned items and restores its byte-exact backup on any
   native mismatch. The readback compares every mate by content (type,
@@ -4762,6 +4767,14 @@ locators) and re-finds each object in its already-open document (never opens one
 object that is not `unchanged` fails `409 SELECTION_STALE` with the per-object diff; mutating
 follow-ups use the same internal `SelectionActions.RequireFresh`.
 
+### Reply units (H170 point 4)
+
+`pcb.query` and the MCP `etch_spatial` answers (and `pcb.copper.inspect` for the unit) give the board's display unit as a top-level
+`board_unit` (`"mm"`/`"mil"`, null when the source did not record it) and an integer `<base>_nm` next to every
+`<base>_mm` number or number array (mm shown -> nm: shortest decimal x 10^6, ties away from zero; equals
+`CoordToNm` for coordinates). Every existing field stays byte-identical; keys with `area` or `_per_`, `units`
+subtrees and keys whose `*_nm` already exists get no sibling. Other read families follow (U7B/U7C).
+
 ### Native queries (`pcb.query`, `sch.query`)
 
 Both run Altium's own query language read-only on one document: params
@@ -5086,7 +5099,11 @@ Nothing here writes Altium yet; apply comes later.
   tracks (`layer`, `width_nm`, `start_nm`, `end_nm`), arcs (`layer`,
   `width_nm`, `center_nm`, `radius_nm`, `start_angle_udeg`, `end_angle_udeg`)
   and vias (`at_nm`, `diameter_nm`, `hole_diameter_nm`, `start_layer`,
-  `stop_layer`). `summary` gives `length_nm` per layer, `track_count`,
+  `stop_layer`, optional `tent_top` / `tent_bottom`: solder-mask tenting per
+  side, boolean, default false = untented; only `true` is written, so an IR
+  without them is unchanged; a tent change is an `update` op on the net and
+  `design.pcb.copper.apply` sets the via's native tenting; a non-boolean or a
+  tent field on a track/arc fails with `COPPER_VIA_TENT_INVALID`). `summary` gives `length_nm` per layer, `track_count`,
   `arc_count`, `via_count` and `hash` (of the members). Footprint-owned
   primitives are left out and counted in `footprint_owned_excluded`.
 - Normalization: coordinates round to `grid_nm` (default 10), arc angles to
@@ -5111,7 +5128,21 @@ Nothing here writes Altium yet; apply comes later.
   --select ADDR|NAME|GLOB [--select ...] [--only FILE]` (MCP `etch_pull`
   `select`, `only`) lists just the selected dimensions (C03), keepouts, text,
   fills and regions (C04), board-setup layers (B09) and rules, classes and
-  xsignals (B14), matched by resource address or `spec.name` (globs allowed).
+  xsignals (B14), matched by resource address or `spec.name` (globs allowed),
+  and placed components (OWN-7), also matched by designator (`--select C14`;
+  one designator on two components is `SELECT_DESIGNATOR_AMBIGUOUS`). A
+  component patch changes placement only: `at` (`["23mm", "14.5mm"]`, unit
+  strings, bare numbers `BARE_LENGTH`) or `at_nm`, `rotation` (degrees) or
+  `rotation_udeg`, `side` (`top`/`bottom`); any other changed field is
+  `PATCH_FIELD_NOT_WRITABLE`, a locked component `PATCH_COMPONENT_LOCKED`,
+  a component under `delete` `SELECT_FAMILY_UNSUPPORTED`. The merge makes a
+  moved component managed for that write (no hand edit of `ownership`); the
+  plan shows one `update` op for it, and the plan reply lists the footprint
+  copper that moves with it (rows or route segments tagged with its
+  correlation key) under `component_follow_ops`, one `follows-component` row
+  each with the old and new component position. Apply moves the part through
+  the component writer (`design.pcb.apply`) and fails on any other change
+  (`UNRELATED_BOARD_CHURN`).
   In local mode `DIR` must be readable on the client (`PATCH_BASE_UNREADABLE`,
   checked before the host pull). In remote mode the client mirrors the host
   root over the artifact route into `<patch stem>.base/` beside the patch

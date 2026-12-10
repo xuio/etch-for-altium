@@ -56,6 +56,8 @@ CODES: dict[str, Entry] = {
     "COPPER_DRC_ACCEPTED_INVALID": (False, None, "drc_accepted is a list of {rule, object} strings; fix the entries"),
     "COPPER_PULL_SUMMARY_ONLY": (False, None, "the actual copper is a summaries-only pull; pull again with --members "
                                  "and re-run plan-copper"),
+    # TENT-1: copper IR via tenting
+    "COPPER_VIA_TENT_INVALID": (False, None, "tent_top/tent_bottom are booleans on via members only; fix the IR"),
     # COPPER-MAP2 (B28): plan-copper inputs named, never a traceback
     "COPPER_INPUT_NOT_FOUND": (False, None, "no file at the resolved path (relative paths resolve against the working "
                                "directory); pass an absolute path"),
@@ -370,6 +372,12 @@ CODES: dict[str, Entry] = {
                                 "previous job; restart the Altium instance (etch --instance-ctl stop, then start) and "
                                 "run the call again"),
     # lengths with units (H170, etch_lengths.py / LengthCore.cs): every length or coordinate input carries a unit
+    "PATCH_COMPONENT_LOCKED": (False, "describe", "the component is locked on the board; unlock it in Altium and pull "
+                               "again, etch never moves a locked component"),
+    "PATCH_FIELD_NOT_WRITABLE": (False, "describe", "a component patch changes only at, rotation and side; undo the "
+                                 "other field edits"),
+    "SELECT_DESIGNATOR_AMBIGUOUS": (False, "describe", "more than one component has this designator; select the one "
+                                    "you mean by its pcb/component/... address"),
     "BARE_LENGTH": (False, "describe", "a length needs a unit: give a string such as '0.25mm' or '10mil' (units nm, um, "
                     "mm, mil, in) or use the field named for its unit (*_nm, *_mil)"),
     "FLOAT_QUANTITY": (False, "describe", "a float is not an exact length; give a string with a unit such as '0.25mm'"),

@@ -63,6 +63,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `COPPER_PULL_SUMMARY_ONLY` | no | none: the actual copper is a summaries-only pull; pull again with --members and re-run plan-copper |
 | `COPPER_RESTORE_BOARD_CHANGED` | no | none: the board changed since that apply (hand edit or later apply); pull + plan-copper to see the diff, or restore the later receipt first |
 | `COPPER_RESTORE_RECEIPT_INVALID` | no | none: the receipt is unreadable or names no backup; pass receipt_path of an apply that wrote the board |
+| `COPPER_VIA_TENT_INVALID` | no | none: tent_top/tent_bottom are booleans on via members only; fix the IR |
 | `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |
 | `DBLIB_CREATE_EXISTS` | no | none: the .DbLib already exists; dblib.create only writes new files (choose another name or inspect the existing one with dblib.inspect) |
 | `DBLIB_CREATE_FAILED` | no | none: Altium refused a create/connect/export step; details.steps shows how far it got, the database was restored and the new .DbLib removed |
@@ -154,6 +155,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `MODULE_BUILT_TWICE` | no | none: an internal or integrity fault; report it with the job id |
 | `PAD_OFFSET_ONE_PER_PAD` | no | none: a pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to offset_x_internal/offset_y_internal |
 | `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
+| `PATCH_COMPONENT_LOCKED` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `PATCH_FIELD_NOT_WRITABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `PCB_FANOUT_PLAN_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
 | `PCB_JUMPERS_APPLY_ROLLED_BACK` | no | none: the jumper write failed after the backup; the PcbDoc was restored (details.byte_exact, details.rollback.native_code); read details before retrying |
@@ -220,6 +223,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SCH_WIRE_ZERO_SEGMENT` | no | none: two consecutive wire vertices are equal; drop one |
 | `SCH_X_JOIN` | no | none: four or more wire arms would meet; draw two offset T joins |
 | `SCRIPT_RUNTIME_ERROR` | no | none: the script raised a run-time error after it started (Altium's Error message was acknowledged with OK); read details.receipt_path (documents = partial side effects), fix the script, then re-plan and re-approve |
+| `SELECT_DESIGNATOR_AMBIGUOUS` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `SWAP_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `SWAP_OPTIMIZER_CONFIGURATION_DIALOG` | no | none: Altium opened its pin-swap configuration dialog; etch cancelled it and rolled the run back; configure swap information first |
