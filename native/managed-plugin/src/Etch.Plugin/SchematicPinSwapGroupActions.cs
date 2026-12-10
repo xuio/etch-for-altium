@@ -103,6 +103,7 @@ internal static class SchematicPinSwapGroupActions
                 backup,
                 input_sha256 = expected,
                 output_sha256 = Hash(path),
+                output_content_sha256 = SchDocContentHash.TrySha256(path),
                 changes,
                 authority = "typed ISch_Pin SwapId mutation, safe-save, close/reopen readback and byte-exact rollback"
             };

@@ -253,6 +253,7 @@ internal static class SheetDrawingPlanActions
                 plan_hash = actualPlanHash,
                 input_sha256 = targetBefore,
                 output_sha256 = HashFile(request.TargetPath),
+                output_content_sha256 = SchDocContentHash.TrySha256(request.TargetPath),
                 operation_count = nativePlan["operations"]!.AsArray().Count,
                 changed_count = nativePlan["summary"]!["change_count"]!.GetValue<int>(),
                 native_apply = nativeApply,

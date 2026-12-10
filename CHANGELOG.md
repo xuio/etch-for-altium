@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Schematic save receipts report `output_content_sha256` next to `output_sha256` (SAVE-HASH): SHA-256 of the
+  SchDoc with only the per-save volatile ids masked (CFB root CLSID, document UniqueID, PinUniqueId UniqueIDs), equal
+  across two saves of the same op; `null` for a missing or non-compound file. Reported only; never an observe source,
+  write guard or change detector (`if_hash`/`expected_sha256` stay the raw file SHA-256).
 - `etch copper check --rules` also judges Width and ShortCircuit (DRC-1C). Width: each track/arc against its
   rule's value for the object's layer (`TOPLAYER_`/`BOTTOMLAYER_`/`MIDLAYERn_` `MINWIDTH`/`MAXWIDTH`), else
   `MINLIMIT`/`MAXLIMIT`; rows carry `limit` and `layer`. ShortCircuit: different-net copper touching on one layer

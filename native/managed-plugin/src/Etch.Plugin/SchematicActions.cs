@@ -334,6 +334,7 @@ internal static class SchematicActions
                 backup,
                 input_sha256 = actual,
                 output_sha256 = HashFile(request.Path),
+                output_content_sha256 = SchDocContentHash.TrySha256(request.Path),
                 applied,
                 readback = new
                 {
