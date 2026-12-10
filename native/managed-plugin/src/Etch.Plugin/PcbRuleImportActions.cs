@@ -70,10 +70,10 @@ internal static class PcbRuleImportActions
         var expectedNames = parameters.TryGetProperty("expected_rule_names", out _) ? JsonFields.Strings(parameters, "expected_rule_names").Order(StringComparer.Ordinal).ToArray() : null;
         var input = PcbRuleActions.Hash(path);
         var expected = Required(parameters, "expected_sha256");
-        if (input != expected) throw new ApiException(409, "NATIVE_STATE_STALE", path, new { expected, actual = input });
+        if (!Etch.ProviderData.FileSha256.Matches(expected, input)) throw new ApiException(409, "NATIVE_STATE_STALE", path, new { expected, actual = input });
         var rulesHash = PcbRuleActions.Hash(rulesFile);
         var expectedRules = Required(parameters, "expected_rules_file_sha256");
-        if (rulesHash != expectedRules) throw new ApiException(409, "RULES_FILE_STALE", rulesFile, new { expected = expectedRules, actual = rulesHash });
+        if (!Etch.ProviderData.FileSha256.Matches(expectedRules, rulesHash)) throw new ApiException(409, "RULES_FILE_STALE", rulesFile, new { expected = expectedRules, actual = rulesHash });
         // The selector's expected rows come from the input file itself (read-only projection).
         var projection = RulFileProjection.Read(rulesFile);
         var existing = IClientHelper.GetDocumentByPath(client, path);
