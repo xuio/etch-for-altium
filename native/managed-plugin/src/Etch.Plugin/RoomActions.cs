@@ -602,10 +602,11 @@ internal static partial class RoomActions
                 text.SetState_Size(NativeUnits.NanometersToCoord(RequiredInteger(spec, "text_height_nm")));
             if (spec.TryGetProperty("stroke_width_nm", out _))
                 text.SetState_Width(NativeUnits.NanometersToCoord(RequiredInteger(spec, "stroke_width_nm")));
+            var visible = JsonFields.Bool(spec, "visible", DesignatorVisibilityCore.OverlayDefault(name));   // H187: designator hidden unless visible true
             if (name == "designator")
-                component.SetState_NameOn(JsonFields.Bool(spec, "visible", true));
+                component.SetState_NameOn(visible);
             else
-                component.SetState_CommentOn(JsonFields.Bool(spec, "visible", true));
+                component.SetState_CommentOn(visible);
         }
     }
 
@@ -1069,7 +1070,7 @@ internal static partial class RoomActions
             if (layer is not null && !RenderLayerResolver.SameLayerName(layer, LayerName(board, text)))
                 return false;
             var visible = name == "designator" ? component.GetState_NameOn() : component.GetState_CommentOn();
-            if (visible != JsonFields.Bool(spec, "visible", true))
+            if (visible != JsonFields.Bool(spec, "visible", DesignatorVisibilityCore.OverlayDefault(name)))
                 return false;
             if (spec.TryGetProperty("mirror", out _) && text.GetState_Mirror() != JsonFields.Bool(spec, "mirror", false))
                 return false;

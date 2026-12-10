@@ -307,6 +307,29 @@ try
         Case("drc: the order key leaves out the per-run name and id; equal keys keep their incoming order",
             tied.SequenceEqual([2, 4, 1, 3]) && nameOnly.Length == 6 && !nameOnly.Any(part => part is not null && part.Contains(':')));
     }
+    {
+        // H187: designators hidden by default; opt-in shows; hide/show rows round-trip; new-component diff.
+        Case("designators: placed components are hidden unless the call opts in",
+            !DesignatorVisibilityCore.PlacedVisible(null) && !DesignatorVisibilityCore.PlacedVisible(false) && DesignatorVisibilityCore.PlacedVisible(true));
+        Case("designators: design.pcb overlay hides the designator by default, keeps the comment",
+            !DesignatorVisibilityCore.OverlayDefault("designator") && DesignatorVisibilityCore.OverlayDefault("comment"));
+        var parsed = new[] { DesignatorVisibilityCore.Parse(null), DesignatorVisibilityCore.Parse("hidden"), DesignatorVisibilityCore.Parse("shown"), DesignatorVisibilityCore.Parse("off") };
+        Case("designators: visibility parses hidden/shown and refuses anything else",
+            parsed[0] == (null, true) && parsed[1] == (false, true) && parsed[2] == (true, true) && !parsed[3].Valid);
+        var board = new[] { ("R2", true), ("C1", false), ("R10", true) };
+        var hide = DesignatorVisibilityCore.Plan(board, null, false, out var none);
+        var hidden = board.Select(value => (value.Item1, false)).ToArray();
+        var again = DesignatorVisibilityCore.Plan(hidden, null, false, out _);
+        var show = DesignatorVisibilityCore.Plan(hidden, ["r10"], true, out var missingNone);
+        _ = DesignatorVisibilityCore.Plan(board, ["R10", "X9"], true, out var missing);
+        Case("designators: bulk hide plans hide/noop rows, re-plans to noop after apply, per-designator show and missing names",
+            string.Join(",", hide.Select(row => $"{row.Designator}:{row.Op}")) == "C1:noop,R10:hide,R2:hide" && none.Length == 0
+            && again.All(row => row.Op == "noop") && show.Length == 1 && show[0].Op == "show" && missingNone.Length == 0
+            && missing.SequenceEqual(["X9"]),
+            string.Join(",", hide.Select(row => $"{row.Designator}:{row.Op}")));
+        Case("designators: only components a native create added are new",
+            DesignatorVisibilityCore.Added(["uid:A", "uid:B"], ["uid:a", "uid:C", "uid:B", "uid:C"]).SequenceEqual(["uid:C"]));
+    }
 }
 finally { try { Directory.Delete(root, true); } catch { } }
 

@@ -170,6 +170,8 @@
     <Compile Include="..\Etch.Plugin\ProjectPackageActions.cs" Link="ProjectPackageActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbActions.cs" Link="PcbActions.cs" />
     <Compile Include="..\Etch.Plugin\DrcCollisionCore.cs" Link="DrcCollisionCore.cs" />
+    <Compile Include="..\Etch.Plugin\DesignatorVisibilityCore.cs" Link="DesignatorVisibilityCore.cs" />
+    <Compile Include="..\Etch.Plugin\PcbDesignatorVisibility.cs" Link="PcbDesignatorVisibility.cs" />
     <Compile Include="..\Etch.Plugin\PcbCensusActions.cs" Link="PcbCensusActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbMirrorActions.cs" Link="PcbMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbComponentLock.cs" Link="PcbComponentLock.cs" />

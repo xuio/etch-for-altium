@@ -16,5 +16,6 @@
     <Compile Include="..\..\src\Etch.Plugin\MessageCaptureCore.cs" Link="MessageCaptureCore.cs" />
     <Compile Include="..\..\src\Etch.Plugin\DocumentHandoffCore.cs" Link="DocumentHandoffCore.cs" />
     <Compile Include="..\..\src\Etch.Plugin\DrcCollisionCore.cs" Link="DrcCollisionCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\DesignatorVisibilityCore.cs" Link="DesignatorVisibilityCore.cs" />
   </ItemGroup>
 </Project>

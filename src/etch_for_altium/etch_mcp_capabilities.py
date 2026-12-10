@@ -270,7 +270,7 @@ ACTIONS: dict[str, dict] = {
     'design.snippet.place.plan': _d('read', {"at_mm": "value", "designators": "value", "path": "design-doc", "snippet": "design-doc"}),
     'design.snippet.place.apply': _d('write-design', {
         "at_mm": "value", "designators": "value", "expected_sha256": "handle", "path": "design-doc", "snippet": "design-doc",
-        "fault_after": "test-only",
+        "show_designators": "value", "fault_after": "test-only",
     }),
     'design.state.apply': _d('write-design', {
         "plan_id": "handle", "strict": "value",
@@ -738,7 +738,7 @@ ACTIONS: dict[str, dict] = {
         "expected_project_sha256": "handle", "fault_after": "test-only", "journal_path": "output-path",
         "pcb_path": "design-doc", "plan_now": "value", "plan_path": "output-path", "policy": "value",
         "project_path": "design-doc", "receipt_path": "output-path", "report_path": "output-path",
-        "second_report_path": "output-path", "selected_difference_ids": "handle",
+        "second_report_path": "output-path", "selected_difference_ids": "handle", "show_designators": "value",
     }),
     'pcb.exchange.discover': _d('read', {"probe_paths": "input-path"}),
     'pcb.export': _d('read', {
@@ -933,11 +933,11 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.silkscreen.apply': _d('write-design', {
         "auto": "value", "autoposition_route": "value", "clip": "value", "comment": "value", "components": "value", "designator": "value",
-        "expected_sha256": "handle", "path": "design-doc", "placements": "value",
+        "designator_visibility": "value", "expected_sha256": "handle", "path": "design-doc", "placements": "value",
     }),
     'pcb.silkscreen.plan': _d('read', {
-        "auto": "value", "clip": "value", "comment": "value", "components": "value", "designator": "value", "path": "design-doc",
-        "placements": "value",
+        "auto": "value", "clip": "value", "comment": "value", "components": "value", "designator": "value",
+        "designator_visibility": "value", "path": "design-doc", "placements": "value",
     }),
     'pcb.stitching.apply': _d('write-design', {
         "expected_sha256": "handle", "fill_route": "value", "path": "design-doc", "stitching": "value",

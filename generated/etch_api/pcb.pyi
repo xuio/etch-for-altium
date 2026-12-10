@@ -321,6 +321,7 @@ def pcb_eco_from_schematic(
     plan_now: bool = False,
     policy: dict[str, Any] = ...,
     selected_difference_ids: Any = ...,
+    show_designators: Any = ...,
 ) -> dict[str, Any]:
     """Apply an exact approved native ECO plan; Altium's typed Difference.CreateECO and silent ChangeManager execution path..."""
 

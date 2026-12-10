@@ -428,7 +428,7 @@ internal static class PcbBoardFinishActions
 
     internal static object SilkscreenPlan(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.silkscreen.plan params", "path", "designator", "comment", "components", "clip", "placements", "auto");
+        JsonFields.Only(parameters, "pcb.silkscreen.plan params", "path", "designator", "comment", "components", "clip", "placements", "auto", "designator_visibility");
         var context = PcbTopologyActions.Open(client, parameters);
         var request = SilkRequest(parameters);
         var auto = request.Auto is null ? null : AutoPlace(context.Board, request, null);
@@ -439,6 +439,7 @@ internal static class PcbBoardFinishActions
             path = context.Path,
             sha256 = PcbTopologyActions.Hash(context.Path),
             changes = PlanSilk(context.Board, request),
+            designator_visibility = request.DesignatorVisible is null ? null : VisibilityRows(context.Board, request),
             placements = auto is null ? PlanPlacements(context.Board, request) : PlanPlacements(context.Board, request with { Placements = auto.Placements }, AutoTolerance),
             auto = auto?.Report,
             clip = request.Clip is null ? null : new { requested = request.Clip, current = ClipState(context.Board) },
@@ -448,16 +449,20 @@ internal static class PcbBoardFinishActions
 
     internal static object SilkscreenApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.silkscreen.apply params", "path", "expected_sha256", "designator", "comment", "components", "clip", "autoposition_route", "placements", "auto");
+        JsonFields.Only(parameters, "pcb.silkscreen.apply params", "path", "expected_sha256", "designator", "comment", "components", "clip", "autoposition_route", "placements", "auto", "designator_visibility");
         var setRoute = JsonFields.String(parameters, "autoposition_route", "change") == "set";
         var context = PcbTopologyActions.Open(client, parameters, true);
         PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
         var request = SilkRequest(parameters);
         var plan = PlanSilk(context.Board, request);
+        var visibility = request.DesignatorVisible is null ? null : VisibilityRows(context.Board, request);
         var backup = PcbTopologyActions.Backup(context.Path);
         AutoResult? auto = null;
         try
         {
+            // H187: visibility first, so an auto pass in the same call already skips the hidden designators.
+            if (visibility is not null)
+                _ = PcbDesignatorVisibility.Apply(Components(context.Board, request.Components), request.DesignatorVisible!.Value);
             if (request.Auto is not null)
             {
                 // Bring every target designator to manual autoposition, the profile size and stroke at its current
@@ -592,6 +597,9 @@ internal static class PcbBoardFinishActions
                 .Concat(PlanPlacements(reopened, request, tolerance).Where(change => change.Op != "noop")).ToArray();
             if (residual.Length > 0)
                 throw new ApiException(422, "SILKSCREEN_READBACK_MISMATCH", "Autoposition did not survive save/reopen.", new { residual });
+            var visibilityResidual = visibility is null ? [] : VisibilityRows(reopened, request).Where(row => row.Op != "noop").ToArray();
+            if (visibilityResidual.Length > 0)
+                throw new ApiException(422, "SILKSCREEN_READBACK_MISMATCH", "Designator visibility did not survive save/reopen.", new { residual = visibilityResidual });
             if (auto is not null)
             {
                 // The re-plan from the reopened board must find the same places, and the placed texts must lint clean.
@@ -611,6 +619,7 @@ internal static class PcbBoardFinishActions
                 input_sha256 = PcbTopologyActions.Required(parameters, "expected_sha256"),
                 output_sha256 = PcbTopologyActions.Hash(context.Path),
                 changes = plan,
+                designator_visibility = visibility,
                 placements = PlanPlacements(reopened, request, tolerance),
                 auto = auto?.Report,
                 clip = request.Clip is null ? null : ClipState(reopened),
@@ -621,7 +630,9 @@ internal static class PcbBoardFinishActions
     }
 
     internal sealed record ClipRequest(long DistanceToMaskNm, long MinimumLengthNm, long DistanceToBoardNm, bool MoveText, bool IncludeLocked, bool UseRules, string SilkRegions);
-    internal sealed record SilkRequestRecord(string? Designator, string? Comment, HashSet<string>? Components, ClipRequest? Clip, PlacementRequest[] Placements, JsonObject? Auto = null);
+    internal sealed record SilkRequestRecord(string? Designator, string? Comment, HashSet<string>? Components, ClipRequest? Clip, PlacementRequest[] Placements, JsonObject? Auto = null, bool? DesignatorVisible = null);
+    private static DesignatorVisibilityCore.Row[] VisibilityRows(PCB.IPCB_Board board, SilkRequestRecord request) =>
+        PcbDesignatorVisibility.Rows(board, request.Components, request.DesignatorVisible!.Value);
     internal sealed record PlacementRequest(string Designator, long[] CentreNm, long? RotationUdeg, long? TextHeightNm, long? StrokeWidthNm);
     internal sealed record PlacementChange(string Op, string Designator, long[] CentreFromNm, long[] CentreToNm, double RotationFromDeg, double? RotationToDeg, string AutopositionFrom);
 
@@ -721,9 +732,13 @@ internal static class PcbBoardFinishActions
             auto = JsonNode.Parse(autoSpec.GetRawText())!.AsObject();
             _ = ParseAutoSettings(auto);
         }
-        var request = new SilkRequestRecord(Position("designator"), Position("comment"), components, clip, [.. placements], auto);
-        if (request.Designator is null && request.Comment is null && request.Clip is null && request.Placements.Length == 0 && request.Auto is null)
-            throw new ApiException(400, "SILKSCREEN_NOTHING_REQUESTED", "Name designator, comment, clip, placements or auto.");
+        var visibilityText = JsonFields.String(parameters, DesignatorVisibilityCore.VisibilityParameter);
+        var (visible, visibilityValid) = DesignatorVisibilityCore.Parse(visibilityText);
+        if (!visibilityValid)
+            throw new ApiException(400, "DESIGNATOR_VISIBILITY_INVALID", visibilityText ?? "", new { allowed = DesignatorVisibilityCore.Allowed });
+        var request = new SilkRequestRecord(Position("designator"), Position("comment"), components, clip, [.. placements], auto, visible);
+        if (request.Designator is null && request.Comment is null && request.Clip is null && request.Placements.Length == 0 && request.Auto is null && request.DesignatorVisible is null)
+            throw new ApiException(400, "SILKSCREEN_NOTHING_REQUESTED", "Name designator, comment, clip, placements, auto or designator_visibility.");
         if (request.Auto is not null && (request.Designator is not null || request.Comment is not null || request.Placements.Length > 0))
             throw new ApiException(400, "SILKSCREEN_AUTO_CONFLICT", "auto places the designators itself: do not combine it with designator, comment or placements.");
         if (request.Components is not null && request.Placements.Any(value => request.Components.Contains(value.Designator)) && request.Designator is not null)

@@ -18,7 +18,7 @@ ACTIONS = {
     "design.snippet.place.plan": ("PlacePlan", "read", "false", "available",
                                   ["path", "snippet", "at_mm", "designators"]),
     "design.snippet.place.apply": ("PlaceApply", "write-design", "true", "available",
-                                   ["path", "snippet", "at_mm", "designators", "expected_sha256", "fault_after"]),
+                                   ["path", "snippet", "at_mm", "designators", "show_designators", "expected_sha256", "fault_after"]),
 }
 
 

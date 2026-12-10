@@ -43,6 +43,7 @@ def design_snippet_place_apply(
     path: str,
     snippet: str,
     designators: str = ...,
+    show_designators: Any = ...,
 ) -> dict[str, Any]:
     """Place a local snippet: into a SchDoc/PcbDoc at x/y by native object copy (hash-bound, backup, save/reopen readback..."""
 

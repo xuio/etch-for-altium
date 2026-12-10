@@ -305,6 +305,7 @@ def pcb_silkscreen_apply(
     comment: str = ...,
     components: list[Any] = ...,
     designator: str = ...,
+    designator_visibility: Any = ...,
     placements: list[Any] = ...,
 ) -> dict[str, Any]:
     """Apply designator/comment autoposition, Altium's silkscreen clipping or collision-free designator placement (auto)..."""
@@ -319,6 +320,7 @@ def pcb_silkscreen_plan(
     comment: str = ...,
     components: list[Any] = ...,
     designator: str = ...,
+    designator_visibility: Any = ...,
     placements: list[Any] = ...,
 ) -> dict[str, Any]:
     """Plan designator/comment autoposition, silkscreen clipping or collision-free designator placement (auto) with silk..."""

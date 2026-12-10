@@ -165,8 +165,9 @@ internal static class SnippetActions
 
     internal static object PlaceApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "design.snippet.place.apply params", "path", "snippet", "at_mm", "designators", "expected_sha256", "fault_after");
+        JsonFields.Only(parameters, "design.snippet.place.apply params", "path", "snippet", "at_mm", "designators", "show_designators", "expected_sha256", "fault_after");
         var request = PlaceRequest(parameters);
+        var showDesignators = PcbDesignatorVisibility.ShowParameter(parameters);   // H187
         // Test-only: fail after this many copied objects so the rollback path can be proven live on a canary copy.
         var faultAfter = JsonFields.Int(parameters, "fault_after", 0);
         var expected = Required(parameters, "expected_sha256");
@@ -190,6 +191,9 @@ internal static class SnippetActions
         {
             _ = Open(client, request.Kind, request.Snippet);
             copied = request.Kind == "sch" ? CopySch(request, added, faultAfter) : CopyPcb(request, added, faultAfter);
+            if (request.Kind != "sch")   // H187: placed components get hidden designators unless show_designators
+                _ = PcbDesignatorVisibility.Apply(added.OfType<PCB.IPCB_Primitive>().Where(value => AltiumCast.IsPcb(value, "eComponentObject")).Cast<PCB.IPCB_Component>(),
+                    DesignatorVisibilityCore.PlacedVisible(showDesignators));
             phase = "save";
             target = Open(client, request.Kind, request.Path);
             target.SetModified(true);

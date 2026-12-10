@@ -857,6 +857,7 @@
         "expected_sha256": "handle",
         "fault_after": "test-only",
         "path": "design-doc",
+        "show_designators": "value",
         "snippet": "design-doc"
       }
     },
@@ -3142,7 +3143,8 @@
         "receipt_path": "output-path",
         "report_path": "output-path",
         "second_report_path": "output-path",
-        "selected_difference_ids": "handle"
+        "selected_difference_ids": "handle",
+        "show_designators": "value"
       }
     },
     {
@@ -4242,6 +4244,7 @@
         "comment": "value",
         "components": "value",
         "designator": "value",
+        "designator_visibility": "value",
         "expected_sha256": "handle",
         "path": "design-doc",
         "placements": "value"
@@ -4260,6 +4263,7 @@
         "comment": "value",
         "components": "value",
         "designator": "value",
+        "designator_visibility": "value",
         "path": "design-doc",
         "placements": "value"
       }

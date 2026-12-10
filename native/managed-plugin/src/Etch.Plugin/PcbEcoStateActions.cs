@@ -64,7 +64,8 @@ internal static class PcbEcoStateActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         using var profEco = Prof.Span("eco.apply");
-        JsonFields.Only(parameters, "pcb.eco_from_schematic params", "project_path", "pcb_path", "plan_path", "expected_plan_hash", "approval_path", "attribution_ledger_path", "journal_path", "receipt_path", "report_path", "second_report_path", "fault_after", "artifact_path", "plan_now", "expected_project_sha256", "expected_pcb_sha256", "selected_difference_ids", "denied_difference_kinds", "policy");
+        JsonFields.Only(parameters, "pcb.eco_from_schematic params", "project_path", "pcb_path", "show_designators", "plan_path", "expected_plan_hash", "approval_path", "attribution_ledger_path", "journal_path", "receipt_path", "report_path", "second_report_path", "fault_after", "artifact_path", "plan_now", "expected_project_sha256", "expected_pcb_sha256", "selected_difference_ids", "denied_difference_kinds", "policy");
+        var showDesignators = PcbDesignatorVisibility.ShowParameter(parameters);   // H187: new components hidden unless true
         var config = ServerConfig.Load();
         var projectPath = config.RequireAllowedPath(Required(parameters, "project_path"));
         var pcbPath = config.RequireAllowedPath(Required(parameters, "pcb_path"));
@@ -159,6 +160,9 @@ internal static class PcbEcoStateActions
             Fault(fault, "selected");
             phase = "native-perform";
             AutomationModule.ReportActivity(phase, "Altium is creating and executing the reviewed native ECO without a dialog", 0, selected.Length);
+            // H187: snapshot the board's components so the ones this ECO adds get hidden designators.
+            string[] componentKeys = toSource ? [] : PcbDesignatorVisibility.Keys(PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, pcbPath)
+                ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", pcbPath));
             var profExecute = Prof.SpanN("eco.execute", selected.Length);
             // Back-annotation (Update Schematics) runs the selected differences through the public
             // IDifferenceManager.Action_PerformECOs (every other difference is eUpdateNone); the forward
@@ -192,6 +196,8 @@ internal static class PcbEcoStateActions
             else
             {
                 var target = IClientHelper.GetDocumentByPath(client, pcbPath) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN_AFTER_ECO", pcbPath);
+                _ = PcbDesignatorVisibility.HideAdded(PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, pcbPath)
+                    ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", pcbPath), componentKeys, showDesignators);
                 target.SetModified(true);
                 if (!Etch.ProviderData.RestartRollbackCore.Sealed(target.DoSafeFileSave("")))
                     throw new ApiException(422, "PCBDOC_SAVE_REJECTED", pcbPath);
