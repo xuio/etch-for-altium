@@ -500,6 +500,13 @@ which always share one version number.
   `update-source` policy that can select designator differences when the project folder holds a `*.Annotation`
   file, with 409 `ECO_BOARD_LEVEL_ANNOTATION` before any sheet is loaded (was: apply, then roll back with
   `SCHDOC_NOT_MODIFIED_AFTER_BACK_ANNOTATION`).
+
+- `design.pcb.apply` no longer refuses a lock/unlock-only component change with `UNRELATED_BOARD_CHURN` on
+  `pcb/route/*` (PL4-LOCK-CHURN1): a component whose `at_nm`, `rotation_udeg` and `side` stay as observed only gets
+  its lock flag written; it is no longer re-placed (which made Altium re-segment the board tracks on its pads) and
+  its nets are not re-analysed. `SWAP_COMPONENT_LOCKED`, `GROUPS_COMPONENT_LOCKED` and `TARGET_COMPONENT_LOCKED` are
+  `retryable: false` without the wait-idle `next` (a locked part is design state, not a busy host).
+
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

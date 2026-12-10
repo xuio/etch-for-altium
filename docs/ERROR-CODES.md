@@ -94,6 +94,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
 | `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
+| `GROUPS_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `HARNESS_WIRING_PROJECT_UNSUPPORTED` | no | none: Altium connects harness wires only in a wiring diagram of a .PrjHar or a free document; create the WirDoc without project_path (or remove it from details.project_path) and retry |
 | `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `IF_HASH_REQUIRED` | no | `etch_exec name={plan}` / `etch call {plan}` |
@@ -154,9 +155,11 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SCHEMATIC_PIN_SWAP_CROSS_PART` | no | none: the pin update method checks pin swaps within one part; plan a swap whose two pins are on the same part, or use the default update method |
 | `SCHEMATIC_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `SWAP_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `SWAP_OPTIMIZER_CONFIGURATION_DIALOG` | no | none: Altium opened its pin-swap configuration dialog; etch cancelled it and rolled the run back; configure swap information first |
 | `SWAP_OPTIMIZER_DISCOVERY_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
 | `SWAP_OPTIMIZER_NO_SWAP_INFO` | no | none: no PCB component has pin swapping enabled and pad swap IDs, so the optimizer was not run (no native call); configure swap information first (details lists the counts) |
+| `TARGET_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `UNDECLARED` | no | `etch_search query={name}` / `etch search {name}` |
 | `UNKNOWN_ACTION` | no | `etch_search query={name}` / `etch search {name}` |
 | `USAGE` | no | `etch_describe name={name}` / `etch describe {name}` |
