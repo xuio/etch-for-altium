@@ -744,6 +744,9 @@ widen what a request may do.
   are left out of those checks too: Altium resets these provenance flags on
   save of a SchLib (written true, read back false); model name, type, pin
   map, datafile links and the other flags still compare.
+  These two flags are not persisted, not compared: plan `property_changes`
+  does not list them for an `implementations` row either (a row added or
+  removed whole is still listed whole).
 - Custom pad shapes: pull writes `custom_shapes` on a pad that has a custom
   shape (absent on ordinary pads), one row per pad layer: `layer`
   (`top`, `mid`, `bottom`), `shape_kind` (0 = free polygon),

@@ -144,6 +144,11 @@ which always share one version number.
 
 ### Fixed
 
+- `library.state.plan` no longer lists the symbol `implementations` provenance flags (`integrated_model`,
+  `database_model`) in `property_changes` (S12-LINKS2): they are not persisted, not compared, and were shown as
+  False->True rows next to a real link change. The drift decision is unchanged; a row added or removed whole is still
+  listed whole.
+
 - Library converge (S12 footprint-link flag drift): writing symbols whose footprint links carry
   `integrated_model`/`database_model` true into a SchLib refused with `LIBRARY_STATE_DRIFT_REMAINS`, because Altium
   resets both provenance flags on save (seen: 39 symbols into a new SchLib, 143 links, 31 symbols drifted). Plan,

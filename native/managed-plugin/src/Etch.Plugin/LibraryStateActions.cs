@@ -1820,7 +1820,7 @@ internal static class LibraryStateActions
             var required = new JsonArray();
             if (!approved)
                 required.Add(ApprovalNode("library.layer_profile", "layer-role", beforeHash, afterHash));
-            var row = new JsonObject { { "address", "library.layer_profile" }, { "name", desired["layer_profile"]?["id"]?.GetValue<string>() ?? "layer-profile" }, { "action", approved ? "state-update" : "blocked" }, { "reason", approved ? "approved layer-role state change" : "electrical-risk approval required: layer-role" }, { "before_hash", beforeHash }, { "after_hash", afterHash }, { "risks", new JsonArray("layer-role") }, { "required_approvals", required }, { "property_changes", PropertyChanges(priorProfile, desired["layer_profile"]) } };
+            var row = new JsonObject { { "address", "library.layer_profile" }, { "name", desired["layer_profile"]?["id"]?.GetValue<string>() ?? "layer-profile" }, { "action", approved ? "state-update" : "blocked" }, { "reason", approved ? "approved layer-role state change" : "electrical-risk approval required: layer-role" }, { "before_hash", beforeHash }, { "after_hash", afterHash }, { "risks", new JsonArray("layer-role") }, { "required_approvals", required }, { "property_changes", Etch.LibraryCompare.PropertyChanges(priorProfile, desired["layer_profile"]) } };
             operations.Add(row);
             if (!approved)
                 blockers.Add(row.DeepClone());
@@ -1863,7 +1863,7 @@ internal static class LibraryStateActions
                     required.Add(ApprovalNode(target, risk, beforeHash, afterHash));
             if (failure is null && required.Count > 0)
                 failure = "electrical-risk approval required: " + string.Join(", ", required.Select(value => value!["risk"]!.GetValue<string>()));
-            var row = new JsonObject { { "address", target }, { "from_address", source }, { "name", targetResource?["name"]?.GetValue<string>() ?? target }, { "action", failure is null ? "move" : "blocked" }, { "reason", failure ?? "explicit moved declaration" }, { "before_hash", beforeHash }, { "after_hash", afterHash }, { "risks", new JsonArray(risks.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()) }, { "required_approvals", required }, { "property_changes", PropertyChanges(sourceResource?["spec"], effectiveTarget) } };
+            var row = new JsonObject { { "address", target }, { "from_address", source }, { "name", targetResource?["name"]?.GetValue<string>() ?? target }, { "action", failure is null ? "move" : "blocked" }, { "reason", failure ?? "explicit moved declaration" }, { "before_hash", beforeHash }, { "after_hash", afterHash }, { "risks", new JsonArray(risks.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()) }, { "required_approvals", required }, { "property_changes", Etch.LibraryCompare.PropertyChanges(sourceResource?["spec"], effectiveTarget) } };
             if (failure is null)
             {
                 row["from_name"] = sourceResource!["name"]!.GetValue<string>();
@@ -1975,7 +1975,7 @@ internal static class LibraryStateActions
                 action = "blocked";
                 reason = "electrical-risk approval required: " + string.Join(", ", required.Select(value => value!["risk"]!.GetValue<string>()));
             }
-            var row = new JsonObject { { "address", address }, { "name", (want ?? have ?? before)!["name"]!.GetValue<string>() }, { "action", action }, { "reason", reason }, { "before_hash", beforeHash }, { "after_hash", afterHash }, { "risks", new JsonArray(risks.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()) }, { "required_approvals", required }, { "property_changes", beforeHash == afterHash ? new JsonArray() : PropertyChanges(have?["spec"], want is null ? null : EffectiveSpec(want, have)) } };
+            var row = new JsonObject { { "address", address }, { "name", (want ?? have ?? before)!["name"]!.GetValue<string>() }, { "action", action }, { "reason", reason }, { "before_hash", beforeHash }, { "after_hash", afterHash }, { "risks", new JsonArray(risks.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()) }, { "required_approvals", required }, { "property_changes", beforeHash == afterHash ? new JsonArray() : Etch.LibraryCompare.PropertyChanges(have?["spec"], want is null ? null : EffectiveSpec(want, have)) } };
             operations.Add(row);
             if (action is "blocked" or "conflict")
                 blockers.Add(row.DeepClone());
@@ -2363,30 +2363,6 @@ internal static class LibraryStateActions
             return hash;
         }
         finally { _hashTicks += Stopwatch.GetTimestamp() - start; _hashCalls++; }
-    }
-    private static JsonArray PropertyChanges(JsonNode? before, JsonNode? after)
-    {
-        var changes = new JsonArray();
-        Walk(CanonicalNode(before), CanonicalNode(after), "$");
-        return changes;
-        void Walk(JsonNode? left, JsonNode? right, string path)
-        {
-            if (JsonNode.DeepEquals(left, right))
-                return;
-            if (left is JsonObject leftObject && right is JsonObject rightObject)
-            {
-                foreach (var key in leftObject.Select(value => value.Key).Union(rightObject.Select(value => value.Key)).OrderBy(value => value, StringComparer.Ordinal))
-                    Walk(leftObject[key], rightObject[key], path + "/" + key.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal));
-                return;
-            }
-            if (left is JsonArray leftArray && right is JsonArray rightArray && leftArray.Count == rightArray.Count)
-            {
-                for (var index = 0; index < leftArray.Count; index++)
-                    Walk(leftArray[index], rightArray[index], path + "/" + index.ToString(CultureInfo.InvariantCulture));
-                return;
-            }
-            changes.Add(new JsonObject { { "path", path }, { "before", left?.DeepClone() }, { "after", right?.DeepClone() } });
-        }
     }
     private static JsonNode CanonicalNode(JsonNode? node, string? key = null) => ProviderDocuments.Canonicalize(node, key);
     private static void WriteCanonical(string path, JsonObject value) => ProviderDocuments.StampAndWrite(path, value);

@@ -62,6 +62,36 @@ public static class LibraryCompare
     public static bool CompareEquivalent(JsonNode left, JsonNode right, Func<JsonNode, string> hash)
         => hash(CompareNormalized(left)) == hash(CompareNormalized(right));
 
+    /// <summary>Plan <c>property_changes</c> rows (JSON-pointer path, before, after) between two canonical specs. The
+    /// provenance flags of symbol <c>implementations</c> rows are not listed: the compare ignores them, so the plan
+    /// shows only what decides the change. A whole row added or removed is listed whole.</summary>
+    public static JsonArray PropertyChanges(JsonNode? before, JsonNode? after)
+    {
+        var changes = new JsonArray();
+        Walk(Etch.ProviderData.ProviderDocuments.Canonicalize(before), Etch.ProviderData.ProviderDocuments.Canonicalize(after), "$", false);
+        return changes;
+        void Walk(JsonNode? left, JsonNode? right, string path, bool implementationRow)
+        {
+            if (JsonNode.DeepEquals(left, right))
+                return;
+            if (left is JsonObject leftObject && right is JsonObject rightObject)
+            {
+                foreach (var key in leftObject.Select(value => value.Key).Union(rightObject.Select(value => value.Key)).OrderBy(value => value, StringComparer.Ordinal))
+                    if (!(implementationRow && ImplementationProvenanceKeys.Contains(key)))
+                        Walk(leftObject[key], rightObject[key], path + "/" + key.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal), false);
+                return;
+            }
+            if (left is JsonArray leftArray && right is JsonArray rightArray && leftArray.Count == rightArray.Count)
+            {
+                var rows = path.EndsWith("/implementations", StringComparison.Ordinal);
+                for (var index = 0; index < leftArray.Count; index++)
+                    Walk(leftArray[index], rightArray[index], path + "/" + index.ToString(CultureInfo.InvariantCulture), rows);
+                return;
+            }
+            changes.Add(new JsonObject { { "path", path }, { "before", left?.DeepClone() }, { "after", right?.DeepClone() } });
+        }
+    }
+
     static bool IsCustomShape(JsonNode? value)
         => value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && string.Equals(text, "customshape", StringComparison.OrdinalIgnoreCase);
 

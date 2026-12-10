@@ -206,3 +206,24 @@ def test_implementation_link_content_still_compares():
     assert rotation(symbol(False, False), other)["equivalent"] is False
     # Only implementation rows are relaxed: the same key elsewhere still compares.
     assert rotation({"integrated_model": True}, {"integrated_model": False})["equivalent"] is False
+
+
+def changes(before, after):
+    return run_json("library-compare", [{"changes": [before, after]}])[0]
+
+
+def test_plan_property_changes_leave_out_the_ignored_provenance_flags():
+    # Seen live (S12-LINKS-LIVE1 negative control): a real model_name change was listed next to six
+    # integrated_model/database_model False->True rows the drift decision already ignores. Display follows the compare.
+    observed = symbol(False, False, model_name="DIP-16-KEY")
+    desired = symbol(True, True, model_name="DIP-16-KEY_NEG")
+    rows = changes(observed, desired)
+    assert [row["path"] for row in rows] == ["$/implementations/0/model_name"]
+    assert rows[0]["before"] == "DIP-16-KEY" and rows[0]["after"] == "DIP-16-KEY_NEG"
+    assert changes(symbol(False, False), symbol(True, True)) == []
+    # Only implementation rows are relaxed: the same key elsewhere is still listed; a whole new row is listed whole.
+    assert [row["path"] for row in changes({"integrated_model": False}, {"integrated_model": True})] == ["$/integrated_model"]
+    added = changes({"description": "", "implementations": []}, symbol(True, True))
+    assert [row["path"] for row in added] == ["$/implementations"] and added[0]["after"][0]["integrated_model"] is True
+    text = STATE.read_text(encoding="utf-8")
+    assert "Etch.LibraryCompare.PropertyChanges(" in text and "private static JsonArray PropertyChanges(" not in text
