@@ -3326,6 +3326,18 @@ merge with a neighbouring clearance void or open the pour's edge, so the copper 
 re-plan sees differs from the copper the first plan saw. The plan warns when the
 board has no such rule.
 
+PCB designators are hidden by default (H187). `pcb.eco_from_schematic` and
+`design.snippet.place.apply` hide the designators of the components they create
+(snapshot of component keys before the native create, `SetState_NameOn(false)` on the
+new ones before the save); pass `show_designators: true` to keep them shown. A
+`design.pcb.apply` component overlay for `designator` without `visible` means hidden
+(`comment` keeps its old default, shown). `pcb.silkscreen.plan/apply`
+`designator_visibility: hidden|shown` sets the visibility of all or the named
+`components` (unknown name: 404 `COMPONENT_NOT_FOUND`; other values: 400
+`DESIGNATOR_VISIBILITY_INVALID`); apply reads it back after save/reopen
+(`SILKSCREEN_READBACK_MISMATCH` on a residual). Absent = no visibility change. Auto
+placement skips hidden designators.
+
 `pcb.silkscreen.plan/apply` set designator and comment autoposition (`designator`
 / `comment`: `manual|top-left|center-left|bottom-left|top-center|center|
 bottom-center|top-right|center-right|bottom-right`) for all or the named

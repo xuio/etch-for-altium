@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- PCB designators are hidden by default (H187, DESIG-HIDE-DEFAULT): `pcb.eco_from_schematic` and
+  `design.snippet.place.apply` hide the designators of components they create (`show_designators: true` opts in);
+  a `design.pcb.apply` designator overlay without `visible` means hidden. `pcb.silkscreen.plan/apply` take
+  `designator_visibility: hidden|shown` (all or the named `components`, read back after reopen;
+  `DESIGNATOR_VISIBILITY_INVALID`, `COMPONENT_NOT_FOUND`, `SILKSCREEN_READBACK_MISMATCH`).
 - Schematic save receipts report `output_content_sha256` next to `output_sha256` (SAVE-HASH): SHA-256 of the
   SchDoc with only the per-save volatile ids masked (CFB root CLSID, document UniqueID, PinUniqueId UniqueIDs), equal
   across two saves of the same op; `null` for a missing or non-compound file. Reported only; never an observe source,
