@@ -16,6 +16,9 @@ which always share one version number.
   `remove` deletes the probe rows of that net only, so a remove can take one of several probe rows and keep the others.
   An unknown name fails with 422 `SCHEMATIC_CONSTRAINT_NET_NOT_FOUND` (lists the available nets); default stays the
   first net, else the "All Nets" class.
+- `pcb.constraints.schematic_probe.apply` mode `remove` now saves the project file after it takes `Constraints.xml`
+  off the project: before, the removal stayed in memory and the PrjPCB on disk still listed `Constraints.xml`. The
+  saved file is checked; a leftover entry or a failed save fails with 422 `PROJECT_DOCUMENTS_NOT_SAVED` (rolled back).
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

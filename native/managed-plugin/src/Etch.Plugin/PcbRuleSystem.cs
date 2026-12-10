@@ -813,14 +813,36 @@ internal static class PcbRuleSystem
         foreach (var full in extra)
             if (project.DM_IndexOfSourceDocument(full) >= 0)
                 project.DM_RemoveSourceDocument(full);
-        if (extra.Length > 0 && IProjectHelper.DM_ServerDocument(project) is { } server)
-            server.SetModified(true);
-        SaveProjectAfterWrite(project, projectPath);
         var after = ProjectDocuments(project);
         if (!after.SequenceEqual(before, StringComparer.OrdinalIgnoreCase))
             throw new ApiException(422, "PROJECT_DOCUMENTS_NOT_RESTORED", projectPath, new { before, after, extra });
-        return extra.Select(Path.GetFileName).Select(name => name!).ToArray();
+        var removed = extra.Select(Path.GetFileName).Select(name => name!).ToArray();
+        if (removed.Length == 0)
+            return removed;
+        // CSTRSCH20: the conditional save left the removal in memory only (PrjPCB on disk still listed Constraints.xml).
+        // Save the project's own server document unconditionally (DXP.IServerDocument.DoSafeFileSave, no dialog) and
+        // check what the saved file declares; any leftover fails the write so the caller rolls the folder back.
+        var server = IProjectHelper.DM_ServerDocument(project)
+            ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
+        var modifiedBefore = server.GetModified();
+        server.SetModified(true);
+        var saved = Etch.ProviderData.RestartRollbackCore.Sealed(server.DoSafeFileSave(""));
+        var modifiedAfter = server.GetModified();
+        var onDisk = SavedProjectDocuments(projectPath);
+        var stale = removed.Where(name => onDisk.Contains(name, StringComparer.OrdinalIgnoreCase)).ToArray();
+        if (!saved || modifiedAfter || stale.Length > 0)
+            throw new ApiException(422, "PROJECT_DOCUMENTS_NOT_SAVED", projectPath,
+                new { saved, modified_before = modifiedBefore, modified_after = modifiedAfter, on_disk = onDisk, stale });
+        return removed;
     }
+
+    /// <summary>Read-only check of the documents the saved PrjPCB declares (its DocumentPath= lines); the file is only
+    /// read, every write goes through Altium's save above.</summary>
+    internal static string[] SavedProjectDocuments(string projectPath) =>
+        File.ReadLines(projectPath)
+            .Where(line => line.StartsWith("DocumentPath=", StringComparison.OrdinalIgnoreCase))
+            .Select(line => Path.GetFileName(line.Substring("DocumentPath=".Length).Trim()))
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray();
 
     /// <summary>Remove restores the pre-write state of what etch wrote (ruling CSTRSCH13): add_width's first save created
     /// Constraints.xml, so remove deletes it once the manager holds no constraint. Altium's in-memory document of the

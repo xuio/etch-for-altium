@@ -381,7 +381,7 @@ def test_schematic_probe_remove_deletes_only_on_the_supplied_add_baseline_and_re
     for reason in ('"BASELINE_NOT_SUPPLIED"', '"CONSTRAINTS_XML_PREEXISTED"', '"COUNTER_INCONSISTENT"', '"REMAINING_DIFFERS_FROM_BASELINE"'):
         assert reason in keep, reason
     restore = _between(SOURCE, "internal static string[] RestoreProjectDocuments(", "internal static void DeleteConstraintsXml(")
-    assert "project.DM_RemoveSourceDocument(full);" in restore and "SaveProjectAfterWrite(project, projectPath);" in restore
+    assert "project.DM_RemoveSourceDocument(full);" in restore
     assert "PROJECT_DOCUMENTS_NOT_RESTORED" in restore
     # add's baseline block and remove's reasons
     for field in ("constraints_xml_existed = filesBefore.ContainsKey(SchematicConstraintsXml)", "constraints_sha256 = ConstraintKeysDigest(ledger.KeysBefore)",
@@ -412,3 +412,17 @@ def test_schematic_probe_apply_net_targets_one_constraint_net():
     assert 'SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction, ledger, net);' in SOURCE
     assert '"SCHEMATIC_CONSTRAINT_NET_NOT_FOUND"' in SOURCE
     assert '"NET_INVALID"' in SOURCE
+
+
+def test_schematic_probe_remove_saves_the_project_natively_and_checks_what_the_disk_declares():
+    # CSTRSCH20: the removal stayed in memory; the PrjPCB on disk still listed Constraints.xml.
+    restore = _between(SOURCE, "internal static string[] RestoreProjectDocuments(", "internal static void DeleteConstraintsXml(")
+    assert '?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath)' in restore
+    assert "server.SetModified(true);" in restore
+    assert 'Etch.ProviderData.RestartRollbackCore.Sealed(server.DoSafeFileSave(""))' in restore
+    assert "SavedProjectDocuments(projectPath)" in restore
+    assert '"PROJECT_DOCUMENTS_NOT_SAVED"' in restore
+    assert restore.index("server.DoSafeFileSave") < restore.index("SavedProjectDocuments(projectPath)")
+    saved = _between(SOURCE, "internal static string[] SavedProjectDocuments(", "internal static void DeleteConstraintsXml(")
+    assert "File.ReadLines(projectPath)" in saved and "DocumentPath=" in saved
+    assert "File.Write" not in saved
