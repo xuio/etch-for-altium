@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from . import project_state
+from .etch_lengths import _round_div
 from .design_merkle import VERSION, qualified_hash, read_collections, verify_bundle
 
 
@@ -48,6 +49,10 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         observed, imported_addresses = project_state.overlay(observed, project_state.validate(state))
         declared, adoptable = DECLARED_OWNERSHIP - project_state.STATE_BACKED, ADOPTABLE | project_state.STATE_BACKED
     granted = {_approval_key(row) for row in (granted_approvals or []) if _require_tuple(row)}
+    # B17FIX2: rule scopes compare in normalized form with the observed board unit (suffixed desired vs bare stored;
+    # the C# twin DesignPlanCore.Build agrees).
+    units = (observed.get("pcb/document/main") or {}).get("spec", {}).get("units")
+    board_unit = units if isinstance(units, str) else None
     operations: list[dict[str, Any]] = []
     blockers: list[dict[str, Any]] = []
     approvals: list[dict[str, Any]] = []
@@ -59,7 +64,7 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         if (after.get("resource_type") == "polygon-manager" and before is None
                 and not after.get("spec", {}).get("order", [])):
             continue
-        changes = _changes(before, after)
+        changes = _changes(before, after, board_unit)
         # observe -> managed with nothing else changed is an adopt (ADOPT-NOOP; the C# twin DesignPlanCore agrees).
         # A declared-ownership family (component, polygon, polygon-manager, layer-stack) is never an adopt: its "managed" only authorizes this plan's writes.
         adopt = (not changes and before is not None and before.get("ownership") != "managed"
@@ -308,7 +313,8 @@ ADOPTABLE = frozenset({"text", "fill", "region", "keepout", "dimension"})
 DECLARED_OWNERSHIP = frozenset({"component", "polygon", "polygon-manager", "layer-stack"})
 
 
-def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[str, Any]]:
+def _changes(before: dict[str, Any] | None, after: dict[str, Any], board_unit: str | None = None) -> list[dict[str, Any]]:
+    scope_unit = board_unit if after.get("resource_type") == "rule" else None
     ignored = set(after.get("ignore_changes", []))
     # A keepout's native identity (UnionIndex/UniqueID provenance) is provider-owned: the writer derives it from the
     # address and never reads it, so a difference there is no change (the C# twin DesignPlanCore agrees).
@@ -326,23 +332,26 @@ def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[
     if after.get("resource_type") == "component" and "primitive_lock" not in (after.get("spec") or {}):
         ignored.add("/spec/primitive_lock")
     changes: list[dict[str, Any]] = []
-    _walk("/spec", None if before is None else before.get("spec"), after.get("spec"), ignored, changes)
+    _walk("/spec", None if before is None else before.get("spec"), after.get("spec"), ignored, changes, scope_unit)
     _walk("/altium", None if before is None else before.get("altium"), after.get("altium"), ignored, changes)
     return changes
 
 
-def _walk(path: str, before: Any, after: Any, ignored: set[str], changes: list[dict[str, Any]]) -> None:
+def _walk(path: str, before: Any, after: Any, ignored: set[str], changes: list[dict[str, Any]],
+          scope_unit: str | None = None) -> None:
     if any(path == value or path.startswith(value + "/") for value in ignored):
         return
-    if before == after or _same_native_length(path, before, after) or _same_layer_name(path, before, after):
+    if (before == after or _same_native_length(path, before, after) or _same_layer_name(path, before, after)
+            or _same_rule_scope(path, before, after, scope_unit)):
         return
     if isinstance(before, dict) and isinstance(after, dict):
         for key in sorted(set(before) | set(after)):
-            _walk(path + "/" + key.replace("~", "~0").replace("/", "~1"), before.get(key), after.get(key), ignored, changes)
+            _walk(path + "/" + key.replace("~", "~0").replace("/", "~1"), before.get(key), after.get(key), ignored, changes,
+                  scope_unit)
         return
     if isinstance(before, list) and isinstance(after, list) and len(before) == len(after):
         for index, (left, right) in enumerate(zip(before, after)):
-            _walk(path + f"/{index}", left, right, ignored, changes)
+            _walk(path + f"/{index}", left, right, ignored, changes, scope_unit)
         return
     changes.append({"path": path, "before": deepcopy(before), "after": deepcopy(after)})
 
@@ -363,6 +372,91 @@ def _same_layer_name(path: str, before: Any, after: Any) -> bool:
 # e.g. 37.5 mm as 37500001 nm. Two nanometre lengths within half a unit (1.27 nm, so 1 nm for integers) are the same
 # native length and are no change; a desired file does not have to be snapped to the readback value to converge.
 HALF_NATIVE_UNIT_NM = 1
+
+# B17FIX2: Altium stores a rule scope as bare numbers in the board unit, desired state carries unit-suffixed lengths
+# (H169/H170). Both sides normalized with the board unit (bare = already board unit) and equal are no change (the C#
+# twin DesignPlanCore.SameRuleScope / PcbRuleScopeCore.Normalize(bareIsBoardUnit: true) agrees).
+_SCOPE_UNIT_NM = {"mm": 1_000_000, "mil": 25_400, "um": 1_000, "in": 25_400_000}
+
+
+def _same_rule_scope(path: str, before: Any, after: Any, board_unit: str | None) -> bool:
+    if board_unit is None or path not in ("/spec/scope1", "/spec/scope2"):
+        return False
+    if not isinstance(before, str) or not isinstance(after, str):
+        return False
+    stored, desired = _normalize_rule_scope(before, board_unit), _normalize_rule_scope(after, board_unit)
+    return stored is not None and desired is not None and stored == desired
+
+
+def _scope_decimal(value: int, places: int) -> str:
+    text = str(abs(value)).rjust(places + 1, "0")
+    return ("-" if value < 0 else "") + (text[:-places] + "." + text[-places:]).rstrip("0").rstrip(".")
+
+
+def _normalize_rule_scope(scope: str, board_unit: str) -> str | None:
+    """The stored form of ``scope`` in ``board_unit``; None when it does not normalize (unknown unit, sub-nm length).
+
+    Twin of PcbRuleScopeCore.Normalize(scope, boardUnit, bareIsBoardUnit: true).Stored: quoted text and identifiers are
+    kept, bare numbers are already the board unit, suffixed lengths become board-unit text (mil rounds to Altium's
+    0.0001 mil coordinate, ties away from zero). With bare numbers allowed the region tracking cannot fail, so it is
+    not needed here."""
+    if board_unit not in ("mm", "mil"):
+        return None
+    out: list[str] = []
+    index, size = 0, len(scope)
+    while index < size:
+        char = scope[index]
+        if char in "'\"":
+            end = index + 1
+            while end < size:
+                if scope[end] == char:
+                    if end + 1 < size and scope[end + 1] == char:
+                        end += 2
+                        continue
+                    break
+                end += 1
+            end = min(end + 1, size)
+            out.append(scope[index:end])
+            index = end
+            continue
+        if char.isalpha() or char == "_":
+            end = index + 1
+            while end < size and (scope[end].isalnum() or scope[end] == "_"):
+                end += 1
+            out.append(scope[index:end])
+            index = end
+            continue
+        if char.isdecimal() or (char == "." and index + 1 < size and scope[index + 1].isdecimal()):
+            end = index
+            while end < size and scope[end].isdecimal():
+                end += 1
+            if end < size and scope[end] == ".":
+                end += 1
+                while end < size and scope[end].isdecimal():
+                    end += 1
+            number = scope[index:end]
+            suffix_end = end
+            while suffix_end < size and (scope[suffix_end].isalnum() or scope[suffix_end] == "_"):
+                suffix_end += 1
+            suffix = scope[end:suffix_end]
+            if not suffix:
+                out.append(number)
+            else:
+                factor = _SCOPE_UNIT_NM.get(suffix.lower())
+                if factor is None:
+                    return None
+                whole, _, frac = number.partition(".")
+                numerator = int((whole + frac) or "0") * factor
+                denominator = 10 ** len(frac)
+                if numerator % denominator:
+                    return None
+                nm = numerator // denominator
+                out.append(_scope_decimal(nm, 6) if board_unit == "mm" else _scope_decimal(_round_div(nm * 100, 254), 4))
+            index = suffix_end
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
 
 
 def _same_native_length(path: str, before: Any, after: Any) -> bool:

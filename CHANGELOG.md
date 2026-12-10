@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Plan twins (B17FIX2): the Python `design_plan` now compares rule `scope1`/`scope2` in normalized form with
+  the observed board unit like the C# `DesignPlanCore.SameRuleScope`, so a unit-suffixed desired scope against the
+  bare board-unit text Altium stores is no change, and both twins agree.
 - Rule scopes (B17, B18 input side; H169/H170): `pcb.rules.apply`, `design.pcb.apply` and the MCAD height-zone
   rule never store an invalid scope again. Unit-suffixed lengths (mm, mil, um, in) are parsed to whole nm and
   written as bare numbers in the board unit (exact in mm; on a mil board rounded to Altium's 0.0001 mil, never

@@ -96,6 +96,55 @@ def test_plan_compares_rule_scopes_in_normalized_form() -> None:
     assert "Changes(before, after, boardUnit)" in core
 
 
+
+def _same_rows() -> list[dict]:
+    stored_mm = "InNet('GND') And InRegion(25.4, 10.4, 33.6, 18.6)"
+    stored_mil = "InNet('GND') And InRegion(1000, 409.4488, 1322.8346, 732.2835)"
+    return [
+        {"path": "/spec/scope1", "before": stored_mm, "after": B17, "board_unit": "mm"},
+        {"path": "/spec/scope2", "before": stored_mil, "after": B17, "board_unit": "mil"},
+        {"path": "/spec/scope1", "before": stored_mm, "after": B17.replace("10.4mm", "10.5mm"), "board_unit": "mm"},
+        {"path": "/spec/scope1", "before": stored_mm, "after": B17, "board_unit": None},
+        {"path": "/spec/name", "before": "25.4", "after": "25.4mm", "board_unit": "mm"},
+        {"path": "/spec/scope1", "before": "InNet('A')", "after": "InNet('B')", "board_unit": "mm"},
+        {"path": "/spec/scope1", "before": "InRegion(1000, 0, 1, .5)", "after": "InRegion(1in, 0MIL, 1mil, 12.7um)",
+         "board_unit": "mil"},
+        {"path": "/spec/scope1", "before": "InRegion(0.0254, 0)", "after": "InRegion(1mil, 0mm)", "board_unit": "mm"},
+        {"path": "/spec/scope1", "before": "InRegion(0.0001, 0)", "after": "InRegion(0.0000001mm, 0mm)",
+         "board_unit": "mm"},
+        {"path": "/spec/scope1", "before": "InRegion(1, 2)", "after": "InRegion(1, 2furlong)", "board_unit": "mm"},
+        {"path": "/spec/scope1", "before": "InNet('10mm') Or InNet(\"x\"\"1mm\")", "after": "InNet('10mm') Or InNet(\"x\"\"1mm\")",
+         "board_unit": "mm"},
+        {"path": "/spec/scope1", "before": "InNet('10') Or Net2", "after": "InNet('10mm') Or Net2", "board_unit": "mm"},
+        {"path": "/spec/scope2", "before": "InRegion(-0.01, 1)", "after": "InRegion(-0.254um, 1mil)", "board_unit": "mil"},
+        {"path": "/spec/scope2", "before": "InRegion(1, 2)", "after": "InRegion(1mil, 2mil)", "board_unit": "inch"},
+    ]
+
+
+def test_python_twin_agrees_with_the_csharp_rule_scope_compare() -> None:
+    # INT-B26: design_plan compares rule scopes like DesignPlanCore.SameRuleScope (B17FIX2 Flag 3, twin parity).
+    from etch_for_altium import design_plan
+
+    rows = _same_rows()
+    python = [design_plan._same_rule_scope(row["path"], row["before"], row["after"], row["board_unit"]) for row in rows]
+    assert python == run_json("pcb-rule-scope-same", rows)
+    assert python[:6] == [True, True, False, False, False, False]
+
+
+def test_python_plan_sees_no_drift_for_a_suffixed_scope_and_a_real_move() -> None:
+    from etch_for_altium import design_plan
+
+    stored = {"resource_type": "rule", "spec": {"name": "Clr", "scope1": "InNet('GND') And InRegion(25.4, 10.4, 33.6, 18.6)"}}
+    desired = {"resource_type": "rule", "spec": {"name": "Clr", "scope1": B17}}
+    assert design_plan._changes(stored, desired, "mm") == []
+    moved = {"resource_type": "rule", "spec": {"name": "Clr", "scope1": B17.replace("10.4mm", "10.5mm")}}
+    assert [change["path"] for change in design_plan._changes(stored, moved, "mm")] == ["/spec/scope1"]
+    assert [change["path"] for change in design_plan._changes(stored, desired)] == ["/spec/scope1"]
+    other = {"resource_type": "keepout", "spec": stored["spec"]}
+    assert [change["path"] for change in design_plan._changes(other, dict(desired, resource_type="keepout"), "mm")] == [
+        "/spec/scope1"]
+
+
 def _source(name: str) -> str:
     return (PLUGIN / name).read_text(encoding="utf-8")
 
