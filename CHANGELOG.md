@@ -49,7 +49,8 @@ which always share one version number.
   (native pin-end readback, 80/80 pins). `pins()` (pin ends, directions, body box, text anchors) and the explicit
   `designator_text`/`comment_text` `offset_internal` of `schematic.apply` flipped first, so those parts came out
   as their mirrored rot 270/90 twin. `designator_text`/`comment_text` in the `schematic.apply` readback and
-  `schematic.inspect` now also carry `justification` (native index) and `autoposition`.
+  `schematic.inspect` now also carry `justification` (native index) and `autoposition`, read only from a real
+  designator/parameter (kind-checked via AltiumCast, SCH-MIRROR2; null otherwise).
 - Symbol arcs: the IR uses `start_angle_deg`/`end_angle_deg` (lint L-FIELD flags `start_deg`/`end_deg`), SchLib arcs default `area_color` 12632256, sheet geometry bounds arcs exactly; BENCH1 S1 is a real push-button symbol.
 - Error and receipt friction from the benchmark lanes (UX-1). `PATH_TYPE_UNSUPPORTED` (CLI `etch pull`, MCP
   `etch_pull`) quotes the full path, lists the pullable suffixes and, for a path without a suffix, says a shell
