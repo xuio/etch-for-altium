@@ -54,7 +54,7 @@ def test_both_typed_calls_run_under_an_explicit_refuse_any_window_policy():
     body = _section()
     # Main 09:35: the global monitor is not enough; an explicit policy fails fast with the window title + class.
     assert "RefusingAnyWindow(() => getInfo.Internal_GetLibraryReportInfo(path, libType))" in body
-    assert "RefusingAnyWindow(() => { generator!.GenerateComponentReportAdvanced(getInfo, output!, libType); return true; })" in body
+    assert "RefusingAnyWindow(() => { generator!.GenerateComponentReportAdvanced(reportInfo, output!, libType); return true; })" in body
     assert body.count("dialog_policy = ComponentReportDialogPolicy") == 2
     assert 'internal const string ComponentReportDialogPolicy = "refuse-any-window";' in body
     helper = body[body.index("private static T RefusingAnyWindow<T>("):]
@@ -104,5 +104,15 @@ def test_route_discovery_is_guarded_per_step_and_reported():
         assert step in body, step
     assert '"REPORT_SERVICE_UNAVAILABLE", "The SCH server exposes no typed library report service.", new { routes, failures }' in body
     # Typed-call errors of any kind (not our own ApiException, e.g. the dialog policy's) carry their type.
-    assert body.count("catch (Exception error) when (error is not ApiException)") == 2
+    assert body.count("catch (Exception error) when (error is not ApiException)") == 3
     assert "COMException or InvalidCastException" not in body
+
+
+def test_run_passes_the_report_info_not_the_service():
+    # Live par6 (L05 CODE3, job f33300e8): passing the IGetLibraryReportInfo service -> COMException "Interface not supported".
+    body = _section()
+    run = body[body.index("var snapshot = Snapshot(outDir);"):]
+    assert "GenerateComponentReportAdvanced(getInfo," not in body
+    assert "GenerateComponentReportAdvanced(reportInfo, output!, libType)" in run
+    assert run.index("getInfo.Internal_GetLibraryReportInfo(path, libType)") < run.index("GenerateComponentReportAdvanced(")
+    assert '"REPORT_INFO_UNAVAILABLE"' in run

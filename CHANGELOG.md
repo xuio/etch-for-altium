@@ -13,6 +13,7 @@ which always share one version number.
   writes `<name>-components.html` into `out_dir` and lists every file written; `if_hash` binds the source, whose
   bytes must stay unchanged (`REPORT_MUTATED_LIBRARY`); other sources refused (`LIBRARY_KIND_UNSUPPORTED`); an `.IntLib` is refused before any Altium call
   (`LIB_REPORT_INTLIB_NEEDS_SOURCE`: Altium prompts Extract/Install on it; pass the source .SchLib/.PcbLib).
+  `run` passes the library's report info (not the service) to the generator (`REPORT_INFO_UNAVAILABLE` if none).
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
   manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and

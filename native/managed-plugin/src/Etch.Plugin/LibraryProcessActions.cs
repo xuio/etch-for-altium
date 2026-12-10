@@ -231,9 +231,22 @@ internal static class LibraryProcessActions
         var snapshot = Snapshot(outDir);
         var sourceSnapshot = Snapshot(sourceDir);
         var started = DateTime.UtcNow;
+        // GenerateComponentReportAdvanced's first (object) parameter wants the ILibraryReportInfo, not the service: passing the
+        // IGetLibraryReportInfo service fails with COMException "Interface not supported" (live par6, L05 CODE3).
+        object? reportInfo;
         try
         {
-            RefusingAnyWindow(() => { generator!.GenerateComponentReportAdvanced(getInfo, output!, libType); return true; });
+            reportInfo = RefusingAnyWindow(() => getInfo.Internal_GetLibraryReportInfo(path, libType));
+        }
+        catch (Exception error) when (error is not ApiException)
+        {
+            throw new ApiException(422, "REPORT_INFO_UNAVAILABLE", error.Message, new { error = error.GetType().Name, routes, failures });
+        }
+        if (reportInfo is not SCH.ILibraryReportInfo)
+            throw new ApiException(422, "REPORT_INFO_UNAVAILABLE", "Internal_GetLibraryReportInfo returned no ILibraryReportInfo.", new { unexpected_type = reportInfo?.GetType().FullName ?? "null", routes, failures });
+        try
+        {
+            RefusingAnyWindow(() => { generator!.GenerateComponentReportAdvanced(reportInfo, output!, libType); return true; });
         }
         catch (Exception error) when (error is not ApiException)
         {
