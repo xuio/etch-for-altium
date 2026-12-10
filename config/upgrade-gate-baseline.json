@@ -661,6 +661,13 @@
         "mutating": false
       },
       {
+        "action": "library.component_report",
+        "description": "Probe-only library component report info on a candidate .SchLib/.PcbLib/.LibPkg copy (.IntLib refused: LIB_REPORT_INTLIB_NEEDS_SOURCE) through the typed SDK (SCH.IGetLibraryReportInfo, no process call, no dialog answered): probe reads title, component count and list; if_hash binds the source, whose bytes must stay unchanged; run is refused with 501 LIB_REPORT_GENERATE_UNAVAILABLE before any Altium call (no reachable object implements SCH.IGenerateReport; the tested pairs are listed).",
+        "family": "library",
+        "maturity": "canary-required",
+        "mutating": false
+      },
+      {
         "action": "library.component_rule_check",
         "description": "Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation.",
         "family": "library",
@@ -1096,14 +1103,14 @@
       },
       {
         "action": "outjob.outputs.apply",
-        "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families (netlist, report, validation, print, mcad; typed settings written to the configuration record and read back) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
+        "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families (netlist, report, validation, print, mcad, export; typed settings written to the configuration record and read back) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
         "family": "output",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "outjob.outputs.plan",
-        "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families with a type and typed settings (netlist: 20 netlisters; report: single pin nets, cross reference, hierarchy, board stack, test points; validation: DRC, ERC, differences, footprint comparison, BOM checks, configuration compliance, component states; print: assembly, PCB, drill, final, mask and plane prints, PCB 3D, 3D PDF and harness prints to PDF; mcad: Parasolid, VRML, IDF, AutoCAD DXF/DWG): create the OutJob, attach it, bind the project, add or enable outputs, set settings; empty when nothing is missing. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
+        "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families with a type and typed settings (netlist: 20 netlisters; report: single pin nets, cross reference, hierarchy, board stack, test points; validation: DRC, ERC, differences, footprint comparison, BOM checks, configuration compliance, component states; print: assembly, PCB, drill, final, mask and plane prints, PCB 3D, 3D PDF and harness prints to PDF; mcad: Parasolid, VRML, IDF, AutoCAD DXF/DWG; Save As/Export, GOST BOM and Ansys EDB refused as not runnable): create the OutJob, attach it, bind the project, add or enable outputs, set settings; empty when nothing is missing. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
         "family": "output",
         "maturity": "available",
         "mutating": false
@@ -1320,14 +1327,14 @@
       },
       {
         "action": "pcb.convert.apply",
-        "description": "Apply a pcb.convert plan on the object API with safe-save, close/reopen readback of created and removed objects and byte-exact rollback. A plan where every operation is already applied writes nothing (status unchanged). via-to-pad receipts carry the via's via_mask; pass it to pad-to-via to restore the mask and tenting.",
+        "description": "Apply a pcb.convert plan on the object API with safe-save, close/reopen readback of created and removed objects and byte-exact rollback. A plan where every operation is already applied writes nothing (status unchanged). via-to-pad receipts carry the via's via_mask; pass it to pad-to-via to restore the mask and tenting. explode-* readback counts the freed primitives per geometry key after reopen.",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "pcb.convert.plan",
-        "description": "Hash-bound plan for object conversions: pad-to-via (free through-hole pads), via-to-pad and outline (tracks or a circle around a primitive on a chosen layer); each operation names its source by unique_id, guid or fingerprint (pcb.query locator fields; fingerprint_sha256 is the reopen-stable identity of vias and other free primitives, whose guid regenerates per open); lists every created and removed object; a re-plan after apply is an empty no-op.",
+        "description": "Hash-bound plan for object conversions: pad-to-via (free through-hole pads), via-to-pad, outline (tracks or a circle around a primitive on a chosen layer), explode-component (typed copy: a free replica of every child primitive is listed, the component is removed; explode-polygon is refused with 501 CONVERT_EXPLODE_POLYGON_UNSUPPORTED); each operation names its source by unique_id, guid or fingerprint (pcb.query locator fields; fingerprint_sha256 is the reopen-stable identity of vias and other free primitives, whose guid regenerates per open); lists every created and removed object; a re-plan after apply is an empty no-op.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -1733,7 +1740,7 @@
       },
       {
         "action": "pcb.query",
-        "description": "Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char), HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged.",
+        "description": "Run Altium's PCB query language on a PcbDoc: lexical pre-check (PCB_QUERY_EXPRESSION_INVALID), non-modal native validation (PCB_QUERY_INVALID with line/char), Error box closed as PCB_QUERY_ALTIUM_ERROR, HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -1768,7 +1775,7 @@
       },
       {
         "action": "pcb.room.plan",
-        "description": "Room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or hull) and slice a room by a line; the edits go through design.pcb.plan/apply.",
+        "description": "Room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or hull), slice a room by a line and arrange rooms with their members in a row or grid outside the board or in a region; the edits go through design.pcb.plan/apply.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -2160,7 +2167,7 @@
       },
       {
         "action": "project.documents.compare",
-        "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc); through Altium's own comparator IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) without the modal chooser; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. The two documents must be in two projects: pass second_project_path (copy the project folder for a second copy); a same-project pair is refused with COMPARE_SAME_PROJECT_UNSUPPORTED because Altium's comparator raises a modal error there. Project vs PCB is design.sync.check.",
+        "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc); through Altium's own comparator IWSM_ProjectHelper.DoCompare without the modal chooser: mode=physical (default) passes null projects and eCompareOnlyPhysical (document comparators: net labels, overlay text, any object), mode=logical passes both projects and eCompareOnly (project netlist compare only); result field compare_mode; identical only from the difference count (comparison_returned is the raw return, true only after edit/ECO steps); differences without a written report fail with COMPARE_REPORT_MISSING; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. The two documents must be in two projects: pass second_project_path (copy the project folder for a second copy); a same-project pair is refused with COMPARE_SAME_PROJECT_UNSUPPORTED because Altium's comparator raises a modal error there. Project vs PCB is design.sync.check.",
         "family": "project",
         "maturity": "available",
         "mutating": false
@@ -2202,7 +2209,7 @@
       },
       {
         "action": "project.package.apply",
-        "description": "Bundle a saved project into a new zip: the project file, its documents and project libraries from Altium's project model, optional outputs of an earlier fabrication run, and a deterministic manifest with every file's size and SHA-256; the zip is re-read and hash-checked before it is admitted. Altium's Project Packager is a wizard dialog, so etch builds the bundle itself; no Altium document is written.",
+        "description": "Bundle a saved project into a new zip: the project file, its documents and project libraries from Altium's project model, optional outputs of an earlier fabrication run, and a deterministic manifest with every file's size and SHA-256; the zip is re-read and hash-checked before it is admitted. By default etch builds the bundle itself; engine native runs Altium's Project Packager through the typed DM_CreateProjectPackage (fixed config, no history, no server unlink, any window fails closed, sources hashed, zip read back). No Altium document is written.",
         "family": "output",
         "maturity": "available",
         "mutating": true
@@ -2272,7 +2279,7 @@
       },
       {
         "action": "release.run",
-        "description": "Preflight native OutJob source/project/container bindings; generate into a dedicated empty local root, validate exact expected fabrication/assembly products, emit a hash-bound artifact ledger, and restore the authored OutJob variant state and exact native bytes without external publication.",
+        "description": "Preflight native OutJob source/project/container bindings; generate into a dedicated empty local root, validate exact expected fabrication/assembly products (an expected_paths entry may be {path, allow_empty} for a declared-empty file), emit a hash-bound artifact ledger, and restore the authored OutJob variant state and exact native bytes without external publication.",
         "family": "output",
         "maturity": "available",
         "mutating": true
@@ -2509,6 +2516,20 @@
         "mutating": false
       },
       {
+        "action": "schematic.junctions.cross.apply",
+        "description": "Add, remove or T-split cross junctions, hash-bound",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.junctions.cross.plan",
+        "description": "List 4-way wire crossings with/without junction",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "schematic.library.make",
         "description": "Design \u00bb Make Schematic Library: write one new SchLib with every symbol the SchDoc's project uses (quiet), read back by library reference.",
         "family": "schematic",
@@ -2573,7 +2594,7 @@
       },
       {
         "action": "schematic.port_refs.apply",
-        "description": "Add or remove port cross references for the whole project through Altium's own Port Cross Reference command; hash-bound to the sheet set, checks the in-session readback, rolls back on mismatch. Session-only: Altium does not keep them in the saved sheets.",
+        "description": "Add or remove port cross references for the whole project through Altium's own Port Cross Reference command; hash-bound to the sheet set, checks the in-session readback, rolls back on mismatch. Sets the project auto cross reference setting, saves the project natively and reports project scope only when a reopen reads it back; otherwise the project file is restored and the scope is session.",
         "family": "schematic",
         "maturity": "available",
         "mutating": true
@@ -2677,8 +2698,22 @@
         "mutating": false
       },
       {
+        "action": "schematic.unions.apply",
+        "description": "Apply a union plan: typed UnionIndex setter, rollback.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
         "action": "schematic.unions.inspect",
-        "description": "Read-only census of SchDoc unions (UnionIndex groups with member records) through ISch ExportToParameters; no public union write route exists.",
+        "description": "Read-only SchDoc union census (UnionIndex groups).",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "schematic.unions.plan",
+        "description": "Hash-bound plan to create/break SchDoc unions.",
         "family": "schematic",
         "maturity": "available",
         "mutating": false
@@ -3083,7 +3118,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:2724879ff3a12659326b9d768549e3bd4fe13c901418b2d153938576eaf1d5a7",
+    "content_hash": "sha256:5716a463fad7d165c7447b08e8956742db0e5a05e738ad05cb2aec2a4bde8b9a",
     "host_sha256": "sha256:1609405a60da6024d1695d5c08135d6aa8ad6435afb804119261fedb1f5fe1e5",
     "native_modules": [
       {
@@ -3142,12 +3177,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:f56c521674119c18ad96a9cad192aea0124d376e07cf33809444ed42ff0a7f24",
+    "provider_data_sha256": "sha256:6d490824a2b7ebd5cce1c00d68a1e5f7c46ffb655fddcee4dcbd67ff4caedb3c",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:8a2bd8b26baed0cf87a7f2085e2fec62d627ccce3d8be68b4cf9b86fc18c6494"
+    "worker_sha256": "sha256:5d15a6983a3d7e503b78e86651efc6cdf63b05efd3681fd52d194e9ed83ccb83"
   },
-  "provider_fingerprint": "sha256:2724879ff3a12659326b9d768549e3bd4fe13c901418b2d153938576eaf1d5a7",
+  "provider_fingerprint": "sha256:5716a463fad7d165c7447b08e8956742db0e5a05e738ad05cb2aec2a4bde8b9a",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
