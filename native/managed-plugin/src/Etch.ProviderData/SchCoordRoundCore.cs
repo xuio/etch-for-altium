@@ -127,6 +127,48 @@ public static class SchCoordRoundCore
     }
 
     /// <summary>Nearest grid multiple, halves away from zero (Altium's round-to-grid behaviour is not documented).</summary>
+    /// <summary>
+    /// 4-way crossings: two different wires whose segments cross at a point interior to both segments and not a vertex
+    /// of either wire (Ts, corners and end-to-end touches are not crossings). Input <c>{ wires: [{ id, vertices }],
+    /// junctions: [{ id, x, y }] }</c>; each crossing names both wires, their 1-based segment numbers and the junction id
+    /// at the point (null when none). Non-integer intersections of slanted wires are skipped.
+    /// </summary>
+    public static JsonArray Crossings(JsonObject input)
+    {
+        var wires = Wires(input);
+        var junctions = (input["junctions"]?.AsArray() ?? []).Select(node => (Id: node!["id"]?.GetValue<string>() ?? "", X: node["x"]!.GetValue<long>(), Y: node["y"]!.GetValue<long>())).ToList();
+        var result = new JsonArray();
+        for (var i = 0; i < wires.Count; i++)
+            for (var j = i + 1; j < wires.Count; j++)
+                for (var si = 1; si < wires[i].V.Length; si++)
+                    for (var sj = 1; sj < wires[j].V.Length; sj++)
+                    {
+                        if (ProperCross((wires[i].V[si - 1], wires[i].V[si]), (wires[j].V[sj - 1], wires[j].V[sj])) is not { } p || wires[i].V.Contains(p) || wires[j].V.Contains(p))
+                            continue;
+                        var junction = junctions.FindIndex(k => k.X == p.X && k.Y == p.Y);
+                        result.Add(new JsonObject { ["x"] = p.X, ["y"] = p.Y, ["wire_a"] = wires[i].Id, ["segment_a"] = si, ["wire_b"] = wires[j].Id, ["segment_b"] = sj, ["junction"] = junction < 0 ? null : junctions[junction].Id });
+                    }
+        return result;
+    }
+
+    internal static List<(string Id, (long X, long Y)[] V)> Wires(JsonObject input) =>
+        (input["wires"]?.AsArray() ?? []).Select(node => (node!["id"]?.GetValue<string>() ?? "", node["vertices"]!.AsArray().Select(v => (v![0]!.GetValue<long>(), v[1]!.GetValue<long>())).ToArray())).ToList();
+
+    /// <summary>Single interior intersection point of two segments (strict straddle on both), integer only.</summary>
+    private static (long X, long Y)? ProperCross(((long X, long Y) A, (long X, long Y) B) s, ((long X, long Y) A, (long X, long Y) B) t)
+    {
+        if (Math.Sign(Cross(s.A, s.B, t.A)) * Math.Sign(Cross(s.A, s.B, t.B)) >= 0 || Math.Sign(Cross(t.A, t.B, s.A)) * Math.Sign(Cross(t.A, t.B, s.B)) >= 0)
+            return null;
+        Int128 den = (Int128)(s.B.X - s.A.X) * (t.B.Y - t.A.Y) - (Int128)(s.B.Y - s.A.Y) * (t.B.X - t.A.X);
+        Int128 num = (Int128)(t.A.X - s.A.X) * (t.B.Y - t.A.Y) - (Int128)(t.A.Y - s.A.Y) * (t.B.X - t.A.X);
+        Int128 nx = (s.B.X - s.A.X) * num, ny = (s.B.Y - s.A.Y) * num;
+        if (nx % den != 0 || ny % den != 0)
+            return null;
+        return (s.A.X + (long)(nx / den), s.A.Y + (long)(ny / den));
+    }
+
+    internal static bool OnAnySegment((long X, long Y) p, (long X, long Y)[] wire) => Segments(wire).Any(s => OnSegment(p, s));
+
     public static long Snap(long value, long grid)
     {
         var q = Math.DivRem(Math.Abs(value), grid, out var r);

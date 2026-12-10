@@ -226,6 +226,22 @@ which always share one version number.
   already open when the job started are reopened in order after the reload (documents the job opened stay closed);
   one that stays closed is 422 `PROJECT_RESTORE_REOPEN_FAILED` with its path. The `.PrjPcb` itself is never in that
   set (the project reload restores it).
+- `schematic.junctions.cross.plan` / `.apply` (S13-JUNCTIONS, document mode; no typed Convert Cross-Junctions
+  preference key exists): the plan lists 4-way wire crossings with/without junction (`SchCoordRoundCore.Crossings`);
+  the apply {`path`, `if_hash`, `mode` `junction`|`unjunction`|`split_t`, `grid`?, `out_dir`?, `fault_after`?} adds or
+  removes junctions or splits each junctioned crossing into two T junctions, refusing `CROSS_MODE_INVALID`,
+  `CROSS_GRID_INVALID`, `CROSS_CONFLICTS`, `CROSS_OBJECT_ID_AMBIGUOUS`, `SHA256_MISMATCH`; safe-save, reopen readback of
+  every wire and junction (`CROSS_READBACK_MISMATCH`), byte-exact rollback (`CROSS_APPLY_ROLLED_BACK`, else
+  `ROLLBACK_FAILED`), receipt `out_dir/cross-receipt.json`, fault hook `ETCH_FAULT_CROSS_AFTER_SAVE=1`. Core
+  `SchCrossJunctionCore` unit-tested; not live-proven.
+- `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
+  stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
+  `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
+  `--family`) removes only the named records. An unknown id, or one outside the `--family` scope, is refused with
+  `ALTIUM_QUALIFICATION_RECORD` and the list of ids; without `--record` a revoke behaves as before. The same flag is
+  reachable through `etch_exec` (`upgrade`), and a selective revoke reaches the plugin as op
+  `revoke-manual-records` with `select` [{`at`, `families`, `reason`}] (older plugins refuse it).
+
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
@@ -507,6 +523,9 @@ which always share one version number.
   its nets are not re-analysed. `SWAP_COMPONENT_LOCKED`, `GROUPS_COMPONENT_LOCKED` and `TARGET_COMPONENT_LOCKED` are
   `retryable: false` without the wait-idle `next` (a locked part is design state, not a busy host).
 
+- `schematic.junctions.cross.apply` `split_t`: the new wire copies the source wire's colour and line width (typed
+  `SetState_Color` / `SetState_LineWidth`) instead of Altium's default style (live finding S13-JUNCTIONS-LIVE1:
+  8388608 / 1 vs 255 / 2); the reopen readback checks it (`style_mismatches`) and the reply lists `new_wires`.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

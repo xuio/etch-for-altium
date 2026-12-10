@@ -184,7 +184,7 @@ internal static class SchematicCoordRoundActions
     }
 
     /// <summary>Typed readback of locations and wire vertices; optionally indexes the native objects by UniqueId.</summary>
-    private static (JsonArray Points, JsonArray Wires) Collect(SCH.ISch_Document schematic, string path, Dictionary<string, List<SCH.ISch_GraphicalObject>>? located, Dictionary<string, List<SCH.ISch_Polygon>>? polygons)
+    internal static (JsonArray Points, JsonArray Wires) Collect(SCH.ISch_Document schematic, string path, Dictionary<string, List<SCH.ISch_GraphicalObject>>? located, Dictionary<string, List<SCH.ISch_Polygon>>? polygons)
     {
         var ids = new Dictionary<int, string>
         {
@@ -221,7 +221,12 @@ internal static class SchematicCoordRoundActions
                         var vertex = SCH.ISch_PolygonHelper.GetState_Vertex(wire, index);
                         vertices.Add(new JsonArray((long)vertex.X, (long)vertex.Y));
                     }
-                    wires.Add(new JsonObject { ["id"] = handle, ["vertices"] = vertices });
+                    // Colour and line width ride along for schematic.junctions.cross split_t (the round core ignores them).
+                    wires.Add(new JsonObject
+                    {
+                        ["id"] = handle, ["vertices"] = vertices,
+                        ["color"] = (long)SCH.ISch_GraphicalObjectHelper.GetState_Color(wire), ["line_width"] = (long)SCH.ISch_PolygonHelper.GetState_LineWidth(wire),
+                    });
                     if (polygons is not null)
                         (polygons.TryGetValue(handle, out var list) ? list : polygons[handle] = []).Add(wire);
                 }
@@ -231,10 +236,10 @@ internal static class SchematicCoordRoundActions
         return (points, wires);
     }
 
-    private static (int X, int Y) Int32Pair(JsonNode pair) =>
+    internal static (int X, int Y) Int32Pair(JsonNode pair) =>
         (checked((int)pair[0]!.GetValue<long>()), checked((int)pair[1]!.GetValue<long>()));
 
-    private static void Close(IClient client, string path)
+    internal static void Close(IClient client, string path)
     {
         for (var attempt = 0; attempt < 3; attempt++)
         {
@@ -247,7 +252,7 @@ internal static class SchematicCoordRoundActions
         throw new ApiException(422, "SCHDOC_CLOSE_FAILED", path);
     }
 
-    private static string Backup(string path)
+    internal static string Backup(string path)
     {
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
@@ -257,7 +262,7 @@ internal static class SchematicCoordRoundActions
         return backup;
     }
 
-    private static string Hash(string path)
+    internal static string Hash(string path)
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();

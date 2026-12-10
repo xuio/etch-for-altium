@@ -1,4 +1,4 @@
-"""etch API stubs, family schematic (54 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family schematic (56 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -318,6 +318,23 @@ def schematic_inspect(
     path: str = ...,
 ) -> dict[str, Any]:
     """Inspect bounded SchDoc primitive inventories through typed ISch_Document APIs."""
+
+
+# schematic.junctions.cross.apply  effect=write-design
+def schematic_junctions_cross_apply(
+    *,
+    if_hash: str,
+    mode: str,
+    path: str,
+    grid: int = ...,
+    out_dir: str = ...,
+) -> dict[str, Any]:
+    """Add, remove or T-split cross junctions, hash-bound"""
+
+
+# schematic.junctions.cross.plan  effect=read
+def schematic_junctions_cross_plan(*, path: str) -> dict[str, Any]:
+    """List 4-way wire crossings with/without junction"""
 
 
 # schematic.library.make  effect=write-design

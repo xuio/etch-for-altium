@@ -1167,6 +1167,10 @@ ACTIONS: dict[str, dict] = {
     'schematic.coords.round.apply': _d('write-design', {
         "fault_after": "test-only", "grid": "value", "if_hash": "handle", "out_dir": "output-path", "path": "design-doc",
     }),
+    'schematic.junctions.cross.plan': _d('read', {"path": "design-doc"}),
+    'schematic.junctions.cross.apply': _d('write-design', {
+        "fault_after": "test-only", "grid": "value", "if_hash": "handle", "mode": "value", "out_dir": "output-path", "path": "design-doc",
+    }),
     'schematic.library.make': _d('write-design', {"output_path": "output-path", "path": "design-doc"}),
     'pcb.reannotate.apply': _d('write-design', {
         "expected_plan_hash": "handle", "fault_after": "test-only", "order": "value", "path": "design-doc", "project_path": "design-doc",

@@ -462,6 +462,8 @@
               "schematic.document.set-sheet",
               "schematic.export",
               "schematic.inspect",
+              "schematic.junctions.cross.apply",
+              "schematic.junctions.cross.plan",
               "schematic.library.make",
               "schematic.parts_update.apply",
               "schematic.parts_update.plan",
