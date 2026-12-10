@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Copper apply gate rows by class (MASK-GATE1, H177 amending H173): every new DRC row in the apply reply has a `class`
+  (`silk`, `mask_cross_net`, `mask_other`, `mask_unclassified`, `rule`) and `blocks`; `drc_mode gate` now refuses
+  on `blocking_count` (unaccepted rows that block, plus rows past the native cap). Silk rows and same-net / pad-pad
+  mask sliver rows no longer roll back a gated apply; a mask sliver between a via or track and a pad of another net
+  still does unless `accepted_drc` names it. Report mode is unchanged apart from the new fields.
 - Copper accepted rows and plan input (COPPER-MAP2, B26 + B28): an accepted_drc object entry also matches a row
   whose objects are that component or belong to it (receipt `primitives` carry `component`), so `Top`/`X1`
   counts the room row "Room Definition Between Component on TopLayer ..." as present; the native count and the
