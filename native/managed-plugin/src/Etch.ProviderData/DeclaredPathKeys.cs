@@ -10,8 +10,12 @@ namespace Etch.ProviderData;
 /// </summary>
 public static partial class DeclaredPathKeys
 {
+    /// <summary>expected_paths holds artifact names relative to the action's output folder (strings or
+    /// {"path", "allow_empty"} objects), never host paths: neither walk enters it.</summary>
+    public static bool IsRelativeArtifactList(string? key) => key == "expected_paths";
+
     public static bool IsGuarded(string key) =>
-        key != "expected_paths" &&
+        !IsRelativeArtifactList(key) &&
         (key is "project" or "pcb" or "pcblib" or "schlib" or "schdoc" ||
          key.Contains("path", StringComparison.OrdinalIgnoreCase) && Names.Contains(key));
 
@@ -20,6 +24,8 @@ public static partial class DeclaredPathKeys
     /// settles itself (<see cref="OutputFolderCore.LeftToAction"/>) is skipped.</summary>
     public static IEnumerable<string> GuardedPaths(JsonElement value, string? action, string? key, Func<string, string> requireAllowed)
     {
+        if (IsRelativeArtifactList(key))
+            yield break;
         if (value.ValueKind == JsonValueKind.Object)
             foreach (var property in value.EnumerateObject())
                 foreach (var path in GuardedPaths(property.Value, action, property.Name, requireAllowed))
@@ -46,6 +52,8 @@ public static partial class DeclaredPathKeys
     /// etch's template root) is skipped, so the host never resolves it against Altium's working folder.</summary>
     public static IEnumerable<string> LifecycleDocumentPaths(JsonElement value, string? action, string? key, Func<string, string> requireAllowed)
     {
+        if (IsRelativeArtifactList(key))
+            yield break;
         if (value.ValueKind == JsonValueKind.Object)
             foreach (var property in value.EnumerateObject())
                 foreach (var path in LifecycleDocumentPaths(property.Value, action, property.Name, requireAllowed))

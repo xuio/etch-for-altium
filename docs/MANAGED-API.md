@@ -1820,9 +1820,9 @@ widen what a request may do.
   a watchdog aborts the config (every later getter throws E_ABORT), closes any new
   window with WM_CLOSE and fails with 504 `PACKAGE_NATIVE_TIMEOUT`, the archive
   removed; the error and the receipt list the config getters Altium called
-  (`getters`) and `time_limit_s`. `engine: "native"` is opt-in and unproven live
-  (one earlier full-path call hung in `DM_CreateProjectPackage`); `engine: "etch"`
-  stays the default.
+  (`getters`) and `time_limit_s`. `engine: "native"` is opt-in: a name-only call
+  completed live once (5-member zip, about 2 s; an earlier full-path call hung in
+  `DM_CreateProjectPackage`); `engine: "etch"` stays the default.
 
   `release.run` is the promoted generated-artifact gate. It requires a dedicated
   empty candidate root, exact project/OutJob/container bindings, declared source
