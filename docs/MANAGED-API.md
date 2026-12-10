@@ -4089,6 +4089,12 @@ computes the designators and writes them through the SCH object API; no annotate
   rolled-back content (was: the next plan saw rolled-back designators and the apply refused `ECO_PLAN_STALE`). A
   stale sheet that is open with unsaved changes is refused (409 `PROJECT_SOURCE_MODIFIED`) and stays marked. The
   marks live in the worker process (a worker reload drops them).
+- Refused native ECO rows: when Altium's ChangeManager refuses the change set (`NATIVE_ECO_EXECUTION_REJECTED`,
+  inside `PCB_ECO_APPLY_ROLLED_BACK` as `apply_details`), the details carry `failed_rows` (at most 20) with per
+  refused row `index`, `kind`, `object` (affected object), `verb`, `status` and Altium's own `message`
+  (`IModification2.GetErrorMessage`, e.g. `Add component: Footprint Not Found R0603`), plus `failed_row_count`
+  (all refused rows) and `failed_rows_omitted`; the error message adds the count and the first row's message. The
+  full per-row verdict stays in `modifications`.
 
 Shared by both plans: parts that share one unique ID (copied objects) are refused before any plan is built (409
 `ANNOTATE_DUPLICATE_STABLE_ID`, details `stable_ids`, compared case-insensitively).
