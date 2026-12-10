@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from . import project_state
+from . import etch_lengths
 from .etch_lengths import _round_div
 from .design_merkle import VERSION, qualified_hash, read_collections, verify_bundle
 
@@ -373,9 +374,9 @@ def _same_layer_name(path: str, before: Any, after: Any) -> bool:
 # native length and are no change; a desired file does not have to be snapped to the readback value to converge.
 HALF_NATIVE_UNIT_NM = 1
 
-# B17FIX2: Altium stores a rule scope as bare numbers in the board unit, desired state carries unit-suffixed lengths
-# (H169/H170). Both sides normalized with the board unit (bare = already board unit) and equal are no change (the C#
-# twin DesignPlanCore.SameRuleScope / PcbRuleScopeCore.Normalize(bareIsBoardUnit: true) agrees).
+# B17FIX2/B17FIX3: a rule scope is stored as bare mil (Altium's query unit on any board, B21), desired state carries
+# unit-suffixed lengths (H169/H170). Both sides normalized to canonical mil coordinates (bare = already mil) and equal
+# are no change (the C# twin DesignPlanCore.SameRuleScope / PcbRuleScopeCore.Normalize(bareIsMil: true) agrees).
 _SCOPE_UNIT_NM = {"mm": 1_000_000, "mil": 25_400, "um": 1_000, "in": 25_400_000}
 
 
@@ -394,12 +395,12 @@ def _scope_decimal(value: int, places: int) -> str:
 
 
 def _normalize_rule_scope(scope: str, board_unit: str) -> str | None:
-    """The stored form of ``scope`` in ``board_unit``; None when it does not normalize (unknown unit, sub-nm length).
+    """The stored (bare mil) form of ``scope``; None when it does not normalize (unknown unit, sub-nm length, range).
 
-    Twin of PcbRuleScopeCore.Normalize(scope, boardUnit, bareIsBoardUnit: true).Stored: quoted text and identifiers are
-    kept, bare numbers are already the board unit, suffixed lengths become board-unit text (mil rounds to Altium's
-    0.0001 mil coordinate, ties away from zero). With bare numbers allowed the region tracking cannot fail, so it is
-    not needed here."""
+    Twin of PcbRuleScopeCore.Normalize(scope, boardUnit, bareIsMil: true).Stored: quoted text and identifiers are kept,
+    bare numbers are already mil and written canonically (nearest 0.0001 mil), suffixed lengths become bare mil via
+    etch_lengths.format_for_altium (Altium's 0.0001 mil coordinate, ties away from zero). ``board_unit`` (mm or mil)
+    is only checked. With bare numbers allowed the region tracking cannot fail, so it is not needed here."""
     if board_unit not in ("mm", "mil"):
         return None
     out: list[str] = []
@@ -440,7 +441,8 @@ def _normalize_rule_scope(scope: str, board_unit: str) -> str | None:
                 suffix_end += 1
             suffix = scope[end:suffix_end]
             if not suffix:
-                out.append(number)
+                whole, _, frac = number.partition(".")
+                out.append(_scope_decimal(_round_div(int((whole + frac) or "0") * 10_000, 10 ** len(frac)), 4))
             else:
                 factor = _SCOPE_UNIT_NM.get(suffix.lower())
                 if factor is None:
@@ -450,8 +452,11 @@ def _normalize_rule_scope(scope: str, board_unit: str) -> str | None:
                 denominator = 10 ** len(frac)
                 if numerator % denominator:
                     return None
-                nm = numerator // denominator
-                out.append(_scope_decimal(nm, 6) if board_unit == "mm" else _scope_decimal(_round_div(nm * 100, 254), 4))
+                try:
+                    coord = etch_lengths.format_for_altium(numerator // denominator, "mil").coord
+                except etch_lengths.LengthError:
+                    return None
+                out.append(_scope_decimal(coord, 4))
             index = suffix_end
             continue
         out.append(char)
