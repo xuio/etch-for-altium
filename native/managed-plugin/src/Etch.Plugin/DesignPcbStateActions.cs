@@ -86,13 +86,7 @@ internal static class DesignPcbStateActions
             throw new ApiException(409, "DESIGN_PLAN_BLOCKED", "The exact approved plan still contains blockers.", freshPlan["blockers"]?.DeepClone());
         // OWN-1: a board whose state-backed kinds still carry "etch:" markers and that has no state row for them is
         // planned with the markers imported in memory; apply writes nothing until the import is explicit (import_state).
-        if (freshPlan["state"]?["import_required"]?.GetValue<bool>() == true)
-            throw new ApiException(409, "STATE_IMPORT_REQUIRED", "The board carries etch: markers the project state file does not hold yet; plan and apply again with import_state=true.",
-                new
-                {
-                    state_path = input.StatePath,
-                    imported_in_memory = freshPlan["state"]?["imported_in_memory"]?.DeepClone()
-                });
+        RefuseUnimportedState(freshPlan, input.StatePath);
         var attribution = selfTestCanary || candidateTarget ? null : ApprovalAttributionActions.Require(parameters, freshPlan);
         var operations = freshPlan["operations"]?.AsArray().OfType<JsonObject>().ToArray() ?? [];
         var stateImports = freshPlan["state"]?["imported_in_memory"]?.AsArray().Count ?? 0;
@@ -527,6 +521,18 @@ internal static class DesignPcbStateActions
             input.State, input.ImportState)), request);
     }
 
+    // Private apply step (not listed per action): a marked board without its state rows is refused before any native step.
+    private static void RefuseUnimportedState(JsonObject plan, string statePath)
+    {
+        if (plan["state"]?["import_required"]?.GetValue<bool>() == true)
+            throw new ApiException(409, "STATE_IMPORT_REQUIRED", "The board carries etch: markers the project state file does not hold yet; plan and apply again with import_state=true.",
+                new
+                {
+                    state_path = statePath,
+                    imported_in_memory = plan["state"]?["imported_in_memory"]?.DeepClone()
+                });
+    }
+
     private static InputsValue Inputs(JsonElement parameters)
     {
         var config = ServerConfig.Load();
@@ -552,12 +558,16 @@ internal static class DesignPcbStateActions
         RequireHash(migration, "migration_registry_fingerprint");
         var statePath = JsonFields.String(parameters, "state_path");
         statePath = string.IsNullOrWhiteSpace(statePath) ? ProjectStateCore.DefaultPath(path) : config.RequireAllowedPath(statePath);
-        JsonObject state;
-        try { state = ProjectStateCore.Load(statePath); }
+        return new(path, desired, observed, planPath, requestPath, ledger, migration, statePath, LoadState(statePath),
+            JsonFields.Bool(parameters, "import_state", false));
+    }
+
+    // Private step (not listed per action): an unreadable project state file is refused before any plan is built.
+    private static JsonObject LoadState(string statePath)
+    {
+        try { return ProjectStateCore.Load(statePath); }
         catch (Exception error) when (error is InvalidDataException or System.Text.Json.JsonException)
         { throw new ApiException(422, "PROJECT_STATE_INVALID", error.Message, new { state_path = statePath }); }
-        return new(path, desired, observed, planPath, requestPath, ledger, migration, statePath, state,
-            JsonFields.Bool(parameters, "import_state", false));
     }
 
     private static void ValidateClasses(JsonObject[] resources, Dictionary<string, JsonObject> desired)

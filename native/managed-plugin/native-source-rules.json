@@ -1366,7 +1366,7 @@
       ],
       "scope": "Apply",
       "patterns": [
-        "Build\\(input,useApprovalLedger:false\\)"
+        "Build\\(input(?: with\\{[^{}]*\\})?,useApprovalLedger:false\\)"
       ],
       "reason": "The approval ledger binds the pre-mutation observed root, which necessarily changes after save/reopen/re-export, so the convergence proof must build the second plan without the ledger and require zero operations and blockers; building it with the ledger rejects every successful apply as stale or lets old approvals mask second-plan blockers.",
       "source": "39ec1a807 feat(altium): converge PCB stackup state"

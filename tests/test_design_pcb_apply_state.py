@@ -45,10 +45,13 @@ def test_every_plan_build_uses_the_project_state():
 
 def test_a_marked_board_without_state_is_refused_before_any_native_step():
     apply = _apply()
-    refuse = apply.index('"STATE_IMPORT_REQUIRED"')
+    refuse = apply.index("RefuseUnimportedState(freshPlan, input.StatePath);")
     assert refuse < apply.index("File.Copy(input.Path, backup, true)")
     assert refuse < apply.index('IClientHelper.OpenDocument(client, "PCB", input.Path)')
-    assert 'import_required' in apply[:refuse]
+    text = ACTION.read_text(encoding="utf-8")
+    helper = text[text.index("private static void RefuseUnimportedState("):]
+    helper = helper[:helper.index("\n    }\n")]
+    assert '"STATE_IMPORT_REQUIRED"' in helper and "import_required" in helper
 
 
 def test_an_adopt_only_plan_writes_the_state_and_touches_no_altium_object():
