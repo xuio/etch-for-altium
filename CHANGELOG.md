@@ -138,6 +138,12 @@ which always share one version number.
   committed write no longer fails reconciliation with `UNEXPECTED_DOCUMENT_OPENED`, and saves the PrjPcb the write
   marks modified, so the project closes without `UNSAVED_DOCUMENT_CHANGES`. The result reports `project_saved`,
   `project_sha256_after` and `constraints_xml` (CSTRSCH13).
+- `pcb.constraints.schematic_probe.apply` mode `remove` restores what the write created: once the schematic
+  manager holds no constraint it discards Altium's document of `Constraints.xml` unsaved and deletes the file
+  (inside the byte-exact rollback). The result adds `constraints_remaining`, `constraints_xml.deleted` and the
+  project's declared documents before and after (`project_documents_before`/`_after`), the semantic PrjPcb
+  comparison. Two branch test reds fixed: the object-constraint readback casts instead of an `as` type test on an
+  Altium interface, and the dock-frame test follows the settled (re-sampling) call site (CSTRSCH14).
 - Action dialog policy: a floating dock frame (`TClientBarControl`) that is owned by Altium but sampled while its
   owner is disabled for a moment (Altium closing a document) is re-sampled at most twice, 250 ms apart, before it
   fails closed as `ACTION_DIALOG_UNKNOWN`; unowned frames and denied titles still fail closed at once. Seen at the

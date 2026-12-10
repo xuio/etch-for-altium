@@ -312,6 +312,28 @@ def test_schematic_probe_apply_declares_constraints_xml_and_leaves_project_clean
     assert "DoSafeFileSave" in save and "SealSaved()" in save and "PROJECT_SAVE_FAILED" in save
 
 
+
+def test_schematic_probe_remove_deletes_an_empty_constraints_xml_and_reports_project_documents():
+    # CSTRSCH14 (ruling main 02:45): remove restores the pre-write state of what etch wrote. Constraints.xml (created
+    # by add_width) is deleted by remove when the manager holds no other constraint; the PrjPCB is compared
+    # semantically (declared documents), not by bytes, so the result reports the project documents before and after.
+    apply = _between(SOURCE, "internal static object SchematicProbeApply(", "internal static object Migrate(")
+    assert "var documentsBefore = ProjectDocuments(project);" in apply
+    assert apply.index("var documentsBefore = ProjectDocuments(project);") < apply.index("SchematicManagerOpen(client")
+    write = apply[apply.index("SchematicManagerOpen(client"):apply.index("catch (Exception error)")]
+    assert "remaining = ManagerConstraintTotal(FlattenedManager(project));" in write
+    assert "if (mode == WriteProbeRemove && remaining == 0 && File.Exists(constraintsXml))" in write
+    assert write.index("SaveProjectAfterWrite(project, projectPath);") < write.index("DeleteConstraintsXml(client, constraintsXml);")
+    assert "project_documents_before = documentsBefore" in apply and "project_documents_after = ProjectDocuments(project)" in apply
+    assert "deleted = constraintsXmlDeleted" in apply and "constraints_remaining = remaining" in apply
+    total = _between(SOURCE, "internal static int ManagerConstraintTotal(", "internal static void DeleteConstraintsXml(")
+    for getter in ("GetConstraintNet(", "GetConstraintNetClass(", "GetConstraintDifferentialPairClass(",
+                   "GetConstraintxNetClass(", "GetConstraintxSignalClass(", "GetCreepageConstraintCount()",
+                   "GetZAxisClearanceConstraintCount()", "GetOtherConstraintCount()"):
+        assert getter in total
+    delete = _between(SOURCE, "internal static void DeleteConstraintsXml(", "internal static object SchematicProbeApply(")
+    assert "SetModified(false)" in delete and "File.Delete(path)" in delete and "CONSTRAINTS_XML_DELETE_FAILED" in delete
+
 def test_manager_readback_lists_constraints_attached_to_nets_and_classes():
     # CSTRSCH11: the write probe adds its constraint to an ISchConstraintObject (a net, else the 'All Nets' class);
     # the readback must enumerate those per-object constraints, not only sets/creepage/z-axis/other.
@@ -321,7 +343,7 @@ def test_manager_readback_lists_constraints_attached_to_nets_and_classes():
     for getter in ("GetConstraintNet(", "GetConstraintNetClass(", "GetConstraintDifferentialPairClass(",
                    "GetConstraintxNetClass(", "GetConstraintxSignalClass("):
         assert getter in objects, getter
-    assert "as RT_SchConstraintsManager.ISchConstraintObject" in objects
+    assert "ConstraintObject(read(index)) is not { } owner" in objects and "(RT_SchConstraintsManager.ISchConstraintObject?)value" in objects
     assert "GetConstraintCount()" in objects and "GetConstraint(" in objects
     for forbidden in ("AddOrUpdate", "RemoveConstraint", "SaveConstraintsXml", "StartTransaction", "SetModified"):
         assert forbidden not in objects, forbidden

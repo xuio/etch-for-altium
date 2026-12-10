@@ -47,7 +47,12 @@ def test_floating_dock_exclusion_is_narrow_and_deny_first(matcher_cases):
     assert {"owned_enabled_dock_is_not_modal", "disabled_owner_dock_fails_closed", "unowned_dock_fails_closed", "unknown_form_not_exempt"} <= matcher_cases
     assert {"dock_deny_wins_" + title for title in ("License", "Sign in", "Account", "Altium 365")} <= matcher_cases
     source = (POC / "ActionDialogPolicy.cs").read_text()
-    assert "DialogStructuralIdentity.NonModalDockFrame(nativeClass, nativeTitle, ownerSameProcess, ownerEnabled)" in source
+    # CSTRSCH9: the call site re-samples a disabled owner (NonModalDockFrameSettled); the settled form still runs the
+    # narrow, deny-first NonModalDockFrame check before any re-sample.
+    assert "DialogStructuralIdentity.NonModalDockFrameSettled(nativeClass, nativeTitle, ownerSameProcess," in source
+    identity = (POC / "DialogStructuralIdentity.cs").read_text()
+    settled = identity[identity.index("internal static bool NonModalDockFrameSettled("):]
+    assert settled.index("if (!NonModalDockFrame(className, title, ownerSameProcess, true))") < settled.index("ownerEnabled()")
     assert "NonDialogWindows.Enqueue" in source
 
 

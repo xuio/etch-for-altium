@@ -492,7 +492,7 @@ internal static class PcbRuleSystem
         {
             for (var index = 0; index < count; index++)
             {
-                if (read(index) as RT_SchConstraintsManager.ISchConstraintObject is not { } owner || owner.GetConstraintCount() <= 0)
+                if (ConstraintObject(read(index)) is not { } owner || owner.GetConstraintCount() <= 0)
                     continue;
                 var constraints = new List<object>();
                 for (var c = 0; c < owner.GetConstraintCount(); c++)
@@ -508,6 +508,11 @@ internal static class PcbRuleSystem
         Add("xsignal_class", manager.GetConstraintxSignalClassCount(), i => manager.GetConstraintxSignalClass(i));
         return rows.ToArray();
     }
+
+    /// <summary>The net and class getters return types that implement ISchConstraintObject (the write probe casts the
+    /// same way); a null slot stays null.</summary>
+    private static RT_SchConstraintsManager.ISchConstraintObject? ConstraintObject(object? value) =>
+        (RT_SchConstraintsManager.ISchConstraintObject?)value;
 
     private static string[] Names(int count, Func<int, string?> name) =>
         Enumerable.Range(0, count).Select(name).Where(value => value is not null).Select(value => value!).OrderBy(value => value, StringComparer.Ordinal).ToArray();
@@ -549,10 +554,7 @@ internal static class PcbRuleSystem
     /// Mode remove deletes the target's constraints that carry the probe comment, in a transaction, and saves.</summary>
     internal static object SchematicConstraintWriteProbe(IClient client, IProject project, PCB.IPCB_Board board, string mode)
     {
-        var flattened = IProjectHelper.DM_DocumentFlattened(project)
-            ?? throw new ApiException(422, "SCHEMATIC_FLATTENED_DOCUMENT_MISSING", "The project has no flattened document after the compile.");
-        var manager = ((RT_Workspace.IDocument)(object)flattened).DM_GetSchConstraintsManager()
-            ?? throw new ApiException(422, "SCHEMATIC_CONSTRAINT_MANAGER_MISSING", "The flattened document has no ISchConstraintsManager.");
+        var manager = FlattenedManager(project);
         RT_SchConstraintsManager.ISchConstraintObject? target = null;
         string targetKind = "net", scope = "All";
         if (manager.GetConstraintNetCount() > 0 && manager.GetConstraintNet(0) is { } net)
@@ -641,6 +643,23 @@ internal static class PcbRuleSystem
 
     /// <summary>The write registers Constraints.xml with the project and marks the PrjPCB modified (CSTRSCH12): save the
     /// project through its file-backed server document, as the migration does, so it closes without UNSAVED_DOCUMENT_CHANGES.</summary>
+    internal static RT_SchConstraintsManager.ISchConstraintsManager FlattenedManager(IProject project)
+    {
+        var flattened = IProjectHelper.DM_DocumentFlattened(project)
+            ?? throw new ApiException(422, "SCHEMATIC_FLATTENED_DOCUMENT_MISSING", "The project has no flattened document after the compile.");
+        return ((RT_Workspace.IDocument)(object)flattened).DM_GetSchConstraintsManager()
+            ?? throw new ApiException(422, "SCHEMATIC_CONSTRAINT_MANAGER_MISSING", "The flattened document has no ISchConstraintsManager.");
+    }
+
+    /// <summary>File names of the project's declared (logical) documents, sorted: the semantic PrjPCB comparison of the
+    /// write probe (the project save may change PrjPCB bytes without changing what it declares).</summary>
+    internal static string[] ProjectDocuments(IProject project) =>
+        Enumerable.Range(0, project.DM_LogicalDocumentCount())
+            .Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
+            .Where(document => document is not null)
+            .Select(document => Path.GetFileName(document!.DM_FullPath()))
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray();
+
     internal static void SaveProjectAfterWrite(IProject project, string projectPath)
     {
         if (IProjectHelper.DM_ServerDocument(project) is not { } document || !document.GetModified())
@@ -648,6 +667,40 @@ internal static class PcbRuleSystem
         { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         if (document.GetModified())
             throw new ApiException(422, "PROJECT_SAVE_FAILED", projectPath);
+    }
+
+    /// <summary>Every constraint the schematic manager holds: per-object constraints (nets and classes) plus the creepage,
+    /// z-axis clearance and other rows. Zero means Constraints.xml carries nothing but what the probe wrote and removed.</summary>
+    internal static int ManagerConstraintTotal(RT_SchConstraintsManager.ISchConstraintsManager manager)
+    {
+        var total = manager.GetCreepageConstraintCount() + manager.GetZAxisClearanceConstraintCount() + manager.GetOtherConstraintCount();
+        void Add(int count, Func<int, object?> read)
+        {
+            for (var index = 0; index < count; index++)
+                if (ConstraintObject(read(index)) is { } owner)
+                    total += owner.GetConstraintCount();
+        }
+        Add(manager.GetConstraintNetCount(), i => manager.GetConstraintNet(i));
+        Add(manager.GetConstraintNetClassCount(), i => manager.GetConstraintNetClass(i));
+        Add(manager.GetConstraintDifferentialPairClassCount(), i => manager.GetConstraintDifferentialPairClass(i));
+        Add(manager.GetConstraintxNetClassCount(), i => manager.GetConstraintxNetClass(i));
+        Add(manager.GetConstraintxSignalClassCount(), i => manager.GetConstraintxSignalClass(i));
+        return total;
+    }
+
+    /// <summary>Remove restores the pre-write state of what etch wrote (ruling CSTRSCH13): add_width's first save created
+    /// Constraints.xml, so remove deletes it once the manager holds no constraint. Altium's in-memory document of the
+    /// file is discarded unsaved and closed first.</summary>
+    internal static void DeleteConstraintsXml(IClient client, string path)
+    {
+        if (IClientHelper.GetDocumentByPath(client, path) is { } open)
+        {
+            if (open.GetModified()) open.SetModified(false);
+            IClientHelper.CloseDocument(client, open);
+        }
+        File.Delete(path);
+        if (File.Exists(path))
+            throw new ApiException(422, "CONSTRAINTS_XML_DELETE_FAILED", path);
     }
 
     /// <summary>pcb.constraints.schematic_probe.apply (mutating; scratch copies): runs the schematic constraint write
@@ -693,13 +746,22 @@ internal static class PcbRuleSystem
         Directory.CreateDirectory(backup);
         foreach (var file in filesBefore.Keys)
             File.Copy(Path.Combine(folder, file), Path.Combine(backup, file), false);
+        var documentsBefore = ProjectDocuments(project);
         object result;
         bool projectModifiedAfterWrite;
+        int remaining;
+        var constraintsXmlDeleted = false;
         try
         {
             result = SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction);
             projectModifiedAfterWrite = PcbBoardConstraintMigration.ProjectModified(project);
             SaveProjectAfterWrite(project, projectPath);
+            remaining = ManagerConstraintTotal(FlattenedManager(project));
+            if (mode == WriteProbeRemove && remaining == 0 && File.Exists(constraintsXml))
+            {
+                DeleteConstraintsXml(client, constraintsXml);
+                constraintsXmlDeleted = true;
+            }
         }
         catch (Exception error)
         {
@@ -720,7 +782,10 @@ internal static class PcbRuleSystem
             schematic_manager = result,
             project_saved = projectModifiedAfterWrite,
             project_sha256_after = Sha256(projectPath),
-            constraints_xml = new { path = constraintsXml, existed_before = filesBefore.ContainsKey(SchematicConstraintsXml), exists = File.Exists(constraintsXml) },
+            project_documents_before = documentsBefore,
+            project_documents_after = ProjectDocuments(project),
+            constraints_remaining = remaining,
+            constraints_xml = new { path = constraintsXml, existed_before = filesBefore.ContainsKey(SchematicConstraintsXml), exists = File.Exists(constraintsXml), deleted = constraintsXmlDeleted },
             files_changed = filesAfter.Where(pair => !filesBefore.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             files_removed = filesBefore.Keys.Where(key => !filesAfter.ContainsKey(key)).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             backup,
