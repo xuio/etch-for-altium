@@ -53,6 +53,7 @@ public static partial class DeclaredPathKeys
         "empty_template_path",
         "expected_paths",
         "export_csv_path",
+        "file",
         "files",
         "first_path",
         "first_project_path",

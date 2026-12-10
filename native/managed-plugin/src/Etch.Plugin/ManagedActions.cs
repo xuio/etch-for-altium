@@ -369,6 +369,8 @@ internal static class ManagedActions
         "pcb.pads.unused.apply" => PcbRoutingPathActions.UnusedPadsApply(client, parameters),
         "pcb.silkscreen.plan" => PcbBoardFinishActions.SilkscreenPlan(client, parameters),
         "pcb.placement.plan" => PcbPlacementActions.Plan(client, parameters),
+        "pcb.placement.from_file.plan" => PcbPlacementFromFileActions.Plan(client, parameters),
+        "pcb.placement.from_file.apply" => PcbPlacementFromFileActions.Apply(client, parameters),
         "pcb.groups.derive" => PcbGroupActions.Derive(client, parameters),
         "pcb.groups.plan" => PcbGroupActions.Plan(client, parameters),
         "pcb.groups.apply" => PcbGroupActions.Apply(client, parameters),

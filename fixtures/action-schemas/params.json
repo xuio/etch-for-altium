@@ -225,6 +225,8 @@
  "pcb.panel.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","panel":{}},
  "pcb.panel.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.panel.plan":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","panel":{}},
+ "pcb.placement.from_file.plan":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","file":"C:\\AltiumAutomation\\canaries\\demo\\Pick Place for Demo.csv"},
+ "pcb.placement.from_file.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","plan":{}},
  "pcb.placement.plan":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.planes.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","managed_prefix":"<managed_prefix>","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.planes.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},

@@ -84,6 +84,12 @@ static int Run(string[] args)
                     };
                 }
             }
+            case "placement-from-file-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{Console.WriteLine(PlaceFileCore.Plan(raw).ToJsonString());return 0;}
+                catch(PlaceFileCore.PlaceFileException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
             case "diff-pairs-plan":
             {
                 // DiffPairCore.Compute (pcb.diff_pairs.plan) for a JSON array of requests; one plan object per request.

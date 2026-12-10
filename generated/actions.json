@@ -3450,6 +3450,36 @@
       }
     },
     {
+      "action": "pcb.placement.from_file.apply",
+      "description": "Apply a pcb.placement.from_file.plan exactly: flip, rotate and move the parts in one native transaction, safe-save, reopen and exact pose readback, DRC before and after, receipt with before/after; refused rows and locked parts refused; any failure restores the file byte for byte.",
+      "effect": "write-design",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "drc": "value",
+        "expected_sha256": "handle",
+        "fault_after": "value",
+        "path": "design-doc",
+        "plan": "value"
+      }
+    },
+    {
+      "action": "pcb.placement.from_file.plan",
+      "description": "Place From File: read-only hash-bound delta plan from a pick-and-place file (Altium Pick Place CSV/TXT or plain designator,x,y[,rotation][,side] CSV; units explicit; Ref/plain columns address the origin, Center/Mid the part centre); unknown, duplicate and locked-and-moved rows are refused.",
+      "effect": "read",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "anchor": "value",
+        "file": "input-path",
+        "path": "design-doc",
+        "skip_refused": "value",
+        "units": "value"
+      }
+    },
+    {
       "action": "pcb.placement.plan",
       "description": "Read-only deterministic placement proposal for named components or a room's members inside the room or a rectangle: courtyards never overlap, parts stay inside the room and board and off keepouts, grid snap, connected parts close, decoupling capacitors at their IC pin, connectors flush on the board edge the room reaches with their opening outward, locked parts never moved; returns design.pcb.apply pose edits and a ratsnest score. Mode native scores Altium's Arrange Within Room on a scratch copy.",
       "effect": "read",

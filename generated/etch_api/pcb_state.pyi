@@ -1,4 +1,4 @@
-"""etch API stubs, family pcb_state (24 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb_state (26 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -293,6 +293,30 @@ def pcb_groups_plan(
     room: bool = False,
 ) -> dict[str, Any]:
     """Read-only hash-bound placement of accepted groups: each satellite beside the anchor pin it serves (two-pin parts..."""
+
+
+# pcb.placement.from_file.apply  effect=write-design
+def pcb_placement_from_file_apply(
+    *,
+    expected_sha256: str,
+    path: str,
+    plan: dict[str, Any],
+    drc: bool = True,
+    fault_after: str = ...,
+) -> dict[str, Any]:
+    """Apply a pcb.placement.from_file.plan exactly: flip, rotate and move the parts in one native transaction, safe-save..."""
+
+
+# pcb.placement.from_file.plan  effect=read
+def pcb_placement_from_file_plan(
+    *,
+    file: str,
+    path: str,
+    anchor: str = ...,
+    skip_refused: bool = False,
+    units: str = ...,
+) -> dict[str, Any]:
+    """Place From File: read-only hash-bound delta plan from a pick-and-place file (Altium Pick Place CSV/TXT or plain..."""
 
 
 # pcb.placement.plan  effect=read

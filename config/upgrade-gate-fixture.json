@@ -216,6 +216,8 @@
     "pcb.panel.apply",
     "pcb.panel.inspect",
     "pcb.panel.plan",
+    "pcb.placement.from_file.apply",
+    "pcb.placement.from_file.plan",
     "pcb.placement.plan",
     "pcb.planes.apply",
     "pcb.planes.inspect",

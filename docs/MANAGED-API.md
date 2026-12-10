@@ -1063,6 +1063,23 @@ widen what a request may do.
   `ROOM_WRAP_TARGET_REQUIRED`, `ROOM_NOT_FOUND`, `ROOM_AMBIGUOUS`, `ROOM_NAME_TAKEN`, `ROOM_NAME_BOUND_TO_OTHER_CLASS`,
   `ROOM_COMPONENT_CLASS_NOT_FOUND`, `ROOM_COMPONENT_CLASS_AMBIGUOUS`, `ROOM_COMPONENT_CLASS_MEMBERS_DIFFER`,
   `ROOM_SCOPE_NOT_COMPONENT_CLASS`, `ROOM_SLICE_ARC_UNSUPPORTED`, `ROOM_LAYER_INVALID`.
+- `pcb.placement.from_file.plan` / `pcb.placement.from_file.apply` (Place From File; code, live pending): Altium's
+  Place From File is a UI command with a file dialog and no typed entry point, so etch reads the file itself and
+  writes poses through the typed PCB API (flip, rotation, move, as in the swap apply). Plan (read-only, source hash and
+  modified flag restored, `READ_ONLY_PLACEFILE_MUTATED_DOCUMENT` on change): `path`, `file` (Altium Pick Place
+  CSV/TXT as etch exports it, or a plain `designator,x,y[,rotation][,side]` CSV), `units` (`mm`/`mil`; required
+  when the file does not state them, `PLACEFILE_UNITS_UNKNOWN`/`PLACEFILE_UNITS_CONFLICT`), `anchor` (`auto`
+  default: Ref X/Y or plain columns address the component origin; `origin`; `center`: Center/Mid columns address the
+  bounding-box centre, side changes refused), `skip_refused` (default false). Reply: per-component `moves`
+  (`from`/`to`, `at_nm`, `rotation_udeg`, `side`), `refused` rows (unknown, duplicate or locked designators),
+  `plan_hash`. Apply: `path`, `plan`, `expected_sha256` (if_hash), optional `drc`; refuses a changed plan
+  (`PLACEFILE_PLAN_HASH_MISMATCH`), a stale board (`PLACEFILE_PLAN_NOT_FOR_THIS_STATE`) and refused rows
+  (`PLACEFILE_PLAN_HAS_REFUSED_ROWS`, unless planned with `skip_refused`); backup, one native transaction, safe save,
+  reopen and exact pose readback (`PLACEFILE_READBACK_MISMATCH`, `PLACEFILE_READBACK_MISSING`), byte-exact rollback
+  (`PCB_PLACEMENT_FROM_FILE_ROLLED_BACK`; fault hook `ETCH_FAULT_PLACEFILE_AFTER_SAVE`). Other errors:
+  `PLACEFILE_NOT_FOUND`, `PLACEFILE_TOO_LARGE`, `PLACEFILE_HEADER_NOT_FOUND`, `PLACEFILE_VALUE_INVALID`,
+  `PLACEFILE_INPUT_INVALID`, `PLACEFILE_COMPONENT_NOT_FOUND`, `PLACEFILE_COMPONENT_LOCKED`,
+  `PLACEFILE_ANCHOR_UNAVAILABLE`, `PLACEFILE_PLAN_SCHEMA_INVALID`.
 - `pcb.placement.plan`: read-only, deterministic placement proposal. Region: `room` (name; its component-class
   members are the default selection; the room layer picks the side) or `rectangle_nm` `[x1, y1, x2, y2]`; optional
   `designators`, `grid_mm` (default 0.5, relative to the board origin), `gap_mm` (default 0, courtyard to courtyard),

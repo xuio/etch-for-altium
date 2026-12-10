@@ -144,6 +144,7 @@
     <Compile Include="..\Etch.Plugin\PcbCollisionActions.cs" Link="PcbCollisionActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbPlacementActions.cs" Link="PcbPlacementActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbGroupActions.cs" Link="PcbGroupActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbPlacementFromFileActions.cs" Link="PcbPlacementFromFileActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobActions.cs" Link="OutJobActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobMirrorActions.cs" Link="OutJobMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\OutJobStateActions.cs" Link="OutJobStateActions.cs" />
