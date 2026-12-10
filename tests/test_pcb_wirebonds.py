@@ -78,3 +78,17 @@ def test_params_are_closed() -> None:
     assert 'JsonFields.Only(parameters, InspectAction + " params", "path")' in source
     assert 'JsonFields.Only(parameters, ApplyAction + " params", "path", "expected_sha256", "add", "remove", "dry_run")' in source
     assert 'JsonFields.Only(item, "add[] item", "die_pad", "finger", "template")' in source
+
+
+def test_templates_avoid_members_the_net8_reference_set_lacks() -> None:
+    # Altium 26.10 (the net8 reference set) ships IPCB_WirebondTemplatesIterator with DoNotUse_Next_0 /
+    # DoNotUse_WirebondTemplate_1 placeholders and ISafeInterfaceList with DoNotUse_* members only, so the release
+    # build cannot enumerate templates: known templates come from existing bonds plus GetTemplateByID.
+    src = _source()
+    assert "CreateIterator" not in src
+    assert "WirebondTemplatesIterator" not in src
+    assert "GetTemplates()" not in src
+    assert "GetTemplateByID(" in src
+    assert "GetState_WirebondTemplate()" in src
+    assert '"WIREBONDS_NO_TEMPLATE"' in src
+    assert "templates_source" in src

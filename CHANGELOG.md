@@ -7,7 +7,7 @@ which always share one version number.
 
 ### Added
 - `pcb.wirebonds.inspect` and `pcb.wirebonds.apply` (wire bonding, chip on board): typed read of every wire bond
-  (start/end primitives, template, 3D length, layer) plus templates and wire-bonding layers; apply adds a bond between
+  (start/end primitives, template, 3D length, layer) plus the templates its bonds use and wire-bonding layers; apply adds a bond between
   a die pad (`"U1-3"`) and a bond-finger pad (`"X1-1"` or `{"unique_id"}`) through `IPCB_Board2Ex.CreateWirebond`
   (first or named template) or removes bonds by unique id; hash guard, backup, save/reopen readback, rollback. Refuses
   without a wire-bonding layer, a template or a finger pad. No dialog is expected (any window fails closed).

@@ -30,14 +30,16 @@ internal static class PcbWirebondActions
         var sha = PcbTopologyActions.Hash(context.Path);
         var bonds = Bonds(context.Board);
         var layers = WirebondingLayers(context.Board);
+        var templates = Templates(context.Board);
         return guard.Seal(new
         {
             status = "ok",
             path = context.Path,
             sha256 = sha,
-            counts = new { wirebonds = bonds.Count, templates = Templates(context.Board).Count, wirebonding_layers = layers.Count },
+            counts = new { wirebonds = bonds.Count, templates = templates.Count, wirebonding_layers = layers.Count },
             wirebonding_layers = layers.Select(l => new { name = l.Name, kind = l.Kind }).ToArray(),
-            templates = Templates(context.Board).Select(t => new { id = t.GetState_StateId(), name = t.GetState_Name() }).ToArray(),
+            templates = templates.Select(t => new { id = t.GetState_StateId(), name = t.GetState_Name() }).ToArray(),
+            templates_source = "existing_bonds",
             wirebonds = bonds.Select(b => Row(context.Board, b, context.Path, sha)).ToArray(),
             authority = Authority
         });
@@ -108,8 +110,6 @@ internal static class PcbWirebondActions
         if (WirebondingLayers(board).Count == 0)
             throw new ApiException(422, "WIREBONDS_NO_WIREBONDING_LAYER", "The board has no enabled mechanical layer of kind Wire Bonding Top or Bottom (pcb.mechanical_layers.apply sets one).");
         var templates = Templates(board);
-        if (templates.Count == 0)
-            throw new ApiException(422, "WIREBONDS_NO_TEMPLATE", "The board defines no wire-bond template.");
         var pads = ObjectRecords.PcbObjects(board).Where(p => p.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")).Cast<PCB.IPCB_Pad>().ToList();
         foreach (var spec in adds)
         {
@@ -117,8 +117,10 @@ internal static class PcbWirebondActions
             var finger = Find(pads, spec.Finger) ?? throw new ApiException(422, "WIREBONDS_NO_BOND_FINGER", $"No pad {spec.Finger} to use as bond finger.");
             if (ReferenceEquals(die, finger) || die.GetState_UniqueId() == finger.GetState_UniqueId())
                 throw new ApiException(422, "WIREBONDS_NO_BOND_FINGER", "Die pad and bond finger are the same pad.");
-            var template = spec.Template is null ? templates[0]
+            var template = spec.Template is null
+                ? (templates.Count > 0 ? templates[0] : throw new ApiException(422, "WIREBONDS_NO_TEMPLATE", "No template given and no wire bond on the board uses one; pass add[].template (a template id)."))
                 : templates.FirstOrDefault(t => t.GetState_StateId() == spec.Template || string.Equals(t.GetState_Name(), spec.Template, StringComparison.OrdinalIgnoreCase))
+                  ?? TemplateById(board, spec.Template)
                   ?? throw new ApiException(404, "WIREBONDS_TEMPLATE_NOT_FOUND", spec.Template);
             resolved.Adds.Add(new(spec, die, finger, template));
             changes.Add(new JsonObject
@@ -153,18 +155,19 @@ internal static class PcbWirebondActions
     static List<PCB.IPCB_Primitive> Bonds(PCB.IPCB_Board board) =>
         [.. ObjectRecords.PcbObjects(board).Where(p => p.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject") && (object)p is RT_PCB.IPCB_Wirebond)];
 
+    // Known templates = those the board's bonds use, plus lookup by id. The net8 reference set (Altium 26.10) has no
+    // usable enumeration: the templates iterator and ISafeInterfaceList carry only DoNotUse_* placeholders there.
     static List<RT_PCB.IPCB_WirebondTemplate> Templates(PCB.IPCB_Board board)
     {
         var rows = new List<RT_PCB.IPCB_WirebondTemplate>();
-        var manager = ((PCBInterfaces.IPCB_Board2Ex)(object)board).GetWirebondTemplatesManager();
-        var iterator = manager?.CreateIterator();
-        if (iterator is null)
-            return rows;
-        while (iterator.Next())
-            if (iterator.WirebondTemplate() is { } template)
+        foreach (var bond in Bonds(board))
+            if (((RT_PCB.IPCB_Wirebond)(object)bond).GetState_WirebondTemplate() is { } template && !rows.Any(t => t.GetState_StateId() == template.GetState_StateId()))
                 rows.Add(template);
         return rows;
     }
+
+    static RT_PCB.IPCB_WirebondTemplate? TemplateById(PCB.IPCB_Board board, string id) =>
+        ((PCBInterfaces.IPCB_Board2Ex)(object)board).GetWirebondTemplatesManager()?.GetTemplateByID(id);
 
     sealed record MechLayer(string Name, string Kind);
 

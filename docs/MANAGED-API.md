@@ -6042,8 +6042,10 @@ given a `mlAssemblyTop`/`mlAssemblyBottom` kind is what `pcb.assembly_designator
 ### Wire bonds (`pcb.wirebonds.inspect`, `pcb.wirebonds.apply`)
 
 `pcb.wirebonds.inspect {path}` lists every wire bond as a shared PCB record plus start/end (mm), 3D length, template
-and the primitives at both ends, with the board's wire-bond templates and enabled wire-bonding layers. `pcb.wirebonds.apply
+and the primitives at both ends, with the templates its bonds use (`templates_source: "existing_bonds"`: the net8
+reference set, Altium 26.10, has no usable template enumeration) and enabled wire-bonding layers. `pcb.wirebonds.apply
 {path, expected_sha256, add:[{die_pad, finger, template?}], remove:[unique_id], dry_run}` creates each bond through
-`IPCB_Board2Ex.CreateWirebond(template)` from the die-pad centre to the finger-pad centre (pads as `"U1-3"` or
+`IPCB_Board2Ex.CreateWirebond(template)` (template = id or name of a template a bond uses, else a template id through
+`GetTemplateByID`; omitted = the first template a bond uses) from the die-pad centre to the finger-pad centre (pads as `"U1-3"` or
 `{"unique_id"}`), then save, close, reopen and readback; errors `WIREBONDS_NO_WIREBONDING_LAYER`, `WIREBONDS_NO_TEMPLATE`,
 `WIREBONDS_NO_BOND_FINGER`, `WIREBONDS_DIE_PAD_NOT_FOUND`, `WIREBONDS_READBACK_MISMATCH` (rolled back).
