@@ -126,9 +126,12 @@ def test_apply_fault_after_is_a_test_only_param():
 
 def test_inspect_reports_flipped_from_native_getter():
     # X03-EMBED9: body-down embedding flips the part; report the native state, no file parsing.
-    assert "Flipped: component.GetState_FlippedOnLayer()" in ACTION
+    # X03-EMBED10: AD26 resets FlippedOnLayer after save/reopen (par8 C1 on BodyDown read false),
+    # while FlipComponent's mirrored designator text survives; flipped reads both natively.
+    assert ("Flipped: component.GetState_FlippedOnLayer() || "
+            "(PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Mirror() ?? false)") in ACTION
     assert "flipped = value.Flipped" in ACTION
     assert 'version = "1.2.0"' in ACTION
     doc = (ROOT / "docs/MANAGED-API.md").read_text()
-    assert "`flipped` (native FlippedOnLayer" in doc
+    assert "`flipped` (native FlippedOnLayer or mirrored designator text" in doc
     assert "semantic, not byte-exact" in doc

@@ -36,7 +36,7 @@ internal static class PcbEmbeddedComponentActions
         foreach (var value in objects.Where(value => value.Internal_GetState_ObjectID() == regionKind))
             AddCavity(board, (PCB.IPCB_Region)value, null, null, cavities);
         var embedded = components
-            .Select(component => (Designator: Designator(component), Source: component.GetState_SourceDesignator() ?? "", Layer: RoomActions.LayerName(board, component) ?? "", Flipped: component.GetState_FlippedOnLayer()))
+            .Select(component => (Designator: Designator(component), Source: component.GetState_SourceDesignator() ?? "", Layer: RoomActions.LayerName(board, component) ?? "", Flipped: component.GetState_FlippedOnLayer() || (PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Mirror() ?? false)))
             .Where(value => inner.Contains(value.Layer))
             .OrderBy(value => value.Designator, StringComparer.OrdinalIgnoreCase)
             .ThenBy(value => value.Layer, StringComparer.OrdinalIgnoreCase)

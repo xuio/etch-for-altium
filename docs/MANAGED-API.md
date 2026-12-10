@@ -3358,8 +3358,10 @@ inner layer, regions of kind Cavity (board-level and footprint-owned: `unique_id
 `is_embedded_component_cavity`) and the components placed on inner signal layers
 (`designator` = the component's own designator text, unique per channel;
 `source_designator` = the schematic source designator, repeated on multi-channel parts;
-`flipped` (native FlippedOnLayer, result 1.2.0) = the part is mounted body-down on its layer, as
-`embed_component` sets it for a BodyDown target). Bytes and the modified flag are guarded
+`flipped` (native FlippedOnLayer or mirrored designator text, result 1.2.0) = the part is mounted
+body-down on its layer, as `embed_component` sets it for a BodyDown target; AD26 resets
+FlippedOnLayer to false after save/reopen, while the mirror that FlipComponent gives the
+designator text stays). Bytes and the modified flag are guarded
 (`EMBEDDED_COMPONENTS_INSPECT_MUTATED_FILE`). Placement round trips are semantic, not byte-exact:
 the apply readback after save/reopen is an empty native re-plan of the requested state, not a
 PcbDoc byte compare (byte-exact applies only to the rollback restore).
