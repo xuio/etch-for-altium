@@ -387,6 +387,7 @@ internal static class ManagedActions
         "pcb.counterholes.apply" => PcbHoleActions.CounterholesApply(client, parameters),
         "pcb.board_regions.inspect" => PcbHoleActions.BoardRegionsInspect(client, parameters),
         "pcb.embedded_components.inspect" => PcbEmbeddedComponentActions.Inspect(client, parameters),
+        "pcb.embedded_components.apply" => PcbEmbeddedComponentActions.Apply(client, parameters),
         "pcb.board_regions.plan" => PcbHoleActions.BoardRegionsPlan(client, parameters),
         "pcb.board_regions.apply" => PcbHoleActions.BoardRegionsApply(client, parameters),
         "pcb.drill_pairs.apply" => PcbDrillActions.Apply(client, parameters),

@@ -27,6 +27,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ADOPT_UNION_FOREIGN` | no | none: the keepout/dimension to adopt belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `CAVITY_CREATE_FAILED` | no | none: an internal or integrity fault; report it with the job id |
+| `CAVITY_HEIGHT_INVALID` | no | none: height_mm must be > 0 and at most the thickest dielectric next to the layer (details.max_height_nm) |
+| `CAVITY_OUTLINE_INVALID` | no | none: points_mm needs at least 3 [x, y] points with non-zero area and no self-crossing |
 | `CODE_CALL_CAP` | no | none: the script made more etch calls than max_calls allows; batch the reads (fewer, larger calls) or raise max_calls |
 | `CODE_SANDBOX_PROTOCOL` | no | none: an internal or integrity fault; report it with the job id |
 | `CODE_SKILLS_UNAVAILABLE` | no | none: this host keeps no saved skills; run through etch_code or etch run |
@@ -46,7 +49,18 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DRAFTSMAN_ANCHOR_NOT_FOUND` | no | none: move start_mm/end_mm onto a board-view point (outline vertex, pad or hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet |
 | `DRAFTSMAN_ANGULAR_LINES_PARALLEL` | no | none: move line1_mm/line2_mm onto two board-view lines that meet at an angle (not parallel, not the same line) |
 | `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |
+| `EMBEDDED_APPLY_READBACK_MISMATCH` | no | none: the reopened board did not match; the original was restored byte-exactly (details.native_details.pending); report it with the job id |
+| `EMBEDDED_APPLY_ROLLED_BACK` | no | none: the change failed and the original was restored; read details.native_code |
 | `EMBEDDED_COMPONENTS_INSPECT_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
+| `EMBEDDED_COMPONENT_AMBIGUOUS` | no | none: more than one component has this designator; annotate the board first |
+| `EMBEDDED_COMPONENT_NOT_FOUND` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `EMBEDDED_FAULT_AFTER_INVALID` | no | none: fault_after accepts only "readback" (rollback canary) |
+| `EMBEDDED_LAYER_HAS_COMPONENTS` | no | none: components sit on the layer; move them off before setting placement None |
+| `EMBEDDED_LAYER_NOT_INNER` | no | none: embedding needs an inner signal layer; top and bottom keep BodyUp/BodyDown |
+| `EMBEDDED_LAYER_NOT_SIGNAL` | no | none: the layer is not a signal layer of the stack; use a name from details.signal_layers |
+| `EMBEDDED_OPERATIONS_INVALID` | no | none: operations is 1..64 objects with op set_component_placement, embed_component or add_cavity and their fields |
+| `EMBEDDED_PLACEMENT_INVALID` | no | none: placement is None, BodyUp or BodyDown |
+| `EMBEDDED_TARGET_PLACEMENT_NONE` | no | none: the layer's component placement is None; set it to BodyUp or BodyDown first (op set_component_placement, earlier in the same call) |
 | `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `EXEC_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
 | `FANOUT_APPLY_NO_COPPER` | no | none: fanout apply is refused for now (live runs created no copper); place fanout copper with pcb.routing.topology.apply |

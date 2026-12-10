@@ -3360,6 +3360,25 @@ inner layer, regions of kind Cavity (board-level and footprint-owned: `unique_id
 `source_designator` = the schematic source designator, repeated on multi-channel parts). Bytes and the modified flag are guarded
 (`EMBEDDED_COMPONENTS_INSPECT_MUTATED_FILE`).
 
+`pcb.embedded_components.apply` (mutating; `path`, `if_hash` = lower-case sha256 of the PcbDoc,
+`operations`, optional `fault_after`) runs 1..64 operations in order:
+`{"op": "set_component_placement", "layer", "placement": "None"|"BodyUp"|"BodyDown"}`,
+`{"op": "embed_component", "layer", "designator"}` (the component's own designator; flipped
+when the target side differs) and `{"op": "add_cavity", "layer", "points_mm": [[x, y], ...],
+"height_mm"}` (a board-level region of kind Cavity). Every layer must be an inner signal layer;
+embed and cavity need a placement other than None (after earlier operations of the same call).
+Refusals before any change: `EMBEDDED_LAYER_NOT_SIGNAL`, `EMBEDDED_LAYER_NOT_INNER`,
+`EMBEDDED_TARGET_PLACEMENT_NONE`, `EMBEDDED_LAYER_HAS_COMPONENTS` (None on a layer with parts),
+`CAVITY_HEIGHT_INVALID` (<= 0 or above the thickest adjacent dielectric),
+`CAVITY_OUTLINE_INVALID` (< 3 points, zero area, self-crossing), `EMBEDDED_COMPONENT_NOT_FOUND`,
+`EMBEDDED_COMPONENT_AMBIGUOUS`, `EMBEDDED_PLACEMENT_INVALID`, `EMBEDDED_OPERATIONS_INVALID`,
+`NATIVE_STATE_STALE` (if_hash). Operations the board already satisfies are skipped; none left =
+`status: noop` (no save). Otherwise backup, PreProcess/change/PostProcess, save, close, reopen and
+a native re-plan that must be empty; a non-empty re-plan restores the backup byte-exactly and
+fails 500 `EMBEDDED_APPLY_READBACK_MISMATCH` (`fault_after: "readback"` forces this path as a
+rollback canary); any other failure restores and fails `EMBEDDED_APPLY_ROLLED_BACK`. Footprint-owned
+(PcbLib) cavities are not written.
+
 `pcb.board_regions.inspect` reads rigid-flex board regions (name, layer sub-stack,
 flex, priority, 3D lock, bending lines), the outline split lines and the layer
 sub-stacks. `pcb.board_regions.plan/apply` take `split_lines` (the full desired set,

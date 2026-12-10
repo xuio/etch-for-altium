@@ -7,6 +7,9 @@ which always share one version number.
 
 ### Added
 
+- `pcb.embedded_components.apply` (X03): set inner-layer component placement, embed a component
+  on an inner layer and add a board-level Cavity region; if_hash, refusals before change, save,
+  reopen, empty native re-plan, byte-exact restore on mismatch (`fault_after: "readback"` canary).
 - `pcb.embedded_components.inspect` (X03, read-only): signal-layer component placement, Cavity
   regions (height, layer, owner, embedded-cavity flag) and components on inner signal layers.
   Designators are the component's own (unique per channel) with `source_designator` beside them

@@ -47,3 +47,53 @@ def test_designator_is_component_name_with_source_designator_field():
     assert "designator = value.Designator, source_designator = value.Source" in ACTION
     assert "owner_source_designator" in ACTION
     assert "AddCavity(board, (PCB.IPCB_Region)child, component.GetState_SourceDesignator()" not in ACTION
+
+
+APPLY = "pcb.embedded_components.apply"
+REFUSALS = {
+    "EMBEDDED_LAYER_NOT_SIGNAL": 422, "EMBEDDED_LAYER_NOT_INNER": 422, "EMBEDDED_TARGET_PLACEMENT_NONE": 422,
+    "CAVITY_HEIGHT_INVALID": 422, "CAVITY_OUTLINE_INVALID": 422, "EMBEDDED_COMPONENT_NOT_FOUND": 404,
+    "EMBEDDED_COMPONENT_AMBIGUOUS": 409, "EMBEDDED_LAYER_HAS_COMPONENTS": 409, "EMBEDDED_PLACEMENT_INVALID": 400,
+    "EMBEDDED_OPERATIONS_INVALID": 400, "EMBEDDED_FAULT_AFTER_INVALID": 400, "EMBEDDED_APPLY_READBACK_MISMATCH": 500,
+}
+
+
+def test_apply_registered_mutating_in_catalog_and_dispatch():
+    assert f'new("{APPLY}", "pcb-construction", "available", true,' in (SRC / "Etch.Plugin/CapabilityCatalog.cs").read_text()
+    assert f'"{APPLY}" => PcbEmbeddedComponentActions.Apply(client, parameters),' in (SRC / "Etch.Plugin/ManagedActions.cs").read_text()
+
+
+def test_apply_params_hash_guard_and_transaction_order():
+    assert 'JsonFields.Only(parameters, "pcb.embedded_components.apply params", "path", "if_hash", "operations", "fault_after")' in ACTION
+    body = ACTION[ACTION.index("internal static object Apply("):ACTION.index("const string None")]
+    order = ["GuardHash(", "Operations(parameters)", "Pending(context.Board, ops)", "Backup(context.Path)", "PreProcess()",
+             "PostProcess()", "SaveReopen(client, context)", "Pending(reopened, ops)", "Rollback("]
+    positions = [body.index(token) for token in order]
+    assert positions == sorted(positions)
+    assert 'status = "noop"' in body
+
+
+def test_apply_refusal_codes_with_status():
+    for code, status in REFUSALS.items():
+        assert f'new ApiException({status}, "{code}"' in ACTION, code
+
+
+def test_apply_refusal_codes_registered():
+    errors = (ROOT / "src/etch_for_altium/etch_errors.py").read_text()
+    codes = (ROOT / "docs/ERROR-CODES.md").read_text()
+    for code in [*REFUSALS, "EMBEDDED_APPLY_ROLLED_BACK", "CAVITY_CREATE_FAILED"]:
+        assert f'"{code}":' in errors, code
+        assert f"| `{code}` |" in codes, code
+
+
+def test_apply_native_members_from_design():
+    for member in ("IPCB_SignalLayerHelper.SetState_ComponentPlacement(", "component.FlipComponent()", "PCBContourFactory(",
+                   "IPCB_RegionHelper.SetOutlineContour(", '"eRegionKind_Cavity"', "SetState_CavityHeight(", "AddPCBObject(region)"):
+        assert member in ACTION, member
+    assert 'fault == "readback"' in ACTION
+
+
+def test_outline_rule_is_simple_polygon():
+    body = ACTION[ACTION.index("internal static string? OutlineProblem("):ACTION.index("static bool Crosses(")]
+    for text in ("at least 3 points", "zero area", "crosses itself"):
+        assert text in body
