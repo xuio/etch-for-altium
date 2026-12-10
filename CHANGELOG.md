@@ -13,6 +13,13 @@ which always share one version number.
   (first 10, `changed` with `{field: [desired, actual]}`) and writes the full desired + readback member lists to
   `verify-<plan>.json` in the work dir (`verify_path`); `copper_apply.verify_readback` is the same check offline.
   Apply refuses `grid_nm` below 5 (`GRID_TOO_FINE`): a finer grid cannot read a native write back exactly.
+- Library bundles refuse bare lengths (U4, H170): a short-form length such as `"x_size": 0.8` or `"0.8"` was read
+  as mm on footprints and on symbols alike, so a symbol pin `"length": 200` became 200 mm instead of the 200 mil of
+  Altium's schematic grid. Any number or unitless text in a length field is now `BARE_LENGTH`, naming the field
+  path (`R.primitives[3].x_size`); text goes through the one length parser (whole nm or `QUANTITY_PRECISION`;
+  `nm`/`um` accepted). Altium coordinates stay available as integers under a name that states them:
+  `*_internal` (the host's full form) or the new `*_coord`; a string or float there is refused. Symbol
+  coordinates that are not a whole nm in mil text are written as exact mm, so every pulled file reads back.
 - Board setup lengths (U3, H170): `etch board apply` refuses a bare number in every length of
   `<PcbDoc>.board-setup.json` (35 rule properties, `trace_width`/`trace_gap`, `copper_thickness`, dielectric
   `thickness`) with `BARE_LENGTH` naming the field (`rules[0].properties.gap (rule 'C')`) instead of reading it

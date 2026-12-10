@@ -188,7 +188,7 @@ def test_pad_stack_offsets_and_bottom_solder_mask_take_short_length_names():
     assert "offset_x_internal" not in back
 
 
-def test_lengths_take_mm_mil_in_and_old_integers_and_write_the_shortest_exact_mm():
+def test_lengths_take_units_or_coordinate_integers_and_write_the_shortest_exact_mm():
     rng = random.Random(23)
     values = [0, 1, -1, 2, 314961, 846457, 19685, 2147483647, -2147483648, 393701, 10000] + \
         [rng.randint(-50_000_000, 50_000_000) for _ in range(5000)]
@@ -198,12 +198,14 @@ def test_lengths_take_mm_mil_in_and_old_integers_and_write_the_shortest_exact_mm
     assert library_form.coords_to_mm(314961) == "0.8mm" and library_form.coords_to_mm(-1496063) == "-3.8mm"
     assert library_form.length_to_coords("31.5mil", "x") == 315000
     assert library_form.length_to_coords("0.1 in", "x") == 1000000
-    assert library_form.length_to_coords(0.8, "x") == 314961              # bare number = mm
-    track = {"kind": "track", "layer": "TopOverlay", "x1": "0mm", "y1": 0, "x2": "100mil", "y2_internal": 5, "width": "0.2mm"}
+    track = {"kind": "track", "layer": "TopOverlay", "x1": "0mm", "y1_coord": 0, "x2": "100mil", "y2_internal": 5,
+             "width": "0.2mm"}
     full = library_form.expand_primitive(track, "PcbLib")
     assert (full["x1_internal"], full["y1_internal"], full["x2_internal"], full["y2_internal"]) == (0, 0, 1000000, 5)
-    with pytest.raises(library_form.FormError):
-        library_form.expand_primitive({**track, "x1_internal": 3}, "PcbLib")   # both spellings
+    for extra in ({"x1_internal": 3}, {"x1_coord": 3}, {"y1": "0mm"}, {"y2": "0mm"}, {"y2_coord": 5}):
+        with pytest.raises(library_form.FormError) as error:
+            library_form.expand_primitive({**track, **extra}, "PcbLib")   # two spellings of one length
+        assert error.value.code == "FIELD_DUPLICATE"
     with pytest.raises(library_form.FormError):
         library_form.expand_primitive({**track, "width": "wide"}, "PcbLib")
 
@@ -282,7 +284,11 @@ def test_symbols_are_written_in_mil_and_read_in_any_unit():
     lengths = [value for p in symbol["primitives"] for key, value in p.items()
                if key in library_form.LENGTH_FIELDS and isinstance(value, str)]
     assert lengths and all(value.endswith("mil") for value in lengths)
-    assert library_form.coords_to_mil(2_000_000) == "200mil" and library_form.coords_to_mil(-25) == "-0.0025mil"
+    assert library_form.coords_to_mil(2_000_000) == "200mil" and library_form.coords_to_mil(-50) == "-0.005mil"
+    for odd in (-25, 1, 12345):   # not a whole nm in mil text: the shortest exact mm, which reads back exactly
+        text = library_form.coords_to_mil(odd)
+        assert text.endswith("mm") and library_form.expand_primitive({"kind": "pin", "length": text}, "SchLib")[
+            "length_internal"] == odd
     pin = {"kind": "pin", "designator": "1", "at": ["0mil", "-100mil"], "length": "200mil"}
     as_mm = {**pin, "at": ["0mm", "-2.54mm"], "length": "5.08mm"}
     as_in = {**pin, "at": ["0in", "-0.1in"], "length": "0.2in"}
@@ -310,8 +316,8 @@ def test_layers_are_written_with_altium_ui_names_and_both_spellings_read():
     layers = {p.get("layer") for r in short["resources"] for p in r["spec"]["primitives"] if p.get("layer")}
     assert layers and layers <= {"Top Layer", "Top Overlay", "Multi-Layer", "Mechanical 13", "Mechanical 15"}
     for spelling in ("Top Overlay", "TopOverlay", "top overlay", "TOP_OVERLAY"):
-        track = library_form.expand_primitive({"kind": "track", "layer": spelling, "x1": 0, "y1": 0, "x2": 1, "y2": 0,
-                                               "width": "0.2mm"}, "PcbLib")
+        track = library_form.expand_primitive({"kind": "track", "layer": spelling, "x1": "0mm", "y1": "0mm",
+                                               "x2": "1mm", "y2": "0mm", "width": "0.2mm"}, "PcbLib")
         assert track["layer"] == "TopOverlay"
     assert library_form.layer_id_name("Mechanical 15") == "Mechanical15" == library_form.layer_id_name("Mechanical15")
     assert library_form.layer_id_name("Multi-Layer") == "MultiLayer" and library_form.layer_ui_name("MidLayer3") == "Mid-Layer 3"
@@ -401,3 +407,38 @@ def test_pin_ieee_symbols_use_glyph_names_and_drop_no_symbol():
     assert library_form.expand_primitive({**short, "symbol_inner_edge": "active low input"}, "SchLib")["symbol_inner_edge"] == 4
     with pytest.raises(library_form.FormError):
         library_form.expand_primitive({**short, "symbol_inner": "Spiral"}, "SchLib")
+
+
+_BARE = (0.8, 200, "0.8", " 7 ")
+
+
+@pytest.mark.parametrize("lib", ["PcbLib", "SchLib"])
+@pytest.mark.parametrize("field", sorted(library_form.LENGTH_FIELDS))
+def test_a_bare_length_is_refused_with_its_field_path(lib, field):
+    """H170: no implied unit on any length, footprint or symbol (a symbol's bare 200 was 200 mm before)."""
+    for bare in _BARE:
+        for value in (bare, [bare, "1mm"]):
+            with pytest.raises(library_form.FormError) as error:
+                library_form.expand_primitive({"kind": "track", field: value}, lib, "R.primitives[3]")
+            assert error.value.code == "BARE_LENGTH" and f"R.primitives[3].{field}:" in str(error.value)
+    assert library_form.expand_primitive({"kind": "track", field: "100mil"}, lib)[field + "_internal"] == 1_000_000
+    assert library_form.expand_primitive({"kind": "track", field + "_coord": 7}, lib)[field + "_internal"] == 7
+
+
+@pytest.mark.parametrize(("value", "code"), [
+    ("31496", "LENGTH_SYNTAX"), ("0.8mm", "LENGTH_SYNTAX"), (0.5, "FLOAT_QUANTITY"), (True, "LENGTH_SYNTAX"),
+    (2**31, "LENGTH_OUT_OF_RANGE")])
+def test_coordinate_fields_take_integers_only(value, code):
+    for suffix in ("_internal", "_coord"):
+        with pytest.raises(library_form.FormError) as error:
+            library_form.expand_primitive({"kind": "pad", "x_size" + suffix: value}, "PcbLib", "P")
+        assert error.value.code == code and f"P.x_size{suffix}:" in str(error.value)
+
+
+@pytest.mark.parametrize(("value", "code"), [
+    ("0.8 cm", "LENGTH_UNIT_UNKNOWN"), ("wide", "LENGTH_SYNTAX"), ("0.0001mil", "QUANTITY_PRECISION"),
+    (None, "LENGTH_SYNTAX"), ("2km", "LENGTH_UNIT_UNKNOWN")])
+def test_length_text_is_exact_or_refused(value, code):
+    with pytest.raises(library_form.FormError) as error:
+        library_form.expand_primitive({"kind": "pad", "x_size": value}, "PcbLib")
+    assert error.value.code == code
