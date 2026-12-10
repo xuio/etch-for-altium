@@ -39,6 +39,19 @@ Entry = tuple[bool, "str | None", str]
 
 #: Explicit codes (checked before the families).
 CODES: dict[str, Entry] = {
+    # U04 device sheets (etch device-sheet list/plan/apply)
+    "DEVICE_SHEET_PROJECT_NOT_FOUND": (False, None, _FIX_INPUT),
+    "DEVICE_SHEET_HASH_INVALID": (False, None, _FIX_INPUT),
+    "DEVICE_SHEET_GEOMETRY_INVALID": (False, None, _FIX_INPUT),
+    "DEVICE_SHEET_NOT_FOUND": (False, None, _FIX_INPUT),
+    "DEVICE_SHEET_AMBIGUOUS": (False, None, _FIX_INPUT),
+    "DEVICE_SHEET_IN_PROJECT": (False, None, _STATE),
+    "DEVICE_SHEET_PLAN_SCHEMA": (False, None, _FIX_INPUT),
+    "DEVICE_SHEET_PLAN_HASH_MISMATCH": (False, None, _FIX_INPUT),
+    "DEVICE_SHEET_RECEIPT_MISMATCH": (False, None, _FIX_INPUT),
+    "DEVICE_SHEET_IF_HASH_MISMATCH": (False, "replan", ""),
+    "DEVICE_SHEET_PLAN_STALE": (False, "replan", ""),
+    "DEVICE_SHEET_CHANGED": (False, "replan", ""),
     "USER_STEP": (False, None, _USER),
     "DESIGN_FILE": (False, None, _USER),
     "READ_ONLY": (False, None, _USER),

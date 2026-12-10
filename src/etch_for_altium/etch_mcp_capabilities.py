@@ -1644,6 +1644,12 @@ VERBS: dict[str, dict] = {
                                  "out": "output-path", "page": "value", "pcb": "input-path"}),
     'reuse plan': _d('read', {"block": "input-path", "book": "input-path", "out": "output-path", "pcb": "input-path",
                               "placements": "input-path"}),
+    'device-sheet list': _d('read', {"project": "input-path"}),
+    'device-sheet plan': _d('read', {"at_nm": "value", "name": "value", "out": "output-path", "project": "input-path",
+                                     "sheet": "value", "size_nm": "value", "stable_id": "value", "target": "value",
+                                     "target_sha256": "value"}),
+    'device-sheet apply': _d('write-design', {"dry_run": "value", "if_hash": "value", "plan": "input-path",
+                                              "receipt": "value"}, restricted='device-sheet apply'),
     'reuse apply': _d('write-design', {
         "allow_locked": "value", "book": "input-path", "library": "input-path", "library_hashes": "input-path",
         "pcb": "value", "plan": "input-path", "project": "value", "target": "value", "template": "input-path",

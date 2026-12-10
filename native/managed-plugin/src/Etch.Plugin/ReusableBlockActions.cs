@@ -190,6 +190,10 @@ internal static partial class ReusableBlockActions
         fileName.SetState_UniqueId(spec.StableId + ":file");
         fileName.SetState_Text(spec.FileName);
         fileName.SetState_OverrideDisplayString(spec.FileName);
+        // U04: a device-sheet symbol references a read-only SchDoc from a device-sheet folder by file name;
+        // the public SDK marks it through the symbol type (SCH.TSheetSymbolType).
+        if (spec.Mode == "device-sheet")
+            symbol.SetState_SymbolType((int)AltiumEnum.Value<SCH.TSheetSymbolType>("eSheetSymbolType_DeviceSheet"));
         // The factory leaves both labels at the sheet origin. Place them the
         // way Altium's interactive placement does: name just above the top-left
         // corner, file name just below the bottom-left corner.
@@ -292,7 +296,7 @@ internal static partial class ReusableBlockActions
         JsonFields.Only(value, "schematic block instance", "stable_id", "mode", "name", "file_name", "at_nm", "size_nm", "parameters", "entries");
         var stableId = RequiredString(value, "stable_id");
         var mode = JsonFields.String(value, "mode") ?? "repeated-channel";
-        if (mode is not ("repeated-channel" or "explicit-instance" or "reusable-sheet"))
+        if (mode is not ("repeated-channel" or "explicit-instance" or "reusable-sheet" or "device-sheet"))
             throw new ApiException(400, "INVALID_BLOCK_MODE", mode);
         var at = Point(value, "at_nm");
         var size = Point(value, "size_nm");
