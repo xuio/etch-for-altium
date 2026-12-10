@@ -7,6 +7,14 @@ which always share one version number.
 
 ### Added
 
+- PCB-side reuse blocks (U02): `etch reuse pcb-plan` plans an etch reuse block's layout onto parts already on the
+  target board (block -> board designator map, net map, 0/90/180/270 rotation; schema `org.etch.reuse-pcb-plan`, sealed
+  `plan_sha256` bound to the target PcbDoc sha256) and `etch reuse pcb-apply` applies it through the hash-bound
+  `pcb.room.apply`, repours, verifies with `pcb.room.verify` and places silk. Apply needs `--receipt <plan_sha256>`,
+  takes `--if-hash` and `--dry-run`, and refuses with stable codes (`REUSE_PCB_PLAN_SCHEMA`, `REUSE_PLAN_HASH_MISMATCH`,
+  `REUSE_RECEIPT_MISMATCH`, `REUSE_IF_HASH_MISMATCH`, `REUSE_PLAN_STALE`, `REUSE_PCB_DESIGNATOR_MAP`,
+  `REUSE_PCB_COMPONENT_MISSING`, `REUSE_PCB_DESIGNATOR_REUSED`, `REUSE_VERIFY_FAILED`). Altium's own
+  `PCB:PlaceReuseBlock` places Workspace items and is not driven.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
