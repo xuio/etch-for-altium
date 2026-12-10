@@ -128,19 +128,10 @@ public static class NetEditRulesCore
     /// alone keeps their net, as the reconnect actions do.</summary>
     public static bool AddToNetMembers(bool hasUniqueId, bool inComponent, bool member) => !member && (hasUniqueId || inComponent);
 
-    /// <summary>The unique id minted for a re-netted primitive before its net is set, or null when it needs none (it has one
-    /// or belongs to a component). Live B11-FIX1: free copper without a unique id kept its geometry but lost the net on save
-    /// with SetState_Net alone, and net.AddPCBObject dropped it. With a minted id it takes the identified path (SetState_Net
-    /// plus net member), the one that persists for convert vias. Eight letters A-Z like AD26's own ids, drawn from
-    /// <paramref name="seed"/> (the caller passes fresh random bytes; the same seed gives the same id).</summary>
-    public static string? MintUniqueId(bool hasUniqueId, bool inComponent, byte[] seed)
-    {
-        if (hasUniqueId || inComponent) return null;
-        var hash = System.Security.Cryptography.SHA256.HashData(seed);
-        var chars = new char[8];
-        for (var i = 0; i < chars.Length; i++) chars[i] = (char)('A' + hash[i] % 26);
-        return new string(chars);
-    }
+    /// <summary>Whether a re-netted primitive is replaced by a replica that gets its net before board.AddPCBObject: free
+    /// copper without a unique id (outside components). Live B11-FIX1/FIX2: such copper lost its net on save with
+    /// SetState_Net alone and with a minted id plus net member, and net.AddPCBObject dropped it.</summary>
+    public static bool RecreateForNet(bool hasUniqueId, bool inComponent) => !hasUniqueId && !inComponent;
 
     /// <summary>Geometry of a free-copper shape id from the assign-copper-nets plan (<c>family@layer:x1,y1,x2,y2</c>, optional
     /// <c>#n</c> suffix); null for a unique-id key. Readback uses it when the key is gone after save/reopen (live NETEDIT5: a
