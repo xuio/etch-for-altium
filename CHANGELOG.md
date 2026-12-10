@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `pcb.rules.apply` writes Board Outline Clearance rules (B14): kind `board-outline-clearance`
+  (`eRule_BoardOutlineClearance`) with `gap_nm`, read back after close/reopen and pulled in the apply shape, so a
+  board-setup round trip keeps it; it was `RULE_KIND_UNSUPPORTED` before. The design header compiles the kind
+  without a register gap and `etch board` names it `BoardOutlineClearance`.
 - `etch lint SHEET.SchDoc` reports advisory layout rows (SCH-LINT2B) under the new report key `advisory`:
   designator/comment text over a part body, pin, wire or other text, overlapping part bodies, and texts with
   autoposition off. Each row carries kind, sheet, designators, location in mil and a fix hint. Advisory only:

@@ -58,6 +58,7 @@ RULE_KINDS = {
     "minimum-solder-mask-sliver": "MinimumSolderMaskSliver",
     "silk-to-solder-mask-clearance": "SilkToSolderMaskClearance", "silk-to-silk-clearance": "SilkToSilkClearance",
     "routing-via-style": "RoutingViaStyle", "plane-connect": "PowerPlaneConnectStyle", "plane-clearance": "PowerPlaneClearance",
+    "board-outline-clearance": "BoardOutlineClearance",
 }
 _KIND_KEYS = {re.sub(r"[^a-z0-9]", "", spelling.lower()): writer
               for writer, altium in RULE_KINDS.items() for spelling in (writer, altium, "eRule_" + altium)}
