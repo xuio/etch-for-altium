@@ -532,18 +532,22 @@ internal static class PcbActions
         }
     }
 
-    /// <summary>One pass over the board (census families) for PcbReportCore; no connectivity refresh, read-only.</summary>
+    /// <summary>One pass over the board (census families) for PcbReportCore, each pad with its copper island in its net
+    /// (PcbRoutingPathActions.PadIslands, B16-UNROUTED1); no connectivity refresh, read-only.</summary>
     private static List<PcbReportItem> ReportItems(PCB.IPCB_Board board)
     {
         var items = new List<PcbReportItem>();
         var bottom = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
-        foreach (var primitive in PcbRuleActions.Objects(board))
+        var objects = PcbRuleActions.Objects(board);
+        var islands = PcbRoutingPathActions.PadIslands(board, objects);
+        foreach (var primitive in objects)
         {
             var family = PcbCensusActions.Family(primitive);
             items.Add(family switch
             {
                 _ when PcbReportCore.IsVia(family) => new PcbReportItem(family, RoomActions.NetName(primitive), NativeUnits.CoordToNanometers(((PCB.IPCB_Via)primitive).GetState_HoleSize())),
-                "pad" => new PcbReportItem(family, RoomActions.NetName(primitive), NativeUnits.CoordToNanometers(((PCB.IPCB_Pad)primitive).GetState_HoleSize()), ((PCB.IPCB_Pad)primitive).GetState_Plated()),
+                "pad" => new PcbReportItem(family, RoomActions.NetName(primitive), NativeUnits.CoordToNanometers(((PCB.IPCB_Pad)primitive).GetState_HoleSize()), ((PCB.IPCB_Pad)primitive).GetState_Plated(),
+                    Island: islands.TryGetValue(primitive, out var island) ? island : null),
                 "component" => new PcbReportItem(family, null, Side: (int)primitive.Internal_GetState_Layer() == bottom ? "bottom" : "top"),
                 "net" => new PcbReportItem(family, ((PCB.IPCB_Net)primitive).GetState_Name()),
                 _ => new PcbReportItem(family, RoomActions.NetName(primitive))

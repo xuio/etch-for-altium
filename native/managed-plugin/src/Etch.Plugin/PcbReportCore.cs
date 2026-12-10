@@ -2,13 +2,17 @@ namespace Etch.Plugin;
 
 /// <summary>One board object as the PCB Reports data sees it: census family (pad, via, track, arc, component, net,
 /// connection, ...), net name (null when unconnected; for a net object its own name), drill hole size in nm (0 = no
-/// hole), plating, and component side (top | bottom, components only).</summary>
-internal sealed record PcbReportItem(string Family, string? Net, long HoleNm = 0, bool Plated = true, string? Side = null);
+/// hole), plating, component side (top | bottom, components only), and for a pad its copper island within its net (typed
+/// per-net connectivity: pads with the same island are joined by copper of that net; null = not computed).</summary>
+internal sealed record PcbReportItem(string Family, string? Net, long HoleNm = 0, bool Plated = true, string? Side = null, int? Island = null);
 
 /// <summary>Pure core of pcb.inspect report=&lt;name&gt;: the typed data behind AD26's PCB Reports menu commands
 /// Board Information (PCB:ReportBoardSpecs) and Netlist Status (PCB:ReportNetlistStatus). Output is ordinal-sorted and
-/// independent of iteration order. Unrouted connections are the board's connection (ratsnest) objects as they stand;
-/// the caller does not refresh connectivity (read-only).</summary>
+/// independent of iteration order. Unrouted connections per net (B16-UNROUTED1) are the larger of the board's connection
+/// (ratsnest) objects as they stand and the typed per-net count: distinct copper islands that hold a pad of the net, minus
+/// one. The board need not hold connection objects (live SL1 canary: a net unrouted to 0 tracks had none, before and
+/// after a connectivity refresh), so the typed count is what makes the report see an unrouted net; the caller does not
+/// refresh connectivity (read-only).</summary>
 internal static class PcbReportCore
 {
     internal static readonly string[] Names = ["board_information", "netlist_status"];
@@ -19,6 +23,27 @@ internal static class PcbReportCore
     /// fabrication/assembly testpoint flag "testpoint"). AD26's Board Information and Netlist Status count both as vias
     /// (B16-VIAS1: SL1 has 223 + 2 testpoint vias = 225, as pcb.holes.inspect and connectivity report).</summary>
     internal static bool IsVia(string family) => family is "via" or "testpoint";
+
+    /// <summary>What the counts mean, returned with both reports.</summary>
+    internal const string Definitions = "vias and the drill table include testpoint vias (census family testpoint); "
+        + "unrouted_connections per net = max(connection objects of the net, copper islands holding a pad of the net - 1); "
+        + "fully_routed = unrouted_connections 0";
+
+    /// <summary>Unrouted connections of one net: the larger of its connection objects and its pad islands minus one.</summary>
+    internal static int Unrouted(IEnumerable<PcbReportItem> own)
+    {
+        var connections = 0;
+        var islands = new HashSet<int>();
+        foreach (var item in own)
+            if (item.Family == "connection")
+                connections++;
+            else if (item.Family == "pad" && item.Island is { } island)
+                islands.Add(island);
+        return Math.Max(connections, Math.Max(islands.Count - 1, 0));
+    }
+
+    private static int UnroutedTotal(IReadOnlyList<PcbReportItem> items) =>
+        items.Where(item => item.Net is { Length: > 0 }).GroupBy(item => item.Net!, StringComparer.Ordinal).Sum(Unrouted);
 
     internal static Dictionary<string, object?> Build(string report, IReadOnlyList<PcbReportItem> items) => report switch
     {
@@ -74,7 +99,8 @@ internal static class PcbReportCore
             ["drill_table"] = drills,
             ["drill_hole_count"] = drills.Sum(row => (int)row["total"]!),
             ["net_count"] = NetNames(items).Count,
-            ["unrouted_connection_count"] = counts.GetValueOrDefault("connection")
+            ["unrouted_connection_count"] = UnroutedTotal(items),
+            ["definitions"] = Definitions
         };
     }
 
@@ -84,7 +110,7 @@ internal static class PcbReportCore
         var rows = NetNames(items).Select(name =>
         {
             var own = byNet[name].ToArray();
-            var unrouted = own.Count(item => item.Family == "connection");
+            var unrouted = Unrouted(own);
             return new Dictionary<string, object?>
             {
                 ["name"] = name,
@@ -102,6 +128,7 @@ internal static class PcbReportCore
             ["net_count"] = rows.Length,
             ["unrouted_connection_count"] = rows.Sum(row => (int)row["unrouted_connections"]!),
             ["nets_with_unrouted"] = rows.Count(row => !(bool)row["fully_routed"]!),
+            ["definitions"] = Definitions,
             ["nets"] = rows
         };
     }

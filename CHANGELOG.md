@@ -204,6 +204,10 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+- `pcb.inspect report=netlist_status|board_information` (B16-UNROUTED1): unrouted connections are counted per net from
+  typed copper connectivity (pad islands - 1) as well as connection objects, so a net with removed copper reads
+  unrouted and `fully_routed: false` (live SL1 canary: net CCLK unrouted to 0 tracks read 0); replies carry
+  `definitions` (via counts include testpoint vias).
 
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that

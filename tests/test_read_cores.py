@@ -140,3 +140,7 @@ def test_pcb_inspect_report_uses_the_tested_core():
     assert "ReportItems(board)" in body and "guard.Seal(" in body
     worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
     assert "PcbReportCore.cs" in worker
+    # B16-UNROUTED1: pads carry their copper island (typed per-net connectivity), not only connection objects.
+    items = source[source.index("private static List<PcbReportItem> ReportItems(PCB.IPCB_Board board)"):]
+    items = items[:items.index("\n    }\n")]
+    assert "PcbRoutingPathActions.PadIslands(board, objects)" in items and "Island: islands.TryGetValue(primitive" in items

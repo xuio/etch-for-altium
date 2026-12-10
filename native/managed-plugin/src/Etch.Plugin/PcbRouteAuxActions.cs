@@ -79,6 +79,45 @@ internal static partial class PcbRoutingPathActions
         return Enumerable.Range(0, items.Length).Select(Find).ToArray();
     }
 
+    /// <summary>B16-UNROUTED1: copper island of every netted pad (typed per-net connectivity for pcb.inspect
+    /// report=netlist_status, which counts islands holding a pad minus one as unrouted). Copper of one net that touches
+    /// (TouchNm) shares an island (pour children count as their polygon's net); through-hole pads and vias of an internal
+    /// plane's net also join one plane island. Read-only; pads that are not copper of a net are absent.</summary>
+    internal static Dictionary<PCB.IPCB_Primitive, int> PadIslands(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects)
+    {
+        var items = CopperOf(board, objects).Where(c => c.Net is { Length: > 0 }).Select(ItemOf).ToArray();
+        var planes = new HashSet<string>(PlaneNets(board), StringComparer.OrdinalIgnoreCase);
+        var parent = Enumerable.Range(0, items.Length).ToArray();
+        int Find(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
+        void Join(int x, int y) { x = Find(x); y = Find(y); if (x != y) parent[x] = y; }
+        foreach (var group in Enumerable.Range(0, items.Length).GroupBy(i => items[i].Net!, StringComparer.OrdinalIgnoreCase))
+        {
+            // Sweep by box min-x: a pair whose boxes are apart in x by more than TouchNm cannot touch.
+            var members = group.OrderBy(i => items[i].Box[0]).ToArray();
+            var plane = planes.Contains(group.Key);
+            int? planeIsland = null;
+            for (var x = 0; x < members.Length; x++)
+            {
+                var item = items[members[x]];
+                if (plane && item.AllLayers && item.Kind is "pad" or "via")
+                {
+                    if (planeIsland is { } anchor)
+                        Join(members[x], anchor);
+                    else
+                        planeIsland = members[x];
+                }
+                for (var y = x + 1; y < members.Length && items[members[y]].Box[0] <= item.Box[2] + (long)TouchNm; y++)
+                    if (Find(members[x]) != Find(members[y]) && Touch(item, items[members[y]]))
+                        Join(members[x], members[y]);
+            }
+        }
+        var islands = new Dictionary<PCB.IPCB_Primitive, int>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < items.Length; i++)
+            if (items[i].Kind == "pad")
+                islands[items[i].Primitive] = Find(i);
+        return islands;
+    }
+
     static object? DrcDeltaOf(JsonObject? before, JsonObject? after)
     {
         if (before is null || after is null)

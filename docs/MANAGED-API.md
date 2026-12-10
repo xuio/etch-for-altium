@@ -1567,8 +1567,13 @@ widen what a request may do.
   `vias`, `drill_table` (hole_size_nm, plated, pads, vias, total), `drill_hole_count`, `net_count`,
   `unrouted_connection_count`. Netlist status: per net `node_count` (pads), `vias`, `tracks`, `arcs`,
   `unrouted_connections`, `fully_routed`, plus totals. Every via count (and the drill table) includes testpoint vias,
-  which `primitive_counts` lists under census family `testpoint`, as AD26's Board Information does. Unrouted connections are the board's connection objects as they
-  stand (no connectivity refresh); read-only (source hash and modified flag unchanged). Unknown name: 400
+  which `primitive_counts` lists under census family `testpoint`, as AD26's Board Information does: via counts include
+  testpoint vias. Unrouted connections per net are the larger of the board's connection objects as they stand and the
+  typed count (copper islands that hold a pad of the net, minus one; touching copper of the net, pour children by their
+  polygon's net, through-hole pads and vias of an internal plane's net joined by the plane); `fully_routed` is false
+  when that count is above 0, and board information's total is the same sum (B16-UNROUTED1: a net unrouted to 0
+  tracks read 0 because the board held no connection object). Both reports carry `definitions`. No connectivity
+  refresh; read-only (source hash and modified flag unchanged). Unknown name: 400
   `PCB_REPORT_UNKNOWN`. Code complete, live proof pending. The other Reports entries stay with their own actions or
   are process-only file writers (BOM/Simple BOM/Project Reports, Measure*, Stackup Compatibility).
 - `pcb.inspect`: native layer-stack and design-rule readback, including

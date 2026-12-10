@@ -189,6 +189,31 @@ Case("pcb report: known names only", PcbReportCore.Known("board_information") &&
         && Report("board_information", Board().Reverse().ToArray()).ToJsonString() == Report("board_information", Board()).ToJsonString());
 }
 {
+    // B16-UNROUTED1 (live SL1 canary: net CCLK unrouted to 0 tracks, 2 pads, no connection object in the walk -> reported
+    // unrouted 0 / fully_routed true). Pads of one net on different copper islands are unrouted connections (islands - 1)
+    // even when the board holds no connection (ratsnest) object; connection objects still count when they say more.
+    PcbReportItem[] split =
+    [
+        new("net", "CCLK"), new("net", "GND"), new("net", "VCC"),
+        new("pad", "CCLK", Island: 7), new("pad", "CCLK", Island: 9),
+        new("pad", "GND", Island: 1), new("pad", "GND", Island: 1), new("pad", "GND", Island: 1), new("track", "GND"),
+        new("pad", "VCC", Island: 4), new("pad", "VCC", Island: 4), new("connection", "VCC"),
+    ];
+    var status = Report("netlist_status", split);
+    var rows = status["nets"]!.AsArray().Select(row => row!.AsObject()).ToDictionary(row => row["name"]!.GetValue<string>());
+    Case("pcb report: pads on separate copper islands are unrouted without connection objects",
+        rows["CCLK"]["unrouted_connections"]!.GetValue<int>() == 1 && !rows["CCLK"]["fully_routed"]!.GetValue<bool>()
+        && rows["GND"]["unrouted_connections"]!.GetValue<int>() == 0 && rows["GND"]["fully_routed"]!.GetValue<bool>()
+        && rows["VCC"]["unrouted_connections"]!.GetValue<int>() == 1 && !rows["VCC"]["fully_routed"]!.GetValue<bool>()
+        && status["unrouted_connection_count"]!.GetValue<int>() == 2 && status["nets_with_unrouted"]!.GetValue<int>() == 2, status.ToJsonString());
+    var info = Report("board_information", split);
+    Case("pcb report: board information unrouted total matches netlist status",
+        info["unrouted_connection_count"]!.GetValue<int>() == 2, info.ToJsonString());
+    Case("pcb report: both reports state via and unrouted definitions",
+        (info["definitions"]?.ToJsonString() ?? "").Contains("testpoint") && (status["definitions"]?.ToJsonString() ?? "").Contains("island"),
+        (info["definitions"]?.ToJsonString() ?? "none"));
+}
+{
     // B16-VIAS1 (live SL1: board_information vias 223, holes 225): a via with a testpoint flag is census family
     // "testpoint"; AD26's Board Information and Netlist Status count it as a via (and its hole in the drill table).
     var withTestpoint = Board().Append(new("testpoint", "GND", HoleNm: 300_000)).ToArray();
