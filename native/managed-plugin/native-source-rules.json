@@ -744,14 +744,43 @@
       "scope": "ApplyComponents",
       "patterns": [
         "\\.BeginModify\\(\\)",
-        "\\.SetState_Rotation\\(",
-        "\\.SetState_FlippedOnLayer\\(",
+        "\\bSetSideAndRotation\\(",
         "\\.SetState_XLocation\\(",
         "\\.SetState_YLocation\\(",
         "\\.EndModify\\(\\)"
       ],
-      "reason": "AD26 side and rotation setters rebuild the component transform and quantize its anchor, so rotation and FlippedOnLayer are written first and the declared X/Y anchor last, all inside BeginModify/EndModify; writing the anchor earlier saves a component that is off its declared position.",
-      "source": "607c8956b feat(altium): converge declared component placement"
+      "reason": "AD26 side and rotation setters rebuild the component transform and quantize its anchor, so side and rotation (PcbComponentSwapActions.SetSideAndRotation) are written first and the declared X/Y anchor last, all inside BeginModify/EndModify; writing the anchor earlier saves a component that is off its declared position.",
+      "source": "607c8956b feat(altium): converge declared component placement; DPCB-FLIP-FIX1 (side and rotation through SetSideAndRotation)"
+    },
+    {
+      "id": "pcb-component-native-flip-before-declared-rotation",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/PcbComponentSwapActions.cs"
+      ],
+      "scope": "SetSideAndRotation",
+      "patterns": [
+        "\\.FlipComponent\\(\\)",
+        "\\.SetState_Rotation\\("
+      ],
+      "reason": "Altium's native FlipComponent changes layer and mirror together and maps rotation t to 180 - t, so the declared rotation is written after the flip; writing it first leaves a bottom part at the wrong rotation (DPCB-FLIP1 live defect: side bottom read back 180 deg).",
+      "source": "DPCB-FLIP-FIX1 (claude/pcb-flip)"
+    },
+    {
+      "id": "pcb-swap-anchor-moved-after-side-and-rotation",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/PcbComponentSwapActions.cs"
+      ],
+      "scope": "SetPose",
+      "patterns": [
+        "\\.BeginModify\\(\\)",
+        "\\bSetSideAndRotation\\(",
+        "\\.MoveToXY\\(",
+        "\\.EndModify\\(\\)"
+      ],
+      "reason": "AD26 side and rotation setters rebuild the component transform and quantize its anchor, so swap apply writes side and rotation first and moves the anchor last with MoveToXY, all inside BeginModify/EndModify; moving earlier saves a swapped part off its partner's position.",
+      "source": "DPCB-FLIP-FIX1 (claude/pcb-flip)"
     },
     {
       "id": "pcb-component-rebuild-only-on-link-change",
