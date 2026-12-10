@@ -496,6 +496,9 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+- `design.pcb` apply with a managed layer stack (for example 2 layers to S-G-G-S) no longer rolls back with
+  `DESIGN_CONVERGENCE_FAILED` (`ADOPT_NOT_STORABLE` on `layer-stack`): the layer stack joins component and polygon as a
+  declared-ownership family. "managed" authorizes the write; the layers still compare by value after save.
 - `etch device-sheet apply` is routed to the bridge (it stopped with `AssertionError(device-sheet apply)`).
 
 - Generators (GEN-REGEN-3PASS): `scripts/generate_action_schemas.py` read `generated/action-params.json`, which
