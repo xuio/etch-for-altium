@@ -216,6 +216,7 @@ internal static class SheetDrawingBookActions
         planInput.Remove("expected_plan_hash");
         planInput.Remove("receipt_path");
         planInput.Remove("fault_after_page");
+        planInput.Remove("allowed_compile_warnings");   // apply-only: Plan refuses it (UNKNOWN_FIELD)
         var planned = JsonSerializer.SerializeToNode(Plan(JsonSerializer.SerializeToElement(planInput, JsonOptions.Default)), JsonOptions.Default)!.AsObject();
         var book = planned["plan"]!.AsObject();
         var actualPlanHash = book["content_hash"]!.GetValue<string>();

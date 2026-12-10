@@ -1,4 +1,5 @@
 """Sheet book: project save, template refusals, rollback receipt path, hierarchy scope, allowed compile warnings."""
+import re
 from pathlib import Path
 
 BOOK = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/SheetDrawingBookActions.cs").read_text()
@@ -88,3 +89,17 @@ def test_component_designator_strips_only_a_part_suffix_after_a_number():
     assert [_component(d) for d in ("U1A", "U12BC", "U1", "LED", "J3a")] == ["U1", "U12", None, None, "J3"]
     core = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.ProviderData/SheetDrawingBookNetlistCore.cs").read_text()
     assert "char.IsAsciiLetter(designator[end - 1])" in core and "char.IsAsciiDigit(designator[end - 1])" in core
+
+
+def test_apply_replans_without_the_apply_only_fields():
+    # Apply re-runs Plan on its own params; Plan refuses apply-only fields (UNKNOWN_FIELD), so each must be removed
+    # first. B7: `sheets apply --allow-warning` died at plan with UNKNOWN_FIELD allowed_compile_warnings.
+    head = APPLY[:APPLY.index("var planned = JsonSerializer.SerializeToNode(Plan(")]
+    only = BOOK[BOOK.index('JsonFields.Only(parameters, "schematic.sheet_book.apply params"'):]
+    apply_fields = set(re.findall(r'"([a-z_]+)"', only[:only.index(");")]))
+    plan = BOOK[BOOK.index('JsonFields.Only(parameters, "schematic.sheet_book.plan params"'):]
+    plan_fields = set(re.findall(r'"([a-z_]+)"', plan[:plan.index(");")]))
+    apply_only = apply_fields - plan_fields
+    assert "allowed_compile_warnings" in apply_only
+    for field in sorted(apply_only):
+        assert f'planInput.Remove("{field}");' in head, field

@@ -375,6 +375,10 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+- `schematic.sheet_book.apply` with `allowed_compile_warnings` (CLI `etch sheets apply --allow-warning`) no longer
+  fails `400 UNKNOWN_FIELD` at its internal re-plan: apply now removes the apply-only field before it calls the plan,
+  as it already did for `expected_plan_hash`, `receipt_path` and `fault_after_page`. The plan request from the CLI
+  never carries the field.
 - `etch device-sheet apply` is routed to the bridge (it stopped with `AssertionError(device-sheet apply)`).
 
 - Generators (GEN-REGEN-3PASS): `scripts/generate_action_schemas.py` read `generated/action-params.json`, which
