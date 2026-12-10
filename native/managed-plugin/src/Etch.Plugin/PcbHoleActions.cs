@@ -49,9 +49,14 @@ internal static partial class PcbHoleActions
 
     internal static object ViaTypesApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.via_types.apply params", "path", "create", "from_used", "from_used_kind", "assign", "expected_sha256");
+        JsonFields.Only(parameters, "pcb.via_types.apply params", "path", "create", "from_used", "from_used_kind", "assign", "expected_sha256", "fault_after");
+        // Test-only rollback canary: "save" raises VIA_TYPES_FORCED_FAULT after the native save/reopen, before readback.
+        var fault = JsonFields.String(parameters, "fault_after");
+        if (fault is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after must be save.", new { field = "fault_after", value = fault });
         return ApplyCore(client, parameters, "VIA_TYPES", ComputeViaTypes, WriteViaTypes, ViaTypeReport,
-            "AD26 IPCB_Board2.CreateDrillLayerPair + IPCB_DrillLayerPairManager.Add (type, substacks), IPCB_ViaHelper.SetState_LowLayer/HighLayer; safe-save/close/reopen, re-plan to empty");
+            "AD26 IPCB_Board2.CreateDrillLayerPair + IPCB_DrillLayerPairManager.Add (type, substacks), IPCB_ViaHelper.SetState_LowLayer/HighLayer; safe-save/close/reopen, re-plan to empty",
+            faultAfter: fault);
     }
 
     static object ViaTypeReport(PCB.IPCB_Board board)
@@ -91,8 +96,9 @@ internal static partial class PcbHoleActions
         var changes = new List<Change>();
         var blockers = new List<string>();
         var existing = PcbDrillActions.Read(board);
-        var typeKeys = existing.Select(pair => TypeKey(pair.StartLayer, pair.StopLayer, pair.Kind)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var planned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Requested names (e.g. TopLayer) are matched by the board's own names (Top Layer), as the drill pairs report them.
+        string BoardName(string name) => RoomActions.StackLayerName(board, name);
+        var requested = new List<(string Start, string Stop, string Kind)>();
         foreach (var spec in Items(parameters, "create"))
         {
             JsonFields.Only(spec, "via type", "start_layer", "stop_layer", "kind");
@@ -103,9 +109,13 @@ internal static partial class PcbHoleActions
                 throw new ApiException(400, "VIA_TYPE_KIND_INVALID", kind);
             CheckLayer(board, start, blockers);
             CheckLayer(board, stop, blockers);
-            var key = TypeKey(start, stop, kind);
-            if (!typeKeys.Contains(key) && planned.Add(key))
-                changes.Add(new("create_type", SpanKey(start, stop), new { start_layer = start, stop_layer = stop, kind }));
+            requested.Add((start, stop, kind));
+        }
+        var planned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var create in Etch.ProviderData.ViaTypePlanCore.Creates(existing.Select(pair => (pair.StartLayer, pair.StopLayer, pair.Kind)), requested, BoardName))
+        {
+            planned.Add(create.Key + "|" + create.Kind);
+            changes.Add(new("create_type", create.Key, new { start_layer = create.StartLayer, stop_layer = create.StopLayer, kind = create.Kind }));
         }
         if (JsonFields.Bool(parameters, "from_used", false))
         {
@@ -131,6 +141,7 @@ internal static partial class PcbHoleActions
             var stop = PcbTopologyActions.Required(spec, "stop_layer");
             CheckLayer(board, start, blockers);
             CheckLayer(board, stop, blockers);
+            (start, stop) = (BoardName(start), BoardName(stop));
             if (!available.Contains(SpanKey(start, stop)))
                 blockers.Add($"VIA_TYPE_MISSING {SpanKey(start, stop)}: create the via type first (create or from_used).");
             var selected = SelectVias(board, spec);
@@ -494,7 +505,7 @@ internal static partial class PcbHoleActions
 
     static object ApplyCore(IClient client, JsonElement parameters, string code, Func<PCB.IPCB_Board, JsonElement, Plan> compute,
         Action<PcbTopologyActions.Context, Plan> write, Func<PCB.IPCB_Board, object> report, string authority,
-        bool drcGuard = false, bool repourPours = false, Func<object>? extras = null, bool reportOnMismatch = false)
+        bool drcGuard = false, bool repourPours = false, Func<object>? extras = null, bool reportOnMismatch = false, string? faultAfter = null)
     {
         var context = PcbTopologyActions.Open(client, parameters, true);
         var expected = PcbTopologyActions.Required(parameters, "expected_sha256");
@@ -528,6 +539,8 @@ internal static partial class PcbHoleActions
             // Opt-in: the in-memory state before the save, so a readback mismatch shows whether the write or the save lost it.
             var inMemory = reportOnMismatch ? report(context.Board) : null;
             PcbTopologyActions.SaveReopen(client, context);
+            if (faultAfter == "save")
+                throw new ApiException(422, code + "_FORCED_FAULT", "Forced rollback canary after the native save.");
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var after = compute(reopened, parameters);
             if (after.Changes.Length != 0 || after.Blockers.Length != 0)
@@ -566,7 +579,7 @@ internal static partial class PcbHoleActions
                 authority
             };
         }
-        catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_" + code + "_ROLLED_BACK"); throw; }
+        catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_" + code + "_ROLLED_BACK", expected); throw; }
     }
 
     static object Json(Change change) => new { op = change.Op, target = change.Target, detail = change.Detail };

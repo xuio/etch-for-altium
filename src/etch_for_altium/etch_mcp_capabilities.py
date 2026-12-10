@@ -743,8 +743,8 @@ ACTIONS: dict[str, dict] = {
     'pcb.grids.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.holes.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.via_types.apply': _d('write-design', {
-        "assign": "value", "create": "value", "expected_sha256": "handle", "from_used": "value",
-        "from_used_kind": "value", "path": "design-doc",
+        "assign": "value", "create": "value", "expected_sha256": "handle", "fault_after": "test-only",
+        "from_used": "value", "from_used_kind": "value", "path": "design-doc",
     }),
     'pcb.via_types.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.padvia_links.inspect': _d('read', {"artifact_path": "output-path", "limit": "value", "path": "design-doc"}),

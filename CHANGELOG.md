@@ -12,6 +12,11 @@ which always share one version number.
   after (`DBLIB_MUTATED_FILE`); SVNDbLib (`DBLIB_SVN_REFUSED`) and Workspace/vault (`DBLIB_VAULT_REFUSED`) refused.
   The mapping has no public setter, so creating a mapped DbLib stays out of scope.
 
+- `pcb.via_types.apply` takes the test-only `fault_after: "save"` (VIA-TYPES-FAULT): after the native save/reopen it
+  raises `VIA_TYPES_FORCED_FAULT` and rolls back to the backup, answering `422 PCB_VIA_TYPES_ROLLED_BACK` with a
+  `rollback` receipt (`expected_sha256`, `restored_sha256`, `byte_exact`). Any other value is `400
+  INVALID_FIELD_VALUE`. Every hash-bound PCB hole/via apply (via types, counterholes) now checks that the restored
+  file hashes to `expected_sha256`; a mismatch is `500 ROLLBACK_FAILED` instead of a clean rollback.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
@@ -233,6 +238,10 @@ which always share one version number.
   listed harness document or the target itself is missing on disk, instead of letting the native call fail "same key".
   The `harness.document.create` rollback closes the new document through Altium before deleting it and keeps the file
   while Altium still lists it, so etch no longer creates the stale entry itself.
+- `pcb.via_types.plan` / `.apply` match a requested via type with the board's existing drill pairs by the board's own
+  layer names, in either layer order (VIA-TYPE-NAME-MATCH): `TopLayer` -> `BottomLayer` on a board that already has
+  the regular `Top Layer` -> `Bottom Layer` type now plans 0 changes instead of a create that could never read back.
+  Creates and `assign` spans carry the board's layer names.
 - `pcb.drill_pairs.apply` replace mode refuses, before the backup, to drop a drill pair that vias still use
   (DRILL-PAIR-REMOVE-USED): `409 DRILL_PAIR_IN_USE` lists each such pair and its `via_count`. AD26 re-creates the
   pair of every used span on save, so the removal used to fail only at readback (`DRILL_PAIR_READBACK_MISMATCH`,
