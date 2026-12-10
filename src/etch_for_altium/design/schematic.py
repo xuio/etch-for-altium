@@ -8,7 +8,8 @@ wire vertex). Altium's compile stays the authority on connectivity.
 - ``pins(target, at, rot, mirror)`` (Q1): sheet-absolute pin ends, pin names, body box and attached-text anchors
   from the bound SchLib bundle (an IR-2B ``Symbol``). Pin end = pin ``at`` + ``length`` along ``orientation``
   (the electrical end, as PinTerminalActions.ElectricalEndpoint reads it in Altium); ``mirrored`` is an X flip
-  applied before the counter-clockwise rotation (SHEET-DRAWING-PLAN-SPEC.md section d).
+  applied after the counter-clockwise rotation, as Altium places parts (SCH-LINT1B native readback;
+  SHEET-DRAWING-PLAN-SPEC.md section d).
 - ``Sheet.wire(from_=, via=[...], to=)`` (G2): resolves pin ends, refuses bad geometry with named findings,
   inserts the T vertex on a wire it ends on and emits a junction only at a three-arm T.
 - ``Sheet.attach(kind, pin, ...)`` (G3): net label, power port, port or no-ERC marker at a pin end with its stub.
@@ -129,10 +130,12 @@ def _rotation(rot: Any) -> int:
 
 
 def _xform(x: int, y: int, rot: int, mirror: bool) -> Point:
-    """Symbol frame -> rotated frame: X flip first (mirrored), then counter-clockwise rotation."""
-    if mirror:
-        x = -x
-    return {0: (x, y), 90: (-y, x), 180: (-x, -y), 270: (y, -x)}[rot]
+    """Symbol frame -> placed frame as Altium does it: counter-clockwise rotation first, then X flip (mirrored).
+
+    A mirrored rot 90 part is therefore NOT a flip-then-rotate rot 90 part (that equals Altium's mirrored rot 270);
+    SCH-LINT1B read 80/80 native pin ends that fit this order."""
+    tx, ty = {0: (x, y), 90: (-y, x), 180: (-x, -y), 270: (y, -x)}[rot]
+    return (-tx, ty) if mirror else (tx, ty)
 
 
 def _xdir(orientation: int, rot: int, mirror: bool) -> int:

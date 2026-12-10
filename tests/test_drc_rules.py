@@ -220,3 +220,25 @@ def test_rules_and_length_flags_conflict(tmp_path):
     cp, xp = write(tmp_path, clean_nets(), CLEAN_PADS)
     with pytest.raises(copper_check.CopperCheckError, match="--drc-options"):
         copper_check.check_files([cp], [xp], drc_options=drc_reply(tmp_path, [0]))
+
+
+def test_inpolygon_scope_is_a_known_leaf_in_the_lenient_parse():
+    with pytest.raises(Unsupported):
+        parse_scope("InPolygon")
+    node = parse_scope("InPolygon", True)
+    assert drc_rules.tri(node, {"in_polygon": False}) is False and drc_rules.tri(node, {"in_polygon": True}) is True
+    assert drc_rules.tri(node, {"net": "A"}) is None  # not told: may match
+
+
+def test_inpolygon_clearance_rule_leaves_non_polygon_objects_to_the_next_rule(tmp_path):
+    nets = {"A": [tr((0, 0), (5, 0))], "B": [tr((2, 2), (2, 0.3)), tr((2, 0.3), (3, 0.3)), tr((3, 0.3), (3, 2))]}
+    pads = [pad("A1", "A", 0, 0), pad("A2", "A", 5, 0), pad("B1", "B", 2, 2), pad("B2", "B", 3, 2)]
+    records = [rec("Clearance", "PolygonClearance", "InPolygon", priority=1, GAP="0.25mm"),
+               rec("Clearance", "Clearance", priority=2, GAP="0.15mm")] + BASE[1:]
+    v = run(tmp_path, nets, pads, records, out=str(tmp_path / "all.json"))
+    rows = [r for r in json.loads((tmp_path / "all.json").read_text())["rows"] if r["class"] == "Clearance"]
+    assert rows and {r["rule"] for r in rows} == {"Clearance"} and {r["required_mm"] for r in rows} == {0.15}
+    assert [r["rule"] for r in v["coverage"]["native_only"]] == ["PolygonClearance"]
+    nets["B"] = [dict(t, owner="polygon") for t in nets["B"]]  # pour strokes: InPolygon may judge them, native
+    v = run(tmp_path, nets, pads, records)
+    assert "Clearance" not in v["counts"]

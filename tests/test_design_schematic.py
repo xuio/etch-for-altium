@@ -4,7 +4,8 @@ Evidence for the rotation math: no Altium pin-end readback exists for BENCH1 (co
 coordinates), so the check is the applied BENCH1 book: every pin of expected_netlist.json, placed with the book's
 symbol at/rotation/mirror, must end on a contact point of that sheet (sheet-geometry.json, extracted from the same
 book, sha 9832c337...). BENCH1 uses rotation 0/90/270 and no mirror; mirror and 180 rest on the hand-computed
-cases below (mirror = X flip before the counter-clockwise rotation, SHEET-DRAWING-PLAN-SPEC.md section d).
+cases below and on the native LDO table (SCH-LINT1B: Altium rotates counter-clockwise first, then flips X;
+SHEET-DRAWING-PLAN-SPEC.md section d).
 """
 from __future__ import annotations
 
@@ -60,9 +61,9 @@ HAND = {
     (180, False): (M(700, 1000), 180, M(1000, 800), 270),
     (270, False): (M(1000, 700), 270, M(1200, 1000), 0),
     (0, True): (M(700, 1000), 180, M(1000, 1200), 90),
-    (90, True): (M(1000, 700), 270, M(800, 1000), 180),
+    (90, True): (M(1000, 1300), 90, M(1200, 1000), 0),
     (180, True): (M(1300, 1000), 0, M(1000, 800), 270),
-    (270, True): (M(1000, 1300), 90, M(1200, 1000), 0),
+    (270, True): (M(1000, 700), 270, M(800, 1000), 180),
 }
 
 
@@ -73,6 +74,40 @@ def test_pins_rotation_and_mirror_hand_cases(rot, mirror):
     assert (placed.pin(1).end, placed.pin(1).direction) == (e1, d1)
     assert (placed.pin("2").end, placed.pin("2").direction) == (e2, d2)
     assert placed.pin(1).name == "A" and placed.pin(2).name == "B"
+
+
+def _ldo() -> Symbol:
+    """The Bench1 LDO as Altium reads it back at rot 0: pins 1/3/2 at x 0 pointing left, 5/4 at x 900 pointing
+    right, length 200 mil."""
+    prims = [{"kind": "pin", "designator": d, "name": d, "at": [f"{x}mil", f"{y}mil"], "length": "200mil",
+              "orientation": f"{o} Degrees"}
+             for d, x, y, o in (("1", 0, -100, 180), ("3", 0, -300, 180), ("2", 0, -500, 180),
+                                ("5", 900, -100, 0), ("4", 900, -300, 0))]
+    return Symbol(Library("Bench1", "SchLib"), "LDO", {"primitives": prims})
+
+
+# Native truth (SCH-LINT1B, par5 schematic.pin.terminal.hunt job 0ace7fa7, UB1..UB4M): (rot, mirror) ->
+# electrical ends of pins 1, 3, 2, 5, 4 in mil from the part origin, then the direction of pins 1/3/2 and 5/4.
+LDO_NATIVE = {
+    (0, False): ([(-200, -100), (-200, -300), (-200, -500), (1100, -100), (1100, -300)], 180, 0),
+    (90, False): ([(100, -200), (300, -200), (500, -200), (100, 1100), (300, 1100)], 270, 90),
+    (180, False): ([(200, 100), (200, 300), (200, 500), (-1100, 100), (-1100, 300)], 0, 180),
+    (270, False): ([(-100, 200), (-300, 200), (-500, 200), (-100, -1100), (-300, -1100)], 90, 270),
+    (0, True): ([(200, -100), (200, -300), (200, -500), (-1100, -100), (-1100, -300)], 0, 180),
+    (90, True): ([(-100, -200), (-300, -200), (-500, -200), (-100, 1100), (-300, 1100)], 270, 90),
+    (180, True): ([(-200, 100), (-200, 300), (-200, 500), (1100, 100), (1100, 300)], 180, 0),
+    (270, True): ([(100, 200), (300, 200), (500, 200), (100, -1100), (300, -1100)], 90, 270),
+}
+
+
+@pytest.mark.parametrize("rot,mirror", sorted(LDO_NATIVE))
+def test_pins_match_altium_native_ldo_readback(rot, mirror):
+    """Mirrored parts: Altium rotates first, then flips X (a mirrored rot 90 part is not etch's old rot 270)."""
+    placed = pins(_ldo(), T(2000, 3000), rot, mirror)
+    ends, d_left, d_right = LDO_NATIVE[(rot, mirror)]
+    got = [placed.pin(d).end for d in ("1", "3", "2", "5", "4")]
+    assert got == [M(2000 + x, 3000 + y) for x, y in ends]
+    assert [placed.pin(d).direction for d in ("1", "3", "2", "5", "4")] == [d_left] * 3 + [d_right] * 2
 
 
 def test_pins_body_box_and_text_anchor():
