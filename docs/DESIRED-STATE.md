@@ -72,7 +72,13 @@ overrides the location.
   `"moved": [{"from", "to"}]` into `<board>.pours.json`, and
   `etch board place --pours` re-addresses the state row from `from` to `to`
   (same fingerprint; reported as `pours.move`, "N pour moved (state only)")
-  before any plan, so the pour binds to its row instead of create + remove.
+  so the pour binds to its row instead of create + remove.
+  The move is shown in the plan and written only by apply (POUR-MOVED2,
+  Terraform parity): `--dry-run` lists "N pour moved (state only)" beside
+  the board plan and leaves the state file unchanged; apply writes the
+  move (upload guarded by the expected state hash) in the same run as its
+  board ops, re-plans against the moved state, applies, and moves the rows
+  back if that re-plan or apply fails. The apply summary keeps `pours.move`.
   The move itself writes nothing to the board (a changed pour name is still
   the normal name update); with the block kept, the next run is a no-op.
   Refused: `from` still declared (`POUR_MOVED_DECLARED`), `to` not declared

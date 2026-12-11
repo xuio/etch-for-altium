@@ -432,3 +432,51 @@ def test_pour_moved1_place_renamed_pour_with_moved_is_state_only(tmp_path):
     # no-op (test_pour_moved1_rename_with_moved_is_one_move_and_no_create_or_remove)
     assert "move_state" not in [c[0] for c in host.calls] and again["pours"]["move"] == []
     assert again["pours"]["create"] == again["pours"]["remove"] == []
+
+
+def _renamed_with_moved(tmp_path, host):
+    """Apply the stub board, then rename its pour GND_BOTTOM -> GND_MAIN (address and name) with a moved block."""
+    from etch_for_altium.design.pours import pour_address
+    _data, pours = _pour_bundle_and_file(tmp_path, observed_pour=True)
+    etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours)
+    doc = json.loads(pours.read_text())
+    doc["polygons"][0]["address"] = doc["polygon_manager"]["order"][0] = pour_address("GND_MAIN")
+    doc["polygons"][0]["spec"]["name"] = "GND_MAIN"
+    doc["moved"] = [{"from": pour_address("GND_BOTTOM"), "to": pour_address("GND_MAIN"), "from_name": "GND_BOTTOM", "to_name": "GND_MAIN"}]
+    moved = tmp_path / "Renamed.pours.json"
+    moved.write_text(json.dumps(doc))
+    host.calls.clear()
+    return moved, pour_address
+
+
+def test_pour_moved2_dry_run_lists_the_move_beside_the_plan_and_writes_no_state(tmp_path):
+    host = Host(_pour_bundle_and_file(tmp_path, observed_pour=True)[0])
+    moved, pour_address = _renamed_with_moved(tmp_path, host)
+    owned = set(host.owned_pours)
+    dry = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved, dry_run=True)
+    assert [c[0] for c in host.calls] == ["pull", "owned", "plan"] and host.owned_pours == owned
+    assert dry["pours"]["move"] == ["GND_BOTTOM -> GND_MAIN"] and "state_moved" not in dry
+    assert etch_board_place.format_place(dry)[0].startswith("would change: 1 pour moved (state only)")
+
+
+def test_pour_moved2_apply_writes_the_move_behind_the_plan_then_replans(tmp_path):
+    host = Host(_pour_bundle_and_file(tmp_path, observed_pour=True)[0])
+    moved, pour_address = _renamed_with_moved(tmp_path, host)
+    summary = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved)
+    assert [c[0] for c in host.calls] == ["pull", "owned", "plan", "move_state", "plan", "apply"]
+    assert summary["state_moved"] == "sha256:moved" and summary["applied"] and summary["pours"]["move"] == ["GND_BOTTOM -> GND_MAIN"]
+    assert pour_address("GND_MAIN") in host.owned_pours and pour_address("GND_BOTTOM") not in host.owned_pours
+
+
+def test_pour_moved2_failed_apply_moves_the_state_back(tmp_path):
+    host = Host(_pour_bundle_and_file(tmp_path, observed_pour=True)[0])
+    moved, pour_address = _renamed_with_moved(tmp_path, host)
+    owned = set(host.owned_pours)
+    def boom(*_args):
+        host.calls.append(("apply", None))
+        raise RuntimeError("DESIGN_PLAN_STALE")
+    host.apply = boom
+    with pytest.raises(RuntimeError, match="DESIGN_PLAN_STALE"):
+        etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved)
+    assert [c[0] for c in host.calls] == ["pull", "owned", "plan", "move_state", "plan", "apply", "move_state"]
+    assert host.owned_pours == owned

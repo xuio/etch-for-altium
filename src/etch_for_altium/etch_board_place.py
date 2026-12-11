@@ -47,6 +47,7 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
                                "pours": {"create": [], "update": [], "adopt": [], "remove": [], "move": []}, "pour_order_changed": False,
                                "plan": None, "applied": False}
     desired = copy.deepcopy(collections)
+    state_moves: list[dict[str, str]] = []
     if declared_moves is not None:
         bound = bind_declared(collections, declared_moves)
         if bound["moves"]:
@@ -68,24 +69,37 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
         labels = {(m["from"], m["to"]): f"{m.get('from_name', m['from'])} -> {m.get('to_name', m['to'])}"
                   for m in declared_pours.get("moved") or []}
         summary["pours"]["move"] = [labels.get((m["from"], m["to"]), f"{m['from']} -> {m['to']}") for m in bound["moved"]]
-        if bound["moved"] and not dry_run:
-            # POUR-MOVED1: the move is state only (no board write); it lands before any plan so an update of the
-            # moved pour refreshes its row at the new address.
-            summary["state_moved"] = host.move_state(native_pcb, bound["moved"])
+        state_moves = bound["moved"]
     if not (summary["moves"] or summary["pour_order_changed"]
             or any(summary[key][action] for key in ("rooms", "classes", "pours") for action in ("create", "update"))
             or summary["pours"]["adopt"] or summary["pours"]["remove"]):
         if summary["pours"]["move"]:
-            log("moved: " + ", ".join(summary["pours"]["move"]) + " (state only)")
+            log(("would move: " if dry_run else "moved: ") + ", ".join(summary["pours"]["move"]) + " (state only)")
+            if not dry_run:
+                summary["state_moved"] = host.move_state(native_pcb, state_moves)
             summary["applied"] = not dry_run
             return summary
         log("placement, rooms and pours already match")
         return summary
     summary["plan"] = host.plan(native_pcb, desired)
     log(f"planned: {summary['plan'].get('plan_id', summary['plan'].get('plan_hash'))}")
+    if summary["pours"]["move"]:
+        log("moved (state only, written by apply): " + ", ".join(summary["pours"]["move"]))
     if dry_run:
         return summary
-    summary["receipt"] = host.apply(native_pcb, desired, summary["plan"])
+    if state_moves:
+        # POUR-MOVED2 (Terraform parity): the plan above shows the move and writes nothing; apply writes the state
+        # move (expected-hash guarded) in the same run as its board ops, re-plans against the moved state (the
+        # plan binds the state serial) and moves the rows back if the re-plan or the apply fails.
+        summary["state_moved"] = host.move_state(native_pcb, state_moves)
+        try:
+            summary["plan"] = host.plan(native_pcb, desired)
+            summary["receipt"] = host.apply(native_pcb, desired, summary["plan"])
+        except BaseException:
+            host.move_state(native_pcb, [{"from": m["to"], "to": m["from"]} for m in state_moves])
+            raise
+    else:
+        summary["receipt"] = host.apply(native_pcb, desired, summary["plan"])
     summary["applied"] = True
     return summary
 

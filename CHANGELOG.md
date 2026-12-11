@@ -54,6 +54,9 @@ which always share one version number.
   `<board>.pours.json`): `etch board place --pours` re-addresses the pour's project-state row (same fingerprint, state
   only, no board write for the move) instead of create + remove; refusals `POUR_MOVED_DECLARED`, `POUR_MOVED_UNKNOWN`,
   `POUR_MOVED_CONFLICT`, `POUR_MOVED_INVALID` (POUR-MOVED1).
+- Pours: a `moved` block is shown in the plan and written only by apply (POUR-MOVED2): `--dry-run` lists the move and
+  leaves the project state unchanged; apply writes the move in the same run as its board ops (expected-hash guarded),
+  re-plans against the moved state and moves the rows back when the re-plan or apply fails.
 
 - Pour rows bind by fingerprint everywhere (POUR-WRITE1G/1H): `project_state.bind_polygons` (C# `ProjectStateCore.BindPolygons`)
   binds each pulled pour to one state row, fingerprint first, then address; the overlay, `bind_pours(owned=<rows>)` and
