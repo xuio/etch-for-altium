@@ -92,5 +92,9 @@ def board() -> dict:
 
 
 if __name__ == "__main__":
-    OUT.write_text(json.dumps(board(), indent=1))
+    out = board()
+    # The `routing` block is scripts/route_mixsig_board.py's output (a second stage over this file): keep it.
+    if OUT.exists() and "routing" in (prior := json.loads(OUT.read_text())):
+        out["routing"] = prior["routing"]
+    OUT.write_text(json.dumps(out, indent=1))
     print(len(PLACE), "parts")
