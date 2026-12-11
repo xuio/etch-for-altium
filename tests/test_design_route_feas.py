@@ -204,3 +204,44 @@ def test_object_keys_survive_removing_another_object():
     b = route_feasibility(ctx, [_bridge(10_000_000)])["edges"][0]
     assert a["wall"] == ["N2 track 1"] and b["wall"] == ["N2 track 0"]
     assert a["wall_keys"] == b["wall_keys"] == [f"N2 track {BOTTOM} 10.000,0.000>10.000,10.000"]
+
+
+def _sites(rep, pad):
+    return next(r for r in rep["via_sites"] if r["pad"] == pad)
+
+
+def test_via_sites_use_board_frame_pad_size_of_a_rotated_pad():
+    """A pad turned 90 degrees: the context's size_x / size_y are already in board orientation (0.4 wide, 1.6 tall).
+    A via whose hole clears the pad sits 0.4 mm west / east; swapping the sizes (BENCH1R-4O's tool bug) would put
+    the nearest site 0.4 mm north / south instead."""
+    ctx = _ctx([("R.1", "N1", 10, 5, 0.4, 1.6), ("S.1", "N1", 17, 5, 1, 1)])
+    ctx["pads"]["rows"][0][7] = 90
+    s = _sites(route_feasibility(ctx, edges=[("N1", "R.1", "S.1")]), "R.1")
+    assert s["code"] == "ROUTE_FEAS_VIA_SITES" and s["count"] > 0
+    assert (s["via_d_mm"], s["hole_mm"]) == (0.6, 0.3)
+    assert s["nearest_mm"] == [9.6, 5.0] and s["nearest_dist_mm"] == pytest.approx(0.4)
+    assert s["contact"] == ["R.1"]  # the annulus overlaps its own pad: allowed
+
+
+def test_via_site_touching_an_own_net_pad_is_legal():
+    """P.1 is boxed in by other-net keepouts; the only free row lies between P.1 and the own-net pad T.1, where the
+    via annulus touches both pads (holes outside them). Contact with own-net pads is allowed."""
+    ring = [("RW", 8.7, 3.7, 9.2, 7.1), ("RE", 10.8, 3.7, 11.3, 7.1), ("RS", 8.7, 3.7, 11.3, 4.2),
+            ("RN", 8.7, 6.6, 11.3, 7.1)]
+    ctx = _ctx([("P.1", "N1", 10, 5, 1, 1), ("T.1", "N1", 10, 6.2, 1, 0.6), ("Q.1", "N1", 17, 5, 1, 1)],
+               keepouts=ring)
+    s = _sites(route_feasibility(ctx, edges=[("N1", "P.1", "Q.1")]), "P.1")
+    assert s["count"] > 0, s
+    assert s["nearest_mm"] == [10.0, 5.7] and s["contact"] == ["P.1", "T.1"]
+    assert {k for r in s["refused"] for k in r["blocker_keys"]} <= {"RW", "RE", "RS", "RN", "T.1"}  # T.1: hole in pad
+
+
+def test_refused_via_site_names_its_blocker_key():
+    """An N2 track on Bottom east of P.1: the east sites are refused (a via spans every signal layer) and name the
+    track by its content key; the nearest legal site is west."""
+    ctx = _ctx([("P.1", "N1", 10, 5, 1, 1), ("Q.1", "N1", 17, 5, 1, 1)])
+    s = _sites(route_feasibility(ctx, [_bridge(10_900_000)], edges=[("N1", "P.1", "Q.1")]), "P.1")
+    key = f"N2 track {BOTTOM} 10.900,0.000>10.900,10.000"
+    assert s["nearest_mm"] == [9.3, 5.0]
+    assert s["refused"][0]["at_mm"] == [10.7, 5.0] and s["refused"][0]["blocker_keys"] == [key]
+    assert s["refused_by"][key] == s["refused_count"] > 0

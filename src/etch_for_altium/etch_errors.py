@@ -119,6 +119,8 @@ CODES: dict[str, Entry] = {
     "ROUTE_FEAS_ESCAPE_BLOCKED": (False, None, "advisory: the pad reaches no free via site; free the named blockers or escape on the pad layer by hand"),
     "ROUTE_FEAS_NO_PATH": (False, None, "advisory: no path through free space on the signal layers; move or reroute a named wall object"),
     "ROUTE_FEAS_SHARED_GAP": (False, None, "advisory: this edge and the named others each pass only through this gap, which fits fewer tracks; choose which one takes it or widen the gap"),
+    "ROUTE_FEAS_VIA_SITES": (False, None, "advisory: legal via sites exist within reach of the pad; the nearest is named, place the via there"),
+    "ROUTE_FEAS_NO_VIA_SITE": (False, None, "advisory: no legal via site within reach of the pad; move or remove the objects named in refused_by"),
     "ROUTE_WHATIF_INPUT": (False, None, "pass a pcb.routing.context reply and moves as REF:DX,DY[,ROT] for parts with pads in the context"),
     "ROUTE_WHATIF_GAIN": (False, None, "advisory: the proposed move lowers the ratsnest score (length + crossings); the model decides whether to place it"),
     "ROUTE_WHATIF_LOSS": (False, None, "advisory: the proposed move raises the ratsnest score; try the rotation hint or another spot"),

@@ -226,6 +226,17 @@ the connections the copper leaves open (per net, pad islands joined by an MST, a
   `blocker_keys` on blocked escapes, `between_keys` on gaps and shared gaps): `NET kind LAYER geometry` in mm
   (track `x1,y1>x2,y2` with sorted ends, via `x,y`, arc `cx,cy rR a0>a1` degrees); pads, keepouts and the outline
   keep their label as key. Compare keys, not labels, across copies.
+- `via_sites` (e, ROUTE-FEAS4): per SMD pad of an open edge, every legal via site within `escape` of the pad:
+  grid points (`grid`, anchored at the pad centre) where the net's via (`via` rule `preferred_d` and
+  `preferred_hole`, default 0.6 / 0.3 mm) clears every other-net object on every signal layer by the clearance
+  rule, its hole lies outside every pad, and a track of the net's width reaches it from the pad on the pad layer
+  (or the annulus touches the pad). Pad sizes are the context's, already in board orientation: a 90-degree pad is
+  never swapped. Own-net pads and copper never block; the annulus may touch them (`contact` lists the own-net pads
+  the nearest site touches). Points whose hole falls in the pad itself are no candidates. Row: `via_d_mm`,
+  `hole_mm`, `reach_mm`, `count`, `nearest_mm` / `nearest_dist_mm` (null when none), `unreachable` (clear but not
+  reached), `refused_count`, `refused_by` (content key -> refused candidates, most first) and `refused` = the 8
+  nearest refused candidates (`at_mm`, `dist_mm`, `why` clearance / hole_in_pad, `blocker_keys`). Code
+  `ROUTE_FEAS_VIA_SITES` or `ROUTE_FEAS_NO_VIA_SITE`; `summary.no_via_site` counts the pads without one.
 - Explicit `edges` may end on a via (ROUTE-FEAS2): the via's copper label of the edge's net (`NET via K`, as in
   the copper IR) or a free via site `via@X,Y` (mm, the net's via rule); a via end reaches every signal layer and
   has no escape row.

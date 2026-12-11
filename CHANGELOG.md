@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Routability report via sites (ROUTE-FEAS4, advisory): `via_sites` lists, per SMD pad of an open edge, the legal
+  via sites within `escape` (the net's via diameter and hole from the board rules; pad sizes in board orientation,
+  never swapped for a rotated pad; contact with own-net pads allowed; clearance to other nets per rule): count,
+  nearest site, and the blocker keys of each refused candidate (`ROUTE_FEAS_VIA_SITES` / `ROUTE_FEAS_NO_VIA_SITE`,
+  `summary.no_via_site`).
 - Routability report joint scoring (ROUTE-FEAS3, advisory): edges possible alone whose paths share one gate that fits
   fewer tracks, and of which one no longer routes with the other's path laid, get a `shared_gap` note each
   (`ROUTE_FEAS_SHARED_GAP`: the gate, its capacity and the other edges; `summary.shared_gap`). Every named object

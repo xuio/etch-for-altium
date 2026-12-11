@@ -12,6 +12,8 @@ distances, as a ratsnest would; or the ``edges`` given):
 (b) ``escapes``: each pad of an open edge reaches a free via site (the net's via rule, clear on every signal layer)
     on its own layer within ``escape`` of the pad, or another layer through its own hole / island via; else the
     objects that stopped the search.
+(e) ``via_sites`` (ROUTE-FEAS4): per SMD pad of an open edge, the legal via sites within ``escape`` (count, nearest)
+    and the blocker keys of the refused candidates.
 (c) ``edges``: per open edge, whether a path exists through free space on the signal layers (one net at a time,
     with vias of the net's rule, within ``margin`` of the edge box): ``possible`` true / false (with the wall
     objects that stopped the search most often) / null (search budget ran out). Never emitted as copper.
@@ -34,6 +36,7 @@ from .resolve import DIRS, OUTLINE, Field, _copper_items, _octile, _rows
 NM = 1_000_000
 DEFAULT_WIDTH_NM = 200_000
 DEFAULT_VIA_NM = 600_000
+DEFAULT_HOLE_NM = 300_000
 VIA_COST_NM = 1_000_000  # a via costs as much as 1 mm of track in the edge search
 SCHEMA = "org.etch.route-feasibility"
 
@@ -157,6 +160,7 @@ class _Feas:
         self.field = Field(ctx, copper)
         rules = ctx.get("rules")
         self.widths, self.vias = _rule(rules, "width", "preferred"), _rule(rules, "via", "preferred_d")
+        self.holes = _rule(rules, "via", "preferred_hole")
         self.layers = _signal_layers(ctx)
         self.step, self.margin, self.escape, self.budget = grid, margin, escape, budget
         self.by_net: dict[str, list[dict[str, Any]]] = {}
@@ -203,6 +207,9 @@ class _Feas:
 
     def via_r(self, net):
         return self.vias.get(net, DEFAULT_VIA_NM) / 2
+
+    def hole_r(self, net):
+        return self.holes.get(net, DEFAULT_HOLE_NM) / 2
 
     def pad_layers(self, lab):
         layer = self.node(lab)["layer"]
@@ -329,6 +336,78 @@ class _Feas:
         blockers, pocket = self._split(hits, [lab])
         return dict(row, ok=False, code="ROUTE_FEAS_ESCAPE_BLOCKED", blockers=blockers or pocket, pocket=pocket,
                     why=f"no free via site within {_mm(e)} mm on {p['layer']}")
+
+    # (d) via sites (ROUTE-FEAS4)
+    def via_sites_row(self, lab, keep=8):
+        """Every legal via site within ``escape`` of an SMD pad: grid points (anchored at the pad centre) where the
+        net's via (``via`` rule: preferred diameter and hole) clears every other-net object on every signal layer
+        by the clearance rule, its hole lies outside every pad, and a track of the net's width reaches it from the
+        pad on the pad layer (or the annulus touches the pad). Pad sizes are the context's, already in board
+        orientation (never swapped for a rotated pad); own-net copper and pads never block (contact allowed).
+        Points whose hole falls in the pad itself are no candidates. Refused candidates name their blockers."""
+        p = self.field.pads[lab]
+        net, c, L0 = p["net"], _centre(p), p["layer"]
+        step, e, r, hr = self.step, self.escape, self.via_r(net), self.hole_r(net)
+        k = int(e // step)
+        dist = lambda q: math.dist(q, c)  # noqa: E731
+        pts = sorted(((c[0] + i * step, c[1] + j * step) for i in range(-k, k + 1) for j in range(-k, k + 1)
+                      if math.hypot(i, j) * step <= e), key=lambda q: (dist(q), q))
+        reach = self._reach(c, net, L0, k)
+        ok, refused, by, unreachable = [], [], {}, 0
+        for q in pts:
+            if self._pad_gap(q, p) < hr:
+                continue
+            keys = []
+            for L in self.layers:
+                for b in self.field.blockers(q, q, net, L, r):
+                    if b not in keys:
+                        keys.append(b)
+            why = "clearance" if keys else None
+            if not keys:
+                keys = [o for o, op in sorted(self.field.pads.items()) if o != lab and self._pad_gap(q, op) < hr]
+                why = "hole_in_pad" if keys else None
+            if keys:
+                keys = self.keyed(keys)
+                refused.append({"at_mm": _pt(q), "dist_mm": _mm(dist(q)), "why": why, "blocker_keys": keys})
+                for b in keys:
+                    by[b] = by.get(b, 0) + 1
+            elif (round((q[0] - c[0]) / step), round((q[1] - c[1]) / step)) in reach or self._pad_gap(q, p) < r:
+                ok.append(q)
+            else:
+                unreachable += 1
+        row = {"pad": lab, "net": net, "layer": L0, "via_d_mm": _mm(2 * r), "hole_mm": _mm(2 * hr),
+               "reach_mm": _mm(e), "count": len(ok), "unreachable": unreachable, "refused_count": len(refused),
+               "refused_by": dict(sorted(by.items(), key=lambda kv: (-kv[1], kv[0]))), "refused": refused[:keep]}
+        if ok:
+            q = ok[0]
+            row.update(code="ROUTE_FEAS_VIA_SITES", nearest_mm=_pt(q), nearest_dist_mm=_mm(dist(q)),
+                       contact=[o for o, op in sorted(self.field.pads.items())
+                                if op["net"] == net and self._pad_gap(q, op) < r])
+        else:
+            row.update(code="ROUTE_FEAS_NO_VIA_SITE", nearest_mm=None, nearest_dist_mm=None, contact=[])
+        return row
+
+    @staticmethod
+    def _pad_gap(q, pad):
+        return copper_check._core_dist(("seg", q, q), pad["core"])[0] - pad.get("r", 0)
+
+    def _reach(self, c, net, layer, k):
+        """Grid offsets (i, j) within the escape box that a track of the net reaches from the pad centre on the
+        pad layer (flood, no vias)."""
+        step, halfw = self.step, self.width(net) / 2
+        pt = lambda ij: (c[0] + ij[0] * step, c[1] + ij[1] * step)  # noqa: E731
+        if self.blocked(c, c, net, layer, halfw):
+            return set()
+        seen, todo = {(0, 0)}, [(0, 0)]
+        while todo:
+            ij = todo.pop()
+            for dx, dy in DIRS:
+                n = (ij[0] + dx, ij[1] + dy)
+                if n in seen or max(abs(n[0]), abs(n[1])) > k or self.blocked(pt(ij), pt(n), net, layer, halfw):
+                    continue
+                seen.add(n)
+                todo.append(n)
+        return seen
 
     # (c) per edge
     def _route(self, e):
@@ -591,7 +670,7 @@ def route_feasibility(context: dict[str, Any], copper: Iterable[dict[str, Any]] 
                       edges: Iterable[Any] | None = None, grid: Any = "0.1mm", margin: Any = "3mm",
                       escape: Any = "1.5mm", gap_max: Any = "1.5mm", budget: int = 60_000) -> dict[str, Any]:
     """The advisory routability report (module doc): ``{"schema", "advisory": true, "edges", "escapes", "gaps",
-    "summary", "report_sha256", "text"}``. ``context`` is a ``pcb.routing.context`` reply (``result`` unwrapped),
+    "via_sites", "summary", "report_sha256", "text"}`` (``via_sites``: ``_Feas.via_sites_row``, ROUTE-FEAS4). ``context`` is a ``pcb.routing.context`` reply (``result`` unwrapped),
     ``copper`` the IR docs on the board (all of them stay obstacles; nothing is replaced). ``edges`` = explicit
     ``(net, from_pad, to_pad)`` triples instead of the open edges the copper leaves; ``nets`` / ``skip_nets``
     filter them. Never raises for a finding; ``DesignError`` only for bad input (``ROUTE_FEAS_INPUT``)."""
@@ -629,6 +708,7 @@ def route_feasibility(context: dict[str, Any], copper: Iterable[dict[str, Any]] 
     for r in escapes:
         if not r["ok"]:
             r["blocker_keys"] = fz.keyed(r["blockers"])
+    via_sites = [fz.via_sites_row(lab) for lab in sorted(island_via) if fz.field.pads[lab]["layer"] != "Multi-Layer"]
     gaps = fz.gap_rows(todo, length(gap_max, "gap_max"))
     fz.shared_gaps(edge_rows, length(gap_max, "gap_max"))
     summary = {"open_edges": len(edge_rows), "possible": sum(r["possible"] is True for r in edge_rows),
@@ -636,9 +716,10 @@ def route_feasibility(context: dict[str, Any], copper: Iterable[dict[str, Any]] 
                "unknown": sum(r["possible"] is None for r in edge_rows),
                "escapes_blocked": sum(not r["ok"] for r in escapes), "gaps_over": len(gaps),
                "shared_gap": sum(bool(r.get("shared_gap")) for r in edge_rows),
+               "no_via_site": sum(r["count"] == 0 for r in via_sites),
                "layers": fz.layers, "grid_mm": _mm(fz.step), "margin_mm": _mm(fz.margin)}
     out = {"schema": SCHEMA, "advisory": True, "summary": summary, "edges": edge_rows, "escapes": escapes,
-           "gaps": gaps}
+           "gaps": gaps, "via_sites": via_sites}
     out["report_sha256"] = hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()
     out["text"] = feasibility_text(out)
     return out
@@ -683,6 +764,13 @@ def feasibility_text(rep: dict[str, Any]) -> str:
     for r in rep["escapes"]:
         if not r["ok"]:
             out.append(f"  escape {r['pad']} ({r['net']}, {r['layer']}): blocked by {', '.join(r['blockers'])}")
+    for r in rep.get("via_sites") or ():
+        if r["count"]:
+            out.append(f"  via sites {r['pad']} ({r['net']}): {r['count']}, nearest {r['nearest_mm']} "
+                       f"{r['nearest_dist_mm']}mm; {r['refused_count']} refused")
+        else:
+            top = ", ".join(list(r["refused_by"])[:3]) or "none in reach"
+            out.append(f"  via sites {r['pad']} ({r['net']}): NONE within {r['reach_mm']}mm; refused by {top}")
     for r in rep["gaps"]:
         out.append(f"  gap {r['layer']} {r['between'][0]} | {r['between'][1]} {r['gap_mm']}mm: "
                    f"fits {r['capacity']}, needs {r['demand']} (over by {r['over']}): {', '.join(r['edges'])}")
