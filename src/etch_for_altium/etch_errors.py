@@ -46,6 +46,8 @@ CODES: dict[str, Entry] = {
     # copper apply (B23): a grid finer than AD26's 2.54 nm coord round trip cannot verify a native write exactly
     "GRID_TOO_FINE": (False, None, "copper grid_nm is below 5 nm; re-plan the copper with grid_nm >= 5"),
     # copper apply iterative (H172): drc_mode report/gate, accepted_drc in the IR, restore from a receipt
+    "ROUTE_DIRECTION": (False, None, "go() takes a direction word (see the route DSL DIRECTIONS) or integer degrees; fix the route source"),
+    "ROUTE_STYLE": (False, None, "route style must be one of the route DSL STYLES; fix the route source"),
     "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "
                                  "rows in the IR's accepted_drc"),
