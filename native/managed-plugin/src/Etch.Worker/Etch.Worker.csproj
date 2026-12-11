@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TargetFramework>net8.0-windows</TargetFramework>
     <OutputType>Library</OutputType>
     <PlatformTarget>x64</PlatformTarget>
@@ -307,6 +308,7 @@
     <Compile Include="..\Etch.Plugin\SettingsUmbrella.cs" Link="SettingsUmbrella.cs" />
     <Compile Include="..\Etch.Plugin\InstanceConfiguration.cs" Link="InstanceConfiguration.cs" />
     <Compile Include="..\Etch.Plugin\CanvasInput.cs" Link="CanvasInput.cs" />
+    <Compile Include="..\Etch.Plugin\SigninProbe.cs" Link="SigninProbe.cs" />
     <Compile Include="..\Etch.Plugin\ForegroundLease.cs" Link="ForegroundLease.cs" />
     <Compile Include="..\Etch.Plugin\VariantActions.cs" Link="VariantActions.cs" />
     <Compile Include="..\Etch.Plugin\VariantMirrorActions.cs" Link="VariantMirrorActions.cs" />

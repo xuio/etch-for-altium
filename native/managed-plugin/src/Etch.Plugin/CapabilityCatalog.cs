@@ -39,6 +39,7 @@ internal static class CapabilityCatalog
         new("sync.self_write_guard.probe", "sync", "available-diagnostic", false, "Self-write guard probe: Prove the cross-assembly self-write lease and exact file-hash suppression state without modifying the candidate document."),
         new("sync.mutation_guard.probe", "sync", "available-diagnostic", true, "Prove every mutating dispatcher action runs inside the central self-write lease and receives a post-action exact-hash note without changing the candidate."),
         new("workspace.inspect", "workspace", "available", false, "Focused project and document inventory."),
+        new("dev.signin_probe", "workspace", "available", false, "PROBE ONLY (SIGNIN-PRE2B): read the EDMS server-manager singleton; never creates it."),
         new("design.workspace.pull", "workspace", "available", false, "Mirror a saved DsnWrk into strict IR-v2 with ordered member identity, file-backed settings, explicit loss and native-hash cache; open-window state is excluded."),
         new("design.workspace.query", "workspace", "available", false, "Return ordered workspace members plus project and project-document hashes from a verified bundle without consulting Altium open-window state."),
         new("design.workspace.plan", "workspace", "available", false, "Create a hash-bound low-tier DsnWrk create/update plan with ordered members, promoted settings and exact native guards. Returns plan_id; files default server-side."),

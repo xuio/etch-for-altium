@@ -120,6 +120,7 @@ internal static class ManagedActions
         "state.moves.verify" => DeclaredMoveActions.Verify(parameters),
         "state.moves.commit" => DeclaredMoveActions.Commit(parameters),
         "workspace.inspect" => NoParams(parameters, "workspace.inspect", WorkspaceActions.Inspect),
+        "dev.signin_probe" => SigninProbe.Run(client, parameters),
         "workspace.show_document" => WorkspaceActions.ShowDocument(client, parameters),
         "workspace.open_project" => WorkspaceActions.OpenProject(client, parameters),
         "workspace.project_group.import" => WorkspaceProjectGroupActions.Open(client, parameters),
