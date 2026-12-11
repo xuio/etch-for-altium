@@ -138,3 +138,42 @@ def test_vias_declared_by_later_paths_are_reserved():
     assert [b for b in _blocking(ir, ctx) if b["class"] in ("ShortCircuit", "Clearance")] == []
     n1 = [m for res in ir["resources"] if res["net"] == "N1" for m in res["members"] if m["kind"] == "track"]
     assert len(n1) > 1
+
+
+def _res(net, *tracks, w=200_000):
+    return net_resource(net, [{"kind": "track", "layer": TOP, "start_nm": list(a), "end_nm": list(b), "width_nm": w}
+                              for a, b in tracks])
+
+
+def test_copper_of_unsolved_nets_is_an_obstacle_and_solved_nets_are_replaced():
+    """ROUTE-DSL1B5 fault A: the whole board's copper goes in; a re-solved net's old copper (N2 wall) is replaced,
+    copper no path solves (N3 hand copper) stays an obstacle with its clearance."""
+    ctx = _ctx(TWO + [("C.1", "N2", 6, 1, 1, 1), ("D.1", "N2", 14, 1, 1, 1),
+                      ("E.1", "N3", 16, 2, 0.6, 0.6), ("F.1", "N3", 16, 8, 0.6, 0.6)])
+    board = {"resources": [_res("N2", ((10_000_000, 300_000), (10_000_000, 9_700_000))),
+                           _res("N3", ((16_000_000, 2_000_000), (16_000_000, 8_000_000)))]}
+    r = Routes(width="0.2mm")
+    r.path("N1", pad("A.1")).auto(pad("B.1"))
+    r.path("N2", pad("C.1")).auto(pad("D.1"))
+    ir = compile_routes(r, Placement.from_context(ctx), context=ctx, copper=[board])
+    rows = copper_check.check([{"resources": ir["resources"] + [board["resources"][1]]}], [ctx])["rows"]
+    assert [x for x in rows if copper_check._blocking(x) and x["class"] in ("Clearance", "ShortCircuit")] == []
+    assert "open" not in ir
+
+
+def test_open_net_is_reported_with_its_pad_islands():
+    """ROUTE-DSL1B5 fault C: a net whose pads the run's copper leaves apart is named in reply["open"]."""
+    ctx = _ctx(TWO + [("E.1", "N1", 10, 8, 1, 1)])
+    ir = _compile(ctx, lambda r: r.path("N1", pad("A.1")).auto(pad("B.1")))
+    assert ir["open"] == [{"net": "N1", "islands": [["A.1", "B.1"], ["E.1"]]}]
+    assert any("N1 open (2 pad islands)" in n for n in ir["notes"])
+
+
+def test_leg_ending_on_a_via_centre_joins_both_layers():
+    from etch_for_altium.design.route import ViaStyle
+    ctx = _ctx(TWO)
+    r = Routes(width="0.2mm")
+    r.vias["v"] = ViaStyle("0.6mm", "0.3mm")
+    r.path("N1", pad("A.1")).auto(at("10mm", "5mm")).via("v").auto(at("16mm", "5mm")).via("v").auto(pad("B.1"))
+    ir = compile_routes(r, Placement.from_context(ctx), context=ctx)
+    assert "open" not in ir
