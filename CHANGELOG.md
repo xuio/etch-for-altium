@@ -12,6 +12,9 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- `copper.check` judges a Width rule scoped `InRegion` (bare mil) offline by segment containment: a track or
+  arc inside the region gets the region rule, one outside it the next matching rule, one crossing the edge both;
+  such rules are no longer listed under `coverage.native_only`.
 - A component class created from a room plan takes the member kind the pull resolved by name from the pulled
   component classes (they must agree, else the edit is refused); the SDK constant `COMPONENT_MEMBER_KIND` is only a
   logged fallback when no pulled class carries one (BATCH-FIX5B).
