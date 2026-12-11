@@ -37,6 +37,10 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- Placement dry-run (PLACE-TOL1): `bind_declared` and `apply_placement_moves` (`etch board place`) compared poses in
+  exact nanometres while design.pcb.plan tolerates half a native unit, so Altium's 1 nm readback rounding (declared
+  24229999 nm, read 24230000) showed a phantom move. Both now use the planner's `design_plan.HALF_NATIVE_UNIT_NM` per
+  axis; a real move (e.g. 0.01 mm) is still reported and rotations still compare exactly (modulo a turn).
 - Object records (BATCH-FIX8D): the polygon `name` lookup compared with `ePolygonObject`, which AD26's
   `PCB.TObjectId` does not have (`ePolyObject`); the surface probe then refused `pcb.query`, `design.show` and
   `altium.selection.get` (`enum-member-missing`). A guard test now scans every plugin source for the wrong name.
