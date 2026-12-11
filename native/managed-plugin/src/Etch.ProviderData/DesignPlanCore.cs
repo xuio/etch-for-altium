@@ -274,6 +274,8 @@ public static class DesignPlanCore
     /// Whether an apply's second plan (after save/reopen/re-export) proves convergence. Empty converges. Otherwise only
     /// when every operation is the ADOPT_NOT_STORABLE adopt (single change /ownership observe->managed) of a resource the
     /// first plan created: that family has no native field for the ownership key, so its re-export is always observe.
+    /// H256: a route update (with route_delta) of an address the first plan updated also converges when its members are
+    /// the same copper within DesignChurnCore.DragToleranceNm (RouteDeltaDeviation; it carries no blocker).
     /// Any other change, operation, blocker or address fails. Twin of design_plan.converged_after_create.
     /// </summary>
     public static bool ConvergedAfterCreate(JsonObject firstPlan, JsonObject secondPlan)
@@ -285,9 +287,25 @@ public static class DesignPlanCore
         var created = (firstPlan["operations"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
             .Where(op => StringOf(op["action"]) == "create").Select(op => StringOf(op["address"]))
             .OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var routed = (firstPlan["operations"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Where(op => StringOf(op["action"]) == "update" && op["route_delta"] is JsonObject).Select(op => StringOf(op["address"]))
+            .OfType<string>().ToHashSet(StringComparer.Ordinal);
         var pending = new HashSet<string>(StringComparer.Ordinal);
+        var drifted = 0;
+        var seenRoutes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in operations)
         {
+            // H256 readback: a route this apply wrote may come back re-cut or snapped by Altium; its update converges
+            // when the members are the same copper within DesignChurnCore.DragToleranceNm (no blocker for it).
+            if (node is JsonObject route && StringOf(route["action"]) == "update" && StringOf(route["address"]) is { } routeAddress
+                && routed.Contains(routeAddress) && route["route_delta"] is JsonObject delta
+                && delta["remove_members"] is JsonArray removeMembers && delta["add_members"] is JsonArray addMembers)
+            {
+                if (!seenRoutes.Add(routeAddress) || DesignChurnCore.RouteDeltaDeviation(removeMembers, addMembers) is null)
+                    return false;
+                drifted++;
+                continue;
+            }
             if (node is not JsonObject op || StringOf(op["action"]) != "adopt")
                 return false;
             var address = StringOf(op["address"]);
@@ -297,7 +315,7 @@ public static class DesignPlanCore
                 || StringOf(change["path"]) != "/ownership" || StringOf(change["before"]) != "observe" || StringOf(change["after"]) != "managed")
                 return false;
         }
-        if (blockers.Count != operations.Count)
+        if (blockers.Count != operations.Count - drifted)
             return false;
         foreach (var node in blockers)
         {

@@ -105,3 +105,64 @@ def test_any_other_operation_or_blocker_still_fails(converged):
     assert converged(FIRST, _plan([op], [blocker, _blocked(_op(V2, "create", []), "writer not promoted")])) is False
     reverse = _op(V1, "adopt", [{"path": "/ownership", "before": "managed", "after": "observe"}])
     assert converged(FIRST, _plan([reverse], [_blocked(reverse, NOT_STORABLE)])) is False
+
+
+# H256 readback: a route the apply wrote may come back snapped or re-cut by Altium within DragToleranceNm.
+ROUTE = "pcb/route/n-3v3"
+
+
+def _track(start: list[int], end: list[int]) -> dict:
+    return {"kind": "track", "layer": "TOP", "net": "+3V3", "width_nm": 254000, "start_nm": start, "end_nm": end}
+
+
+def _route_update(remove: list[dict], add: list[dict]) -> dict:
+    op = _op(ROUTE, "update", [{"path": "/segments", "before": len(remove), "after": len(add),
+                                "removed": len(remove), "added": len(add)}])
+    op["route_delta"] = {"remove_members": deepcopy(remove), "add_members": deepcopy(add), "modified": []}
+    return op
+
+
+ROUTED_FIRST = _plan([*FIRST["operations"], _route_update([_track([0, 0], [1_000_000, 0])],
+                                                          [_track([0, 0], [2_000_000, 0])])], [])
+
+
+@pytest.mark.parametrize("shift, expected", [(0, True), (20_000, True), (50_000, True), (50_001, False), (120_000, False)])
+def test_a_written_route_converges_only_within_drag_tolerance(converged, shift, expected):
+    drift = _route_update([_track([0, 0], [2_000_000, 0])], [_track([0, 0], [2_000_000 + shift, 0])])
+    if shift == 0:
+        drift["route_delta"]["add_members"] = [_track([2_000_000, 0], [0, 0])]  # reversed ends, same copper
+    assert converged(ROUTED_FIRST, _plan([drift], [])) is expected
+
+
+def test_a_route_drift_needs_a_route_write_in_the_first_plan(converged):
+    drift = _route_update([_track([0, 0], [2_000_000, 0])], [_track([0, 0], [2_010_000, 0])])
+    assert converged(FIRST, _plan([drift], [])) is False
+
+
+def test_a_route_drift_with_its_own_blocker_or_twice_fails(converged):
+    drift = _route_update([_track([0, 0], [2_000_000, 0])], [_track([0, 0], [2_010_000, 0])])
+    assert converged(ROUTED_FIRST, _plan([drift], [_blocked(drift, "ROUTE: something")])) is False
+    assert converged(ROUTED_FIRST, _plan([drift, deepcopy(drift)], [])) is False
+
+
+def test_a_route_drift_and_a_not_storable_adopt_converge_together(converged):
+    drift = _route_update([_track([0, 0], [2_000_000, 0])], [_track([0, 0], [2_010_000, 0])])
+    op, blocker = _adopt(V1)
+    assert converged(ROUTED_FIRST, _plan([drift, op], [blocker])) is True
+
+
+# CHURN-4 twin parity (ROUTEW1D): a collinear re-split and an n:m re-cut of the written copper converge in both twins.
+L_SHAPE = [_track([0, 0], [1_000_000, 0]), _track([1_000_000, 0], [1_000_000, 1_000_000])]
+
+
+@pytest.mark.parametrize("add, expected", [
+    ([_track([0, 0], [400_000, 0]), _track([400_000, 0], [1_000_000, 0]),
+      _track([1_000_000, 1_000_000], [1_000_000, 0])], True),  # collinear re-split, one end reversed
+    ([_track([0, 0], [600_000, 0]), _track([600_000, 0], [1_000_000, 30_000]),
+      _track([1_000_000, 30_000], [1_000_000, 1_000_000])], True),  # n:m re-cut of the corner, 30 um off
+    ([_track([0, 0], [600_000, 0]), _track([600_000, 0], [1_000_000, 80_000]),
+      _track([1_000_000, 80_000], [1_000_000, 1_000_000])], False),  # n:m re-cut 80 um off: beyond DragToleranceNm
+])
+def test_a_written_route_re_cut_n_to_m_converges_in_both_twins(converged, add, expected):
+    first = _plan([*FIRST["operations"], _route_update([_track([0, 0], [1_000_000, 0])], L_SHAPE)], [])
+    assert converged(first, _plan([_route_update(L_SHAPE, add)], [])) is expected
