@@ -68,6 +68,11 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Changed
+- `design.pcb.apply` move (CHURN-3): on a moved part's pad net, board copper away from the moved pads that Altium
+  re-segments with a small drift (each changed segment matches one within 0.05 mm: ends, arc centre and radius, via
+  centre; total length within 0.05 mm) is expected dependent rework, not UNRELATED_BOARD_CHURN. Receipt and reply list
+  every pad-net change as `dependent_changes` (address, net, `change_kind` dragged/pad_drag/re_id, `max_deviation_nm`).
+  A larger drift, a length change or a change on any other net stays churn.
 - Routability report walls (ROUTE-FEAS3): `wall` names every piece of the wall net(s) on the opening path, not only
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 

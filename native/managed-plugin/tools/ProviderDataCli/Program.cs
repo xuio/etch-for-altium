@@ -1813,6 +1813,7 @@ static int Run(string[] args)
                     ["expected"]=new JsonArray(expected.Select(v=>(JsonNode?)v).ToArray()),
                     ["unrelated"]=new JsonArray(unrelated.Select(v=>(JsonNode?)v).ToArray()),
                     ["pad_net_changes"]=new JsonArray(padNet.Select(v=>(JsonNode?)v.ToJson()).ToArray()),
+                    ["dependent_changes"]=new JsonArray(padNet.Select(v=>(JsonNode?)v.DependentJson()).ToArray()),
                     ["lock_only"]=new JsonArray(operations.Where(a=>a.StartsWith("pcb/component/",StringComparison.Ordinal)
                         &&raw["desired"]?[a]?["spec"] is JsonObject d&&before.TryGetValue(a,out var o)
                         &&DesignChurnCore.PlacementUnchanged(d,o["spec"] as JsonObject)).Order(StringComparer.Ordinal).Select(v=>(JsonNode?)v).ToArray()),

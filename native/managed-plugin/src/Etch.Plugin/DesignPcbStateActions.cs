@@ -410,6 +410,7 @@ internal static class DesignPcbStateActions
             // key are expected to change; anything else outside the operation set is churn and fails the apply.
             var componentKeys = DesignChurnCore.OperationComponentKeys(observedIndex, operationAddresses);
             // CHURN-1: board tracks Altium drags/re-IDs on a moved part's own pad nets are expected only where they touch its pads.
+            // CHURN-3: away from its pads only as drag drift (0.05 mm ends/arc centres, same length), listed as dependent_changes.
             var (classified, unrelated, padNetChanges) = DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, movedPads, RetentionHash);
             var padNetAddresses = padNetChanges.Select(change => change.Address).ToHashSet(StringComparer.Ordinal);
             var footprintChanges = classified.Where(address => !padNetAddresses.Contains(address)).ToArray();
@@ -437,6 +438,8 @@ internal static class DesignPcbStateActions
                 ["unrelated_resource_changes"] = new JsonArray(),
                 ["component_footprint_changes"] = new JsonArray(footprintChanges.Select(value => (JsonNode?)value).ToArray()),
                 ["pad_net_changes"] = new JsonArray(padNetChanges.Select(change => (JsonNode?)change.ToJson()).ToArray()),
+                // CHURN-3: every expected pad-net route change, with its kind and largest drift (never silent).
+                ["dependent_changes"] = new JsonArray(padNetChanges.Select(change => (JsonNode?)change.DependentJson()).ToArray()),
                 ["rollback_exercised"] = false,
                 ["native_polygon_repour_count"] = polygonRepourCount,
                 ["reanalyzed_nets"] = new JsonArray(reanalyzedNets.Select(value => (JsonNode?)value).ToArray()),
@@ -465,6 +468,7 @@ internal static class DesignPcbStateActions
                 unrelated_resource_changes = 0,
                 component_footprint_changes = footprintChanges,
                 pad_net_changes = padNetChanges.Length,
+                dependent_changes = new JsonArray(padNetChanges.Select(change => (JsonNode?)change.DependentJson()).ToArray()),
                 receipt_path = receiptPath,
                 native_polygon_repour_count = polygonRepourCount,
                 reanalyzed_nets = reanalyzedNets,

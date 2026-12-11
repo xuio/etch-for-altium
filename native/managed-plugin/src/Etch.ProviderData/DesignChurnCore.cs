@@ -96,17 +96,37 @@ public static class DesignChurnCore
 
     /// <summary>An expected route change on a moved component's own pad net (listed in the apply receipt).</summary>
     /// <remarks><see cref="Collinear"/> counts the added/removed segments a collinear re-split explains (CHURN-2).</remarks>
-    public sealed record PadNetChange(string Address, string NetName, int Reidentified, int Added, int Removed, int Collinear = 0)
+    /// <remarks><see cref="Dragged"/> counts the segments away from the moved pads that only drifted within
+    /// <see cref="DragToleranceNm"/> (CHURN-3); <see cref="MaxDeviationNm"/> is their largest deviation (0 when none).</remarks>
+    public sealed record PadNetChange(string Address, string NetName, int Reidentified, int Added, int Removed, int Collinear = 0,
+        int Dragged = 0, long MaxDeviationNm = 0)
     {
         public JsonObject ToJson() => new()
         {
             ["address"] = Address, ["net_name"] = NetName, ["reidentified"] = Reidentified, ["added"] = Added, ["removed"] = Removed,
             ["collinear"] = Collinear
         };
+
+        /// <summary>The kind of dependent change: <c>dragged</c> (copper away from the moved pads drifted within
+        /// tolerance), <c>pad_drag</c> (only segments touching the moved pads or a collinear re-split changed) or
+        /// <c>re_id</c> (identical geometry, new ids).</summary>
+        public string ChangeKind => Dragged > 0 ? "dragged" : Added + Removed > 0 ? "pad_drag" : "re_id";
+
+        /// <summary>One <c>dependent_changes</c> row (receipt, reply and the ProviderDataCli design-churn output).</summary>
+        public JsonObject DependentJson() => new()
+        {
+            ["address"] = Address, ["net_name"] = NetName, ["change_kind"] = ChangeKind, ["max_deviation_nm"] = MaxDeviationNm,
+            ["dragged"] = Dragged, ["added"] = Added, ["removed"] = Removed
+        };
     }
 
     /// <summary>Distance beyond a pad's shape within which a segment endpoint still touches it (0.01 mm).</summary>
     public const long PadToleranceNm = 10_000;
+
+    /// <summary>CHURN-3: on a moved part's pad net, copper away from the moved pads counts as dragged (re-segmented by
+    /// Altium, not moved) when every changed segment matches one on the other side within this distance (ends, arc
+    /// centre and radius, via centre) and the total length of the changed segments differs by at most this (0.05 mm).</summary>
+    public const long DragToleranceNm = 50_000;
 
     /// <summary><see cref="Classify(IReadOnlyDictionary{string, JsonObject}, IReadOnlyDictionary{string, JsonObject}, IReadOnlySet{string}, IReadOnlySet{string}, Func{JsonObject, string})"/>
     /// plus the board routing Altium drags with a moved part: on a route whose net is a pad net of a moved component
@@ -115,7 +135,9 @@ public static class DesignChurnCore
     /// moved pad (old or new position, pad shape + <see cref="PadToleranceNm"/>, same layer or a multi-layer pad / via).
     /// Before that test, tracks of the same layer, width and attributes that share an endpoint on one line (within
     /// <see cref="PadToleranceNm"/>) are merged on both sides, so a collinear re-split or merge is a re-ID (CHURN-2).
-    /// Every other change stays unrelated.</summary>
+    /// Changed segments that touch no moved pad are expected only as drag drift (CHURN-3, <see cref="DragDeviation"/>:
+    /// one-to-one within <see cref="DragToleranceNm"/>, same total length within <see cref="DragToleranceNm"/>) and are
+    /// counted in <see cref="PadNetChange.Dragged"/>. Every other change stays unrelated.</summary>
     public static (string[] Expected, string[] Unrelated, PadNetChange[] PadNet) Classify(IReadOnlyDictionary<string, JsonObject> before,
         IReadOnlyDictionary<string, JsonObject> after, IReadOnlySet<string> affected, IReadOnlySet<string> componentKeys,
         IReadOnlyList<PadArea> pads, Func<JsonObject, string> hash)
@@ -172,12 +194,94 @@ public static class DesignChurnCore
         var mergedNow = MergeCollinear(now);
         var mergedRemoved = Subtract(mergedOld, mergedNow);
         var mergedAdded = Subtract(mergedNow, mergedOld);
-        if (!mergedRemoved.Concat(mergedAdded).All(segment => pads.Any(item => Touches(segment, item))))
-            return null;
+        // CHURN-3: the changed copper away from the moved pads must be the same copper within DragToleranceNm.
+        var awayRemoved = mergedRemoved.Where(segment => !pads.Any(item => Touches(segment, item))).ToList();
+        var awayAdded = mergedAdded.Where(segment => !pads.Any(item => Touches(segment, item))).ToList();
+        var deviation = 0L;
+        if (awayRemoved.Count != 0 || awayAdded.Count != 0)
+        {
+            if (DragDeviation(awayRemoved, awayAdded) is not { } drift)
+                return null;
+            deviation = drift;
+        }
         var oldIds = old.Select(item => item.Segment["id"]?.ToJsonString()).ToHashSet(StringComparer.Ordinal);
         var reidentified = now.Count(item => !oldIds.Contains(item.Segment["id"]?.ToJsonString())) - added.Count;
         var collinear = Math.Max(0, removed.Count + added.Count - mergedRemoved.Count - mergedAdded.Count);
-        return new PadNetChange(address, netName, Math.Max(0, reidentified), added.Count, removed.Count, collinear);
+        return new PadNetChange(address, netName, Math.Max(0, reidentified), added.Count, removed.Count, collinear, awayRemoved.Count, deviation);
+    }
+
+    /// <summary>Geometry fields compared with <see cref="DragToleranceNm"/>; every other field must match exactly.</summary>
+    private static readonly string[] DragGeometryFields = ["id", "union_id", "start_nm", "end_nm", "at_nm", "center_nm", "radius_nm", "start_angle_udeg", "end_angle_udeg"];
+
+    /// <summary>The largest deviation (nm, rounded up) of a one-to-one matching of <paramref name="removed"/> onto
+    /// <paramref name="added"/> (same kind, layer, width and other attributes; each pair within
+    /// <see cref="DragToleranceNm"/>, closest candidate first, deterministic order) whose total lengths differ by at most
+    /// <see cref="DragToleranceNm"/>; null when no such matching exists.</summary>
+    private static long? DragDeviation(List<JsonObject> removed, List<JsonObject> added)
+    {
+        if (removed.Count != added.Count)
+            return null;
+        static string Attributes(JsonObject segment)
+        {
+            var copy = segment.DeepClone().AsObject();
+            foreach (var name in DragGeometryFields)
+                copy.Remove(name);
+            return GeometryKey(copy);
+        }
+        var pool = added.Select(segment => (Attributes: Attributes(segment), Segment: segment)).ToList();
+        var worst = 0d;
+        foreach (var segment in removed.OrderBy(GeometryKey, StringComparer.Ordinal))
+        {
+            var attributes = Attributes(segment);
+            var best = -1;
+            var bestDeviation = double.MaxValue;
+            for (var index = 0; index < pool.Count; index++)
+                if (pool[index].Attributes == attributes && Deviation(segment, pool[index].Segment) is { } value && value < bestDeviation)
+                    (best, bestDeviation) = (index, value);
+            if (best < 0 || bestDeviation > DragToleranceNm + 0.5)
+                return null;
+            worst = Math.Max(worst, bestDeviation);
+            pool.RemoveAt(best);
+        }
+        if (Math.Abs(removed.Sum(Length) - added.Sum(Length)) > DragToleranceNm + 0.5)
+            return null;
+        return (long)Math.Ceiling(worst - 1e-6);
+    }
+
+    /// <summary>Geometric distance of two segments of one kind: tracks = worse end (either direction); arcs = worst of
+    /// centre, radius and end points (either direction); vias = centre; null for other kinds or missing fields.</summary>
+    private static double? Deviation(JsonObject a, JsonObject b)
+    {
+        static double Distance((double X, double Y) p, (double X, double Y) q) => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y));
+        static double Pair((double X, double Y)[] p, (double X, double Y)[] q)
+            => Math.Min(Math.Max(Distance(p[0], q[0]), Distance(p[1], q[1])), Math.Max(Distance(p[0], q[1]), Distance(p[1], q[0])));
+        var kind = a["kind"]?.GetValue<string>();
+        if (kind != b["kind"]?.GetValue<string>())
+            return null;
+        var endsA = Endpoints(a).ToArray();
+        var endsB = Endpoints(b).ToArray();
+        if (a["at_nm"] is JsonArray && b["at_nm"] is JsonArray && endsA.Length == 1 && endsB.Length == 1)
+            return Distance(endsA[0], endsB[0]);
+        if (kind == "track" && endsA.Length == 2 && endsB.Length == 2)
+            return Pair(endsA, endsB);
+        if (kind == "arc" && Point(a["center_nm"]) is { } ca && Point(b["center_nm"]) is { } cb && endsA.Length == 2 && endsB.Length == 2
+            && a["radius_nm"] is JsonValue ra && b["radius_nm"] is JsonValue rb)
+            return Math.Max(Math.Max(Distance(ca, cb), Math.Abs(ra.GetValue<long>() - rb.GetValue<long>())), Pair(endsA, endsB));
+        return null;
+    }
+
+    /// <summary>Copper length of a segment (track length, arc length; 0 for vias and other kinds).</summary>
+    private static double Length(JsonObject segment)
+    {
+        if (segment["kind"]?.GetValue<string>() == "track" && Point(segment["start_nm"]) is { } s && Point(segment["end_nm"]) is { } e)
+            return Math.Sqrt((double)(e.X - s.X) * (e.X - s.X) + (double)(e.Y - s.Y) * (e.Y - s.Y));
+        if (segment["kind"]?.GetValue<string>() == "arc" && segment["radius_nm"] is JsonValue r
+            && segment["start_angle_udeg"] is JsonValue sa && segment["end_angle_udeg"] is JsonValue ea)
+        {
+            var sweep = ((ea.GetValue<long>() - sa.GetValue<long>()) % 360_000_000 + 360_000_000) % 360_000_000;
+            return r.GetValue<long>() * (sweep == 0 ? 2 * Math.PI : sweep / 1_000_000d * Math.PI / 180d);
+        }
+        return 0d;
     }
 
     private static List<(string Key, JsonObject Segment)> Segments(JsonObject route)

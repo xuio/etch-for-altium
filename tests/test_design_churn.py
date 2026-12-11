@@ -441,3 +441,79 @@ def test_unrelated_churn_message_counts_the_rest():
     text = (NATIVE / "Etch.Plugin/DesignPcbStateActions.cs").read_text(encoding="utf-8")
     message = text.split('"UNRELATED_BOARD_CHURN"', 1)[1][:400]
     assert '", ..."' not in message and "more" in message and "unrelated.Length - 3" in message
+
+
+# CHURN-3 (BENCH1R-6B): moving a 0402 cap re-segments and re-IDs its pad net far from the pads; Altium nudges an arc
+# centre by 0.024 mm and the tangent track ends with it. On a moved part's pad net, copper away from the moved pads that
+# matches within 0.05 mm (ends, arc centres, radius) with the same total length (0.05 mm) is expected dependent rework,
+# listed as dependent_changes (change_kind "dragged", max deviation). A larger move, a length change or the same drift
+# on a net that is not a moved pad net stays UNRELATED_BOARD_CHURN.
+CAP_PADS = [pad(5_000_000, 3_000_000), pad(15_000_000, 3_000_000)]
+DRIFT = 24_141
+
+
+def arc(sid: str, center: list[int], radius: int = 400_000, start: int = 135_000_000, end: int = 315_000_000) -> dict:
+    return {"id": sid, "kind": "arc", "layer": "Top Layer", "net_address": "pcb/net/n-gnd", "center_nm": center,
+            "radius_nm": radius, "start_angle_udeg": start, "end_angle_udeg": end, "width_nm": 250000}
+
+
+def usb_bend(prefix: str, dy: int = 0, tail: int = 0) -> list[dict]:
+    """An arc (centre (32.395, 9.938) mm + dy) with a tangent track at each end (ends follow the arc)."""
+    import math
+    cx, cy, r = 32_395_000, 9_937_930 + dy, 400_000
+    def end(angle):
+        return [round(cx + r * math.cos(math.radians(angle))), round(cy + r * math.sin(math.radians(angle)))]
+    a, b = end(135), end(315)
+    return [arc(prefix + "-arc", [cx, cy]),
+            segment(prefix + "-t1", [a[0] - 2_000_000 - tail, a[1] - 2_000_000 - tail], a),
+            segment(prefix + "-t2", b, [b[0] + 1_000_000 + tail, b[1] - 1_000_000 - tail])]
+
+
+def dragged_boards(dy: int = DRIFT, tail: int = 0, net_moved: bool = True) -> tuple[dict, dict]:
+    drag_old = segment("s-drag", [1_000_000, 3_000_000], [5_000_000, 3_000_000])
+    drag_new = segment("s-drag2", [1_000_000, 3_000_000], [15_000_000, 3_000_000])
+    before = with_segments(board(), drag_old, *usb_bend("s-old"))
+    after = with_segments(board(dx=10_000_000), drag_new, *usb_bend("s-new", dy, tail))
+    if not net_moved:
+        for state in (before, after):
+            state["pcb/net/n-gnd"]["spec"]["net_name"] = "+3V3"
+    return before, after
+
+
+def test_churn3_6b_like_drift_on_the_moved_pad_net_is_expected_dependent_change(tmp_path):
+    before, after = dragged_boards()
+    out = padnet_churn(tmp_path, before, after, pads=CAP_PADS)
+    assert out["unrelated"] == [] and out["expected"] == [ROUTE]
+    [row] = out["dependent_changes"]
+    assert row["address"] == ROUTE and row["net_name"] == "GND" and row["change_kind"] == "dragged"
+    assert DRIFT - 2 <= row["max_deviation_nm"] <= DRIFT + 2 and row["dragged"] == 3
+
+
+def test_churn3_real_move_or_length_change_away_from_the_pads_is_unrelated(tmp_path):
+    before, after = dragged_boards(dy=200_000)
+    assert padnet_churn(tmp_path, before, after, pads=CAP_PADS)["unrelated"] == [ROUTE]
+    # every end within 0.05 mm, but both tails 40 um longer along x and y: total length +0.08 mm.
+    before, after = dragged_boards(dy=0, tail=28_000)
+    out = padnet_churn(tmp_path, before, after, pads=CAP_PADS)
+    assert out["unrelated"] == [ROUTE] and out["dependent_changes"] == []
+    # inside the tolerance on both counts.
+    before, after = dragged_boards(dy=49_000)
+    assert padnet_churn(tmp_path, before, after, pads=CAP_PADS)["unrelated"] == []
+
+
+def test_churn3_same_drift_on_a_net_that_is_not_a_moved_pad_net_is_unrelated(tmp_path):
+    before, after = dragged_boards(net_moved=False)
+    out = padnet_churn(tmp_path, before, after, pads=CAP_PADS)
+    assert out["unrelated"] == [ROUTE] and out["dependent_changes"] == []
+
+
+def test_churn3_exact_pad_net_changes_are_listed_as_dependent_changes(tmp_path):
+    before = with_segments(board(), segment("s-drag", [1_000_000, 3_000_000], [5_000_000, 3_000_000]))
+    after = with_segments(board(dx=10_000_000), segment("s-drag", [1_000_000, 3_000_000], [15_000_000, 3_000_000]))
+    [row] = padnet_churn(tmp_path, before, after)["dependent_changes"]
+    assert row["change_kind"] == "pad_drag" and row["max_deviation_nm"] == 0 and row["dragged"] == 0
+
+
+def test_churn3_plugin_lists_dependent_changes_in_receipt_and_reply():
+    text = (NATIVE / "Etch.Plugin/DesignPcbStateActions.cs").read_text(encoding="utf-8")
+    assert '["dependent_changes"]' in text and "dependent_changes = " in text
