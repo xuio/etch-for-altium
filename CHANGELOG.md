@@ -50,6 +50,12 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Changed
+- Sign-in windows (BATCH-FIX21B F27, owner rule H238): an Altium 365 / account sign-in window (seen as
+  `TConnectToEnterpriseForm` "Sign in" during `multiboard.erc.check`) is now clicked away (exact Cancel or WM_CLOSE,
+  never typing, never Sign in/OK/Yes) and the job continues; the lifecycle report records the advisory finding
+  `ALTIUM_SIGN_IN_DISMISSED` (count) instead of latching the host. The client clears a latched sign-in window like any
+  latched dialog, resubmits once and adds the finding to `client_findings`. Only a sign-in window that stays open still
+  stops the job with `ALTIUM_SIGN_IN_REQUIRED`. Licence/account windows are unchanged.
 - Routability report walls (ROUTE-FEAS3): `wall` names every piece of the wall net(s) on the opening path, not only
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 

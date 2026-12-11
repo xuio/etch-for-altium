@@ -432,8 +432,11 @@ verb dismiss automatically, as before 1.8.3; `ETCH_AUTO_DISMISS_DIALOGS=0` turns
 
 **Sign-in windows.** etch never triggers, uses or completes an Altium 365 / account sign-in. A window whose
 title or class looks like a sign-in (sign in, log in, Altium 365, account, Workspace login) is cancelled or
-closed without typing anything, and the job fails at once with `ALTIUM_SIGN_IN_REQUIRED` and a plain message;
-etch does not wait, dismiss-and-retry or resubmit around it. Sign in yourself in Altium only if you want to.
+closed without typing anything (only an exact Cancel or a window close; never Sign in, OK or Yes), and the job
+continues (owner rule H238). The incident is recorded as the finding `ALTIUM_SIGN_IN_DISMISSED` in the job's
+lifecycle report (and in `client_findings` when the client cleared a latched sign-in window before submitting).
+A sign-in window that does not close stops the job with `ALTIUM_SIGN_IN_REQUIRED` and a plain message; etch then
+does not retry again. Sign in yourself in Altium only if you want to.
 Licence windows keep `ACTION_DIALOG_SIGNIN_LICENSE_DENIED`.
 
 **Progress windows.** A native progress window that has nothing to press (Draftsman's "Updating Board

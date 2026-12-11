@@ -28,6 +28,7 @@ internal sealed class DocumentLifecycleSession
     private readonly Task _memorySampler;
     private readonly long _dialogSequenceBefore;
     private readonly long _blockingDialogSequenceBefore;
+    private readonly long _signInDismissedBefore;
     private readonly HashSet<string> _retainedNativeDependencies = new(StringComparer.OrdinalIgnoreCase);
     private long _peakPrivateMemory;
     private long? _openBaseline;
@@ -50,6 +51,7 @@ internal sealed class DocumentLifecycleSession
         _retainedPath = retainedPath;
         _dialogSequenceBefore = DialogPolicyMonitor.IncidentSequence;
         _blockingDialogSequenceBefore = DialogPolicyMonitor.BlockingIncidentSequence;
+        _signInDismissedBefore = DialogPolicyMonitor.SignInDismissedSequence;
         _peakPrivateMemory = PrivateMemory();
         _memorySampler = Task.Run(async () =>
         {
@@ -446,6 +448,10 @@ internal sealed class DocumentLifecycleSession
             findings.Add(new JsonObject { { "code", "NATIVE_PASS_BUDGET_MISMATCH" }, { "actual", resourceActuals.NativePasses }, { "expected", _budget.EstimatedNativePasses } });
         if (blockingModalIncidents > 0)
             findings.Add(new JsonObject { { "code", "BLOCKING_MODAL_INCIDENT_DURING_JOB" }, { "count", blockingModalIncidents } });
+        // OWNER H238: a sign-in window clicked away during the job is a recorded finding; the job continues and is not failed by it.
+        var signInDismissed = (int)Math.Max(0, DialogPolicyMonitor.SignInDismissedSequence - _signInDismissedBefore);
+        if (signInDismissed > 0)
+            findings.Add(new JsonObject { { "code", DialogStructuralIdentity.SignInDismissedCode }, { "count", signInDismissed }, { "message", DialogStructuralIdentity.SignInDismissedMessage } });
         // PS-MEM-PEAK9: one rule with DocumentLifecycleCore.Verify: over C = min(K, max(cfg, B + H)) the report is "failed".
         var memoryCeiling = MemoryCeiling();
         var memoryExceeded = DocumentLifecycleCore.MemoryBudgetExceeded(_peakPrivateMemory, memoryCeiling);
@@ -456,7 +462,7 @@ internal sealed class DocumentLifecycleSession
             findings.Add(new JsonObject { { "code", DocumentLifecycleCore.HardCapAbortCode }, { "actual", hardCapAbort }, { "maximum", _budget.HardCapBytes } });
         // Budget/estimate mismatches are recorded but advisory: an estimate is not a safety
         // property. Documents left open and blocking dialogs still fail the job.
-        var failed = actionOutcome != "succeeded" || findings.Any(value => value["code"]?.GetValue<string>() is not ("DOCUMENT_BUDGET_EXCEEDED" or "RENDER_BUDGET_MISMATCH" or "NATIVE_PASS_BUDGET_MISMATCH"));
+        var failed = actionOutcome != "succeeded" || findings.Any(value => value["code"]?.GetValue<string>() is not ("DOCUMENT_BUDGET_EXCEEDED" or "RENDER_BUDGET_MISMATCH" or "NATIVE_PASS_BUDGET_MISMATCH" or DialogStructuralIdentity.SignInDismissedCode));
         var report = new JsonObject
         {
             ["status"] = failed ? "failed" : "passed",

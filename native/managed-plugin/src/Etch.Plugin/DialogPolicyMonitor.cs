@@ -56,7 +56,10 @@ internal static class DialogPolicyMonitor
     private static int _crashRecoveryToday;
     private static long _incidentSequence;
     private static long _blockingIncidentSequence;
+    private static long _signInDismissedSequence;
     private static DialogIncidentSummary? _blockingIncident;
+    /// <summary>OWNER H238: how long a sign-in window gets to close after Cancel/WM_CLOSE before the job stops.</summary>
+    internal static readonly TimeSpan SignInCloseWait = TimeSpan.FromSeconds(3);
 
     internal static bool HardStop => Volatile.Read(ref _hardStop) != 0;
     /// <summary>The incident that set the current hard-stop latch (null when not latched); dialog recovery acts only on it.</summary>
@@ -70,6 +73,9 @@ internal static class DialogPolicyMonitor
     }
     internal static long IncidentSequence => Interlocked.Read(ref _incidentSequence);
     internal static long BlockingIncidentSequence => Interlocked.Read(ref _blockingIncidentSequence);
+    /// <summary>Sign-in windows clicked away while a job continued (OWNER H238); the job lifecycle reports the delta as a finding.</summary>
+    internal static long SignInDismissedSequence => Interlocked.Read(ref _signInDismissedSequence);
+    internal static void NoteSignInDismissed() => Interlocked.Increment(ref _signInDismissedSequence);
 
     internal static void Initialize(MainThreadDispatcher dispatcher)
     {
@@ -201,6 +207,9 @@ internal static class DialogPolicyMonitor
             // Raw hard deny precedes normalization, registry, active-action or lease.
             if (DialogStructuralIdentity.Denied(fingerprint.ClassName, fingerprint.Title))
             {
+                // OWNER H238: a sign-in window is clicked away and the job continues; only one that stays open stops it.
+                if (DialogStructuralIdentity.SignIn(fingerprint.ClassName, fingerprint.Title) && DismissSignIn(window, fingerprint, fingerprintHash, observedUtc))
+                    return;
                 _ = PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
                 var deniedCode = DialogStructuralIdentity.DeniedCode(fingerprint.ClassName, fingerprint.Title);
                 var denied = WriteIncident(deniedCode == DialogStructuralIdentity.SignInCode ? "blocked-sign-in" : "blocked-account-license", deniedCode, fingerprint, fingerprintHash, null, observedUtc, null,
@@ -293,6 +302,9 @@ internal static class DialogPolicyMonitor
                 return;
             if (outcome == DialogDeclaredSettle.Outcome.Denied)
             {
+                // OWNER H238: a sign-in window is clicked away and the job continues; only one that stays open stops it.
+                if (DialogStructuralIdentity.SignIn(fingerprint.ClassName, fingerprint.Title) && DismissSignIn(window, fingerprint, fingerprintHash, observedUtc))
+                    return;
                 _ = PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
                 var deniedCode = DialogStructuralIdentity.DeniedCode(fingerprint.ClassName, fingerprint.Title);
                 var denied = WriteIncident(deniedCode == DialogStructuralIdentity.SignInCode ? "blocked-sign-in" : "blocked-account-license", deniedCode, fingerprint, fingerprintHash, null, observedUtc, null,
@@ -905,6 +917,26 @@ internal static class DialogPolicyMonitor
     /// <summary>Hard-stop for a worker action that left the Altium instance unsafe (no dialog involved): the instance
     /// must be restarted (or the operator clears the latch once no blocking window remains).</summary>
     internal static void BlockInstanceUnsafe(string code, string reason) => Block(code, null, null, reason);
+
+    /// <summary>OWNER H238: close a sign-in window with WM_CLOSE only (no typing, no button press), record the incident as
+    /// a finding and let the running job continue. False when the window is still open after SignInCloseWait.</summary>
+    private static bool DismissSignIn(IntPtr window, DialogWindowFingerprint fingerprint, string fingerprintHash, DateTimeOffset observedUtc)
+    {
+        _ = PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
+        var deadline = DateTimeOffset.UtcNow + SignInCloseWait;
+        while (IsWindow(window) && IsWindowVisible(window) && DateTimeOffset.UtcNow < deadline)
+            Thread.Sleep(50);
+        if (IsWindow(window) && IsWindowVisible(window))
+            return false;
+        NoteSignInDismissed();
+        var receipt = WriteIncident("dismissed-sign-in", DialogStructuralIdentity.SignInDismissedCode, fingerprint, fingerprintHash, null, observedUtc, null,
+            DialogStructuralIdentity.SignInDismissedMessage);
+        lock (Gate)
+            _lastIncident = receipt;
+        _dispatcher?.PublishHealthEvent("health.dialog.sign_in_dismissed", new { receipt_path = receipt.ReceiptPath, dialog_class = fingerprint.ClassName, dialog_title = DialogPrivacy.PublicText(fingerprint.Title) });
+        WriteHealth();
+        return true;
+    }
 
     private static void Block(string code, DialogIncidentSummary? receipt, DialogWindowFingerprint? fingerprint, string reason)
     {

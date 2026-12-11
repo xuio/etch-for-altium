@@ -744,8 +744,9 @@ internal static class ActionDialogPolicy
             return activation.Route;
         }
 
-        /// <summary>Denied (license/sign-in/account/365) dialog: press only its exact Cancel, close, and fail.</summary>
-        private Task CancelDenied(nint window, ActionWindowFingerprint fingerprint, string hash, DateTimeOffset observed)
+        /// <summary>Denied (license/sign-in/account/365) dialog: press only its exact Cancel and close. A licence/account
+        /// window fails the action; a sign-in window that closes is a recorded finding and the action continues (OWNER H238).</summary>
+        private async Task CancelDenied(nint window, ActionWindowFingerprint fingerprint, string hash, DateTimeOffset observed)
         {
             var cancel = fingerprint.Controls.Where(value => value.ClassName.Contains("Btn", StringComparison.OrdinalIgnoreCase) && value.Text.Equals("Cancel", StringComparison.OrdinalIgnoreCase)).ToArray();
             var action = "WM_CLOSE";
@@ -754,9 +755,20 @@ internal static class ActionDialogPolicy
                 action = "EXACT_CANCEL";
             if (IsWindow(window)) _ = PostMessage(window, WmClose, 0, 0);
             var control = cancel.Length == 1 ? cancel[0] : null;
+            if (DialogStructuralIdentity.SignIn(fingerprint.ClassName, fingerprint.Title))
+            {
+                var deadline = DateTimeOffset.UtcNow + DialogPolicyMonitor.SignInCloseWait;
+                while (IsWindow(window) && IsWindowVisible(window) && DateTimeOffset.UtcNow < deadline)
+                    await System.Threading.Tasks.Task.Delay(50, Stop.Token).ConfigureAwait(false);
+                if (!(IsWindow(window) && IsWindowVisible(window)))
+                {
+                    DialogPolicyMonitor.NoteSignInDismissed();
+                    Enqueue(new("sign-in-dismissed", hash, fingerprint.ClassName, fingerprint.Title, control?.Path, control?.ClassName, control?.Text, action, observed, DateTimeOffset.UtcNow), fingerprint, null, window);
+                    return;
+                }
+            }
             Enqueue(new("denied-cancelled", hash, fingerprint.ClassName, fingerprint.Title, control?.Path, control?.ClassName, control?.Text, action, observed, DateTimeOffset.UtcNow), fingerprint, null, window);
             Failure ??= new ApiException(403, DialogStructuralIdentity.DeniedCode(fingerprint.ClassName, fingerprint.Title), DialogStructuralIdentity.DeniedMessage(fingerprint.ClassName, fingerprint.Title, DialogPrivacy.PublicText(fingerprint.Title)), new { dialog_class = fingerprint.ClassName, dialog_title = DialogPrivacy.PublicText(fingerprint.Title) });
-            return Task.CompletedTask;
         }
 
         /// <summary>Press <paramref name="target"/> once through the declared route.</summary>

@@ -99,11 +99,16 @@ def client_header() -> str:
     label = re.sub(r"[^A-Za-z0-9 ._:/@+-]", "", os.environ.get("ETCH_CLIENT_LABEL", ""))[:64].strip()
     return value + ("; label=" + label if label else "")
 
-#: Altium 365 / account sign-in: etch never signs in; the host closes the window and fails the job with this code.
+#: Altium 365 / account sign-in (OWNER H238): etch never signs in. The window is clicked away (Cancel/WM_CLOSE, never
+#: typing), the job continues and the incident is recorded as the finding SIGN_IN_DISMISSED_CODE. SIGN_IN_CODE is the
+#: stop for a sign-in window that did not close.
 SIGN_IN_CODE = "ALTIUM_SIGN_IN_REQUIRED"
-SIGN_IN_MESSAGE = ("Altium opened an Altium 365 / account sign-in window. etch never signs in: the window was closed "
-                   "without typing anything and the job stopped. Sign in yourself in Altium only if you want to, then "
+SIGN_IN_MESSAGE = ("Altium opened an Altium 365 / account sign-in window and it did not close. etch never signs in: it "
+                   "typed nothing, only closed the window, and stopped the job. Close the window yourself in Altium, "
                    "clear the dialog stop (`etch dialog dismiss`) and run the job again.")
+SIGN_IN_DISMISSED_CODE = "ALTIUM_SIGN_IN_DISMISSED"
+SIGN_IN_DISMISSED_MESSAGE = ("Altium opened an Altium 365 / account sign-in window. etch never signs in: the window was "
+                             "closed without typing anything and the job continued (owner rule H238). Recorded as a finding.")
 
 #: Plan handles: a plan reply carries ``plan_id`` = ``pl-<family>-<yyyymmddThhmmss>-<hex8>``; the family names the
 #: apply action that consumes it (mirror of PlanHandleCore.Families, checked by tests/test_plan_handles.py).
@@ -980,12 +985,23 @@ class ManagedBridge:
                     "(or check ETCH_HMAC_SECRET)."))}) from exc
             if self.dialog_handler is None or not isinstance(error, dict) or error.get("code") != "DIALOG_OPERATOR_ATTENTION":
                 raise
-            if SIGN_IN_CODE in json.dumps(error, default=str):
-                # A sign-in window stopped the host: never dismiss-and-retry around it (owner rule).
-                raise ManagedBridgeError(exc.status, {"error": {"code": SIGN_IN_CODE, "message": SIGN_IN_MESSAGE,
-                                                                "details": error.get("details")}}) from exc
+            sign_in = SIGN_IN_CODE in json.dumps(error, default=str)
+            # OWNER H238: a latched sign-in window is clicked away like any latched dialog (the handler only sends
+            # WM_CLOSE: no buttons, no typing) and the job continues; the incident becomes a finding on the job.
             self.dialog_handler(True)
-            job = self._request("POST", "/v1/jobs", request, idempotency_key=idempotency_key)
+            try:
+                job = self._request("POST", "/v1/jobs", request, idempotency_key=idempotency_key)
+            except ManagedBridgeError as again:
+                again_error = again.payload.get("error") if isinstance(again.payload, dict) else None
+                if not sign_in or not isinstance(again_error, dict) or again_error.get("code") != "DIALOG_OPERATOR_ATTENTION":
+                    raise
+                # The sign-in window did not close: stop with the plain sign-in message (never retry again).
+                raise ManagedBridgeError(again.status, {"error": {"code": SIGN_IN_CODE, "message": SIGN_IN_MESSAGE,
+                                                                  "details": again_error.get("details")}}) from again
+            if sign_in and isinstance(job, dict):
+                job = dict(job)
+                job["client_findings"] = list(job.get("client_findings") or []) + [{
+                    "code": SIGN_IN_DISMISSED_CODE, "message": SIGN_IN_DISMISSED_MESSAGE, "details": error.get("details")}]
         _note_profiled_job(job)
         etch_async.note_submitted(job)   # an MCP call that outlives its wait names this job in its handle
         return job

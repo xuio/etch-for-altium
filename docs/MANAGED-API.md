@@ -215,7 +215,10 @@ text labels and no button, edit, list or menu. It is waited for, never pressed o
 the window is skipped while other dialogs are searched, its structure is re-checked every 2 s (a changed window
 is classified again from scratch) and a window still open after 10 minutes latches `DIALOG_PROGRESS_TIMEOUT`.
 Denied sign-in/account/365 windows are classified with CamelCase form classes too (`TEnterpriseSignInForm`,
-`TA365LoginDlg`) and fail with `ALTIUM_SIGN_IN_REQUIRED`.
+`TA365LoginDlg`). OWNER H238: a sign-in window is clicked away (exact Cancel or WM_CLOSE, never typing, never
+Sign in/OK/Yes), the job continues and the job lifecycle records the finding `ALTIUM_SIGN_IN_DISMISSED` (count;
+classification `dismissed-sign-in`, advisory, the job is not failed by it). Only a sign-in window still open 3 s
+after the close fails with `ALTIUM_SIGN_IN_REQUIRED`. Licence/account windows still fail.
 
 The stable host loads `config/dialog-policy-registry.json` from its immutable
 extension release. Policies are matched by **structural identity**

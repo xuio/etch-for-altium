@@ -36,10 +36,14 @@ internal static class DialogStructuralIdentity
     // Form class names are CamelCase without word breaks (TEnterpriseSignInForm, TA365LoginDlg).
     private static bool CamelSignIn(string className) => DialogTextMatch.Deny(className, CamelDeniedPattern, ignoreCase: false);
 
-    // Altium 365 / account sign-in (owner rule 2026-12-06): etch never triggers, uses or completes a sign-in.
-    // A matching window is cancelled/closed without typing and the job fails fast with SignInCode.
+    // Altium 365 / account sign-in (owner rule 2026-12-06, OWNER H238 2026-12-11): etch never triggers, uses or completes
+    // a sign-in. A matching window is clicked away (exact Cancel or WM_CLOSE, never typing, never Sign in/OK/Yes), the job
+    // continues and the incident is recorded as the finding SignInDismissedCode. Only a window that does not close stops
+    // the job with SignInCode.
     internal const string SignInCode = "ALTIUM_SIGN_IN_REQUIRED";
-    internal const string SignInMessage = "Altium opened an Altium 365 / account sign-in window. etch never signs in: it closed the window without typing anything and stopped this job. Sign in yourself in Altium only if you want to, then run the job again.";
+    internal const string SignInMessage = "Altium opened an Altium 365 / account sign-in window and it did not close. etch never signs in: it typed nothing, pressed only Cancel/close and stopped this job. Close the window yourself in Altium, then run the job again.";
+    internal const string SignInDismissedCode = "ALTIUM_SIGN_IN_DISMISSED";
+    internal const string SignInDismissedMessage = "Altium opened an Altium 365 / account sign-in window during this job. etch never signs in: it closed the window without typing anything and the job continued (owner rule H238). Recorded as a finding.";
     internal static bool SignIn(string className, string title) => DialogTextMatch.Deny(className + "\n" + title, SignInPattern)
         || DialogTextMatch.Deny(className, CamelSignInPattern, ignoreCase: false);
 
