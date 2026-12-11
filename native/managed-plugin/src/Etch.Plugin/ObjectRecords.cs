@@ -109,7 +109,7 @@ internal static class ObjectRecords
         {
             var objectKind = AltiumEnum.NameOf((PCB.TObjectId)id);
             name = Empty(room ? ((PCB.IPCB_ConfinementConstraint)primitive).GetState_Name()
-                : objectKind == "ePolygonObject" ? ((PCB.IPCB_Polygon)primitive).GetState_Name()
+                : objectKind == "ePolyObject" ? ((PCB.IPCB_Polygon)primitive).GetState_Name()
                 : objectKind == "eRegionObject" ? ((PCB.IPCB_Region)primitive).GetState_Name() : null);
         }
         catch (Exception error) when (error is COMException or InvalidCastException) { unavailable.Add("name"); }
