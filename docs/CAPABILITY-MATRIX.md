@@ -582,7 +582,7 @@ Total actions: **445**.
 | `design.workspace.query` | `available` | no | yes | Return ordered workspace members plus project and project-document hashes from a verified bundle without consulting Altium open-window state. |
 | `workspace.close_document` | `available` | no | yes | Close one allowlisted document and verify it is evicted from the Altium client cache. |
 | `workspace.close_documents` | `available` | no | yes | Close allowlisted stale or loaded project documents in one native call while preserving modified documents by default. |
-| `workspace.close_project` | `available` | yes | yes | Close an explicit project (project_path, or project_handle from workspace.inspect for a project outside the work roots, never saved) through the native workspace and verify it is no longer loaded. |
+| `workspace.close_project` | `available` | yes | yes | Close an explicit project (project, or project_handle from workspace.inspect for a project outside the work roots, never saved) through the native workspace and verify it is no longer loaded. |
 | `workspace.inspect` | `available` | no | yes | Focused project and document inventory. |
 | `workspace.open_project` | `available` | no | yes | Open a project the way an operator does (shown, schematic and PCB documents loaded, optionally compiled) and keep it open after the job for later read actions; explicit operator-visibility action. |
 | `workspace.project_group.export` | `available` | yes | yes | Save the current project group to a new .DsnWrk (or in place with if_hash) natively, reopen and read back path and members. |

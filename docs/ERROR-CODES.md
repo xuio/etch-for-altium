@@ -213,6 +213,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PLACE_CHANNEL_CONGESTION` | no | none: widen the gap between the two parts or move nets out of it; the capacity uses placement.channels.track_width and .clearance from the profile |
 | `PLACE_ESCAPE_BLOCKED` | no | none: move the named blocking pads away from the pin's escape side so a via (placement.escape.via_diameter plus two clearances) fits |
 | `PLACE_ESCAPE_VIA` | no | none: these pins escape only through a via next to the IC; keep the room free or move the blocker beyond placement.escape.length |
+| `PLANES_INPUT_CHANGED_BEFORE_SAVE` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
 | `POUR_AMBIGUOUS` | no | none: several pulled polygons carry the pour name; rename or remove the extra ones in Altium |
 | `POUR_DUPLICATE` | no | none: two pours share a name (case-insensitive); rename one in pours() |
@@ -224,6 +225,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `POUR_OUTLINE_UNKNOWN` | no | none: board_margin() needs a header outline; declare the board outline first |
 | `POUR_OUTSIDE_OUTLINE` | no | none: a pour vertex lies outside the board outline; move it inside |
 | `POUR_PLAN_INVALID` | no | none: --pours takes the compiled <board>.pours.json (org.etch.pcb-pour-plan); recompile |
+| `PROJECT_HANDLE_AS_PATH` | no | none: pass the outside:<n>-<hash> value as project_handle, not project |
 | `QUANTITY_PRECISION` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |

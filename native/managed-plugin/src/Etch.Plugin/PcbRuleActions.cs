@@ -75,6 +75,10 @@ internal static class PcbRuleActions
             foreach (var field in PropertyFields(kind))
                 if (all.TryGetProperty(field, out var value))
                     properties[field] = value.Clone();
+            // BATCH-FIX4: a Width rule's layers that differ from the first signal layer (the top-level values), in
+            // the apply input form, so export -> apply round-trips per-layer widths.
+            if (kind == "width" && WidthLayerSpecs(rule, board) is { Length: > 0 } widthLayers)
+                properties["layers"] = JsonSerializer.SerializeToElement(widthLayers, JsonOptions.Default);
             managed.Add(new
             {
                 name = rule.GetState_Name(),
@@ -812,6 +816,20 @@ internal static class PcbRuleActions
                 : null,
             requested => RenderLayerResolver.StackLayerNotFound(requested, rows),
             signal.Select(row => row.Name).ToArray());
+    }
+
+    /// <summary>BATCH-FIX4: the per-layer entries of a Width rule for the export, {layer, min, preferred, max} as
+    /// "&lt;n&gt;nm" text (RuleLayerWidthPlan.EntryFields), one per signal layer whose values differ from the first signal
+    /// layer's (those are the top-level min_nm/preferred_nm/max_nm). Empty when every layer is uniform.</summary>
+    internal static object[] WidthLayerSpecs(PCB.IPCB_Rule rule, PCB.IPCB_Board board)
+    {
+        var width = (PCB.IPCB_MaxMinWidthConstraint)rule;
+        var rows = SignalLayerRows(board);
+        (long Min, long Preferred, long Max) Of(SignalLayerRow row) =>
+            (Nm(width.GetState_MinWidth(row.Layer)), Nm(width.GetState_FavoredWidth(row.Layer)), Nm(width.GetState_MaxWidth(row.Layer)));
+        var first = Of(rows[0]);
+        return [.. rows.Skip(1).Select(row => (Row: row, Value: Of(row))).Where(pair => !RuleLayerWidthPlan.Same(first, pair.Value))
+            .Select(pair => (object)new { layer = pair.Row.Name, min = $"{pair.Value.Min}nm", preferred = $"{pair.Value.Preferred}nm", max = $"{pair.Value.Max}nm" })];
     }
 
     /// <summary>Min/preferred/max (nm) of a Width rule on every signal layer, keyed by native layer id.</summary>

@@ -6,6 +6,26 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- An apply that plans 0 changes writes no `.etch-backups` copy (no write, no backup): `pcb.planes.apply` takes its
+  backup only after it counted a change and its `unchanged` reply has `backup: null`; a disk change on that path is
+  `PLANES_NOOP_FILE_CHANGED` (no save, no rollback), during the save path `PLANES_INPUT_CHANGED_BEFORE_SAVE`; the ECO
+  apply's `no-op` reply has `backup: null` too, its backup is taken right before the native ECO write (BATCH-FIX4).
+- `workspace.close_project` and `workspace.open_project` take `project` (the canonical name of the `project.*`
+  actions; `project_path` stays a deprecated alias); close_project takes `project` or `project_handle`, neither is
+  `PROJECT_PATH_REQUIRED`, and its schema no longer requires a path when a handle is given (BATCH-FIX4E).
+- `workspace.close_project` given an `outside:<n>-<hash>` handle as `project` refuses with `PROJECT_HANDLE_AS_PATH`
+  (pass it as `project_handle`) instead of `PATH_ALTERNATE_DATA_STREAM_NOT_ALLOWED`; `project_handle` is never
+  path-checked (BATCH-FIX4E).
+- The host's declared-path lease walk leaves a `workspace.close_project` `project` shaped exactly like an
+  `outside:<n>-<16 hex>` handle to the action, so it now gets `PROJECT_HANDLE_AS_PATH` (400) instead of the walk's
+  403 `PATH_ALTERNATE_DATA_STREAM_NOT_ALLOWED`; every other value, a real stream path included, is still checked (BATCH-FIX4G).
+- The rules export writes a Width rule's per-layer values (`properties.layers`, each signal layer that differs from
+  the first), not only the first layer's, and the board plan compares them, so export -> apply round-trips (BATCH-FIX4).
+- The board plan matches a Width rule's layer entries through the board's stackup (layer id), so `BOTTOMLAYER`,
+  `MIDLAYER1` or another spelling and the exported stack name (`Bottom Layer`) are one layer, not a change (BATCH-FIX4C).
+- `pcb.planes.apply` with nothing to change (every layer already on its net, no region to repair) no longer saves:
+  the PcbDoc keeps its hash, the reply is `status: unchanged`, `saved: false` (`saved: true` on a write); a disk
+  hash change on that path is `PLANES_NOOP_FILE_CHANGED` (BATCH-FIX2, PLANE-NET1C).
 - `plan_hash` is no longer an alias of `if_hash`: `design.pcb.copper.apply` and `release.run` declare it as their own
   param (the host's echo of the plan), so passing it no longer warns `PARAM_DEPRECATED`; `expected_plan_hash` keeps its alias.
 - `design.pcb.copper.apply` checks the nets it received: the host sends `nets_hash` (canonical hash of the wire nets,
@@ -30,6 +50,11 @@ which always share one version number.
   `design compile -o` takes a file, not a directory (CLI-REFERENCE "Usage notes").
 
 ### Added
+- Route DSL (SHOVE-PAIR-ML1): a diff pair whose members have several auto legs joined by vias is shoved as
+  one unit, leg by leg with the gap kept; the vias stay. A leg pair that cannot move refuses the whole pair
+  (`pair <name> leg <k>: ...; blocked by <label>`, the first obstacle on the push side). The pair's own vias
+  are obstacles for its centreline (no path back behind them). Before, only single-leg pairs without vias
+  were shoved.
 - Pours from source: `Board.pours()` returns `Pour("GND_BOTTOM", net="GND", layer="Bottom Layer",
   outline=board_margin("0.5mm"), order=1)` rows; `etch design compile` checks them against the stackup (signal
   layers) and the netlist and writes `<board>.pours.json` (`org.etch.pcb-pour-plan`). `etch board place --pours`
