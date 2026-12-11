@@ -412,3 +412,15 @@ def test_pour_moved1_board_moved_hook_compiles_into_the_pour_document():
         with pytest.raises(DesignError) as e:
             compile_pours(B(moves), {"board": "B", "header": {}, "netlist": []}, lambda s: "src")
         assert [f["code"] for f in e.value.findings] == [code]
+
+
+def test_polygon_apply_target_uses_the_observed_name_for_a_rename():
+    """POUR-MOVED4: the Worker apply finds the native polygon of an update by its OBSERVED (pre-apply) name; looking
+    it up by the desired name made a moved/renamed pour (GND_TA -> GND_TOP) a second native polygon."""
+    from providerdata_cli import run_json
+    desired = {"address": "pcb/polygon/82a9b4fcbbbc48486e69", "spec": {"name": "GND_TOP"}}
+    observed = {"address": "pcb/polygon/82a9b4fcbbbc48486e69", "spec": {"name": "GND_TA"}}
+    created = {"address": "pcb/polygon/90ccb2b75e52885f7dd0", "spec": {"name": "GND_TOP"}}
+    out = run_json("polygon-apply-target", [{"desired": desired, "observed": observed}, {"desired": created, "observed": None}])
+    assert out == [{"unique_id": "etch:pcb/polygon/82a9b4fcbbbc48486e69", "name": "GND_TA"},
+                   {"unique_id": "etch:pcb/polygon/90ccb2b75e52885f7dd0", "name": "GND_TOP"}]

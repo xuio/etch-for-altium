@@ -2246,6 +2246,18 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["status"] = plan["blockers"]?.AsArray().Count == 0 ? "planned" : "blocked", ["plan_hash"] = plan["content_hash"]?.DeepClone(), ["summary"] = plan["summary"]?.DeepClone() }.ToJsonString());
                 return 0;
             }
+            case "polygon-apply-target":
+            {
+                // PolygonApplyTarget (POUR-MOVED4) for a JSON list of {desired, observed}.
+                var specs = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray();
+                var output = new JsonArray(specs.Select(item =>
+                {
+                    var (uniqueId, name) = PolygonApplyTarget.Resolve(item!["desired"]!.AsObject(), item["observed"] as JsonObject);
+                    return (JsonNode?)new JsonObject { ["unique_id"] = uniqueId, ["name"] = name };
+                }).ToArray());
+                Console.WriteLine(output.ToJsonString());
+                return 0;
+            }
             case "project-state-after-apply":
             {
                 // The project state after an apply (ProjectStateCore.AfterApply over the read-back bundle).
