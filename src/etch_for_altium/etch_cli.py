@@ -1648,7 +1648,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     feas_p = copper_sub.add_parser("feasibility", help="Routability report (offline, advisory): gap capacity, pin "
                                    "escape, per-edge path yes/no with the wall objects; never draws copper",
                                    epilog="exit 0 = report written (findings are advisory), 2 = usage/input error")
-    feas_p.add_argument("context", metavar="CONTEXT_JSON", help="pcb.routing.context reply (pads, layers, rules, outline)")
+    feas_p.add_argument("context", metavar="CONTEXT_JSON",
+                        help="Routing context JSON from etch pcb route context (pads, layers, rules, outline)")
     feas_p.add_argument("--copper", action="append", default=[], metavar="COPPER_JSON",
                         help="Copper IR on the board (obstacles; its nets' joined pads are not open); repeatable")
     feas_p.add_argument("--net", dest="nets", action="append", default=[], metavar="NET", help="Only these nets; repeatable")
