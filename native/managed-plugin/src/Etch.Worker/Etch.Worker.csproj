@@ -137,6 +137,8 @@
     <Compile Include="..\Etch.Plugin\MultiBoardProjectActions.cs" Link="MultiBoardProjectActions.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardSystemActions.cs" Link="MultiBoardSystemActions.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardSystemPlan.cs" Link="MultiBoardSystemPlan.cs" />
+    <Compile Include="..\Etch.Plugin\MultiBoardPreflightCore.cs" Link="MultiBoardPreflightCore.cs" />
+    <Compile Include="..\Etch.Plugin\MultiBoardPreflight.cs" Link="MultiBoardPreflight.cs" />
     <Compile Include="..\Etch.Plugin\ProjectImportActions.cs" Link="ProjectImportActions.cs" />
     <Compile Include="..\Etch.Plugin\ImportWizardDriver.cs" Link="ImportWizardDriver.cs" />
     <Compile Include="..\Etch.Plugin\NativeDxfImport.cs" Link="NativeDxfImport.cs" />
@@ -218,6 +220,7 @@
     <Compile Include="..\Etch.Plugin\RuleLayerWidthPlan.cs" Link="RuleLayerWidthPlan.cs" />
     <Compile Include="..\Etch.Plugin\HarnessTypeLabelPlan.cs" Link="HarnessTypeLabelPlan.cs" />
     <Compile Include="..\Etch.Plugin\PcbDfmFixActions.cs" Link="PcbDfmFixActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbReadoutActions.cs" Link="PcbReadoutActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoutingPathActions.cs" Link="PcbRoutingPathActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoutingQualityActions.cs" Link="PcbRoutingQualityActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoutingHelperActions.cs" Link="PcbRoutingHelperActions.cs" />

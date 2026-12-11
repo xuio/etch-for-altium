@@ -17,6 +17,7 @@ internal static partial class MultiBoardAssemblyActions
     {
         JsonFields.Only(parameters, "multiboard.assembly.initialize params", "path", "empty_template_path", "pcb_paths", "mba_paths");
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
+        MultiBoardPreflight.ForDocument("multiboard.assembly.initialize", path);
         // Without empty_template_path Altium creates the empty MbaDoc itself (OpenNewDocument of the MbaDoc kind).
         var template = JsonFields.String(parameters, "empty_template_path") is { Length: > 0 } supplied ? ServerConfig.Load().RequireAllowedPath(supplied) : null;
         var pcbs = JsonFields.Strings(parameters, "pcb_paths").Select(value => ServerConfig.Load().RequireAllowedPath(value)).ToArray();
@@ -131,6 +132,7 @@ internal static partial class MultiBoardAssemblyActions
     {
         JsonFields.Only(parameters, "multiboard.assembly.mating_candidates params", "path", "part_ids", "ray_radius");
         var path = PathValue(parameters, "path");
+        MultiBoardPreflight.ForDocument("multiboard.assembly.mating_candidates", path);
         var context = Open(client, path);
         var sdk = (MBA2.IMBA2_SDK_Document)context.Document;
         WaitLoaded(sdk);
@@ -192,6 +194,7 @@ internal static partial class MultiBoardAssemblyActions
     {
         JsonFields.Only(parameters, "multiboard.assembly.inspect params", "path", "artifact_path");
         var path = PathValue(parameters, "path");
+        MultiBoardPreflight.ForDocument("multiboard.assembly.inspect", path);
         var context = Open(client, path);
         var sdk = context.Document as MBA2.IMBA2_SDK_Document ?? throw new ApiException(503, "MBA_SDK_DOCUMENT_UNAVAILABLE", context.Document.GetType().FullName ?? string.Empty);
         WaitLoaded(sdk);
@@ -239,6 +242,7 @@ internal static partial class MultiBoardAssemblyActions
         JsonFields.Only(parameters, "multiboard.assembly.validate params", "path", "waiver_path", "artifact_path", "expected_engine", "native_cross_check", "cross_board_check",
             "clearance_mm", "max_components", "frame_tolerance_mm", "scratch_directory");
         var path = PathValue(parameters, "path");
+        MultiBoardPreflight.ForDocument("multiboard.assembly.validate", path);
         var engine = Engine(client);
         if (JsonFields.String(parameters, "expected_engine") is string expectedEngine)
         {
@@ -561,6 +565,7 @@ internal static partial class MultiBoardAssemblyActions
             requestedRemovals.ValueKind == JsonValueKind.Array && requestedRemovals.GetArrayLength() > 0)
             ReOverlay.Require(o => o.MultiBoardAssembly, "multiboard_assembly.mate_removals");
         JsonFields.Only(parameters, "multiboard.assembly.apply params", "path", "expected_sha256", "part_transforms", "mate_updates", "mate_creates", "mate_removals", "step_parts", "expected_plan_hash", "fault_after");
+        MultiBoardPreflight.ForDocumentParameter("multiboard.assembly.apply", parameters);
         // Rollback proof hook (not part of the plan hash): a deliberate failure after the native save
         // ("save") or after the reopen readback ("readback"), so the byte-exact restore and the cold
         // native readback of the restored file are exercised on a real saved mutation.

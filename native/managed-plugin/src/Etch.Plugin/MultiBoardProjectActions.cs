@@ -156,10 +156,14 @@ internal static class MultiBoardProjectActions
     internal static object ImportChildren(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "multiboard.import_children params", "project_path", "apply", "only", "expected_sha256");
+        // SIGNIN-PRE3B: child-missing + sign-in preflight before the project load (focused project: right after the lookup).
+        var requested = MultiBoardPreflight.ForProjectParameter("multiboard.import_children", parameters);
         var project = WorkspaceActions.ResolveProject(parameters);
         var projectPath = project.DM_ProjectFullPath();
         if (!projectPath.EndsWith(".PrjMbd", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "PRJMBD_REQUIRED", projectPath);
+        if (!requested)
+            MultiBoardPreflight.ForProject("multiboard.import_children", projectPath);
         var mbsPath = SystemDocument(project);
         // Resolving the PrjMbd opens it and its MbsDoc: declare them as this job's documents.
         AutomationModule.LeaseDocumentPaths([projectPath, mbsPath]);

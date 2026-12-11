@@ -2901,6 +2901,16 @@ STEP or Parasolid. `output_path` must carry the format's extension and may exist
 MbaDoc is not saved and its modified flag is restored. The MbaDoc is leased to the call before it is opened, so the
 document lifecycle check accepts it. STEP and Parasolid are proven live on 26.12.
 
+Multiboard preflight (SIGNIN-PRE3B): every action that loads PrjMbd child projects natively (`multiboard.erc.check`,
+`multiboard.inspect`, `multiboard.apply`, `multiboard.system.plan` / `apply`, `multiboard.import_children`,
+`multiboard.reconcile`, `multiboard.author`, `multiboard.assembly.*` except `plan` / `waivers.apply`) reads the PrjMbd
+(given, focused, or the PrjMbd in the document's folder that lists the MbsDoc / MbaDoc) before its first native call.
+A listed child `.PrjPcb` that does not exist fails 422 `MULTIBOARD_CHILD_PROJECT_MISSING` (`missing_child_projects`);
+a PrjMbd or child with a non-empty Workspace link key (`ManagedProjectGUID`, `VaultGUID`, ...) fails 403
+`ALTIUM_SIGN_IN_REQUIRED` (`subtype: preflight`, `linked_projects`, `sign_in_state`) unless Altium reads signed in;
+without the overlay's window-free sign-in reader every linked project is refused. etch never signs in.
+`multiboard.project.create` is not preflighted.
+
 `multiboard.erc.check {project_path, max_messages?}` runs Altium's Run ERC of the PrjMbd's MbsDoc
 (`WorkspaceManager:RunERC` with `ObjectKind=Document`, no dialog) and returns `status`
 (`clean` / `warnings` / `errors`), the Messages rows it added (`messages`, `by_severity`,
@@ -3032,6 +3042,16 @@ In `pcb.routing.quality` with `area_mm`, only copper whose midpoint lies inside 
 are null (the pads are not clipped), and a segment cut at the area edge can count as a stub. Zero-length tracks are
 counted but take no part in corner or stub detection. `pcb.routing.topology.apply` replaces every primitive that
 shares one ownership index (a gloss/retrace split, or a track Altium split at a junction) by the desired one.
+`pcb.readouts.inspect` is a read-only table of Altium's own readouts (schema `org.etch.pcb-readouts-inspect`), after
+an in-memory connectivity refresh: per net `routed_length_nm`/`_mm` (IPCB_Net2.RoutedLength64), `signal_length_nm`/`_mm`
+and `signal_delay_ps` (IPCB_Net2; Altium returns -1 when a net has no single pad-to-pad path, reported as null with
+`*_reason`), `delay_total_ps`, `via_count`, `in_differential_pair`, `copper_track_count`; per xSignal (IPCB_PinPair)
+`length_nm`, `routed_length_nm`, `unrouted_length_nm`, `delay_total_ps`; per differential pair the member routed lengths
+and delays and `skew_nm`/`skew_ps` (etch arithmetic on the native values, H207). Delays are SDK seconds x 1e12
+(`delay_units.status` `confirmed`), `*_native` keeps the raw value. A failed read, a native 0 on a net with tracks or arcs
+and a -1 are null with a reason, counted in `unavailable_fields`; `nets` selects nets (404 `NET_NOT_FOUND` for unknown
+names), `limit` (default 2000) caps the net and xSignal rows (`truncated`).
+
 `pcb.routing.quality` (`etch pcb route quality`) is a read-only report of the routed copper as raw metrics, without a
 single score: per net the track, arc and via counts, layers, routed length against the Manhattan length of a minimum
 spanning tree over the net's pad centres, corners (all, 90-degree, acute), stub ends (a track or arc end that meets no

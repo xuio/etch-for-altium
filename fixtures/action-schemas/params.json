@@ -261,6 +261,7 @@
  "pcb.routing.interactive.inspect":{},
  "pcb.routing.paths.check":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","primitives":[{"family":"track"}]},
  "pcb.routing.process.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","id":"<id>","managed_prefix":"<managed_prefix>","operation":"<operation>","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
+ "pcb.readouts.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.routing.quality":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.routing.topology.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","managed_prefix":"<managed_prefix>","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.routing.topology.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},

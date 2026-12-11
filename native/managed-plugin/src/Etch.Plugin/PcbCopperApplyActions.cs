@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DXP;
@@ -72,52 +73,76 @@ internal static class PcbCopperApplyActions
         var expectedSha256 = PcbTopologyActions.Required(parameters, "expected_sha256");
         var context = PcbTopologyActions.Open(client, parameters, true);
         PcbTopologyActions.GuardHash(context.Path, expectedSha256);
-        var nets = PcbTopologyActions.Nets(context.Board);
         var objects = PcbTopologyActions.Objects(context.Board);
-        var plans = new List<(string Net, PCB.IPCB_Primitive[] Remove, JsonElement[] Add, int Before)>();
-        foreach (var spec in specs)
+        var nets = NetsOf(objects);
+        List<(string Net, PCB.IPCB_Primitive[] Remove, JsonElement[] Add, int Before)> Resolve(PCB.IPCB_Primitive[] objects, Dictionary<string, PCB.IPCB_Net> nets)
         {
-            JsonFields.Only(spec, "net", "net", "remove_members", "add_members");
-            var name = PcbTopologyActions.Required(spec, "net");
-            if (!nets.TryGetValue(name, out var net))
-                throw new ApiException(404, "COPPER_NET_NOT_FOUND", name);
-            if (plans.Any(row => string.Equals(row.Net, net.GetState_Name(), StringComparison.OrdinalIgnoreCase)))
-                throw new ApiException(400, "COPPER_NET_DUPLICATE", name);
-            var board = Board(context.Board, objects, net.GetState_Name());
-            var remove = new HashSet<PCB.IPCB_Primitive>();
-            foreach (var member in PcbTopologyActions.Array(spec, "remove_members"))
+            var plans = new List<(string Net, PCB.IPCB_Primitive[] Remove, JsonElement[] Add, int Before)>();
+            foreach (var spec in specs)
             {
-                var covered = board.Where(row => Covers(member, row.Record, grid)).Select(row => row.Primitive).ToArray();
-                // A remove member that covers no native piece means the board is not what the plan saw: refuse.
-                if (covered.Length == 0)
-                    throw new ApiException(409, "COPPER_REMOVE_UNMATCHED", "A remove member matches no native primitive on " + name, new { net = name, member });
-                remove.UnionWith(covered);
+                JsonFields.Only(spec, "net", "net", "remove_members", "add_members");
+                var name = PcbTopologyActions.Required(spec, "net");
+                if (!nets.TryGetValue(name, out var net))
+                    throw new ApiException(404, "COPPER_NET_NOT_FOUND", name);
+                if (plans.Any(row => string.Equals(row.Net, net.GetState_Name(), StringComparison.OrdinalIgnoreCase)))
+                    throw new ApiException(400, "COPPER_NET_DUPLICATE", name);
+                var board = Board(context.Board, objects, net.GetState_Name());
+                var remove = new HashSet<PCB.IPCB_Primitive>();
+                foreach (var member in PcbTopologyActions.Array(spec, "remove_members"))
+                {
+                    var covered = board.Where(row => Covers(member, row.Record, grid)).Select(row => row.Primitive).ToArray();
+                    // A remove member that covers no native piece means the board is not what the plan saw: refuse.
+                    if (covered.Length == 0)
+                        throw new ApiException(409, "COPPER_REMOVE_UNMATCHED", "A remove member matches no native primitive on " + name, new { net = name, member });
+                    remove.UnionWith(covered);
+                }
+                var add = PcbTopologyActions.Array(spec, "add_members");
+                foreach (var member in add)
+                {
+                    if (Kind(member) is not ("track" or "arc" or "via"))
+                        throw new ApiException(400, "COPPER_MEMBER_KIND_INVALID", Kind(member) ?? "");
+                    foreach (var side in new[] { "tent_top", "tent_bottom" })
+                        if (member.TryGetProperty(side, out var tent) && (Kind(member) != "via" || tent.ValueKind is not (JsonValueKind.True or JsonValueKind.False)))
+                            throw new ApiException(400, "COPPER_VIA_TENT_INVALID", $"{side} must be a boolean on a via member", new { net = name, member });
+                }
+                plans.Add((net.GetState_Name(), remove.ToArray(), add, board.Count));
             }
-            var add = PcbTopologyActions.Array(spec, "add_members");
-            foreach (var member in add)
-            {
-                if (Kind(member) is not ("track" or "arc" or "via"))
-                    throw new ApiException(400, "COPPER_MEMBER_KIND_INVALID", Kind(member) ?? "");
-                foreach (var side in new[] { "tent_top", "tent_bottom" })
-                    if (member.TryGetProperty(side, out var tent) && (Kind(member) != "via" || tent.ValueKind is not (JsonValueKind.True or JsonValueKind.False)))
-                        throw new ApiException(400, "COPPER_VIA_TENT_INVALID", $"{side} must be a boolean on a via member", new { net = name, member });
-            }
-            plans.Add((net.GetState_Name(), remove.ToArray(), add, board.Count));
+            return plans;
         }
+        var plans = Resolve(objects, nets);
         var drcBefore = checkDrc ? PcbTopologyActions.DrcRows(client, context.Path, "copper-before") : null;
+        if (drcBefore is not null)
+        {
+            // BATCH-FIX6G: the DRC destroys objects of a walk taken before it (its violation objects among them):
+            // jobs 680526c1 + d959838c failed "Object accessed after being destroyed", the same apply without the DRC
+            // passed (d953f9ec). Walk the board again and resolve the plan, the nets and the pours from that walk.
+            objects = Step("rewalk", () => PcbTopologyActions.Objects(context.Board));
+            nets = NetsOf(objects);
+            plans = Resolve(objects, nets);
+        }
         var backup = PcbTopologyActions.Backup(context.Path);
         var input = PcbTopologyActions.Hash(context.Path);
         var changes = new List<object>();
         var tentTraces = new List<(string Net, PCB.IPCB_Via Via, int X, int Y, bool? Top, bool? Bottom, JsonArray Stages)>();
+        // BATCH-FIX6: the pours on the board before the write (read from the post-DRC walk; the write adds or removes
+        // only tracks/arcs/vias) and the boxes of every removed and created primitive.
+        var pours = Step("pour_scan", () => objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).Cast<PCB.IPCB_Polygon>().ToList());
+        var changed = new List<(int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2)>();
+        JsonArray repoured = [];
         try
         {
+            Step("write", () =>
+            {
             context.Server.PreProcess();
             try
             {
                 foreach (var plan in plans)
                 {
                     foreach (var primitive in plan.Remove)
+                    {
+                        changed.Add(ChangedBox(primitive));
                         context.Board.RemovePCBObject(primitive);
+                    }
                     foreach (var member in plan.Add)
                     {
                         var family = Kind(member)!;
@@ -128,6 +153,7 @@ internal static class PcbCopperApplyActions
                         if (tented is not null)
                             stages.Add(RoomActions.ViaTentState(tented, "configured"));
                         context.Board.AddPCBObject(created);
+                        changed.Add(ChangedBox(created));
                         if (tented is not null)
                         {
                             stages.Add(RoomActions.ViaTentState(tented, "added"));
@@ -140,11 +166,18 @@ internal static class PcbCopperApplyActions
                 }
             }
             finally { context.Server.PostProcess(); }
+            });
+            // BATCH-FIX6: repour every pour whose outline box overlaps the changed copper (same layer; a via touches every
+            // layer) before the save, so the saved board and the DRC below see poured copper that matches the new tracks.
+            repoured = Step("repour", () => RepourOverlapping(context.Board, pours, changed));
             foreach (var trace in tentTraces)
                 trace.Stages.Add(RoomActions.ViaTentState(trace.Via, "post_process"));
-            PcbTopologyActions.SaveReopen(client, context);
-            var persisted = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
-            var after = PcbTopologyActions.Objects(persisted);
+            Step("save_reopen", () => PcbTopologyActions.SaveReopen(client, context));
+            var (persisted, after) = Step("readback", () =>
+            {
+                var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+                return (board, PcbTopologyActions.Objects(board));
+            });
             var rows = new JsonArray();
             var differences = new List<object>();
             foreach (var plan in plans)
@@ -198,6 +231,7 @@ internal static class PcbCopperApplyActions
                 input_sha256 = input,
                 output_sha256 = PcbTopologyActions.Hash(context.Path),
                 changes,
+                repoured,
                 nets = rows,
                 drc,
                 authority = "AD26 typed track/arc/via factories on the plan's nets; safe-save close/reopen readback; byte-exact rollback"
@@ -233,6 +267,60 @@ internal static class PcbCopperApplyActions
             throw new ApiException(500, "COPPER_ROLLBACK_FAILED", path, new { backup, restored });
         return new { status = "rolled_back", path, backup, restored_sha256 = restored };
     }
+
+    private static (int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2) ChangedBox(PCB.IPCB_Primitive value)
+    {
+        var box = PCB.IPCB_PrimitiveHelper.BoundingRectangle(value);
+        var via = value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject");
+        return ((int)value.Internal_GetState_Layer(), via, Math.Min(box.X1, box.X2), Math.Min(box.Y1, box.Y2), Math.Max(box.X1, box.X2), Math.Max(box.Y1, box.Y2));
+    }
+
+    /// <summary>BATCH-FIX6: Rebuild (native IPCB_Polygon.Rebuild = repour) each unshelved pour whose bounding box overlaps a
+    /// changed primitive's box on its layer (vias count on every layer); returns one row per repoured pour.</summary>
+    private static JsonArray RepourOverlapping(PCB.IPCB_Board board, List<PCB.IPCB_Polygon> pours, List<(int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2)> changed)
+    {
+        var rows = new JsonArray();
+        if (changed.Count == 0)
+            return rows;
+        foreach (var pour in pours)
+        {
+            var layer = (int)pour.Internal_GetState_Layer();
+            var box = PCB.IPCB_PrimitiveHelper.BoundingRectangle(pour);
+            int x1 = Math.Min(box.X1, box.X2), y1 = Math.Min(box.Y1, box.Y2), x2 = Math.Max(box.X1, box.X2), y2 = Math.Max(box.Y1, box.Y2);
+            if (!changed.Any(c => (c.AllLayers || c.Layer == layer) && c.X1 <= x2 && x1 <= c.X2 && c.Y1 <= y2 && y1 <= c.Y2))
+                continue;
+            bool shelved;
+            try { shelved = PcbPolygonNative.IsShelved(pour); }
+            catch (Exception error) when (error is COMException or InvalidCastException or ApiException) { shelved = false; }
+            if (shelved)
+                continue;
+            rows.Add(new JsonObject { ["name"] = pour.GetState_Name(), ["net"] = RoomActions.NetName(pour), ["layer"] = RoomActions.LayerName(board, pour) });
+            // BATCH-FIX6G: mark the pour invalid (the proven DesignPcbStateActions path), never IPCB_Polygon.Rebuild.
+            pour.BeginModify();
+            try { pour.SetState_CopperPourInvalid(); }
+            finally { pour.EndModify(); }
+        }
+        if (rows.Count > 0)
+            using (Prof.Span("pcb.repour_all"))
+                ((RT_PCB.IPCB_BoardEx2)(object)board).RepourAllPolygons();
+        return rows;
+    }
+
+    private static Dictionary<string, PCB.IPCB_Net> NetsOf(PCB.IPCB_Primitive[] objects)
+        => objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToDictionary(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>BATCH-FIX6G: run one native step of the write; a non-API failure comes back as COPPER_APPLY_STEP_FAILED
+    /// naming the step (the worker frame of a native exception is lost on the host side).</summary>
+    private static T Step<T>(string step, Func<T> action)
+    {
+        try { return action(); }
+        catch (Exception error) when (error is not ApiException)
+        {
+            throw new ApiException(500, "COPPER_APPLY_STEP_FAILED", "design.pcb.copper.apply failed in step " + step + ": " + error.Message, new { step, exception = error.GetType().Name, message = error.Message });
+        }
+    }
+
+    private static void Step(string step, Action action) => Step(step, () => { action(); return 0; });
 
     private static void RequireCandidate(string path)
     {

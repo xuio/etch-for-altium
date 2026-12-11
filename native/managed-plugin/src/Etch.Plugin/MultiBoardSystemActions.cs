@@ -19,7 +19,7 @@ internal static partial class MultiBoardActions
     internal static object SystemPlan(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "multiboard.system.plan params", "project_path", "modules", "connections");
-        var state = SystemState(client, parameters);
+        var state = SystemState("multiboard.system.plan", client, parameters);
         return SystemPlanView(state, "planned");
     }
 
@@ -28,7 +28,7 @@ internal static partial class MultiBoardActions
         JsonFields.Only(parameters, "multiboard.system.apply params", "project_path", "modules", "connections", "expected_sha256", "expected_plan_hash");
         var expectedSha = JsonFields.String(parameters, "expected_sha256") ?? throw new ApiException(400, "EXPECTED_SHA256_REQUIRED", "multiboard.system.apply requires expected_sha256 (the MbsDoc sha256 from the plan).");
         var expectedPlan = JsonFields.String(parameters, "expected_plan_hash") ?? throw new ApiException(400, "EXPECTED_PLAN_HASH_REQUIRED", "multiboard.system.apply requires expected_plan_hash from multiboard.system.plan.");
-        var state = SystemState(client, parameters);
+        var state = SystemState("multiboard.system.apply", client, parameters);
         if (!FileSha256.Matches(expectedSha, state.Sha256))
             throw new ApiException(409, "NATIVE_STATE_STALE", state.MbsPath, new { expected = expectedSha, actual = state.Sha256 });
         if (!FileSha256.Matches(expectedPlan, state.PlanHash))
@@ -141,10 +141,15 @@ internal static partial class MultiBoardActions
     {
         JsonFields.Only(parameters, "multiboard.erc.check params", "project_path", "max_messages");
         var max = parameters.TryGetProperty("max_messages", out var m) && m.ValueKind == JsonValueKind.Number ? Math.Clamp(m.GetInt32(), 0, 500) : 50;
+        // SIGNIN-PRE3: both window-free preflights run on the requested PrjMbd file BEFORE any native call (the project load
+        // itself may start Altium's server lookup); a focused project is checked right after the lookup, before Run ERC.
+        var requested = MultiBoardPreflight.ForProjectParameter("multiboard.erc.check", parameters);
         var project = WorkspaceActions.ResolveProject(parameters);
         var projectPath = project.DM_ProjectFullPath();
         if (!projectPath.EndsWith(".PrjMbd", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "PRJMBD_REQUIRED", projectPath);
+        if (!requested)
+            MultiBoardPreflight.ForProject("multiboard.erc.check", projectPath);
         var mbsPath = MultiBoardProjectActions.SystemDocument(project);
         // Run ERC opens the child PrjPcb projects it checks; lease them (and their files) up front like multiboard.compare does.
         var children = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
@@ -224,13 +229,17 @@ internal static partial class MultiBoardActions
         IReadOnlyList<ExistingModule> Modules, IReadOnlyList<ExistingConnection> Connections, Dictionary<string, string[]> ChildConnectors,
         Func<string, string> FullPath, Result Result, string PlanHash, string[] Children, JsonElement[] PendingImport);
 
-    private static SystemStateData SystemState(IClient client, JsonElement parameters)
+    private static SystemStateData SystemState(string action, IClient client, JsonElement parameters)
     {
         var desired = Parse(parameters);
+        // SIGNIN-PRE3B: child-missing + sign-in preflight before the project load (focused project: right after the lookup).
+        var requested = MultiBoardPreflight.ForProjectParameter(action, parameters);
         var project = WorkspaceActions.ResolveProject(parameters);
         var projectPath = project.DM_ProjectFullPath();
         if (!projectPath.EndsWith(".PrjMbd", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "PRJMBD_REQUIRED", projectPath);
+        if (!requested)
+            MultiBoardPreflight.ForProject(action, projectPath);
         var mbsPath = MultiBoardProjectActions.SystemDocument(project);
         AutomationModule.LeaseDocumentPaths([projectPath, mbsPath]);
         var folder = Path.GetDirectoryName(mbsPath)!;

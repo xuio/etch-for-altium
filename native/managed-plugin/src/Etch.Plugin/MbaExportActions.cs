@@ -29,6 +29,7 @@ internal static class MbaExportActions
         JsonFields.Only(parameters, Action + " params", "path", "format", "output_path", "overwrite");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "path"));
+        MultiBoardPreflight.ForDocument("multiboard.assembly.export", path);
         var format = Required(parameters, "format").ToLowerInvariant();
         // Live 26.12: Action=ExportToPDF3D ignores FileName and opens Altium's 'Export File' save dialog (it delegates to
         // Export3D:Export3D_PDF, the process behind the board 3D PDF error box), so refuse before any file or process work.

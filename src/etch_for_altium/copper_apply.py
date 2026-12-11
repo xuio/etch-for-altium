@@ -162,8 +162,7 @@ def verify_readback(desired: dict[str, dict[str, Any]], rows: list[dict[str, Any
 
 def member_id(address: str, member: dict[str, Any]) -> str:
     """Stable id of one canonical IR member: ``<net address>/<kind>:<12 hex of its canonical form>``."""
-    digest = hashlib.sha256(copper_ir._sort_key(member).encode("utf-8")).hexdigest()[:12]
-    return f"{address}/{member['kind']}:{digest}"
+    return copper_ir.member_id(address, member)
 
 
 def accepted_list(desired: Any) -> list[dict[str, Any]]:
@@ -579,6 +578,8 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
                  for row in nets],
         "adopted": adopted, "desired_updates": [{"address": r["address"], "members_hash": r["members_hash"]} for r in adopted],
         "drc_mode": drc_mode if nets and drc else None, "drc": report, "native_changes": native.get("changes"),
+        # BATCH-FIX6: pours the native write repoured (outline box overlaps the changed copper) before its DRC.
+        "repoured": native.get("repoured") or [],
         "unchanged_nets": sorted(set(fresh) - written - {r["address"] for r in adopted} - {f["address"] for f in failed}),
         **({"partial": True, "failed_nets": failed} if partial else {}),
     }
