@@ -119,11 +119,11 @@
    },
    {
     "path": "fixtures:system.ping/worker-build-contract.json",
-    "sha256": "fc33c673c7870ce1592187fdddb52a12b9c1d44ca252da6d5e984924db491b40"
+    "sha256": "8c77e210a702caa0799454ac484b2f5469580bbc0940e97fbe881deff42aaa77"
    }
   ],
   "replies": 2,
-  "sha256": "110900ddaa8a268ae1193a26936d5938840cc34863cbe91734fd424403f40bae"
+  "sha256": "d70fa6bac5a9011f7bc86f8c7e641654657cc5e90e80b553ff546aa95a9b7304"
  },
  "version": "1.0.0"
 }
