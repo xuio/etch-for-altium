@@ -845,8 +845,11 @@ native creation covers schematic harness connectivity and graphics.
   even when the file declares other rules of their kind) and the last rule of a kind Altium re-creates on
   save/reopen (NetAntennae, ShortCircuit, ...); a `BOARD_RULE_KEPT_NATIVE` warning names each kept rule (edit it
   instead). To remove a default-named rule, name it under the top-level `remove_rules` list
-  (`"remove_rules": ["PlaneConnect"]`): each name must be on the board, must not also be declared under `rules`,
-  and the file needs a `rules` section. Classes and impedance profiles are only upserted; at the board's layer count the stackup names
+  (`"remove_rules": ["PlaneConnect"]`): a name must not also be declared under `rules`, and the file needs a
+  `rules` section. A name that is not on the board (already removed) is a no-op with a `remove_rules: not on the
+  board` warning, so applying the same file twice changes nothing. A named rule is removed while another rule of
+  its kind stays on the board; naming every rule of a kind Altium re-creates on save/reopen is refused (edit the
+  rule instead, or declare another rule of that kind). Classes and impedance profiles are only upserted; at the board's layer count the stackup names
   must match, a different row count adds/removes unused mid and plane layers (new rows give
   `layer_kind`; a used layer is refused with `LAYER_IN_USE`). Rule kinds the writer cannot author are
   listed as `unmanaged_rules` and never touched.

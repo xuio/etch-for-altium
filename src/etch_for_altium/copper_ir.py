@@ -272,7 +272,8 @@ def refuse_contained(index: dict[str, dict[str, Any]], side: str = "desired",
     """COPPER_TRACK_CONTAINED on the first net of ``index`` that holds a track inside a longer same-net,
     same-layer, same-width track; the message names both member ids (fix: delete the inner track). With
     ``actual`` (the board index), contained tracks that are already on the board are named with their board
-    coordinates and the message suggests dropping them from the desired file (AUTH1B, BENCH1R-6F)."""
+    coordinates; the fix stays the same whichever track is on the board: keep only the longer one in the desired
+    file (AUTH1B, BENCH1R-6F, AUTH1FIX2 N3)."""
     for addr in sorted(index):
         resource = index[addr]
         pairs = contained_tracks(resource["members"], resource.get("grid_nm", DEFAULT_GRID_NM))
@@ -287,8 +288,8 @@ def refuse_contained(index: dict[str, dict[str, Any]], side: str = "desired",
             if on_board:
                 pointers = "; ".join(f"{member_id(addr, m)} {m['layer']} {tuple(m['start_nm'])}->{tuple(m['end_nm'])} nm"
                                      for m in on_board)
-                message += (f". {len(on_board)} of these track(s) already exist on the board ({pointers}): "
-                            f"drop them from the desired file, the board copy stays as it is")
+                message += (f". {len(on_board)} of these track(s) already exist on the board ({pointers}); "
+                            f"keep only the longer track {member_id(addr, outer)} in the desired file")
             raise CopperInputError("COPPER_TRACK_CONTAINED", message)
 
 

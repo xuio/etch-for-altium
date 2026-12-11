@@ -90,9 +90,16 @@ which always share one version number.
 ### Fixed
 - `etch board apply` keeps Altium's default-named rules (catch-all `PlaneConnect`, `PolygonConnect`, ...) when the file
   declares other rules of their kind; a new top-level `remove_rules` list names a default rule to remove explicitly.
-- `etch board place` restores the exact bytes of `.etch/state.json` (local or host) when the move, re-plan or apply fails.
+  A `remove_rules` name that is no longer on the board is a reported no-op (a second apply of the same file changes
+  nothing); naming every rule of a kind Altium re-creates on save/reopen is refused instead of silently kept; the
+  catch-all `BoardOutlineClearance` is kept like the other defaults. The `BOARD_RULE_KEPT_NATIVE` warning names
+  removable defaults and last-of-kind rules in separate clauses.
+- `etch board place` restores the exact bytes of `.etch/state.json` (local or host) when the move or re-plan fails or
+  the apply is refused before it starts. When the apply outcome is unknown (lost connection, timeout, interrupted job,
+  Ctrl-C) the state is kept and the error says it may be stale; a failing restore is attached to the original error
+  instead of replacing it.
 - `COPPER_TRACK_CONTAINED` names the contained tracks that already exist on the board (id, layer, coordinates) and
-  suggests dropping them from the desired file.
+  says to keep only the longer track in the desired file, whichever of the two is on the board.
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
   successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
   as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /
