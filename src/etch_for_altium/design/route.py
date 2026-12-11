@@ -48,6 +48,7 @@ PAIR_TOL_NM = 10_000
 # solve_leg's own blocker text inside a pair refusal ("; blocked by X (the straight leg hits Y)"), BATCH-FIX8
 _PAIR_OWN_BLOCKER = re.compile(r"; blocked by [^;]*")
 NM = 1_000_000
+DEFAULT_MIN_FEATURE_NM = 100_000  # COMPILE-FILLET1: min arc radius / corner leg piece when no width rule has a minimum
 
 
 def length(value: Any, what: str = "length") -> int:
@@ -516,14 +517,44 @@ def _width_bounds(rules: dict[str, Any] | None) -> dict[str, tuple[Any, Any]]:
     return out
 
 
+def _min_feature(bounds: dict[str, tuple[Any, Any]], net: str) -> int:
+    """The smallest arc radius or track piece a corner may leave on ``net`` (COMPILE-FILLET1): the all-layer width rule
+    minimum of the net, else DEFAULT_MIN_FEATURE_NM."""
+    lo = bounds.get(net, (None, None))[0]
+    return lo if lo else DEFAULT_MIN_FEATURE_NM
+
+
+def _plain_corners(plain: dict[tuple[Any, ...], dict[str, Any]],
+                   resources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The plain corners (COMPILE-FILLET1) that are in the returned copper: a track end of the same net and layer within
+    50 nm (the IR grid snaps ends), reported at that end; corners of refused or replaced runs drop out."""
+    ends: dict[tuple[str, str], list[list[int]]] = {}
+    for res in resources:
+        for m in res["members"]:
+            if m["kind"] == "track":
+                ends.setdefault((res["net"], m["layer"]), []).extend([m["start_nm"], m["end_nm"]])
+    out = []
+    for c in plain.values():
+        hit = [e for e in ends.get((c["net"], c["layer"]), [])
+               if abs(e[0] - c["at_nm"][0]) <= 50 and abs(e[1] - c["at_nm"][1]) <= 50]
+        if hit:
+            out.append({**c, "at_nm": list(hit[0])})
+    return sorted(out, key=lambda c: (c["net"], c["layer"], c["at_nm"]))
+
+
 def _flush(run: list[tuple[int, int]], layer: str, width: int, style: str, radius: int, where: str,
-           notes: list[str], verify: Any = None) -> list[dict[str, Any]]:
+           notes: list[str], verify: Any = None, *, mf: int | None = None,
+           plain: dict[tuple[Any, ...], dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """``verify(members) -> obstacle label | None`` (solved runs): arc corners that would cut a clearance fall back to
-    sharp 45-degree corners for this run, with a note."""
+    sharp 45-degree corners for this run, with a note. ``mf`` (nm): an arc corner whose radius or leftover leg piece
+    would be below it is a plain corner (COMPILE-FILLET1), recorded in ``plain`` by (where, layer, at_nm)."""
     if verify is not None and style in ARC_STYLES:
-        out = _flush(run, layer, width, style, radius, where, notes)
+        loc: dict[tuple[Any, ...], dict[str, Any]] = {}
+        out = _flush(run, layer, width, style, radius, where, notes, mf=mf, plain=loc)
         lab = verify(out)
         if lab is None:
+            if plain is not None:
+                plain.update(loc)
             return out
         notes.append(f"{where}: arc corners would cut the clearance to {lab}; this run keeps sharp corners")
         style = "45"
@@ -534,7 +565,15 @@ def _flush(run: list[tuple[int, int]], layer: str, width: int, style: str, radiu
     if len(pts) < 2:
         return []
     mm = [(x / NM, y / NM) for x, y in pts]
-    pieces = segments(mm, arc_radius=radius / NM if style in ARC_STYLES else None, notes=notes, where=where)
+    flat: list[dict[str, Any]] = []
+    pieces = segments(mm, arc_radius=radius / NM if style in ARC_STYLES else None, notes=notes, where=where,
+                      min_feature=mf / NM if mf else None, plain=flat)
+    for c in flat:
+        at = [round(c["at"][0] * NM), round(c["at"][1] * NM)]
+        if plain is not None:
+            plain[(where, layer, *at)] = {"net": where.split(" path ")[0], "layer": layer, "at_nm": at,
+                                          "radius_nm": round(c["radius"] * NM), "reason": c["reason"],
+                                          "min_feature_nm": mf}
     out = []
     for pc in pieces:
         if pc["kind"] == "track":
@@ -662,6 +701,7 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
     if rules is None and context is not None:
         rules = context.get("rules")
     widths, bounds = _widths(rules), _width_bounds(rules)
+    plain: dict[tuple[Any, ...], dict[str, Any]] = {}  # COMPILE-FILLET1: sub-feature arc corners made plain
     field = None
     has_auto = any(op[0] == "auto" for p in routes.paths for op in p.ops)
     if has_auto and context is None:
@@ -705,6 +745,7 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         where = f"{p.net} path {n}"
         style = p.style or routes.style
         width = widths.get(p.net, routes.width)
+        mf = _min_feature(bounds, p.net)
         prior = [m["at_nm"] for q, o in zip(routes.paths[:n], path_out) if q.net == p.net for m in o
                  if m["kind"] == "via"]
         out: list[dict[str, Any]] = []
@@ -770,14 +811,17 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                     leg_no += 1
                     run_ += pts[1:]; cur = tgt; solved = True
                     if not last:  # a pinned waypoint: the path passes through it, sharp
-                        out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify); run_ = [cur]
+                        out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify,
+                                      mf=mf, plain=plain); run_ = [cur]
             elif kind == "mark":
                 ctx.marks[op[1]] = (cur, layer)
-                out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify if solved else None)
+                out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify if solved else None,
+                          mf=mf, plain=plain)
                 run_ = [cur]
             elif kind == "via":
                 vs = routes.vias[op[1]]
-                out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify if solved else None)
+                out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify if solved else None,
+                          mf=mf, plain=plain)
                 run_ = [cur]
                 via = {"kind": "via", "layer": "Multi-Layer", "at_nm": list(cur), "diameter_nm": vs.diameter,
                        "hole_diameter_nm": vs.hole, "start_layer": vs.span[0], "stop_layer": vs.span[1]}
@@ -787,7 +831,8 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                 if list(cur) not in prior + [m["at_nm"] for m in out if m["kind"] == "via"]:
                     out.append(via)
                 layer = op[2] or (vs.span[1] if layer == vs.span[0] else vs.span[0])
-        out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify if solved else None)
+        out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify if solved else None,
+                          mf=mf, plain=plain)
         if len(via_at) > n:
             via_at[n], leg_at[n] = vias, legs_out
         else:
@@ -1201,6 +1246,7 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
             res["members"] = copy.deepcopy(kept[res["net"]]) + res["members"]
             res["summary"] = summary(res["members"])
     reply = {"resources": resources, "notes": notes, "nets": len(resources)}
+    reply["plain_corners"] = _plain_corners(plain, resources)
     if refused:
         reply["refused"] = refused
     if has_auto:
