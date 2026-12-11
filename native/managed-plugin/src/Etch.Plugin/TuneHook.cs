@@ -28,9 +28,10 @@ internal sealed class TuneOptionalReAttribute(string surface) : Attribute
 internal static class TuneHook
 {
     internal const int SlotSetX = 0xfa0, SlotSetY = 0xfb0, SlotPrepareTracks = 0x10a0, SlotCommitTracksChange = 0x10a8,
-        SlotOnStart = 0x11d0, SlotCommitChanges = 0x11d8, SlotUpdateObject = 0x11e8, SlotRebuild = 0x1108, SlotCalculateAccordion = 0x11b8;
+        SlotOnStart = 0x11d0, SlotCommitChanges = 0x11d8, SlotUpdateObject = 0x11e8, SlotRebuild = 0x1108, SlotCalculateAccordion = 0x11b8,
+        SlotSetStartX = 0xf80, SlotSetStartY = 0xf90;
     static readonly int[] Slots = [SlotSetX, SlotSetY, SlotPrepareTracks, SlotCommitTracksChange, SlotOnStart, SlotCommitChanges, SlotUpdateObject,
-        SlotRebuild, SlotCalculateAccordion];
+        SlotRebuild, SlotCalculateAccordion, SlotSetStartX, SlotSetStartY];
     static readonly Guid AccordionIid = new("ca18f5e3-3da1-4608-9042-ec1ab243eea8");
 
     /// <summary>Static jmp target RVAs of the mapped slots in Advpcb 26.12.2 (same bodies in the c9dd54e4 IMT at +0x70 and the
@@ -43,6 +44,9 @@ internal static class TuneHook
         // TUNE-HOOK7: slot names from the TAccordionObject wrappers (0x2b3e730 Rebuild -> 0x1108, 0x2b3f100 CalculateAccordion -> 0x11b8).
         // Native Rebuild (0x28f91c0): if impl+0x30 != nil: PrepareTracks(True); CalculateAccordion (0x28f71b0); CommitTracksChange.
         [SlotRebuild] = 0x4870810, [SlotCalculateAccordion] = 0x4871820,
+        // TUNE-HOOK9: start point. CalculateAccordion hit-tests the board at impl+0x1a8/+0x1ac (0x157da10) for its source track; the
+        // interactive Create (0x4874c10) sets start = click point, the API accordion never does. 0xf80/0xf90 write +0x1a8/+0x1ac.
+        [SlotSetStartX] = 0x486e810, [SlotSetStartY] = 0x486e950,
     };
 
     internal sealed record Route(IntPtr Intf, IntPtr Vtable, long Offset, object Evidence);
@@ -256,7 +260,10 @@ internal static class TuneHook
     {
         var impl = Ptr(route.Intf - (nint)route.Offset + 0x28);
         string P(int o) => "0x" + ((long)Ptr(impl + o)).ToString("x");
-        return new { gate_30 = P(0x30), source_d0 = P(0xd0), sink_1a0 = P(0x1a0), prims_148 = P(0x148), tracks_1e0 = P(0x1e0), prepared_204 = Bytes(impl + 0x204, 1)[0] };
+        int I(int o) => BitConverter.ToInt32(Bytes(impl + o, 4));
+        return new { gate_30 = P(0x30), source_d0 = P(0xd0), sink_1a0 = P(0x1a0), prims_148 = P(0x148), tracks_1e0 = P(0x1e0), prepared_204 = Bytes(impl + 0x204, 1)[0],
+            start_x_1a8 = I(0x1a8), start_y_1ac = I(0x1ac), cursor_x_1b0 = I(0x1b0), cursor_y_1b4 = I(0x1b4), source_track_1c8 = P(0x1c8),
+            restore_1b8 = P(0x1b8), path_1f0 = P(0x1f0) };
     }
 
     internal static bool HasSink(Route route) => Ptr(Ptr(route.Intf - (nint)route.Offset + 0x28) + 0x1a0) != IntPtr.Zero;

@@ -12,7 +12,7 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "select", "foreground_lock", "no_show_document", "pre_settings", "pre_rule", "pre_target", "tool", "amplitude_text", "miter_ratio", "amplitude_increment_nm", "clip_to_target", "hook", "hook_at", "hook_commit", "hook_calc", "hook_rebuild", "hook_edit");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "select", "foreground_lock", "no_show_document", "pre_settings", "pre_rule", "pre_target", "tool", "amplitude_text", "miter_ratio", "amplitude_increment_nm", "clip_to_target", "hook", "hook_at", "hook_commit", "hook_calc", "hook_rebuild", "hook_edit", "hook_start");
         if (JsonFields.String(parameters, "route", "union") == "scan")
             return Scan(client, parameters);
         if (JsonFields.String(parameters, "route", "union") == "click")
@@ -320,6 +320,12 @@ internal static class TuneProbe
                             // True is the native argument: Rebuild (0x28f91c0) calls [vmt+0x8d0] with dl = 1 (TUNE-HOOK7).
                             Hook("PrepareTracks", TuneHook.SlotPrepareTracks, 1);
                             Hook("OnStart", TuneHook.SlotOnStart);
+                            // TUNE-HOOK9: hook_start sets the start point (the click point of the interactive tool) on the seed track.
+                            if (parameters.TryGetProperty("hook_start", out var hst) && hst.GetBoolean())
+                            {
+                                Hook("SetStartX", TuneHook.SlotSetStartX, hx);
+                                Hook("SetStartY", TuneHook.SlotSetStartY, hy);
+                            }
                             Hook("SetX", TuneHook.SlotSetX, hx);
                             Hook("SetY", TuneHook.SlotSetY, hy);
                             Hook("UpdateObject", TuneHook.SlotUpdateObject);
