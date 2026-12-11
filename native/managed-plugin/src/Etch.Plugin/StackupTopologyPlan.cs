@@ -45,13 +45,16 @@ internal static class StackupTopologyPlan
         return new(removed.Select(layer => layer.Id).ToArray(), desired.Where(id => !present.Contains(id)).ToArray());
     }
 
-    /// <summary>One native object on a copper layer: its kind ("track", "via", "split-plane", ...) and UniqueId.</summary>
-    internal sealed record LayerUser(string Kind, string Id);
+    /// <summary>One native object on a copper layer: its kind ("track", "via", "split-plane", ...), UniqueId and
+    /// whether it is part of a polygon's fill (native InPolygon).</summary>
+    internal sealed record LayerUser(string Kind, string Id, bool InPolygon = false);
 
-    /// <summary>The objects that keep a layer in use, as sorted distinct "kind:id". Altium's derived split plane
-    /// (it exists for every internal plane and goes with it) is not a user (H215).</summary>
+    /// <summary>The objects that keep a layer in use, as sorted distinct "kind:id". Not users (H215): Altium's derived
+    /// split plane (it exists for every internal plane and goes with it) and any polygon fill primitive (InPolygon:
+    /// on a plane the split plane's "Polygon Track" pullback border and "Polygon Region"; on a signal layer the
+    /// pour's fill, where the polygon itself is the user). Those are not selectable alone and have no UniqueId.</summary>
     internal static string[] Users(IEnumerable<LayerUser> objects)
-        => objects.Where(user => user.Kind != "split-plane").Select(user => $"{user.Kind}:{user.Id}")
+        => objects.Where(user => user.Kind != "split-plane" && !user.InPolygon).Select(user => $"{user.Kind}:{user.Id}")
             .Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal).ToArray();
 
     /// <summary>The LAYER_IN_USE message; DesignPlanCore (plan blocker) and design_plan.py word it the same.</summary>

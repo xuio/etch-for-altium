@@ -7,8 +7,9 @@ which always share one version number.
 
 ### Fixed
 - Removing an internal plane layer (design.pcb.apply / pcb.stackup.apply) was always refused with `LAYER_IN_USE`,
-  even for an empty plane: the in-use check counted Altium's derived split plane. It now counts real objects
-  (objects on the layer, blind/buried vias ending on it) and names them (`objects`, `object_count`). The pull
+  even for an empty plane: the in-use check counted Altium's derived split plane and its fill (the "Polygon Track"
+  pullback border along the board outline and the "Polygon Region", both InPolygon). It now counts real objects
+  (objects on the layer that are not polygon fill, blind/buried vias ending on it) and names them (`objects`, `object_count`). The pull
   records them as `layer_users` on the layer stack, so `design.pcb.plan` blocks the removal at plan time with the
   same `LAYER_IN_USE` message instead of planning it with 0 blockers (H215).
 - An apply that plans 0 changes writes no `.etch-backups` copy (no write, no backup): `pcb.planes.apply` takes its

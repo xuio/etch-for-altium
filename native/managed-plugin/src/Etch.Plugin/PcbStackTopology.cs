@@ -20,8 +20,9 @@ internal static class PcbStackTopology
 
     /// <summary>Per copper layer name: the native objects that keep it in use (StackupTopologyPlan.Users form,
     /// "kind:unique_id"). An object counts on the layer it sits on; a via also on its start and stop layer (blind or
-    /// buried). Altium's derived split plane is dropped (H215: GetState_UsedByPrims counted it, so no plane could
-    /// ever be removed). Shared by the apply check and the pull census (layer_users).</summary>
+    /// buried). Altium's derived split plane and polygon fill primitives (InPolygon, e.g. the split plane's pullback
+    /// border tracks and fill region) are dropped (H215: GetState_UsedByPrims counted them, so no plane could ever be
+    /// removed). Shared by the apply check and the pull census (layer_users).</summary>
     internal static Dictionary<string, string[]> Users(PCB.IPCB_Board board)
     {
         var found = new Dictionary<string, List<StackupTopologyPlan.LayerUser>>(StringComparer.OrdinalIgnoreCase);
@@ -36,7 +37,7 @@ internal static class PcbStackTopology
         foreach (var value in PcbTopologyActions.Objects(board))
         {
             var objectId = value.Internal_GetState_ObjectID();
-            var user = new StackupTopologyPlan.LayerUser(UserKind(AltiumEnum.NameOf((PCB.TObjectId)objectId) ?? objectId.ToString()), value.GetState_UniqueId() ?? "");
+            var user = new StackupTopologyPlan.LayerUser(UserKind(AltiumEnum.NameOf((PCB.TObjectId)objectId) ?? objectId.ToString()), value.GetState_UniqueId() ?? "", value.GetState_InPolygon());
             if (objectId == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject") && value is PCB.IPCB_Via via)
             {
                 Add(RoomActions.ViaLayerName(board, PCB.IPCB_ViaHelper.GetState_LowLayer(via)), user);

@@ -725,6 +725,17 @@ Case("stackup_topology_unused_plane_with_only_its_derived_split_plane_is_removab
         id => id == StPlane1 ? users : []);
     return users.Length == 0 && plan.Remove.SequenceEqual(new[] { StPlane1 });
 });
+// STACK-APPLY6 (H215): the split plane's own fill (Altium's "Polygon Track" pullback border along the board outline and
+// its "Polygon Region", InPolygon, no UniqueId; probed on par5) is derived, not a user; a real track beside it still is.
+Case("stackup_topology_split_plane_fill_is_not_a_user", () =>
+{
+    var users = StackupTopologyPlan.Users([new("split-plane", ""), new("track", "", true), new("track", "", true), new("region", "", true)]);
+    var plan = StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(StPlane1, "GND"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom,
+        id => id == StPlane1 ? users : []);
+    return users.Length == 0 && plan.Remove.SequenceEqual(new[] { StPlane1 });
+});
+Case("stackup_topology_real_object_beside_plane_fill_is_a_user", () =>
+    StackupTopologyPlan.Users([new("region", "", true), new("track", "t1"), new("track", "", true)]).SequenceEqual(new[] { "track:t1" }));
 Case("stackup_topology_plane_in_use_names_its_objects", () =>
 {
     var users = StackupTopologyPlan.Users([new("split-plane", "sp1"), new("via", "v2"), new("track", "t1")]);

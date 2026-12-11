@@ -3775,7 +3775,7 @@ or by the name of an existing layer. The rules are the ones `design.pcb.apply` u
 `StackupTopologyPlan` + `PcbStackTopology`): ids unique (`DUPLICATE_LAYER_ID`), Top first and Bottom last
 (`LAYER_STACK_BOUNDARIES_INVALID`), a layer native objects use is never removed (409 `LAYER_IN_USE` with
 `layer_id`, `name`, `objects` as sorted `kind:unique_id` and `object_count`). "In use" means objects on the layer
-plus blind/buried vias that start or stop on it; Altium's derived split plane of an internal plane is not a user,
+plus blind/buried vias that start or stop on it; Altium's derived split plane of an internal plane and polygon fill (InPolygon: its pullback border tracks and fill region) are not users,
 so an empty plane is removable (H215). The pull records the users per layer as
 `altium.properties.layer_users` (`{"<layer_id>": [...]}`, only when there are any; readback, never a change), and
 `design.pcb.plan` turns removing such a layer into a plan blocker with code `LAYER_IN_USE` and the same message.
