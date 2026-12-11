@@ -12,6 +12,8 @@ which always share one version number.
   PRJPCB [--footprint-library PCBLIB]` takes the emitted board setup, initializes the PcbDoc from `<board>.mcad.json`
   (etch closes the outline) and adds the PcbDoc plus the links' PcbLibs as project members (DESIGN-EMIT2). docs/ECAD-IR.md "Flow from a compiled design to a PCB" lists
   the five commands from `etch design compile` to `etch eco` (DESIGN-EMIT2C).
+- MCP: `etch_sheets` takes `links` and `footprint_library`, `etch_project_complete` takes `prjpcb` and
+  `footprint_library`, with the same meaning and refusals as the CLI flags (DESIGN-EMIT2D).
 - `etch sheets plan|apply`: `--template` is optional. Without it, new pages are created through Altium's
   new-document route (as `project.scaffold` does); live on AD26 both pages get the 100 mil snap grid. The
   single-sheet plan and the library actions still require a template.

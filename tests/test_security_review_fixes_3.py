@@ -264,7 +264,9 @@ def test_restricted_wrapper_step_is_conditional_where_the_wrapper_is():
 
 _WRAPPERS = {   # function that calls a person-only or host-writing native action -> the names that reach it
     ("etch_ops.py", "sheets_keep"): {("verb", "sheets keep"), ("tool", "etch_sheets")},
+    ("etch_ops.py", "_apply_links"): {("verb", "sheets apply"), ("tool", "etch_sheets")},
     ("etch_ops.py", "project_complete"): {("verb", "project complete"), ("tool", "etch_project_complete")},
+    ("etch_ops.py", "_complete_staged"): {("verb", "project complete"), ("tool", "etch_project_complete")},
     ("etch_upgrade.py", "check"): {("verb", "upgrade check")},
     ("etch_ops.py", "check"): {("verb", "check")},
     ("mcp_server.py", "_etch_check"): {("tool", "etch_check")},
