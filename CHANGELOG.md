@@ -54,6 +54,14 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Relocated SchLib (BATCH-FIX22 F30): `schematic.sheet_plan.plan`/`apply` and `schematic.sheet_book.plan`/`apply` accept
+  a library copied or moved away from its published path without editing the identity ledger (`library_hashes_path`):
+  with no `library_key`, a path missing from the ledger is matched to the one published identity whose
+  `native_sha256` equals the bound file's bytes (entries with those bytes must agree on `bundle_content_hash`). The
+  result carries the advisory warning `LIBRARY_RELOCATED` (outside the plan hash); an explicit `library_key` still wins.
+- Failed-job timings (BATCH-FIX22 F31): when an action throws, the dispatcher books the elapsed time on the stage
+  that was open (`dispatch_preflight` or `native_action`) and restarts the stage timer, so `lifecycle_finish` no
+  longer includes the action's own time.
 - Compatibility summary (BATCH-FIX17 F21): `GET /v1/altium-compat` listed the family `test` of the overlay's
   test-only diagnostics, so `etch upgrade status` reported a phantom unqualified family. Families now come from
   `AltiumCompatCore.QualifiableFamilies`, which leaves out `available-test-only` capabilities.

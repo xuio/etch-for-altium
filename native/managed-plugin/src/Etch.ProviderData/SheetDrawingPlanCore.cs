@@ -371,6 +371,36 @@ public static class SheetDrawingPlanCore
         return null;
     }
 
+    // F30: a SchLib that was copied or moved keeps its published identity without editing the ledger. Order:
+    // an explicit library_key wins (no fallback); else the library path's own key; else the ONE identity whose
+    // native_sha256 equals the bound file's bytes (several keys with those bytes must agree on bundle_content_hash,
+    // the lowest key is used). The bytes are the identity, so the native_sha256 check later in plan/apply still holds.
+    public static (string Key, string MatchedBy) ResolvePublicationKey(JsonObject? publication, string libraryPath, string? explicitKey, string? nativeSha256)
+    {
+        if (!string.IsNullOrEmpty(explicitKey))
+            return (explicitKey, "library_key");
+        if (publication is null || Publication(publication, libraryPath) is not null || string.IsNullOrEmpty(nativeSha256))
+            return (libraryPath, "library_path");
+        var native = nativeSha256.StartsWith("sha256:", StringComparison.Ordinal) ? nativeSha256[7..] : nativeSha256;
+        var matches = publication
+            .Where(pair => pair.Value is JsonObject value && string.Equals(Text(value, "native_sha256"), native, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .ToList();
+        if (matches.Count == 0 || matches.Select(pair => Text(pair.Value!.AsObject(), "bundle_content_hash")).Distinct(StringComparer.Ordinal).Count() != 1)
+            return (libraryPath, "library_path");
+        return (matches[0].Key, "native_sha256");
+    }
+
+    public static JsonObject? RelocatedLibraryWarning(string libraryPath, string key, string matchedBy) =>
+        matchedBy != "native_sha256" ? null : new JsonObject
+        {
+            ["code"] = "LIBRARY_RELOCATED",
+            ["severity"] = "advisory",
+            ["message"] = $"{libraryPath} is not in the library identity ledger; its bytes match the published identity of {key}, which is used.",
+            ["hint"] = "Pass library_key to name the ledger entry explicitly, or republish the library at its new path.",
+            ["library_key"] = key
+        };
+
     public static JsonObject PublishLibraryHash(JsonObject publication, string libraryPath, string bundleContentHash, string nativeSha256, DateTimeOffset? publishedUtc = null)
     {
         var key = NormalizeLibraryKey(libraryPath);
