@@ -327,7 +327,7 @@ an Altium encoding under the design-plan scope normalizer (the twin of the C# `P
 `Rule` whose scope has none (for example a sub-nm length outside `InRegion`) is `RULE_SCOPE_INVALID` at compile with
 the source line, and the emitter refuses such a scope in a hand-edited IR the same way. `etch board apply` compares a
 pulled scope (bare mil) and a source scope (units) in one form, both normalized to bare mil, so the same region is no
-change and a 0.01 mm shift is. Files appear only when the design declares their content (a Board without
+change and a 0.01 mm shift is. Rule priorities in the source are checked per kind at compile: each is 1..n (n = the source's rules of that kind) and used once, else `RULE_PRIORITY_INVALID` with the source line. Files appear only when the design declares their content (a Board without
 `sheets()` emits no book).
 
 Stackup rows in `<board>.board.json` carry every field `pcb.stackup.apply` writes: `name`, `layer_kind` (first copper

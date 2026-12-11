@@ -801,7 +801,11 @@ native creation covers schematic harness connectivity and graphics.
   kind) is written and read back: the writer re-adds the rules of that kind in the requested order
   (Altium exposes no priority setter) and compares the stored order after save/reopen. A rule
   without `priority` keeps its place (a new one lands at the top of its kind), so give priorities
-  when scopes overlap (an InRegion rule must outrank the board-wide one). A section absent from the file
+  when scopes overlap (an InRegion rule must outrank the board-wide one). Priorities are checked offline
+  before any write: within a kind each stated priority is 1..n (n = rules of that kind after the apply,
+  kept board rules included) and used once, else the plan refuses with `RULE_PRIORITY_INVALID`. The
+  stackup compare treats a dielectric type 0 read back as an absent type and ignores `is_stiffener: false`,
+  so a matching stackup plans no change. A section absent from the file
   (no `rules` key, say) leaves that part of the board untouched; an explicit empty list `[]` means
   "remove what etch may remove". Rules missing from a present `rules` list are removed, except the
   last rule of a kind Altium re-creates on save/reopen (its default rules: Clearance, Width,
