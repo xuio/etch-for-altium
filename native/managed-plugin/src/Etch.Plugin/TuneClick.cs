@@ -75,7 +75,7 @@ internal static class TuneClick
             field = panel is null ? null : FindField(panel.Value, "Amplitude");
             // TUNE-RE16: the panel body is WPF (HwndWrapper); Win32 children do not carry its labels, so fall back to UI Automation.
             var uia = panel is null || field is not null ? null : UiaFind(panel.Value, "Amplitude");
-            if (field is null && uia?.Label is not null) field = new { via = "uia", label = uia.Label, edit = uia.Edit, uia.EditName, uia.EditType };
+            if (field is null && uia?.Label is not null) field = new { via = "wpf", label = uia.Label, edit = uia.Edit, uia.EditName, uia.EditType };
             if (mode == "inspect")
                 return Done(new { status = "inspected", panel_show = panelShow, panel = panel is null ? null : Describe(panel.Value), field, uia_error = uia?.Error, uia_count = uia?.Count, uia_names = uia?.Names, near = panel is null ? null : Near(panel.Value, 60) });
             if (panel is null) throw new ApiException(422, "TUNE_CLICK_PANEL_NOT_FOUND", "No visible Properties panel window.");
@@ -204,39 +204,46 @@ internal static class TuneClick
 
     sealed class UiaHit { public int[]? Label; public int[]? Edit; public string? EditName; public string? EditType; public string? Error; public int Count; public string[] Names = []; }
 
-    /// <summary>UI Automation lookup of a label and the edit right of it on the same row (run off the UI thread while this thread pumps).</summary>
+    /// <summary>WPF lookup of a label and the edit right of it on the same row: the panel body is an in-process HwndSource, walked on this (UI) thread.</summary>
     static UiaHit UiaFind(IntPtr panel, string label)
     {
         var hit = new UiaHit();
-        static int[] R(System.Windows.Rect b) => new[] { (int)b.Left, (int)b.Top, (int)b.Width, (int)b.Height };
-        var worker = new Thread(() =>
+        try
         {
-            try
+            var els = new List<(string name, string type, int[] rect)>();
+            foreach (var h in Descendants(panel).Where(h => Cls(h).StartsWith("HwndWrapper", StringComparison.Ordinal)))
             {
-                var root = System.Windows.Automation.AutomationElement.FromHandle(panel);
-                var all = root.FindAll(System.Windows.Automation.TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition);
-                hit.Count = all.Count;
-                var els = new List<(string name, string type, System.Windows.Rect rect, bool off)>();
-                foreach (System.Windows.Automation.AutomationElement el in all)
+                var root = System.Windows.Interop.HwndSource.FromHwnd(h)?.RootVisual;
+                if (root is null) continue;
+                var stack = new Stack<System.Windows.DependencyObject>(); stack.Push(root);
+                while (stack.Count > 0 && hit.Count < 50000)
                 {
-                    try { var c = el.Current; els.Add(((c.Name ?? "").Trim(), c.ControlType?.ProgrammaticName ?? "", c.BoundingRectangle, c.IsOffscreen)); } catch (Exception) { }
+                    var d = stack.Pop(); hit.Count++;
+                    var n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(d);
+                    for (var i = n - 1; i >= 0; i--) stack.Push(System.Windows.Media.VisualTreeHelper.GetChild(d, i));
+                    if (d is not System.Windows.FrameworkElement fe || !fe.IsVisible || fe.ActualWidth <= 0) continue;
+                    string? text = d switch
+                    {
+                        System.Windows.Controls.TextBlock tb => tb.Text,
+                        System.Windows.Controls.TextBox tx => tx.Text,
+                        System.Windows.Controls.Label lb => lb.Content as string,
+                        _ => null,
+                    };
+                    if (text is null && d is not System.Windows.Controls.TextBox) continue;
+                    var o = fe.PointToScreen(new System.Windows.Point(0, 0));
+                    var c = fe.PointToScreen(new System.Windows.Point(fe.ActualWidth, fe.ActualHeight));
+                    els.Add(((text ?? "").Trim(), d is System.Windows.Controls.TextBox ? "TextBox" : d.GetType().Name, new[] { (int)o.X, (int)o.Y, (int)(c.X - o.X), (int)(c.Y - o.Y) }));
                 }
-                hit.Names = els.Where(x => x.name.Length > 0 && !x.off).Select(x => x.name.Length > 24 ? x.name[..24] : x.name).Distinct().Take(80).ToArray();
-                var lab = els.FirstOrDefault(x => !x.off && x.name == label && !x.rect.IsEmpty);
-                if (lab.name is null) return;
-                hit.Label = R(lab.rect);
-                var row = lab.rect.Top + lab.rect.Height / 2;
-                var ed = els.Where(x => !x.off && !x.rect.IsEmpty && (x.type.EndsWith(".Edit") || x.type.EndsWith(".ComboBox")) && x.rect.Left >= lab.rect.Right - 4 && x.rect.Top <= row && x.rect.Bottom >= row)
-                    .OrderBy(x => x.rect.Left).ToArray();
-                if (ed.Length > 0) { hit.Edit = R(ed[0].rect); hit.EditName = ed[0].name; hit.EditType = ed[0].type; }
             }
-            catch (Exception error) { hit.Error = error.GetType().Name + ": " + error.Message; }
-        }) { IsBackground = true };
-        worker.SetApartmentState(ApartmentState.MTA);
-        worker.Start();
-        var end = Environment.TickCount64 + 15000;
-        while (worker.IsAlive && Environment.TickCount64 < end) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(20); }
-        if (worker.IsAlive) hit.Error = "UIA_TIMEOUT";
+            hit.Names = els.Where(x => x.name.Length > 0).Select(x => (x.type == "TextBox" ? "=" : "") + (x.name.Length > 24 ? x.name[..24] : x.name)).Take(120).ToArray();
+            var lab = els.FirstOrDefault(x => x.type != "TextBox" && x.name == label);
+            if (lab.name is null) return hit;
+            hit.Label = lab.rect;
+            var row = lab.rect[1] + lab.rect[3] / 2;
+            var ed = els.Where(x => x.type == "TextBox" && x.rect[0] >= lab.rect[0] + lab.rect[2] - 4 && x.rect[1] <= row && x.rect[1] + x.rect[3] >= row).OrderBy(x => x.rect[0]).ToArray();
+            if (ed.Length > 0) { hit.Edit = ed[0].rect; hit.EditName = ed[0].name; hit.EditType = ed[0].type; }
+        }
+        catch (Exception error) { hit.Error = error.GetType().Name + ": " + error.Message; }
         return hit;
     }
 
