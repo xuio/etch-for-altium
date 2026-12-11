@@ -82,6 +82,10 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DBLIB_NOT_AVAILABLE` | no | none: Altium returned no database library document for the path; check that the .DbLib opens in Altium (and its database provider is installed) |
 | `DBLIB_SVN_REFUSED` | no | none: an SVN database library needs a repository checkout and credentials; etch reads local .DbLib files only |
 | `DBLIB_VAULT_REFUSED` | no | none: Workspace/vault database libraries need a sign-in; etch reads local .DbLib files only |
+| `DECOUPLING_GND_VIA` | no | none: add a ground via next to the cap's ground pad, or raise placement.decoupling.max_gnd_via_distance in the drawing profile |
+| `DECOUPLING_PIN_DISTANCE` | no | none: move the cap toward the supply pin it serves, or raise placement.decoupling.max_pin_distance in the drawing profile |
+| `DECOUPLING_SIDE` | no | none: put the cap on the same board side as the IC it serves, or set placement.decoupling.same_side false |
+| `DECOUPLING_VALUE_ORDER` | no | none: place the smallest-value cap on that supply pin nearest to the pin |
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `DESIGN_IR_STALE` | no | none: the IR file differs from the compiled source; rerun etch design compile without --check |
 | `DESIGN_SOURCE_UNREADABLE` | no | none: the design source could not be read or imported; fix the path or the Python |
@@ -163,6 +167,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `MODULE_BUILT_TWICE` | no | none: an internal or integrity fault; report it with the job id |
 | `PAD_OFFSET_ONE_PER_PAD` | no | none: a pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to offset_x_internal/offset_y_internal |
 | `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
+| `PASSIVE_SIZE` | no | none: use the profile's placement.passive_size.default package, or give the part a size_reason |
 | `PATCH_COMPONENT_LOCKED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `PATCH_FIELD_NOT_WRITABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `PATH_TYPE_UNSUPPORTED` | no | none: pass a design file path with one of the listed suffixes; a path cut short by a shell echo (backslash-c) has no suffix: build it with printf '%s' |
@@ -196,6 +201,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `REUSE_PCB_DESIGNATOR_MAP` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `ROUTER_NO_EFFECT` | no | none: the router command changed no copper (already glossed/retraced, or nothing routable); the board was rolled back unchanged, so do not repeat the same call |
+| `ROUTE_DIRECTION` | no | none: go() takes a direction word (see the route DSL DIRECTIONS) or integer degrees; fix the route source |
+| `ROUTE_STYLE` | no | none: route style must be one of the route DSL STYLES; fix the route source |
 | `RULES_EXPORT_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `RULES_FILE_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `RULE_SCOPE_BOARD_UNIT_UNKNOWN` | no | `etch_describe name={name}` / `etch describe {name}` |
