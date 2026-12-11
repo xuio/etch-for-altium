@@ -71,7 +71,7 @@ internal static class MultiBoardPreflightCore
             .Select(e => e.Value).ToArray();
 
     /// <summary>Windows path of <paramref name="value"/> relative to the folder of <paramref name="baseFile"/>
-    /// ("." and ".." folded; absolute and UNC values kept). Pure string work, the same on the Mac test host.</summary>
+    /// ("." and ".." folded; absolute and UNC values kept). Pure string work, the same on any test host.</summary>
     internal static string ResolveWindowsPath(string baseFile, string value)
     {
         var v = value.Replace('/', '\\');
