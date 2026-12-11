@@ -12,11 +12,12 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed");
         var route = JsonFields.String(parameters, "route", "union") ?? "union";
         var save = !parameters.TryGetProperty("save", out var s) || s.GetBoolean();
         var register = parameters.TryGetProperty("register", out var r) && r.GetBoolean();
         var rebuild = !parameters.TryGetProperty("rebuild", out var rb) || rb.GetBoolean();
+        var seed = !parameters.TryGetProperty("seed", out var sd) || sd.GetBoolean();
         var context = PcbTopologyActions.Open(client, parameters, true);
         PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
         var id = PcbTopologyActions.Required(parameters, "stable_id");
@@ -92,6 +93,24 @@ internal static class TuneProbe
                     });
                     if (acc2 is not null)
                         Step("Accordion2.SetState_AccordionLength", () => { acc2.SetState_AccordionLength(target); return null; });
+                    if (seed && acc2 is not null)
+                        Step("Seed", () =>
+                        {
+                            var t = (RT_PCB.IPCB_Track)(object)track;
+                            acc2.SetState_SeedPrimitive(raw);
+                            var p1 = default(RT_PCB.TCoordPoint);
+                            p1.x = t.GetState_X1();
+                            p1.y = t.GetState_Y1();
+                            var p2 = default(RT_PCB.TCoordPoint);
+                            p2.x = t.GetState_X2();
+                            p2.y = t.GetState_Y2();
+                            acc2.SetState_StartPoint(p1);
+                            acc2.SetState_EndPoint(p2);
+                            acc2.SetState_Enabled(true);
+                            var q1 = acc2.GetState_StartPoint();
+                            var q2 = acc2.GetState_EndPoint();
+                            return new { sx = q1.x, ex = q2.x, enabled = acc2.GetState_Enabled() };
+                        });
                     if (sl is not null)
                     {
                         Step("SetState_UnionBoard", () => { sl.SetState_UnionBoard((RT_PCB.IPCB_Board)(object)context.Board); return null; });
@@ -102,6 +121,13 @@ internal static class TuneProbe
                         Step("UnionManager_RegisterUnion", () => ((PCBInterfaces.IPCB_Board2)(object)context.Board).UnionManager_RegisterUnion(smart));
                     if (rebuild)
                         Step("Rebuild", () => acc.Rebuild());
+                    if (seed && acc2 is not null)
+                    {
+                        Step("UpdateAfterStateChanged", () => { acc2.UpdateAfterStateChanged(); return null; });
+                        if (smart is not null)
+                            Step("SmartUnion.Refresh", () => { smart.Refresh(); return null; });
+                        Step("PrimListCount", () => new { prims = acc2.PrimListCount(), central = (acc2.GetState_CentralLineData() ?? "").Length });
+                    }
                     Step("EstimateLength", () => new { estimate = acc.GetState_EstimateLength(), connection = acc.GetState_ConnecitonLength() });
                     if (sl is not null)
                         Step("AccordionListCount", () => sl.AccordionListCount());
