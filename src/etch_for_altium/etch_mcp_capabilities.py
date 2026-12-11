@@ -374,7 +374,8 @@ ACTIONS: dict[str, dict] = {
         "connectors": "value", "expected_sha256": "handle", "path": "design-doc", "wires": "value",
     }),
     'harness.apply': _d('write-design', {
-        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "if_hash": "handle", "operations": "value",
+        "path": "design-doc",
     }),
     'harness.inspect': _d('read', {"project_path": "design-doc"}),
     'ipc_footprint.batch': _d('write-design', {
@@ -1128,7 +1129,8 @@ ACTIONS: dict[str, dict] = {
         "rollback_receipt_path": "output-path",
     }),
     'schematic.apply': _d('write-design', {
-        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "if_hash": "handle", "operations": "value",
+        "path": "design-doc",
     }),
     'schematic.block.apply': _d('write-design', {
         "allow_delete": "value", "allow_update": "value", "delete_stable_ids": "handle", "expected_sha256": "handle", "fault_after": "test-only",
@@ -1230,7 +1232,8 @@ ACTIONS: dict[str, dict] = {
     'schematic.pin.terminal.hunt': _d('read', {"path": "design-doc", "project_path": "design-doc"}),
     'schematic.pin.terminal.svg.hunt': _d('read', {"artifact_directory": "output-path", "project_path": "design-doc"}),
     'schematic.plan': _d('read', {
-        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "if_hash": "handle", "operations": "value",
+        "path": "design-doc",
     }),
     'schematic.project.refresh': _d('write-host', {
         "artifact_path": "output-path", "bundle_directory": "output-path", "capture_directory": "output-path",

@@ -1244,6 +1244,7 @@
         "allow_delete": "value",
         "compare": "value",
         "expected_sha256": "handle",
+        "if_hash": "handle",
         "operations": "value",
         "path": "design-doc"
       }
@@ -5226,6 +5227,7 @@
         "allow_delete": "value",
         "compare": "value",
         "expected_sha256": "handle",
+        "if_hash": "handle",
         "operations": "value",
         "path": "design-doc"
       }
@@ -5678,6 +5680,7 @@
         "allow_delete": "value",
         "compare": "value",
         "expected_sha256": "handle",
+        "if_hash": "handle",
         "operations": "value",
         "path": "design-doc"
       }

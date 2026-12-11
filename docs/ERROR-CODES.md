@@ -61,7 +61,6 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `COPPER_CHECKPOINT_STATE_INVALID` | no | none: the checkpoint index or state copy is unreadable or changed; list the checkpoints and pick another, or re-pull and re-plan |
 | `COPPER_CHECKPOINT_VERIFY_FAILED` | no | none: the rolled-back board or state does not hash to the checkpoint; pull + plan-copper and report it |
 | `COPPER_CHECK_INPUT_INVALID` | no | none: pass a pull-copper --members reply (or copper IR) and mm contexts; pair ends as NET=PAD_A,PAD_B |
-| `COPPER_CHECK_INPUT_NOT_FOUND` | no | none: no copper/context file at the path; pass the replies as written |
 | `COPPER_DRC_ACCEPTED_INVALID` | no | none: drc_accepted is a list of {rule, object} strings; fix the entries |
 | `COPPER_DRC_ALLOWED_INVALID` | no | none: drc_allowed_new must be an integer >= 0 |
 | `COPPER_DRC_MODE_CONFLICT` | no | none: drc_allowed_new is a gate-only alias; pass drc_mode gate or list the rows in the IR's accepted_drc |
