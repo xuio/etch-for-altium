@@ -126,3 +126,33 @@ def test_different_layer_value_is_a_change():
     desired = _width({**TOP, "layers": [{"layer": "Bottom Layer", "min": "0.1mm", "preferred": "0.26mm",
                                           "max": "0.4mm"}]})
     assert not etch_board.same_rule(board, desired)
+
+
+# BATCH-FIX4C (Flag 3): pcb.rules.apply resolves a layer by its name or by TOPLAYER/BOTTOMLAYER/MIDLAYERn
+# (RenderLayerResolver.StackLayer) and the export writes the stack name, so the compare keys both through the
+# board's stackup (layer id), not the upper-cased text. Live par8: applied "BOTTOMLAYER", exported "Bottom Layer".
+STACK = [{"name": "Top Layer", "layer_id": 1, "layer_kind": "eV6_TopLayer"},
+         {"name": "Internal Plane 1", "layer_id": 39, "layer_kind": "eV6_InternalPlane1"},
+         {"name": "Mid-Layer 1", "layer_id": 2, "layer_kind": "eV6_MidLayer1"},
+         {"name": "Bottom Layer", "layer_id": 32, "layer_kind": "eV6_BottomLayer"}]
+EXPORTED = [{"layer": "Bottom Layer", "min": "100000nm", "preferred": "250000nm", "max": "400000nm"}]
+
+
+def test_token_and_stack_name_are_one_layer():
+    desired = _width({**TOP, "layers": [{"layer": "BOTTOMLAYER", "min": "0.1mm", "preferred": "0.25mm", "max": "0.4mm"}]})
+    assert etch_board.same_rule(_width({**TOP, "layers": EXPORTED}), desired, stack=STACK)
+
+
+def test_midlayer_token_and_spelling_resolve_by_layer_id():
+    board = _width({**TOP, "layers": [{**EXPORTED[0], "layer": "Mid-Layer 1"}]})
+    for name in ("MIDLAYER1", "mid-layer 1", "MidLayer1"):
+        desired = _width({**TOP, "layers": [{**EXPORTED[0], "layer": name}]})
+        assert etch_board.same_rule(board, desired, stack=STACK), name
+    assert not etch_board.same_rule(board, _width({**TOP, "layers": EXPORTED}), stack=STACK)
+
+
+def test_plan_uses_the_board_stackup_for_width_layers():
+    rule = _width({**TOP, "layers": EXPORTED})
+    current = {"stackup": STACK, "rules": [rule]}
+    desired = {"rules": [_width({**TOP, "layers": [{**EXPORTED[0], "layer": "BOTTOMLAYER"}]})]}
+    assert "rules" not in etch_board.plan(current, desired)

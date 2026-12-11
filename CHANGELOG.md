@@ -14,6 +14,8 @@ which always share one version number.
   two naming different projects is `PROJECT_PATH_ALIAS_CONFLICT` (BATCH-FIX4).
 - The rules export writes a Width rule's per-layer values (`properties.layers`, each signal layer that differs from
   the first), not only the first layer's, and the board plan compares them, so export -> apply round-trips (BATCH-FIX4).
+- The board plan matches a Width rule's layer entries through the board's stackup (layer id), so `BOTTOMLAYER`,
+  `MIDLAYER1` or another spelling and the exported stack name (`Bottom Layer`) are one layer, not a change (BATCH-FIX4C).
 - `pcb.planes.apply` with nothing to change (every layer already on its net, no region to repair) no longer saves:
   the PcbDoc keeps its hash, the reply is `status: unchanged`, `saved: false` (`saved: true` on a write); a disk
   hash change on that path is `PLANES_NOOP_FILE_CHANGED` (BATCH-FIX2, PLANE-NET1C).
