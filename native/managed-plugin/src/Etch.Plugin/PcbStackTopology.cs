@@ -95,13 +95,26 @@ internal static class PcbStackTopology
         {
             // Ruling main 14:01 (STACK-APPLY7: a split plane left on the layer makes Altium restore it on reload): a
             // removed plane takes its own split planes (and their fill) with it, in the same transaction.
-            foreach (var splitPlane in PcbTopologyActions.PlaneRegions(board, Name(layer)))
+            var name = Name(layer);
+            var id = LayerId(layer);
+            foreach (var splitPlane in PcbTopologyActions.PlaneRegions(board, name))
             {
                 board.RemovePCBObject(splitPlane);
                 setter();
             }
-            PCB.IPCB_LayerStack_V7Helper.RemoveFromStack(stack, layer);
-            setter();
+            // STACK-APPLY10: the V7 stack is a view; save writes the master layer stack, which kept the plane, so
+            // reopen restored it (STACK-APPLY7/9). Remove the layer from the master stack, then from the V7 view if
+            // it is still listed there.
+            if (PCB.IPCB_BoardHelper.GetState_MasterStack(board) is { } master && MasterLayer(master, name) is { } masterLayer)
+            {
+                PCB.IPCB_MasterLayerStackHelper.RemoveLayer(master, masterLayer);
+                setter();
+            }
+            if (NativeLayers(stack).FirstOrDefault(value => LayerId(value) == id) is { } still)
+            {
+                PCB.IPCB_LayerStack_V7Helper.RemoveFromStack(stack, still);
+                setter();
+            }
         }
         foreach (var id in plan.Insert)
         {
@@ -124,6 +137,18 @@ internal static class PcbStackTopology
         if (!final.SequenceEqual(desired))
             throw new ApiException(422, "LAYER_STACK_ORDER_MISMATCH", "Native topology did not reach desired order.", new { desired, actual = final });
         return plan;
+    }
+
+    /// <summary>The master-stack layer object named <paramref name="name"/> (physical walk, bounded), or null.</summary>
+    internal static PCB.IPCB_LayerObject? MasterLayer(PCB.IPCB_MasterLayerStack master, string name)
+    {
+        var physical = AltiumEnum.Value<PCB.TLayerClassID>("eLayerClass_Physical");
+        var seen = 0;
+        for (var layer = PCB.IPCB_LayerStackBaseHelper.First(master, physical); layer is not null && seen++ < 512;
+             layer = PCB.IPCB_LayerStackBaseHelper.Next(master, physical, layer))
+            if (string.Equals(layer.GetState_LayerName(), name, StringComparison.OrdinalIgnoreCase))
+                return layer;
+        return null;
     }
 
     internal static PCB.IPCB_LayerStack_V7 Stack(PCB.IPCB_Board board)
