@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- `pcb.planes.apply` with nothing to change (every layer already on its net, no region to repair) no longer saves:
+  the PcbDoc keeps its hash, the reply is `status: unchanged`, `saved: false` (`saved: true` on a write); a disk
+  hash change on that path is `PLANES_NOOP_FILE_CHANGED` and rolls back (BATCH-FIX2, PLANE-NET1C).
 - `etch pull` and `etch job` take `--inline` after the verb too (`etch job <id> --inline`), as the global
   `etch --inline`: a scoped copper pull over 32 KiB is readable in full without opening the `result_file`. Before,
   argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.
@@ -214,6 +217,9 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch design compile` checks the nets the header names again: the check read a key the IR does not have and
+  never ran. A rule scope `InNet('...')`, net class member, diff pair net or plane net missing from the netlist is
+  `HEADER_NET_UNKNOWN` with the source line of each header item (BATCH-FIX2).
 - Internal planes: `design.pcb.apply` (layer stack `plane_net_address`) and `pcb.planes.apply internal_planes` set
   only the layer's plane net; the split-plane region Altium derives on that layer kept its old net or none through
   save/reopen, so vias of the plane net reported NetAntennae. Both writers now give the region(s) the plane net (a

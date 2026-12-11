@@ -359,8 +359,12 @@ internal static class PcbTopologyActions
         if (Array(parameters, "teardrops").Length > 0)
             throw new ApiException(409, "USE_EXPLICIT_TEARDROP_TOPOLOGY", "AD26 does not persist direct TearDrop-bit mutation; use pcb.teardrops.apply with reviewed native copper contours.");
         var desired = new HashSet<int>();
+        var inputSha = Hash(context.Path);
         var backup = Backup(context.Path);
         var applied = new List<object>();
+        // BATCH-FIX2: every branch that changes the board counts; zero changes = nothing is saved (PLANE-NET1C: a
+        // no-change apply saved anyway and changed the PcbDoc hash).
+        var changes = 0;
         try
         {
             var nets = Nets(context.Board);
@@ -369,6 +373,7 @@ internal static class PcbTopologyActions
             try
             {
                 MigrateLegacy(context.Board, initial, prefix, applied);
+                changes += applied.Count;
                 foreach (var spec in Array(parameters, "internal_planes"))
                 {
                     JsonFields.Only(spec, "internal plane", "layer", "net_name");
@@ -382,6 +387,8 @@ internal static class PcbTopologyActions
                     {
                         // The layer is on the net already; a region left off it (older writers) is still repaired.
                         var repaired = SyncPlaneRegionNets(context.Board, name, oldNet, net);
+                        if (repaired > 0)
+                            changes++;
                         applied.Add(new
                         {
                             kind = "internal-plane",
@@ -392,6 +399,7 @@ internal static class PcbTopologyActions
                         });
                         continue;
                     }
+                    changes++;
                     context.Board.SetState_InternalPlaneNetName(layer, net);
                     context.Board.InvalidatePlane((int)layer.GetID());
                     var regions = SyncPlaneRegionNets(context.Board, name, oldNet, net);
@@ -428,6 +436,7 @@ internal static class PcbTopologyActions
                         });
                         continue;
                     }
+                    changes++;
                     if (old is not null)
                         context.Board.RemovePCBObject(old);
                     var plane = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(context.Server, AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_SplitPlane ?? throw new ApiException(422, "SPLIT_PLANE_CREATE_FAILED", id);
@@ -464,6 +473,7 @@ internal static class PcbTopologyActions
                         applied.Add(new { kind = "split-region-net", op = "noop", layer = Required(spec, "layer"), net_name = net });
                         continue;
                     }
+                    changes++;
                     region.BeginModify();
                     region.SetState_Net(nativeNet);
                     region.EndModify();
@@ -471,6 +481,7 @@ internal static class PcbTopologyActions
                 }
                 foreach (var stale in initial.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject") && OwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex())))
                 {
+                    changes++;
                     context.Board.RemovePCBObject(stale);
                     applied.Add(new
                     {
@@ -481,6 +492,33 @@ internal static class PcbTopologyActions
                 }
             }
             finally { context.Server.PostProcess(); }
+            if (changes == 0)
+            {
+                // Nothing changed: no save. The in-memory document is left unmodified and the file on disk must still
+                // hash to the input (anything else is a writer bug and rolls back byte-exactly).
+                context.Document.SetModified(false);
+                var diskSha = Hash(context.Path);
+                if (!string.Equals(diskSha, inputSha, StringComparison.OrdinalIgnoreCase))
+                    throw new ApiException(500, "PLANES_NOOP_FILE_CHANGED", "A no-change plane apply changed the PcbDoc on disk.",
+                        new { input_sha256 = inputSha, output_sha256 = diskSha });
+                var unchangedReadback = PlanesInspect(client, JsonSerializer.SerializeToElement(new
+                {
+                    path = context.Path,
+                    managed_prefix = prefix
+                }, JsonOptions.Default));
+                return new
+                {
+                    status = "unchanged",
+                    saved = false,
+                    path = context.Path,
+                    backup,
+                    input_sha256 = inputSha,
+                    output_sha256 = inputSha,
+                    applied,
+                    readback = unchangedReadback,
+                    authority = "AD26 native internal/split plane models: every requested plane already in place, nothing written"
+                };
+            }
             SaveReopen(client, context);
             var readback = PlanesInspect(client, JsonSerializer.SerializeToElement(new
             {
@@ -551,6 +589,7 @@ internal static class PcbTopologyActions
             return new
             {
                 status = "applied",
+                saved = true,
                 path = context.Path,
                 backup,
                 output_sha256 = Hash(context.Path),
