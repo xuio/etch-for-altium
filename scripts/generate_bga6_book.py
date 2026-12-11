@@ -323,8 +323,10 @@ book = {"schema": "org.etch.sheet-drawing-plan", "version": "0.2.0",
         "bindings": {"schlib_content_hash": sys.argv[2] if len(sys.argv) > 2 else "sha256:unbound", "prior_sheet_state": "new",
                      "prior_project_state": "new", "prior_children": {}}}
 if __name__ == "__main__":
-    out = sys.argv[1] if len(sys.argv) > 1 else str(EX / "EtchBga6.book.json")
-    json.dump(book, open(out, "w"), indent=1)
+    # The book is a build intermediate (scripts/build_bga6_board.py passes a temporary path and the library hash);
+    # without an output path the script only builds and checks it, and writes nothing under examples/.
+    if len(sys.argv) > 1:
+        json.dump(book, open(sys.argv[1], "w"), indent=1)
     print({k: len(v) for k, v in objs.items()}, len(nets), "nets")
 
 

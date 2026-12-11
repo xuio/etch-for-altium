@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Route DSL resolver: `Path.auto(anchor, through=[...])` solves a leg by walking around obstacles and hugging
+  them (pads, keepouts, existing copper, earlier paths, declared vias, inflated by clearance + half width). It is
+  deterministic, uses 45-degree segments with arc corners, and adds no vias or layers. New errors
+  ROUTE_UNSOLVABLE, ROUTE_SOLVE_BLOCKED, ROUTE_SOLVE_LIMIT, ROUTE_SOLVE_CONTEXT. Bench1: 17/18 nets, 0 new
+  shorts/clearance rows. See docs/ROUTE-DSL.md.
 - `etch copper fanout` / `etch_copper_fanout` (SITE-1): offline fanout sites for one part and side(s) as copper IR:
   dog-bone (leaded/SOIC/QFP), alternate escape (fine pitch: 2-4 staggered in-line via rows, each stub at its own
   net-class width, wide pins in row 0, 45 degree legs joined by arcs, H197; side pitch from distinct SMD pad positions) and an exposed-pad via array (tented bottom by default). Every stub and via is judged by the copper check;
@@ -108,6 +113,11 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- The example generators no longer leave examples/ changed on a clean checkout: `generate_mixsig_board.py` keeps
+  the `routing` block that `route_mixsig_board.py` adds to MixSig4L.board.json, `generate_bga6_book.py` writes no
+  EtchBga6.book.json under examples/ without an output path, and the mixsig-4l and bga6 footprint STEP assets are
+  regenerated from the IPC sources. tests/test_example_generators_drift.py runs the generators on a copy and fails
+  on any drift (EXAMPLES-REGEN).
 - The full MCP profile is now about 16.5k tokens (was documented as 14.7k; `etch_copper_preview` grew it). The
   figure in docs/CLIENTS-AND-MCP.md and the `etch mcp install --all-tools` help is updated (VIEW-1A3).
 - `schematic.apply` harness connectors now place their type label (the harness type text) instead of

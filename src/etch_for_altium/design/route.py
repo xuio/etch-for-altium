@@ -191,6 +191,15 @@ class Path:
     def mark(self, name: str) -> "Path":
         self.ops.append(("mark", f"{self.net}.{name}")); return self
 
+    def auto(self, anchor: Anchor, *, through: Iterable[Anchor] = ()) -> "Path":
+        """Solve the legs to ``anchor`` with the walkaround resolver (H198), through pinned waypoints in order. It
+        stays on the current layer and adds no vias; ``compile_routes`` needs ``context=``."""
+        pins = [*through, anchor]
+        for a in pins:
+            if not isinstance(a, Anchor):
+                raise DesignError("ROUTE_ANCHOR_SYNTAX", f"auto({a!r}): give pad(), mark() or at()")
+        self.ops.append(("auto", tuple(pins))); return self
+
 
 class Routes:
     """Route source: defaults (width, corner style, arc radius, via styles) and paths in drawing order."""
@@ -230,7 +239,16 @@ def _widths(rules: dict[str, Any] | None) -> dict[str, int]:
 
 
 def _flush(run: list[tuple[int, int]], layer: str, width: int, style: str, radius: int, where: str,
-           notes: list[str]) -> list[dict[str, Any]]:
+           notes: list[str], verify: Any = None) -> list[dict[str, Any]]:
+    """``verify(members) -> obstacle label | None`` (solved runs): arc corners that would cut a clearance fall back to
+    sharp 45-degree corners for this run, with a note."""
+    if verify is not None and style in ARC_STYLES:
+        out = _flush(run, layer, width, style, radius, where, notes)
+        lab = verify(out)
+        if lab is None:
+            return out
+        notes.append(f"{where}: arc corners would cut the clearance to {lab}; this run keeps sharp corners")
+        style = "45"
     pts = [run[0]]
     for p in run[1:]:
         if p != pts[-1]:
@@ -257,17 +275,75 @@ def _bend(a: tuple[int, int], b: tuple[int, int], style: str, bend: str | None) 
     return [(round(x * NM), round(y * NM)) for x, y in mids]
 
 
-def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Resolve every path against ``placement`` and return ``{"resources": [...], "notes": [...], "nets": n}``."""
+def _declared_vias(routes: Routes, ctx: _Ctx) -> list[dict[str, Any]]:
+    """Every via the source declares, as resolver obstacles, before any leg is solved (ROUTE-DSL1B2).
+
+    Via positions never depend on the solver (an ``auto`` leg ends at its anchor), so an early auto leg must not
+    run over the via a later path puts down. Paths whose anchors cannot be resolved yet are skipped here; the main
+    pass reports them."""
+    saved, out = dict(ctx.marks), []
+    for p in routes.paths:
+        try:
+            cur = p.start.resolve(ctx)
+            for op in p.ops:
+                kind = op[0]
+                if kind in ("to", "at"):
+                    cur = op[1].resolve(ctx)
+                elif kind == "go":
+                    a = math.radians(op[1])
+                    cur = (cur[0] + round(op[2] * math.cos(a)), cur[1] + round(op[2] * math.sin(a)))
+                elif kind in ("x", "y"):
+                    v = op[1].resolve(ctx)[0 if kind == "x" else 1] if isinstance(op[1], Anchor) else op[1]
+                    cur = (v, cur[1]) if kind == "x" else (cur[0], v)
+                elif kind == "auto":
+                    cur = op[1][-1].resolve(ctx)
+                elif kind == "mark":
+                    ctx.marks[op[1]] = (cur, None)
+                elif kind == "via":
+                    out.append({"net": p.net, "layer": "Multi-Layer", "core": ("seg", cur, cur),
+                                "r": routes.vias[op[1]].diameter / 2, "label": f"{p.net} via {_mm_pt(cur)}"})
+        except (DesignError, KeyError):
+            continue
+    ctx.marks.clear(); ctx.marks.update(saved)
+    return out
+
+
+def _mm_pt(p: tuple[int, int]) -> str:
+    return f"({p[0] / 1e6:g}, {p[1] / 1e6:g}) mm"
+
+
+def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any] | None = None,
+                   context: dict[str, Any] | None = None, copper: Iterable[dict[str, Any]] = (),
+                   grid: Any = "0.05mm", margin: Any = "5mm") -> dict[str, Any]:
+    """Resolve every path against ``placement`` and return ``{"resources": [...], "notes": [...], "nets": n}``.
+
+    ``.auto()`` legs are solved against ``context`` (a ``pcb.routing.context`` reply: pads, keepout rows, clearance
+    rules, ``board_outline_mm`` or else ``obstacle_area_mm``), the existing ``copper`` IR docs and every earlier
+    path, on a ``grid`` anchored at each leg's start, within ``margin`` of the leg's box."""
     ctx, notes = _Ctx(placement), []
+    if rules is None and context is not None:
+        rules = context.get("rules")
     widths = _widths(rules)
     members: dict[str, list[dict[str, Any]]] = {}
+    field = None
+    if any(op[0] == "auto" for p in routes.paths for op in p.ops):
+        if context is None:
+            raise DesignError("ROUTE_SOLVE_CONTEXT", "auto() legs need compile_routes(..., context=<pcb.routing.context "
+                              "reply>) for the obstacles and clearances")
+        from .resolve import Field, member_items, solve_leg
+        field = Field(context, copper, notes)
+        step, reach = length(grid, "grid"), length(margin, "margin")
+        field.add(_declared_vias(routes, ctx))
     for n, p in enumerate(routes.paths):
         where = f"{p.net} path {n}"
         style = p.style or routes.style
         width = widths.get(p.net, routes.width)
         out = members.setdefault(p.net, [])
         cur = p.start.resolve(ctx)
+        solved, drawn = False, len(out)
+        verify = (lambda ms, _n=p.net, _w=width: next((lab for it in member_items(_n, ms) for lab in
+                  [field.blocker(it["core"][1], it["core"][2], _n, it["layer"], _w / 2)] if lab), None)) \
+            if field is not None else None
         layer, run = p.layer or (ctx.marks[p.start.name][1] if isinstance(p.start, mark) else TOP), [cur]
         for op in p.ops:
             kind = op[0]
@@ -282,12 +358,19 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                 cur = (v, cur[1]) if kind == "x" else (cur[0], v); run.append(cur)
             elif kind == "at":
                 cur = op[1].resolve(ctx); run.append(cur)
+            elif kind == "auto":
+                for k, anchor in enumerate(op[1]):
+                    tgt = anchor.resolve(ctx)
+                    pts = solve_leg(field, cur, tgt, net=p.net, layer=layer, width=width, step=step, margin=reach)
+                    run += pts[1:]; cur = tgt; solved = True
+                    if k < len(op[1]) - 1:  # a pinned waypoint: the path passes through it, sharp
+                        out += _flush(run, layer, width, style, routes.arc_radius, where, notes, verify); run = [cur]
             elif kind == "mark":
                 ctx.marks[op[1]] = (cur, layer)
-                out += _flush(run, layer, width, style, routes.arc_radius, where, notes); run = [cur]
+                out += _flush(run, layer, width, style, routes.arc_radius, where, notes, verify if solved else None); run = [cur]
             elif kind == "via":
                 vs = routes.vias[op[1]]
-                out += _flush(run, layer, width, style, routes.arc_radius, where, notes); run = [cur]
+                out += _flush(run, layer, width, style, routes.arc_radius, where, notes, verify if solved else None); run = [cur]
                 via = {"kind": "via", "layer": "Multi-Layer", "at_nm": list(cur), "diameter_nm": vs.diameter,
                        "hole_diameter_nm": vs.hole, "start_layer": vs.span[0], "stop_layer": vs.span[1]}
                 if vs.tent:
@@ -295,7 +378,9 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                 if list(cur) not in [m["at_nm"] for m in out if m["kind"] == "via"]:
                     out.append(via)
                 layer = op[2] or (vs.span[1] if layer == vs.span[0] else vs.span[0])
-        out += _flush(run, layer, width, style, routes.arc_radius, where, notes)
+        out += _flush(run, layer, width, style, routes.arc_radius, where, notes, verify if solved else None)
+        if field is not None:
+            field.add(member_items(p.net, out[drawn:]))
     resources = [net_resource(net, ms) for net, ms in sorted(members.items())]
     return {"resources": resources, "notes": notes, "nets": len(resources)}
 
