@@ -7,12 +7,14 @@ it is created as a managed IPCB_Polygon. Net and layer names resolve against the
 polygon manager order becomes the declared pours (by order) followed by the other observed polygons in their pulled
 order. Equal specs drop out, so a second run after apply has no edits. An undeclared polygon whose address the project
 state owns (``owned``, POUR-WRITE1C) was removed from source and is dropped from the edit, so the plan deletes it; every
-other undeclared polygon is left as it is."""
+other undeclared polygon is left as it is. Ownership binds pulled polygons to state rows by fingerprint first, then
+address (project_state.bind_polygons, POUR-WRITE1G): the pull mints its own addresses, the rows keep the declared ones."""
 from __future__ import annotations
 
 import copy
-from typing import Any
+from typing import Any, Mapping
 
+from . import project_state
 from .design.pours import MANAGER_ADDRESS, POUR_PLAN_SCHEMA
 
 # The descriptive altium.properties the pull writes (pcb_mirror.py and its C# twin PcbMirrorCodec.cs): a created row
@@ -37,7 +39,7 @@ def _rows(collections: dict[str, list[dict[str, Any]]], kind: str) -> list[dict[
 
 
 def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str, Any],
-               owned: set[str] | frozenset[str] = frozenset()) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
+               owned: Mapping[str, dict[str, Any]] | set[str] | frozenset[str] = frozenset()) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
     """Return (edited copy of ``collections``, summary). ``collections`` itself is only read."""
     if declared.get("schema") != POUR_PLAN_SCHEMA:
         raise PourBindError("POUR_PLAN_INVALID", "not a declared pour file (schema org.etch.pcb-pour-plan)")
@@ -48,6 +50,9 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
     layers = {str(L.get("name", "")).lower(): L for L in (stacks[0]["spec"].get("layers", []) if stacks else [])}
     pulled = [row for row in polygons if row.get("resource_type") == "polygon"]
     by_address = {row["address"]: row for row in pulled}
+    rows = dict(owned) if isinstance(owned, Mapping) else {a: {"address": a, "resource_type": "polygon"} for a in owned}
+    held = project_state.bind_polygons({row["address"]: row for row in polygons}, rows)  # pulled -> row address
+    holder = {row_address: address for address, row_address in held.items()}
     created, updated, unchanged, adopted, order = [], [], [], [], []
     for item in declared.get("polygons", []):
         spec = item["spec"]
@@ -59,9 +64,12 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
             raise PourBindError("POUR_LAYER_INVALID", f"pour {spec['name']!r}: {spec['layer_name']!r} is not a signal layer of the pulled stack")
         want = {"name": spec["name"], "layer_id": layer["layer_id"], "layer_name": layer["name"], "net_address": net,
                 "boundary": copy.deepcopy(spec["boundary"]), "enabled": spec["enabled"], "locked": spec["locked"]}
-        row = by_address.get(item["address"])
+        row = by_address.get(holder.get(item["address"], item["address"]))
+        if row is not None and held.get(row["address"], item["address"]) != item["address"]:
+            row = None  # that pulled polygon is another row's pour
         if row is None:
-            named = [r for r in pulled if str(r["spec"].get("name", "")).lower() == spec["name"].lower()]
+            named = [r for r in pulled if str(r["spec"].get("name", "")).lower() == spec["name"].lower()
+                     and held.get(r["address"], item["address"]) == item["address"]]
             if len(named) > 1:
                 raise PourBindError("POUR_AMBIGUOUS", f"pour {spec['name']!r} names {len(named)} polygons on the pulled board")
             row = named[0] if named else None
@@ -82,7 +90,7 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
         if row["spec"] != before:
             row["ownership"] = "managed"
             updated.append(row["address"])
-        elif row["address"] not in owned:
+        elif row["address"] not in held:
             # H220: a pour the source names becomes owned on the next apply; unchanged, the plan adopts it
             # (state-only row). Ownership never reads an old "etch:" unique id.
             row["ownership"] = "managed"
@@ -90,7 +98,7 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
         else:
             unchanged.append(row["address"])
         order.append(row["address"])
-    removed = sorted(r["address"] for r in pulled if r["address"] in owned and r["address"] not in order)
+    removed = sorted(r["address"] for r in pulled if r["address"] in held and r["address"] not in order)
     if removed:
         polygons[:] = [row for row in polygons if row.get("address") not in removed]
         pulled = [r for r in pulled if r["address"] not in removed]

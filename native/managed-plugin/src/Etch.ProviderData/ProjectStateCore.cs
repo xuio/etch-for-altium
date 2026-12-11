@@ -109,6 +109,7 @@ public static class ProjectStateCore
     public static (Dictionary<string, JsonObject> Index, List<string> Imported) Overlay(Dictionary<string, JsonObject> observed, JsonObject state)
     {
         var rows = Rows(state).ToDictionary(row => row["address"]!.GetValue<string>(), StringComparer.Ordinal);
+        var pours = BindPolygons(observed, rows);
         var index = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         var imported = new List<string>();
         foreach (var (address, resource) in observed)
@@ -116,7 +117,11 @@ public static class ProjectStateCore
             var current = resource;
             if (IsStateBacked(resource["resource_type"]?.GetValue<string>() ?? ""))
             {
-                var nativeId = rows.TryGetValue(address, out var row) ? row["native_id"]?.GetValue<string>() : null;
+                var rowAddress = pours.TryGetValue(address, out var bound) ? bound
+                    : resource["resource_type"]?.GetValue<string>() == "polygon" ? null : address;
+                JsonObject? row = null;
+                if (rowAddress is not null) rows.TryGetValue(rowAddress, out row);
+                var nativeId = row?["native_id"]?.GetValue<string>();
                 if (row is not null && (nativeId is null || nativeId == NativeId(resource)))
                 {
                     if (resource["ownership"]?.GetValue<string>() != "managed")
@@ -168,6 +173,35 @@ public static class ProjectStateCore
         return order;
     }
 
+    /// <summary>Observed polygon address -&gt; state row address (H215/H220, POUR-WRITE1G): by fingerprint first (equal
+    /// fingerprints pair up in pour order with the rows in address order), then by address. A polygon held by one row
+    /// is never taken by another. Plan (Overlay), removal and AfterApply bind through this one step (Python twin
+    /// project_state.bind_polygons); the pull stays a pure board read.</summary>
+    public static Dictionary<string, string> BindPolygons(Dictionary<string, JsonObject> observed, IReadOnlyDictionary<string, JsonObject> rows)
+    {
+        var order = PourOrder(observed);
+        var polygons = observed.Where(pair => pair.Value["resource_type"]?.GetValue<string>() == "polygon").Select(pair => pair.Key)
+            .OrderBy(a => order.GetValueOrDefault(a, order.Count)).ThenBy(a => a, StringComparer.Ordinal).ToList();
+        var free = rows.Where(pair => pair.Value["resource_type"]?.GetValue<string>() == "polygon").Select(pair => pair.Key)
+            .OrderBy(a => a, StringComparer.Ordinal).ToList();
+        var bound = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var address in polygons)
+        {
+            var fingerprint = PolygonFingerprint(observed[address]);
+            var match = free.FirstOrDefault(a => rows[a]["fingerprint"] is JsonValue value && value.TryGetValue<string>(out var text) && text == fingerprint);
+            if (match is null) continue;
+            bound[address] = match;
+            free.Remove(match);
+        }
+        foreach (var address in polygons)
+        {
+            if (bound.ContainsKey(address) || !free.Contains(address)) continue;
+            bound[address] = address;
+            free.Remove(address);
+        }
+        return bound;
+    }
+
     /// <summary>Declared pour address -&gt; read-back polygon, matched by fingerprint; equal fingerprints pair up in pour
     /// order (desired order with read-back order). Read-back polygons other state rows hold are never taken.</summary>
     private static Dictionary<string, JsonObject> BindPours(JsonObject plan, Dictionary<string, JsonObject> after,
@@ -216,18 +250,25 @@ public static class ProjectStateCore
 
     /// <summary>The state after an apply: every applied operation of a state-backed kind gets a managed row from the
     /// read-back resource (native id and name as found after save/reopen); plan imports are written too.
-    /// With the desired index, a pour (polygon) binds its read-back by fingerprint, never by name or address (POUR-WRITE1E).</summary>
+    /// With the desired index, a pour (polygon) binds its read-back by fingerprint, never by name or address (POUR-WRITE1E).
+    /// With the pre-apply observed index (<paramref name="before"/>), a pour operation on an observed polygon writes or
+    /// drops the state row that polygon was bound to (BindPolygons): an update refreshes the row's fingerprint in place,
+    /// a removal drops it (POUR-WRITE1G).</summary>
     public static JsonObject AfterApply(JsonObject state, JsonObject plan, Dictionary<string, JsonObject> after,
-        Dictionary<string, JsonObject>? desired = null)
+        Dictionary<string, JsonObject>? desired = null, Dictionary<string, JsonObject>? before = null)
     {
         var rows = Rows(state).ToDictionary(row => row["address"]!.GetValue<string>(), row => row.DeepClone().AsObject(), StringComparer.Ordinal);
+        var target = before is not null ? BindPolygons(before, rows) : new Dictionary<string, string>(StringComparer.Ordinal);
+        string RowAddress(string address) => target.TryGetValue(address, out var row) ? row : address;
         var changed = false;
         Dictionary<string, JsonObject>? pours = null;
         if (desired is not null)
         {
-            var planned = (plan["operations"] as JsonArray ?? []).OfType<JsonObject>().Select(op => op["address"]?.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
-            pours = BindPours(plan, after, desired, rows.Where(pair => pair.Value["resource_type"]?.GetValue<string>() == "polygon" && !planned.Contains(pair.Key))
-                .Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal));
+            var planned = (plan["operations"] as JsonArray ?? []).OfType<JsonObject>().Select(op => op["address"]?.GetValue<string>())
+                .Where(a => a is not null).Select(a => RowAddress(a!)).ToHashSet(StringComparer.Ordinal);
+            var held = rows.Where(pair => pair.Value["resource_type"]?.GetValue<string>() == "polygon" && !planned.Contains(pair.Key))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+            pours = BindPours(plan, after, desired, BindPolygons(after, held).Keys.ToHashSet(StringComparer.Ordinal));
         }
         foreach (var operation in (plan["operations"] as JsonArray ?? []).OfType<JsonObject>())
         {
@@ -237,12 +278,12 @@ public static class ProjectStateCore
             {
                 if (pours.TryGetValue(address, out var bound))
                 {
-                    rows[address] = Row(bound, address);
+                    rows[RowAddress(address)] = Row(bound, RowAddress(address));
                     changed = true;
                 }
                 continue;
             }
-            if (address is not null && operation["action"]?.GetValue<string>() == "delete" && !after.ContainsKey(address) && rows.Remove(address))
+            if (address is not null && operation["action"]?.GetValue<string>() == "delete" && !after.ContainsKey(address) && rows.Remove(RowAddress(address)))
             {
                 changed = true;  // an owned resource the apply removed leaves the state with it (POUR-WRITE1C)
                 continue;

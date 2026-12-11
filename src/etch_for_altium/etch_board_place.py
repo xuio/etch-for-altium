@@ -26,7 +26,7 @@ from .room_edits import apply_room_plan, bind_rooms
 class Host(Protocol):
     def pull(self, native_pcb: str) -> dict[str, list[dict[str, Any]]]: ...
     def plan(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]]) -> dict[str, Any]: ...
-    def owned(self, native_pcb: str) -> set[str]: ...
+    def owned(self, native_pcb: str) -> dict[str, dict[str, Any]]: ...
     def apply(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]], planned: dict[str, Any]) -> dict[str, Any]: ...
 
 
@@ -131,23 +131,23 @@ class BridgeHost:
             self.root = Path(self.host_root)
         return design_sparse._collections(self.root)
 
-    def owned(self, native_pcb: str) -> set[str]:
+    def owned(self, native_pcb: str) -> dict[str, dict[str, Any]]:
         """The pours the project state file owns (POUR-WRITE1D, H220): `<project dir>/.etch/state.json` beside the
         .PrjPcb (the Worker's default state path); read in place locally, downloaded by hash in remote mode. No file
         (or no project in remote mode) owns nothing."""
         from . import etch_daily, project_state
         if not self._remote():
-            return project_state.owned(project_state.load(project_state.default_state_path(native_pcb)), "polygon")
+            return project_state.rows(project_state.load(project_state.default_state_path(native_pcb)), "polygon")
         if not self.native_project:
-            return set()
+            return {}
         native = ntpath.join(ntpath.dirname(self.native_project), project_state.STATE_DIRECTORY, project_state.STATE_FILE)
         digest = etch_daily.Stager(self.bridge, self.settings).remote_sha256(native)
         if digest is None:
-            return set()
+            return {}
         key = hashlib.sha1(native.encode("utf-8")).hexdigest()[:16]
         target = Path(self.settings.state_dir) / "project-state" / key / project_state.STATE_FILE
         self.bridge.download_artifact(native, digest, target)
-        return project_state.owned(project_state.load(target), "polygon")
+        return project_state.rows(project_state.load(target), "polygon")
 
     def plan(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
         from . import design_sparse, etch_daily

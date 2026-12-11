@@ -2255,7 +2255,9 @@ static int Run(string[] args)
                 var after = DesignPlanCore.ReadIndex(Required(options, "observed-manifest"), Required(options, "observed-objects"));
                 var desired = options.ContainsKey("desired-manifest")
                     ? DesignPlanCore.ReadIndex(Required(options, "desired-manifest"), Required(options, "desired-objects")) : null;
-                var hash = ProjectStateCore.Write(Required(options, "output"), ProjectStateCore.AfterApply(state, plan, after, desired));
+                var before = options.ContainsKey("before-manifest")
+                    ? DesignPlanCore.ReadIndex(Required(options, "before-manifest"), Required(options, "before-objects")) : null;
+                var hash = ProjectStateCore.Write(Required(options, "output"), ProjectStateCore.AfterApply(state, plan, after, desired, before));
                 Console.WriteLine(new JsonObject { ["status"] = "written", ["state_hash"] = hash }.ToJsonString());
                 return 0;
             }
@@ -3039,7 +3041,7 @@ static int Usage(int code)
     Console.Error.WriteLine("etch variant-approval-subject --plan VARIANT_PLAN --output JSON   (the document etch release approve seals for design.variant.apply/delete)");
     Console.Error.WriteLine("etch plan-variant-delete --observation JSON --output JSON [--approval-request JSON] [--approval-ledger JSON]");
     Console.Error.WriteLine("etch plan-design-pcb --desired-manifest MANIFEST --desired-objects DIR --observed-manifest MANIFEST --observed-objects DIR --migration-fingerprint HASH --output PLAN [--approval-request JSON] [--approval-ledger JSON] [--state STATE] [--import-state true]");
-    Console.Error.WriteLine("etch project-state-after-apply --state STATE --plan PLAN --observed-manifest MANIFEST --observed-objects DIR [--desired-manifest MANIFEST --desired-objects DIR] --output STATE");
+    Console.Error.WriteLine("etch project-state-after-apply --state STATE --plan PLAN --observed-manifest MANIFEST --observed-objects DIR [--desired-manifest MANIFEST --desired-objects DIR] [--before-manifest MANIFEST --before-objects DIR] --output STATE");
     Console.Error.WriteLine("etch approve-design-plan --request JSON --approved-by IDENTITY --output LEDGER");
     Console.Error.WriteLine("etch verify-approval-inputs --approval JSON --ledger JSON [--plan JSON]");
     Console.Error.WriteLine("etch verify-plan-input --kind " + string.Join("|", SavedPlanInputs.Kinds) + " --plan JSON [--expected-hash HASH]");
