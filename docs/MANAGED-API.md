@@ -5362,7 +5362,18 @@ Nothing here writes Altium yet; apply comes later.
   on any other net stays churn. The apply receipt and reply list each
   accepted pad-net change under `dependent_changes` (`address`, `net_name`,
   `change_kind` `dragged`/`pad_drag`/`re_id`, `max_deviation_nm`, `dragged`,
-  `added`, `removed`); `pad_net_changes` is kept unchanged.
+  `added`, `removed`); `pad_net_changes` is kept unchanged. When Altium
+  re-cuts a run n:m (for example, it replaces one of two small fillet arcs
+  with an arc next to the other, so the removed and added counts differ),
+  the one-to-one match is followed by a union check for each layer and width
+  group (tracks and arcs together, vias apart). The removed and added copper
+  must lie within 0.05 mm of each other (Hausdorff distance, checked
+  `union_geometry`), every free end must have a free end on the other side
+  within 0.05 mm (`free_ends`), and the total length must agree within
+  0.05 mm (`total_length`). A group that exists on one side only fails as
+  `attributes`. Each refused row in the `UNRELATED_BOARD_CHURN` detail
+  carries `failed_check` (`attributes`, `union_geometry`, `free_ends`,
+  `total_length`, or `pad_net` when the change is not pad-net rework at all).
   In local mode `DIR` must be readable on the client (`PATCH_BASE_UNREADABLE`,
   checked before the host pull). In remote mode the client mirrors the host
   root over the artifact route into `<patch stem>.base/` beside the patch

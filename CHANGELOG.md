@@ -73,6 +73,9 @@ which always share one version number.
   centre; total length within 0.05 mm) is expected dependent rework, not UNRELATED_BOARD_CHURN. Receipt and reply list
   every pad-net change as `dependent_changes` (address, net, `change_kind` dragged/pad_drag/re_id, `max_deviation_nm`).
   A larger drift, a length change or a change on any other net stays churn.
+- `design.pcb.apply` move (CHURN-4): an n:m re-cut on a pad net (removed and added segment counts differ, as when Altium
+  replaces one of two fillet arcs) is accepted when each layer/width group has the same copper union within 0.05 mm
+  (Hausdorff distance, free ends, total length). Every refused UNRELATED_BOARD_CHURN row names its `failed_check`.
 - Routability report walls (ROUTE-FEAS3): `wall` names every piece of the wall net(s) on the opening path, not only
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 

@@ -1807,7 +1807,8 @@ static int Run(string[] args)
                 var affected=operations.ToHashSet(StringComparer.Ordinal);
                 var keys=DesignChurnCore.OperationComponentKeys(before,operations);
                 var pads=(raw["pads"]?.AsArray()??[]).Select(v=>DesignChurnCore.PadArea.FromJson(v!.AsObject())).ToArray();
-                var (expected,unrelated,padNet)=DesignChurnCore.Classify(before,after,affected,keys,pads,DesignMerkle.QualifiedHash);
+                var failedChecks=new Dictionary<string,string>(StringComparer.Ordinal);
+                var (expected,unrelated,padNet)=DesignChurnCore.Classify(before,after,affected,keys,pads,DesignMerkle.QualifiedHash,failedChecks);
                 Console.WriteLine(new JsonObject{
                     ["component_keys"]=new JsonArray(keys.Order(StringComparer.Ordinal).Select(v=>(JsonNode?)v).ToArray()),
                     ["expected"]=new JsonArray(expected.Select(v=>(JsonNode?)v).ToArray()),
@@ -1817,7 +1818,7 @@ static int Run(string[] args)
                     ["lock_only"]=new JsonArray(operations.Where(a=>a.StartsWith("pcb/component/",StringComparison.Ordinal)
                         &&raw["desired"]?[a]?["spec"] is JsonObject d&&before.TryGetValue(a,out var o)
                         &&DesignChurnCore.PlacementUnchanged(d,o["spec"] as JsonObject)).Order(StringComparer.Ordinal).Select(v=>(JsonNode?)v).ToArray()),
-                    ["detail"]=DesignChurnCore.Describe(unrelated,before,after,DesignMerkle.QualifiedHash)}.ToJsonString());
+                    ["detail"]=DesignChurnCore.Describe(unrelated,before,after,DesignMerkle.QualifiedHash,failedChecks)}.ToJsonString());
                 return 0;
             }
             case "meander-plan":

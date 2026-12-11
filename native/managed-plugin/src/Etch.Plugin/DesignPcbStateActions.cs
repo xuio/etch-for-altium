@@ -411,13 +411,15 @@ internal static class DesignPcbStateActions
             var componentKeys = DesignChurnCore.OperationComponentKeys(observedIndex, operationAddresses);
             // CHURN-1: board tracks Altium drags/re-IDs on a moved part's own pad nets are expected only where they touch its pads.
             // CHURN-3: away from its pads only as drag drift (0.05 mm ends/arc centres, same length), listed as dependent_changes.
-            var (classified, unrelated, padNetChanges) = DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, movedPads, RetentionHash);
+            // CHURN-4: n:m re-cuts there pass on union geometry; each refused change names its failed check.
+            var failedChecks = new Dictionary<string, string>(StringComparer.Ordinal);
+            var (classified, unrelated, padNetChanges) = DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, movedPads, RetentionHash, failedChecks);
             var padNetAddresses = padNetChanges.Select(change => change.Address).ToHashSet(StringComparer.Ordinal);
             var footprintChanges = classified.Where(address => !padNetAddresses.Contains(address)).ToArray();
             if (unrelated.Length != 0)
                 throw new ApiException(422, "UNRELATED_BOARD_CHURN", $"PcbDoc board-setup apply changed {unrelated.Length} unrelated IR resource(s): "
                     + string.Join(", ", unrelated.Take(3)) + (unrelated.Length > 3 ? $" and {unrelated.Length - 3} more" : "") + " (detail: pointers_total / pointers_more per change).",
-                    DesignChurnCore.Describe(unrelated, observedIndex, afterIndex, RetentionHash));
+                    DesignChurnCore.Describe(unrelated, observedIndex, afterIndex, RetentionHash, failedChecks));
 
             var stateHash = ProjectStateCore.Hash(stateAfter);
             if (stateBefore is not null || stateHash != ProjectStateCore.Hash(input.State))

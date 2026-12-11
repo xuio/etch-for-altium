@@ -110,8 +110,8 @@ def test_detail_is_bounded(tmp_path):
 
 def test_plugin_wires_the_core_and_tags_footprint_segments():
     apply = (NATIVE / "Etch.Plugin/DesignPcbStateActions.cs").read_text(encoding="utf-8")
-    assert "DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, movedPads, RetentionHash)" in apply
-    assert "DesignChurnCore.Describe(unrelated, observedIndex, afterIndex, RetentionHash)" in apply
+    assert "DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, movedPads, RetentionHash, failedChecks)" in apply
+    assert "DesignChurnCore.Describe(unrelated, observedIndex, afterIndex, RetentionHash, failedChecks)" in apply
     assert '["component_footprint_changes"]' in apply
     mirror = (NATIVE / "Etch.Plugin/PcbMirrorActions.cs").read_text(encoding="utf-8")
     assert 'common["altium"] = new JsonObject { ["component_key"] = ComponentKey(owner) }' in mirror
@@ -517,3 +517,53 @@ def test_churn3_exact_pad_net_changes_are_listed_as_dependent_changes(tmp_path):
 def test_churn3_plugin_lists_dependent_changes_in_receipt_and_reply():
     text = (NATIVE / "Etch.Plugin/DesignPcbStateActions.cs").read_text(encoding="utf-8")
     assert '["dependent_changes"]' in text and "dependent_changes = " in text
+
+
+# CHURN-4 (BENCH1R-6E, live): moving C6 0.15 mm made Altium re-cut +3V3 copper 7 mm away. Before (m7a IR, members
+# 34/35/92/97): two 12.07 um fillet arcs form an S-jog between two collinear 45 degree tracks; after, the jog is one
+# arc 1 nm off and the far track end drifts 1 nm (2.54 nm Altium grid). Removed and added counts differ (n:m), so the
+# CHURN-3 one-to-one match refuses it. Union geometry (same layer/width, Hausdorff and free ends within 0.05 mm, total
+# length within 0.05 mm) accepts it; a real move of the far copper stays UNRELATED_BOARD_CHURN with failed_check.
+def live_arc(sid: str, center: list[int], start: int, end: int, radius: int = 12_070) -> dict:
+    return {"id": sid, "kind": "arc", "layer": "Top Layer", "net_address": "pcb/net/n-gnd", "center_nm": center,
+            "radius_nm": radius, "start_angle_udeg": start, "end_angle_udeg": end, "width_nm": 250000}
+
+
+def live_jog(prefix: str, merged: bool, far_end: list[int] | None = None) -> list[dict]:
+    tail = segment(prefix + "-97", [32_403_540 if not merged else 32_403_539, 9_953_540 if not merged else 9_953_541],
+                   far_end or [33_993_930, 11_543_930])
+    head = segment(prefix + "-92", [32_360_000, 9_920_000], [32_386_460, 9_946_460])
+    if merged:
+        return [head, live_arc(prefix + "-35", [32_395_000, 9_962_071], 270_000_000, 315_000_000), tail]
+    return [head, live_arc(prefix + "-34", [32_395_000, 9_937_930], 90_000_000, 135_000_000),
+            live_arc(prefix + "-35", [32_395_000, 9_962_070], 270_000_000, 315_000_000), tail]
+
+
+def live_boards(far_end: list[int] | None = None) -> tuple[dict, dict]:
+    drag_old = segment("s-drag", [1_000_000, 3_000_000], [5_000_000, 3_000_000])
+    drag_new = segment("s-drag2", [1_000_000, 3_000_000], [15_000_000, 3_000_000])
+    before = with_segments(board(), drag_old, *live_jog("s-old", merged=False))
+    after = with_segments(board(dx=10_000_000), drag_new, *live_jog("s-new", merged=True, far_end=far_end))
+    return before, after
+
+
+def test_churn4_live_6e_n_to_m_recut_on_the_moved_pad_net_is_expected(tmp_path):
+    before, after = live_boards()
+    out = padnet_churn(tmp_path, before, after, pads=CAP_PADS)
+    assert out["unrelated"] == [] and out["expected"] == [ROUTE]
+    [row] = out["dependent_changes"]
+    assert row["change_kind"] == "dragged" and row["max_deviation_nm"] <= 50_000
+
+
+def test_churn4_n_to_m_recut_that_really_moves_copper_is_unrelated_and_names_the_check(tmp_path):
+    before, after = live_boards(far_end=[33_993_930, 11_843_930])  # far end 0.3 mm away: real change
+    out = padnet_churn(tmp_path, before, after, pads=CAP_PADS)
+    assert out["unrelated"] == [ROUTE] and out["dependent_changes"] == []
+    [change] = out["detail"]["changes"]
+    assert change["pointers_total"] >= 1 and change["failed_check"] in {"union_geometry", "free_ends", "total_length"}
+
+
+def test_churn4_pad_net_failed_check_is_reported_for_non_pad_nets(tmp_path):
+    before, after = dragged_boards(net_moved=False)
+    [change] = padnet_churn(tmp_path, before, after, pads=CAP_PADS)["detail"]["changes"]
+    assert change["failed_check"] == "pad_net"

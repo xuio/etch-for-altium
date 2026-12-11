@@ -140,7 +140,7 @@ public static class DesignChurnCore
     /// counted in <see cref="PadNetChange.Dragged"/>. Every other change stays unrelated.</summary>
     public static (string[] Expected, string[] Unrelated, PadNetChange[] PadNet) Classify(IReadOnlyDictionary<string, JsonObject> before,
         IReadOnlyDictionary<string, JsonObject> after, IReadOnlySet<string> affected, IReadOnlySet<string> componentKeys,
-        IReadOnlyList<PadArea> pads, Func<JsonObject, string> hash)
+        IReadOnlyList<PadArea> pads, Func<JsonObject, string> hash, IDictionary<string, string>? failedChecks = null)
     {
         var expected = new List<string>();
         var unrelated = new List<string>();
@@ -154,17 +154,22 @@ public static class DesignChurnCore
             var b = after.GetValueOrDefault(address);
             if (a is not null && b is not null && hash(a) == hash(b))
                 continue;
+            string? failed = null;
             if (a is not null && b is not null && hash(WithoutComponentSegments(a, componentKeys)!) == hash(WithoutComponentSegments(b, componentKeys)!))
                 expected.Add(address);
             else if (OwnedByMovedComponent(a, b, componentKeys))
                 expected.Add(address);
-            else if (a is not null && b is not null && PadNetChangeOf(address, a, b, before, after, componentKeys, moved) is { } change)
+            else if (a is not null && b is not null && PadNetChangeOf(address, a, b, before, after, componentKeys, moved, out failed) is { } change)
             {
                 expected.Add(address);
                 padNet.Add(change);
             }
             else
+            {
                 unrelated.Add(address);
+                if (failedChecks is not null)
+                    failedChecks[address] = failed ?? "pad_net";
+            }
         }
         return (expected.ToArray(), unrelated.ToArray(), padNet.ToArray());
     }
@@ -174,8 +179,9 @@ public static class DesignChurnCore
     /// <summary>The expected pad-net change of route <paramref name="address"/>, or null when it is not a moved pad net
     /// or one of its added/removed segments does not touch a moved pad.</summary>
     private static PadNetChange? PadNetChangeOf(string address, JsonObject a, JsonObject b, IReadOnlyDictionary<string, JsonObject> before,
-        IReadOnlyDictionary<string, JsonObject> after, IReadOnlySet<string> componentKeys, PadArea[] moved)
+        IReadOnlyDictionary<string, JsonObject> after, IReadOnlySet<string> componentKeys, PadArea[] moved, out string? failed)
     {
+        failed = "pad_net";
         if (moved.Length == 0 || a["schema"]?.GetValue<string>() != RouteSchema || b["schema"]?.GetValue<string>() != RouteSchema
             || !address.StartsWith("pcb/route/", StringComparison.Ordinal))
             return null;
@@ -200,10 +206,15 @@ public static class DesignChurnCore
         var deviation = 0L;
         if (awayRemoved.Count != 0 || awayAdded.Count != 0)
         {
-            if (DragDeviation(awayRemoved, awayAdded) is not { } drift)
+            // CHURN-4: Altium may re-cut that copper n:m (merge/split segments, drop a fillet); then the union geometry decides.
+            if (DragDeviation(awayRemoved, awayAdded) is { } drift)
+                deviation = drift;
+            else if (UnionDeviation(awayRemoved, awayAdded, out failed) is { } union)
+                deviation = union;
+            else
                 return null;
-            deviation = drift;
         }
+        failed = null;
         var oldIds = old.Select(item => item.Segment["id"]?.ToJsonString()).ToHashSet(StringComparer.Ordinal);
         var reidentified = now.Count(item => !oldIds.Contains(item.Segment["id"]?.ToJsonString())) - added.Count;
         var collinear = Math.Max(0, removed.Count + added.Count - mergedRemoved.Count - mergedAdded.Count);
@@ -268,6 +279,122 @@ public static class DesignChurnCore
             && a["radius_nm"] is JsonValue ra && b["radius_nm"] is JsonValue rb)
             return Math.Max(Math.Max(Distance(ca, cb), Math.Abs(ra.GetValue<long>() - rb.GetValue<long>())), Pair(endsA, endsB));
         return null;
+    }
+
+    /// <summary>CHURN-4: the n:m form of <see cref="DragDeviation"/>. Per attribute group (layer, width, net and other
+    /// non-geometry fields; tracks and arcs together, vias apart) the removed and added copper must be the same union:
+    /// Hausdorff distance (samples every 10 um against the exact segments) within <see cref="DragToleranceNm"/>
+    /// (<c>union_geometry</c>), every free end (an end no other end of the group meets within <see cref="PadToleranceNm"/>)
+    /// within <see cref="DragToleranceNm"/> of a free end on the other side (<c>free_ends</c>) and total length within
+    /// <see cref="DragToleranceNm"/> (<c>total_length</c>); a group on one side only is <c>attributes</c>. Returns the
+    /// largest distance (nm, rounded up) or null with <paramref name="failed"/> naming the failed check.</summary>
+    private static long? UnionDeviation(List<JsonObject> removed, List<JsonObject> added, out string failed)
+    {
+        const double tolerance = DragToleranceNm + 0.5;
+        static string Group(JsonObject segment)
+        {
+            var copy = segment.DeepClone().AsObject();
+            foreach (var name in DragGeometryFields)
+                copy.Remove(name);
+            var kind = copy["kind"]?.GetValue<string>();
+            copy.Remove("kind");
+            return (kind == "via" ? "via|" : "path|") + GeometryKey(copy);
+        }
+        failed = "attributes";
+        var groups = removed.Select(Group).ToHashSet(StringComparer.Ordinal);
+        if (!groups.SetEquals(added.Select(Group)))
+            return null;
+        var worst = 0d;
+        foreach (var group in groups.Order(StringComparer.Ordinal))
+        {
+            var a = removed.Where(segment => Group(segment) == group).ToList();
+            var b = added.Where(segment => Group(segment) == group).ToList();
+            failed = "union_geometry";
+            if (a.Concat(b).Any(segment => Samples(segment) is null))
+                return null;
+            var hausdorff = Math.Max(Directed(a, b), Directed(b, a));
+            if (hausdorff > tolerance)
+                return null;
+            failed = "free_ends";
+            var freeA = FreeEnds(a);
+            var freeB = FreeEnds(b);
+            var ends = Math.Max(Nearest(freeA, freeB), Nearest(freeB, freeA));
+            if (ends > tolerance)
+                return null;
+            failed = "total_length";
+            if (Math.Abs(a.Sum(Length) - b.Sum(Length)) > tolerance)
+                return null;
+            worst = Math.Max(worst, Math.Max(hausdorff, ends));
+        }
+        failed = "";
+        return (long)Math.Ceiling(worst - 1e-6);
+    }
+
+    private static double Directed(List<JsonObject> from, List<JsonObject> to)
+        => from.SelectMany(segment => Samples(segment)!).Select(point => to.Min(segment => DistanceTo(point, segment))).DefaultIfEmpty(0d).Max();
+
+    private static double Nearest(List<(double X, double Y)> from, List<(double X, double Y)> to)
+        => from.Count == 0 ? 0d : to.Count == 0 ? double.MaxValue
+            : from.Max(p => to.Min(q => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y))));
+
+    private static List<(double X, double Y)> FreeEnds(List<JsonObject> segments)
+    {
+        var ends = segments.Select((segment, index) => (Index: index, Kind: segment["kind"]?.GetValue<string>()))
+            .Where(item => item.Kind is "track" or "arc")
+            .SelectMany(item => Endpoints(segments[item.Index]).Select(point => (item.Index, Point: point))).ToList();
+        return ends.Where(end => !ends.Any(other => other.Index != end.Index
+                && Math.Sqrt((other.Point.X - end.Point.X) * (other.Point.X - end.Point.X) + (other.Point.Y - end.Point.Y) * (other.Point.Y - end.Point.Y)) <= PadToleranceNm + 0.5))
+            .Select(end => end.Point).ToList();
+    }
+
+    private static (double Start, double Sweep)? ArcSpan(JsonObject segment)
+        => segment["start_angle_udeg"] is JsonValue sa && segment["end_angle_udeg"] is JsonValue ea
+            ? (sa.GetValue<long>(), ((ea.GetValue<long>() - sa.GetValue<long>()) % 360_000_000 + 360_000_000) % 360_000_000 is var sweep && sweep == 0 ? 360_000_000 : sweep)
+            : null;
+
+    /// <summary>Points along a segment at most 10 um apart (ends included); a via is its centre; null for other kinds.</summary>
+    private static List<(double X, double Y)>? Samples(JsonObject segment)
+    {
+        const double step = 10_000;
+        var kind = segment["kind"]?.GetValue<string>();
+        if (kind == "via" && Point(segment["at_nm"]) is { } at)
+            return [(at.X, at.Y)];
+        if (kind == "track" && Point(segment["start_nm"]) is { } s && Point(segment["end_nm"]) is { } e)
+        {
+            var count = Math.Max(1, (int)Math.Ceiling(Length(segment) / step));
+            return Enumerable.Range(0, count + 1).Select(i => (s.X + (e.X - s.X) * (double)i / count, s.Y + (e.Y - s.Y) * (double)i / count)).ToList();
+        }
+        if (kind == "arc" && Point(segment["center_nm"]) is { } c && segment["radius_nm"] is JsonValue r && ArcSpan(segment) is var (start, sweep))
+        {
+            var radius = r.GetValue<long>();
+            var count = Math.Max(1, (int)Math.Ceiling(Length(segment) / step));
+            return Enumerable.Range(0, count + 1).Select(i => (start + sweep * i / count) / 1_000_000d * Math.PI / 180d)
+                .Select(angle => (c.X + radius * Math.Cos(angle), c.Y + radius * Math.Sin(angle))).ToList();
+        }
+        return null;
+    }
+
+    /// <summary>Exact distance from a point to a track, arc or via (centre).</summary>
+    private static double DistanceTo((double X, double Y) p, JsonObject segment)
+    {
+        var kind = segment["kind"]?.GetValue<string>();
+        if (kind == "track" && Point(segment["start_nm"]) is { } s && Point(segment["end_nm"]) is { } e)
+        {
+            double dx = e.X - s.X, dy = e.Y - s.Y, length2 = dx * dx + dy * dy;
+            var t = length2 == 0 ? 0 : Math.Clamp(((p.X - s.X) * dx + (p.Y - s.Y) * dy) / length2, 0, 1);
+            return Math.Sqrt(Math.Pow(p.X - s.X - t * dx, 2) + Math.Pow(p.Y - s.Y - t * dy, 2));
+        }
+        if (kind == "arc" && Point(segment["center_nm"]) is { } c && segment["radius_nm"] is JsonValue r && ArcSpan(segment) is var (start, sweep))
+        {
+            var angle = Math.Atan2(p.Y - c.Y, p.X - c.X) * 180d / Math.PI * 1_000_000d;
+            var offset = ((angle - start) % 360_000_000d + 360_000_000d) % 360_000_000d;
+            if (offset <= sweep)
+                return Math.Abs(Math.Sqrt((p.X - c.X) * (p.X - c.X) + (p.Y - c.Y) * (p.Y - c.Y)) - r.GetValue<long>());
+            return Endpoints(segment).Min(q => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y)));
+        }
+        if (Point(segment["at_nm"]) is { } at)
+            return Math.Sqrt((p.X - at.X) * (p.X - at.X) + (p.Y - at.Y) * (p.Y - at.Y));
+        return double.MaxValue;
     }
 
     /// <summary>Copper length of a segment (track length, arc length; 0 for vias and other kinds).</summary>
@@ -430,7 +557,7 @@ public static class DesignChurnCore
     /// <summary>The bounded error detail for <c>UNRELATED_BOARD_CHURN</c>: per resource its type, the kind of change
     /// and the changed JSON pointers with compact before/after values.</summary>
     public static JsonObject Describe(IReadOnlyList<string> addresses, IReadOnlyDictionary<string, JsonObject> before, IReadOnlyDictionary<string, JsonObject> after,
-        Func<JsonObject, string> hash)
+        Func<JsonObject, string> hash, IReadOnlyDictionary<string, string>? failedChecks = null)
     {
         var changes = new JsonArray();
         foreach (var address in addresses.Take(MaxChanges))
@@ -450,6 +577,8 @@ public static class DesignChurnCore
                 ["pointers_total"] = total,
                 ["pointers"] = new JsonArray(pointers.Select(item => (JsonNode?)item).ToArray())
             };
+            if (failedChecks?.GetValueOrDefault(address) is { Length: > 0 } check)
+                row["failed_check"] = check;
             if (total > pointers.Count)
             {
                 row["pointers_truncated"] = true;
