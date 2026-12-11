@@ -83,6 +83,7 @@ CODES: dict[str, Entry] = {
                                    "pair ends as NET=PAD_A,PAD_B"),
     # etch copper fanout (SITE-1): refused before any planning
     "FANOUT_PART_UNKNOWN": (False, None, "pass a designator whose pads are in the context (pcb.routing.context)"),
+    "FANOUT_CONTEXT_UNCOVERED": (False, None, "pull pcb.routing.context with a scope covering the named area (the part's nets or a region)"),
     "FANOUT_PATTERN_INVALID": (False, None, "pattern: auto, dogbone, alternate or via-array (via-array: exposed pad only)"),
     "FANOUT_TENT_INVALID": (False, None, "tent: none, top, bottom, both or auto; ep_tent: none, top, bottom or both"),
     "FANOUT_SIDE_INVALID": (False, None, "side: W, E, S, N or EP"),

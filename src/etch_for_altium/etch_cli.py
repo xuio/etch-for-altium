@@ -1629,7 +1629,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                                      epilog="exit 0 = all sites planned, 1 = refused sites, 2 = usage/input error")
     fanout_p.add_argument("context", nargs="+", metavar="CONTEXT_JSON",
                           help="Routing context and/or via-sites reply (pads, layers, rules, mask)")
-    fanout_p.add_argument("--part", required=True, help="Designator, e.g. U1")
+    fanout_p.add_argument("--part", required=True, action="append", metavar="PART",
+                          help="Designator, e.g. U1; repeat for several parts in one plan (shared nets once)")
     fanout_p.add_argument("--side", dest="sides", action="append", default=[], choices=("W", "E", "S", "N", "EP"),
                           help="Only this pad side (EP = exposed pad); repeatable; default all")
     fanout_p.add_argument("--pattern", default="auto", choices=("auto", "dogbone", "alternate", "via-array"),

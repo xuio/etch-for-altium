@@ -220,7 +220,7 @@ def _stagger_rows(row: dict[int, int], k_rows: int, want: list[int], pitch: int,
     return out
 
 
-def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] = (), pattern: str = "auto",
+def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] = (), pattern: str = "auto",
          nets: Iterable[str] = (), tent: str = "none", ep_tent: str = "bottom", copper: Iterable[Any] = (),
          **lengths: int | None) -> dict[str, Any]:
     """Fanout of one part (lengths in nm). Reply: IR resources (members per net), sites, refused sites, check counts."""
@@ -362,6 +362,7 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
             sites.append({"pin": label, "net": net, "side": side, "pattern": chosen, "members": members,
                           "via": _via(via_at, size, layers, tent_all[tent]),
                           "_stub": (pts, pad["layer"], width, neck_min(net, width), half)})
+    _require_cover(values, sites, part, gap)
     necks = _neck(sites, values, copper, ep, lengths, arc_radius)
     refused = _reserve(sites, values, copper, ep, lengths, tent, layers)
     necks = [n for n in necks if "refused" not in sites[n.pop("_i")]]
@@ -384,6 +385,83 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
                        **({"neck": s["neck"]} if "neck" in s else {})} for s in planned],
             "necks": necks, "refused": refused, "check": {"rows": len(rows), "classes": sorted({r["class"] for r in rows})},
             "skipped": skipped, "notes": sorted(set(notes)), "ok": not refused and not rows}
+
+
+def _box_mm(box: tuple[float, float, float, float]) -> str:
+    return "[" + ", ".join(f"{v / NM:g}" for v in box) + "] mm"
+
+
+def _site_box(site: dict[str, Any], gap: int) -> tuple[int, int, int, int]:
+    """The area a site's copper judges against: via and stub (track ends, arc circles) plus half width and clearance."""
+    via = site["via"]; r = via["diameter_nm"] // 2
+    xs = [via["at_nm"][0] - r, via["at_nm"][0] + r]; ys = [via["at_nm"][1] - r, via["at_nm"][1] + r]
+    for m in site["members"]:
+        w = m.get("width_nm", 0) // 2
+        if m["kind"] == "arc":
+            c, rr = m["center_nm"], m["radius_nm"] + w
+            xs += [c[0] - rr, c[0] + rr]; ys += [c[1] - rr, c[1] + rr]
+        else:
+            for x, y in (m["start_nm"], m["end_nm"]):
+                xs += [x - w, x + w]; ys += [y - w, y + w]
+    return (min(xs) - gap, min(ys) - gap, max(xs) + gap, max(ys) + gap)
+
+
+def _require_cover(values: list[Any], sites: list[dict[str, Any]], part: str, gap: int) -> None:
+    """G1: a site is judged only against what the context holds. pcb.routing.context declares the area its pads and
+    obstacles cover (``obstacle_area_mm``); a site reaching outside every declared area is refused (never planned
+    through unseen pads). A context declaring no area (offline fixtures) is taken as complete."""
+    areas = [tuple(round(float(x) * NM) for x in v["obstacle_area_mm"]) for v in values
+             if isinstance(v, dict) and isinstance(v.get("obstacle_area_mm"), list) and len(v["obstacle_area_mm"]) == 4]
+    if not areas:
+        return
+    out = [(s["pin"], b) for s in sites for b in [_site_box(s, gap)]
+           if not any(a[0] <= b[0] and a[1] <= b[1] and b[2] <= a[2] and b[3] <= a[3] for a in areas)]
+    if out:
+        need = (min(b[0] for _, b in out), min(b[1] for _, b in out), max(b[2] for _, b in out), max(b[3] for _, b in out))
+        pins = sorted({p for p, _ in out})
+        raise FanoutError("FANOUT_CONTEXT_UNCOVERED",
+                          f"{part}: {len(out)} site(s) ({', '.join(pins[:6])}{', ...' if len(pins) > 6 else ''}) reach "
+                          f"area {_box_mm(need)} outside the context's obstacle area "
+                          f"{', '.join(_box_mm(a) for a in areas)}; pull pcb.routing.context with a scope covering "
+                          "it (the part's nets, or a region), not a component scope")
+
+
+def plan(context: Iterable[dict[str, Any]], part: str | Iterable[str], *, copper: Iterable[Any] = (),
+         **options: Any) -> dict[str, Any]:
+    """Fanout of one part, or of several in one plan (G2): parts are planned in order, the sites of earlier parts are
+    copper obstacles for later ones, and the bundle holds one resource per net (a net shared by parts, e.g. USB_D,
+    carries the sites of every part once). One part keeps the single-part reply."""
+    parts = [part] if isinstance(part, str) else list(dict.fromkeys(part))
+    if not parts:
+        raise FanoutError("FANOUT_PART_UNKNOWN", "no part given")
+    values, copper = list(context), list(copper)
+    if len(parts) == 1:
+        return _plan_one(values, parts[0], copper=copper, **options)
+    replies: list[dict[str, Any]] = []
+    by_net: dict[str, list[dict[str, Any]]] = {}
+    seen: set[str] = set()
+    for name in parts:
+        mine = [{"resources": [copper_ir.net_resource(n, m) for n, m in sorted(by_net.items())]}] if by_net else []
+        reply = _plan_one(values, name, copper=copper + mine, **options)
+        replies.append(reply)
+        for r in reply["resources"]:
+            for m in r["members"]:
+                key = json.dumps([r["net"], m], sort_keys=True)
+                if key not in seen:
+                    seen.add(key); by_net.setdefault(r["net"], []).append(m)
+    nets_of = {r["part"]: {x["net"] for x in r["resources"]} for r in replies}
+    shared = sorted({n for a in nets_of.values() for n in a if sum(n in b for b in nets_of.values()) > 1})
+    rows = sum(r["check"]["rows"] for r in replies)
+    return {"schema": SCHEMA, "version": VERSION, "part": parts[0], "parts": parts,
+            "patterns": {r["part"]: r["patterns"] for r in replies}, "rules_mm": replies[0]["rules_mm"],
+            "ep": sorted({e for r in replies for e in r["ep"]}),
+            "resources": [copper_ir.net_resource(n, m) for n, m in sorted(by_net.items())], "shared_nets": shared,
+            "sites": [dict(s, part=r["part"]) for r in replies for s in r["sites"]],
+            "necks": [dict(n, part=r["part"]) for r in replies for n in r["necks"]],
+            "refused": [dict(x, part=r["part"]) for r in replies for x in r["refused"]],
+            "check": {"rows": rows, "classes": sorted({c for r in replies for c in r["check"]["classes"]})},
+            "skipped": [x for r in replies for x in r["skipped"]],
+            "notes": sorted({x for r in replies for x in r["notes"]}), "ok": all(r["ok"] for r in replies)}
 
 
 def _ep_array(label, pad, size, gap, pitch, layers, tent):
@@ -546,7 +624,7 @@ def parse_options(options: dict[str, Any]) -> dict[str, int]:
     return {k: parse_length(options[k], k) for k in LENGTH_OPTIONS if options.get(k) is not None}
 
 
-def plan_files(context: Iterable[str], part: str, *, out: str | None = None, copper: Iterable[str] = (),
+def plan_files(context: Iterable[str], part: str | Iterable[str], *, out: str | None = None, copper: Iterable[str] = (),
                **options: Any) -> dict[str, Any]:
     values = [copper_check._load(p, "context")[0] for p in context]
     cu = [copper_check._load(p, "copper")[0] for p in copper]
