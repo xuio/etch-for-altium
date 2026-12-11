@@ -1,4 +1,5 @@
 import copy
+import json
 import math
 import random
 
@@ -404,6 +405,42 @@ def test_moved_part_pad_nets_plan_board_wins_without_resolve():
     # an explicit resolution still wins over the default
     res = plan([G_WANT], [G_BOARD], last_applied=[G_PRIOR], resolutions={address("GND"): "adopt"}, moved_pads=C6_PADS)
     assert res["ops"][0]["op"] == "drift" and res["ops"][0]["resolution"] == "adopt"
+
+
+# MOVEPADS2: with no moved_pads given, plan-copper derives the moved parts (prior vs pull placement) itself.
+C6_OLD = {"part": "C6", "at_nm": [0, 40 * NM], "rotation_udeg": 0, "side": "top"}
+C6_NEW = {"part": "C6", "at_nm": [0, 50 * NM], "rotation_udeg": 90_000_000, "side": "top",
+          "pads": [{"pad": "1", "net": "+3V3"}, {"pad": "2", "net": "GND"}]}
+R1_ROW = {"part": "R1", "at_nm": [500 * NM, 0], "rotation_udeg": 0, "side": "top", "pads": [{"pad": "1", "net": "VBUS"}]}
+
+
+def test_moved_parts_are_derived_without_moved_pads(tmp_path):
+    from etch_for_altium.copper_ir import plan_files, pull_reply
+    actual = {"copper": {"resources": [G_BOARD, P_BOARD], "components": [C6_NEW, R1_ROW]}}  # pull as written
+    prior = {"resources": [G_PRIOR, P_PRIOR], "components": [C6_OLD, {k: v for k, v in R1_ROW.items() if k != "pads"}]}
+    p = plan([G_WANT, P_BOARD], actual, last_applied=prior)  # 6H/6I with NO moved_pads
+    assert p["applicable"] and "drift" not in p["counts"] and "unresolved" not in p["counts"]
+    assert p["counts"] == {"board_wins": 1, "state_refresh": 1, "update": 1}
+    assert p["adopted_pad_nets"] == C6_PADS and p["moved_pads"] == {"source": "derived", "moved_parts": ["C6"]}
+    explicit = plan([G_WANT, P_BOARD], actual, last_applied=prior, moved_pads=C6_PADS)
+    assert explicit["plan_hash"] == p["plan_hash"] and explicit["moved_pads"] == {"source": "explicit"}
+    # the explicit input overrides the derivation (here: no moved pads -> the old conflict)
+    assert plan([G_WANT, P_BOARD], actual, last_applied=prior, moved_pads=[])["counts"]["unresolved"] == 1
+    # a side without components: nothing derived, the input named, old drift rule
+    bare = plan([G_WANT, P_BOARD], [G_BOARD, P_BOARD], last_applied=prior)
+    assert bare["counts"]["unresolved"] == 1 and bare["moved_pads"] == {"source": "none", "missing": ["actual.components"]}
+    # a part that did not move adopts nothing
+    still = {**prior, "components": [C6_NEW, R1_ROW]}
+    assert plan([G_WANT, P_BOARD], actual, last_applied=still)["moved_pads"]["moved_parts"] == []
+    # the host's copper_components ride through the pull normalizer into copper.components
+    raw = {"status": "pulled", "copper_routes": [], "copper_components": [C6_NEW]}
+    assert pull_reply(raw, None, members=True)["copper"]["components"] == [C6_NEW]
+    # CLI/MCP route (plan_files) with no --moved-pads derives the same plan
+    paths = {}
+    for name, value in (("desired", [G_WANT, P_BOARD]), ("actual", actual), ("prior", prior)):
+        paths[name] = tmp_path / f"{name}.json"; paths[name].write_text(json.dumps(value), encoding="utf-8")
+    cli = plan_files(str(paths["desired"]), str(paths["actual"]), str(paths["prior"]))
+    assert cli["plan_hash"] == p["plan_hash"] and cli["moved_pads"]["source"] == "derived"
 
 
 def test_moved_part_pad_net_real_disagreement_keeps_the_conflict():

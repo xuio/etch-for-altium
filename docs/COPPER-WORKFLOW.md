@@ -184,6 +184,13 @@ needed: the next pull + plan shows each hand-edited net as `drift` (`out-of-band
 Resolve it with `adopt` (the IR takes the hand edit; the apply then changes only the IR and state) or `revert`
 (Altium returns to the IR), then apply as usual.
 
+After a place (H255), a drift on a pad net of a moved part is the board's own change: the plan takes the board's
+copper as the base (`update` with `board_wins: true`, the pads in `adopted_pad_nets`) with no `--resolve`. plan-copper
+finds the moved parts itself when the pull and the prior state carry `components` (`{part, at_nm, rotation_udeg, side,
+pads: [{pad, net}]}`; `moved_pads.source: derived`); without them `moved_pads.source` is `none` and names the missing
+input. `--moved-pads FILE` (rows `{part, pad, net}`) overrides the derivation. A desired `pad_nets` row that names
+another net for a moved pad keeps the conflict (`pad_net_disagreement`).
+
 ## Copper check
 
 `etch copper check COPPER_JSON... --context CTX_JSON` (MCP twin `etch_copper_check`, same function and reply) checks

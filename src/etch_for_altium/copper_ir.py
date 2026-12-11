@@ -518,6 +518,43 @@ def _board_wins(moved_pads: Any, desired: Any) -> tuple[dict[str, list[dict[str,
     return adopted, disagree
 
 
+#: MOVEPADS2: the placement fields that make a part "moved" between the prior state and the board pull.
+PLACEMENT_FIELDS = ("at_nm", "rotation_udeg", "side")
+
+
+def _placements(value: Any) -> dict[str, dict[str, Any]] | None:
+    """MOVEPADS2: part -> placement row from the optional ``components`` section of a copper bundle (the pull as
+    written: ``copper.components``; a state file: top-level ``components``). Rows: ``{part, at_nm, rotation_udeg,
+    side, pads: [{pad, net}]}`` (pads needed on the board side only). None when the input carries no section."""
+    value = stored_form(value, "input")
+    if isinstance(value, dict) and isinstance(value.get("copper"), dict) and "components" in value["copper"]:
+        value = value["copper"]
+    rows = value.get("components") if isinstance(value, dict) else None
+    if not isinstance(rows, list):
+        return None
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if isinstance(row, dict) and isinstance(row.get("part"), str) and row["part"]:
+            out[row["part"]] = row
+    return out
+
+
+def derive_moved_pads(actual: Any, last_applied: Any) -> tuple[list[dict[str, str]] | None, dict[str, Any]]:
+    """H255/MOVEPADS2: the moved parts' pad nets, derived from data plan-copper already has: a part present in the
+    prior state's and the pull's ``components`` whose at_nm, rotation_udeg or side differs moved; its pads (with the
+    board's nets) come from the pull. Returns (rows or None, report). None = not derivable (a side lacks
+    ``components``); the report names the missing input."""
+    board, prior = _placements(actual), _placements(last_applied)
+    missing = [name for name, rows in (("actual.components", board), ("prior_state.components", prior)) if rows is None]
+    if missing:
+        return None, {"source": "none", "missing": missing}
+    moved = sorted(part for part in set(board) & set(prior)
+                   if any(board[part].get(k) != prior[part].get(k) for k in PLACEMENT_FIELDS))
+    rows = [{"part": part, "pad": str(pad.get("pad")), "net": str(pad.get("net") or "")}
+            for part in moved for pad in board[part].get("pads") or [] if isinstance(pad, dict) and pad.get("pad")]
+    return rows, {"source": "derived", "moved_parts": moved}
+
+
 def plan(desired: Any, actual: Any, last_applied: Any = None,
          resolutions: dict[str, str] | None = None, moved_pads: Any = None) -> dict[str, Any]:
     """Three-way copper plan. Output only; no write happens here.
@@ -539,6 +576,10 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
         if value not in RESOLUTIONS:
             raise CopperInputError("RESOLUTION_INVALID", f"{key}: resolution must be adopt or revert")
     ops: list[dict[str, Any]] = []; counts: Counter[str] = Counter()
+    if moved_pads is None:  # MOVEPADS2: derive the moved parts; an explicit moved_pads is the override
+        moved_pads, moved_report = derive_moved_pads(actual, last_applied)
+    else:
+        moved_report = {"source": "explicit"}
     adopted_pads, disagree_pads = _board_wins(moved_pads, desired)
     adopted_rows: list[dict[str, str]] = []
     refused = _refused(desired)
@@ -592,6 +633,7 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
             "actual_scope": sorted(set(a) | {op["address"] for op in ops if op["op"] == "add"})}
     if adopted_rows:  # H255: each pad net the board won, reported (part, pad, net)
         body["adopted_pad_nets"] = sorted(adopted_rows, key=lambda r: (r["part"], r["pad"], r["net"]))
+    body["moved_pads"] = moved_report  # MOVEPADS2: explicit, derived (moved_parts) or none (missing inputs)
     body["plan_hash"] = qualified_hash({k: body[k] for k in ("inputs", "ops")})
     return body
 
@@ -680,6 +722,9 @@ def pull_reply(value: dict[str, Any], select: list[str] | None, members: bool = 
     rows = value.pop("copper_routes"); missing = value.pop("copper_missing", []); value.pop("copper_scope", None)
     copper = from_route_rows(rows, select, grid_nm)
     copper["missing"] = [address(name) for name in missing]
+    components = value.pop("copper_components", None)
+    if isinstance(components, list):  # MOVEPADS2: placements + pad nets for moved-part derivation in plan-copper
+        copper["components"] = components
     if copper["missing"]:
         copper["missing_hint"] = MISSING_HINT
     value["copper"] = copper if members or full else compact_pull(copper)
