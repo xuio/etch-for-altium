@@ -1201,6 +1201,10 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     actions_p.add_argument("filter", nargs="?", help="substring of the action name or description")
     actions_p.add_argument("--family", help="only this family, e.g. pcb, schematic, render")
     actions_p.add_argument("--read-only", action="store_true", help="leave out mutating actions")
+    actions_p.add_argument("--live", action="store_true",
+                           help="ask the host (GET /v1/capabilities): count per state, every non-available action with "
+                                "its reasons; rc 1 on an unavailable-altium-incompatible action or a state that differs "
+                                "from generated/actions.json")
     actions_p.add_argument("--json", action="store_true")
     search_p = sub.add_parser("search", help="Find verbs, native actions and raw host tools (the etch_search rows: name, "
                                             "kind, read_only, summary); no host")
@@ -2803,6 +2807,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 ux.emit_error({"error": {"code": "SPATIAL_" + type(exc).__name__.upper(), "message": str(exc)}})
                 return 2
         if args.command == "actions":
+            if args.live:
+                value = etch_actions.live_report(_bridge(args).capabilities())
+                etch_actions.emit(value, etch_actions.live_lines(value), args.json)
+                return 0 if value["ok"] else 1
             value = etch_actions.listing(args.filter, family=args.family, read_only=args.read_only)
             etch_actions.emit(value, etch_actions.listing_lines(value), args.json)
             return 0

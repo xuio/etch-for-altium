@@ -9,6 +9,16 @@ which always share one version number.
 - Read-only success replies name a cleared refresh-only modified flag: top-level `read_only_restored` lists the
   documents whose flag the read-only guard (or the job-level restore) cleared with file hash and design fingerprint
   unchanged; absent when nothing was cleared (BATCH-FIX10).
+- Live action states (CAPS-LIVE1): `etch actions --live [--json]` reads the host's GET /v1/capabilities and prints
+  the count per state plus every non-`available` action with its reasons; rc 1 on any `unavailable-altium-incompatible`
+  action or a live state that differs from `generated/actions.json` (`test.host.*` reported, never a failure).
+  `version_check` (`etch doctor` versions) now compares states, not only names: new status `state-drift` with a
+  `state_drift` list (host vs client maturity); hosts that send no maturity are compared by name only.
+- Version warning re-checks host states per Altium process (CAPS-LIVE2, CAPS-LIVE3): the cached one-line version
+  warning is keyed on the worker build, the client catalogue and the host process identity from /v1/health
+  (instance, process_id, worker generation, load time). A cache hit makes no GET /v1/capabilities call; a new
+  process or worker generation fetches the capabilities once (shared with `version_check`), so a host state change
+  after an Altium update or reload warns again. `etch doctor` and `etch actions --live` always re-check.
 - Copper check fix hints (HINTS-1, H182): every violation row of `etch copper check` / `etch_copper_check` (top
   rows and `--out` rows) carries `hint`, one short fix naming the edit and its number (`widen X to >= 0.2 mm`,
   `move B by >= 0.0766 mm from A`; deficits rounded up to 0.1 um). Passing pair rows carry none.
@@ -32,6 +42,10 @@ which always share one version number.
 ### Fixed
 - `pcb.routing.quality` no longer fails READ_ONLY_INSPECTION_MUTATED_FILE on an unmodified board: its connectivity
   refresh only sets Altium's modified flag, which the read-only guard now clears (file hash unchanged) (BATCH-FIX10).
+- Route compile (COMPILE-FILLET1/2): a fillet reduced to a sliver on a short leg (bench1r NRST: a 12.07 um arc
+  on 5 um legs, which Altium re-cut) is now a plain corner when its radius or a leg piece it leaves is below
+  0.1 mm (`DEFAULT_MIN_FEATURE_NM`, override `compile_routes(..., min_feature=)`); the reply lists such corners in
+  `plain_corners`. Fillets of 0.1 mm and more are unchanged.
 - Object records (BATCH-FIX8D): the polygon `name` lookup compared with `ePolygonObject`, which AD26's
   `PCB.TObjectId` does not have (`ePolyObject`); the surface probe then refused `pcb.query`, `design.show` and
   `altium.selection.get` (`enum-member-missing`). A guard test now scans every plugin source for the wrong name.

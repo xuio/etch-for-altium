@@ -133,11 +133,31 @@ def turn(a: Point, v: Point, b: Point) -> tuple[float, float]:
     return math.acos(dot), _sign(cross)
 
 
+FEATURE_TOL = 1e-6  # mm: a leg piece this short is no piece at all (it is dropped, not a sub-feature track)
+
+
+def _sub_feature(r: float, left_in: float, left_out: float | None, min_feature: float | None) -> str | None:
+    """Why an arc corner would make a sub-feature object (COMPILE-FILLET1): "radius" when the arc radius is below
+    ``min_feature``, "leg" when the track piece it leaves before (or after) it is shorter but not zero; else None."""
+    if not min_feature:
+        return None
+    if r < min_feature - FEATURE_TOL:
+        return "radius"
+    if any(x is not None and FEATURE_TOL < x < min_feature - FEATURE_TOL for x in (left_in, left_out)):
+        return "leg"
+    return None
+
+
 def segments(points: list[Point], *, arc_radius: float | None = None, miter: float | None = None,
              radius_shift: list[float] | None = None, notes: list[str] | None = None, where: str = "",
-             cuts: list[tuple[Point, Point, Point]] | None = None) -> list[dict[str, Any]]:
+             cuts: list[tuple[Point, Point, Point]] | None = None, min_feature: float | None = None,
+             plain: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Tracks (and arcs) along a polyline: an arc of radius arc_radius (minus radius_shift[i] * turn side at interior
-    vertex i, which keeps the arcs of offset paths concentric) or a miter chamfer of leg length miter at each corner."""
+    vertex i, which keeps the arcs of offset paths concentric) or a miter chamfer of leg length miter at each corner.
+
+    With ``min_feature`` (mm, COMPILE-FILLET1) an arc corner whose radius, or the leg piece it leaves before it (or
+    after it, at the last corner), would be shorter than ``min_feature`` but not zero is emitted as a plain corner:
+    no sub-feature arc or track. Each such corner is appended to ``plain`` as ``{"at", "radius", "reason"}``."""
     pieces: list[dict[str, Any]] = []
     cursor = points[0]
     for i in range(1, len(points) - 1):
@@ -156,6 +176,17 @@ def segments(points: list[Point], *, arc_radius: float | None = None, miter: flo
                 if notes is not None:
                     notes.append(f"{where}: arc at ({v[0]:.3f}, {v[1]:.3f}) reduced to radius {r:.3f} mm (legs too short)")
             if r <= EPS:
+                continue
+            why = _sub_feature(r, _len(_sub(v, cursor)) - t,
+                               _len(_sub(b, v)) - t if i == len(points) - 2 else None, min_feature)
+            if why:
+                if plain is not None:
+                    plain.append({"at": v, "radius": r, "reason": why})
+                if notes is not None:
+                    notes.append(f"{where}: arc at ({v[0]:.3f}, {v[1]:.3f}) radius {r:.3f} mm is a plain corner "
+                                 f"({why} below the {min_feature:.3f} mm minimum feature)")
+                pieces.append({"kind": "track", "a": cursor, "b": v})
+                cursor = v
                 continue
             p1, p2 = (v[0] - u1[0] * t, v[1] - u1[1] * t), (v[0] + u2[0] * t, v[1] + u2[1] * t)
             n = (-u1[1] * side, u1[0] * side)

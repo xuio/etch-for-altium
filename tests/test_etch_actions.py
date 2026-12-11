@@ -508,3 +508,52 @@ def test_warning_only_and_unopened_document_codes_stay_off_the_action_lists(tmp_
     assert "DOCUMENT_CLOSE_FAILED" not in sch | pcb             # reached (no generation error), but a warning only
     assert "SCHDOC_OPEN_FAILED" in sch and "PCBDOC_OPEN_FAILED" not in sch
     assert {"SCHDOC_OPEN_FAILED", "PCBDOC_OPEN_FAILED"} <= pcb
+
+
+def _fake_live_capabilities():
+    """The generated catalogue as a host would serve it, with one state drift, one incompatible action and a test row."""
+    rows = [{"action": row["action"], "family": row["family"], "maturity": row["maturity"], "mutating": row["mutating"]}
+            for row in etch_actions.catalogue()]
+    available = [row for row in rows if row["maturity"] == "available"]
+    drift, hidden = available[0], available[1]
+    drift["maturity"] = "available-experimental"
+    hidden["maturity"] = "unavailable-altium-incompatible"
+    hidden["reasons"] = [{"k": "type", "type": "IPCB_Board", "name": "Missing", "why": "not in this Altium"}]
+    rows.append({"action": "test.host.modal", "family": "test", "maturity": "available-test-only", "mutating": True})
+    return {"actions": rows}, drift["action"], hidden["action"]
+
+
+def test_live_report_fails_on_state_drift_and_incompatible_naming_both():
+    caps, drift, hidden = _fake_live_capabilities()
+    report = etch_actions.live_report(caps)
+    assert report["ok"] is False
+    assert [row["action"] for row in report["state_drift"]] == sorted([drift, hidden])
+    assert report["incompatible"] == [{"action": hidden, "reasons": ["IPCB_Board.Missing: not in this Altium"]}]
+    assert report["test_only"] == ["test.host.modal"]
+    assert report["counts"]["available-test-only"] == 1 and report["counts"]["unavailable-altium-incompatible"] == 1
+    text = "\n".join(etch_actions.live_lines(report))
+    assert drift in text and hidden in text and "not in this Altium" in text and "FAIL" in text
+    assert "test.host.modal" in text
+
+
+def test_live_report_passes_when_states_match_and_test_rows_never_fail():
+    rows = [dict(row) for row in etch_actions.catalogue()]
+    rows.append({"action": "test.host.modal", "family": "test", "maturity": "available-test-only", "mutating": True})
+    report = etch_actions.live_report({"actions": rows})
+    assert report["ok"] is True and report["state_drift"] == [] and report["incompatible"] == []
+    assert sum(report["counts"].values()) == len(rows)
+    assert all(row["maturity"] != "available" for row in report["non_available"])
+
+
+def test_actions_live_cli_exit_code_and_json(monkeypatch, capsys):
+    caps, drift, hidden = _fake_live_capabilities()
+
+    class _Bridge:
+        def capabilities(self):
+            return caps
+
+    from etch_for_altium import etch_cli
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: _Bridge())
+    assert etch_main(["actions", "--live", "--json"]) == 1
+    value = json.loads(capsys.readouterr().out)
+    assert {row["action"] for row in value["state_drift"]} == {drift, hidden}
