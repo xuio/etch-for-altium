@@ -28,6 +28,7 @@ POUR_KINDS = {"UnpouredPolygon", "PolygonConnect", "PlaneConnect", "PlaneClearan
 PLANNED_KINDS: set[str] = set()
 #: Altium TRuleKind numbers (pcb.drc options_census.batch_rule_kinds) of .RUL kinds. 17 (ViasUnderSMD) follows the
 #: enum order between BrokenNets (16) and PolygonConnectStyle (20); not read back from Altium by name.
+REGION_KINDS = ("Width",)  # kinds whose scopes may use InRegion (bare mil), judged per segment box
 KIND_NUMBERS = {"Clearance": 0, "ParallelSegment": 1, "Width": 2, "Length": 3, "MatchedLengths": 4,
                 "DaisyChainStubLength": 5, "PlaneConnect": 6, "RoutingTopology": 7, "RoutingPriority": 8,
                 "RoutingLayers": 9, "RoutingCorners": 10, "RoutingVias": 11, "PlaneClearance": 12,
@@ -196,6 +197,35 @@ def matches(node: Any, obj: dict[str, Any]) -> bool:
     return value in (obj.get("net_classes") or ())
 
 
+def box_eval(node: Any, obj: dict[str, Any], box: tuple[int, int, int, int]) -> Any:
+    """A Width scope over a box (l, b, r, t nm): True, False, 'straddle' (the box crosses an InRegion edge) or
+    'unknown' (outside the subset). InRegion holds when the region contains the whole box. and/or follow Kleene
+    logic; unknown wins over straddle."""
+    op = node[0]
+    if op == "region":
+        l, b, r, t = node[1:]
+        if l <= box[0] and box[2] <= r and b <= box[1] and box[3] <= t:
+            return True
+        if box[2] < l or box[0] > r or box[3] < b or box[1] > t:
+            return False
+        return "straddle"
+    if op == "unknown":
+        return "unknown"
+    if op == "flag":
+        value = obj.get(node[1])
+        return "unknown" if value is None else bool(value)
+    if op in ("and", "or"):
+        x, y = box_eval(node[1], obj, box), box_eval(node[2], obj, box)
+        if (op == "and" and False in (x, y)) or (op == "or" and True in (x, y)):
+            return op == "or"
+        if "unknown" in (x, y):
+            return "unknown"
+        if "straddle" in (x, y):
+            return "straddle"
+        return op == "and"
+    return matches(node, obj)
+
+
 def tri(node: Any, obj: dict[str, Any]) -> bool | None:
     """matches() over a lenient AST: True, False, or None when an ('unknown',) leaf decides."""
     op = node[0]
@@ -296,10 +326,11 @@ class RuleSet:
                        else "class not implemented" if r.kind in PLANNED_KINDS
                        else f"rule kind {r.kind} not checked offline")
                 self._native(r, why); continue
+            region = r.kind in REGION_KINDS  # InRegion judged by box containment (pick_width)
             try:
-                r.scope1, r.scope2 = parse_scope(r.scope1_text), parse_scope(r.scope2_text)
+                r.scope1, r.scope2 = parse_scope(r.scope1_text, region=region), parse_scope(r.scope2_text, region=region)
             except Unsupported as exc:
-                r.partial = (parse_scope(r.scope1_text, True), parse_scope(r.scope2_text, True))
+                r.partial = (parse_scope(r.scope1_text, True, region), parse_scope(r.scope2_text, True, region))
                 self._native(r, str(exc)); continue
             missing = sorted((_classes(r.scope1) | _classes(r.scope2)) - set(self.net_classes))
             if missing:
@@ -328,6 +359,25 @@ class RuleSet:
             if r.match(a, b if kind in BINARY_KINDS else None) or (kind not in BINARY_KINDS and b is not None and r.match(b)):
                 return r
         return None
+
+    def pick_width(self, obj: dict[str, Any], box: tuple[int, int, int, int]) -> list[Rule] | None:
+        """Width rules judging a segment box, by priority: each InRegion rule the box straddles, then the first rule
+        whose scope holds for the whole box (InRegion: the region contains it). None: no rule matches, or a
+        higher-priority native-only rule may match (left to native DRC)."""
+        held: list[Rule] = []
+        for r in self.rules:
+            if r.kind != "Width" or not r.enabled:
+                continue
+            if r.reason is not None:
+                if r.partial is not None and box_eval(r.partial[0], obj, box) is not False:
+                    return None
+                continue
+            v = box_eval(r.scope1, obj, box)
+            if v is True:
+                return held + [r]
+            if v == "straddle":
+                held.append(r)
+        return held or None
 
     def checked_classes(self) -> list[str]:
         return sorted({CHECKED_KINDS[r.kind] for r in self.rules if r.kind in CHECKED_KINDS and r.enabled and r.reason is None})
