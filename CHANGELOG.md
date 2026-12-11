@@ -54,6 +54,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- OutJob runs (`outjob.run`, `schematic.export` and the other OutJob-backed exports) keep a bracketed file name in
+  Status Report.Txt whole: `Generated File[[Project Physical Documents].dwg]` was cut at the first `]`, so a DWG
+  Altium wrote failed 422 `REPORTED_OUTPUT_MISSING`. The `schematic.export` docs now state that `output_medium` is
+  required (400 `FIELD_REQUIRED` without it).
 - Project lookup (BATCH-FIX12 S1): the focused-project fallback of every project action and of project.compile
   never returns Altium's "Free Documents" container (404 PROJECT_NOT_FOUND, message names params.project_path); a
   string `params.project` without `project_path` is refused with 400 UNKNOWN_FIELD instead of silently using the
