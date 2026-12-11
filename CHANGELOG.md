@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- `design.pcb.copper.apply` checks the nets it received: the host sends `nets_hash` (canonical hash of the wire nets,
+  `copper_apply.nets_hash`); the native write recomputes it and refuses a mismatch with `COPPER_PLAN_HASH_MISMATCH`
+  (409) before the board is opened (`plan_hash` covers inputs+ops and stays a host-checked echo). The rollback block
+  of `COPPER_APPLY_ROLLED_BACK` now echoes `expected_sha256` and states `byte_exact`. `fault_after` is declared
+  `test-only` (was `value`).
 - `etch pull` and `etch job` take `--inline` after the verb too (`etch job <id> --inline`), as the global
   `etch --inline`: a scoped copper pull over 32 KiB is readable in full without opening the `result_file`. Before,
   argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.

@@ -124,7 +124,7 @@ def test_copper_apply_rollback_canary_after_the_guard_drc():
     drc_after = text.index('PcbTopologyActions.DrcRows(client, context.Path, "copper-after")')
     fault = text.index('if (fault == "drc")', drc_after)
     injected = text.index('"INJECTED_FAULT"', fault)
-    rollback = text.index('PcbTopologyActions.Rollback(client, context.Path, backup, error, "COPPER_APPLY_ROLLED_BACK")')
+    rollback = text.index('PcbTopologyActions.Rollback(client, context.Path, backup, error, "COPPER_APPLY_ROLLED_BACK", expectedSha256)')
     assert drc_after < fault < injected < rollback, "the canary fires after the after-pass DRC, inside the rolled-back try"
     # the canary needs the guard DRC: drc false + fault_after is refused before any document work
     refusal = text.index("COPPER_FAULT_AFTER_INVALID")
@@ -136,4 +136,4 @@ def test_copper_apply_canary_is_registered():
     from etch_for_altium.etch_mcp_capabilities import ACTIONS  # noqa: PLC0415
 
     assert "COPPER_FAULT_AFTER_INVALID" in CODES
-    assert ACTIONS["design.pcb.copper.apply"]["params"]["fault_after"] == "value"
+    assert ACTIONS["design.pcb.copper.apply"]["params"]["fault_after"] == "test-only"  # main ruling 11:4x: fault_* params are test-only

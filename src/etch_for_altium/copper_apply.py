@@ -62,6 +62,16 @@ def _inputs_hash(index: dict[str, dict[str, Any]]) -> str:
     return qualified_hash({k: copper_ir._hash(v) for k, v in index.items()})
 
 
+WIRE_NET_KEYS = ("net", "remove_members", "add_members")
+
+
+def nets_hash(nets: list[dict[str, Any]]) -> str:
+    """Hash of the wire nets the native write receives (COPPER-PLANHASH1): DesignMerkle canonical form over each row's
+    net/remove_members/add_members, in order. The native action recomputes it and refuses a mismatch before any write;
+    plan_hash covers inputs+ops, which the native side never sees."""
+    return qualified_hash([{k: row[k] for k in WIRE_NET_KEYS if k in row} for row in nets])
+
+
 def verify_plan(plan: dict[str, Any], plan_hash: str) -> None:
     if plan.get("schema") != copper_ir.PLAN_SCHEMA:
         raise CopperApplyError("PLAN_INVALID", f"not an {copper_ir.PLAN_SCHEMA} plan")
@@ -393,12 +403,13 @@ def drc_blame(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]],
 
 def _native_write(bridge: Bridge, path: str, sha: str, plan_hash: str, grid: int, drc: bool,
                   accepted: list[dict[str, Any]], nets: list[dict[str, Any]]) -> dict[str, Any]:
+    wire = [{k: row[k] for k in WIRE_NET_KEYS} for row in nets]
     return bridge.call(NATIVE_ACTION, {
-        "path": path, "expected_sha256": sha, "plan_hash": plan_hash, "grid_nm": grid, "drc": drc,
+        "path": path, "expected_sha256": sha, "plan_hash": plan_hash, "nets_hash": nets_hash(wire), "grid_nm": grid, "drc": drc,
         # The native write never refuses on DRC here: the host judges the rows (report or gate + accepted list).
         **({"drc_mode": "report"} if drc else {}),
         **({"drc_accepted": accepted_wire(accepted)} if drc and accepted_wire(accepted) else {}),
-        "nets": [{k: row[k] for k in ("net", "remove_members", "add_members")} for row in nets]})
+        "nets": wire})
 
 
 def _error_net(exc: BaseException) -> str | None:
