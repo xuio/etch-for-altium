@@ -74,23 +74,25 @@ def _tokens(text: str) -> list[tuple[str, str]]:
     return out
 
 
-def parse_scope(text: str, lenient: bool = False) -> Any:
+def parse_scope(text: str, lenient: bool = False, region: bool = False) -> Any:
     """Scope text -> AST: ('all',) | ('is', 'via'|'pad') | ('in', field, value) | ('and'|'or', a, b).
     Raises Unsupported for anything outside the subset (bare numbers in the reason are mil, shown in mm too).
     lenient: an unsupported function or keyword (with its comparison) becomes ('unknown',) instead, so a rule
-    outside the subset can still be ruled out for an object (tri()); any other failure is ('unknown',) as a whole."""
+    outside the subset can still be ruled out for an object (tri()); any other failure is ('unknown',) as a whole.
+    region: InRegion(x1, y1, x2, y2) in bare mil (H171) becomes ('region', l, b, r, t) in nm, matched against the
+    object's point ``at`` (fanout per-site rule pick); a unit inside the call stays outside the subset."""
     if lenient:
         try:
-            return _parse(text, True)
+            return _parse(text, True, region)
         except Unsupported:
             return ("unknown",)
-    return _parse(text, False)
+    return _parse(text, False, region)
 
 
 _CMP = ("<", ">", "=", "<=", ">=", "<>")
 
 
-def _parse(text: str, lenient: bool) -> Any:
+def _parse(text: str, lenient: bool, region: bool = False) -> Any:
     toks = _tokens(text or "All")
     pos = 0
 
@@ -126,14 +128,20 @@ def _parse(text: str, lenient: bool) -> Any:
         if kind != "id":
             raise Unsupported(f"unexpected {value!r} in scope")
         if peek() == ("op", "("):
-            take(); args = []
+            take(); args = []; units = False
             while peek() != ("op", ")"):
                 if peek()[0] is None:
                     raise Unsupported("unbalanced parentheses")
                 k, v = take()
                 if k in ("str", "num"):
                     args.append((k, v))
+                units = units or k == "id"
             take()
+            if region and value == "InRegion" and not units and len(args) == 4 and all(k == "num" for k, _ in args):
+                if peek()[0] == "op" and peek()[1] in _CMP:
+                    raise Unsupported("comparison on InRegion not in the offline subset")
+                x1, y1, x2, y2 = (round(float(v) * NM_PER_MIL) for _, v in args)  # bare mil (H171)
+                return ("region", min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
             if lenient and (value not in SUBSET_FUNCS or len(args) != 1 or args[0][0] != "str"):
                 if peek()[0] == "op" and peek()[1] in _CMP:
                     take(); take()
@@ -175,6 +183,9 @@ def matches(node: Any, obj: dict[str, Any]) -> bool:
         return matches(node[1], obj) or matches(node[2], obj)
     if op == "is":
         return obj.get("kind") == node[1]
+    if op == "region":  # parse_scope(region=True): the object's point ``at`` (nm) inside the rectangle
+        at = obj.get("at")
+        return at is not None and node[1] <= at[0] <= node[3] and node[2] <= at[1] <= node[4]
     _, what, value = node
     if what == "net":
         return obj.get("net") == value
