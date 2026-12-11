@@ -678,6 +678,14 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                         if tuple(force[0]) != tuple(cur) or tuple(force[-1]) != tuple(tgt):
                             raise DesignError("ROUTE_UNSOLVABLE", f"{where}: pair shove leg ends moved")
                         pts = [tuple(q) for q in force]
+                        if locker is not None:  # recorded like any leg; the fingerprint holds the forced geometry
+                            fp = field.fingerprint(cur, tgt, net=p.net, layer=layer, width=width, step=step,
+                                                   margin=reach, skip=skip)
+                            fp = "sha256:" + hashlib.sha256(f"{fp}|{json.dumps([list(q) for q in pts])}".encode()
+                                                            ).hexdigest()
+                            pts = locker.leg(f"{p.net}#{nth}.{leg_no}>{anchor_desc(anchor)}{tag}", fp,
+                                             lambda _p=pts: _p, net=p.net, layer=layer, width=width,
+                                             shoved_by=shoved_by)
                     elif locker is None:
                         pts = solve()
                     else:

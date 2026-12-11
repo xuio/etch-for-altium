@@ -107,6 +107,30 @@ def test_pair_shoved_as_one_unit_keeps_gap():
     assert e.value.code == "ROUTE_SHOVE_PAIR"
 
 
+def test_pair_shove_legs_recorded_in_lock(tmp_path):
+    ctx, lock = _ctx(PAIR_PADS, PAIR_KO), tmp_path / "p.routes.lock.json"
+
+    def go(**kw):
+        r = Routes(width="0.2mm", style="45", vias={"v": ViaStyle("0.6mm", "0.3mm")}, shove_limits=PAIR_LIM,
+                   pairs=[DiffPair("P", "N2", "N2N")])
+        _pair(r)
+        return compile_routes(r, Placement.from_context(ctx), context=ctx, **kw)
+
+    def dump(ir):
+        return {k: v for k, v in ir.items() if k != "lock"}
+
+    fresh = go()
+    first = go(lock=lock)
+    assert first["shove"][0]["status"] == "shoved" and dump(first) == dump(fresh)
+    shoved = first["lock"]["shoved"]  # forced pair legs are legs like any other: keyed, fingerprinted, shoved_by
+    assert sorted(k.split("#")[0] for k in shoved) == ["N2", "N2N"], shoved
+    assert all(k.endswith("^pair") for k in shoved), shoved
+    second = go(lock=lock)
+    assert second["lock"]["resolved"] == [] and second["lock"]["written"] is False
+    assert second["lock"]["shoved"] == shoved and dump(second) == dump(fresh)
+    assert dump(go(lock=lock, frozen=True)) == dump(fresh)
+
+
 def _seg_min(q, ms):
     return min(_seg(q, m["start_nm"], m["end_nm"]) for m in ms if m["kind"] == "track")
 
