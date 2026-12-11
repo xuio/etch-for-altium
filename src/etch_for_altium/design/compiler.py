@@ -577,17 +577,18 @@ def board_setup(ir: dict[str, Any]) -> dict[str, Any]:
 
     Carries stackup, rules (kinds with a write path; header gaps stay out) and net classes. Outline and holes go to
     ``<board>.mcad.json`` (:func:`mcad_exchange`), diff pairs to ``<board>.pairs.json``, plane nets to
-    ``<board>.planes.json`` (``pcb.planes.apply``). Rule scopes carry Altium's stored form (bare mil inside
-    ``InRegion``, B21/H171), converted from the IR's unit-suffixed text by the design-plan scope normalizer."""
+    ``<board>.planes.json`` (``pcb.planes.apply``). Rule scopes carry the IR's unit-suffixed text: the file is etch
+    input and pcb.rules.apply requires units inside ``InRegion`` (H170); the writer converts to Altium's stored bare
+    mil (H171, SCOPE-EMIT1). Each scope is still checked for an Altium encoding with the design-plan scope
+    normalizer (RULE_SCOPE_INVALID otherwise)."""
     from ..design_plan import _normalize_rule_scope
     from ..etch_board import SCHEMA
     h = ir["header"]
 
     def stored(text: str, rule: str) -> str:
-        out = _normalize_rule_scope(text, h["unit"])
-        if out is None:
-            raise DesignError("RULE_SCOPE_INVALID", f"rule {rule}: scope {text!r} has no Altium encoding")
-        return out
+        if _normalize_rule_scope(text, h["unit"]) is None:
+            raise DesignError("RULE_SCOPE_INVALID", f"header.rules.{rule}: scope {text!r} has no Altium encoding")
+        return text
 
     gaps = {g["address"] for g in h.get("gaps", [])}
     out: dict[str, Any] = {"schema": SCHEMA, "version": "1.0.0", "pcb": f"{ir['board']}.PcbDoc"}

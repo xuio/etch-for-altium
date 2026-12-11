@@ -180,6 +180,11 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- The board-setup emitter (`<board>.board.json`) writes rule scopes with the IR's unit-suffixed lengths instead
+  of Altium's stored bare mil, which `etch board apply` -> `pcb.rules.apply` refused with
+  `RULE_SCOPE_UNIT_REQUIRED`; the writer converts. A `Rule` scope with no Altium encoding is `RULE_SCOPE_INVALID`
+  with its source line at compile, and `etch board apply` treats a pulled bare-mil scope and the source's
+  unit-suffixed scope of the same region as equal (a 0.01 mm shift still writes the rule).
 - `pcb.stackup.apply` readback no longer fails on lengths AD26 stores on its 2.54 nm coordinate grid: copper
   thickness and dielectric height requests are converted to the native coordinate the way the writer converts them,
   then compared exactly (35000 nm reads back as 35001 nm and passes; 35010 nm vs 35001 nm still fails
