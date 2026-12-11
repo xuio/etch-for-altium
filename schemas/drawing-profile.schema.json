@@ -22,6 +22,14 @@
     "clone_import": {"type": "object"},
     "board": {"type": "object", "properties": {"designator": {"type": "object", "properties": {
       "visible": {"type": "boolean", "description": "H188: designator of a PCB component etch creates or places (ECO, snippet place, room overlay) shown; per-call show_designators / overlay visible wins"}}}}},
+    "placement": {"type": "object", "description": "PLACE-AUDIT1A thresholds for `etch pcb place-audit` (advisory)", "properties": {
+      "decoupling": {"type": "object", "properties": {
+        "max_pin_distance": {"type": "string", "description": "cap power pad to served IC pin, edge to edge, with a unit (e.g. 1.0mm)"},
+        "same_side": {"type": "boolean", "description": "cap on the same board side as its IC"},
+        "max_gnd_via_distance": {"type": "string", "description": "cap ground pad to the nearest ground via, edge to edge, with a unit"}}},
+      "passive_size": {"type": "object", "properties": {
+        "default": {"type": "string", "enum": ["01005", "0201", "0402", "0603", "0805", "1206", "1210", "1812", "2010", "2512"],
+                    "description": "largest R/C/L imperial size without a size_reason"}}}}},
     "gates": {"type": "object"},
     "part_data": {"type": "object", "description": "Per-part input (unit splits, reviewed minimums, abbreviations) that is data, not style"},
     "exceptions": {

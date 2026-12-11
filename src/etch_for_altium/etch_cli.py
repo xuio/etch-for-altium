@@ -870,7 +870,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
-                "pcb copper-at": ("input",), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
+                "pcb copper-at": ("input",), "pcb place-audit": ("source", "annotations"), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
                 "import": ("path",), "adopt": ("path",), "release verify": ("bundle",), "release review-plan": ("plan",),
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
@@ -1525,6 +1525,13 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
         spatial_p.add_argument("--json", action="store_true", help="Full JSON result")
         spatial_p.add_argument("--no-cache", action="store_true", help="Refetch the geometry even when cached")
         spatial[name] = spatial_p
+    audit_p = pcb_sub.add_parser("place-audit", help="Advisory placement audit: decoupling caps and passive sizes (exit 0 with findings)",
+                                 epilog="thresholds: drawing profile placement.decoupling.* / placement.passive_size.default")
+    audit_p.add_argument("source", help=spatial_help)
+    audit_p.add_argument("--annotations", help="JSON {\"parts\": {\"C5\": {\"value\": \"100nF\", \"size_reason\": \"bulk\"}}}")
+    audit_p.add_argument("--drawing-profile", metavar="NAME_OR_FILE", help="Drawing profile for the thresholds (default: the active profile)")
+    audit_p.add_argument("--json", action="store_true", help="Full JSON result")
+    audit_p.add_argument("--no-cache", action="store_true", help="Refetch the geometry even when cached")
     spatial["under"].add_argument("--part", required=True, help="Designator(s), comma separated: the area is the union of their boxes")
     spatial["under"].add_argument("--layer", required=True, help="Layer name or L1..Ln (stack order)")
     spatial["under"].add_argument("--margin", dest="margin_nm", type=_length_arg("--margin"), metavar="LENGTH", default=0, help="added around each part box, with a unit, e.g. 0.5mm (default 0mm)")
@@ -2670,6 +2677,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if args.command.startswith("pcb "):
             from . import etch_spatial
             try:
+                if args.command == "pcb place-audit":
+                    from . import place_audit
+                    return place_audit.run(args, lambda: _bridge(args))
                 return etch_spatial.run(args, lambda: _bridge(args))
             except (etch_spatial.SpatialError, ValueError, OSError, json.JSONDecodeError) as exc:
                 ux.emit_error({"error": {"code": "SPATIAL_" + type(exc).__name__.upper(), "message": str(exc)}})
