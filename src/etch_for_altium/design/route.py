@@ -571,6 +571,36 @@ def _mm_pt(p: tuple[int, int]) -> str:
     return f"({p[0] / 1e6:g}, {p[1] / 1e6:g}) mm"
 
 
+def _verify(routes: Routes, path_out: list[list[dict[str, Any]]], field: Any,
+            notes: list[str]) -> list[dict[str, Any]]:
+    """Check every emitted member of every path (hand legs ``.go`` / ``.to`` / ``.via`` included) against the final
+    obstacle field: context pads and keepouts, the input copper the field keeps, and the copper of every EARLIER path
+    that is not refused (ROUTE-VERIFY1). A path with a member inside the clearance of foreign copper is refused as a
+    whole (one record per edge, the first offending member with its worst obstacle) and its copper is not returned;
+    ``ROUTE_VERIFY_SHORT`` when the copper touches (gap <= copper_check.TOUCH_NM), else ``ROUTE_VERIFY_CLEARANCE``."""
+    from .resolve import member_items
+    from .. import copper_check
+    refused: list[dict[str, Any]] = []
+    gone: set[int] = set()
+    for n, (p, out) in enumerate(zip(routes.paths, path_out)):
+        def ignore(ob: dict[str, Any], _n: int = n) -> bool:
+            o = ob.get("owner")
+            return o is not None and (o >= _n or o in gone)
+        for it in member_items(p.net, out):
+            hit = field.clash(it, ignore)
+            if hit is None:
+                continue
+            ob, gap, need = hit
+            code = "ROUTE_VERIFY_SHORT" if gap <= copper_check.TOUCH_NM else "ROUTE_VERIFY_CLEARANCE"
+            refused.append({"code": code, "edge": f"{p.net} path {n}", "net": p.net, "path": n,
+                            "member": it["label"], "object": ob["label"], "gap_nm": gap, "required_nm": need})
+            notes.append(f"{p.net} path {n}: refused ({code}): {it['label']} is {gap / NM:g} mm from {ob['label']}, "
+                         f"needs {need / NM:g} mm; its copper is not returned")
+            gone.add(n)
+            break
+    return refused
+
+
 def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any] | None = None,
                    context: dict[str, Any] | None = None, copper: Iterable[dict[str, Any]] = (),
                    grid: Any = "0.05mm", margin: Any = "5mm", lock: Any = None, frozen: bool = False,
@@ -597,14 +627,15 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         rules = context.get("rules")
     widths, bounds = _widths(rules), _width_bounds(rules)
     field = None
-    if any(op[0] == "auto" for p in routes.paths for op in p.ops):
-        if context is None:
-            raise DesignError("ROUTE_SOLVE_CONTEXT", "auto() legs need compile_routes(..., context=<pcb.routing.context "
-                              "reply>) for the obstacles and clearances")
+    has_auto = any(op[0] == "auto" for p in routes.paths for op in p.ops)
+    if has_auto and context is None:
+        raise DesignError("ROUTE_SOLVE_CONTEXT", "auto() legs need compile_routes(..., context=<pcb.routing.context "
+                          "reply>) for the obstacles and clearances")
+    if context is not None:  # hand-only sources get the field too: every emitted member is verified (ROUTE-VERIFY1)
         from . import resolve
         from .resolve import Field, member_items
         solved_nets = sorted({p.net for p in routes.paths if any(op[0] == "auto" for op in p.ops)})
-        field = Field(context, copper, notes, replaced=solved_nets)
+        field = Field(context, copper, notes if has_auto else [], replaced=solved_nets)
         step, reach = length(grid, "grid"), length(margin, "margin")
     # shove (ROUTE-DSL1D-A): a path is shovable when the resolver owns all of its copper (auto legs between pinned
     # anchors, marks, vias; no hand-drawn segments) and it is not fixed; a via is pushable when declared push=True
@@ -1001,12 +1032,17 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         path_out.append(out)
         if field is not None and not added:
             field.add(items_of(n, out))
+    refused = _verify(routes, path_out, field, notes) if field is not None else []
     members: dict[str, list[dict[str, Any]]] = {}
-    for p, out in zip(routes.paths, path_out):
-        members.setdefault(p.net, []).extend(out)
+    gone = {r["path"] for r in refused}
+    for k, (p, out) in enumerate(zip(routes.paths, path_out)):
+        if k not in gone:
+            members.setdefault(p.net, []).extend(out)
     resources = [net_resource(net, ms) for net, ms in sorted(members.items())]
     reply = {"resources": resources, "notes": notes, "nets": len(resources)}
-    if field is not None:
+    if refused:
+        reply["refused"] = refused
+    if has_auto:
         open_ = field.open_nets(members, solved_nets)
         if open_:
             reply["open"] = open_
