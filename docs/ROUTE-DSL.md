@@ -113,7 +113,15 @@ through the movable routes behind it, which are displaced in the next wave (`dep
 Offline DRC subset: after the last wave, every track and arc piece of the head and of each displaced route is
 checked against the field (pads, keepouts, outline, every other route; clearance rules) and against the
 all-layer width rule bounds (`min` / `max`). Any violation falls back to walkaround with `reason`
-`offline DRC after shove: ...`, and the record keeps `drc`. Pairs are not shoved as one unit yet.
+`offline DRC after shove: ...`, and the record keeps `drc`.
+
+Pairs (`Routes(pairs=[...])`): a hit pair member moves together with its partner and both keep their gap.
+Each member is auto legs joined by vias (no waypoints, drawn segments or `push=True` vias), both members
+have the same leg count and leg k of each runs on the same layer. The pair is shoved leg by leg: a leg pair
+the head leaves free keeps its legs, the vias stay where the author put them. A leg pair that cannot move
+refuses the whole pair (no partial pair; walkaround with a `pair <name> leg <k>: ...` reason that ends
+`blocked by <label>`, the first obstacle on the side the head pushes the pair to). The pair's own vias are
+obstacles for its centreline: it never turns back behind them.
 
 Limits (`Routes(shove_limits={...})`, defaults `max_routes=4`, `max_displacement="5mm"`, `max_depth=1`): a head
 that would displace more routes than `max_routes`, or move a route or via farther than `max_displacement`, falls

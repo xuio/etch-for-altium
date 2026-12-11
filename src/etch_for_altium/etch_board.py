@@ -354,12 +354,13 @@ WRITER_KEEPS: dict[str, dict[str, tuple[str, ...]]] = {
 }
 
 
-def rule_view(current: dict | None, desired: dict) -> tuple[dict | None, dict]:
+def rule_view(current: dict | None, desired: dict, stack: list | None = None) -> tuple[dict | None, dict]:
     """A board rule and a desired rule as the rewrite would compare them (RULE-COMPARE1): the board row without
     ``priority`` when the file gives none (:func:`_unranked`) and without the properties the writer keeps when
     unstated (:data:`WRITER_KEEPS`); the desired row with each unstated property the board reports filled with the
     writer's default (:data:`WRITER_DEFAULTS`), so a board value equal to that default is no change and any other
-    value is one (the rewrite resets it). The plan and any pull-vs-source rule compare use this one normalizer."""
+    value is one (the rewrite resets it). The plan and any pull-vs-source rule compare use this one normalizer.
+    ``stack`` is the board's stackup (inspect ``stackup``): Width rule layers are keyed through it (:func:`_width_layer_key`)."""
     current = _unranked(current, desired)
     if current is None:
         return None, desired
@@ -369,6 +370,8 @@ def rule_view(current: dict | None, desired: dict) -> tuple[dict | None, dict]:
     kept = {key for trigger, keys in WRITER_KEEPS.get(kind, {}).items() if trigger not in stated for key in keys}
     board = {key: value for key, value in board.items() if key not in kept}
     filled = {**{key: value for key, value in WRITER_DEFAULTS.get(kind, {}).items() if key in board}, **stated}
+    if kind == "width":
+        board, filled = _width_layers(board, stack), _width_layers(filled, stack)
     if "properties" in current:
         current = {**current, "properties": board}
     if "properties" in desired or filled:
@@ -376,9 +379,65 @@ def rule_view(current: dict | None, desired: dict) -> tuple[dict | None, dict]:
     return current, desired
 
 
-def same_rule(current: dict | None, desired: dict) -> bool:
+def _width_layer_key(name: str, stack: list | None) -> str:
+    """One key per board layer for a Width rule entry (BATCH-FIX4C): pcb.rules.apply resolves a layer by its stack
+    name, a spelling of it, or TOPLAYER/BOTTOMLAYER/MIDLAYERn/INTERNALPLANEn (RenderLayerResolver.StackLayer, same
+    order) and the export writes the stack name, so both forms map to the stackup's layer id ("#<id>"). A name the
+    stackup does not resolve (or no stackup) keeps its upper-cased text."""
+    key = re.sub(r"[^a-z0-9]", "", name.lower())
+    rows = [row for row in stack or () if isinstance(row, dict) and isinstance(row.get("layer_id"), int)]
+    for row in rows:
+        if str(row.get("name") or "").strip().lower() == name.strip().lower():
+            return f"#{row['layer_id']}"
+    for row in rows:
+        if re.sub(r"[^a-z0-9]", "", str(row.get("name") or "").lower()) == key:
+            return f"#{row['layer_id']}"
+    generic = re.fullmatch(r"(midlayer|internalplane)(\d{1,3})", key)
+    token = {"toplayer": 1, "bottomlayer": 32}.get(key) or (
+        (1 if generic.group(1) == "midlayer" else 38) + int(generic.group(2)) if generic else None)
+    if token is not None and any(row["layer_id"] == token for row in rows):
+        return f"#{token}"
+    return name.strip().upper()
+
+
+def _on_grid(value: Any) -> Any:
+    """An nm length rounded to Altium's internal unit (1/10000 mil = 2.54 nm) as the host reads it back; other values
+    unchanged."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return coords_to_nm(nm_to_coords(value))
+    return value
+
+
+def _width_layers(props: dict, stack: list | None = None) -> dict:
+    """A Width rule's ``layers`` as {LAYER NAME: (min, preferred, max) nm} (BATCH-FIX4): an absent field takes this
+    side's top-level value, an entry equal to the top-level values is dropped (it changes nothing) and an empty map
+    drops the key, so the export's "<n>nm" entries and a book's mm entries compare equal. Unknown forms stay raw.
+    Every value is on Altium's grid (1/10000 mil = 2.54 nm, :func:`nm_to_coords`), the top-level ones too, so a
+    mil board's read-back (0.3 mm -> 299999 nm) and an unrounded nm value are one width (BATCH-FIX4E)."""
+    layers = props.get("layers")
+    if not isinstance(layers, list):
+        return props
+    top = tuple(_on_grid(props.get(field)) for field in ("min_nm", "preferred_nm", "max_nm"))
+    out: dict = {}
+    try:
+        for entry in layers:
+            if not isinstance(entry, dict) or not isinstance(entry.get("layer"), str):
+                return props
+            values = tuple(_length_in(entry[field], field) if entry.get(field) is not None else top[index]
+                           for index, field in enumerate(("min", "preferred", "max")))
+            if values != top:
+                out[_width_layer_key(entry["layer"], stack)] = list(values)
+    except etch_lengths.LengthError:
+        return props
+    rest = {key: value for key, value in props.items() if key != "layers"}
+    if out:
+        rest["layers"] = out
+    return rest
+
+
+def same_rule(current: dict | None, desired: dict, stack: list | None = None) -> bool:
     """True when rewriting ``desired`` over the board rule ``current`` changes nothing (:func:`rule_view`)."""
-    return same(*rule_view(current, desired))
+    return same(*rule_view(current, desired, stack))
 
 
 def _same_scope(a: str, b: str) -> bool:
@@ -451,7 +510,7 @@ def plan(current: dict, desired: dict) -> dict:
     old_rules, new_rules = _by(current.get("rules") or []), _by(desired.get("rules") or [])
     remove = _removable(old_rules, new_rules, changes["warnings"]) if "rules" in desired else []
     check_priorities(old_rules, new_rules, remove)
-    write = [rule for name, rule in new_rules.items() if not same_rule(old_rules.get(name), rule)]
+    write = [rule for name, rule in new_rules.items() if not same_rule(old_rules.get(name), rule, current.get("stackup"))]
     if write or remove:
         changes["rules"] = {"write": write, "remove": remove}
     old_classes = _by(current.get("classes") or [])
