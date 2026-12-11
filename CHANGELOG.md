@@ -180,6 +180,12 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `workspace.open_project` no longer leaves the SCH/PCB documents it loads flagged modified: loading set Altium's
+  modified flag without any edit, so `etch board apply --dry-run` on a host project left its SchDocs modified and the
+  next `close_project` refused (409 UNSAVED_DOCUMENT_CHANGES). For each document the job brought up it records the
+  disk hash before the load and the in-memory fingerprint right after it, and clears a load-only flag without saving
+  under the same rule as the ECO loader (after the load, after the compile, after idle); a document open at job start
+  or changed on disk or in memory stays modified. The reply reports each case in `document_load_transient`.
 - `etch mcad import` (and MCP `etch_mcad` mode=import) takes a host `.PrjPcb` (`C:\...`) like `etch board`
   instead of failing with FileNotFoundError: the project is used in place (no staging, no pull back),
   `--pcb` is project-relative or a host path, else the one PcbDoc the project lists (MCAD-HOSTPATH1).
