@@ -37,6 +37,12 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- Read-only lifecycle (BATCH-FIX11): `schematic.pin.terminal.hunt`, `schematic.pin.terminal.svg.hunt` and
+  `schematic.port_refs.inspect` record the sheets they open, so a sheet Altium flags modified during or after the open
+  is closed unsaved by the job lifecycle instead of failing `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`;
+  `design.state.inspect` may restore the modified flag its connectivity refresh sets (disk + design unchanged), like
+  `pcb.connectivity.inspect`; `design.pcb.census` refuses a non-PcbDoc path (`INVALID_PCBDOC_EXTENSION`) instead of
+  opening a PrjPcb as a board (that raised the physical-annotation Warning outside any dialog context).
 - Route compile (COMPILE-FILLET1/2): a fillet reduced to a sliver on a short leg (bench1r NRST: a 12.07 um arc
   on 5 um legs, which Altium re-cut) is now a plain corner when its radius or a leg piece it leaves is below
   0.1 mm (`DEFAULT_MIN_FEATURE_NM`, override `compile_routes(..., min_feature=)`); the reply lists such corners in

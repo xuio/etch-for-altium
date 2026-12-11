@@ -31,7 +31,7 @@ def _catalogue() -> list[tuple[str, bool]]:
     return [(name, flag == "true") for name, flag in rows]
 
 
-RESTORE_ACTIONS = {"pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement", "pcb.routing.context"}
+RESTORE_ACTIONS = {"pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement", "pcb.routing.context", "design.state.inspect"}
 
 
 def test_restore_is_limited_to_the_allowlisted_read_actions():

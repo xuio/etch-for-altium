@@ -8,13 +8,15 @@ public static class ReadOnlyFlagsCore
     /// <summary>Read actions known to set Altium's modified flag on a document they only looked at (connectivity refresh,
     /// DRC markers). Only these may have a flag cleared; every other read keeps the flag and reports it.
     /// pcb.routing.context refreshes connectivity like pcb.connectivity.inspect (BATCH-FIX9: a fresh copy failed
-    /// READ_ONLY_INSPECTION_MUTATED_FILE with the disk file unchanged).</summary>
+    /// READ_ONLY_INSPECTION_MUTATED_FILE with the disk file unchanged). design.state.inspect runs that refresh in its
+    /// pcb-geometry-placement scope (BATCH-FIX11 F4, job 51cbd6bc: restore refused as action-not-allowed).</summary>
     public static readonly IReadOnlySet<string> RestoreActions = new HashSet<string>(StringComparer.Ordinal)
     {
         "pcb.connectivity.inspect",
         "pcb.drc",
         "pcb.components.validate_placement",
-        "pcb.routing.context"
+        "pcb.routing.context",
+        "design.state.inspect"
     };
 
     public static bool RestoreAllowed(string? action) => action is not null && RestoreActions.Contains(action);
