@@ -87,9 +87,24 @@ def test_eco_apply_records_the_project_and_open_documents_before_it_resolves_the
     state = (PLUGIN / "PcbEcoStateActions.cs").read_text()
     load = state[state.index("private static PcbEcoActions.SchematicSourcesLoaded LoadSheets"):]
     load = load[:load.index("\n    }\n")]
-    assert load.index("WorkspaceActions.ProjectRegistered(projectPath)") < load.index("WorkspaceActions.ResolveProject(")
-    assert load.index("WorkActions.OpenDocumentPaths(client)") < load.index("WorkspaceActions.ResolveProject(")
-    assert "projectOpenAtJobStart ? null : openAtJobStart" in load
+    assert load.index("SchematicSourcesLoaded.OpenAtJobStart(client, projectPath)") < load.index("WorkspaceActions.ResolveProject(")
+    assert "new(client, project, openAtJobStart)" in load
+    cls = _loaded_class()
+    helper = cls[cls.index("internal static IReadOnlyCollection<string>? OpenAtJobStart("):cls.index("internal IReadOnlyList<string> Loaded")]
+    assert "WorkspaceActions.ProjectRegistered(" in helper and "? null" in helper and "WorkActions.OpenDocumentPaths(client)" in helper
+
+
+def test_the_eco_plan_job_records_job_start_and_its_dispose_clears_before_closing():
+    """Live par4 eco7 (gen 5): the plan job left its load-modified sheets open; the apply job saw them open at its start."""
+    eco = (PLUGIN / "PcbEcoActions.cs").read_text()
+    plan = eco[eco.index("internal static object Plan(IClient client, JsonElement parameters)"):]
+    plan = plan[:plan.index("project.DM_ClearViolations();")]
+    assert plan.index("SchematicSourcesLoaded.OpenAtJobStart(client,") < plan.index("WorkspaceActions.ResolveProject(parameters)")
+    assert "new SchematicSourcesLoaded(client, project, openAtJobStart)" in plan
+    dispose = _loaded_class()
+    dispose = dispose[dispose.index("public void Dispose()"):]
+    assert dispose.index("ClearLoadTransient();") < dispose.index("foreach (var path in _loaded)")
+    assert "SetModified" not in dispose and "DoFileSave" not in dispose
 
 
 def test_only_a_project_this_job_opened_lets_the_loader_record_its_already_loaded_sheets():

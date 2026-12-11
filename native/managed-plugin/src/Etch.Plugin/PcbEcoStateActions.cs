@@ -349,10 +349,9 @@ internal static class PcbEcoStateActions
     /// project is resolved; only a project this job opens itself lets the loader record (and later clear) its sheets.</summary>
     private static PcbEcoActions.SchematicSourcesLoaded LoadSheets(IClient client, string projectPath)
     {
-        var projectOpenAtJobStart = WorkspaceActions.ProjectRegistered(projectPath);
-        var openAtJobStart = WorkActions.OpenDocumentPaths(client);
+        var openAtJobStart = PcbEcoActions.SchematicSourcesLoaded.OpenAtJobStart(client, projectPath);
         var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
-        return new(client, project, projectOpenAtJobStart ? null : openAtJobStart);
+        return new(client, project, openAtJobStart);
     }
 
     /// <summary>New differences a back-annotation may leave behind (returned with how many of them are re-keyed):

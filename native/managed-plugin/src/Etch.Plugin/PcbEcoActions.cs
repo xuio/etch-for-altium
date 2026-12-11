@@ -341,6 +341,9 @@ internal static partial class PcbEcoActions
     internal static object Plan(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.eco.plan params", "project_path", "pcb_path", "expected_project_sha256", "expected_pcb_sha256");
+        // ECO-DIRTY1C: job-start state before the project open (live par4: a plan job left its load-modified sheets open
+        // and the next apply job refused them as open before it).
+        var openAtJobStart = SchematicSourcesLoaded.OpenAtJobStart(client, JsonFields.String(parameters, "project_path"));
         var project = WorkspaceActions.ResolveProject(parameters);
         var projectPath = project.DM_ProjectFullPath();
         var pcbPath = ServerConfig.Load().RequireAllowedPath(RequiredString(parameters, "pcb_path"));
@@ -348,7 +351,7 @@ internal static partial class PcbEcoActions
             throw new ApiException(404, "PCBDOC_NOT_FOUND", pcbPath);
         RequireHash(projectPath, RequiredString(parameters, "expected_project_sha256"));
         RequireHash(pcbPath, RequiredString(parameters, "expected_pcb_sha256"));
-        using var sheets = new SchematicSourcesLoaded(client, project);
+        using var sheets = new SchematicSourcesLoaded(client, project, openAtJobStart);
         project.DM_ClearViolations();
         var compiled = project.DM_Compile();
         var documents = new List<object>();
@@ -1046,7 +1049,10 @@ internal static partial class PcbEcoActions
                 {
                     var byJobOpen = openAtJobStart is not null && !openBeforeJob.Contains(Path.GetFullPath(path));
                     if (byJobOpen)
+                    {
+                        _loaded.Add(path);
                         _loadRecords[Path.GetFullPath(path)] = (DocumentLifecycleCore.TryFileSha256(path), OpenedModifiedDocuments.InMemoryFingerprint(path));
+                    }
                     _routes.Add(new { path = Path.GetFileName(path), route = byJobOpen ? "loaded-by-job-project-open" : "already-loaded" });
                     continue;
                 }
@@ -1067,6 +1073,13 @@ internal static partial class PcbEcoActions
             if (refreshed)
                 ((RT_Workspace.IProject)project).DM_ResetLastCompileTimeForAllDocuments();
         }
+
+        /// <summary>ECO-DIRTY1C: the documents open at job start when the project at <paramref name="projectPath"/> is not
+        /// registered yet (this job will open it); null when it is registered or no path is given. Call before ResolveProject.</summary>
+        internal static IReadOnlyCollection<string>? OpenAtJobStart(IClient client, string? projectPath) =>
+            string.IsNullOrWhiteSpace(projectPath) || WorkspaceActions.ProjectRegistered(ServerConfig.Load().RequireAllowedPath(projectPath))
+                ? null
+                : WorkActions.OpenDocumentPaths(client);
 
         /// <summary>Sheets this call loaded (the ones it closes again).</summary>
         internal IReadOnlyList<string> Loaded => _loaded;
@@ -1114,6 +1127,9 @@ internal static partial class PcbEcoActions
 
         public void Dispose()
         {
+            // ECO-DIRTY1C: a load-only modified flag (same rule as before the ECO clean check) is cleared first, so a
+            // plan or compile job closes the sheets it loaded instead of leaving them modified for the next job.
+            ClearLoadTransient();
             foreach (var path in _loaded)
             {
                 // A sheet the load left modified is not discarded here: the job lifecycle reports and handles it.
