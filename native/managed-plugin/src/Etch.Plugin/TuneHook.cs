@@ -27,16 +27,17 @@ internal sealed class TuneOptionalReAttribute(string surface) : Attribute
 [TuneOptionalRe("advpcb.accordion.c9dd54e4", Fallback = "fail closed: TUNE_HOOK_* error, no call made")]
 internal static class TuneHook
 {
-    internal const int SlotSetX = 0xfa0, SlotSetY = 0xfa8, SlotPrepareTracks = 0x10a0, SlotCommitTracksChange = 0x10a8,
+    internal const int SlotSetX = 0xfa0, SlotSetY = 0xfb0, SlotPrepareTracks = 0x10a0, SlotCommitTracksChange = 0x10a8,
         SlotOnStart = 0x11d0, SlotCommitChanges = 0x11d8, SlotUpdateObject = 0x11e8;
     static readonly int[] Slots = [SlotSetX, SlotSetY, SlotPrepareTracks, SlotCommitTracksChange, SlotOnStart, SlotCommitChanges, SlotUpdateObject];
     static readonly Guid AccordionIid = new("ca18f5e3-3da1-4608-9042-ec1ab243eea8");
 
     /// <summary>Static jmp target RVAs of the mapped slots in Advpcb 26.12.2 (same bodies in the c9dd54e4 IMT at +0x70 and the
-    /// derived 54cd664a IMT of TAccordionObjectImplementationAdapter at +0x78; TUNE-HOOK5, re/hook5/cmp.out).</summary>
+    /// derived 54cd664a IMT of TAccordionObjectImplementationAdapter at +0x78; TUNE-HOOK5, re/hook5/cmp.out). Slots alternate
+    /// get/set: 0xfa8 (0x486eb30) is GetY (stores impl+0x1b4 to [rdx]), SetY is 0xfb0 (0x486ebd0, writes impl+0x1b4); TUNE-HOOK6.</summary>
     static readonly Dictionary<int, long> SlotTargets = new()
     {
-        [SlotSetX] = 0x486ea90, [SlotSetY] = 0x486eb30, [SlotPrepareTracks] = 0x486ff80, [SlotCommitTracksChange] = 0x4870020,
+        [SlotSetX] = 0x486ea90, [SlotSetY] = 0x486ebd0, [SlotPrepareTracks] = 0x486ff80, [SlotCommitTracksChange] = 0x4870020,
         [SlotOnStart] = 0x48719e0, [SlotCommitChanges] = 0x4871a70, [SlotUpdateObject] = 0x4871bb0,
     };
 

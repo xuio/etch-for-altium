@@ -316,7 +316,7 @@ internal static class TuneProbe
                                     return new { hresult = "0x" + result.ToString("x8"), x = px, y = py, length = acc2?.GetState_AccordionLength(), prims = acc2?.PrimListCount(), valid = acc2?.GetState_Valid() };
                                 });
                             }
-                            Hook("PrepareTracks", TuneHook.SlotPrepareTracks);
+                            Hook("PrepareTracks", TuneHook.SlotPrepareTracks, 1); // body 0x486ff80 takes a Delphi Boolean in dl (TUNE-HOOK6)
                             Hook("OnStart", TuneHook.SlotOnStart);
                             Hook("SetX", TuneHook.SlotSetX, hx);
                             Hook("SetY", TuneHook.SlotSetY, hy);
