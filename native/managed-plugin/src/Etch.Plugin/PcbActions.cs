@@ -564,7 +564,7 @@ internal static class PcbActions
 
     private static bool IsCopperOrPolygonRegion(PCB.IPCB_Primitive primitive)
     {
-        if (primitive.GetState_InPolygon() || (primitive is PCB.IPCB_Region region && region.Internal_GetState_Polygon() is not null))
+        if (primitive.GetState_InPolygon() || (AltiumCast.Pcb<PCB.IPCB_Region>(primitive, "eRegionObject") is { } region && region.Internal_GetState_Polygon() is not null))
             return true;
         var layer = (int)primitive.Internal_GetState_Layer();
         return (layer >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer") && layer <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer")) ||
