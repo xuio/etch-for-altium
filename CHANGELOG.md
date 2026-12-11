@@ -60,6 +60,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Upgrade families (BATCH-FIX21 F18): the `operations` limits said `plan.review` was not live-proven; it is
+  (LIVE-SWEEP2, job 72eae6dc, reviewable, 0 blockers). The limits text now says so; the routes are unchanged.
+- `bom.validate` (BATCH-FIX21 F29): a `bom_path` that is a native Altium `.BomDoc`, a spreadsheet or any
+  extension other than `.csv`, `.json`, `.txt` or none was parsed as CSV and produced misleading findings. It is
+  now refused `422 BOM_FORMAT_UNSUPPORTED` before the project is opened, with a pointer to `bom.export`.
 - Compatibility summary (BATCH-FIX17 F21): `GET /v1/altium-compat` listed the family `test` of the overlay's
   test-only diagnostics, so `etch upgrade status` reported a phantom unqualified family. Families now come from
   `AltiumCompatCore.QualifiableFamilies`, which leaves out `available-test-only` capabilities.

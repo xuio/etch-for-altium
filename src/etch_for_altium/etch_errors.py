@@ -132,6 +132,8 @@ CODES: dict[str, Entry] = {
     "FANOUT_CONTEXT_UNCOVERED": (False, None, "pull pcb.routing.context with a scope covering the named area (the part's nets or a region)"),
     "FANOUT_RULES_CONFLICT": (False, None, "pass either a rules file or mask_sliver (the rules file sets the sliver)"),
     "FANOUT_RULES_INVALID": (False, None, "pass a .RUL file written by pcb.rules.export"),
+    # bom.validate (BATCH-FIX21 F29): a native .BomDoc or spreadsheet is refused before any parse
+    "BOM_FORMAT_UNSUPPORTED": (False, None, "write the table with bom.export (format json with grouped=false, or csv) and pass that file as bom_path"),
     "FANOUT_RULE_SCOPE_UNSUPPORTED": (False, None, "a board Width rule scope outside the offline subset may match the site: simplify the scope or route the pin by hand"),
     "FANOUT_RULE_SCOPE_STRADDLE": (False, None, "the stub crosses Width rule scopes whose limits do not overlap: widen one rule or move its region"),
     "FANOUT_RULE_WIDTH": (False, None, "a stub width outside its board Width rule limits: fix the rule or the width option"),

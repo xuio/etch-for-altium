@@ -3755,7 +3755,10 @@ for conflicts. `bom_path` may also be etch's own `bom.export` JSON (schema
 snake_case (`designator`, `footprint`, `library_reference`, `fitted`, ...), so
 the default column names match; other JSON is refused `BOM_JSON_UNSUPPORTED`. A grouped export
 (`grouped=true`: empty `parts`, rows in `groups`) is refused `BOM_JSON_UNSUPPORTED`
-too; export with `grouped=false` for validation.
+too; export with `grouped=false` for validation. `bom_path` must end in `.csv`,
+`.json`, `.txt` or have no extension: a native Altium BOM document (`.BomDoc`), a
+spreadsheet or any other extension is refused `422 BOM_FORMAT_UNSUPPORTED` before
+the project is opened; write the table with `bom.export` first.
 
 `passed` and `finding_count` cover only the BOM reconciliation findings.
 `violation_count` (also in `bom.export`) is Altium's compiler message count for
