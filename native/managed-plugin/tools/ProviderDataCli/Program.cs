@@ -1470,6 +1470,28 @@ static int Run(string[] args)
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 Console.WriteLine(new JsonObject{["warning"]=SheetParentCheck.Warning(raw["project"]!.GetValue<string>(),raw["target"]!.GetValue<string>())}.ToJsonString());return 0;
             }
+            case "library-identity-resolve":
+            {
+                // BATCH-FIX22 F30. Input: {library_hashes, library_path, library_key?}: the ledger key sheet_plan/sheet_book use
+                // for the bound SchLib (hashing library_path as plan/apply do), how it matched, and the advisory warning.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var ledger=ProviderDocuments.Read(raw["library_hashes"]!.GetValue<string>());
+                var library=raw["library_path"]!.GetValue<string>();
+                var explicitKey=raw["library_key"]?.GetValue<string>();
+                var (key,matchedBy)=SheetDrawingPlanCore.ResolvePublicationKey(ledger,library,explicitKey,explicitKey is null&&File.Exists(library)?FileSha256.Hex(library):null);
+                Console.WriteLine(new JsonObject{["key"]=key,["matched_by"]=matchedBy,["warning"]=SheetDrawingPlanCore.RelocatedLibraryWarning(library,key,matchedBy)}.ToJsonString());return 0;
+            }
+            case "job-stage-timing":
+            {
+                // BATCH-FIX22 F31. Input: {timings:{stage:ms}, elapsed_ms}: what the dispatcher books when the job throws now.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var timings=new Dictionary<string,double>(StringComparer.Ordinal);
+                foreach(var pair in raw["timings"]!.AsObject()) timings[pair.Key]=pair.Value!.GetValue<double>();
+                var stage=JobStageTiming.RecordFailure(timings,raw["elapsed_ms"]!.GetValue<double>());
+                var output=new JsonObject();
+                foreach(var pair in timings) output[pair.Key]=pair.Value;
+                Console.WriteLine(new JsonObject{["stage"]=stage,["timings"]=output}.ToJsonString());return 0;
+            }
             case "restart-rollback-summary":
                 Console.WriteLine(RestartRollbackCore.Summary(ProviderDocuments.Read(Required(options,"input"))).ToJsonString());return 0;
             case "restart-rollback-track":

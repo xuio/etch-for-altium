@@ -67,10 +67,12 @@ internal static class SheetDrawingPlanActions
         // F24: advisory only (outside the plan hash, never a blocker): a new sheet in an existing project that no
         // sheet symbol references compiles as an extra top-level sheet.
         var parentWarning = SheetParentCheck.Warning(request.ProjectPath, request.TargetPath);
+        // F30: advisory only (outside the plan hash): the SchLib identity was found by its bytes, not by its path.
+        var relocatedWarning = SheetDrawingPlanCore.RelocatedLibraryWarning(request.LibraryPath, request.LibraryKey!, request.LibraryMatchedBy);
         return new
         {
             producer,
-            warnings = parentWarning is null ? new JsonArray() : new JsonArray(parentWarning),
+            warnings = new JsonArray(new[] { parentWarning, relocatedWarning }.Where(value => value is not null).ToArray<JsonNode?>()),
             status = nativePlan["blockers"]!.AsArray().Count == 0 ? "planned" : "blocked",
             plan = nativePlan,
             plan_hash = nativePlan["content_hash"]!.GetValue<string>(),
@@ -1309,7 +1311,7 @@ internal static class SheetDrawingPlanActions
     private sealed record NetlistVerification(bool Match, int ExpectedMemberCount, int ActualMemberCount, object Diff);
     private sealed record BackupSet(string? Target, string? Project, string? State);
 
-    private sealed record Request(string PlanPath, byte[] RawPlan, JsonObject Plan, string TargetPath, string ProjectPath, string LibraryPath, string StatePath, string? TemplatePath, string? PlanArtifactPath, string? ReceiptPath, string? NetlistPath, string? CaptureDirectory, JsonObject? Publication, string? LibraryKey, JsonObject? SchLibBundle)
+    private sealed record Request(string PlanPath, byte[] RawPlan, JsonObject Plan, string TargetPath, string ProjectPath, string LibraryPath, string StatePath, string? TemplatePath, string? PlanArtifactPath, string? ReceiptPath, string? NetlistPath, string? CaptureDirectory, JsonObject? Publication, string? LibraryKey, JsonObject? SchLibBundle, string LibraryMatchedBy = "library_path")
     {
         internal static Request Load(JsonElement parameters, bool requireTarget)
         {
@@ -1325,7 +1327,13 @@ internal static class SheetDrawingPlanActions
             string? Optional(string name) => JsonFields.String(parameters, name) is { Length: > 0 } value ? Allowed(value) : null;
             var publicationPath = Optional("library_hashes_path");
             var bundlePath = Optional("schlib_bundle_path");
-            return new Request(planPath, raw, plan, target, project, library, state, Optional("template_path"), Optional("plan_artifact_path"), Optional("receipt_path"), Optional("netlist_path"), Optional("capture_directory"), publicationPath is null ? null : ProviderDocuments.Read(publicationPath), JsonFields.String(parameters, "library_key") ?? (requireTarget ? library : null), bundlePath is null ? null : ProviderDocuments.Read(bundlePath));
+            var publication = publicationPath is null ? null : ProviderDocuments.Read(publicationPath);
+            var explicitKey = JsonFields.String(parameters, "library_key");
+            if (!requireTarget)
+                return new Request(planPath, raw, plan, target, project, library, state, Optional("template_path"), Optional("plan_artifact_path"), Optional("receipt_path"), Optional("netlist_path"), Optional("capture_directory"), publication, explicitKey, bundlePath is null ? null : ProviderDocuments.Read(bundlePath));
+            // F30: a relocated SchLib (path not in the ledger) is matched by its bytes; see ResolvePublicationKey.
+            var (key, matchedBy) = SheetDrawingPlanCore.ResolvePublicationKey(publication, library, explicitKey, explicitKey is null && publication is not null && File.Exists(library) ? HashFile(library) : null);
+            return new Request(planPath, raw, plan, target, project, library, state, Optional("template_path"), Optional("plan_artifact_path"), Optional("receipt_path"), Optional("netlist_path"), Optional("capture_directory"), publication, key, bundlePath is null ? null : ProviderDocuments.Read(bundlePath), matchedBy);
         }
     }
 }
