@@ -54,9 +54,10 @@ def _rows(value: Any) -> list[dict[str, Any]]:
     return [r for r in value or [] if isinstance(r, dict)]
 
 
-def _net_rules(values: list[dict[str, Any]]) -> tuple[dict[str, tuple[int, int]], dict[str, int]]:
-    """Per-net via (diameter, hole) and preferred width (nm) from context rules or a via-sites ``via`` block."""
-    vias: dict[str, tuple[int, int]] = {}; widths: dict[str, int] = {}
+def _net_rules(values: list[dict[str, Any]]) -> tuple[dict[str, tuple[int, int]], dict[str, int], dict[str, int]]:
+    """Per-net via (diameter, hole), preferred width and minimum width (nm) from context rules or a via-sites ``via``
+    block (a width row without ``min`` has min = preferred: no neck-down)."""
+    vias: dict[str, tuple[int, int]] = {}; widths: dict[str, int] = {}; mins: dict[str, int] = {}
     for value in values:
         rules = value.get("rules")
         if isinstance(rules, dict):
@@ -64,10 +65,11 @@ def _net_rules(values: list[dict[str, Any]]) -> tuple[dict[str, tuple[int, int]]
                 vias.setdefault(row["net"], (round(row["preferred_d"] * NM), round(row["preferred_hole"] * NM)))
             for row in _rows(rules.get("width")):
                 widths.setdefault(row["net"], round(row["preferred"] * NM))
+                mins.setdefault(row["net"], min(widths[row["net"]], round((row.get("min") or row["preferred"]) * NM)))
         for net, text in (value.get("via") or {}).items() if isinstance(value.get("via"), dict) else ():
             d, h = (round(float(x) * NM) for x in str(text).split("/"))
             vias.setdefault(net, (d, h))
-    return vias, widths
+    return vias, widths, mins
 
 
 def _sides(pads: dict[str, dict[str, Any]], ep: set[str]) -> dict[str, str]:
@@ -235,7 +237,7 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
     pads = {k: p for k, p in ctx["pads"].items() if k.split(".")[0] == part}
     if not pads:
         raise FanoutError("FANOUT_PART_UNKNOWN", f"part {part!r} has no pads in the context")
-    via_rules, width_rules = _net_rules(values)
+    via_rules, width_rules, min_rules = _net_rules(values)
     ep = _find_ep(pads)
     side_of = _sides(pads, ep) if len(pads) > len(ep) else {}
     want = set(nets)
@@ -255,6 +257,9 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
             return max(via_rules.values())
         raise FanoutError("FANOUT_VIA_SIZE_MISSING", f"{pin}: no via rule for net {net!r} in the context; pass "
                           "via_diameter and via_hole with units")
+
+    def neck_min(net: str, width: int) -> int:  # an explicit width option is fixed (no neck)
+        return width if lengths.get("width") else min(width, min_rules.get(net, width))
 
     sites: list[dict[str, Any]] = []
     skipped: list[str] = []
@@ -322,7 +327,8 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
                 members = _members(pts, pad["layer"], width, arc_radius if arc_radius is not None else 2 * width,
                                    notes, label)
                 sites.append({"pin": label, "net": pad["net"], "side": side, "pattern": chosen, "members": members,
-                              "via": _via(glob(*via_l), via_size(pad["net"], label), layers, tent_all[tent])})
+                              "via": _via(glob(*via_l), via_size(pad["net"], label), layers, tent_all[tent]),
+                              "_stub": (pts, pad["layer"], width, neck_min(pad["net"], width), half0)})
             continue
         if not inline:
             notes.append(f"side {side}: pitch {pitch / NM:g} mm too fine for in-line via rows, vias spread laterally")
@@ -354,8 +360,11 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
             members = _members(pts, pad["layer"], width, arc_radius if arc_radius is not None else 2 * width,
                                notes, label)
             sites.append({"pin": label, "net": net, "side": side, "pattern": chosen, "members": members,
-                          "via": _via(via_at, size, layers, tent_all[tent])})
+                          "via": _via(via_at, size, layers, tent_all[tent]),
+                          "_stub": (pts, pad["layer"], width, neck_min(net, width), half)})
+    necks = _neck(sites, values, copper, ep, lengths, arc_radius)
     refused = _reserve(sites, values, copper, ep, lengths, tent, layers)
+    necks = [n for n in necks if "refused" not in sites[n.pop("_i")]]
     planned = [s for s in sites if "refused" not in s]
     by_net: dict[str, list[dict[str, Any]]] = {}
     for s in planned:
@@ -371,8 +380,9 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
             "sites": [{"pin": s["pin"], "net": s["net"], "side": s["side"], "pattern": s["pattern"],
                        "via_mm": [s["via"]["at_nm"][0] / NM, s["via"]["at_nm"][1] / NM],
                        "via_size_mm": [s["via"]["diameter_nm"] / NM, s["via"]["hole_diameter_nm"] / NM],
-                       **{k: True for k in copper_ir.TENT_FIELDS if s["via"].get(k)}} for s in planned],
-            "refused": refused, "check": {"rows": len(rows), "classes": sorted({r["class"] for r in rows})},
+                       **{k: True for k in copper_ir.TENT_FIELDS if s["via"].get(k)},
+                       **({"neck": s["neck"]} if "neck" in s else {})} for s in planned],
+            "necks": necks, "refused": refused, "check": {"rows": len(rows), "classes": sorted({r["class"] for r in rows})},
             "skipped": skipped, "notes": sorted(set(notes)), "ok": not refused and not rows}
 
 
@@ -415,6 +425,84 @@ def _owner(sites):
             else:
                 owner[f"{s['net']}:{m['kind']}#{k}"] = i
     return owner
+
+
+NECK_STEP_NM = 25_000  # neck width and neck length search step
+
+
+def _split(pts: list[tuple[int, int]], at: float) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Polyline cut at path length ``at`` (nm): (head, tail); tail empty when ``at`` reaches the end."""
+    run = 0.0
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        seg = math.dist(a, b)
+        if seg > 0 and run + seg > at:
+            f = (at - run) / seg
+            q = (round(a[0] + f * (b[0] - a[0])), round(a[1] + f * (b[1] - a[1])))
+            return _dedup(pts[:i + 1] + [q]), _dedup([q] + pts[i + 1:])
+        run += seg
+    return pts, []
+
+
+def _dedup(pts: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    out: list[tuple[int, int]] = []
+    for q in pts:
+        if not out or math.dist(out[-1], q) >= 1:
+            out.append(q)
+    return out
+
+
+def _stub_members(site, neck_w: int, neck_at: float, arc_radius, notes):
+    pts, layer, width, _, _ = site["_stub"]
+    head, tail = _split(pts, neck_at)
+    out = []
+    for part, w in ((head, neck_w), (tail, width)):
+        if len(part) >= 2:
+            out += _members(part, layer, w, arc_radius if arc_radius is not None else 2 * w, notes, site["pin"])
+    return out
+
+
+def _neck(sites, values, copper, ep, lengths, arc_radius):
+    """Neck-down (SITE-1A8, owner H206): a stub in a blocking row whose net's Width rule has min < preferred takes the
+    widest width (steps of 25 um, never below min) at which its tracks and arcs leave no blocking row, from the pad centre for as
+    short as needed (pad edge + 25 um steps), then its preferred width. Sites are judged together, one stub at a time;
+    a stub that does not clear even at min keeps its preferred width for _reserve to refuse. Reply: neck rows."""
+    notes: list[str] = []
+    necks = []
+    tried: set[int] = set()
+
+    def bad_sites():
+        owner = _owner(sites)
+        rows = _judge(sites, values, copper, ep, lengths)["rows"]
+        return {owner[o] for r in rows if r["class"] in REFUSE_CLASSES and r.get("blocking", True)
+                for o in r["objects"] if o in owner and ":via@" not in o}  # a via's rows are not the stub's
+
+    for _ in range(len(sites)):
+        cand = sorted(i for i in bad_sites() if i not in tried and sites[i]["_stub"][3] < sites[i]["_stub"][2])
+        if not cand:
+            break
+        i = cand[0]; tried.add(i); s = sites[i]
+        pts, _, width, w_min, half = s["_stub"]
+        total = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+        keep = s["members"]
+        steps = list(range(width - NECK_STEP_NM, w_min, -NECK_STEP_NM)) + [w_min]
+        neck_w = next((w for w in steps if (s.__setitem__("members", _stub_members(s, w, total, arc_radius, notes))
+                                             or i not in bad_sites())), None)
+        if neck_w is None:
+            s["members"] = keep
+            continue
+        at = half
+        while at < total:
+            s["members"] = _stub_members(s, neck_w, at, arc_radius, notes)
+            if i not in bad_sites():
+                break
+            at += NECK_STEP_NM
+        else:
+            at = total
+            s["members"] = _stub_members(s, neck_w, at, arc_radius, notes)
+        s["neck"] = {"count": 1, "width_mm": neck_w / NM, "length_mm": round(max(0.0, at - half)) / NM}
+        necks.append({"_i": i, "pin": s["pin"], "net": s["net"], **s["neck"], "preferred_mm": width / NM,
+                      "min_mm": w_min / NM})
+    return necks
 
 
 def _reserve(sites, values, copper, ep, lengths, tent, layers):
