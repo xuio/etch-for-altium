@@ -156,6 +156,10 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/LibraryPackageActions.cs|is|RT_Workspace.IProject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/LibraryTransferActions.cs|as|SCH.ISch_Component": {
       "count": 1,
       "category": "single-kind-source"

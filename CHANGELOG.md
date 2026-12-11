@@ -62,6 +62,17 @@ which always share one version number.
   it itself). A PcbDoc, MbaDoc or PcbLib shown in a job is now followed by an idle pump, and every close of such a
   document in the same job (including the lifecycle finish) pumps until idle first and retries the close once.
   Before, a view built and closed in one main-thread pass could fault ADVPCB on the save/reopen close.
+- ECO report side file (BATCH-FIX24 F32): the `pcb.eco.preview` and `pcb.eco.describe` catalog text now states that
+  both write Altium's comparator report to `report_path` (default `<work root>\_eco-reports\<pcb>-<id>.txt`) and
+  return that path as `report_path`.
+- IntLib output (BATCH-FIX24 F33): `library.package.compile` refusal `INTLIB_OUTPUT_MISSING` names the IntLib Altium
+  actually wrote (the LibPkg output path, else `Project Outputs for <name>`, fresh since the compile) in the message
+  and as `native_output_path`, so the caller can retry with that `output_path`.
+- Scaffold outline hint (BATCH-FIX24 F34): `project.scaffold.plan` refusal `PCB_OUTLINE_REQUIRED` says to set
+  `desired.schema` to `org.etch.project-scaffold` (or pass `vertices_nm`) when `vertices_mm`/`vertices` arrive unconverted.
+- Parallel host installs (BATCH-FIX24 F35): `etch-dev-install-host.ps1` and `etch-dev-reload.ps1` write one build log
+  per instance (`last-build-<id>.log`) instead of the shared `last-build.log`; a per-instance install never walks
+  another instance's `worker\shadow` folder, and the tree owner check skips entries that vanish mid-walk.
 - Sign-in windows (BATCH-FIX21 F27, OWNER H240): a sign-in window is closed by WM_CLOSE with no input (at most the
   exact Cancel), the incident is recorded and the job fails with `ALTIUM_SIGN_IN_REQUIRED` and the hint to sign in
   to Altium yourself, then retry; no advisory pass, no resubmit. A parent dialog of an after-child chain that turns
