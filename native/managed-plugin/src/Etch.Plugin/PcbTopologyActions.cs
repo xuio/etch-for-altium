@@ -1727,7 +1727,7 @@ internal static class PcbTopologyActions
             var document = IClientHelper.GetDocumentByPath(client, path);
             if (document is null)
                 return;
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
             Thread.Sleep(50);
         }
         throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);

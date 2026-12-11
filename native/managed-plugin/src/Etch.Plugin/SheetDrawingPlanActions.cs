@@ -1267,7 +1267,7 @@ internal static class SheetDrawingPlanActions
     {
         var document = IClientHelper.GetDocumentByPath(client, path);
         if (document is not null)
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
     }
 
     // The same anchored test as the sheet book (SheetDrawingBookActions.IsCandidate): canaries below a work root, or the

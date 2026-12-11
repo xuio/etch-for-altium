@@ -508,7 +508,7 @@ internal sealed class DocumentLifecycleSession
         document.SetModified(false);
         if (document.GetModified())
             return false;
-        using (Prof.Span("document.close")) IClientHelper.CloseDocument(_client, document);
+        using (Prof.Span("document.close")) ForegroundLease.CloseDocument(_client, document);
         if (IClientHelper.GetDocumentByPath(_client, path) is not { } still)
             return true;
         still.SetModified(true); // close failed: restore the flag so the document stays visibly modified
@@ -521,7 +521,7 @@ internal sealed class DocumentLifecycleSession
         var document = IClientHelper.GetDocumentByPath(_client, path);
         if (document is null)
             return true;
-        using (Prof.Span("document.close")) IClientHelper.CloseDocument(_client, document);
+        using (Prof.Span("document.close")) ForegroundLease.CloseDocument(_client, document);
         return IClientHelper.GetDocumentByPath(_client, path) is null;
     }
     private static ResourceActuals Actuals(object? result)
@@ -851,7 +851,7 @@ internal static class WarmDocuments
         Entries.Remove(path);
         var document = IClientHelper.GetDocumentByPath(client, path);
         if (document is not null && !document.GetModified())
-            using (Prof.Span("document.close")) IClientHelper.CloseDocument(client, document);
+            using (Prof.Span("document.close")) ForegroundLease.CloseDocument(client, document);
     }
 }
 
@@ -924,7 +924,7 @@ internal static class DocumentHandoff
         var closed = false;
         if (document is not null && !document.GetModified())
         {
-            using (Prof.Span("document.close")) IClientHelper.CloseDocument(client, document);
+            using (Prof.Span("document.close")) ForegroundLease.CloseDocument(client, document);
             closed = IClientHelper.GetDocumentByPath(client, path) is null;
         }
         DocumentLifecycle.Publish("health.lifecycle.handoff_released", "", new
