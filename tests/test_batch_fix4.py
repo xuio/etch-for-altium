@@ -2,7 +2,8 @@
 
 A: an apply that plans 0 changes writes no ``.etch-backups`` copy (no write, no backup): pcb.planes.apply takes its
    backup only after it counted a change, right before the save; its "unchanged" reply carries backup null.
-B: workspace.close_project accepts ``path`` like the other document actions; ``project_path`` stays as an alias.
+B: workspace.close_project takes the canonical ``project`` (wire ``project_path``, etch_naming) or ``project_handle``
+   as an either-of; no wire ``path`` (BATCH-FIX4E, ruling Option 1).
 C: the rules export (PcbRuleActions.Specs, read by pcb.board_setup.inspect / ``etch board export``) writes a Width
    rule's per-layer values in properties.layers, and the board plan compares them, so export -> apply round-trips.
 """
@@ -69,18 +70,29 @@ def test_eco_noop_apply_takes_no_backup():
 
 # --- B -------------------------------------------------------------------------------------------------------------
 
-def test_close_project_accepts_path_alias():
+def test_close_project_takes_project_or_handle_not_path():
     body = _body("WorkspaceActions.cs", "internal static object CloseProject(")
     only = body[body.index("JsonFields.Only("):body.index(";", body.index("JsonFields.Only("))]
-    assert '"path"' in only and '"project_path"' in only
-    assert "PROJECT_PATH_ALIAS_CONFLICT" in body
+    assert '"project_path"' in only and '"project_handle"' in only and '"path"' not in only
+    assert "PROJECT_PATH_ALIAS_CONFLICT" not in body
+    assert "PROJECT_PATH_REQUIRED" in body
 
 
-def test_close_project_capability_lists_path():
+def test_close_project_params_are_an_either_of():
+    import json
+    params = json.loads((ROOT / "generated" / "action-params.json").read_text(encoding="utf-8"))
+    entry = params.get("actions", params)["workspace.close_project"]["params"]
+    assert "path" not in entry
+    assert entry["project_path"].get("required") is not True
+    assert entry["project_path"].get("required_unless") == "project_handle"
+    assert entry["project_handle"].get("required_unless") == "project_path"
+
+
+def test_close_project_capability_lists_project_not_path():
     from etch_for_altium import etch_mcp_capabilities as caps
     text = Path(caps.__file__).read_text(encoding="utf-8")
     line = next(row for row in text.splitlines() if "'workspace.close_project'" in row)
-    assert '"path": "design-doc"' in line and '"project_path": "design-doc"' in line
+    assert '"path":' not in line and '"project_path": "design-doc"' in line and '"project_handle": "handle"' in line
 
 
 # --- C -------------------------------------------------------------------------------------------------------------
@@ -107,6 +119,39 @@ def test_exported_layers_round_trip_as_no_change():
     desired = _width({**TOP, "layers": [{"layer": "Bottom Layer", "min": "0.1mm", "preferred": "0.25mm",
                                           "max": "0.4mm"}]})
     assert etch_board.same_rule(board, desired)
+
+
+def test_mil_board_layer_width_read_back_is_no_change():
+    # BATCH-FIX4E: Altium stores lengths in 1/10000 mil (2.54 nm, board_outline._NM_PER_INTERNAL); 0.4 mm is
+    # 157480 units, which read back as 399999 nm on a mil board. Both sides round to that unit before the compare.
+    board = _width({**TOP, "layers": [{"layer": "Bottom Layer", "min": "100000nm", "preferred": "250000nm",
+                                        "max": "399999nm"}]})
+    desired = _width({**TOP, "layers": [{"layer": "Bottom Layer", "min": "0.1mm", "preferred": "0.25mm",
+                                          "max": "0.4mm"}]})
+    assert etch_board.same_rule(board, desired)
+
+
+def test_mil_board_top_value_filling_a_layer_rounds_to_the_unit():
+    # BATCH-FIX4E: a layer field the book leaves out takes the top-level value (300000 nm, unrounded); the mil board
+    # reads that layer back as 299999 nm (118110 units). Both round to 1/10000 mil before the compare.
+    board = _width({**TOP, "max_nm": 299999, "layers": [{"layer": "Bottom Layer", "min": "100000nm",
+                                                         "preferred": "250000nm", "max": "299999nm"}]})
+    desired = _width({**TOP, "layers": [{"layer": "Bottom Layer", "min": "0.1mm", "preferred": "0.25mm"}]})
+    assert etch_board.same_rule(board, desired)
+
+
+def test_mil_board_layer_equal_to_the_unrounded_top_is_no_change():
+    board = _width({**TOP, "max_nm": 299999, "layers": [{"layer": "Bottom Layer", "max": "299999nm"}]})
+    assert etch_board.same_rule(board, _width(dict(TOP)))
+
+
+def test_one_internal_unit_off_is_a_change():
+    # 399997 nm is 157479 units, one unit below 0.4 mm: a real change, no tolerance beyond the unit rounding.
+    board = _width({**TOP, "layers": [{"layer": "Bottom Layer", "min": "100000nm", "preferred": "250000nm",
+                                        "max": "399997nm"}]})
+    desired = _width({**TOP, "layers": [{"layer": "Bottom Layer", "min": "0.1mm", "preferred": "0.25mm",
+                                          "max": "0.4mm"}]})
+    assert not etch_board.same_rule(board, desired)
 
 
 def test_dropping_layers_is_a_change():

@@ -95,7 +95,7 @@ def test_lifecycle_accepts_released_resource_hashes():
 
 def test_capability_declares_project_handle():
     caps = (ROOT / "src/etch_for_altium/etch_mcp_capabilities.py").read_text()
-    assert """'workspace.close_project': _d('write-host', {"path": "design-doc", "project_path": "design-doc", "project_handle": "handle"}),""" in caps
+    assert """'workspace.close_project': _d('write-host', {"project_path": "design-doc", "project_handle": "handle"}),""" in caps
 
 
 @needs_cli

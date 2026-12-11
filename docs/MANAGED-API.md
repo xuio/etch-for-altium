@@ -528,9 +528,10 @@ widen what a request may do.
   focused document. Modified documents are
   preserved unless `force_modified` is explicitly set; batch canaries use this
   action in `finally` blocks to keep long-lived VM memory bounded.
-- `workspace.close_project`: closes an explicit project (`path`, like the other
-  project actions; `project_path` stays as a deprecated alias, both naming different
-  projects is `PROJECT_PATH_ALIAS_CONFLICT`) through the typed
+- `workspace.close_project`: closes an explicit project (`project`, like
+  `workspace.open_project` and the `project.*` actions; `project_path` stays a
+  deprecated alias; or `project_handle` from `workspace.inspect`; neither is
+  `PROJECT_PATH_REQUIRED`) through the typed
   workspace API after its documents are closed and verifies that it disappeared
   from the native project inventory. Repeated project canaries use it to avoid
   retaining a new project object graph after every test run.

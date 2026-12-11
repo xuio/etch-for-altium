@@ -223,7 +223,6 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `POUR_OUTLINE_UNKNOWN` | no | none: board_margin() needs a header outline; declare the board outline first |
 | `POUR_OUTSIDE_OUTLINE` | no | none: a pour vertex lies outside the board outline; move it inside |
 | `POUR_PLAN_INVALID` | no | none: --pours takes the compiled <board>.pours.json (org.etch.pcb-pour-plan); recompile |
-| `PROJECT_PATH_ALIAS_CONFLICT` | no | none: path and project_path name different projects; pass one of them |
 | `QUANTITY_PRECISION` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |

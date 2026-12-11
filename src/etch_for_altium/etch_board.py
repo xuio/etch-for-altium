@@ -400,14 +400,24 @@ def _width_layer_key(name: str, stack: list | None) -> str:
     return name.strip().upper()
 
 
+def _on_grid(value: Any) -> Any:
+    """An nm length rounded to Altium's internal unit (1/10000 mil = 2.54 nm) as the host reads it back; other values
+    unchanged."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return coords_to_nm(nm_to_coords(value))
+    return value
+
+
 def _width_layers(props: dict, stack: list | None = None) -> dict:
     """A Width rule's ``layers`` as {LAYER NAME: (min, preferred, max) nm} (BATCH-FIX4): an absent field takes this
     side's top-level value, an entry equal to the top-level values is dropped (it changes nothing) and an empty map
-    drops the key, so the export's "<n>nm" entries and a book's mm entries compare equal. Unknown forms stay raw."""
+    drops the key, so the export's "<n>nm" entries and a book's mm entries compare equal. Unknown forms stay raw.
+    Every value is on Altium's grid (1/10000 mil = 2.54 nm, :func:`nm_to_coords`), the top-level ones too, so a
+    mil board's read-back (0.3 mm -> 299999 nm) and an unrounded nm value are one width (BATCH-FIX4E)."""
     layers = props.get("layers")
     if not isinstance(layers, list):
         return props
-    top = (props.get("min_nm"), props.get("preferred_nm"), props.get("max_nm"))
+    top = tuple(_on_grid(props.get(field)) for field in ("min_nm", "preferred_nm", "max_nm"))
     out: dict = {}
     try:
         for entry in layers:

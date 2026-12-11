@@ -65,7 +65,7 @@ internal static class CapabilityCatalog
         new("workspace.save_manually_edited_sheet", "workspace", "available", true, "Save an operator-edited sheet: One-time candidate-only native save of the operator-edited Top or Digital sheet with exact disk-hash preflight and byte-exact backup."),
         new("workspace.close_document", "workspace", "available", false, "Close one allowlisted document and verify it is evicted from the Altium client cache."),
         new("workspace.close_documents", "workspace", "available", false, "Close allowlisted stale or loaded project documents in one native call while preserving modified documents by default."),
-        new("workspace.close_project", "workspace", "available", true, "Close an explicit project (path, alias project_path, or project_handle from workspace.inspect for a project outside the work roots, never saved) through the native workspace and verify it is no longer loaded."),
+        new("workspace.close_project", "workspace", "available", true, "Close an explicit project (project, or project_handle from workspace.inspect for a project outside the work roots, never saved) through the native workspace and verify it is no longer loaded."),
         new("project.inspect", "project", "available", false, "Typed loaded-project document and variant inventory."),
         new("project.compile", "project", "available", false, "Compile a named project on Altium's main thread."),
         new("project.scaffold.plan", "project", "available", false, "Host-side hash-bound plan for a new-directory project scaffold; schematic paper size comes from policy and each PcbDoc requires explicit board-outline vertices; templates are optional and lengths may be written in mm."),

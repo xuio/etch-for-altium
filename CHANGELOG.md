@@ -10,8 +10,9 @@ which always share one version number.
   backup only after it counted a change and its `unchanged` reply has `backup: null`; a disk change on that path is
   `PLANES_NOOP_FILE_CHANGED` (no save, no rollback), during the save path `PLANES_INPUT_CHANGED_BEFORE_SAVE`; the ECO
   apply's `no-op` reply has `backup: null` too, its backup is taken right before the native ECO write (BATCH-FIX4).
-- `workspace.close_project` accepts `path` like the other project actions; `project_path` stays as an alias, and the
-  two naming different projects is `PROJECT_PATH_ALIAS_CONFLICT` (BATCH-FIX4).
+- `workspace.close_project` and `workspace.open_project` take `project` (the canonical name of the `project.*`
+  actions; `project_path` stays a deprecated alias); close_project takes `project` or `project_handle`, neither is
+  `PROJECT_PATH_REQUIRED`, and its schema no longer requires a path when a handle is given (BATCH-FIX4E).
 - The rules export writes a Width rule's per-layer values (`properties.layers`, each signal layer that differs from
   the first), not only the first layer's, and the board plan compares them, so export -> apply round-trips (BATCH-FIX4).
 - The board plan matches a Width rule's layer entries through the board's stackup (layer id), so `BOTTOMLAYER`,

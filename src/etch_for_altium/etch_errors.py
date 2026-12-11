@@ -253,8 +253,6 @@ CODES: dict[str, Entry] = {
     "DEVICE_SHEET_CHANGED": (False, "replan", ""),
     # BATCH-FIX4: the PcbDoc on disk changed during a planes apply before its first write: nothing saved; pull again
     "PLANES_INPUT_CHANGED_BEFORE_SAVE": (False, "replan", ""),
-    # BATCH-FIX4: workspace.close_project got path and project_path naming different projects
-    "PROJECT_PATH_ALIAS_CONFLICT": (False, None, "path and project_path name different projects; pass one of them"),
     "DEVICE_SHEET_HOST_PATH_UNMAPPED": (False, None, _FIX_INPUT),
     "DEVICE_SHEET_HOST_MAP_INVALID": (False, None, _FIX_INPUT),
     "USER_STEP": (False, None, _USER),
