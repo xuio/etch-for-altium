@@ -22,8 +22,8 @@ positional arguments:
     distance     Pad-to-pad straight distance and routed length over the net's copper
     pair         Two nets as a pair: coupled/uncoupled length, gap stats, loop area estimate
     reference    Adjacent-layer reference copper under a net's tracks and where it is interrupted
-    place-audit  Advisory placement audit: decoupling caps and passive sizes (exit 0 with
-                 findings)
+    place-audit  Advisory placement audit: decoupling, passive sizes, channels, escape (exit 0
+                 with findings)
 
 options:
   -h, --help     show this help message and exit
