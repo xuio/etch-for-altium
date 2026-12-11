@@ -154,6 +154,31 @@ class _Feas:
             for res in (doc.get("resources") if isinstance(doc, dict) and "resources" in doc else [doc]):
                 self.by_net.setdefault(res["net"], []).extend(res.get("members") or [])
         self.free_cache: dict[Any, str | None] = {}
+        self.nodes: dict[str, dict[str, Any] | None] = {}
+
+    def node(self, lab, net=None):
+        """An edge end (ROUTE-FEAS2): a pad label, a via of the edge's net by its copper label (``NET via K``) or a
+        free via site ``via@X,Y`` (mm; the net's via rule). Vias reach every signal layer (``Multi-Layer``)."""
+        if lab in self.field.pads:
+            return self.field.pads[lab]
+        if lab not in self.nodes:
+            hit = None
+            if lab.startswith("via@"):
+                try:
+                    x, y = (round(float(v) * NM) for v in lab[4:].split(","))
+                    hit = {"net": net, "layer": "Multi-Layer", "core": ("seg", (x, y), (x, y)), "label": lab}
+                except ValueError:
+                    hit = None
+            elif lab.rsplit(" ", 2)[-2:-1] == ["via"]:
+                hit = next((it for it in self.field.items if it["label"] == lab), None)
+            self.nodes[lab] = hit
+        n = self.nodes[lab]
+        if n is None or (net is not None and n.get("net") != net):
+            raise DesignError("ROUTE_FEAS_INPUT", f"edge end {lab}: not a pad, not a via of net {net} "
+                              "('NET via K' as in the copper) and not a via site via@X,Y (mm)")
+        if n.get("r") is None:
+            n["r"] = self.via_r(n["net"])
+        return n
 
     def width(self, net):
         return self.widths.get(net, DEFAULT_WIDTH_NM)
@@ -162,7 +187,7 @@ class _Feas:
         return self.vias.get(net, DEFAULT_VIA_NM) / 2
 
     def pad_layers(self, lab):
-        layer = self.field.pads[lab]["layer"]
+        layer = self.node(lab)["layer"]
         return list(self.layers) if layer == "Multi-Layer" else [layer]
 
     def blocked(self, p, q, net, layer, halfw):
@@ -289,7 +314,7 @@ class _Feas:
 
     # (c) per edge
     def edge_row(self, e):
-        net, A, B = e["net"], self.field.pads[e["from"]], self.field.pads[e["to"]]
+        net, A, B = e["net"], self.node(e["from"]), self.node(e["to"])
         a, b = _centre(A), _centre(B)
         halfw = self.width(net) / 2
         la, lb = self.pad_layers(e["from"]), self.pad_layers(e["to"])
@@ -309,7 +334,7 @@ class _Feas:
                 return None
             tail = _finish(p, b)
             return 0 if all(self.blocked(s, t, net, L, halfw) is None for s, t in zip(tail, tail[1:])) else None
-        smd = [lab for lab in (e["from"], e["to"]) if self.field.pads[lab]["layer"] != "Multi-Layer"]
+        smd = [lab for lab in (e["from"], e["to"]) if self.node(lab)["layer"] != "Multi-Layer"]
         found, hits, exhausted = self._search(a, net, la, box, goal, True, smd)
         if found:
             used = [s[0] for s in self.path]
@@ -329,13 +354,16 @@ class _Feas:
                    why=f"no path on {', '.join(self.layers)} with vias within {_mm(m)} mm of the edge box")
         cut = self._cut(a, b, net, la, box, goal, smd, hits, back)
         if cut:  # the net whose existing copper closes the edge: name the pieces a path would cross instead
-            out.update(wall=cut[1], wall_net=cut[0])
+            out.update(wall=cut[1], wall_nets=cut[0])
+            if len(cut[0]) == 1:
+                out["wall_net"] = cut[0][0]
         return out
 
     def _cut(self, a, b, net, starts, box, goal, smd, hits, back, k=4):
-        """(net, labels) of the first of the ``k`` most-hit nets whose routed copper (tracks, arcs, vias; never
-        pads or keepouts), once removed, lets the search reach the goal; ``labels`` = the pieces of that copper
-        the found path crosses (the wall that can move). None when no single net's copper opens the edge."""
+        """(nets, labels): the first of the ``k`` most-hit nets, else the first pair of them (a multi-net wall
+        such as two nets sharing a cut, ROUTE-FEAS2), whose routed copper (tracks, arcs, vias; never pads or
+        keepouts), once removed, lets the search reach the goal; ``labels`` = the pieces of that copper the found
+        path crosses (the wall that can move). None when no single net and no pair opens the edge."""
         f = self.field
         movable = {k_: it for k_, it in enumerate(f.items)
                    if it.get("net") and it["net"] != net and not it.get("keepout") and it["label"] not in f.pads
@@ -346,8 +374,9 @@ class _Feas:
             for lab, n in src.items():
                 if lab in net_of:
                     score[net_of[lab]] = score.get(net_of[lab], 0) + n
-        for cn in [n for n, _ in sorted(score.items(), key=lambda kv: (-kv[1], kv[0]))[:k]]:
-            gone = {k_ for k_, it in movable.items() if it["net"] == cn}
+        top = [n for n, _ in sorted(score.items(), key=lambda kv: (-kv[1], kv[0]))[:k]]
+        for cn in [(n,) for n in top] + [(n, m) for i, n in enumerate(top) for m in top[i + 1:]]:
+            gone = {k_ for k_, it in movable.items() if it["net"] in cn}
             cache, self.free_cache = self.free_cache, {}
             f.dead.update(gone)
             try:
@@ -372,13 +401,13 @@ class _Feas:
                 if lab and lab not in crossed:
                     crossed.append(lab)
             if crossed:
-                return cn, crossed
+                return sorted(cn), crossed
         return None
 
     # (a) gaps
     def gap_rows(self, edges, gap_max):
         f = self.field
-        lines = [(e, _centre(f.pads[e["from"]]), _centre(f.pads[e["to"]])) for e in edges]
+        lines = [(e, _centre(self.node(e["from"])), _centre(self.node(e["to"]))) for e in edges]
         if not lines:
             return []
         gmax = max(f.gaps.values(), default=f.default)
@@ -460,17 +489,18 @@ def route_feasibility(context: dict[str, Any], copper: Iterable[dict[str, Any]] 
         for e in edges:
             net, a, b = e
             for lab in (a, b):
-                if lab not in fz.field.pads:
+                if lab not in fz.field.pads and not (lab.startswith("via@") or " via " in lab):
                     raise DesignError("ROUTE_FEAS_INPUT", f"edge {net} {a}-{b}: no pad {lab} in the context")
+                fz.node(lab, None if lab in fz.field.pads else net)
             a, b = sorted((a, b))
             todo.append({"net": net, "from": a, "to": b,
-                         "length_mm": _mm(math.dist(_centre(fz.field.pads[a]), _centre(fz.field.pads[b])))})
+                         "length_mm": _mm(math.dist(_centre(fz.node(a)), _centre(fz.node(b))))})
         todo = sorted(todo, key=lambda e: (e["net"], e["from"], e["to"]))
     todo = [e for e in todo if e["net"] not in skip and (keep is None or e["net"] in keep)]
     island_via = {}
     for e in todo:
         for lab in (e["from"], e["to"]):
-            if lab not in island_via:
+            if lab in fz.field.pads and lab not in island_via:
                 island_via[lab] = _pad_has_via(fz, lab)
     edge_rows = [fz.edge_row(e) for e in todo]
     escapes = [fz.escape_row(lab, island_via[lab]) for lab in sorted(island_via)]
@@ -517,6 +547,8 @@ def feasibility_text(rep: dict[str, Any]) -> str:
     for r in rep["edges"]:
         v = {True: "yes", False: "NO", None: "?"}[r["possible"]]
         tail = f" wall: {', '.join(r['wall'])}" if r.get("wall") else ""
+        if r.get("wall_nets"):
+            tail += f" (wall net{'s' if len(r['wall_nets']) > 1 else ''} {'+'.join(r['wall_nets'])})"
         out.append(f"  edge {r['net']} {r['from']}-{r['to']} {r['length_mm']}mm: {v}{tail}")
     for r in rep["escapes"]:
         if not r["ok"]:
@@ -527,4 +559,216 @@ def feasibility_text(rep: dict[str, Any]) -> str:
     return "\n".join(out)
 
 
-__all__ = ["route_feasibility", "feasibility_text"]
+
+# ---------------------------------------------------------------- placement what-if (ROUTE-FEAS2, H223 part 2)
+WHATIF_SCHEMA = "org.etch.placement-whatif"
+DEFAULT_CROSSING_MM = 2.0  # one ratsnest crossing scores like 2 mm of ratsnest length
+
+
+def _ref(lab: str) -> str:
+    return lab.split(".", 1)[0]
+
+
+def _whatif_input(msg: str) -> DesignError:
+    return DesignError("ROUTE_WHATIF_INPUT", msg)
+
+
+def _moves(moves: Iterable[Any], refs: set[str]) -> list[dict[str, Any]]:
+    out = []
+    for mv in moves:
+        if not isinstance(mv, dict) or not isinstance(mv.get("ref"), str):
+            raise _whatif_input(f"move {mv!r}: expected {{'ref': 'U1', 'dx_mm': 0, 'dy_mm': 0, 'rotate': 0}}")
+        if mv["ref"] not in refs:
+            raise _whatif_input(f"move {mv['ref']}: no pad of that part in the context")
+        try:
+            out.append({"ref": mv["ref"], "dx_mm": float(mv.get("dx_mm") or 0), "dy_mm": float(mv.get("dy_mm") or 0),
+                        "rotate": float(mv.get("rotate") or 0) % 360})
+        except (TypeError, ValueError) as exc:
+            raise _whatif_input(f"move {mv['ref']}: dx_mm, dy_mm and rotate must be numbers ({exc})") from None
+    return out
+
+
+def _moved(ctx: dict[str, Any], moves: list[dict[str, Any]]) -> dict[str, Any]:
+    """A copy of the context with each move applied to its part's pads: rotate (degrees, counter-clockwise) about
+    the centre of the part's pad box, then offset. The input is never touched."""
+    out = dict(ctx)
+    pads = ctx["pads"]
+    ix = {c: i for i, c in enumerate(pads["columns"])}
+    rows = [list(r) for r in pads["rows"]]
+    for mv in moves:
+        mine = [r for r in rows if _ref(r[ix["pad"]]) == mv["ref"]]
+        xs, ys = [float(r[ix["x"]]) for r in mine], [float(r[ix["y"]]) for r in mine]
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        t = math.radians(mv["rotate"])
+        c, s = round(math.cos(t), 12), round(math.sin(t), 12)
+        for r in mine:
+            x, y = float(r[ix["x"]]) - cx, float(r[ix["y"]]) - cy
+            r[ix["x"]] = round(cx + mv["dx_mm"] + x * c - y * s, 6)
+            r[ix["y"]] = round(cy + mv["dy_mm"] + x * s + y * c, 6)
+            if "rotation" in ix:
+                r[ix["rotation"]] = round((float(r[ix["rotation"]] or 0) + mv["rotate"]) % 360, 6)
+    out["pads"] = dict(pads, rows=rows)
+    return out
+
+
+def _state(ctx, copper, keep, skip, crossing_nm):
+    """Ratsnest of one placement: open edges (the copper stays where it is: a moved pad leaves its copper behind),
+    total length, crossings between lines of different nets, score = length + crossings x crossing cost."""
+    fz = _Feas(ctx, copper, NM // 10, 0, 0, 0)
+    edges = [e for e in _open_edges(fz.field, fz.by_net, keep) if e["net"] not in skip]
+    lines = [(e["net"], _centre(fz.field.pads[e["from"]]), _centre(fz.field.pads[e["to"]])) for e in edges]
+    crossings = sum(1 for i, (n, a, b) in enumerate(lines) for m, c, d in lines[i + 1:]
+                    if n != m and _crosses(a, b, c, d))
+    length = sum(math.dist(a, b) for _, a, b in lines)
+    return fz, lines, {"edges": len(lines), "length_mm": _mm(length), "crossings": crossings,
+                       "score": _mm(length + crossings * crossing_nm)}
+
+
+def _seg_box(a, b, box) -> bool:
+    """Liang-Barsky: does segment a-b touch the closed box (l, b, r, t)?"""
+    t0, t1 = 0.0, 1.0
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    for p, q in ((-dx, a[0] - box[0]), (dx, box[2] - a[0]), (-dy, a[1] - box[1]), (dy, box[3] - a[1])):
+        if p == 0:
+            if q < 0:
+                return False
+        else:
+            r = q / p
+            if p < 0:
+                t0 = max(t0, r)
+            else:
+                t1 = min(t1, r)
+            if t0 > t1:
+                return False
+    return True
+
+
+def _congestion(lines, cell, origin, top):
+    """Cells of ``cell`` size anchored at ``origin`` with the number of ratsnest lines through each (and their
+    nets), busiest first, then by y, x; at most ``top`` cells."""
+    count: dict[tuple[int, int], set] = {}
+    for k, (net, a, b) in enumerate(lines):
+        i0, i1 = sorted(math.floor((v - origin[0]) / cell) for v in (a[0], b[0]))
+        j0, j1 = sorted(math.floor((v - origin[1]) / cell) for v in (a[1], b[1]))
+        for i in range(i0, i1 + 1):
+            for j in range(j0, j1 + 1):
+                x, y = origin[0] + i * cell, origin[1] + j * cell
+                if _seg_box(a, b, (x, y, x + cell, y + cell)):
+                    count.setdefault((i, j), set()).add((k, net))
+    rows = sorted(count.items(), key=lambda kv: (-len(kv[1]), kv[0][1], kv[0][0]))[:top]
+    return [{"at_mm": [_mm(origin[0] + i * cell), _mm(origin[1] + j * cell)], "count": len(v),
+             "nets": sorted({n for _, n in v})} for (i, j), v in rows]
+
+
+def _overlaps(fz: _Feas, ref: str) -> list[dict[str, Any]]:
+    """Pads of the moved part that touch another part's pad on a shared layer, or whose centre left the board."""
+    f, out = fz.field, []
+    mine = sorted(lab for lab in f.pads if _ref(lab) == ref)
+    for lab in mine:
+        p = f.pads[lab]
+        c = _centre(p)
+        if f.bounds and not (f.bounds[0] <= c[0] <= f.bounds[2] and f.bounds[1] <= c[1] <= f.bounds[3]):
+            out.append({"pad": lab, "with": "board outline", "code": "ROUTE_WHATIF_OVERLAP"})
+        for other, q in sorted(f.pads.items()):
+            if _ref(other) == ref or not (p["layer"] == q["layer"] or "Multi-Layer" in (p["layer"], q["layer"])):
+                continue
+            if copper_check._gap(dict(p, label=lab), dict(q, label=other))[0] <= 0:
+                out.append({"pad": lab, "with": other, "code": "ROUTE_WHATIF_OVERLAP"})
+    return out
+
+
+def _delta(before, after):
+    d = {k: _mm(round((after[k] - before[k]) * NM)) for k in ("length_mm", "score")}
+    d.update(edges=after["edges"] - before["edges"], crossings=after["crossings"] - before["crossings"])
+    code = "ROUTE_WHATIF_GAIN" if d["score"] < -0.001 else "ROUTE_WHATIF_LOSS" if d["score"] > 0.001 \
+        else "ROUTE_WHATIF_NEUTRAL"
+    return d, code
+
+
+def placement_whatif(context: dict[str, Any], copper: Iterable[dict[str, Any]] = (), *,
+                     moves: Iterable[dict[str, Any]] = (), nets: Iterable[str] | None = None,
+                     skip_nets: Iterable[str] = (), cell: Any = "2mm", crossing: Any = None, top: int = 20,
+                     hint: bool = True) -> dict[str, Any]:
+    """Placement what-if (owner H223 part 2): for each model-proposed move ``{"ref", "dx_mm", "dy_mm", "rotate"}``
+    of one part, the ratsnest (open edges as in ``route_feasibility``) before / after: length, crossings between
+    lines of different nets, a score (length + crossings x ``crossing``, default 2 mm; lower is better), the deltas
+    with an advisory code (``ROUTE_WHATIF_GAIN`` / ``_LOSS`` / ``_NEUTRAL``), pads that land on another part or off
+    the board (``ROUTE_WHATIF_OVERLAP``) and a best-of-4 rotation hint at the proposed spot (``hint_only``: it is
+    never applied). ``congestion``: ratsnest lines per ``cell`` before (and after all moves together). Nothing is
+    moved and nothing is chosen: no optimiser picks a placement. The copper stays where it is (a moved pad leaves
+    its copper, whose nets then show more open edges); leave ``copper`` out for a pads-only ratsnest.
+    ``DesignError`` ``ROUTE_WHATIF_INPUT`` only for bad input."""
+    from .route import length
+    ctx = context.get("result", context) if isinstance(context, dict) else None
+    if not isinstance(ctx, dict) or not isinstance(ctx.get("pads"), dict) or "columns" not in ctx["pads"]:
+        raise _whatif_input("placement_whatif needs a pcb.routing.context reply (pads, layers, rules, outline)")
+    copper = list(copper)
+    keep, skip = (None if nets is None else set(nets)), set(skip_nets)
+    xnm = (length(crossing, "crossing") if crossing is not None else round(DEFAULT_CROSSING_MM * NM))
+    cnm = length(cell, "cell")
+    if cnm <= 0:
+        raise _whatif_input("cell must be > 0")
+    refs = {_ref(r["pad"]) for r in _rows(ctx["pads"])}
+    todo = _moves(moves, refs)
+    fz0, lines0, before = _state(ctx, copper, keep, skip, xnm)
+    origin = fz0.field.bounds[:2] if fz0.field.bounds else (0, 0)
+
+    def after(mvs):
+        return _state(_moved(ctx, mvs), copper, keep, skip, xnm)
+    rows = []
+    for mv in todo:
+        fz, _, st = after([mv])
+        d, code = _delta(before, st)
+        row = dict(mv, after=st, delta=d, code=code, overlaps=_overlaps(fz, mv["ref"]))
+        if hint:
+            scores = []
+            for extra in (0, 90, 180, 270):
+                rot = (mv["rotate"] + extra) % 360
+                s = st if extra == 0 else after([dict(mv, rotate=rot)])[2]
+                scores.append({"rotate": rot, "score": s["score"], "crossings": s["crossings"],
+                               "length_mm": s["length_mm"]})
+            best = min(scores, key=lambda r: (r["score"], (r["rotate"] - mv["rotate"]) % 360))
+            row["rotation_hint"] = dict(best, hint_only=True, scores=scores)
+        rows.append(row)
+    congestion = {"cell_mm": _mm(cnm), "before": _congestion(lines0, cnm, origin, top)}
+    out = {"schema": WHATIF_SCHEMA, "advisory": True, "before": before, "moves": rows,
+           "crossing_mm": _mm(xnm), "congestion": congestion}
+    if todo:
+        _, lines1, st = after(todo)
+        congestion["after"] = _congestion(lines1, cnm, origin, top)
+        if len(todo) > 1:
+            d, code = _delta(before, st)
+            out["combined"] = {"after": st, "delta": d, "code": code}
+    out["report_sha256"] = hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()
+    out["text"] = whatif_text(out)
+    return out
+
+
+def whatif_text(rep: dict[str, Any]) -> str:
+    """Short fixed-order text table of a what-if report."""
+    b = rep["before"]
+    out = [f"placement what-if (advisory): {b['edges']} open edges, {b['length_mm']}mm ratsnest, "
+           f"{b['crossings']} crossings, score {b['score']} (crossing = {rep['crossing_mm']}mm)"]
+    for m in rep["moves"]:
+        d, a = m["delta"], m["after"]
+        line = (f"  move {m['ref']} dx {m['dx_mm']} dy {m['dy_mm']} rot {m['rotate']:g}: length {d['length_mm']:+}mm, "
+                f"crossings {d['crossings']:+} ({a['crossings']}), score {d['score']:+} {m['code'][14:]}")
+        h = m.get("rotation_hint")
+        if h and h["rotate"] != m["rotate"]:
+            line += f"; hint rot {h['rotate']:g} score {h['score']} ({h['crossings']} crossings)"
+        out.append(line)
+        for o in m["overlaps"]:
+            out.append(f"    overlap {o['pad']} on {o['with']}")
+    if "combined" in rep:
+        c = rep["combined"]
+        out.append(f"  all moves: score {c['delta']['score']:+}, crossings {c['delta']['crossings']:+} "
+                   f"{c['code'][14:]}")
+    cg = rep["congestion"]
+    for key in ("before", "after"):
+        if cg.get(key):
+            cells = ", ".join(f"({c['at_mm'][0]},{c['at_mm'][1]})={c['count']}" for c in cg[key][:8])
+            out.append(f"  congestion {key} ({cg['cell_mm']}mm cells, busiest): {cells}")
+    return "\n".join(out)
+
+
+__all__ = ["route_feasibility", "feasibility_text", "placement_whatif", "whatif_text"]
