@@ -39,7 +39,7 @@ def test_pcb_drc_result_shape_and_ordering():
     for field in ["drc_passed = passed && collisionPassed != false", "native_pass_result = passed", "main_pass = new", "checked_kinds = census.batch_rule_kinds",
                   "component_clearance_in_batch =", "truncated = violations.Length >= effectiveMax", "options_census = census", "collision,"]:
         assert field in RUN_DRC, field
-    # prior markers cleared → census → collision pass → main pass (its markers stay for design.show); the passes are
+    # prior markers cleared (remove-only, REMOVE-RESET2D) → census → collision pass → main pass (its markers stay for design.show); the passes are
     # local functions, called in that order (a main pass that covered kind 24 replaces the separate pass, see
     # test_etch_pipe.py; its fallback clears again and runs both in the same order).
     order = [RUN_DRC.index("clearedPriorViolationCount = ClearTransientViolations(path);"), RUN_DRC.index("PcbCollisionActions.Census(PcbCollisionActions.Options(board))"),

@@ -122,7 +122,7 @@ def test_pre_save_clear_counts_removed_objects_and_warns_on_remaining():
 
 def test_maintenance_reset_error_markers_uses_the_native_reset_only():
     # SAVEREOPEN1C: RemovePCBObject on a large DRC's violations followed by PCB:ResetAllErrorMarkers faulted in ADVPCB
-    # (SAVEREOPEN1B); the maintenance action shares PcbActions.ResetViolations with DrcRows and PcbPreSave.Clear.
+    # (SAVEREOPEN1B); the maintenance action runs no DRC and keeps PcbActions.ResetViolations (DrcRows removes only, REMOVE-RESET2E).
     text = (PLUGIN / "PcbAdvancedActions.cs").read_text(encoding="utf-8")
     start = text.index('else if (operation == "reset-error-markers")')
     block = text[start:text.index("else", start + 40)]

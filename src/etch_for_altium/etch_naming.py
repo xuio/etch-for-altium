@@ -30,8 +30,10 @@ VERB_SYNONYMS = {
 }
 
 #: Old param spelling -> canonical param (per action, only where the action has no param of that name yet).
+#: ``plan_hash`` is not here: where an action declares it (design.pcb.copper.apply, release.run) it is the action's
+#: own param (the host's echo of the plan), not an old spelling of ``if_hash``.
 PARAM_RENAMES = {
-    "project_path": "project", "output_directory": "out_dir", "expected_plan_hash": "if_hash", "plan_hash": "if_hash",
+    "project_path": "project", "output_directory": "out_dir", "expected_plan_hash": "if_hash",
     "document_path": "path", "pcb_path": "path", "board_path": "path",
 }
 #: Any other ``<role>_directory`` becomes ``<role>_dir``.

@@ -21,7 +21,7 @@ internal static class PcbCopperApplyActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         // One param list for both modes: write (plan_hash, nets, ...) and rollback (rollback_backup, restore_sha256).
-        JsonFields.Only(parameters, "design.pcb.copper.apply params", "path", "expected_sha256", "plan_hash", "grid_nm", "nets", "drc", "drc_allowed_new", "drc_mode", "drc_accepted", "rollback_backup", "restore_sha256", "preflight");
+        JsonFields.Only(parameters, "design.pcb.copper.apply params", "path", "expected_sha256", "plan_hash", "nets_hash", "grid_nm", "nets", "drc", "drc_allowed_new", "drc_mode", "drc_accepted", "rollback_backup", "restore_sha256", "preflight", "fault_after");
         if (JsonFields.Bool(parameters, "preflight", false))
         {
             // Allowed-path + candidate rule only: no document lookup or open, no hash, no write. The host runs this
@@ -54,12 +54,24 @@ internal static class PcbCopperApplyActions
             throw new ApiException(400, "COPPER_DRC_MODE_INVALID", drcMode);
         if (drcMode == "report" && parameters.TryGetProperty("drc_allowed_new", out _))
             throw new ApiException(400, "COPPER_DRC_MODE_CONFLICT", "drc_allowed_new applies to drc_mode gate only");
+        // REMOVE-RESET2 rollback canary: "drc" throws after the after-pass guard DRC (written, saved, reopened, DRC
+        // markers reset), so the byte-exact rollback runs on a board that just had a full DRC pass. Needs drc true.
+        var fault = JsonFields.String(parameters, "fault_after");
+        if (fault is not null && (fault != "drc" || !checkDrc))
+            throw new ApiException(400, "COPPER_FAULT_AFTER_INVALID", "fault_after accepts only \"drc\" (rollback canary) and needs drc true.", new { fault_after = fault, drc = checkDrc });
         var accepted = AcceptedEntries(parameters);
         var specs = PcbTopologyActions.Array(parameters, "nets");
         if (specs.Length == 0)
             throw new ApiException(400, "COPPER_NETS_REQUIRED", "nets");
+        // COPPER-PLANHASH1 (H215): recompute the wire-nets hash (host copper_apply.nets_hash, DesignMerkle canonical form)
+        // from the nets received and refuse a mismatch before the board is opened, so no write can follow.
+        var netsHash = PcbTopologyActions.Required(parameters, "nets_hash");
+        var (actualNetsHash, netsHashCode) = Etch.ProviderData.CopperNetsHash.Check(parameters.GetProperty("nets"), netsHash);
+        if (netsHashCode is not null)
+            throw new ApiException(409, "COPPER_PLAN_HASH_MISMATCH", "nets_hash does not match the nets received; nothing was written.", new { nets_hash = netsHash, actual_nets_hash = actualNetsHash, plan_hash = planHash });
+        var expectedSha256 = PcbTopologyActions.Required(parameters, "expected_sha256");
         var context = PcbTopologyActions.Open(client, parameters, true);
-        PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
+        PcbTopologyActions.GuardHash(context.Path, expectedSha256);
         var nets = PcbTopologyActions.Nets(context.Board);
         var objects = PcbTopologyActions.Objects(context.Board);
         var plans = new List<(string Net, PCB.IPCB_Primitive[] Remove, JsonElement[] Add, int Before)>();
@@ -174,11 +186,14 @@ internal static class PcbCopperApplyActions
                     throw new ApiException(422, "COPPER_DRC_REGRESSION", delta.Capped ? RouteApplyGuard.RefusalMessage(delta, allowedNew, "written copper", max)
                         : $"The written copper adds {delta.Added.Count} DRC violation(s) (allowed {allowedNew}); the original was restored.", new { drc });
             }
+            if (fault == "drc")
+                throw new ApiException(500, "INJECTED_FAULT", "Deliberate design.pcb.copper.apply rollback fault after the after-pass guard DRC.");
             return new
             {
                 status = "written",
                 path = context.Path,
                 plan_hash = planHash,
+                nets_hash = actualNetsHash,
                 backup,
                 input_sha256 = input,
                 output_sha256 = PcbTopologyActions.Hash(context.Path),
@@ -188,7 +203,7 @@ internal static class PcbCopperApplyActions
                 authority = "AD26 typed track/arc/via factories on the plan's nets; safe-save close/reopen readback; byte-exact rollback"
             };
         }
-        catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "COPPER_APPLY_ROLLED_BACK"); throw; }
+        catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "COPPER_APPLY_ROLLED_BACK", expectedSha256); throw; }
     }
 
     /// <summary>Restore the write's backup when the host-side normalized readback differs from desired: the file must

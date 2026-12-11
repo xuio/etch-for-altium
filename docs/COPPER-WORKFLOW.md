@@ -41,6 +41,10 @@ Integrity failures roll back in both modes, byte-exact from the sidecar backup: 
 (`COPPER_APPLY_VERIFY_FAILED`, with the missing/extra/changed members), stale inputs (`PLAN_STALE`, nothing
 written), a native error, an unknown dialog or a hard stop.
 
+The native write recomputes `nets_hash` (canonical hash of the nets it received, `copper_apply.nets_hash`) and
+refuses a mismatch with `COPPER_PLAN_HASH_MISMATCH` (409) before the board is opened. The rollback block echoes
+`expected_sha256` and states `byte_exact` (restored disk sha == expected).
+
 ### Partial apply (`--partial` / `partial: true`, H182)
 
 Off by default; without it any failure rolls back the whole write as above. With it, a failure that names one net
