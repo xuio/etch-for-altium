@@ -12,6 +12,9 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- `design.pcb.apply` renames a polygon pour in place: an `update` op now finds the native polygon by its observed
+  (pre-apply) name and only a `create` uses the declared name (`PolygonApplyTarget`). Before, a rename created a
+  second polygon with the same outline beside the old one, and the next plan showed a remove + adopt pair.
 - The embedded build stamps (`Etch.NativeBuildStamp.txt`, `Etch.ReOverlay.Stamp.txt`) are written with LF on every
   OS (`EtchWriteLfFile`, `EtchLfFile.targets`): `WriteLinesToFile` wrote CRLF on Windows, so the same commit and
   toolchain gave a different plugin and worker hash on the VM than on a Mac (16 B in the resources; DET-BUILD4).
