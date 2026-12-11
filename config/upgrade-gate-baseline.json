@@ -1579,7 +1579,7 @@
       },
       {
         "action": "pcb.inspect",
-        "description": "Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for pcb.board_shape.apply, with board_outline_warnings naming a self-touching vertex), physical bounds, layer stack, rules and controlled-impedance state.",
+        "description": "Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for pcb.board_shape.apply, with board_outline_warnings naming a self-touching vertex), physical bounds, layer stack, rules (Differential Pairs Routing width/gap per signal layer and max uncoupled length) and controlled-impedance state.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -1859,7 +1859,7 @@
       },
       {
         "action": "pcb.routing.quality",
-        "description": "Read-only routing quality report as raw metrics per net, net class and region (no single score): routed length against the Manhattan pad tree, vias, corners (90-degree, acute), stubs, neck-downs, widths outside the width rule, unrouted connections, and per differential pair length skew, coupled length and gaps; returns the rule values used.",
+        "description": "Read-only routing quality report as raw metrics per net, net class and region (no single score): routed length against the Manhattan pad tree, vias, corners (90-degree, acute), stubs, neck-downs, widths outside the width rule, unrouted connections, and per differential pair Altium's native routed lengths and skew (plus track-sum lengths and skew), coupled length and gaps; returns the rule values used (Differential Pairs Routing width/gap per signal layer).",
         "family": "routing",
         "maturity": "available",
         "mutating": false
@@ -3118,7 +3118,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:bde49ebd97e618d0e460c4c52718f996e5bb2126a9c449389158b2bebb772c74",
+    "content_hash": "sha256:5e6ac058c10522e68507775625403a9ee14d2a49e5a3ec19b2a52629b7dc9fd6",
     "host_sha256": "sha256:1609405a60da6024d1695d5c08135d6aa8ad6435afb804119261fedb1f5fe1e5",
     "native_modules": [
       {
@@ -3177,12 +3177,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:7751e01f6c590ef69a076ba0e6ccfbc1edf0badcda46bdd4c04d86e78dde980a",
+    "provider_data_sha256": "sha256:9b100aede4a2fc79b95d3b81e27c7956f77bf6c25d23dcad00a62d649face694",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:72d88f9c28e5f4f7542513938664c62cf8702d1471be1392efcf8632948b8474"
+    "worker_sha256": "sha256:ba551eeb66101e9f29eac38a75eded97089f728350cafdbee0ce9927b1c75eee"
   },
-  "provider_fingerprint": "sha256:bde49ebd97e618d0e460c4c52718f996e5bb2126a9c449389158b2bebb772c74",
+  "provider_fingerprint": "sha256:5e6ac058c10522e68507775625403a9ee14d2a49e5a3ec19b2a52629b7dc9fd6",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
