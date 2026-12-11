@@ -2132,7 +2132,7 @@
       },
       {
         "action": "project.compile_incremental",
-        "description": "Compile changed native documents and prove equivalence against an optional full Altium compile. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full.",
+        "description": "Compile the native documents changed since a previous project.snapshot (previous_snapshot_path, required: there is no baseline run) and prove equivalence against an optional full Altium compile. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full.",
         "family": "project",
         "maturity": "available",
         "mutating": false
