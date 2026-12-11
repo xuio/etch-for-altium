@@ -542,3 +542,55 @@ def test_partial_all_clean_is_applied_with_empty_failed_nets(tmp_path):
     bridge, desired, last, p = partial_setup(tmp_path)
     receipt, state = run_partial(tmp_path, bridge, desired, last, p)
     assert receipt["status"] == "applied" and receipt["failed_nets"] == [] and len(receipt["nets"]) == 3
+
+
+U1_AT = {"part": "U1", "at_nm": [1000, 2000], "rotation_udeg": 0, "side": "top",
+         "pads": [{"pad": "a1", "net": "A"}, {"pad": "a2", "net": "Z"}]}
+R9_AT = {"part": "R9", "at_nm": [5000, 0], "rotation_udeg": 90000000, "side": "top", "pads": [{"pad": "1", "net": "Q"}]}
+
+
+class PlacedBridge(FakeBridge):
+    """MOVEPADS3: a host whose scoped pull carries copper_components (PcbMirrorActions.CopperComponents)."""
+
+    def __init__(self, board, components):
+        super().__init__(board); self.components = components
+
+    def call(self, action, params):
+        reply = super().call(action, params)
+        if action == "design.pcb.pull":
+            reply["copper_components"] = copy.deepcopy(self.components)
+        return reply
+
+
+def test_apply_writes_state_components_and_the_next_plan_derives_moved_pads(tmp_path):
+    bridge, desired, last, p = setup(tmp_path, DESIRED)
+    bridge = PlacedBridge(BOARD, [R9_AT, U1_AT])
+    state = tmp_path / "state.json"
+    copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, last_applied=last,
+                       state_path=str(state), work_dir=str(tmp_path / "w"))
+    saved = json.loads(state.read_text())
+    assert saved["components"] == [U1_AT]          # only parts with a pad on a managed net (R9 sits on Q only)
+    assert saved["plan_hash"] == p["plan_hash"]    # the section is outside the plan hash
+    # a simulated place moves U1: the next scoped pull carries the new placement, the plan derives the moved pads
+    moved = {**U1_AT, "at_nm": [1500, 2000]}
+    actual = {"copper": {**resources(bridge.board), "components": [moved]}}
+    nxt = plan(desired, actual, saved)
+    assert nxt["moved_pads"] == {"source": "derived", "moved_parts": ["U1"]} and nxt["applicable"]
+    assert nxt["plan_hash"] == plan(desired, resources(bridge.board), saved, moved_pads=[])["plan_hash"]
+    # unmoved: derived, nothing moved
+    assert plan(desired, {"copper": {**resources(bridge.board), "components": [U1_AT]}}, saved)["moved_pads"]["moved_parts"] == []
+    # host pad names are lower case: a desired pad_nets row "A1" matches the board pad "a1" (no false disagreement)
+    adopted, disagree = copper_ir._board_wins([{"part": "U1", "pad": "a1", "net": "A"}],
+                                               {"resources": [], "pad_nets": [{"part": "U1", "pad": "A1", "net": "A"}]})
+    assert adopted == {address("A"): [{"part": "U1", "pad": "a1", "net": "A"}]} and disagree == {}
+
+
+def test_old_host_writes_no_state_components_and_the_plan_names_the_gap(tmp_path):
+    bridge, desired, last, p = setup(tmp_path, DESIRED)
+    state = tmp_path / "state.json"
+    copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, last_applied=last,
+                       state_path=str(state), work_dir=str(tmp_path / "w"))
+    saved = json.loads(state.read_text())
+    assert "components" not in saved
+    nxt = plan(desired, {"copper": {**resources(bridge.board), "components": [U1_AT]}}, saved)
+    assert nxt["moved_pads"] == {"source": "none", "missing": ["prior_state.components"]}

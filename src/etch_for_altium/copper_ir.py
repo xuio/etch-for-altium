@@ -503,12 +503,14 @@ def _board_wins(moved_pads: Any, desired: Any) -> tuple[dict[str, list[dict[str,
     """H255: (address -> adopted pad rows, address -> disagreeing pad rows). After a place, the pads of a moved part
     carry the board's nets; a drift on such a net (the place re-cut or re-joined copper there) is the board's own
     change, so the board wins without --resolve. A desired ``pad_nets`` row that names another net for a moved pad
-    is a real disagreement: both nets keep their conflict."""
+    is a real disagreement: both nets keep their conflict. Pads match case-insensitively (MOVEPADS3: the host's
+    derived pad names come lower case from the bundle's endpoint addresses)."""
     board = _pad_rows(moved_pads, "moved-pads", "moved_pads")
-    want = {(r["part"], r["pad"]): r["net"] for r in _pad_rows(stored_form(desired, "desired"), "desired", "pad_nets")}
+    want = {(r["part"], r["pad"].casefold()): r["net"]
+            for r in _pad_rows(stored_form(desired, "desired"), "desired", "pad_nets")}
     adopted: dict[str, list[dict[str, str]]] = {}; disagree: dict[str, list[dict[str, Any]]] = {}
     for row in board:
-        named = want.get((row["part"], row["pad"]))
+        named = want.get((row["part"], row["pad"].casefold()))
         if named is not None and named != row["net"]:
             item = {"part": row["part"], "pad": row["pad"], "board_net": row["net"], "desired_net": named}
             for net in {row["net"], named} - {""}:

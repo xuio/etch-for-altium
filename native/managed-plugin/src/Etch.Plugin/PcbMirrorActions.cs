@@ -220,9 +220,60 @@ internal static class PcbMirrorActions
         }
         node["copper_scope"] = "pcb.copper";
         node["copper_routes"] = rows;
+        node["copper_components"] = CopperComponents(collections, select);
         node["copper_missing"] = new JsonArray(select.Where(name => !found.Contains(name)).OrderBy(name => name, StringComparer.Ordinal)
             .Select(name => (JsonNode?)JsonValue.Create(name)).ToArray());
         return node;
+    }
+
+    // MOVEPADS3 (H255): placement + pad nets of every part that owns a pad on a selected net (all nets for the whole
+    // pcb.copper scope), from the verified bundle: plan-copper compares them with the copper state to derive moved
+    // parts. Pad names come from the endpoint address (escaped, lower case): plan-copper matches pads case-insensitively.
+    internal static JsonArray CopperComponents(JsonObject collections, HashSet<string> select)
+    {
+        var parts = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var component in collections["components"]?.AsArray() ?? new JsonArray())
+        {
+            if (component?["address"]?.GetValue<string>() is string componentAddress && component["spec"] is JsonObject spec)
+                parts[componentAddress] = spec;
+        }
+        var pads = new Dictionary<string, List<(string Pad, string Net)>>(StringComparer.Ordinal);
+        var wanted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var net in collections["nets"]?.AsArray() ?? new JsonArray())
+        {
+            var netName = net?["spec"]?["net_name"]?.GetValue<string>() ?? "";
+            foreach (var endpoint in net?["spec"]?["endpoint_addresses"]?.AsArray() ?? new JsonArray())
+            {
+                var text = endpoint?.GetValue<string>() ?? "";
+                var cut = text.LastIndexOf("/pad/", StringComparison.Ordinal);
+                if (cut <= 0 || !parts.ContainsKey(text[..cut]))
+                    continue;
+                var owner = text[..cut];
+                if (!pads.TryGetValue(owner, out var list))
+                    pads[owner] = list = [];
+                list.Add((Uri.UnescapeDataString(text[(cut + "/pad/".Length)..].Replace("~", "%", StringComparison.Ordinal)), netName));
+                if (select.Count == 0 || select.Contains(netName))
+                    wanted.Add(owner);
+            }
+        }
+        var rows = new List<JsonObject>();
+        foreach (var owner in wanted)
+        {
+            var spec = parts[owner];
+            var part = spec["designator"]?.GetValue<string>() ?? "";
+            if (part.Length == 0)
+                continue;
+            rows.Add(new JsonObject
+            {
+                ["part"] = part,
+                ["at_nm"] = spec["at_nm"]?.DeepClone(),
+                ["rotation_udeg"] = spec["rotation_udeg"]?.DeepClone(),
+                ["side"] = spec["side"]?.DeepClone(),
+                ["pads"] = new JsonArray(pads[owner].OrderBy(item => item.Pad, StringComparer.Ordinal).ThenBy(item => item.Net, StringComparer.Ordinal)
+                    .Select(item => (JsonNode?)new JsonObject { ["pad"] = item.Pad, ["net"] = item.Net }).ToArray())
+            });
+        }
+        return new JsonArray(rows.OrderBy(row => row["part"]!.GetValue<string>(), StringComparer.Ordinal).Select(row => (JsonNode?)row).ToArray());
     }
 
     private static JsonObject Snapshot(string path, PCB.IPCB_Board board, string nativeHash)

@@ -188,7 +188,11 @@ After a place (H255), a drift on a pad net of a moved part is the board's own ch
 copper as the base (`update` with `board_wins: true`, the pads in `adopted_pad_nets`) with no `--resolve`. plan-copper
 finds the moved parts itself when the pull and the prior state carry `components` (`{part, at_nm, rotation_udeg, side,
 pads: [{pad, net}]}`; `moved_pads.source: derived`); without them `moved_pads.source` is `none` and names the missing
-input. `--moved-pads FILE` (rows `{part, pad, net}`) overrides the derivation. A desired `pad_nets` row that names
+input. The scoped pull reply carries them as `copper_components` (every part with a pad on a pulled net) and
+`apply-copper` writes them into the state file as `components`, so the next plan after a place has both sides.
+Pad names arrive lower-cased (they travel inside net endpoint addresses), so the pad match ignores case; a pad
+name that contains `~` cannot be recovered exactly and needs `--moved-pads`.
+`--moved-pads FILE` (rows `{part, pad, net}`) overrides the derivation. A desired `pad_nets` row that names
 another net for a moved pad keeps the conflict (`pad_net_disagreement`).
 
 ## Copper check

@@ -79,7 +79,9 @@ which always share one version number.
 - `plan-copper` (H255): after a place, a drift on a moved part's pad net plans as "board wins" (an update from
   the board's copper, `board_wins: true`, reported in `adopted_pad_nets`) instead of a conflict that needed `--resolve`.
   The moved parts are derived from the prior state's and the pull's `components` (at_nm, rotation_udeg or side
-  differs; reported in `moved_pads`); `--moved-pads` / MCP `moved_pads` is the explicit override. A desired
+  differs; reported in `moved_pads`); `--moved-pads` / MCP `moved_pads` is the explicit override. The scoped
+  pull reply carries `copper_components` (parts with a pad on a pulled net) and `apply-copper` writes them as the
+  state's `components`; a state from an older host has none and the plan names that gap. A desired
   `pad_nets` row naming another net for a moved pad keeps the conflict (`pad_net_disagreement`).
 - `design.pcb.apply` move (CHURN-3): on a moved part's pad net, board copper away from the moved pads that Altium
   re-segments with a small drift (each changed segment matches one within 0.05 mm: ends, arc centre and radius, via
