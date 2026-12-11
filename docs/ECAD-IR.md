@@ -323,6 +323,11 @@ as they are (no hand-written glue, no second unit converter):
 | `<board>.rooms.json` | `pcb.room.plan` apply form, status `planned`: `rooms[]` (`action` create, `name`, `component_class`, `boundary_nm`, `shape_kind` rectangle/polygon, `rectangle_nm` or null, `constraint_layer_id` 1/32 + `constraint_layer_name` eV6_TopLayer/eV6_BottomLayer by side, `confinement_style` 0, `lock_components` false, `enabled` true) + `component_classes[]` (`action` create, `name`, `members` designators) from `Board.rooms()` | `etch board place --rooms` (binds create/update/no change against the pulled board) |
 | `<board>.pours.json` | `{schema: "org.etch.pcb-pour-plan", status: "declared", board, polygons: [...], polygon_manager: {address, order}}` from `Board.pours()`: one `design.pcb` polygon resource per `Pour(name, net=, layer=, outline=, order=)` (`address`, `net_name`, `spec` with name, signal `layer_name`, line-segment `boundary` in nm, `pour_settings`; `board_margin("0.5mm")` insets the lattice-snapped header outline), `polygon_manager.order` = the declared `order` | `etch board place --pours` (binds by address, then name: create / update / no change) |
 
+A Symbol carries at most one current footprint model: an implementation with `model_type` PCBLIB (the default) and
+`is_current` not False (the bundle form defaults it to True, Altium keeps one) counts as current. A second one is
+`SYMBOL_CURRENT_MODEL_MULTIPLE` at compile, one finding per symbol with its source line, `symbol` and `models`;
+set `is_current: False` on the extra models (BENCH1R-1D: a two-model CAP/RES drifted on apply).
+
 Rule scopes in `<board>.board.json` carry the IR's unit-suffixed text (`InRegion(26.7mm, 11.7mm, ...)`): the file
 is etch input and `pcb.rules.apply` requires a unit on every length inside `InRegion(...)`
 (`RULE_SCOPE_UNIT_REQUIRED`, H170); the writer converts to Altium's stored bare mil (B21/H171). Each scope must have
