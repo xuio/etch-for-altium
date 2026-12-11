@@ -4187,6 +4187,14 @@ computes the designators and writes them through the SCH object API; no annotate
   schematic designators through the object APIs (no ECO dialog), saves, reopens, reads every designator back and
   re-plans to empty; any mismatch restores every backup (`REANNOTATE_ROLLED_BACK`). Without `project_path` only the
   PCB changes; `pcb.eco.plan` with `default_action: update-source` then lists the designator differences.
+- Sheet load transient: loading a sheet can set Altium's modified flag with no edit (seen on every sheet of a
+  project after a component-links apply was saved). Before its clean check, `pcb.eco_from_schematic` clears that
+  flag WITHOUT saving on a sheet the job loaded itself, only when the lifecycle rule allows it: disk SHA-256 before
+  the load equals the hash now, and the in-memory fingerprint right after the load equals the fingerprint now. Any
+  other modified sheet (open before the job, changed on disk or in memory, fingerprint unreadable) stays modified,
+  and the clean check still refuses `UNSAVED_DOCUMENT_CHANGES`. The reply lists each loaded sheet in
+  `sheet_load_transient` (`path`, `action` = `load-transient-cleared` | `kept-modified` | `not-modified`, `reason`,
+  `disk_sha256_at_load`, `disk_sha256_now`, `fingerprint_at_load`, `fingerprint_now`).
 - Back-annotation of PCB designators (Update Schematic): `pcb.eco.plan` with `policy: {"default_action":
   "update-source", "allow_kinds": ["eDifference_ComponentDesignator"]}` selects only the designator differences
   (matched by unique ID), then `pcb.eco_from_schematic` performs them through `IDifferenceManager.Action_PerformECOs`,

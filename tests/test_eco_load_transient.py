@@ -5,9 +5,17 @@ The ECO job clears such a load-transient flag on a sheet it loaded itself, under
 (DocumentLifecycleCore.OpenedModifiedRefusal: not open at job start, disk hash and in-memory fingerprint
 unchanged since its own load), before the clean check. A sheet that was already open, or changed on disk or
 in memory, stays modified and the clean check still refuses."""
+import json
+import subprocess
 from pathlib import Path
 
-PLUGIN = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
+CLI = ROOT / "native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll"
+A, B = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+F, G = "48:sha256:" + "f" * 64, "49:sha256:" + "e" * 64
 
 
 def _loaded_class() -> str:
@@ -45,3 +53,30 @@ def test_eco_apply_clears_the_load_transient_after_compare_and_before_the_clean_
     assert apply.index("using var sheets = LoadSheets(") < apply.index("freshComparison = Compare(client,") < clear
     assert clear < apply.index("RequireClean(client, resources);")
     assert "sheet_load_transient = loadTransient" in apply
+
+
+def test_the_load_transient_report_carries_the_disk_and_in_memory_evidence_per_sheet():
+    clear = _loaded_class()
+    clear = clear[clear.index("internal object[] ClearLoadTransient()"):]
+    assert '"not-modified"' in clear
+    for field in ("disk_sha256_at_load", "disk_sha256_now", "fingerprint_at_load", "fingerprint_now"):
+        assert clear.count(f"{field} = ") == 2, field
+    # The rule sees exactly the values the reply reports.
+    assert "OpenedModifiedRefusal(false, false, record.Hash, hashNow, record.Fingerprint, fingerprintNow)" in clear
+
+
+@pytest.mark.parametrize(("hash_now", "fingerprint_now", "refusal"), [
+    (A, F, None),
+    (A, G, "in-memory-changed"),
+    (B, F, "file-hash-changed"),
+    (A, None, "in-memory-unverifiable"),
+])
+def test_the_eco_clear_refuses_a_sheet_whose_memory_or_disk_differs_from_its_load(tmp_path: Path, hash_now, fingerprint_now, refusal):
+    if not CLI.exists():
+        pytest.skip("ProviderDataCli not built")
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": hash_now,
+                                "fingerprint_at_open": F, "fingerprint_now": fingerprint_now}), encoding="utf-8")
+    result = json.loads(subprocess.check_output(["dotnet", str(CLI), "lifecycle-opened-modified", "--input", str(path)], text=True))
+    assert result["refusal"] == refusal
+    assert result["close_without_saving"] is (refusal is None)

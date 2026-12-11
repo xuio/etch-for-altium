@@ -1064,13 +1064,22 @@ internal static partial class PcbEcoActions
             var report = new List<object>();
             foreach (var (path, record) in _loadRecords)
             {
-                if (IClientHelper.GetDocumentByPath(_client, path) is not { } document || !document.GetModified())
+                if (IClientHelper.GetDocumentByPath(_client, path) is not { } document)
                     continue;
-                var refusal = DocumentLifecycleCore.OpenedModifiedRefusal(false, false, record.Hash, DocumentLifecycleCore.TryFileSha256(path), record.Fingerprint, OpenedModifiedDocuments.InMemoryFingerprint(path));
+                // Evidence for each loaded sheet: disk hash before the load vs now, in-memory fingerprint right after
+                // the load vs now. The flag is cleared only when all four agree (OpenedModifiedRefusal is null).
+                var hashNow = DocumentLifecycleCore.TryFileSha256(path);
+                var fingerprintNow = OpenedModifiedDocuments.InMemoryFingerprint(path);
+                if (!document.GetModified())
+                {
+                    report.Add(new { path = Path.GetFileName(path), action = "not-modified", reason = (string?)null, disk_sha256_at_load = record.Hash, disk_sha256_now = hashNow, fingerprint_at_load = record.Fingerprint, fingerprint_now = fingerprintNow });
+                    continue;
+                }
+                var refusal = DocumentLifecycleCore.OpenedModifiedRefusal(false, false, record.Hash, hashNow, record.Fingerprint, fingerprintNow);
                 if (refusal is null)
                     document.SetModified(false);
                 var cleared = refusal is null && !document.GetModified();
-                report.Add(new { path = Path.GetFileName(path), action = cleared ? "load-transient-cleared" : "kept-modified", reason = cleared ? null : refusal ?? "flag-not-cleared" });
+                report.Add(new { path = Path.GetFileName(path), action = cleared ? "load-transient-cleared" : "kept-modified", reason = cleared ? null : refusal ?? "flag-not-cleared", disk_sha256_at_load = record.Hash, disk_sha256_now = hashNow, fingerprint_at_load = record.Fingerprint, fingerprint_now = fingerprintNow });
             }
             return [.. report];
         }
