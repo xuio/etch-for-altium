@@ -13,8 +13,9 @@ def test_reset_error_markers_removes_violation_objects_and_saves():
     advanced = (PLUGIN / "PcbAdvancedActions.cs").read_text(encoding="utf-8")
     body = advanced[advanced.index("internal static object Maintain("):advanced.index("internal static object Inspect(")]
     assert '"reset-error-markers"' in body
-    assert body.index("PcbActions.ClearTransientViolations(path)") < body.index("DoSafeFileSave")
-    assert "PcbActions.ResetErrorMarkers(client, path)" in body
+    # native reset only (SAVEREOPEN1): removing violation objects before the reset faults ADVPCB
+    assert body.index("PcbActions.ResetViolations(client, path)") < body.index("DoSafeFileSave")
+    assert "ClearTransientViolations" not in body
     assert "remaining_violation_count" in body
     selection = (ROOT / "native/managed-plugin/src/Etch.ProviderData/MaintenanceSelection.cs").read_text(encoding="utf-8")
     assert '"reset-error-markers"' in selection

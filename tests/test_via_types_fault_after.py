@@ -48,7 +48,8 @@ def test_rollback_verifies_bytes_and_reports_a_receipt():
     assert "string? expectedSha256 = null" in body
     assert "restored_sha256" in body and "byte_exact" in body
     # a restore that does not hash to the input is a failed rollback, not a clean 422
-    assert re.search(r'if \(byteExact == false\)\s*throw new ApiException\(500, "ROLLBACK_FAILED"', body)
+    # a held document or a disk file that differs from the backup is a failed rollback too (SAVEREOPEN1)
+    assert re.search(r'if \(byteExact == false \|\| !diskEqualsBackup \|\| documentHeld\)\s*throw new ApiException\(500, "ROLLBACK_FAILED"', body)
 
 
 def test_fault_after_is_a_test_only_role():
