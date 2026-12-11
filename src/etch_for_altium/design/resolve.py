@@ -177,11 +177,13 @@ class Field:
         return out
 
     def fingerprint(self, a: tuple[int, int], b: tuple[int, int], *, net: str, layer: str, width: int, step: int,
-                    margin: int, limit: int = 400_000) -> str:
+                    margin: int, limit: int = 400_000, skip: Any = None) -> str:
         """``sha256:<hex>`` of everything ``solve_leg`` reads for this leg (ROUTE-DSL1B3, owner H199): the leg spec,
         the board bounds with the net's outline gap, and every obstacle that can judge the leg (same layer, other
         net or keepout) whose box meets the search window (leg box + margin) inflated by the blocker reach, each with
-        the clearance that applies to it. An equal fingerprint means a fresh solve returns the same points."""
+        the clearance that applies to it. An equal fingerprint means a fresh solve returns the same points. With
+        ``skip`` (a shove head, ROUTE-DSL1D-B) each row also says whether the solve sees through it; without it the
+        rows are unchanged, so walkaround locks stay valid."""
         halfw = width / 2
         reach = halfw + max(self.gaps.values(), default=self.default) + self.default + SAFETY_NM
         lo_x, hi_x = min(a[0], b[0]) - margin - reach, max(a[0], b[0]) + margin + reach
@@ -198,7 +200,8 @@ class Field:
             if r < lo_x or l > hi_x or t < lo_y or bb > hi_y:
                 continue
             items.append([it["net"], it["layer"], bool(it.get("keepout")), [list(v) if isinstance(v, tuple) else v
-                          for v in it["core"]], it["r"], self.gap(net, it["net"])])
+                          for v in it["core"]], it["r"], self.gap(net, it["net"])]
+                         + ([bool(it.get("movable") and it.get("owner") in skip)] if skip is not None else []))
         items.sort(key=lambda row: json.dumps(row, sort_keys=True))
         spec = {"net": net, "layer": layer, "a": list(a), "b": list(b), "width": width, "step": step,
                 "margin": margin, "limit": limit, "bounds": list(self.bounds) if self.bounds else None,

@@ -21,6 +21,7 @@ from .core import DesignError
 LOCK_SCHEMA = "etch.routes.lock"
 LOCK_VERSION = 1
 _LEG_KEYS = {"net", "layer", "width", "fingerprint", "points"}
+_LEG_OPTIONAL = {"shoved_by"}  # ROUTE-DSL1D-B: a displaced leg names its shove head ("<net>#<nth>")
 
 
 def mm(nm: int) -> str:
@@ -65,9 +66,10 @@ def load_lock(path: str | os.PathLike) -> dict[str, Any]:
     if not isinstance(legs, dict):
         raise DesignError("ROUTE_LOCK_INVALID", f"route lock {p.name}: 'legs' must be an object; relock")
     for key, leg in legs.items():
-        if not isinstance(leg, dict) or set(leg) != _LEG_KEYS or not isinstance(leg["points"], list):
+        if not isinstance(leg, dict) or not _LEG_KEYS <= set(leg) <= _LEG_KEYS | _LEG_OPTIONAL \
+                or not isinstance(leg["points"], list) or not isinstance(leg.get("shoved_by", ""), str):
             raise DesignError("ROUTE_LOCK_INVALID", f"route lock {p.name}: leg {key!r} needs exactly "
-                              f"{sorted(_LEG_KEYS)}; relock")
+                              f"{sorted(_LEG_KEYS)} (optional {sorted(_LEG_OPTIONAL)}); relock")
         for pt in leg["points"]:
             if not isinstance(pt, list) or len(pt) != 2:
                 raise DesignError("ROUTE_LOCK_INVALID", f"route lock {p.name}: leg {key!r} has a bad point; relock")
@@ -107,7 +109,9 @@ class Locker:
         self.changes: list[dict[str, Any]] = []
 
     def leg(self, key: str, fp: str, solve: Callable[[], list[tuple[int, int]]], *, net: str, layer: str,
-            width: int) -> list[tuple[int, int]]:
+            width: int, shoved_by: str | None = None) -> list[tuple[int, int]]:
+        """Reuse or solve one leg. ``shoved_by`` marks a leg re-solved around a shove head; its fingerprint holds
+        the head's copper, so a changed head (or head area) re-solves it (ROUTE-DSL1D-B)."""
         if key in self.new:
             raise DesignError("ROUTE_LOCK_INVALID", f"route lock: two legs share the key {key!r}")
         old = self.old.get(key)
@@ -124,6 +128,8 @@ class Locker:
                                  "old": [list(p) for p in old_pts] if old_pts else None, "new": [list(p) for p in pts]})
         self.new[key] = {"net": net, "layer": layer, "width": mm(width), "fingerprint": fp,
                          "points": [[mm(x), mm(y)] for x, y in pts]}
+        if shoved_by:
+            self.new[key]["shoved_by"] = shoved_by
         return pts
 
     def finish(self) -> dict[str, Any]:
@@ -138,6 +144,7 @@ class Locker:
                                          "legs": self.new})
         return {"path": str(self.path), "written": written, "resolved": self.resolved, "reused": self.reused,
                 "stale": self.stale, "dropped": dropped, "changes": self.changes,
+                "shoved": {k: v["shoved_by"] for k, v in sorted(self.new.items()) if "shoved_by" in v},
                 "counts": {"resolved": len(self.resolved), "reused": len(self.reused), "stale": len(self.stale),
                            "dropped": len(dropped)}}
 

@@ -27,11 +27,14 @@ from ..copper_ir import net_resource
 from ..etch_lengths import Length, LengthError, parse_length
 from ..etch_routing_paths import ARC_STYLES, DIRECTIONS, legs, segments
 from .core import DesignError
+from .header import NetClass
 
 TOP, BOTTOM = "Top Layer", "Bottom Layer"
 STYLES = ("45", "45-arc", "90", "90-arc", "any")
 MODES = ("walkaround", "shove")  # resolver mode per path / net (ROUTE-DSL1D-A, owner H200)
 PUSH_LIMIT_NM = 1_000_000  # the farthest a shove moves a push=True via (ROUTE-DSL1D-A)
+# shove limits (ROUTE-DSL1D-B, owner H200 c): over any of them the head falls back to walkaround and says why
+SHOVE_LIMITS = {"max_routes": 4, "max_displacement": 5_000_000, "max_depth": 1}
 NM = 1_000_000
 
 
@@ -211,11 +214,15 @@ class Routes:
 
     def __init__(self, *, width: Any, style: str = "45-arc", arc_radius: Any = "0.4mm",
                  vias: dict[str, ViaStyle] | None = None, bend: str | None = None, mode: str = "walkaround",
-                 modes: dict[str, str] | None = None):
-        """``mode`` is the resolver mode of every path, ``modes`` per net (a net class = its nets listed with one
-        mode); ``path(mode=...)`` wins over both. ``"shove"`` is opt-in (ROUTE-DSL1D-A)."""
+                 modes: dict[Any, str] | None = None, shove_limits: dict[str, Any] | None = None):
+        """``mode`` is the resolver mode of every path, ``modes`` per net name or per ``NetClass`` (the header's
+        class object: every net of the class; a net key wins over a class key, ROUTE-DSL1D-B); ``path(mode=...)``
+        wins over both. ``"shove"`` is opt-in (ROUTE-DSL1D-A). ``shove_limits`` overrides ``SHOVE_LIMITS``:
+        ``max_routes`` (routes one head may displace), ``max_displacement`` (farthest a displaced route or via
+        moves), ``max_depth`` (only 1: one level)."""
         self.mode = _mode(mode)
-        self.modes = {str(k): _mode(v) for k, v in (modes or {}).items()}
+        self.modes = _modes(modes)
+        self.shove_limits = _shove_limits(shove_limits)
         if style not in STYLES:
             raise DesignError("ROUTE_STYLE", f"style {style!r}: one of {STYLES}")
         self.width, self.style, self.bend = length(width, "width"), style, bend
@@ -240,6 +247,78 @@ def _mode(mode: Any, allow_none: bool = False) -> str | None:
     if mode not in MODES:
         raise DesignError("ROUTE_MODE", f"mode {mode!r}: one of {MODES}")
     return mode
+
+
+def _modes(modes: dict[Any, str] | None) -> dict[str, str]:
+    nets: dict[str, str] = {}
+    by_class: dict[str, tuple[str, str]] = {}
+    for key, value in (modes or {}).items():
+        value = _mode(value)
+        if isinstance(key, NetClass):
+            for net in key.nets:
+                if net in by_class and by_class[net][1] != value:
+                    raise DesignError("ROUTE_MODE", f"net {net}: class {by_class[net][0]} says {by_class[net][1]!r}, "
+                                      f"class {key.name} says {value!r}; give the net its own key")
+                by_class[net] = (key.name, value)
+        elif isinstance(key, str) and key:
+            nets[key] = value
+        else:
+            raise DesignError("ROUTE_MODE", f"modes key {key!r}: a net name or a NetClass")
+    return {**{net: v for net, (_, v) in by_class.items()}, **nets}
+
+
+def _shove_limits(given: dict[str, Any] | None) -> dict[str, int]:
+    out = dict(SHOVE_LIMITS)
+    for key, value in (given or {}).items():
+        if key == "max_routes" and isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            out[key] = value
+        elif key == "max_displacement":
+            out[key] = length(value, "max_displacement")
+        elif key == "max_depth" and value == 1:
+            out[key] = 1
+        else:
+            raise DesignError("ROUTE_SHOVE_LIMIT", f"shove_limits {key}={value!r}: max_routes (int >= 0), "
+                              f"max_displacement (a length) or max_depth (1: deeper propagation is not built)")
+    return out
+
+
+class _OverLimit(Exception):
+    def __init__(self, name: str, value: int, limit: int, what: str):
+        super().__init__(f"over limit {name}: {what}")
+        self.info = {"name": name, "value": value, "max": limit}
+
+
+def _seg_dist(p: tuple[float, float], a: Iterable[float], b: Iterable[float]) -> float:
+    (ax, ay), (bx, by) = a, b
+    dx, dy = bx - ax, by - ay
+    t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy)))
+    return math.dist(p, (ax + t * dx, ay + t * dy))
+
+
+def _outline(members: Iterable[dict[str, Any]]) -> tuple[list[tuple[float, float]], list[tuple[Any, Any]]]:
+    """Points (track ends, arc ends + mid, vias) and segments (tracks, arc chords) of a member list."""
+    pts, segs = [], []
+    for m in members:
+        if m["kind"] == "track":
+            pts += [tuple(m["start_nm"]), tuple(m["end_nm"])]; segs.append((m["start_nm"], m["end_nm"]))
+        elif m["kind"] == "arc":
+            a0, a1 = m["start_angle_udeg"] / 1e6, m["end_angle_udeg"] / 1e6
+            a1 += 360 if a1 <= a0 else 0
+            ends = [(m["center_nm"][0] + m["radius_nm"] * math.cos(math.radians(a)),
+                     m["center_nm"][1] + m["radius_nm"] * math.sin(math.radians(a))) for a in (a0, (a0 + a1) / 2, a1)]
+            pts += ends; segs += [(ends[0], ends[1]), (ends[1], ends[2])]
+        elif m["kind"] == "via":
+            pts.append(tuple(m["at_nm"])); segs.append((m["at_nm"], m["at_nm"]))
+    return pts, segs
+
+
+def _displacement(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> int:
+    """How far a displaced route moved: the largest distance of a point of ``after`` from the ``before`` copper."""
+    _, segs = _outline(before)
+    pts, _ = _outline(after)
+    if not segs:
+        return 0
+    return round(max((min(_seg_dist(p, a, b) for a, b in segs) for p in pts), default=0.0))
 
 
 class _Ctx:
@@ -350,10 +429,7 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
     ctx, notes = _Ctx(placement), []
     locker = None
     modes = [p.mode or routes.modes.get(p.net) or routes.mode for p in routes.paths]
-    if lock is not None:
-        if "shove" in modes:
-            raise DesignError("ROUTE_LOCK_MODE", "shove paths cannot use a lock yet (shove dependencies come with "
-                              "ROUTE-DSL1D-b); drop lock= or set mode='walkaround'")
+    if lock is not None:  # shove paths lock too (ROUTE-DSL1D-B): head and displaced legs carry their own keys
         from .route_lock import Locker, anchor_desc
         locker = Locker(lock, frozen=frozen, relock=relock)
     elif frozen or relock:
@@ -389,7 +465,8 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
     path_out: list[list[dict[str, Any]]] = []
     via_at: list[dict[int, tuple[int, int]]] = []  # path -> {via op index: point}
 
-    def run(n: int, skip: Any = None, moves: dict[int, tuple[int, int]] | None = None) -> list[dict[str, Any]]:
+    def run(n: int, skip: Any = None, moves: dict[int, tuple[int, int]] | None = None, tag: str = "",
+            shoved_by: str | None = None) -> list[dict[str, Any]]:
         p = routes.paths[n]
         where = f"{p.net} path {n}"
         style = p.style or routes.style
@@ -427,9 +504,10 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                     if locker is None:
                         pts = solve()
                     else:
-                        key = f"{p.net}#{nth}.{leg_no}>{anchor_desc(anchor)}"
-                        fp = field.fingerprint(cur, tgt, net=p.net, layer=layer, width=width, step=step, margin=reach)
-                        pts = locker.leg(key, fp, solve, net=p.net, layer=layer, width=width)
+                        key = f"{p.net}#{nth}.{leg_no}>{anchor_desc(anchor)}{tag}"
+                        fp = field.fingerprint(cur, tgt, net=p.net, layer=layer, width=width, step=step, margin=reach,
+                                               skip=skip)
+                        pts = locker.leg(key, fp, solve, net=p.net, layer=layer, width=width, shoved_by=shoved_by)
                     leg_no += 1
                     run_ += pts[1:]; cur = tgt; solved = True
                     if not last:  # a pinned waypoint: the path passes through it, sharp
@@ -477,7 +555,7 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
             return run(n), False, rec
         saved_marks, state, nn = dict(ctx.marks), field.state(), len(notes)
         try:
-            head = run(n, skip=movable)
+            head = run(n, skip=movable, tag="^head")
         except DesignError as e:
             ctx.marks.clear(); ctx.marks.update(saved_marks); del notes[nn:]
             rec["reason"] = f"no head path even with shovable routes moved: {e.code}"
@@ -490,7 +568,11 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         head_marks = dict(ctx.marks)
         field.add(items_of(n, head))
         old = {h: (path_out[h], dict(via_at[h])) for h in hit}
+        lim, head_id = routes.shove_limits, f"{p.net}#{nths[n]}"
         try:
+            if len(hit) > lim["max_routes"]:
+                raise _OverLimit("max_routes", len(hit), lim["max_routes"],
+                                 f"the head displaces {len(hit)} routes, at most {lim['max_routes']}")
             for h in sorted(hit):
                 q = routes.paths[h]
                 moves = {}
@@ -509,21 +591,29 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                     moves[i] = to
                 field.kill(h)
                 before = path_out[h]
-                after = run(h, moves=moves)
+                after = run(h, moves=moves, tag=f"^by{head_id}", shoved_by=head_id)
+                disp = max([_displacement(before, after)] + [round(math.dist(old[h][1][i], t)) for i, t in moves.items()])
+                if disp > lim["max_displacement"]:
+                    raise _OverLimit("max_displacement", disp, lim["max_displacement"], f"{q.net} path {h} moves "
+                                     f"{disp / NM:g} mm, at most {lim['max_displacement'] / NM:g} mm")
                 field.add(items_of(h, after))
                 path_out[h] = after
                 rec["displaced"].append({"net": q.net, "path": h, "length_before_nm": round(_length(before)),
                                          "length_after_nm": round(_length(after)),
                                          "delta_nm": round(_length(after)) - round(_length(before)),
+                                         "displacement_nm": disp,
                                          "vias_moved": [{"from_nm": list(old[h][1][i]), "to_nm": list(t)}
                                                         for i, t in sorted(moves.items())]})
-        except (DesignError, StopIteration) as e:
+        except (DesignError, StopIteration, _OverLimit) as e:
             field.rollback(state)
             for h, (o, va) in old.items():
                 path_out[h], via_at[h] = o, va
             ctx.marks.clear(); ctx.marks.update(saved_marks); del notes[nn:]
             msg = str(e)
-            rec["reason"] = f"{routes.paths[h].net} path {h} cannot move around the head: {msg or type(e).__name__}"
+            if isinstance(e, _OverLimit):
+                rec["reason"], rec["limit"] = msg, e.info
+            else:
+                rec["reason"] = f"{routes.paths[h].net} path {h} cannot move around the head: {msg or type(e).__name__}"
             rec["displaced"] = []
             notes.append(f"{p.net} path {n}: shove fell back to walkaround: {rec['reason']}")
             return run(n), False, rec

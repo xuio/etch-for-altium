@@ -13,6 +13,12 @@ which always share one version number.
 - `pcb.rules.apply`: a re-apply whose rules already match the spec (same kind, readback criterion; no remove,
   batch_check or per-layer widths) is a `noop`: nothing is updated or saved and the file hash is unchanged.
   Known limit: a non-default Matched Lengths `style` does not survive save on AD26 and is rolled back.
+- Route DSL shove (ROUTE-DSL1D-B): shove paths work with `lock=`; head legs lock as `^head`, displaced legs as
+  `^by<head>` with `shoved_by` (a changed head or head area re-solves them, an unchanged run reuses every leg;
+  reply `lock.shoved`). `Routes(modes=...)` takes the header's `NetClass` as key (a net key wins).
+  `Routes(shove_limits=...)` (`max_routes` 4, `max_displacement` 5 mm, `max_depth` 1): over a limit the head falls
+  back to walkaround with `limit` and the reason; displaced records add `displacement_nm`. New error
+  `ROUTE_SHOVE_LIMIT`; `ROUTE_LOCK_MODE` now only for frozen/relock without a lock.
 - Native differential-pair reads: Differential Pairs Routing rules are read per signal layer (min/preferred/max width
   and gap through Altium's per-layer getters, `layers[]` with `layer`/`layer_id`) in the rule readbacks,
   `pcb.diff_pairs.plan` and `pcb.inspect` (new `differential_pair` next to the impedance, with

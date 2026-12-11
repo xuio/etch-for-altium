@@ -158,5 +158,5 @@ def test_mode_errors():
     r = Routes(width="0.2mm")
     _n2(r); _head(r)
     with pytest.raises(DesignError) as e:
-        compile_routes(r, Placement.from_context(ctx), context=ctx, lock="/nonexistent/x.routes.lock.json")
+        compile_routes(r, Placement.from_context(ctx), context=ctx, frozen=True)  # ROUTE-DSL1D-B: shove + lock works
     assert e.value.code == "ROUTE_LOCK_MODE"
