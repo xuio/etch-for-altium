@@ -158,6 +158,7 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- Sheet books from `Board.sheets()`: object ids (P/W/L/PT counters) are now unique across the whole book, not per page. Altium keeps object UniqueIds unique across a project, so a second page reusing `P1`/`W1` got fresh ids on save and every power port and stub wire on it failed apply readback (SCHEMATIC_READBACK_MISMATCH, BENCH1R-1G POWER page). `validate-sheet-plan` now reports DUPLICATE_ID for an id another page already uses (case-insensitive), so the offline book check catches it before apply (SHEET-PWR1).
 - `design.schematic` `Sheet.attach`: a port on an up/down pin is refused with `SCH_ATTACH` (names the sheet,
   port and pin; hint `side='left'` or `side='right'`) instead of emitting `"side": "down"`, which
   `validate-sheet-plan` refuses only after compile (ports face left/right only). A port `io` and a power `style`

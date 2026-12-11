@@ -91,11 +91,13 @@ public static class SheetDrawingPlanV2Core
         var expectedNames = (plan["expected_netlist"] as JsonArray)?.OfType<JsonObject>().Select(x => Text(x, "net")).Where(x => x is not null).Select(x => x!).ToHashSet(StringComparer.Ordinal) ?? [];
         var objectCount = 0;
         var provisionalCount = 0;
+        // SHEET-PWR1: Altium keeps object UniqueIds unique across a project (and the apply readback joins them
+        // case-insensitively), so an id is book-wide: a second page that reuses P1/W1 gets fresh ids on save.
+        var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var sheet in sheets)
         {
             objectCount += sheet.Objects.Count;
             ValidateLegacyProjection(plan, sheet, publication, libraryPath, schlibBundle, Add);
-            var ids = new HashSet<string>(StringComparer.Ordinal);
             var wires = Vertices(sheet.Objects, "wire");
             var buses = Vertices(sheet.Objects, "bus");
             foreach (var item in sheet.Objects.OfType<JsonObject>())
@@ -107,8 +109,9 @@ public static class SheetDrawingPlanV2Core
                     Add("SCHEMA", "Unsupported object kind.", sheet.PageKey, id);
                     continue;
                 }
-                if (id is not null && !ids.Add(id))
-                    Add("DUPLICATE_ID", "Object id repeats on this sheet.", sheet.PageKey, id);
+                if (id is not null && !ids.TryAdd(id, sheet.PageKey))
+                    Add("DUPLICATE_ID", ids[id] == sheet.PageKey ? "Object id repeats on this sheet."
+                        : $"Object id is already used on sheet {ids[id]}; ids are unique across the book (Altium renews a repeated UniqueId on save).", sheet.PageKey, id);
                 if (kind == "port")
                 {
                     var name = Text(item, "name");
@@ -160,7 +163,7 @@ public static class SheetDrawingPlanV2Core
                         Add("SHEET_ENTRY_PORT_MISMATCH", $"Child port {portName} has no parent sheet entry.", sheet.PageKey, id);
                 }
             }
-            provisionalCount += ValidateProvisionals(sheet, ids, Add);
+            provisionalCount += ValidateProvisionals(sheet, sheet.Objects.OfType<JsonObject>().Select(x => Text(x, "id")).OfType<string>().ToHashSet(StringComparer.Ordinal), Add);
             // A child port's parent entry is checked by the referencing sheet symbol.
         }
         if (multi)

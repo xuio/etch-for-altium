@@ -456,8 +456,10 @@ def _sheet_book(ir: dict[str, Any], drawn: Any, site: str) -> dict[str, Any]:
         raise DesignError("SHEET_MISSING", f"hierarchy sheets {missing} have no Sheet{at}")
     root = next(h["sheet"] for h in ir["hierarchy"] if not h["address"])
 
+    seq: dict[str, int] = {}  # one counter set per book: object ids must be unique across the project
+
     def objects(s: Any) -> list[dict[str, Any]]:
-        out = s.objects()
+        out = s.objects(seq)
         for o in out:
             if o["kind"] == "symbol" and o["id"] in ir["parts"]:
                 part = ir["parts"][o["id"]]

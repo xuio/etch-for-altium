@@ -192,3 +192,48 @@ def test_planes_json_is_the_planes_apply_input():
     ir = compile_design(_board(), source_root=str(BENCH1))
     planes = split_documents(ir)[f"{ir['board']}.planes.json"]
     assert planes == {"internal_planes": [{"layer": "GND1", "net_name": "GND"}, {"layer": "GND2", "net_name": "GND"}]}
+
+
+def test_object_ids_are_unique_across_the_book_so_altium_keeps_them(tmp_path):
+    # SHEET-PWR1 (BENCH1R-1G Flag 1): Altium keeps object UniqueIds unique across a project, so a page that
+    # reuses another page's P1/W1 gets fresh ids on save and its power ports + stub wires fail readback.
+    board = _board()
+    root, make = _sheets(board)
+    sheets = make()
+    for s in sheets:
+        if s.name == root:
+            continue
+        placed = next(iter(s.symbols.values()))
+        pe = next(iter(placed.pins.values()))
+        s.attach("power", pe, net="GND")
+    board.sheets = lambda: sheets
+    docs = split_documents(compile_design(board, source_root=str(BENCH1)))
+    book = docs[f"{board.name or type(board).__name__}.book.json"]
+    pages = [book] + book["children"]
+    per_page = [[o["id"] for o in p["objects"] if o["kind"] in ("power_port", "wire")] for p in pages[1:]]
+    assert all(any(i.startswith("P") for i in ids) and any(i.startswith("W") for i in ids) for ids in per_page)
+    ids = [o["id"].lower() for p in pages for o in p["objects"] if "id" in o]
+    assert len(ids) == len(set(ids)), sorted(i for i in set(ids) if ids.count(i) > 1)
+    if not CLI.exists():
+        pytest.skip("ProviderDataCli not built")
+    path = tmp_path / "book.json"
+    path.write_text(json.dumps(book), encoding="utf-8")
+    run = subprocess.run(["dotnet", str(CLI), "validate-sheet-plan", "--plan", str(path)],
+                         check=False, text=True, capture_output=True)
+    assert "DUPLICATE_ID" not in {v["code"] for v in json.loads(run.stdout).get("violations", [])}
+
+
+def test_plan_validator_refuses_an_object_id_another_page_already_uses(tmp_path):
+    # SHEET-PWR1: the offline book check must catch a book-wide id repeat (BENCH1R-1G passed it with 84 repeats)
+    if not CLI.exists():
+        pytest.skip("ProviderDataCli not built")
+    book = json.loads((ROOT / "fixtures/sheet-book-bench1-final.json").read_text(encoding="utf-8"))
+    taken = next(o["id"] for o in book["objects"] if o["kind"] == "power_port")
+    child = next(o for c in book["children"] for o in c["objects"] if o["kind"] == "power_port")
+    child["id"] = taken
+    path = tmp_path / "book.json"
+    path.write_text(json.dumps(book), encoding="utf-8")
+    run = subprocess.run(["dotnet", str(CLI), "validate-sheet-plan", "--plan", str(path)],
+                         check=False, text=True, capture_output=True)
+    hits = [v for v in json.loads(run.stdout).get("violations", []) if v["code"] == "DUPLICATE_ID"]
+    assert hits and taken in json.dumps(hits), json.loads(run.stdout).get("violations")

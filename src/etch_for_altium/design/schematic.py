@@ -528,9 +528,13 @@ class Sheet:
         self._seq[prefix] = self._seq.get(prefix, 0) + 1
         return f"{prefix}{self._seq[prefix]}"
 
-    def objects(self) -> list[dict[str, Any]]:
-        """Plan/book objects in tcoord (SHEET-DRAWING-PLAN-SPEC.md section d); ids are per-kind counters."""
-        self._seq = {}
+    def objects(self, seq: dict[str, int] | None = None) -> list[dict[str, Any]]:
+        """Plan/book objects in tcoord (SHEET-DRAWING-PLAN-SPEC.md section d); ids are per-kind counters.
+
+        ``seq`` shares the counters across the pages of one book: Altium keeps object UniqueIds unique across a
+        project, so a page that reused another page's ``P1``/``W1`` got fresh ids on save and failed readback
+        (SHEET-PWR1). Without ``seq`` the counters start at 1 for this sheet alone."""
+        self._seq = {} if seq is None else seq
 
         def P(p: Point) -> dict[str, int]:
             return {"x": to_tcoord(p[0]), "y": to_tcoord(p[1])}
