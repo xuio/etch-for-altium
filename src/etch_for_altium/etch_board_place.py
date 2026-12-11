@@ -27,6 +27,7 @@ class Host(Protocol):
     def pull(self, native_pcb: str) -> dict[str, list[dict[str, Any]]]: ...
     def plan(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]]) -> dict[str, Any]: ...
     def owned(self, native_pcb: str) -> dict[str, dict[str, Any]]: ...
+    def move_state(self, native_pcb: str, moves: list[dict[str, str]]) -> str: ...
     def apply(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]], planned: dict[str, Any]) -> dict[str, Any]: ...
 
 
@@ -43,9 +44,10 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
     collections = host.pull(native_pcb)
     summary: dict[str, Any] = {"pcb": native_pcb, "dry_run": dry_run, "moves": [],
                                "rooms": {"create": [], "update": []}, "classes": {"create": [], "update": []},
-                               "pours": {"create": [], "update": [], "adopt": [], "remove": []}, "pour_order_changed": False,
+                               "pours": {"create": [], "update": [], "adopt": [], "remove": [], "move": []}, "pour_order_changed": False,
                                "plan": None, "applied": False}
     desired = copy.deepcopy(collections)
+    state_moves: list[dict[str, str]] = []
     if declared_moves is not None:
         bound = bind_declared(collections, declared_moves)
         if bound["moves"]:
@@ -64,16 +66,40 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
         summary["pours"] = {key: [names[a] for a in bound[field]] for key, field in
                             (("create", "created"), ("update", "updated"), ("adopt", "adopted"), ("remove", "removed"))}
         summary["pour_order_changed"] = bound["manager_changed"]
+        labels = {(m["from"], m["to"]): f"{m.get('from_name', m['from'])} -> {m.get('to_name', m['to'])}"
+                  for m in declared_pours.get("moved") or []}
+        summary["pours"]["move"] = [labels.get((m["from"], m["to"]), f"{m['from']} -> {m['to']}") for m in bound["moved"]]
+        state_moves = bound["moved"]
     if not (summary["moves"] or summary["pour_order_changed"]
             or any(summary[key][action] for key in ("rooms", "classes", "pours") for action in ("create", "update"))
             or summary["pours"]["adopt"] or summary["pours"]["remove"]):
+        if summary["pours"]["move"]:
+            log(("would move: " if dry_run else "moved: ") + ", ".join(summary["pours"]["move"]) + " (state only)")
+            if not dry_run:
+                summary["state_moved"] = host.move_state(native_pcb, state_moves)
+            summary["applied"] = not dry_run
+            return summary
         log("placement, rooms and pours already match")
         return summary
     summary["plan"] = host.plan(native_pcb, desired)
     log(f"planned: {summary['plan'].get('plan_id', summary['plan'].get('plan_hash'))}")
+    if summary["pours"]["move"]:
+        log("moved (state only, written by apply): " + ", ".join(summary["pours"]["move"]))
     if dry_run:
         return summary
-    summary["receipt"] = host.apply(native_pcb, desired, summary["plan"])
+    if state_moves:
+        # POUR-MOVED2 (Terraform parity): the plan above shows the move and writes nothing; apply writes the state
+        # move (expected-hash guarded) in the same run as its board ops, re-plans against the moved state (the
+        # plan binds the state serial) and moves the rows back if the re-plan or the apply fails.
+        summary["state_moved"] = host.move_state(native_pcb, state_moves)
+        try:
+            summary["plan"] = host.plan(native_pcb, desired)
+            summary["receipt"] = host.apply(native_pcb, desired, summary["plan"])
+        except BaseException:
+            host.move_state(native_pcb, [{"from": m["to"], "to": m["from"]} for m in state_moves])
+            raise
+    else:
+        summary["receipt"] = host.apply(native_pcb, desired, summary["plan"])
     summary["applied"] = True
     return summary
 
@@ -84,6 +110,8 @@ def _n(count: int, word: str) -> str:
 
 def format_place(summary: dict[str, Any]) -> list[str]:
     parts = [_n(len(summary["moves"]), "move")] if summary["moves"] else []
+    if (summary.get("pours") or {}).get("move"):
+        parts.append(f"{_n(len(summary['pours']['move']), 'pour')} moved (state only)")
     for key, word in (("rooms", "room"), ("classes", "class"), ("pours", "pour")):
         for action, verb in (("create", "created"), ("update", "updated"), ("adopt", "adopted"), ("remove", "removed")):
             names = summary[key].get(action)
@@ -148,6 +176,24 @@ class BridgeHost:
         target = Path(self.settings.state_dir) / "project-state" / key / project_state.STATE_FILE
         self.bridge.download_artifact(native, digest, target)
         return project_state.rows(project_state.load(target), "polygon")
+
+    def move_state(self, native_pcb: str, moves: list[dict[str, str]]) -> str:
+        """Re-address state rows (POUR-MOVED1) in the project state file the Worker reads; returns its new hash.
+        Remote mode downloads it by hash and uploads the moved copy with that hash as the expected current one."""
+        from . import etch_daily, project_state
+        if not self._remote():
+            path = project_state.default_state_path(native_pcb)
+            return project_state.write(path, project_state.moved(project_state.load(path), moves))
+        native = ntpath.join(ntpath.dirname(self.native_project), project_state.STATE_DIRECTORY, project_state.STATE_FILE)
+        digest = etch_daily.Stager(self.bridge, self.settings).remote_sha256(native)
+        if digest is None:
+            raise ValueError(f"POUR_MOVED_UNKNOWN: no project state at {native}")
+        key = hashlib.sha1(native.encode("utf-8")).hexdigest()[:16]
+        target = Path(self.settings.state_dir) / "project-state" / key / project_state.STATE_FILE
+        self.bridge.download_artifact(native, digest, target)
+        written = project_state.write(target, project_state.moved(project_state.load(target), moves))
+        self.bridge.upload_artifact(target, native, overwrite=True, expected_current_sha256=digest)
+        return written
 
     def plan(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
         from . import design_sparse, etch_daily

@@ -333,7 +333,7 @@ internal static class DesignPcbStateActions
                 ApplyViaProfiles(board, server, viaResources, () => Fault(ref setters, faultAfter));
                 ApplyImpedanceProfiles(board, impedanceResources, () => Fault(ref setters, faultAfter));
                 DeletePolygons(board, polygonDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
-                ApplyPolygons(board, server, polygonResources, desiredIndex, () => Fault(ref setters, faultAfter));
+                ApplyPolygons(board, server, polygonResources, desiredIndex, observedIndex, () => Fault(ref setters, faultAfter));
                 (Dictionary<string, PCB.IPCB_Polygon> Polygons, HashSet<string> Shelved)? polygonManagerState = null;
                 if (polygonManagerAffected)
                     polygonManagerState = ApplyPolygonManager(board, polygonManagerResource!, desiredIndex, () => Fault(ref setters, faultAfter));
@@ -1427,7 +1427,7 @@ internal static class DesignPcbStateActions
     }
 
     private static void ApplyPolygons(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources,
-        Dictionary<string, JsonObject> desired, Action setter)
+        Dictionary<string, JsonObject> desired, Dictionary<string, JsonObject> observed, Action setter)
     {
         if (resources.Length == 0)
             return;
@@ -1447,11 +1447,13 @@ internal static class DesignPcbStateActions
             var address = Required(resource, "address");
             var spec = resource["spec"]!.AsObject();
             var name = Required(spec, "name");
-            polygonsByUid.TryGetValue("etch:" + address, out var polygon);
-            if (polygon is null && polygonsByName.TryGetValue(name, out var named))
+            // POUR-MOVED4: an update finds its polygon by the observed (pre-apply) name, so a rename stays one polygon.
+            var (uniqueId, nativeName) = Etch.ProviderData.PolygonApplyTarget.Resolve(resource, observed.GetValueOrDefault(address));
+            polygonsByUid.TryGetValue(uniqueId, out var polygon);
+            if (polygon is null && polygonsByName.TryGetValue(nativeName, out var named))
             {
                 if (named.Length != 1)
-                    throw new ApiException(409, "POLYGON_IDENTITY_AMBIGUOUS", name, new
+                    throw new ApiException(409, "POLYGON_IDENTITY_AMBIGUOUS", nativeName, new
                     {
                         native_count = named.Length
                     });

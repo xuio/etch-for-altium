@@ -245,6 +245,29 @@ def after_apply(state: dict[str, Any], plan: dict[str, Any], after: dict[str, di
     return result
 
 
+def moved(state: dict[str, Any], moves: list[dict[str, str]]) -> dict[str, Any]:
+    """The state with each row at ``from`` re-addressed to ``to`` (POUR-MOVED1): fingerprint, native id, name and
+    last applied hash kept; serial + 1 when a row moved. A missing ``from`` row with ``to`` present is a no-op;
+    neither present is POUR_MOVED_UNKNOWN, both present POUR_MOVED_CONFLICT."""
+    result = deepcopy(state)
+    rows = {row["address"]: row for row in result["resources"]}
+    changed = False
+    for move in moves:
+        old, new = move["from"], move["to"]
+        if old in rows and new in rows:
+            raise ValueError(f"POUR_MOVED_CONFLICT: the state has rows at both {old} and {new}")
+        if old not in rows:
+            if new in rows:
+                continue
+            raise ValueError(f"POUR_MOVED_UNKNOWN: the state has no row at {old}")
+        rows[new] = {**rows.pop(old), "address": new}
+        changed = True
+    if changed:
+        result["resources"] = sorted(rows.values(), key=lambda row: row["address"])
+        result["serial"] = state.get("serial", 0) + 1
+    return result
+
+
 def owned(state: dict[str, Any] | None, resource_type: str) -> set[str]:
     """Addresses of the managed rows of one state-backed kind (the resources an apply may remove)."""
     return {row["address"] for row in (state or {}).get("resources", []) if row.get("resource_type") == resource_type}
