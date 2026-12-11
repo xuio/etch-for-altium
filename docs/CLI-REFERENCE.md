@@ -374,7 +374,18 @@ Project snapshot v1.1 remains compatible for existing callers.
 - **Large replies.** Every verb's JSON (`--json`, or any output on a pipe) obeys the 32 KiB reply cap of the MCP
   replies (`ETCH_REPLY_INLINE_MAX_BYTES`): over it the reply is written to `<state dir>/results/mcp/` and etch prints
   `result_file`, `result_inline: false`, a `summary` (list counts, first rows) and a hint; page it with
-  `etch result <result_file.local_path>`. The global `--inline` flag before the verb (or `ETCH_REPLY_INLINE=1`) prints it in full.
+  `etch result <result_file.local_path>`. The global `--inline` flag before the verb (or `ETCH_REPLY_INLINE=1`) prints it in full;
+  `etch pull` and `etch job` also take `--inline` after the verb (`etch pull B.PcbDoc --bundle C:\w\b --scope pcb.copper
+  --select ... --inline`, `etch job <id> --inline`). One size rule on every path (MCP, `etch call`, `pull`, `job`, every
+  verb): the reply spills when its compact UTF-8 JSON (no spaces) is over 32 KiB; `result_file.bytes`/`sha256` are of
+  those compact bytes. The CLI prints indented JSON, so an inline print can be about 1.5x the cap (a 47.8 KB print
+  is a reply under 32 KiB compact); re-encode it compactly to compare it with a `result_file` sha256.
+- **Usage notes.** `etch pull` of a host path needs `--bundle` with a host path (a Mac or local folder is refused
+  with `PATH_NOT_ALLOWED`; missing `--bundle` is `BUNDLE_REQUIRED`). In `etch board pull`'s board-setup.json a Width
+  rule's limits are `min`, `preferred` and `max` (lengths, the `min_nm`/`preferred_nm`/`max_nm` writer params) with
+  per-layer values under `layers`; there are no `min_width`/`preferred_width` keys. `etch ipc`'s observed.json is
+  taken before the pad-shape pass (pads still read rounded); a second `etch pull` of the PcbLib gives the final pads.
+  `etch design compile -o` takes the IR file path (e.g. `-o ir4/Board.ir.json`), not a directory.
   `etch call` takes the shared paging params `limit` and `page` on the reads that page and returns `paging`
   (`limit`, `page`, `truncated`, `next_page`, `hint`); `--compact` lists the largest multi-row reads as
   `{columns, rows}` (locators with `--fields locator`).
@@ -810,6 +821,13 @@ native creation covers schematic harness connectivity and graphics.
   the file leaves out counts as the writer's default (`impedance_driven` false, `check_connected_copper` true,
   `relief_entries` 4, `via_style` through-hole, ...), so a board read back at that default plans no write and any
   other value does; width `min/preferred/max_ohm` without `preferred_ohm` are kept by the writer and not compared.
+  A scoped Width rule (scope other than `All`) that leaves `check_connected_copper` at that default while a
+  competing enabled Width rule that also matches its objects sets it false gives a `RULE_WIDTH_CCC_DEFAULT`
+  warning (never an error; exit code, plan and emitted files unchanged) in `etch board apply` and in
+  `etch design compile` (`warnings` in its summary, with both rules' source lines): with the check on, DRC judges
+  connected-copper groups and a region or component term may never take the pads it was written for. Overlap is
+  judged from the `InNet`/`InNetClass` terms of `scope1` (`All`, no net term or `Not` = may match anything). Fix:
+  state `check_connected_copper` explicitly on the scoped rule; the default stays true.
   Board classes the file does not list (the ECO's per-sheet component classes) are reported `board-only`, not as
   a change. A section absent from the file
   (no `rules` key, say) leaves that part of the board untouched; an explicit empty list `[]` means

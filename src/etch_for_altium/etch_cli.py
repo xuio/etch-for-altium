@@ -467,7 +467,8 @@ def _design_compile(args: argparse.Namespace) -> int:
     """
     from .design import DesignError, canonical_bytes, compile_file, split_documents
     try:
-        ir = compile_file(str(args.source))
+        warnings: list[str] = []
+        ir = compile_file(str(args.source), warnings=warnings)
     except DesignError as exc:
         ux.emit_error({"error": {"code": exc.code, "message": str(exc).splitlines()[0], "findings": exc.findings}})
         return 1
@@ -483,6 +484,8 @@ def _design_compile(args: argparse.Namespace) -> int:
         files[args.out.parent / name] = canonical_bytes(doc) + b"\n"
     summary = {"out": str(args.out), "content_hash": ir["content_hash"], "parts": len(ir.get("parts") or {}),
                "nets": len(ir.get("netlist") or []), "documents": sorted(p.name for p in files if p != args.out)}
+    if warnings:
+        summary["warnings"] = warnings
     if args.check:
         stale = [str(p) for p, data in files.items() if (p.read_bytes() if p.is_file() else None) != data]
         if stale:
@@ -1092,6 +1095,14 @@ def _run_script(bridge: Any, args: argparse.Namespace) -> int:
             print(f"etch run: {envelope['error']['code']}: {envelope['error']['message']}", file=sys.stderr)
     return 0 if envelope.get("ok") else (2 if (envelope.get("error") or {}).get("code") in
                                          ("CODE_BAD_PARAMS", "CODE_RUNTIME_MISSING") else 1)
+
+def _verb_inline(sub_parser: argparse.ArgumentParser) -> None:
+    """BATCH-FIX1: `--inline` also after the verb (`etch pull ... --inline`, `etch job <id> --inline`): the same flag as
+    the global `etch --inline`, so one size rule decides on every path (see etch_ops.REPLY_INLINE_MAX_BYTES)."""
+    sub_parser.add_argument("--inline", dest="reply_inline", action="store_true", default=argparse.SUPPRESS,
+                            help="print the reply in full even over 32 KiB (the global `etch --inline`; default: a "
+                                 "summary and the result_file of the full reply)")
+
 
 def build_parser() -> argparse.ArgumentParser:
     """The full `etch` argument parser (no side effects); tests parse documented command lines with it."""
@@ -2027,6 +2038,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     job_mode.add_argument("--cancel", action="store_true")
     job.add_argument("--timeout", dest="job_timeout", type=float, default=None,
                      help="With --wait: wait at most this many seconds (max 600), then print the running handle again")
+    _verb_inline(job)
 
     sub.add_parser("recovery", help="Show the host's startup recovery: interrupted jobs, their restart rollback, stale document locks")
 
@@ -2099,6 +2111,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     pull.add_argument("--overwrite-host", action="store_true", help="Replace a host working copy that changed since the last sync")
     pull.add_argument("--options", default="{}")
     pull.add_argument("--options-file", type=Path)
+    _verb_inline(pull)
     pull.add_argument("--scope", choices=("pcb.copper", "schematic"),
                       help="PcbDoc: scoped copper pull (preview), returns copper resources; schematic: SchDoc/PrjPcb observe bundle only")
     pull.add_argument("--select", action="append", help="PcbDoc: one copper net address (repeatable); the address form is in the copper desired state docs. "

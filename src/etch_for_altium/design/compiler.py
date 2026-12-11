@@ -163,8 +163,10 @@ def altium_auto_net_name(members: list[str]) -> str:
     return f"Net{des}_{pin}"
 
 
-def compile_design(board: Board, *, source_root: str | None = None) -> dict[str, Any]:
-    """Build ``board`` (once) and compile it to canonical IR. Raises DesignError with every finding."""
+def compile_design(board: Board, *, source_root: str | None = None,
+                   warnings: list[str] | None = None) -> dict[str, Any]:
+    """Build ``board`` (once) and compile it to canonical IR. Raises DesignError with every finding. ``warnings``
+    (optional) collects lint warnings that never enter the IR (RULE_WIDTH_CCC_DEFAULT, H213)."""
     if not isinstance(board, Board):
         raise DesignError("COMPILE_TYPE", f"compile_design needs a Board, got {type(board).__name__}")
     if not board._built:
@@ -345,6 +347,11 @@ def compile_design(board: Board, *, source_root: str | None = None) -> dict[str,
     header = compile_header(board, names or None)
     if header is not None:
         ir["header"] = header
+        if warnings is not None:
+            from ..rule_lint import width_ccc_warnings
+            warnings.extend(width_ccc_warnings(
+                header.get("rules", []), net_classes={c["name"]: c["nets"] for c in header.get("net_classes", [])},
+                sites={r.name: where(r.site) for r in getattr(board, "rules", None) or []}))
     layout, layout_map = compile_layout(board, ir, where, _natural)
     ir.update(layout)
     source_map.update(layout_map)
@@ -650,6 +657,6 @@ def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def compile_file(path: str) -> dict[str, Any]:
+def compile_file(path: str, *, warnings: list[str] | None = None) -> dict[str, Any]:
     board = load_design(path)
-    return compile_design(board, source_root=os.path.dirname(os.path.abspath(path)))
+    return compile_design(board, source_root=os.path.dirname(os.path.abspath(path)), warnings=warnings)
