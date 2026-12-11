@@ -6,6 +6,13 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Matched Lengths rules: `pcb.rules.apply` accepts `tolerance` with units (or `tolerance_nm`) and the lengthener
+  `style` by name (`90`, `45`, `mitered-90`, `round`); readback/export return the style name, re-appliable as a noop.
+  `pcb.routing.quality` rules add a `matched_length` table from Altium's native routed length. New codes
+  `MATCHED_LENGTH_TOLERANCE_REQUIRED`, `MATCHED_LENGTH_STYLE_UNKNOWN`, `DIFF_PAIR_NO_SIGNAL_LAYERS`.
+- `pcb.rules.apply`: a re-apply whose rules already match the spec (same kind, readback criterion; no remove,
+  batch_check or per-layer widths) is a `noop`: nothing is updated or saved and the file hash is unchanged.
+  Known limit: a non-default Matched Lengths `style` does not survive save on AD26 and is rolled back.
 - Route DSL shove (ROUTE-DSL1D-B): shove paths work with `lock=`; head legs lock as `^head`, displaced legs as
   `^by<head>` with `shoved_by` (a changed head or head area re-solves them, an unchanged run reuses every leg;
   reply `lock.shoved`). `Routes(modes=...)` takes the header's `NetClass` as key (a net key wins).

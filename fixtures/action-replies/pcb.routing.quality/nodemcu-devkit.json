@@ -7,23 +7,24 @@
   },
   "fixture": "open-source/nodemcu-devkit",
   "etch_version": "etch 1.8.10",
-  "instance": "par4",
-  "date": "2026-12-09",
+  "instance": "par5",
+  "date": "2026-12-11",
   "status": "succeeded",
   "truncated": {
    "max_items": 5,
    "arrays": {
     "reply.result.classes.columns": 13,
     "reply.result.classes.rows[]": 13,
-    "reply.result.nets.columns": 18,
+    "reply.result.nets.columns": 19,
     "reply.result.nets.rows": 20,
-    "reply.result.nets.rows[]": 18,
-    "reply.result.pairs.columns": 10,
-    "reply.result.pairs.rows[]": 10,
+    "reply.result.nets.rows[]": 19,
+    "reply.result.pairs.columns": 13,
+    "reply.result.pairs.rows[]": 13,
     "reply.result.rules.clearance.rows": 35,
-    "reply.result.rules.diff_pair.columns": 6,
+    "reply.result.rules.diff_pair.columns": 9,
     "reply.result.rules.diff_pair.rows": 35,
-    "reply.result.rules.diff_pair.rows[]": 6,
+    "reply.result.rules.diff_pair.rows[]": 9,
+    "reply.result.rules.matched_length.columns": 7,
     "reply.result.rules.via.columns": 8,
     "reply.result.rules.via.rows": 35,
     "reply.result.rules.via.rows[]": 8,
@@ -31,17 +32,17 @@
     "reply.result.rules.width.rows": 33,
     "reply.result.rules.width.rows[]": 6
    },
-   "array_count": 17
+   "array_count": 18
   }
  },
  "reply": {
-  "instance_id": "par4",
-  "process_id": 9860,
-  "id": "34612ec16d3d4ae9b04c40b26f3a5c45",
+  "instance_id": "par5",
+  "process_id": 14604,
+  "id": "65096a5f67304a43bd0aff435846bce4",
   "action": "pcb.routing.quality",
   "status": "succeeded",
-  "startedUtc": "2026-12-09T16:24:17.7399385+00:00",
-  "completedUtc": "2026-12-09T16:24:25.5950857+00:00",
+  "startedUtc": "2026-12-11T01:39:44.3679121+00:00",
+  "completedUtc": "2026-12-11T01:39:53.4975847+00:00",
   "result": {
    "schema": "org.etch.pcb-routing-quality",
    "version": "1.0.0",
@@ -120,19 +121,20 @@
      "pair",
      "positive",
      "negative",
-     "length_p",
-     "length_n"
+     "routed_length_p",
+     "routed_length_n"
     ],
     "rows": [
      [
       "D",
       "D_P",
       "D_N",
-      20.7503,
-      20.7323
+      19.1524,
+      19.1345
      ]
     ]
    },
+   "skew_basis": "routed_length",
    "not_computed": [
     "return_path_plane_gap_crossings"
    ],
@@ -267,48 +269,58 @@
     "diff_pair": {
      "columns": [
       "net",
+      "layer",
       "min_width",
       "preferred_width",
-      "min_gap",
-      "preferred_gap"
+      "max_width"
      ],
      "rows": [
       [
        "ADC",
+       "*",
        0.1778,
        0.1778,
-       0.1778,
-       0.1778
+       2.54
       ],
       [
        "ADC_EX",
+       "*",
        0.1778,
        0.1778,
-       0.1778,
-       0.1778
+       2.54
       ],
       [
        "D_N",
+       "*",
        0.1778,
        0.1778,
-       0.1778,
-       0.1778
+       2.54
       ],
       [
        "D_P",
+       "*",
        0.1778,
        0.1778,
-       0.1778,
-       0.1778
+       2.54
       ],
       [
        "EN",
+       "*",
        0.1778,
        0.1778,
-       0.1778,
-       0.1778
+       2.54
       ]
      ]
+    },
+    "matched_length": {
+     "columns": [
+      "net",
+      "routed_length",
+      "tolerance",
+      "longest",
+      "delta"
+     ],
+     "rows": []
     }
    },
    "authority": "Board iterator copper per net after the in-memory connectivity refresh; dominant width rules from IPCB_Board.Internal_FindDominantRuleForObject on unattached probe primitives; read-only",
@@ -324,23 +336,23 @@
     }
    }
   },
-  "resultBytes": 10537,
+  "resultBytes": 11471,
   "error": null,
   "warnings": null,
   "cancellationRequested": false,
   "timingsMs": {
-   "lifecycle_finish_reconcile_and_final_census": 571.104,
-   "lifecycle_initial_census": 1.652,
-   "queue_wait": 32.765,
-   "dispatch_preflight": 17.028,
-   "native_action": 7253.978,
-   "main_thread_total": 7853.205,
-   "messages_after_and_diff": 0.279,
-   "lifecycle_finish_receipt": 2.52,
-   "lifecycle_finish": 581.252,
-   "lifecycle_finish_census_before_close": 7.532,
-   "messages_before": 0.228,
-   "action_total": 7853.205
+   "lifecycle_finish_reconcile_and_final_census": 541.975,
+   "lifecycle_initial_census": 2.665,
+   "queue_wait": 45.428,
+   "dispatch_preflight": 17.11,
+   "native_action": 8548.255,
+   "main_thread_total": 9127.017,
+   "messages_after_and_diff": 0.125,
+   "lifecycle_finish_receipt": 6.442,
+   "lifecycle_finish": 560.929,
+   "lifecycle_finish_census_before_close": 12.432,
+   "messages_before": 0.141,
+   "action_total": 9127.017
   },
   "progress": null,
   "coalesced_with": null,

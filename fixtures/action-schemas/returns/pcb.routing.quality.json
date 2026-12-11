@@ -208,6 +208,24 @@
       ],
       "type": "object"
      },
+     "matched_length": {
+      "properties": {
+       "columns": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "rows": {
+        "type": "array"
+       }
+      },
+      "required": [
+       "columns",
+       "rows"
+      ],
+      "type": "object"
+     },
      "via": {
       "properties": {
        "columns": {
@@ -266,6 +284,7 @@
     "required": [
      "clearance",
      "diff_pair",
+     "matched_length",
      "via",
      "width"
     ],
@@ -275,6 +294,9 @@
     "type": "string"
    },
    "sha256": {
+    "type": "string"
+   },
+   "skew_basis": {
     "type": "string"
    },
    "units": {
@@ -299,6 +321,7 @@
    "rules",
    "schema",
    "sha256",
+   "skew_basis",
    "units",
    "version"
   ],
@@ -309,11 +332,11 @@
   "listed": [
    {
     "path": "fixtures:pcb.routing.quality/nodemcu-devkit.json",
-    "sha256": "c0245f82e2006414d2396b578e14a692940a848ea40e10ca4d81f2e62be67cab"
+    "sha256": "90e5fc91be200bd7c6b1bcce1856299fa431f6a472eab56220463e5ad7b4a409"
    }
   ],
   "replies": 1,
-  "sha256": "0eb7c7b92eca4e8720909f6a8e2e03bb89e3f5fc4d89bd699d5eb3c7541de500"
+  "sha256": "53e21a9eadc101fcaf085bf6b4df332eace1156fba7d983e26f952115a192402"
  },
  "version": "1.0.0"
 }

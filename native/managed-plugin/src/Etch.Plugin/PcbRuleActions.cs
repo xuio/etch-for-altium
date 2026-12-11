@@ -139,6 +139,27 @@ internal static class PcbRuleActions
         // RULES-LAYERWIDTH: per-layer Width entries are parsed and their layers resolved before the backup.
         var layerWidths = specs.Select(spec => PrepareLayerWidths(board, spec)).ToArray();
         var expectedLayers = new Dictionary<string, Dictionary<int, (long Min, long Preferred, long Max)>>(StringComparer.OrdinalIgnoreCase);
+        // ROUTE-DSL1C-B3 (ruling 02:38): a re-apply whose every rule already exists with the same kind and already
+        // matches the spec by the readback criterion (Matches) writes nothing: no update, no save, status noop.
+        // Removals, batch_check and per-layer widths always take the write path.
+        if (replace && specs.Length > 0 && remove.Length == 0 && batchCheck.Length == 0 && layerWidths.All(value => value.Length == 0)
+            && Enumerable.Range(0, specs.Length).All(index =>
+                existing.TryGetValue(names[index], out var current)
+                && Kinds.TryGetValue(RequiredString(specs[index], "kind"), out var wanted)
+                && PCB.IPCB_RuleHelper.GetState_RuleKind(current) == wanted
+                && Matches(prepared[index].Spec, current, board)))
+            return new
+            {
+                status = "noop",
+                path,
+                input_sha256 = input,
+                output_sha256 = input,
+                applied = names.Select(name => new { name, kind = RequiredString(specs[Array.IndexOf(names, name)], "kind"), mode = "noop" }).ToArray(),
+                removed = remove,
+                batch_added = Array.Empty<string>(),
+                readback = names.Select(name => Detail(existing[name], board)).ToArray(),
+                authority = "Rules already match the spec (readback criterion); nothing written or saved"
+            };
         var backup = Backup(path);
         var applied = new List<object>();
         int[] batchAdded = [];
@@ -390,11 +411,13 @@ internal static class PcbRuleActions
                 length.SetState_MinLimit(Coord(p, "min_nm"));
                 length.SetState_MaxLimit(Coord(p, "max_nm"));
                 break;
-            // AD26.8.1 exposes amplitude/gap/style setters in the managed ABI, but
-            // silently resets all three on save. Only the durable tolerance field
-            // is accepted by this production boundary.
+            // AD26.8.1 silently reset amplitude/gap/style on save; style is accepted by NAME and the
+            // save/reopen readback (Matches) rolls back with RULE_READBACK_MISMATCH if it does not survive.
             case "matched-lengths":
-                ((PCB.IPCB_MatchedNetLengthsConstraint)rule).SetState_Tolerance(Coord(p, "tolerance_nm"));
+                var matched = (PCB.IPCB_MatchedNetLengthsConstraint)rule;
+                matched.SetState_Tolerance(NativeUnits.NanometersToCoord(MatchedLengthToleranceNm(p, JsonFields.LengthString(p, "tolerance"))));
+                if (JsonFields.String(p, "style") is { } style)
+                    PCB.IPCB_MatchedNetLengthsConstraintHelper.SetState_Style(matched, MatchedLengthStyle(style));
                 break;
             case "daisy-chain-stub-length":
                 ((PCB.IPCB_DaisyChainStubLengthConstraint)rule).SetState_Limit(Coord(p, "limit_nm"));
@@ -547,7 +570,7 @@ internal static class PcbRuleActions
         "eRule_Clearance" => (object)new { gap_nm = Nm(((PCB.IPCB_ClearanceConstraint)value).GetState_Gap()) },
         "eRule_ParallelSegment" => (object)new { gap_nm = Nm(((PCB.IPCB_ParallelSegmentConstraint)value).GetState_Gap()), limit_nm = Nm(((PCB.IPCB_ParallelSegmentConstraint)value).GetState_Limit()) },
         "eRule_MaxMinLength" => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinLengthConstraint)value).GetState_MinLimit()), max_nm = Nm(((PCB.IPCB_MaxMinLengthConstraint)value).GetState_MaxLimit()) },
-        "eRule_MatchedLengths" => (object)new { tolerance_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Tolerance()), amplitude_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Amplitude()), gap_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Gap()), style = (int)PCB.IPCB_MatchedNetLengthsConstraintHelper.GetState_Style((PCB.IPCB_MatchedNetLengthsConstraint)value) },
+        "eRule_MatchedLengths" => (object)new { tolerance_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Tolerance()), amplitude_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Amplitude()), gap_nm = Nm(((PCB.IPCB_MatchedNetLengthsConstraint)value).GetState_Gap()), style = MatchedLengthStyleName(PCB.IPCB_MatchedNetLengthsConstraintHelper.GetState_Style((PCB.IPCB_MatchedNetLengthsConstraint)value)) },
         "eRule_DaisyChainStubLength" => (object)new { limit_nm = Nm(((PCB.IPCB_DaisyChainStubLengthConstraint)value).GetState_Limit()) },
         "eRule_ShortCircuit" => (object)new { allowed = ((PCB.IPCB_ShortCircuitConstraint)value).GetState_Allowed() },
         "eRule_ViasUnderSMD" => (object)new { allowed = ((PCB.IPCB_ViasUnderSMDConstraint)value).GetState_Allowed() },
@@ -585,6 +608,8 @@ internal static class PcbRuleActions
             min_width_nm = Nm(value.GetState_MinWidth(row.Layer)), preferred_width_nm = Nm(value.GetState_PreferedWidth(row.Layer)), max_width_nm = Nm(value.GetState_MaxWidth(row.Layer)),
             min_gap_nm = Nm(value.GetState_MinGap(row.Layer)), preferred_gap_nm = Nm(value.GetState_PreferedGap(row.Layer)), max_gap_nm = Nm(value.GetState_MaxGap(row.Layer))
         }).ToArray();
+        if (layers.Length == 0)
+            throw new ApiException(422, "DIFF_PAIR_NO_SIGNAL_LAYERS", "Differential pair rule readback needs at least one signal layer; the board has none.");
         var first = rows[0];
         return new { layer = first.layer, layer_id = first.layer_id, min_width_nm = first.min_width_nm, preferred_width_nm = first.preferred_width_nm, max_width_nm = first.max_width_nm,
             min_gap_nm = first.min_gap_nm, preferred_gap_nm = first.preferred_gap_nm, max_gap_nm = first.max_gap_nm, max_uncoupled_nm = Nm(value.GetState_MaxUncoupledLength()),
@@ -622,6 +647,14 @@ internal static class PcbRuleActions
         {
             if (kindName == "width" && property.Name == "layers")
                 continue;               // per-layer values: LayerWidthsMatch over every signal layer in Apply
+            if (kindName == "matched-lengths" && property.Name == "tolerance")
+            {
+                // input form with units (H170): compared in nm against the readback tolerance_nm
+                if (!actualProperties.TryGetProperty("tolerance_nm", out var toleranceNm) || !toleranceNm.TryGetInt64(out var gotNm)
+                    || JsonFields.LengthString(expected, "tolerance") is not { } wantedLength || Math.Abs(wantedLength.Nm - gotNm) > 10)
+                    return false;
+                continue;
+            }
             if (!actualProperties.TryGetProperty(property.Name, out var observed))
                 return false;
             if (property.Value.ValueKind == JsonValueKind.Number)
@@ -653,7 +686,7 @@ internal static class PcbRuleActions
         "clearance" => ["gap_nm"],
         "parallel-segment" => ["gap_nm", "limit_nm"],
         "max-min-length" => ["min_nm", "max_nm"],
-        "matched-lengths" => ["tolerance_nm"],
+        "matched-lengths" => ["tolerance", "tolerance_nm", "style"],
         "daisy-chain-stub-length" => ["limit_nm"],
         "short-circuit" or "vias-under-smd" => ["allowed"],
         "polygon-connect" => ["connect_style", "relief_width_nm", "relief_entries", "relief_angle", "air_gap_nm"],
@@ -680,6 +713,27 @@ internal static class PcbRuleActions
         _ => []
     };
     private static long Nm(int value) => NativeUnits.CoordToNanometers(value);
+    /// <summary>Matched-lengths tolerance: exactly one of `tolerance` (unit string, H170) or `tolerance_nm`.</summary>
+    private static long MatchedLengthToleranceNm(JsonElement p, LengthValue? withUnits)
+    {
+        var hasNm = p.TryGetProperty("tolerance_nm", out _);
+        if (withUnits is null == !hasNm)
+            throw new ApiException(400, "MATCHED_LENGTH_TOLERANCE_REQUIRED", "matched-lengths: give exactly one of tolerance (e.g. '5mm') or tolerance_nm.");
+        return withUnits?.Nm ?? Long(p, "tolerance_nm");
+    }
+    /// <summary>Lengthener style names (etch) to native TLengthenerStyle members (resolved by name at run time).</summary>
+    static (string Name, PCB.TLengthenerStyle Native)[] MatchedLengthStyles() =>
+    [
+        ("90", AltiumEnum.Value<PCB.TLengthenerStyle>("eLengthenerStyle_90")),
+        ("45", AltiumEnum.Value<PCB.TLengthenerStyle>("eLengthenerStyle_45")),
+        ("mitered-90", AltiumEnum.Value<PCB.TLengthenerStyle>("eLengthenerStyle_Mitered90")),
+        ("round", AltiumEnum.Value<PCB.TLengthenerStyle>("eLengthenerStyle_Round")),
+    ];
+    internal static PCB.TLengthenerStyle MatchedLengthStyle(string name) =>
+        MatchedLengthStyles().Where(s => s.Name == name).Select(s => (PCB.TLengthenerStyle?)s.Native).FirstOrDefault()
+            ?? throw new ApiException(400, "MATCHED_LENGTH_STYLE_UNKNOWN", $"matched-lengths style '{name}' is unknown; use 90, 45, mitered-90 or round.");
+    internal static string MatchedLengthStyleName(PCB.TLengthenerStyle style) =>
+        MatchedLengthStyles().FirstOrDefault(s => s.Native.Equals(style)).Name ?? style.ToString();
     /// <summary>TRouteVia names in enum order (eViaThruHole 0 .. eViaNone 3).</summary>
     internal static readonly string[] ViaStyleNames = ["through-hole", "blind-buried-pair", "blind-buried-any", "none"];
     /// <summary>TPlaneConnectStyle names in enum order (eReliefConnectToPlane 0, eDirectConnectToPlane 1, eNoConnect 2).</summary>

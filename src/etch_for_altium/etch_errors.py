@@ -148,6 +148,11 @@ CODES: dict[str, Entry] = {
     "WIDTH_LAYERS_INVALID": (False, "describe", "width properties.layers is a non-empty array of {layer, min, preferred, max}; each entry names a layer and at least one length with a unit"),
     "WIDTH_LAYER_NOT_SIGNAL": (False, None, "a Width rule has values only for signal layers; use a name from details.signal_layers"),
     "RULE_SCOPE_INVALID": (False, "describe", "AD26 rejects the normalized rule scope (line/char given); fix the scope"),
+    "MATCHED_LENGTH_TOLERANCE_REQUIRED": (False, "describe", "a matched-lengths rule needs exactly one of tolerance "
+                                          "(e.g. '5mm') or tolerance_nm"),
+    "MATCHED_LENGTH_STYLE_UNKNOWN": (False, "describe", "matched-lengths style is one of 90, 45, mitered-90, round"),
+    "DIFF_PAIR_NO_SIGNAL_LAYERS": (False, "describe", "the board has no signal layer, so a Differential Pairs Routing rule "
+                                   "has no per-layer values to read; add a signal layer to the stack"),
     "RULE_SCOPE_UNIT_REQUIRED": (False, "describe", "A region coordinate in a rule scope has no unit; give mm, mil, um or in"),
     "RULE_SCOPE_LENGTH_SYNTAX": (False, "describe", "A scope length is finer than 1 nm; give at most nanometre precision"),
     "RULE_SCOPE_UNIT_UNKNOWN": (False, "describe", "A scope length has an unknown unit suffix; use mm, mil, um or in"),
