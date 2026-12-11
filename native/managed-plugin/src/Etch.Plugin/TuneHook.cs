@@ -79,7 +79,7 @@ internal static class TuneHook
 
     static bool Inside(IntPtr address, (long Base, long End) image) => (long)address >= image.Base && (long)address < image.End;
 
-    /// <summary>Delphi class chain of the object at <paramref name="obj"/> (vmtSelfPtr -0xb0 must point back to the VMT
+    /// <summary>Delphi class chain of the object at <paramref name="obj"/> (vmtSelfPtr -0xc8 (Delphi XE+ x64; -0xb0 is vmtInitTable) must point back to the VMT
     /// before vmtClassName -0x88 / vmtParent -0x78 are read).</summary>
     static List<string> Chain(IntPtr obj, (long Base, long End) image, List<object>? hops = null, string what = "obj")
     {
@@ -88,13 +88,13 @@ internal static class TuneHook
         var vmt = Ptr(obj);
         while (vmt != IntPtr.Zero && names.Count < 16)
         {
-            Hop(hops, what + ".vmt-0xb0", vmt - 0xb0);
+            Hop(hops, what + ".vmt-0xc8", vmt - 0xc8);
             if (!Inside(vmt, image))
             {
                 names.Add("<outside ADVPCB>");
                 break;
             }
-            if (Ptr(vmt - 0xb0) != vmt)
+            if (Ptr(vmt - 0xc8) != vmt)
             {
                 names.Add("<not a VMT>");
                 break;
