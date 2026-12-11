@@ -12,9 +12,11 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index");
         if (JsonFields.String(parameters, "route", "union") == "scan")
             return Scan(client, parameters);
+        if (JsonFields.String(parameters, "route", "union") == "edit")
+            return Edit(client, parameters);
         var serialized = JsonFields.String(parameters, "serialized", "") ?? "";
         var dumpChars = parameters.TryGetProperty("dump_chars", out var dch) ? dch.GetInt32() : 0;
         string Dump(string? text) => text is null ? "null" : dumpChars <= 0 ? "" : text.Length <= dumpChars ? text : text[..dumpChars];
@@ -325,6 +327,65 @@ internal static class TuneProbe
         }
         catch (ApiException error) { PcbTopologyActions.Rollback(client, context.Path, backup, new Exception(error.Code + ": " + error.Message + " trace=" + JsonSerializer.Serialize(trace)), "TUNE_PROBE_ROLLED_BACK"); throw; }
         catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "TUNE_PROBE_ROLLED_BACK"); throw new ApiException(422, "TUNE_PROBE_FAILED", error.GetType().Name + ": " + error.Message, new { trace }); }
+    }
+
+    /// <summary>Probe only, never saves: applies each API edit an accordion union offers, serializes before/after, restores by Deserialize, then rolls the document back (TUNE-RE4).</summary>
+    static object Edit(IClient client, JsonElement parameters)
+    {
+        var context = PcbTopologyActions.Open(client, parameters);
+        var expected = PcbTopologyActions.Required(parameters, "expected_sha256");
+        PcbTopologyActions.GuardHash(context.Path, expected);
+        var index = JsonFields.Int(parameters, "union_index");
+        var cap = parameters.TryGetProperty("dump_chars", out var dc) ? dc.GetInt32() : 0;
+        string Cap(string? text) => text is null ? "null" : cap <= 0 ? "" : text.Length <= cap ? text : text[..cap];
+        var manager = PcbBoardFinishActions.UnionManager(context.Board) ?? throw new ApiException(422, "UNION_MANAGER_UNAVAILABLE", "no manager");
+        var su = manager.GetSmartUnionByIndex(index) ?? throw new ApiException(422, "TUNE_PROBE_UNION_MISSING", index.ToString());
+        var acc = su as RT_PCB.IPCB_Accordion ?? throw new ApiException(422, "TUNE_PROBE_NOT_ACCORDION", index.ToString());
+        var acc2 = su as PCBInterfaces.IPCB_Accordion2 ?? throw new ApiException(422, "TUNE_PROBE_NOT_ACCORDION2", index.ToString());
+        var shift = NativeUnits.NanometersToCoord(100000);
+        var edits = new (string Name, Action Apply)[]
+        {
+            ("Rebuild", () => acc.Rebuild()),
+            ("UpdateAfterStateChanged", () => acc2.UpdateAfterStateChanged()),
+            ("MaxAmplitude*5/4+Rebuild", () => { acc.SetState_MaxAmplitude(acc.GetState_MaxAmplitude() * 5 / 4); acc.Rebuild(); }),
+            ("Gap*3/2+Rebuild", () => { acc.SetState_Gap(acc.GetState_Gap() * 3 / 2); acc.Rebuild(); }),
+            ("AmplitudeIncrement*2+Rebuild", () => { acc.SetState_AmplitudeIncrement(acc.GetState_AmplitudeIncrement() * 2); acc.Rebuild(); }),
+            ("GapIncrement*2+Rebuild", () => { acc.SetState_GapIncrement(acc.GetState_GapIncrement() * 2); acc.Rebuild(); }),
+            ("Style=arcs+Rebuild", () => { acc.SetState_Style(AltiumEnum.Value<RT_PCB.TAccordionStyle>("asMitteredArcs")); acc.Rebuild(); }),
+            ("Settings.TargetLength+0.1mm+Rebuild", () => { var st = acc.GetState_Settings(); st.SetState_TargetLength(st.GetState_TargetLength() + shift); acc.Rebuild(); }),
+            ("Settings.Amplitude*5/4+Rebuild", () => { var st = acc.GetState_Settings(); st.SetState_Amplitude(st.GetState_Amplitude() * 5 / 4); acc.Rebuild(); }),
+            ("Settings.ToggleAmplitudeDirection+Rebuild", () => { acc.GetState_Settings().ToggleAmplitudeDirection(); acc.Rebuild(); }),
+            ("Settings.ClipToTargetLength!+Rebuild", () => { var st = acc.GetState_Settings(); st.SetState_ClipToTargetLength(!st.GetState_ClipToTargetLength()); acc.Rebuild(); }),
+            ("Settings.NextStyle+Rebuild", () => { acc.GetState_Settings().NextStyle(); acc.Rebuild(); }),
+            ("MoveByXY(0.1mm,0)", () => acc.MoveByXY(shift, 0)),
+        };
+        var results = new List<object>();
+        var original = acc2.Serialize();
+        var backup = PcbTopologyActions.Backup(context.Path);
+        try
+        {
+            context.Server.PreProcess();
+            try
+            {
+                foreach (var (name, apply) in edits)
+                {
+                    string? error = null, after = null;
+                    try { apply(); after = acc2.Serialize(); }
+                    catch (Exception x) { error = x.GetType().Name + ": " + x.Message; }
+                    string? restoreError = null; bool? restored = null;
+                    try { acc2.Deserialize(original); restored = acc2.Serialize() == original; }
+                    catch (Exception x) { restoreError = x.GetType().Name + ": " + x.Message; }
+                    results.Add(new { edit = name, ok = error is null, error, changed = after is null ? (bool?)null : after != original, after_len = after?.Length, length = acc2.GetState_AccordionLength(), valid = acc2.GetState_Valid(), restored, restore_error = restoreError, after = Cap(after) });
+                }
+            }
+            finally { context.Server.PostProcess(); }
+            try { PcbTopologyActions.Rollback(client, context.Path, backup, new Exception("edit probe without save"), "TUNE_PROBE_NO_SAVE"); }
+            catch (ApiException rolled) when (rolled.Code == "TUNE_PROBE_NO_SAVE")
+            { return new { status = "edited_not_saved", path = context.Path, union_index = index, original_len = original?.Length, original = Cap(original), edits = results, rollback = rolled.Details }; }
+            throw new ApiException(500, "TUNE_PROBE_EDIT_NO_ROLLBACK", context.Path);
+        }
+        catch (ApiException) { throw; }
+        catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "TUNE_PROBE_ROLLED_BACK"); throw new ApiException(422, "TUNE_PROBE_FAILED", error.GetType().Name + ": " + error.Message, new { results }); }
     }
 
     /// <summary>Read-only: lists every length-tuning smart union with its native serialization (TUNE-RE2 (b)).</summary>
