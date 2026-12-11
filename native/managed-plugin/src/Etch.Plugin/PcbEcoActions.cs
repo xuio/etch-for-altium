@@ -449,6 +449,11 @@ internal static partial class PcbEcoActions
 
     internal const string PreviewReportFolder = "_eco-reports";
 
+    internal static DateTime? ReportStamp(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null;
+
+    internal static bool ReportWritten(string path, DateTime? before) =>
+        File.Exists(path) && (before is null || File.GetLastWriteTimeUtc(path) != before.Value);
+
     internal static string DefaultPreviewReportPath(string pcbPath) =>
         Path.Combine(ServerConfig.DailyWorkRoot, PreviewReportFolder, $"{Path.GetFileNameWithoutExtension(pcbPath)}-{Guid.NewGuid():N}.txt");
 
@@ -489,7 +494,11 @@ internal static partial class PcbEcoActions
         // describe stay read actions (they were write-host while the default was the old ServerConfig.Root).
         var reportPath = report is null ? DefaultPreviewReportPath(pcbPath) : ServerConfig.Load().RequireAllowedPath(report);
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
+        // Altium writes the comparator report only when there are differences (F36): name report_path only for a
+        // file this call wrote; a stale file at a caller-supplied path does not count.
+        var reportStamp = ReportStamp(reportPath);
         var comparisonReturned = new ProjectHelper().DoCompare(targetEco, null, null, (RT_Workspace.IProject)project, AltiumEnum.Value<TCompareMode>("eCompareOnly"), reportPath, string.Empty, differences);
+        var reportWritten = ReportWritten(reportPath, reportStamp);
         differences.SetProject1((RT_Workspace.IProject)project);
         differences.SetProject2((RT_Workspace.IProject)project);
         differences.SetConnective1((RT_Workspace.IDMObject)sourceEco);
@@ -509,7 +518,7 @@ internal static partial class PcbEcoActions
             differences = items,
             support_initialized = supported,
             comparison_returned = comparisonReturned,
-            report_path = reportPath,
+            report_path = reportWritten ? reportPath : null,
             compile_performed = compile,
             authority = compile ? "AD26 compiled project plus ProjectHelper.DoCompare and typed IDifference descriptors; no ECO action was created or performed" : "caller-owned compiled snapshot plus AD26 ProjectHelper.DoCompare and typed IDifference descriptors; no recompile or ECO action was created or performed"
         };

@@ -31,7 +31,7 @@ def test_eco_preview_and_describe_catalog_states_the_report_side_file():
         assert "Side file" in line and "report_path" in line and "_eco-reports" in line, action
     preview = _read(PLUGIN / "PcbEcoActions.cs")
     core = _method(preview, "private static object PreviewCore(")
-    assert "report_path = reportPath" in core   # the result names the file it wrote
+    assert "report_path = reportWritten ? reportPath : null" in core   # names only a file it wrote (F36)
 
 
 def test_eco_side_file_text_is_in_the_upgrade_gate_baseline():

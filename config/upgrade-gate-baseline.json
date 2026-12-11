@@ -1418,7 +1418,7 @@
       },
       {
         "action": "pcb.eco.describe",
-        "description": "Describe Altium native comparator changes with stable IDs, decoded descriptors and preserved native report evidence. Side file: writes Altium's comparator report to report_path (default <work root>/_eco-reports/<pcb>-<id>.txt) and returns that path as report_path.",
+        "description": "Describe Altium native comparator changes with stable IDs, decoded descriptors and preserved native report evidence. Side file: writes Altium's comparator report to report_path (default <work root>/_eco-reports/<pcb>-<id>.txt) only when there are differences (Altium writes no report for difference_count 0); report_path is null when this call wrote no report file.",
         "family": "connectivity",
         "maturity": "available",
         "mutating": false
@@ -1432,7 +1432,7 @@
       },
       {
         "action": "pcb.eco.preview",
-        "description": "Run Altium's native comparator and return stable, individually selectable ECO differences without applying them. Side file: writes Altium's comparator report to report_path (default <work root>/_eco-reports/<pcb>-<id>.txt) and returns that path as report_path.",
+        "description": "Run Altium's native comparator and return stable, individually selectable ECO differences without applying them. Side file: writes Altium's comparator report to report_path (default <work root>/_eco-reports/<pcb>-<id>.txt) only when there are differences (Altium writes no report for difference_count 0); report_path is null when this call wrote no report file.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false

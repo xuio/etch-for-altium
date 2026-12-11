@@ -57,6 +57,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- ECO preview report path (F36): `pcb.eco.preview` and `pcb.eco.describe` return `report_path` only for a report
+  file this call wrote; Altium's comparator writes none when there are no differences, so a `difference_count` 0
+  preview now returns `report_path: null` (a stale file at a caller-supplied path does not count). The catalog text
+  says the report is written only when there are differences.
 - ECO report side file (BATCH-FIX24 F32): the `pcb.eco.preview` and `pcb.eco.describe` catalog text now states that
   both write Altium's comparator report to `report_path` (default `<work root>\_eco-reports\<pcb>-<id>.txt`) and
   return that path as `report_path`.
