@@ -66,9 +66,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `COPPER_DRC_MODE_CONFLICT` | no | none: drc_allowed_new is a gate-only alias; pass drc_mode gate or list the rows in the IR's accepted_drc |
 | `COPPER_DRC_MODE_INVALID` | no | none: drc_mode is report (default, keeps the write) or gate; fix the value |
 | `COPPER_FAULT_AFTER_INVALID` | no | none: fault_after accepts only "drc" (rollback canary) and needs drc true |
-| `COPPER_PLAN_HASH_MISMATCH` | no | none: 409, design.pcb.copper.apply recomputed nets_hash (DesignMerkle canonical form of the received nets, host copper_apply.nets_hash) and it differs; nothing was opened or written; re-plan and send the nets with their own hash |
 | `COPPER_INPUT_INVALID` | no | none: not copper resources; pass {resources}, the pull-copper reply as written or a resource list |
 | `COPPER_INPUT_NOT_FOUND` | no | none: no file at the resolved path (relative paths resolve against the working directory); pass an absolute path |
+| `COPPER_PLAN_HASH_MISMATCH` | no | none: 409, design.pcb.copper.apply recomputed nets_hash (DesignMerkle canonical form of the received nets, host copper_apply.nets_hash) and it differs; nothing was opened or written; re-plan and send the nets with their own hash |
 | `COPPER_PULL_SUMMARY_ONLY` | no | none: the actual copper is a summaries-only pull; pull again with --members and re-run plan-copper |
 | `COPPER_RESTORE_BOARD_CHANGED` | no | none: the board changed since that apply (hand edit or later apply); pull + plan-copper to see the diff, or restore the later receipt first |
 | `COPPER_RESTORE_RECEIPT_INVALID` | no | none: the receipt is unreadable or names no backup; pass receipt_path of an apply that wrote the board |
