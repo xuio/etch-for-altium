@@ -6,6 +6,16 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Routability report via sites (ROUTE-FEAS4, advisory): `via_sites` lists, per SMD pad of an open edge, the legal
+  via sites within `escape` (the net's via diameter and hole from the board rules; pad sizes in board orientation,
+  never swapped for a rotated pad; contact with own-net pads allowed; clearance to other nets per rule): count,
+  nearest site, and the blocker keys of each refused candidate (`ROUTE_FEAS_VIA_SITES` / `ROUTE_FEAS_NO_VIA_SITE`,
+  `summary.no_via_site`).
+- Routability report joint scoring (ROUTE-FEAS3, advisory): edges possible alone whose paths share one gate that fits
+  fewer tracks, and of which one no longer routes with the other's path laid, get a `shared_gap` note each
+  (`ROUTE_FEAS_SHARED_GAP`: the gate, its capacity and the other edges; `summary.shared_gap`). Every named object
+  also carries a content key (`wall_keys`, `blocker_keys`, `between_keys`: net, kind, layer, geometry) that
+  survives removals on a copy, unlike the member-index label.
 - Read-only success replies name a cleared refresh-only modified flag: top-level `read_only_restored` lists the
   documents whose flag the read-only guard (or the job-level restore) cleared with file hash and design fingerprint
   unchanged; absent when nothing was cleared (BATCH-FIX10).
@@ -38,6 +48,10 @@ which always share one version number.
   library Footprint) plus the margin, rounded outward to the coordinate lattice; a member without that geometry is
   refused (`ROOM_MEMBER_GEOMETRY_UNKNOWN`), and a hand `rect=`/`polygon=` tighter than its placed members' pads
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
+
+### Changed
+- Routability report walls (ROUTE-FEAS3): `wall` names every piece of the wall net(s) on the opening path, not only
+  the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
 - Placement dry-run (PLACE-TOL1): `bind_declared` and `apply_placement_moves` (`etch board place`) compared poses in
