@@ -56,8 +56,9 @@ internal static class WorkspaceProjectGroupActions
         if (File.Exists(outPath) && !(inPlace && ifHash is not null))
             throw new ApiException(409, "PROJECT_GROUP_OUT_EXISTS", "out_path exists; saving over a file needs it to be the current workspace and an if_hash.", new { out_path = outPath });
         // The reopen below closes every open document: a modified one would raise Altium's save prompt (and lose the
-        // edit), so refuse first, like import (F17).
-        var modified = ModifiedDocuments(client);
+        // edit), so refuse first, like import (F17). The current workspace file itself is the export's subject (F17b):
+        // open_project dirties it, and the export writes it, so it never refuses.
+        var modified = ModifiedDocuments(client).Where(document => !DocumentLifecycleCore.ExportWorkspaceSubject(document, current)).ToList();
         if (modified.Count != 0)
             throw new ApiException(409, "PROJECT_GROUP_UNSAVED_CHANGES", "An open document has unsaved changes; save or close it before workspace.project_group.export.", new { current_path = current, unsaved = modified });
         var membersBefore = Members(workspace);
