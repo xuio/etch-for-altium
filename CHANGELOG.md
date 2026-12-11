@@ -168,6 +168,11 @@ which always share one version number.
   letting the host resolve it against `C:\WINDOWS` and fail with `PATH_NOT_ALLOWED`. A plain template name
   (`blank.SchDoc`) still goes to the host template root. ECAD-IR.md lists the inputs and the offline
   `validate-sheet-plan` book check.
+- Sheet books from `Board.sheets()`: object ids (P/W/L/PT counters) are now unique across the whole book, not per page. Altium keeps object UniqueIds unique across a project, so a second page reusing `P1`/`W1` got fresh ids on save and every power port and stub wire on it failed apply readback (SCHEMATIC_READBACK_MISMATCH, BENCH1R-1G POWER page). `validate-sheet-plan` now reports DUPLICATE_ID for an id another page already uses (case-insensitive), so the offline book check catches it before apply (SHEET-PWR1).
+- `design.schematic` `Sheet.attach`: a port on an up/down pin is refused with `SCH_ATTACH` (names the sheet,
+  port and pin; hint `side='left'` or `side='right'`) instead of emitting `"side": "down"`, which
+  `validate-sheet-plan` refuses only after compile (ports face left/right only). A port `io` and a power `style`
+  outside the plan core's values are refused at attach too.
 - Offline mask sliver (SITE-1A14): with no mask facts in the context (default expansion assumed), a via whose
   default openings merge with a pad's is no longer taken as sliver-free: the web is also judged at zero expansion
   (par7 Bench1 USB_D_P via vs U3 pad: offline 0.1728 mm, native 0.173). The fanout sliver move no longer slides a

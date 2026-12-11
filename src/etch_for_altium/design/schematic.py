@@ -112,6 +112,8 @@ _ROT = (0, 90, 180, 270)
 _DIRS = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}
 _SIDE_DIR = {"right": 0, "up": 90, "left": 180, "down": 270}
 _DIR_SIDE = {v: k for k, v in _SIDE_DIR.items()}
+_PORT_IO = ("input", "output", "bidirectional", "unspecified")
+_POWER_STYLES = ("bar", "arrow", "wave", "power_gnd", "signal_gnd", "earth", "circle")
 _TEXT_KINDS = ("designator", "parameter")
 _GRAPHIC_KINDS = ("polyline", "line", "rectangle")
 
@@ -446,7 +448,8 @@ class Sheet:
         """G3: put a ``label``, ``power`` port, ``port`` or ``no_erc`` marker at a pin end.
 
         The stub leaves the pin outward; ``side`` (left/right/up/down) turns it after ``jog`` (default 2 grid)
-        when it is perpendicular to the pin; pointing back into the body is refused. A label sits on a wire
+        when it is perpendicular to the pin; pointing back into the body is refused. A port faces left or right
+        only (the plan core's port sides): on an up/down pin give ``side='left'`` or ``side='right'``. A label sits on a wire
         vertex one grid from the stub's low end (spec line 72); power ports and ports sit at the stub end facing
         along it. ``stub`` defaults: label = text estimate (70 mil per character + 200 mil, rounded up to the
         grid, as BENCH1's gen_book), power/port = 2 grid.
@@ -467,12 +470,21 @@ class Sheet:
         name = getattr(net, "name", net)
         if not isinstance(name, str) or not name:
             raise DesignError("SCH_ATTACH", f"attach {kind}: needs a net name (str or named Net), got {net!r}")
+        # SHEET-PORT1: enums as the plan core accepts them (SheetDrawingPlanCore.ValidateObjectShape)
+        if kind == "port" and io not in _PORT_IO:
+            raise DesignError("SCH_ATTACH", f"port {name}: io {io!r} is not one of {', '.join(_PORT_IO)}")
+        if kind == "power" and style is not None and style not in _POWER_STYLES:
+            raise DesignError("SCH_ATTACH", f"power {name}: style {style!r} is not one of {', '.join(_POWER_STYLES)}")
         out = pe.direction
         if side is not None and side not in _SIDE_DIR:
             raise DesignError("SCH_ATTACH", f"side {side!r}: use left, right, up or down")
         final = out if side is None else _SIDE_DIR[side]
         if final == (out + 180) % 360:
             raise DesignError("SCH_ATTACH", f"side {side} points back into the body of {pe.owner}")
+        if kind == "port" and final in (90, 270):
+            raise DesignError("SCH_ATTACH", f"sheet {self.name}: port {name} at {pe.owner} pin {pe.designator} "
+                                            f"would face {_DIR_SIDE[final]}; ports face left or right only: "
+                                            f"give side='left' or side='right'")
         if kind == "label":
             default = -(-(_NM_PER_MIL * (70 * len(name) + 200)) // self.grid) * self.grid
         else:
@@ -516,9 +528,13 @@ class Sheet:
         self._seq[prefix] = self._seq.get(prefix, 0) + 1
         return f"{prefix}{self._seq[prefix]}"
 
-    def objects(self) -> list[dict[str, Any]]:
-        """Plan/book objects in tcoord (SHEET-DRAWING-PLAN-SPEC.md section d); ids are per-kind counters."""
-        self._seq = {}
+    def objects(self, seq: dict[str, int] | None = None) -> list[dict[str, Any]]:
+        """Plan/book objects in tcoord (SHEET-DRAWING-PLAN-SPEC.md section d); ids are per-kind counters.
+
+        ``seq`` shares the counters across the pages of one book: Altium keeps object UniqueIds unique across a
+        project, so a page that reused another page's ``P1``/``W1`` got fresh ids on save and failed readback
+        (SHEET-PWR1). Without ``seq`` the counters start at 1 for this sheet alone."""
+        self._seq = {} if seq is None else seq
 
         def P(p: Point) -> dict[str, int]:
             return {"x": to_tcoord(p[0]), "y": to_tcoord(p[1])}
