@@ -87,7 +87,9 @@ def test_the_csharp_planner_gives_the_same_route_operation_and_member_order(tmp_
     via = {"id": "v1", "kind": "via", "net_address": "pcb/net/+3V3", "at_nm": [5, 5], "hole_nm": 200000, "layers": ["Top Layer", "Bottom Layer"]}
     observed = [route("+3V3", p3("s1", [0, 0], [10, 0], 250000), p3("s2", [10, 0], [10, 10], 150), via)]
     desired = [route("+3V3", p3("s1", [0, 0], [20, 0], 250000), p3("s2", [10, 0], [10, 10], 150),
-                     {**p3("s3", [20, 0], [20, 5], 200), "layer": "+Mid"}, {**via, "at_nm": [6, 5]}, ownership="managed")]
+                     {**p3("s3", [20, 0], [20, 5], 200), "layer": "+Mid"}, p3("s4", [20, 0], [20, 5], 200),
+                     {**via, "at_nm": [6, 5]}, ownership="managed")]
+    # s3/s4 differ first at "layer" ("+Mid" vs "Top Layer"): an escaped "+" (\u002B) would sort s3 after s4.
     source = project(_snapshot(None))["bundle_input"]
     source["collections"]["routes"] = observed
     build_bundle(source, tmp_path / "observed")
@@ -104,7 +106,7 @@ def test_the_csharp_planner_gives_the_same_route_operation_and_member_order(tmp_
                          for op in plan["operations"] if op["address"].startswith("pcb/route/")]
     (op,) = pick(python)
     assert op["route_delta"]["modified"] == ["s1", "v1"]
-    assert len(op["route_delta"]["add_members"]) == 3 and len(op["route_delta"]["remove_members"]) == 2
+    assert len(op["route_delta"]["add_members"]) == 4 and len(op["route_delta"]["remove_members"]) == 2
     assert pick(csharp) == pick(python)
     assert json.dumps(pick(csharp)) == json.dumps(pick(python))  # member order, not only set equality
 

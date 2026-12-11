@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Route writer (H256): a part move carries its dependent copper as one change set. `design.pcb.apply` applies
+  `pcb/route/<net>` updates (`route_delta` add/remove members) after the component moves under one journal rollback;
+  C# twin `RouteWriterCore` plans the same operation and member order as Python (n:m re-cut segments converge,
+  readback checks route deviation); `route_writer.declared_copper` takes the moved nets' copper from the placement
+  file (`ROUTE_CHANGE_UNRELATED`, `ROUTE_DECLARED_INVALID`, `ROUTE_SEGMENT_KIND_INVALID`).
 - `pcb.readouts.inspect` stack group layer naming (RO-STACK5): each impedance row is named by Altium's own key, the row's
   `ILsmSdkTLId.GetLayerId()` = the LSM layer's `IXLibEntity.GetState_Id()`, so signal layers used as planes no longer leave
   every row unnamed; profiles list `board_layers_without_row` (with `used_as_reference`); 0 profiles = naming `not_applicable`.
