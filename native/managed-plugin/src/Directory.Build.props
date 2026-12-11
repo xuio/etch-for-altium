@@ -11,6 +11,16 @@
     <AssemblyVersion>$(EtchVersion).0</AssemblyVersion>
     <FileVersion>$(EtchVersion).0</FileVersion>
   </PropertyGroup>
+  <!-- DET-BUILD1: same source + same build arguments -> same dll bytes (so a recorded dll hash proves which code an
+       instance runs). Deterministic compile; the tree root is mapped to /_/etch/ so the checkout path (Mac worktree,
+       VM source root) does not reach the PDB path or the MVID; SourceLink is off because its JSON names the absolute
+       repository root and remote. A caller's own -p:PathMap (the gate's /_/t) wins. -->
+  <PropertyGroup>
+    <Deterministic>true</Deterministic>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EtchTreeRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../'))</EtchTreeRoot>
+    <PathMap Condition="'$(PathMap)' == ''">$(EtchTreeRoot)=/_/etch/</PathMap>
+  </PropertyGroup>
   <Target Name="EtchRequireVersion" BeforeTargets="BeforeBuild" Condition="'$(EtchVersion)' == ''">
     <Error Text="etch version not found: expected a line 'version = &quot;X.Y.Z&quot;' in $(EtchPyProject)." />
   </Target>

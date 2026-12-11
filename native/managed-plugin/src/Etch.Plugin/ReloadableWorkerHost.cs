@@ -18,9 +18,10 @@ internal sealed record WorkerBriefStatus(bool ready, long generation, string? sh
 /// retires (renames) such dev workers. The installer also copies the release worker into the default instance's
 /// <c>worker\current</c>: a staged worker whose SHA-256 equals the release worker's next to the host plugin is the
 /// release, not a dev build.</summary>
-/// <c>commit</c>/<c>dirty</c>/<c>kind</c>/<c>built_at</c>: the loaded worker's build identity (<see cref="BuildIdentity"/>).
+/// <c>commit</c>/<c>dirty</c>/<c>kind</c>/<c>built_at</c>/<c>sdk</c>/<c>ref_packs</c>: the loaded worker's build identity (<see cref="BuildIdentity"/>).
 internal sealed record WorkerBuild(string? worker_version, string? host_version, string source, bool older_than_host,
-    string? commit = null, bool? dirty = null, string kind = "unknown", string? built_at = null)
+    string? commit = null, bool? dirty = null, string kind = "unknown", string? built_at = null,
+    string? sdk = null, string? ref_packs = null)
 {
     internal static WorkerBuild Describe(string? workerVersion, string? hostVersion, string? sourcePath, string stagedPath,
         string? workerSha256 = null, string? releaseSha256 = null, BuildIdentity? identity = null)
@@ -30,7 +31,8 @@ internal sealed record WorkerBuild(string? worker_version, string? host_version,
         var dev = staged && !sameAsRelease;
         var older = dev && System.Version.TryParse(workerVersion, out var worker) && System.Version.TryParse(hostVersion, out var host) && worker < host;
         return new(workerVersion, hostVersion, dev ? "instance-dev" : "release", older,
-            identity?.commit, identity?.dirty, identity?.kind ?? "unknown", identity?.built_at);
+            identity?.commit, identity?.dirty, identity?.kind ?? "unknown", identity?.built_at,
+            identity?.sdk, identity?.ref_packs);
     }
 }
 
