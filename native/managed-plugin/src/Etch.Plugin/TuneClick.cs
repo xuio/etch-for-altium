@@ -39,7 +39,15 @@ internal static class TuneClick
         ForegroundLease.ShowDocument(client, context.Document);   // takes the cross-instance foreground lease
         Pump(300);
         var fgAfter = Fg();
-        var index = JsonFields.Int(parameters, "union_index");
+        object? toolReport = null;
+        int index;
+        if (parameters.TryGetProperty("tool", out var toolSpec) && toolSpec.ValueKind == JsonValueKind.Object)
+        {
+            RequireBoardLock(lockLane);   // TUNE-RE22: the tool input needs the foreground lock in every click_mode
+            (index, toolReport) = ToolPhase(client, context, toolSpec);
+        }
+        else
+            index = JsonFields.Int(parameters, "union_index");
         var cap = parameters.TryGetProperty("dump_chars", out var dc) ? dc.GetInt32() : 0;
         string Cap(string? text) => text is null ? "null" : cap <= 0 ? "" : text.Length <= cap ? text : text[..cap];
         var manager = PcbBoardFinishActions.UnionManager(context.Board) ?? throw new ApiException(422, "UNION_MANAGER_UNAVAILABLE", "no manager");
@@ -286,6 +294,163 @@ internal static class TuneClick
             catch (ApiException) { }
         }
     }
+
+    /// <summary>TUNE-RE22 (H219 fallback): Altium's own interactive length tuning (PCB:EqualizeNetLengths
+    /// Action=DynamicallyTuneNet) on the net's straight seed, driven only by mouse input on the canvas (moves/clicks
+    /// along the seed, right-click to leave the tool). Board points map to canvas client points through a two-point
+    /// calibration against the board's own cursor (GetState_XCursor/YCursor). Returns the new accordion union index.</summary>
+    static (int Index, object Report) ToolPhase(IClient client, PcbTopologyActions.Context context, JsonElement spec)
+    {
+        var board = context.Board;
+        var net = JsonFields.String(spec, "net", "") ?? "";
+        if (net.Length == 0 || net.Any(c => c is '\'' or '|' || char.IsControl(c)))
+            throw new ApiException(400, "TUNE_TOOL_NET_INVALID", net);
+        var transport = JsonFields.String(spec, "transport", "cursor") ?? "cursor";
+        if (transport is not ("cursor" or "system"))
+            throw new ApiException(400, "TUNE_TOOL_TRANSPORT_INVALID", transport);
+        var processArgs = JsonFields.String(spec, "process_args", "Action=DynamicallyTuneNet") ?? "";
+        var errors = new List<string>();
+        void T(string what, Action act) { try { act(); } catch (Exception error) { errors.Add(what + ": " + error.GetType().Name + ": " + error.Message); } }
+        var trackId = (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject");
+        PCB.IPCB_Track[] Tracks() => PcbTopologyActions.Objects(board).Where(v => v.Internal_GetState_ObjectID() == trackId && RoomActions.NetName(v) == net).Cast<PCB.IPCB_Track>().ToArray();
+        static double Len(PCB.IPCB_Track t) => Math.Sqrt(Math.Pow((double)t.GetState_X2() - t.GetState_X1(), 2) + Math.Pow((double)t.GetState_Y2() - t.GetState_Y1(), 2));
+        object Rows(PCB.IPCB_Track[] ts) => new { count = ts.Length, length = Math.Round(ts.Sum(Len)), unions = ts.Select(t => ((PCB.IPCB_Primitive)t).GetState_UnionIndex()).Distinct().ToArray(), first = ts.Take(12).Select(t => new[] { t.GetState_X1(), t.GetState_Y1(), t.GetState_X2(), t.GetState_Y2(), t.GetState_Width() }).ToArray() };
+        var before = Tracks();
+        var seed = before.OrderByDescending(Len).FirstOrDefault() ?? throw new ApiException(422, "TUNE_TOOL_NO_SEED", net);
+        var backup = PcbTopologyActions.Backup(context.Path);
+        var report = new Dictionary<string, object?> { ["net"] = net, ["transport"] = transport, ["process_args"] = processArgs, ["tracks_before"] = Rows(before) };
+        try
+        {
+            if (spec.TryGetProperty("rule", out var rs) && rs.ValueKind == JsonValueKind.Object)
+            {
+                var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+                var made = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinLength"))
+                    ?? throw new ApiException(422, "RULE_CREATE_FAILED", "max-min-length");
+                T("rule-PreProcess", () => server.PreProcess());
+                T("rule", () =>
+                {
+                    made.SetState_Name("TuneRe22_" + net);
+                    made.SetState_Scope1Expression("InNet('" + net + "')");
+                    made.SetState_Scope2Expression("All");
+                    made.SetState_DRCEnabled(true);
+                    var lr = (PCB.IPCB_MaxMinLengthConstraint)made;
+                    lr.SetState_MinLimit(JsonFields.Int(rs, "min"));
+                    lr.SetState_MaxLimit(JsonFields.Int(rs, "max"));
+                });
+                T("rule-Add", () => board.AddPCBObject(made));
+                T("rule-PostProcess", () => server.PostProcess());
+                report["rule"] = new { scope = made.GetState_Scope1Expression(), min = JsonFields.Int(rs, "min"), max = JsonFields.Int(rs, "max") };
+            }
+            int x1 = seed.GetState_X1(), y1 = seed.GetState_Y1(), x2 = seed.GetState_X2(), y2 = seed.GetState_Y2();
+            var margin = spec.TryGetProperty("margin", out var mv) ? mv.GetInt32() : 393701;
+            T("zoom", () => board.GraphicalView_ZoomOnRect(Math.Min(x1, x2) - margin, Math.Min(y1, y2) - margin, Math.Max(x1, x2) + margin, Math.Max(y1, y2) + margin));
+            Pump(1000);
+            var main = AutomationModule.MainWindowHandle;
+            var canvas = CanvasInput.ResolveCanvas(main);
+            report["seed"] = new[] { x1, y1, x2, y2, seed.GetState_Width() };
+            report["canvas"] = new { cls = canvas.ClassName, w = canvas.Width, h = canvas.Height };
+            report["fg_before_input"] = Fg();
+            var modalsBefore = VisibleTopLevels();
+            using var input = new CanvasInput(main, canvas, transport == "system" ? CanvasTransport.SystemInput : CanvasTransport.WindowMessages);
+            void Put(int cx, int cy)
+            {
+                if (transport != "cursor") return;
+                var p = new Pt { X = cx, Y = cy };
+                if (!TcClientToScreen(canvas.Handle, ref p) || !TcSetCursorPos(p.X, p.Y))
+                    throw new ApiException(422, "TUNE_TOOL_CURSOR_FAILED", cx + "," + cy);
+            }
+            // Calibration: two canvas points -> the board cursor (snapped to the grid; points far apart keep the error small).
+            (long X, long Y) Probe(int cx, int cy) { Put(cx, cy); input.Move(cx, cy); Pump(300); return (board.GetState_XCursor(), board.GetState_YCursor()); }
+            int ax = canvas.Width / 4, ay = canvas.Height / 4, bx = canvas.Width * 3 / 4, by = canvas.Height * 3 / 4;
+            var c1 = Probe(ax, ay);
+            var c2 = Probe(bx, by);
+            var sx = (double)(c2.X - c1.X) / (bx - ax);
+            var sy = (double)(c2.Y - c1.Y) / (by - ay);
+            report["calibration"] = new { p1 = new[] { ax, ay }, b1 = new[] { c1.X, c1.Y }, p2 = new[] { bx, by }, b2 = new[] { c2.X, c2.Y }, coord_per_px_x = sx, coord_per_px_y = sy };
+            if (Math.Abs(sx) < 1 || Math.Abs(sy) < 1)
+                throw new ApiException(422, "TUNE_TOOL_CALIBRATION_FAILED", "the board cursor did not follow the canvas cursor", report);
+            (int X, int Y) ToClient(double bxv, double byv) => ((int)Math.Round(ax + (bxv - c1.X) / sx), (int)Math.Round(ay + (byv - c1.Y) / sy));
+            var seedLen = Math.Max(1, Len(seed));
+            double nx = -(y2 - y1) / seedLen, ny = (x2 - x1) / seedLen;
+            var steps = new List<(string Op, int X, int Y, int Ms, double Bx, double By)>();
+            foreach (var s in spec.GetProperty("path").EnumerateArray())
+            {
+                var op = JsonFields.String(s, "op", "move") ?? "move";
+                if (op is not ("move" or "click" or "right"))
+                    throw new ApiException(400, "TUNE_TOOL_OP_INVALID", op);
+                var t = s.GetProperty("t").GetDouble();
+                var off = s.TryGetProperty("off", out var ov) ? ov.GetDouble() : 0;
+                var pbx = x1 + t * (x2 - x1) + off * nx;
+                var pby = y1 + t * (y2 - y1) + off * ny;
+                var (cx, cy) = ToClient(pbx, pby);
+                if (cx < 0 || cy < 0 || cx >= canvas.Width || cy >= canvas.Height)
+                    throw new ApiException(422, "TUNE_TOOL_POINT_OFF_CANVAS", cx + "," + cy, report);
+                steps.Add((op, cx, cy, s.TryGetProperty("ms", out var ms) ? ms.GetInt32() : 150, pbx, pby));
+            }
+            // Check: the first point read back through the board cursor.
+            var check = Probe(steps[0].X, steps[0].Y);
+            report["first_point_check"] = new { want = new[] { Math.Round(steps[0].Bx), Math.Round(steps[0].By) }, got = new[] { check.X, check.Y } };
+            report["steps"] = steps.Select(s => new { s.Op, client = new[] { s.X, s.Y }, board = new[] { Math.Round(s.Bx), Math.Round(s.By) }, s.Ms }).ToArray();
+            Exception? inputError = null;
+            var done = new List<string>();
+            var startDelay = spec.TryGetProperty("start_delay_ms", out var sd) ? sd.GetInt32() : 1500;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    Thread.Sleep(startDelay);
+                    foreach (var s in steps)
+                    {
+                        Put(s.X, s.Y);
+                        if (s.Op == "move") input.Move(s.X, s.Y);
+                        else input.Click(s.X, s.Y, s.Op == "right");
+                        lock (done) done.Add(s.Op + "@" + Environment.TickCount64 % 100000);
+                        Thread.Sleep(s.Ms);
+                    }
+                }
+                catch (Exception error) { inputError = error; }
+            }) { IsBackground = true, Name = "etch-tune-tool" };
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            thread.Start();
+            var args = processArgs;
+            T("dispatch", () => NativeProcessPolicy.Dispatch(client, "PCB:EqualizeNetLengths", ref args, IClientHelper.GetCurrentView(client)));
+            var dispatchMs = watch.ElapsedMilliseconds;
+            while (thread.IsAlive && watch.ElapsedMilliseconds < 60000) Pump(100);
+            Pump(800);
+            var added = VisibleTopLevels().Where(h => !modalsBefore.Contains(h)).ToArray();
+            report["input"] = new { dispatch_ms = dispatchMs, total_ms = watch.ElapsedMilliseconds, thread_alive = thread.IsAlive, error = inputError is null ? null : inputError.GetType().Name + ": " + inputError.Message, done, events = input.Events.Count, restoration = input.Restoration() };
+            report["new_windows"] = added.Take(5).Select(h => new { cls = Cls(h), text = Text(h) }).ToArray();
+            report["fg_after_input"] = Fg();
+            var after = Tracks();
+            report["tracks_after"] = Rows(after);
+            report["errors"] = errors.Take(8).ToArray();
+            if (added.Length > 0)
+                throw new ApiException(409, "TUNE_CLICK_UNKNOWN_MODAL", "A new window appeared during the tool input; failing closed (not answered).", report);
+            var manager = PcbBoardFinishActions.UnionManager(board);
+            var index = after.Select(t => ((PCB.IPCB_Primitive)t).GetState_UnionIndex()).Where(i => i > 0).Distinct()
+                .FirstOrDefault(i => manager?.GetSmartUnionByIndex(i) is RT_PCB.IPCB_Accordion, -1);
+            report["new_union_index"] = index;
+            if (index < 0)
+                throw new ApiException(422, "TUNE_TOOL_NO_UNION", "No accordion union on the net after the tool input.", report);
+            return (index, report);
+        }
+        catch (ApiException error)
+        {
+            try { PcbTopologyActions.Rollback(client, context.Path, backup, error, "TUNE_TOOL_ROLLED_BACK"); }
+            catch (ApiException rolled) { throw new ApiException(error.Status, error.Code, error.Message, new { report, details = error.Details, rollback = rolled.Details }); }
+            throw;
+        }
+        catch (Exception error)
+        {
+            var wrapped = new ApiException(422, "TUNE_TOOL_FAILED", error.GetType().Name + ": " + error.Message, report);
+            try { PcbTopologyActions.Rollback(client, context.Path, backup, wrapped, "TUNE_TOOL_ROLLED_BACK"); }
+            catch (ApiException rolled) { throw new ApiException(422, "TUNE_TOOL_FAILED", wrapped.Message, new { report, rollback = rolled.Details }); }
+            throw wrapped;
+        }
+    }
+
+    [DllImport("user32.dll", EntryPoint = "SetCursorPos")] static extern bool TcSetCursorPos(int x, int y);
+    [DllImport("user32.dll", EntryPoint = "ClientToScreen")] static extern bool TcClientToScreen(IntPtr handle, ref Pt point);
 
     /// <summary>The edit refuses unless BOARD.md's last 30 lines hold an unreleased FOREGROUND LOCK of the lane.</summary>
     internal static void RequireBoardLock(string lane)
