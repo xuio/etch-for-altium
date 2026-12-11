@@ -11,6 +11,9 @@ Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver or ShortCi
 refused with code FANOUT_SITE_REFUSED naming the pin, the rule (class + rule name) and measured/required. Vias of
 the EP array are in their own pad by design (via_in_pad_ok). Tenting is the copper IR via field (TENT-1):
 ``tent`` none|top|bottom|both|auto (auto tents a via side only where its mask opening would make a sliver).
+A via whose mask opening leaves a blocking MinimumSolderMaskSliver row against a pad of any part (SITE-1A11) is first
+moved outward along its stub's last leg (50 um steps, at most one via diameter; reply ``moved``) and refused only
+when no such position leaves the site clean.
 Every length option carries a unit (H169); the reply's lengths are in mm (``*_mm`` keys)."""
 from __future__ import annotations
 
@@ -364,7 +367,7 @@ def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[s
                           "_stub": (pts, pad["layer"], width, neck_min(net, width), half)})
     _require_cover(values, sites, part, gap)
     necks = _neck(sites, values, copper, ep, lengths, arc_radius)
-    refused = _reserve(sites, values, copper, ep, lengths, tent, layers)
+    refused, moved = _reserve(sites, values, copper, ep, lengths, tent, layers, arc_radius)
     necks = [n for n in necks if "refused" not in sites[n.pop("_i")]]
     planned = [s for s in sites if "refused" not in s]
     by_net: dict[str, list[dict[str, Any]]] = {}
@@ -383,7 +386,8 @@ def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[s
                        "via_size_mm": [s["via"]["diameter_nm"] / NM, s["via"]["hole_diameter_nm"] / NM],
                        **{k: True for k in copper_ir.TENT_FIELDS if s["via"].get(k)},
                        **({"neck": s["neck"]} if "neck" in s else {})} for s in planned],
-            "necks": necks, "refused": refused, "check": {"rows": len(rows), "classes": sorted({r["class"] for r in rows})},
+            "necks": necks, "moved": [m for m in moved if not any(m["pin"] == r["pin"] for r in refused)],
+            "refused": refused, "check": {"rows": len(rows), "classes": sorted({r["class"] for r in rows})},
             "skipped": skipped, "notes": sorted(set(notes)), "ok": not refused and not rows}
 
 
@@ -458,6 +462,7 @@ def plan(context: Iterable[dict[str, Any]], part: str | Iterable[str], *, copper
             "resources": [copper_ir.net_resource(n, m) for n, m in sorted(by_net.items())], "shared_nets": shared,
             "sites": [dict(s, part=r["part"]) for r in replies for s in r["sites"]],
             "necks": [dict(n, part=r["part"]) for r in replies for n in r["necks"]],
+            "moved": [dict(m, part=r["part"]) for r in replies for m in r["moved"]],
             "refused": [dict(x, part=r["part"]) for r in replies for x in r["refused"]],
             "check": {"rows": rows, "classes": sorted({c for r in replies for c in r["check"]["classes"]})},
             "skipped": [x for r in replies for x in r["skipped"]],
@@ -583,10 +588,52 @@ def _neck(sites, values, copper, ep, lengths, arc_radius):
     return necks
 
 
-def _reserve(sites, values, copper, ep, lengths, tent, layers):
-    """Judge all sites together; refuse the later site of each offending row (one per round) until clean."""
-    refused = []
-    for _ in range(len(sites) + 1):
+MOVE_STEP_NM = 50_000  # mask-sliver move step (SITE-1A11)
+
+
+def _bad(sites, values, copper, ep, lengths):
+    """Indices of sites in a blocking refuse-class row."""
+    owner = _owner(sites)
+    rows = _judge(sites, values, copper, ep, lengths)["rows"]
+    return {owner[o] for r in rows if r["class"] in REFUSE_CLASSES and r.get("blocking", True)
+            for o in r["objects"] if o in owner}
+
+
+def _move(i, live, values, copper, ep, lengths, arc_radius):
+    """Mask-sliver move (SITE-1A11, ruling main 02:38): slide the via of live[i] outward along its stub's last leg in
+    50 um steps, at most one via diameter (the site's allowed area), to the first position where the site is in no
+    blocking row; the stub is extended to the via, tenting is kept. Reply: (from, to) in nm, or None (site unchanged)."""
+    s = live[i]
+    if "_stub" not in s or "neck" in s or "moved" in s:
+        return None
+    pts, layer, width, w_min, half = s["_stub"]
+    (ax, ay), (bx, by) = pts[-2], pts[-1]
+    seg = math.dist((ax, ay), (bx, by))
+    if seg <= 0:
+        return None
+    ux, uy = (bx - ax) / seg, (by - ay) / seg
+    keep = (s["members"], s["via"], s["_stub"])
+    notes: list[str] = []
+    for d in range(MOVE_STEP_NM, s["via"]["diameter_nm"] + 1, MOVE_STEP_NM):
+        at = (round(bx + ux * d), round(by + uy * d))
+        npts = pts[:-1] + [at]
+        s["members"] = _members(npts, layer, width, arc_radius if arc_radius is not None else 2 * width, notes,
+                                s["pin"])
+        s["via"] = dict(keep[1], at_nm=[at[0], at[1]])
+        s["_stub"] = (npts, layer, width, w_min, half)
+        if i not in _bad(live, values, copper, ep, lengths):
+            s["moved"] = True
+            return (bx, by), at
+    s["members"], s["via"], s["_stub"] = keep
+    s["moved"] = False  # tried once
+    return None
+
+
+def _reserve(sites, values, copper, ep, lengths, tent, layers, arc_radius=None):
+    """Judge all sites together; a via in a blocking mask-sliver row is moved outward first (_move); refuse the later
+    site of each offending row (one per round) until clean. Reply: (refused, moved)."""
+    refused, moved = [], []
+    for _ in range(2 * len(sites) + 1):
         live = [s for s in sites if "refused" not in s]
         if not live:
             break
@@ -607,16 +654,30 @@ def _reserve(sites, values, copper, ep, lengths, tent, layers):
                 side = "tent_top" if row.get("layer") == layers[0] else "tent_bottom"
                 if not site["via"].get(side):
                     site["via"][side] = True; changed = True; continue
+            sliver = (row["class"] == "MinimumSolderMaskSliver" and
+                      any(":via@" in o for o in row["objects"] if owner.get(o) == hit[-1]))
+            if sliver and "moved" not in site:
+                mv = _move(hit[-1], live, values, copper, ep, lengths, arc_radius)
+                if mv:
+                    moved.append({"pin": site["pin"], "net": site["net"], "side": site["side"],
+                                  "rule": row["class"] + (f" ({row['rule']})" if row.get("rule") else ""),
+                                  "against": next((o for o in row["objects"] if owner.get(o) != hit[-1]), None),
+                                  "from_mm": [mv[0][0] / NM, mv[0][1] / NM], "via_mm": [mv[1][0] / NM, mv[1][1] / NM],
+                                  "by_mm": round(math.dist(*mv)) / NM})
+                    changed = True
+                    break  # labels changed: judge again
             other = [o for o in row["objects"] if owner.get(o) != hit[-1]]
             site["refused"] = {"code": "FANOUT_SITE_REFUSED", "pin": site["pin"], "net": site["net"],
                                "side": site["side"], "rule": row["class"] + (f" ({row['rule']})" if row.get("rule") else ""),
                                "against": other[0] if other else None, "measured_mm": row.get("measured_mm"),
                                "required_mm": row.get("required_mm"),
                                "via_mm": [site["via"]["at_nm"][0] / NM, site["via"]["at_nm"][1] / NM]}
+            if sliver:
+                site["refused"]["move_mm"] = site["via"]["diameter_nm"] / NM  # outward move tried, none clears
             refused.append(site["refused"]); changed = True
         if not changed:
             break
-    return refused
+    return refused, moved
 
 
 def parse_options(options: dict[str, Any]) -> dict[str, int]:
