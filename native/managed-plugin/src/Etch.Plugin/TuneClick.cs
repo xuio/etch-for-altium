@@ -36,7 +36,9 @@ internal static class TuneClick
         var context = PcbTopologyActions.Open(client, parameters);
         PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
         var fgBefore = Fg();   // TUNE-RE19 (b): read-only foreground report
-        ForegroundLease.ShowDocument(client, context.Document);   // takes the cross-instance foreground lease
+        // TUNE-INPUT2: no_show_document (default off) skips the foreground lease so a focus-free input proof is possible.
+        var noShow = parameters.TryGetProperty("no_show_document", out var ns) && ns.ValueKind == JsonValueKind.True;
+        if (!noShow) ForegroundLease.ShowDocument(client, context.Document);   // takes the cross-instance foreground lease
         Pump(300);
         var fgAfter = Fg();
         object? toolReport = null;
@@ -359,6 +361,8 @@ internal static class TuneClick
             using var input = new CanvasInput(main, canvas, transport == "system" ? CanvasTransport.SystemInput : sendMessages ? CanvasTransport.WindowMessagesSent : CanvasTransport.WindowMessages);
             (int X, int Y) Screen(int cx, int cy) { var sp = new Pt { X = cx, Y = cy }; _ = TcClientToScreen(canvas.Handle, ref sp); return (sp.X, sp.Y); }
             using var hook = transport == "hook" ? new TuneInputHook(Screen(canvas.Width / 2, canvas.Height / 2).X, Screen(canvas.Width / 2, canvas.Height / 2).Y) : null;
+            if (hook is not null)
+                TuneInputHook.Window(input.InputTarget(canvas.Width / 2, canvas.Height / 2).Handle);
             if (hook is not null)
                 report["hook"] = new { patched = hook.PatchedByModule, errors = hook.Errors.Take(6).ToArray() };
             JobProgress.Phase("tune: calibrating (" + transport + ")");

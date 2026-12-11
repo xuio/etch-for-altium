@@ -17,6 +17,8 @@ internal sealed class TuneInputHook : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate uint MessagePosFn();
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate bool CursorInfoFn(IntPtr info);
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate short KeyFn(int vk);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate IntPtr WindowFromPointFn(long point);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate bool TrackMouseFn(IntPtr tme);
     [StructLayout(LayoutKind.Sequential)] internal struct HookPt { public int X; public int Y; }
 
     // Kept alive for the process lifetime: a hung tool loop may still call through them after Dispose.
@@ -24,6 +26,10 @@ internal sealed class TuneInputHook : IDisposable
     static readonly MessagePosFn MessagePosHook = HookedMessagePos;
     static readonly CursorInfoFn CursorInfoHook = HookedCursorInfo;
     static readonly KeyFn AsyncHook = HookedAsync, KeyStateHook = HookedKeyState;
+    static readonly WindowFromPointFn WindowFromPointHook = HookedWindowFromPoint;
+    static readonly TrackMouseFn TrackMouseHook = HookedTrackMouse;
+    static IntPtr _window;   // v3: the input target view returned by WindowFromPoint for the synthetic point
+    static long _windowReads, _trackReads;
     static volatile bool _active;
     static int _x, _y, _buttons;   // _buttons: 1 = left, 2 = right, 4 = escape
     static long _cursorReads, _messagePosReads, _keyReads;
@@ -52,6 +58,8 @@ internal sealed class TuneInputHook : IDisposable
         Target("GetAsyncKeyState", Marshal.GetFunctionPointerForDelegate(AsyncHook));
         Target("GetKeyState", Marshal.GetFunctionPointerForDelegate(KeyStateHook));
         Target("GetCursorInfo", Marshal.GetFunctionPointerForDelegate(CursorInfoHook));
+        Target("WindowFromPoint", Marshal.GetFunctionPointerForDelegate(WindowFromPointHook));
+        Target("TrackMouseEvent", Marshal.GetFunctionPointerForDelegate(TrackMouseHook));
         foreach (ProcessModule module in Process.GetCurrentProcess().Modules)
         {
             try { PatchModule(module.BaseAddress, module.ModuleName ?? "?", targets); }
@@ -67,7 +75,9 @@ internal sealed class TuneInputHook : IDisposable
         Volatile.Write(ref _buttons, buttons);
     }
 
-    internal static object Reads() => new { cursor = Interlocked.Read(ref _cursorReads), message_pos = Interlocked.Read(ref _messagePosReads), keys = Interlocked.Read(ref _keyReads) };
+    internal static void Window(IntPtr target) => _window = target;
+
+    internal static object Reads() => new { cursor = Interlocked.Read(ref _cursorReads), message_pos = Interlocked.Read(ref _messagePosReads), keys = Interlocked.Read(ref _keyReads), window_from_point = Interlocked.Read(ref _windowReads), track_mouse = Interlocked.Read(ref _trackReads) };
 
     void PatchModule(IntPtr baseAddress, string name, Dictionary<IntPtr, IntPtr> targets)
     {
@@ -120,6 +130,22 @@ internal sealed class TuneInputHook : IDisposable
         return true;
     }
 
+    // v3: while active, the synthetic point is "over" the target view, and TrackMouseEvent is swallowed so the
+    // view gets no WM_MOUSELEAVE from the real cursor being elsewhere.
+    static IntPtr HookedWindowFromPoint(long point)
+    {
+        if (!_active || _window == IntPtr.Zero) return RealWindowFromPoint(point);
+        Interlocked.Increment(ref _windowReads);
+        return _window;
+    }
+
+    static bool HookedTrackMouse(IntPtr tme)
+    {
+        if (!_active) return RealTrackMouseEvent(tme);
+        Interlocked.Increment(ref _trackReads);
+        return true;
+    }
+
     static bool HookedPhysical(out HookPt point)
     {
         if (!_active) return RealPhysicalCursorPos(out point);
@@ -159,6 +185,8 @@ internal sealed class TuneInputHook : IDisposable
     [DllImport("user32.dll", EntryPoint = "GetCursorPos")] static extern bool RealCursorPos(out HookPt point);
     [DllImport("user32.dll", EntryPoint = "GetPhysicalCursorPos")] static extern bool RealPhysicalCursorPos(out HookPt point);
     [DllImport("user32.dll", EntryPoint = "GetCursorInfo")] static extern bool RealCursorInfo(IntPtr info);
+    [DllImport("user32.dll", EntryPoint = "WindowFromPoint")] static extern IntPtr RealWindowFromPoint(long point);
+    [DllImport("user32.dll", EntryPoint = "TrackMouseEvent")] static extern bool RealTrackMouseEvent(IntPtr tme);
     [DllImport("user32.dll", EntryPoint = "GetMessagePos")] static extern uint RealMessagePos();
     [DllImport("user32.dll", EntryPoint = "GetAsyncKeyState")] static extern short RealAsyncKeyState(int vk);
     [DllImport("user32.dll", EntryPoint = "GetKeyState")] static extern short RealKeyState(int vk);
