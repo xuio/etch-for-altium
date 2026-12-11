@@ -73,6 +73,48 @@ def test_bind_rotation_is_compared_modulo_a_turn():
     assert plan["status"] == "no-change" and plan["moves"] == []
 
 
+# PLACE-TOL1: Altium reads a declared 24229999 nm back as 24230000 (BENCH1R-4R C12). The dry-run uses the planner's
+# native-unit tolerance (design_plan.HALF_NATIVE_UNIT_NM), so a 1 nm readback difference is no move.
+def c12_bundle():
+    return {"components": [component("C12", 24_230_000, 14_249_999, 90 * DEG)]}
+
+
+def test_bind_one_nm_readback_difference_is_no_move():
+    plan = bind_declared(c12_bundle(), declared(("C12", (24_229_999, 14_250_000), 90 * DEG, "top")))
+    assert plan["status"] == "no-change" and plan["moves"] == []
+
+
+@pytest.mark.parametrize("to", [(24_240_000, 14_249_999), (24_230_000, 14_239_999), (24_230_002, 14_249_999)])
+def test_bind_real_move_beyond_the_tolerance_is_reported(to):
+    plan = bind_declared(c12_bundle(), declared(("C12", to, 90 * DEG, "top")))
+    assert [m["designator"] for m in plan["moves"]] == ["C12"]
+    assert plan["moves"][0]["from"]["at_nm"] == [24_230_000, 14_249_999]
+    assert plan["moves"][0]["to"]["at_nm"] == list(to)
+
+
+@pytest.mark.parametrize("rotation", [90 * DEG + 1, 270 * DEG])
+def test_bind_rotation_compare_is_unchanged_within_the_position_tolerance(rotation):
+    plan = bind_declared(c12_bundle(), declared(("C12", (24_229_999, 14_250_000), rotation, "top")))
+    assert [m["designator"] for m in plan["moves"]] == ["C12"]
+
+
+def test_bind_tolerance_is_the_planner_constant():
+    from etch_for_altium import design_plan, placement_moves
+    assert placement_moves.HALF_NATIVE_UNIT_NM is design_plan.HALF_NATIVE_UNIT_NM
+
+
+def test_apply_accepts_a_one_nm_readback_drift_of_from_and_refuses_a_real_one():
+    data = c12_bundle()
+    plan = {"schema": PLAN_SCHEMA, "status": "planned",
+            "moves": [{"designator": "C12", "from": {"at_nm": [24_229_999, 14_250_000], "rotation_udeg": 90 * DEG},
+                       "to": {"at_nm": [20 * MM, 10 * MM], "rotation_udeg": 0}}]}
+    assert apply_placement_moves(data, plan) == ["C12"]
+    assert data["components"][0]["spec"]["at_nm"] == [20 * MM, 10 * MM]
+    plan["moves"][0]["from"]["at_nm"] = [24_220_000, 14_249_999]
+    with pytest.raises(ValueError, match="moved since the plan"):
+        apply_placement_moves(c12_bundle(), plan)
+
+
 @pytest.mark.parametrize("document, message", [
     (declared(("U9", (0, 0), 0, "top")), "U9"),
     (declared(("U1", (0, 0), 0, "top"), ("U1", (MM, 0), 0, "top")), "twice"),
@@ -164,6 +206,12 @@ class Host:
         self.calls.append(("owned", native_pcb))
         return set(self.owned_pours)
 
+    def move_state(self, native_pcb, moves):
+        self.calls.append(("move_state", native_pcb))
+        for m in moves:
+            self.owned_pours = (self.owned_pours - {m["from"]}) | {m["to"]}
+        return "sha256:moved"
+
     def pull(self, native_pcb):
         self.calls.append(("pull", native_pcb))
         return copy.deepcopy(self.data)
@@ -224,7 +272,7 @@ def test_board_place_pours_create_then_second_run_is_a_no_op(tmp_path):
          "boundary_nm": [[0, 0], [MM, 0], [MM, MM]], "pour_settings": dict(POUR_DEFAULTS)}]})))
     host = Host(data)
     first = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours)
-    assert first["pours"] == {"create": ["GND_BOTTOM"], "update": [], "adopt": [], "remove": []}
+    assert first["pours"] == {"create": ["GND_BOTTOM"], "update": [], "adopt": [], "remove": [], "move": []}
     assert first["pour_order_changed"] is True
     created = next(r for r in host.desired["polygons"] if r["resource_type"] == "polygon")
     assert (created["address"], created["spec"]["net_address"], created["spec"]["layer_id"]) \
@@ -399,3 +447,80 @@ def test_pour_write1d_bridge_host_reads_the_project_state_file(tmp_path, monkeyp
     assert set(host.owned("C:\\P\\sub\\B.PcbDoc")) == {"pcb/polygon/a"} and asked == ["C:\\P\\.etch\\state.json"]
     missing = etch_board_place.BridgeHost(Bridge(), SimpleNamespace(mode=mode, state_dir=str(tmp_path / "s")))
     assert missing.owned("D:\\X\\B.PcbDoc") == {}
+
+
+def test_pour_moved1_place_renamed_pour_with_moved_is_state_only(tmp_path):
+    from etch_for_altium.design.pours import pour_address
+    data, pours = _pour_bundle_and_file(tmp_path, observed_pour=True)
+    host = Host(data)
+    etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours)
+    doc = json.loads(pours.read_text())
+    doc["polygons"][0]["address"] = doc["polygon_manager"]["order"][0] = pour_address("GND_MAIN")
+    doc["moved"] = [{"from": pour_address("GND_BOTTOM"), "to": pour_address("GND_MAIN"), "from_name": "GND_BOTTOM", "to_name": "GND_MAIN"}]
+    moved = tmp_path / "Moved.pours.json"
+    moved.write_text(json.dumps(doc))  # address moved, pour name kept: the move alone writes nothing to the board
+    host.calls.clear()
+    dry = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved, dry_run=True)
+    assert dry["pours"]["move"] == ["GND_BOTTOM -> GND_MAIN"] and [c[0] for c in host.calls] == ["pull", "owned"]
+    assert etch_board_place.format_place(dry)[0] == "would change: 1 pour moved (state only)"
+    host.calls.clear()
+    summary = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved)
+    assert [c[0] for c in host.calls] == ["pull", "owned", "move_state"] and summary["state_moved"] == "sha256:moved"
+    assert summary["pours"]["create"] == summary["pours"]["remove"] == summary["pours"]["update"] == []
+    assert host.owned_pours == {pour_address("GND_MAIN")}
+    host.calls.clear()
+    again = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved)
+    # the stub's rows are address-only (no fingerprint), so its rerun re-adopts by name; the fingerprinted rerun is a
+    # no-op (test_pour_moved1_rename_with_moved_is_one_move_and_no_create_or_remove)
+    assert "move_state" not in [c[0] for c in host.calls] and again["pours"]["move"] == []
+    assert again["pours"]["create"] == again["pours"]["remove"] == []
+
+
+def _renamed_with_moved(tmp_path, host):
+    """Apply the stub board, then rename its pour GND_BOTTOM -> GND_MAIN (address and name) with a moved block."""
+    from etch_for_altium.design.pours import pour_address
+    _data, pours = _pour_bundle_and_file(tmp_path, observed_pour=True)
+    etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours)
+    doc = json.loads(pours.read_text())
+    doc["polygons"][0]["address"] = doc["polygon_manager"]["order"][0] = pour_address("GND_MAIN")
+    doc["polygons"][0]["spec"]["name"] = "GND_MAIN"
+    doc["moved"] = [{"from": pour_address("GND_BOTTOM"), "to": pour_address("GND_MAIN"), "from_name": "GND_BOTTOM", "to_name": "GND_MAIN"}]
+    moved = tmp_path / "Renamed.pours.json"
+    moved.write_text(json.dumps(doc))
+    host.calls.clear()
+    return moved, pour_address
+
+
+def test_pour_moved2_dry_run_lists_the_move_beside_the_plan_and_writes_no_state(tmp_path):
+    host = Host(_pour_bundle_and_file(tmp_path, observed_pour=True)[0])
+    moved, pour_address = _renamed_with_moved(tmp_path, host)
+    owned = set(host.owned_pours)
+    dry = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved, dry_run=True)
+    assert [c[0] for c in host.calls] == ["pull", "owned", "plan"] and host.owned_pours == owned
+    assert dry["pours"]["move"] == ["GND_BOTTOM -> GND_MAIN"] and "state_moved" not in dry
+    assert etch_board_place.format_place(dry)[0].startswith("would change: 1 pour moved (state only)")
+
+
+def test_pour_moved2_apply_writes_the_move_behind_the_plan_then_replans(tmp_path):
+    host = Host(_pour_bundle_and_file(tmp_path, observed_pour=True)[0])
+    moved, pour_address = _renamed_with_moved(tmp_path, host)
+    summary = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved)
+    assert [c[0] for c in host.calls] == ["pull", "owned", "plan", "move_state", "plan", "apply"]
+    assert summary["state_moved"] == "sha256:moved" and summary["applied"] and summary["pours"]["move"] == ["GND_BOTTOM -> GND_MAIN"]
+    # the stub's apply adds rows at the pulled (address-only) collection address, so only the moved row is checked
+    # here; the Worker's fingerprinted rows are proven live (POUR-MOVED2 live table)
+    assert pour_address("GND_MAIN") in host.owned_pours
+
+
+def test_pour_moved2_failed_apply_moves_the_state_back(tmp_path):
+    host = Host(_pour_bundle_and_file(tmp_path, observed_pour=True)[0])
+    moved, pour_address = _renamed_with_moved(tmp_path, host)
+    owned = set(host.owned_pours)
+    def boom(*_args):
+        host.calls.append(("apply", None))
+        raise RuntimeError("DESIGN_PLAN_STALE")
+    host.apply = boom
+    with pytest.raises(RuntimeError, match="DESIGN_PLAN_STALE"):
+        etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved)
+    assert [c[0] for c in host.calls] == ["pull", "owned", "plan", "move_state", "plan", "apply", "move_state"]
+    assert host.owned_pours == owned

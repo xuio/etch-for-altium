@@ -105,8 +105,8 @@ def test_export_hash_compare_and_reported_paths_are_wired():
     opened = source[source.index("internal static object Open("):source.index("internal static object Save(")]
     assert "DocumentLifecycleCore.Sha256Equal(ifHash, currentHash)" in save
     assert 'Replace("sha256:", "")' not in source
-    assert "resource_actuals = new { document_paths = ReportedPaths(current, outPath) }" in save
-    assert "resource_actuals = new { document_paths = ReportedPaths(pathBefore, path) }" in opened
+    assert "resource_actuals = new { document_paths = ReportedPaths(current, outPath), workspace_switch_released_paths = SwitchReleased(openBefore, client, current) }" in save
+    assert "resource_actuals = new { document_paths = ReportedPaths(pathBefore, path), workspace_switch_released_paths = SwitchReleased(openBefore, client, pathBefore) }" in opened
     lifecycle = (SRC / "Etch.Plugin/DocumentLifecycle.cs").read_text(encoding="utf-8")
     assert lifecycle.count("DocumentLifecycleCore.WorkspaceSwitchExpected(_job.Action, ") == 3
     assert '"job-retained-workspace"' in lifecycle

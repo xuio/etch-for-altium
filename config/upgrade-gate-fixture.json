@@ -237,6 +237,7 @@
     "pcb.primitives.apply",
     "pcb.primitives.inspect",
     "pcb.query",
+    "pcb.readouts.inspect",
     "pcb.reannotate.apply",
     "pcb.reannotate.plan",
     "pcb.room.apply",

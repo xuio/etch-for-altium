@@ -76,6 +76,10 @@ CODES: dict[str, Entry] = {
     "POUR_MARGIN_TOO_LARGE": (False, None, "the board_margin inset collapses the outline; use a smaller margin"),
     "POUR_OUTSIDE_OUTLINE": (False, None, "a pour vertex lies outside the board outline; move it inside"),
     "POUR_AMBIGUOUS": (False, None, "several pulled polygons carry the pour name; rename or remove the extra ones in Altium"),
+    "POUR_MOVED_CONFLICT": (False, None, "the project state owns both the moved block's from and to addresses; drop the moved block or the stale row"),
+    "POUR_MOVED_DECLARED": (False, None, "the moved block's from pour is still declared in pours(); drop that pour or the moved entry"),
+    "POUR_MOVED_INVALID": (False, None, "moved() must return Moved(from_, to) with two different pour names, each from once"),
+    "POUR_MOVED_UNKNOWN": (False, None, "the moved block's to is not a declared pour, or the project state has no row at its from address"),
     "POUR_PLAN_INVALID": (False, None, "--pours takes the compiled <board>.pours.json (org.etch.pcb-pour-plan); recompile"),
     "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "
@@ -111,14 +115,30 @@ CODES: dict[str, Entry] = {
                                "directory); pass an absolute path"),
     # etch copper digest / freemap (DIGEST-1): offline board context, refused before any output
     # etch copper check (CHECK-1B): offline copper checker inputs
-    "COPPER_CHECK_INPUT_NOT_FOUND": (False, None, "no copper/context file at the path; pass the replies as written"),
+    # (HINTS-1: a missing copper/context/rules file is PATH_NOT_FOUND, as on the CLI; COPPER_CHECK_INPUT_NOT_FOUND is gone)
     "COPPER_CHECK_INPUT_INVALID": (False, None, "pass a pull-copper --members reply (or copper IR) and mm contexts; "
                                    "pair ends as NET=PAD_A,PAD_B"),
+    # route feasibility report (ROUTE-FEAS1): ROUTE_FEAS_INPUT refuses bad input; the others are advisory row codes
+    "ROUTE_FEAS_INPUT": (False, None, "pass a pcb.routing.context reply, copper IR docs and edges as NET:END:END (a pad in the context, NET via K from the copper or via@X,Y in mm)"),
+    "ROUTE_FEAS_GAP_OVER": (False, None, "advisory: more open edges cross this gap than tracks fit; route some round it, on another layer or move a bounding object"),
+    "ROUTE_FEAS_ESCAPE_BLOCKED": (False, None, "advisory: the pad reaches no free via site; free the named blockers or escape on the pad layer by hand"),
+    "ROUTE_FEAS_NO_PATH": (False, None, "advisory: no path through free space on the signal layers; move or reroute a named wall object"),
+    "ROUTE_FEAS_SHARED_GAP": (False, None, "advisory: this edge and the named others each pass only through this gap, which fits fewer tracks; choose which one takes it or widen the gap"),
+    "ROUTE_FEAS_VIA_SITES": (False, None, "advisory: legal via sites exist within reach of the pad; the nearest is named, place the via there"),
+    "ROUTE_FEAS_NO_VIA_SITE": (False, None, "advisory: no legal via site within reach of the pad; move or remove the objects named in refused_by"),
+    "ROUTE_WHATIF_INPUT": (False, None, "pass a pcb.routing.context reply and moves as REF:DX,DY[,ROT] for parts with pads in the context"),
+    "ROUTE_WHATIF_GAIN": (False, None, "advisory: the proposed move lowers the ratsnest score (length + crossings); the model decides whether to place it"),
+    "ROUTE_WHATIF_LOSS": (False, None, "advisory: the proposed move raises the ratsnest score; try the rotation hint or another spot"),
+    "ROUTE_WHATIF_NEUTRAL": (False, None, "advisory: the proposed move leaves the ratsnest score unchanged"),
+    "ROUTE_WHATIF_OVERLAP": (False, None, "advisory: a moved pad lands on another part's pad or off the board; shift the move"),
+    "ROUTE_FEAS_LIMIT": (False, None, "advisory: the search budget ran out; raise --budget or check a smaller --margin"),
     # etch copper fanout (SITE-1): refused before any planning
     "FANOUT_PART_UNKNOWN": (False, None, "pass a designator whose pads are in the context (pcb.routing.context)"),
     "FANOUT_CONTEXT_UNCOVERED": (False, None, "pull pcb.routing.context with a scope covering the named area (the part's nets or a region)"),
     "FANOUT_RULES_CONFLICT": (False, None, "pass either a rules file or mask_sliver (the rules file sets the sliver)"),
     "FANOUT_RULES_INVALID": (False, None, "pass a .RUL file written by pcb.rules.export"),
+    # bom.validate (BATCH-FIX21 F29): a native .BomDoc or spreadsheet is refused before any parse
+    "BOM_FORMAT_UNSUPPORTED": (False, None, "write the table with bom.export (format json with grouped=false, or csv) and pass that file as bom_path"),
     "FANOUT_RULE_SCOPE_UNSUPPORTED": (False, None, "a board Width rule scope outside the offline subset may match the site: simplify the scope or route the pin by hand"),
     "FANOUT_RULE_SCOPE_STRADDLE": (False, None, "the stub crosses Width rule scopes whose limits do not overlap: widen one rule or move its region"),
     "FANOUT_RULE_WIDTH": (False, None, "a stub width outside its board Width rule limits: fix the rule or the width option"),
@@ -407,6 +427,15 @@ CODES: dict[str, Entry] = {
                                        "with '&') from the layer stack; edit the layer stack or a user layer set"),
     "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE": (False, None, "Altium reads no per-set active layer back, so it cannot be "
                                               "a desired value; drop active_layer_id from the layer-set spec"),
+    "LAYER_IN_USE": (False, None, "native objects still sit on the layer the stack would lose (details.objects / the "
+                     "plan blocker's reason name them as kind:unique_id); delete or move them first, then plan again"),
+    # STACK-REFUSE1: plan blocker (design.pcb.plan) and 409 at apply (design.pcb.apply / pcb.stackup.apply)
+    "LAYER_REMOVE_PLANE_UNSUPPORTED": (False, None, "removing an internal plane layer through the API does not survive "
+                                       "save + reopen; remove the layer in Altium's Layer Stack Manager"),
+    # STACK-APPLY8: a warning in design.pcb.plan (plan.warnings[]), never raised as an error
+    "LAYER_REMOVE_DROPS_PLANE_CONNECTIONS": (False, None, "warning only: removing the internal plane deletes its split "
+                                             "planes; the vias/pads named per net lose their plane connection, route "
+                                             "those nets another way"),
     "PCB_LAYER_SET_DELETE_UNAVAILABLE": (False, None, "the desired root drops a named layer set and the native API "
                                          "cannot delete one; keep every set in the desired root (an observe set "
                                          "is kept as is), delete it in Altium by hand"),

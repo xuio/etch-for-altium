@@ -11,7 +11,7 @@ namespace Etch.Plugin;
 internal static class ObjectRecords
 {
     internal const string Schema = "org.etch.object-record";
-    internal const string Version = "1.2.0";
+    internal const string Version = "1.3.0";
 
     internal sealed record Owner(string kind, string? designator, string? unique_id, string? physical_designator = null);
 
@@ -21,7 +21,7 @@ internal static class ObjectRecords
     internal sealed record Locator(string document_path, string document_sha256, string identity, string? unique_id, string? guid, string? dimension_guid, string fingerprint_sha256);
 
     internal sealed record Record(string document, string kind, int object_id, string? unique_id, string? designator, string? physical_designator, Owner? owner, string? pad,
-        string? net, string? layer, double[]? bounds_mm, Locator locator, object? mapping, string[] unavailable_fields);
+        string? net, string? layer, double[]? bounds_mm, Locator locator, object? mapping, string[] unavailable_fields, string? name = null);
 
     /// <summary>Every board object once, including the children of components (pads, bodies, text).</summary>
     internal static List<PCB.IPCB_Primitive> PcbObjects(PCB.IPCB_Board board)
@@ -103,6 +103,16 @@ internal static class ObjectRecords
         var pad = id == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") ? ((PCB.IPCB_Pad)primitive).GetState_Name() : null;
         var net = RoomActions.NetName(primitive);
         var layer = RoomActions.LayerName(board, primitive);
+        // name (1.3.0): Altium's own object name for polygons, regions and rooms (BATCH-FIX8); not in the fingerprint.
+        string? name = null;
+        try
+        {
+            var objectKind = AltiumEnum.NameOf((PCB.TObjectId)id);
+            name = Empty(room ? ((PCB.IPCB_ConfinementConstraint)primitive).GetState_Name()
+                : objectKind == "ePolyObject" ? ((PCB.IPCB_Polygon)primitive).GetState_Name()
+                : objectKind == "eRegionObject" ? ((PCB.IPCB_Region)primitive).GetState_Name() : null);
+        }
+        catch (Exception error) when (error is COMException or InvalidCastException) { unavailable.Add("name"); }
         object geometry = Geometry(board, primitive, id, room, ref bounds);
         var fingerprint = CanonicalJson.Hash(new { kind, id, designator, pad, net, layer, bounds, owner = owner?.designator, geometry, locked = !primitive.GetState_Moveable() });
         var uniqueId = Empty(primitive.GetState_UniqueId());
@@ -126,7 +136,7 @@ internal static class ObjectRecords
             : guid is not null ? "fingerprint"
             : uniqueId is not null ? "unique_id" : "fingerprint_only";
         return new Record("pcb", kind, id, uniqueId, designator, physicalDesignator, owner, pad, net, layer, Millimetres(bounds),
-            new Locator(documentPath, documentSha256, identity, uniqueId, guid, dimensionGuid, fingerprint), null, [.. unavailable]);
+            new Locator(documentPath, documentSha256, identity, uniqueId, guid, dimensionGuid, fingerprint), null, [.. unavailable], name);
     }
 
     private static object Geometry(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, int id, bool room, ref int[] bounds)

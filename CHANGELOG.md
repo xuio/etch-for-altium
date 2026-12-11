@@ -6,10 +6,60 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `pcb.readouts.inspect` (H242/H243, RO-NET): read-only Altium readouts per net (routed length from
+  IPCB_Net2.RoutedLength64, signal length, signal delay, delay total, via count), per xSignal (IPCB_PinPair length,
+  routed / unrouted length, delay total) and per differential pair (member lengths, skew from the native values, H207).
+  Lengths as `*_nm` + `*_mm`, delays as `*_ps` (SDK seconds x 1e12, confirmed live: `delay_units.status` `confirmed`);
+  -1 from SignalLength/SignalDelay (no single pad-to-pad path) and failed reads are null with a `*_reason`, never 0.
+- Dialog incident records (BATCH-FIX20 F25a, schema 2.1.0): a TMessageForm's message text, read in process from the
+  form's own non-button elements (title and button captions excluded), is reported as `dialog.native_text.message_text`,
+  redacted like the title (paths and file names replaced) and bounded to 512 characters; other dialogs keep only the hash.
+- Routability report via sites (ROUTE-FEAS4, advisory): `via_sites` lists, per SMD pad of an open edge, the legal
+  via sites within `escape` (the net's via diameter and hole from the board rules; pad sizes in board orientation,
+  never swapped for a rotated pad; contact with own-net pads allowed; clearance to other nets per rule): count,
+  nearest site, and the blocker keys of each refused candidate (`ROUTE_FEAS_VIA_SITES` / `ROUTE_FEAS_NO_VIA_SITE`,
+  `summary.no_via_site`).
+- Routability report joint scoring (ROUTE-FEAS3, advisory): edges possible alone whose paths share one gate that fits
+  fewer tracks, and of which one no longer routes with the other's path laid, get a `shared_gap` note each
+  (`ROUTE_FEAS_SHARED_GAP`: the gate, its capacity and the other edges; `summary.shared_gap`). Every named object
+  also carries a content key (`wall_keys`, `blocker_keys`, `between_keys`: net, kind, layer, geometry) that
+  survives removals on a copy, unlike the member-index label.
+- Read-only success replies name a cleared refresh-only modified flag: top-level `read_only_restored` lists the
+  documents whose flag the read-only guard (or the job-level restore) cleared with file hash and design fingerprint
+  unchanged; absent when nothing was cleared (BATCH-FIX10).
+- Live action states (CAPS-LIVE1): `etch actions --live [--json]` reads the host's GET /v1/capabilities and prints
+  the count per state plus every non-`available` action with its reasons; rc 1 on any `unavailable-altium-incompatible`
+  action or a live state that differs from `generated/actions.json` (`test.host.*` reported, never a failure).
+  `version_check` (`etch doctor` versions) now compares states, not only names: new status `state-drift` with a
+  `state_drift` list (host vs client maturity); hosts that send no maturity are compared by name only.
+- Version warning re-checks host states per Altium process (CAPS-LIVE2, CAPS-LIVE3): the cached one-line version
+  warning is keyed on the worker build, the client catalogue and the host process identity from /v1/health
+  (instance, process_id, worker generation, load time). A cache hit makes no GET /v1/capabilities call; a new
+  process or worker generation fetches the capabilities once (shared with `version_check`), so a host state change
+  after an Altium update or reload warns again. `etch doctor` and `etch actions --live` always re-check.
+- Copper check fix hints (HINTS-1, H182): every violation row of `etch copper check` / `etch_copper_check` (top
+  rows and `--out` rows) carries `hint`, one short fix naming the edit and its number (`widen X to >= 0.2 mm`,
+  `move B by >= 0.0766 mm from A`; deficits rounded up to 0.1 um). Passing pair rows carry none.
+- Placement what-if (ROUTE-FEAS2, advisory, offline): `design.feasibility.placement_whatif` and `etch copper whatif`
+  score model-proposed part moves / rotations by ratsnest length and crossings (`ROUTE_WHATIF_GAIN` / `_LOSS` /
+  `_NEUTRAL`, pad overlaps `ROUTE_WHATIF_OVERLAP`), give a best-of-4 rotation hint (never applied) and a congestion
+  map of ratsnest lines per cell; nothing is moved or chosen. The routability report now names multi-net walls
+  (`wall_nets`, a pair of nets whose copper together closes an edge) and takes via ends in `--edge`
+  (`NET via K` or `via@X,Y`).
+- Routability report (ROUTE-FEAS1, advisory, offline): `design.feasibility.route_feasibility(context, copper)` and
+  `etch copper feasibility` report narrow gaps crossed by more open edges than tracks fit (`ROUTE_FEAS_GAP_OVER`,
+  both bounding objects and nets), pads with no via escape (`ROUTE_FEAS_ESCAPE_BLOCKED`) and per open edge whether a
+  path exists on the signal layers with vias (`ROUTE_FEAS_NO_PATH` names the wall: the routed copper of the one net whose removal opens the edge,
+  `wall_net`); it reuses the
+  `compile_routes` obstacle field and rules, never draws copper and never blocks.
 - `Room(..., margin=length)` in the design DSL: the room is the rectangle around every member's pads (Place +
   library Footprint) plus the margin, rounded outward to the coordinate lattice; a member without that geometry is
   refused (`ROOM_MEMBER_GEOMETRY_UNKNOWN`), and a hand `rect=`/`polygon=` tighter than its placed members' pads
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
+
+### Changed
+- Routability report walls (ROUTE-FEAS3): `wall` names every piece of the wall net(s) on the opening path, not only
+  the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
 - `plan-copper` refuses a desired file with a track lying inside a longer same-net, same-layer, same-width
@@ -21,6 +71,175 @@ which always share one version number.
   from a board walk taken after the before-DRC; the overlapping pours are marked invalid and repoured with
   `RepourAllPolygons` (no `IPCB_Polygon.Rebuild`); a native failure after the DRC is `COPPER_APPLY_STEP_FAILED`
   with `details.step` (rewalk, pour_scan, write, repour, save_reopen, readback) (BATCH-FIX6G).
+- PCB-family documents shown in a job (BATCH-FIX23, F22/F28): `pcb.maintenance.run` no longer shows the PcbDoc
+  for repour-all, reanalyze-nets or reset-error-markers (only gloss runs on the current view; the marker reset shows
+  it itself). A PcbDoc, MbaDoc or PcbLib shown in a job is now followed by an idle pump, and every close of such a
+  document in the same job (including the lifecycle finish) pumps until idle first and retries the close once.
+  Before, a view built and closed in one main-thread pass could fault ADVPCB on the save/reopen close.
+- ECO report side file (BATCH-FIX24 F32): the `pcb.eco.preview` and `pcb.eco.describe` catalog text now states that
+  both write Altium's comparator report to `report_path` (default `<work root>\_eco-reports\<pcb>-<id>.txt`) and
+  return that path as `report_path`.
+- IntLib output (BATCH-FIX24 F33): `library.package.compile` refusal `INTLIB_OUTPUT_MISSING` names the IntLib Altium
+  actually wrote (the LibPkg output path, else `Project Outputs for <name>`, fresh since the compile) in the message
+  and as `native_output_path`, so the caller can retry with that `output_path`.
+- Scaffold outline hint (BATCH-FIX24 F34): `project.scaffold.plan` refusal `PCB_OUTLINE_REQUIRED` says to set
+  `desired.schema` to `org.etch.project-scaffold` (or pass `vertices_nm`) when `vertices_mm`/`vertices` arrive unconverted.
+- Parallel host installs (BATCH-FIX24 F35): `etch-dev-install-host.ps1` and `etch-dev-reload.ps1` write one build log
+  per instance (`last-build-<id>.log`) instead of the shared `last-build.log`; a per-instance install never walks
+  another instance's `worker\shadow` folder, and the tree owner check skips entries that vanish mid-walk.
+- Sign-in windows (BATCH-FIX21 F27, OWNER H240): a sign-in window is closed by WM_CLOSE with no input (at most the
+  exact Cancel), the incident is recorded and the job fails with `ALTIUM_SIGN_IN_REQUIRED` and the hint to sign in
+  to Altium yourself, then retry; no advisory pass, no resubmit. A parent dialog of an after-child chain that turns
+  into a sign-in window now records the incident (`denied-closed`) before the action fails the same way.
+- Upgrade families (BATCH-FIX21 F18): the `operations` limits said `plan.review` was not live-proven; it is
+  (LIVE-SWEEP2, job 72eae6dc, reviewable, 0 blockers). The limits text now says so; the routes are unchanged.
+- `bom.validate` (BATCH-FIX21 F29): a `bom_path` that is a native Altium `.BomDoc`, a spreadsheet or any
+  extension other than `.csv`, `.json`, `.txt` or none was parsed as CSV and produced misleading findings. It is
+  now refused `422 BOM_FORMAT_UNSUPPORTED` before the project is opened, with a pointer to `bom.export`.
+- Relocated SchLib (BATCH-FIX22 F30): `schematic.sheet_plan.plan`/`apply` and `schematic.sheet_book.plan`/`apply` accept
+  a library copied or moved away from its published path without editing the identity ledger (`library_hashes_path`):
+  with no `library_key`, a path missing from the ledger is matched to the one published identity whose
+  `native_sha256` equals the bound file's bytes (entries with those bytes must agree on `bundle_content_hash`). The
+  result carries the advisory warning `LIBRARY_RELOCATED` (outside the plan hash); an explicit `library_key` still wins.
+- Failed-job timings (BATCH-FIX22 F31): when an action throws, the dispatcher books the elapsed time on the stage
+  that was open (`dispatch_preflight` or `native_action`) and restarts the stage timer, so `lifecycle_finish` no
+  longer includes the action's own time.
+- `project.compile_incremental` (BATCH-FIX20 F26): `previous_snapshot_path` is now marked required in the catalog,
+  the generated params and the action schema (the call always refused without it, FIELD_REQUIRED); the param
+  derivation counts a getter that reads its field with `?? throw` as required, which also marks
+  `project.semantic_diff` `before_path`/`after_path` required.
+- Compatibility summary (BATCH-FIX17 F21): `GET /v1/altium-compat` listed the family `test` of the overlay's
+  test-only diagnostics, so `etch upgrade status` reported a phantom unqualified family. Families now come from
+  `AltiumCompatCore.QualifiableFamilies`, which leaves out `available-test-only` capabilities.
+- Paging (BATCH-FIX17 F19): reads without a native page (`pcb.routing.context`, `pcb.routing.quality` and the other
+  limit-only reads) answered a truncated result with `next_page: null` and no way on. `result.paging` now adds
+  `total` and `next_calls`, complete params sets that together cover every row: `area_mm` strips (ceil(total/limit),
+  at most 16, along the longer side; boundary objects come back in both strips) for the routing reads, else one call
+  with `limit` = total. The hint names both.
+- Maintainer list (BATCH-FIX17 F18): `MAINTAINER_PROVEN` matches what was proven live on Altium 26.12.2.9:
+  harness-multiboard covers `harness.document.inspect` + `harness.document.create` only (multiboard writes moved to
+  its limits); new entries variant-bom (`design.variant.pull`, `bom.activebom.apply`, `design.variant.apply`),
+  multiboard (`multiboard.native_types`, reads only) and project-state (`project.options.pull`). The signed
+  `config/etch-altium-compat.json` follows at the next release build.
+- Variant apply rollback (BATCH-FIX17 F23): a faulted `design.variant.apply` re-pulled into its `observed_bundle_path`
+  input. The bundle's bytes are now kept before the apply (`InputFolderGuard`) and restored after the verification
+  pull; the rollback fails unless the folder is byte-identical (journal `observed_bundle_rollback`).
+- Sheet plan (BATCH-FIX17 F24): `schematic.sheet_plan.plan` returns an advisory `warnings` entry
+  `NEW_SHEET_TOP_LEVEL` when a new sheet joins an existing project and no sheet symbol names it (it would compile as
+  an extra top-level sheet). Never a blocker; outside the plan hash.
+- Maintainer list (BATCH-FIX17 F18, QUALIFY-ALL2): harness-multiboard adds `multiboard.assembly.initialize`,
+  draftsman adds `design.draftsman.pull` (a lossy read); new entries operations (`plan.attribution.query`;
+  `plan.review` not live-proven), schematic-state (`schematic.refresh`) and state (`schema.inspect`).
+- Project group switch (BATCH-FIX16, F17): `workspace.project_group.import`/`export` report the documents their
+  `Import_FromFile` switch closed (`resource_actuals.workspace_switch_released_paths`: in-root documents open before
+  and closed after, plus an unsaved previous "Project Group N.DsnWrk"), and the job lifecycle accepts exactly those as
+  released instead of failing 422 DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED. Export now refuses 409
+  PROJECT_GROUP_UNSAVED_CHANGES when an open document is modified, before writing the file.
+- Project group export (BATCH-FIX19, F17b): the unsaved-document check ignores the current workspace .DsnWrk itself
+  (workspace.open_project dirties it; the export writes it), so export after open_project, to a new path or in place
+  with `if_hash`, no longer refuses 409; any other modified document still refuses PROJECT_GROUP_UNSAVED_CHANGES.
+- `harness.inspect` (BATCH-FIX16, F20): harness design documents whose adapter does not implement
+  `DM_HarnessConnectorCount`/`DM_HarnessNetCount` read those counts as null instead of failing 500.
+- Tests (BATCH-FIX16): every test that builds or runs a .NET tool project holds its project lock, and the shared
+  Etch.ProviderData lock first when the project references it (`tests/dotnet_build_lock.py`); the ProviderDataCli
+  build in `providerdata_cli.ensure_cli` is locked and rechecked, so pytest-xdist workers no longer build one obj/ twice.
+- OutJob runs (`outjob.run`, `schematic.export` and the other OutJob-backed exports) keep a bracketed file name in
+  Status Report.Txt whole: `Generated File[[Project Physical Documents].dwg]` was cut at the first `]`, so a DWG
+  Altium wrote failed 422 `REPORTED_OUTPUT_MISSING`. The `schematic.export` docs now state that `output_medium` is
+  required (400 `FIELD_REQUIRED` without it).
+- `schematic.sheet_plan.apply` adds a new sheet to an existing project: one SchDoc (template copy or Altium's native
+  new sheet) through `IProject.DM_AddSourceDocument` and a native project save, instead of a whole-project scaffold
+  that refused the non-empty project folder with DESTINATION_NOT_EMPTY (BATCH-FIX13 F13).
+- A new candidate sheet without `template_path` is Altium's native new SchDoc (as `project.scaffold` makes it); the
+  apply no longer fails TEMPLATE_REQUIRED at scaffold time (BATCH-FIX13 F11b).
+- `schematic.sheet_plan.plan` accepts `template_path` and checks the new sheet's source at plan time: a non-.SchDoc
+  template (e.g. AD26 .SchDot) is a TEMPLATE_INVALID blocker, a missing one TEMPLATE_NOT_FOUND; the reply's
+  `new_sheet` names the source and whether the sheet joins the existing project (BATCH-FIX13 F8).
+- AltiumEnumTests `lookup_cost_bounded` takes the fastest of 5 rounds, so a loaded host no longer fails the 200 ns
+  bound on one slow round (BATCH-FIX13 F9).
+- Parallel pytest workers run the PluginCoreTests build one at a time behind a file lock in its obj folder (no more
+  IOException on PluginCoreTests.runtimeconfig.json under xdist) (BATCH-FIX13 F12).
+- `schematic.sheet_plan.pull` returns the plan bound to the sheet it was pulled from (`bindings.prior_sheet_state` =
+  the sidecar `sheet_state_hash`; reply adds `prior_sheet_state` and `pulled_plan_sha256`), so pull -> plan is a
+  no-op plan instead of PLAN_STALE "prior_sheet_state=new but native/state already exists" (BATCH-FIX13B F15).
+- Placement dry-run (PLACE-TOL1): `bind_declared` and `apply_placement_moves` (`etch board place`) compared poses in
+  exact nanometres while design.pcb.plan tolerates half a native unit, so Altium's 1 nm readback rounding (declared
+  24229999 nm, read 24230000) showed a phantom move. Both now use the planner's `design_plan.HALF_NATIVE_UNIT_NM` per
+  axis; a real move (e.g. 0.01 mm) is still reported and rotations still compare exactly (modulo a turn).
+- Compile guard (BATCH-FIX14, F7): `project.documents.compare` and every `CompileLeased` caller no longer refuse
+  409 UNSAVED_DOCUMENT_CHANGES on a candidate sheet that the call's own project open or source load registered and
+  Altium flagged modified on load; only a sheet open at invocation counts as user-open. The load-time flag is still
+  checked (disk hash + primitive census) and cleared after compile.
+- Read-only lifecycle (BATCH-FIX11): `schematic.pin.terminal.hunt`, `schematic.pin.terminal.svg.hunt` and
+  `schematic.port_refs.inspect` record the sheets they open, so a sheet Altium flags modified during or after the open
+  is closed unsaved by the job lifecycle instead of failing `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`;
+  `design.state.inspect` may restore the modified flag its connectivity refresh sets (disk + design unchanged), like
+  `pcb.connectivity.inspect`; `design.pcb.census` refuses a non-PcbDoc path (`INVALID_PCBDOC_EXTENSION`) instead of
+  opening a PrjPcb as a board (that raised the physical-annotation Warning outside any dialog context).
+- Project lookup (BATCH-FIX12 S1): the focused-project fallback of every project action and of project.compile
+  never returns Altium's "Free Documents" container (404 PROJECT_NOT_FOUND, message names params.project_path); a
+  string `params.project` without `project_path` is refused with 400 UNKNOWN_FIELD instead of silently using the
+  focused project.
+- schema.inspect / schema.migration.* and the `etch schema-*` CLI (BATCH-FIX12 S2): an input file that is not a JSON
+  object (for example a .PrjPcb) is a 400 SCHEMA_INPUT_NOT_JSON naming the path, not ALTIUM_OPERATION_FAILED.
+- project.scaffold.plan / .apply (BATCH-FIX12 S3): a desired document without project.name or a documents array
+  (`desired: {}`) is a 400 SCAFFOLD_DESIRED_INVALID, not a KeyNotFound internal failure.
+- design.route `pad()` (BATCH-FIX12): a bare pad name of a designator pin with several pads is refused with
+  ROUTE_ANCHOR_AMBIGUOUS listing `X1.4#i (x, y)` candidates in mm (it silently took #0); `#i` is 0-based in ctx row
+  order (pads rows, then obstacle rows) and a non-integer index is ROUTE_ANCHOR_SYNTAX. Note: copper_check and
+  copper_digest name copies 1-based.
+- copper_ir summary hash (BATCH-FIX12): the hash no longer depends on member order, so design.route output with kept
+  input copper first and a re-normalized merge give the same hash. normalize documents that pads do not block a
+  collinear join.
+- `pcb.routing.quality` no longer fails READ_ONLY_INSPECTION_MUTATED_FILE on an unmodified board: its connectivity
+  refresh only sets Altium's modified flag, which the read-only guard now clears (file hash unchanged) (BATCH-FIX10).
+- Route compile (COMPILE-FILLET1/2): a fillet reduced to a sliver on a short leg (bench1r NRST: a 12.07 um arc
+  on 5 um legs, which Altium re-cut) is now a plain corner when its radius or a leg piece it leaves is below
+  0.1 mm (`DEFAULT_MIN_FEATURE_NM`, override `compile_routes(..., min_feature=)`); the reply lists such corners in
+  `plain_corners`. Fillets of 0.1 mm and more are unchanged.
+- Object records (BATCH-FIX8D): the polygon `name` lookup compared with `ePolygonObject`, which AD26's
+  `PCB.TObjectId` does not have (`ePolyObject`); the surface probe then refused `pcb.query`, `design.show` and
+  `altium.selection.get` (`enum-member-missing`). A guard test now scans every plugin source for the wrong name.
+- Route DSL pair shove (BATCH-FIX8): a blocked pair refusal names exactly one blocker, the push-side one
+  (`blocked by N3 track 0`); the resolver's own `blocked by` text (board outline, straight-leg hit) is dropped.
+- `pcb.query` records (BATCH-FIX8): polygons, regions and rooms carry Altium's own object name as `name`
+  (`org.etch.object-record` 1.3.0); the name is not in the fingerprint, so 1.2.0 locators still resolve.
+- `pcb.routing.context` no longer fails `READ_ONLY_INSPECTION_MUTATED_FILE` on a freshly opened PcbDoc: its in-memory
+  connectivity refresh (`ConnectivelyValidateNets`) sets Altium's modified flag, and the action now joins the read
+  actions whose flag is cleared when the file hash and design fingerprint are unchanged. When the guard cannot clear
+  a flag, its error evidence names why (`modified_flag_restore_refused`).
+- One not-found code for the copper check (HINTS-1): a missing copper, context or rules file is `PATH_NOT_FOUND` on
+  MCP too (was `COPPER_CHECK_INPUT_NOT_FOUND`, now removed), the same code the CLI input pre-check gives.
+- `schematic.apply` / `schematic.plan` (and `harness.apply`, same parser) accept `if_hash` like the other apply actions (HINTS-1): `if_hash` or
+  `expected_sha256` (one is required; both must name the same hash, else `INVALID_PARAMS`); the IR route
+  (`ETCH_SCHEMATIC_IR=1`) checks either name against the observed sheet (`SCHDOC_HASH_STALE`).
+- `copper.check` judges each track/arc by the highest-priority Width rule whose scope matches it, like native
+  DRC: a segment crossing an `InRegion` rule's edge is judged by that rule alone, no longer also by the next
+  matching rule (a 0.25 mm supply leg legal under a priority-1 region rule was reported against a broader
+  priority-2 net rule; BATCH-FIX7).
+- Build: the .NET SDK is pinned where byte identity matters, not repo-wide (no `global.json`; normal and gate builds
+  keep any .NET 8+ SDK): `scripts/check_deterministic_build.sh` and `windows/build-plugin.ps1 -Release` select SDK
+  8.0.424 explicitly (`ETCH_SDK_ROOT` / `-Dotnet`), print it and fail clearly without it; every build prints
+  `ETCH_BUILD_SDK:` and stamps the SDK (`worker.build.sdk`). A Mac and a VM build of the same commit on that SDK give
+  byte-identical Etch.Worker.dll and Etch.Plugin.dll (DET-BUILD6, DET-BUILD7).
+- Removing an internal plane layer is now refused with `LAYER_REMOVE_PLANE_UNSUPPORTED` (plan blocker in
+  `design.pcb.plan`, 409 in `pcb.stackup.apply` / `design.pcb.apply`; fix: remove it in Altium's Layer Stack
+  Manager): live, the removal never survived save + reopen. The `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` warning and
+  `operation.layer_removals` stay (STACK-REFUSE1).
+- Removing an internal plane layer that still had split planes failed natively: the apply now deletes the layer's
+  split planes before RemoveFromStack. The pull records them as `altium.properties.layer_removal` (nets, via/pad
+  counts), and `design.pcb.plan` lists them (`operation.layer_removals`) with the warning
+  `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` (nets whose vias/pads lose their plane connection; a warning, not a
+  blocker). A pour on a signal layer still blocks with `LAYER_IN_USE` (STACK-APPLY8).
+- Removing an internal plane layer (design.pcb.apply / pcb.stackup.apply) was always refused with `LAYER_IN_USE`,
+  even for an empty plane: the in-use check counted Altium's derived split plane and its fill (the "Polygon Track"
+  pullback border along the board outline and the "Polygon Region", both InPolygon). It now counts real objects
+  (objects on the layer that are not polygon fill, blind/buried vias ending on it) and names them (`objects`, `object_count`). The pull
+  records them as `layer_users` on the layer stack, so `design.pcb.plan` blocks the removal at plan time with the
+  same `LAYER_IN_USE` message instead of planning it with 0 blockers (H215).
+- `design.pcb.apply` renames a polygon pour in place: an `update` op now finds the native polygon by its observed
+  (pre-apply) name and only a `create` uses the declared name (`PolygonApplyTarget`). Before, a rename created a
+  second polygon with the same outline beside the old one, and the next plan showed a remove + adopt pair.
 - Mirror pulls no longer delete the folder they pull from (PULL-SAFE1): `design.pcb.pull`, `design.mba.pull` and
   `design.variant.pull` replace `output_directory` (`--bundle`) on publish, and a pull whose bundle folder was the
   board's own folder deleted the board and its project. A shared check (`MirrorBundleTarget`, ProviderDataCli
@@ -74,6 +293,8 @@ which always share one version number.
   argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.
 
 ### Docs
+- `workspace.close_project`: `project_handle` applies only for a project outside the work root; a project inside it
+  has no handle and is closed by `project` (its path). The `PROJECT_HANDLE_NOT_FOUND` hint says so.
 - One reply size rule (CLI-REFERENCE "Large replies"): a reply spills when its compact UTF-8 JSON is over 32 KiB on
   every path; the CLI prints indented JSON, so an inline print can be about 1.5x the cap.
 - `copper check --rules` refuses `--clearance`/`--hole-gap`/`--mask-sliver`; `pcb.routing.context` needs `area_mm`
@@ -82,6 +303,13 @@ which always share one version number.
   `design compile -o` takes a file, not a directory (CLI-REFERENCE "Usage notes").
 
 ### Added
+- Pours: a source-side `moved` block (`Board.moved()` returning `Moved(from_, to)`, written as `"moved"` into
+  `<board>.pours.json`): `etch board place --pours` re-addresses the pour's project-state row (same fingerprint, state
+  only, no board write for the move) instead of create + remove; refusals `POUR_MOVED_DECLARED`, `POUR_MOVED_UNKNOWN`,
+  `POUR_MOVED_CONFLICT`, `POUR_MOVED_INVALID` (POUR-MOVED1).
+- Pours: a `moved` block is shown in the plan and written only by apply (POUR-MOVED2): `--dry-run` lists the move and
+  leaves the project state unchanged; apply writes the move in the same run as its board ops (expected-hash guarded),
+  re-plans against the moved state and moves the rows back when the re-plan or apply fails.
 
 - `compile_routes(..., keep_input_copper=True)` (ROUTE-KEEP1, default off): the input copper of the nets a run
   solves stays in place: an obstacle for other nets, joinable by its own net, returned first and unchanged in the

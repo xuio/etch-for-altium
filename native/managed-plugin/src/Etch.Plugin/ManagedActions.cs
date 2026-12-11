@@ -27,10 +27,14 @@ internal static class ManagedActions
         // Read actions leave the modified flags of the open documents they read as they found them (ReadOnlyJobFlags).
         ReadOnlyJobFlags? readOnlyFlags = null;
         JsonObject? readOnlyReport = null;
+        IReadOnlyList<string> guardRestored = [];
         try
         {
             if (outermost)
+            {
                 ReadOnlyJobFlags.CurrentAction = action;
+                ReadOnlyJobFlags.ResetGuardRestored();
+            }
             readOnlyFlags = outermost ? ReadOnlyJobFlags.Begin(client, action, parameters) : null;
             result = OpenedModifiedDocuments.Track(() => PlanHandles.Run(action, parameters, (inner, innerParameters) =>
             {
@@ -51,11 +55,14 @@ internal static class ManagedActions
             try { readOnlyReport = readOnlyFlags?.Finish(); }
             catch (Exception error) when (error is not OutOfMemoryException) { readOnlyReport = new JsonObject { ["restore_error"] = error.Message }; }
             if (outermost)
+            {
                 ReadOnlyJobFlags.CurrentAction = null;
+                guardRestored = ReadOnlyJobFlags.TakeGuardRestored();
+            }
         }
         if (outermost)
             RenderActions.ThrowIfDisplayRestoreFailed();
-        return ReadOnlyJobFlags.Attach(result, readOnlyReport);
+        return ReadOnlyJobFlags.Attach(result, readOnlyReport, guardRestored);
     }
 
     /// <summary>A missing input file the caller declared, in a read action, is the caller's bad path: 404 FILE_NOT_FOUND
@@ -347,6 +354,7 @@ internal static class ManagedActions
         "pcb.maintenance.run" => PcbAdvancedActions.Maintain(client, parameters),
         "pcb.routing.inspect" => PcbAdvancedActions.Inspect(client, parameters),
         "pcb.routing.topology.inspect" => PcbTopologyActions.RoutingInspect(client, parameters),
+        "pcb.readouts.inspect" => PcbReadoutActions.Inspect(client, parameters),
         "pcb.routing.context" => PcbRoutingPathActions.Context(client, parameters),
         "pcb.routing.paths.check" => PcbRoutingPathActions.Check(client, parameters),
         "pcb.routing.quality" => PcbRoutingPathActions.Quality(client, parameters),

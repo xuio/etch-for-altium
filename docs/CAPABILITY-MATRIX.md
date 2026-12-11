@@ -13,13 +13,13 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **445**.
+Total actions: **446**.
 
 ## connectivity
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
-| `pcb.eco.describe` | `available` | no | yes | Describe Altium native comparator changes with stable IDs, decoded descriptors and preserved native report evidence. |
+| `pcb.eco.describe` | `available` | no | yes | Describe Altium native comparator changes with stable IDs, decoded descriptors and preserved native report evidence. Side file: writes Altium's comparator report to report_path (default <work root>/_eco-reports/<pcb>-<id>.txt) and returns that path as report_path. |
 
 ## design-state
 
@@ -222,7 +222,7 @@ Total actions: **445**.
 | `pcb.dfm_fix.apply` | `available` | yes | yes | Apply reviewed DFM fixes only with allow_copper_changes=true, the file hash and the plan hash; typed via/track writers, native clearance ActualCheck on the new copper before save, save/reopen re-plan (fixed findings gone, nothing new) and rollback. |
 | `pcb.dfm_fix.plan` | `available` | no | yes | Plan opt-in DFM copper fixes from the board's own rules: annular ring (grow a simple via land) and acute angle (miter a two-track corner); every fix is checked against the clearance, angle, ring and via-style rules on the planned geometry and refused when it could create a new violation, short or open. Footprint pads are reported only. |
 | `pcb.eco.plan` | `available` | no | yes | Compile and persist the complete Altium-native schematic-to-PCB difference set as a provider-bound, ELEVATED plan addressed by synchronization IDs. |
-| `pcb.eco.preview` | `available` | no | yes | Run Altium's native comparator and return stable, individually selectable ECO differences without applying them. |
+| `pcb.eco.preview` | `available` | no | yes | Run Altium's native comparator and return stable, individually selectable ECO differences without applying them. Side file: writes Altium's comparator report to report_path (default <work root>/_eco-reports/<pcb>-<id>.txt) and returns that path as report_path. |
 | `pcb.eco_from_schematic` | `available` | yes | **release only** | Apply an exact approved native ECO plan; Altium's typed Difference.CreateECO and silent ChangeManager execution path with no UI automation, one project-pair journal, compile/reinspection, empty-second-plan proof and all-resource rollback. |
 | `pcb.footprints_update.apply` | `available` | yes | yes | Reload exactly the planned footprints from the PcbLib (placement and pad nets kept), save, reopen and re-plan to empty; unrelated objects checked identical; rollback on failure. |
 | `pcb.footprints_update.plan` | `available` | no | yes | Update From PCB Libraries plan: per placed footprint, the pad/primitive/3D-body differences against a PcbLib footprint of the same name. |
@@ -319,7 +319,7 @@ Total actions: **445**.
 | `project.compile` | `available` | no | yes | Compile a named project on Altium's main thread. |
 | `project.compile.explain` | `available` | no | yes | Explain native incremental/full compile selection from source hashes, project graph and Altium compile state. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full. |
 | `project.compile_diagnostics` | `available` | no | yes | Compile and return bounded structured messages and violations or an atomic artifact. |
-| `project.compile_incremental` | `available` | no | yes | Compile changed native documents and prove equivalence against an optional full Altium compile. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full. |
+| `project.compile_incremental` | `available` | no | yes | Compile the native documents changed since a previous project.snapshot (previous_snapshot_path, required: there is no baseline run) and prove equivalence against an optional full Altium compile. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full. |
 | `project.constraint_manager.migrate` | `available` | yes | yes | One-way migration to the Constraint Manager, only with confirm_migration=true and a matching hash. Scope project (default): Altium's own project migration; backs up the project folder, saves, reads the rule system back from the project and every PcbDoc, restores the folder on failure. Scope board: one PcbDoc of a Constraint Manager project on a candidate target, through Altium's registered Constraint Manager commands (open the board's Constraint Manager, save it); any dialog fails the action; backs up the folder, saves, reads the board back from a fresh open (Constraint Manager, constraint data, rules equal to the classic rules it had) and restores the folder on any mismatch. |
 | `project.convergence.apply` | `available` | yes | yes | Apply an exact approved composite plan serially through existing gated member transactions, stop at the first failed dependency, and expose full rollback only when every landed member has a complete journal. |
 | `project.convergence.plan` | `available` | no | yes | Compose existing per-surface native plans into one explicit library-to-output dependency graph and exact ELEVATED-or-higher approval unit. |
@@ -364,6 +364,7 @@ Total actions: **445**.
 | `pcb.pads.unused.plan` | `available` | no | yes | Read-only plan of unused pad shapes on vias and through-hole pads: per signal layer, remove the pad where no same-net copper touches it (inner layers by default) or restore removed pads. |
 | `pcb.planes.apply` | `available` | yes | yes | Manage internal planes and ownership-scoped split planes with exact rollback/readback; explicit teardrop topology uses pcb.teardrops.apply. |
 | `pcb.planes.inspect` | `available` | no | yes | Inspect internal-plane assignments, split-plane polygons and native teardrop state. |
+| `pcb.readouts.inspect` | `available` | no | yes | Read-only Altium readouts per net, xSignal and differential pair: routed length (IPCB_Net2 RoutedLength64), signal length and signal delay (-1 = no single pad-to-pad path, null with a reason), delay total, via count; xSignal length, routed and unrouted length and delay; pair member lengths and skew (H207). Lengths in nm and mm, delays in ps (SDK seconds, units confirmed live); a failed or implausible read is null with a reason, never 0; nets selects nets, limit caps rows. |
 | `pcb.routing.constraints.apply` | `available` | yes | yes | Apply typed width, differential-pair, length, matched-length, stub, clearance and impedance constraints; no autonomous routing. |
 | `pcb.routing.context` | `available` | no | yes | Read-only routing context for a caller that routes itself: unrouted connections with pad positions, the dominant width/clearance/via/diff-pair rules per net and layer from Altium's rule engine, copper layers, pads and nearby copper as compact tables (board frame, mm); etch does not route. |
 | `pcb.routing.corridors` | `available` | no | yes | Read-only free-corridor query for a caller that routes itself: per signal layer, the bands of offsets from a from-to line in which a straight track of the net's rule width (or width_mm) keeps the clearance rule to all other-net copper, keepouts and the board outline; each band with its bounding obstacles, a centreline, how many parallel tracks fit, and an ActualCheck re-check; own-net copper is no obstacle; etch does not route. |
@@ -447,7 +448,7 @@ Total actions: **445**.
 | `schematic.sheet_book.plan` | `available` | no | yes | Read-only 0.2.0 book plan for candidate or daily work-root projects with exact published SchLib and per-document native hash bindings; a sheet edited since the last apply blocks with PLAN_STALE. |
 | `schematic.sheet_plan.apply` | `available` | yes | reduced: full-sheet capture has no EMF artifact (SVG and PNG only) | Transactionally apply one sheet plan, compile it natively, compare compiler connectivity and roll back byte-exact on failure. |
 | `schematic.sheet_plan.plan` | `available` | no | yes | Create a stable-address semantic plan against the last managed sheet state. |
-| `schematic.sheet_plan.pull` | `available` | no | yes | Verify managed native object identities and reproduce the applied sheet plan including byte-exact meta. |
+| `schematic.sheet_plan.pull` | `available` | no | yes | Verify managed native object identities and reproduce the applied sheet plan (byte-exact meta), bound to the current sheet state so a re-plan is a no-op. |
 | `schematic.sheet_plan.validate` | `available` | no | yes | Validate org.etch.sheet-drawing-plan geometry, crossing doctrine, same-sheet net-label policy and hash-bound library publication without touching Altium. |
 | `schematic.sheets.apply` | `available` | yes | yes | Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional DocumentNumber pattern), set shared title-block parameters and a local .SchDot sheet template (template_mode=reference: file reference only; redraw: Altium redraws/replaces the template via Sch:ChangeCurrentTemplate, removal through the object API) through the schematic API; hash-bound to the sheet set, saves only changed sheets, reopens and re-plans, rolls back on mismatch. |
 | `schematic.sheets.inspect` | `available` | no | yes | Read every project sheet's document parameters (SheetNumber, SheetTotal, DocumentNumber, title-block fields), local template file and template objects plus the sheet-set hash; with order/parameters/template_path it also returns the per-sheet re-plan and converged. |

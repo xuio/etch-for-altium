@@ -306,9 +306,12 @@ def apply_via_plan(call: Callable[[str, dict], dict], params: dict, *, observe: 
         return call("schematic.plan", params)       # compare=true is a read; the old route stays authoritative
     path = params["path"]
     observed = observe(path)
-    expected = params.get("expected_sha256")
+    expected, if_hash = params.get("expected_sha256"), params.get("if_hash")   # HINTS-1: either name, one hash
+    if expected and if_hash and not sha256_matches(str(expected), str(if_hash)):
+        raise ValueError("INVALID_PARAMS: if_hash and expected_sha256 differ; pass one of them")
+    expected = expected or if_hash
     if expected and observed.get("native_sha256") and not sha256_matches(expected, str(observed["native_sha256"])):
-        raise ValueError("SCHDOC_HASH_STALE: expected_sha256 does not match the observed sheet")
+        raise ValueError("SCHDOC_HASH_STALE: if_hash/expected_sha256 does not match the observed sheet")
     desired = desired_from_operations(path, params.get("operations") or [], last_applied)
     ir_plan = plan(desired, observed, last_applied, on_drift=on_drift)
     if any(op["action"] == "delete" for op in apply_operations(ir_plan)) and not params.get("allow_delete"):

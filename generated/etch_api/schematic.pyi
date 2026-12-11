@@ -136,11 +136,12 @@ def schematic_annotate_plan(
 # schematic.apply  effect=write-design
 def schematic_apply(
     *,
-    expected_sha256: str,
     operations: list[Any],
     path: str,
     allow_delete: bool = False,
     compare: bool = False,
+    expected_sha256: str = ...,
+    if_hash: str = ...,
 ) -> dict[str, Any]:
     """Backup-first SchDoc wire/bus/label/port/power/graphic/directive (No ERC, differential pair, parameter set, blanket..."""
 
@@ -396,11 +397,12 @@ def schematic_pin_swap_groups_inspect(*, path: str, stable_ids: list[str] = ...)
 # schematic.plan  effect=read
 def schematic_plan(
     *,
-    expected_sha256: str,
     operations: list[Any],
     path: str,
     allow_delete: bool = False,
     compare: bool = False,
+    expected_sha256: str = ...,
+    if_hash: str = ...,
 ) -> dict[str, Any]:
     """Hash-bound desired-state SchDoc primitive plan with stable-ID ownership and protected deletion; compare=true..."""
 
@@ -505,6 +507,7 @@ def schematic_sheet_plan_plan(
     plan_artifact_path: str = ...,
     schlib_bundle_path: str = ...,
     state_path: str = ...,
+    template_path: str = ...,
 ) -> dict[str, Any]:
     """Create a stable-address semantic plan against the last managed sheet state."""
 
@@ -517,7 +520,7 @@ def schematic_sheet_plan_pull(
     artifact_path: str = ...,
     state_path: str = ...,
 ) -> dict[str, Any]:
-    """Verify managed native object identities and reproduce the applied sheet plan including byte-exact meta."""
+    """Verify managed native object identities and reproduce the applied sheet plan (byte-exact meta), bound to the current..."""
 
 
 # schematic.sheet_plan.validate  effect=read

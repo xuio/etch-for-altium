@@ -36,10 +36,11 @@ internal static class DialogStructuralIdentity
     // Form class names are CamelCase without word breaks (TEnterpriseSignInForm, TA365LoginDlg).
     private static bool CamelSignIn(string className) => DialogTextMatch.Deny(className, CamelDeniedPattern, ignoreCase: false);
 
-    // Altium 365 / account sign-in (owner rule 2026-12-06): etch never triggers, uses or completes a sign-in.
-    // A matching window is cancelled/closed without typing and the job fails fast with SignInCode.
+    // Altium 365 / account sign-in (owner rule 2026-12-06, OWNER H240 2026-12-11): etch never triggers, uses or completes
+    // a sign-in. A matching window is closed by WM_CLOSE without any input (the only button etch may ever press on it is
+    // the exact Cancel), the incident is recorded and the job FAILS with SignInCode: no advisory pass, no resubmit.
     internal const string SignInCode = "ALTIUM_SIGN_IN_REQUIRED";
-    internal const string SignInMessage = "Altium opened an Altium 365 / account sign-in window. etch never signs in: it closed the window without typing anything and stopped this job. Sign in yourself in Altium only if you want to, then run the job again.";
+    internal const string SignInMessage = "Altium opened an Altium 365 / account sign-in window. etch never signs in: it closed the window without typing anything, recorded the incident and stopped this job (owner rule H240). Sign in to Altium yourself, then retry.";
     internal static bool SignIn(string className, string title) => DialogTextMatch.Deny(className + "\n" + title, SignInPattern)
         || DialogTextMatch.Deny(className, CamelSignInPattern, ignoreCase: false);
 
@@ -462,14 +463,51 @@ internal static class DialogPrivacy
 
     /// <summary>A caption or title with paths and file names replaced, control characters folded and the
     /// length capped. Plain UI labels ("Export", "Select Design Rules") pass unchanged.</summary>
-    internal static string PublicText(string? value)
+    internal static string PublicText(string? value) => PublicText(value, MaxText);
+
+    /// <summary><see cref="PublicText(string?)"/> with a caller bound (a message box text: <see cref="MaxMessageText"/>).</summary>
+    internal static string PublicText(string? value, int maxText)
     {
         if (string.IsNullOrEmpty(value)) return "";
         string text;
         try { text = FileToken.Replace(PathToken.Replace(value, Redacted), Redacted); }
         catch (RegexMatchTimeoutException) { return Redacted; }
         text = Regex.Replace(text, @"\s+", " ").Trim();
-        return text.Length <= MaxText ? text : text[..MaxText] + "…";
+        return text.Length <= maxText ? text : text[..maxText] + "…";
+    }
+
+    internal const int MaxMessageText = 512;
+
+    /// <summary>The message text of a VCL message box (TMessageForm) for its incident record: the texts of the form's
+    /// own non-button elements read in process (UIA/MSAA), without the title and the button captions, redacted like the
+    /// title (paths and file names replaced, whitespace folded) and bounded to <see cref="MaxMessageText"/> chars.
+    /// Null for any other dialog class or when no label text was read.</summary>
+    internal static string? MessageText(string className, string title, IEnumerable<(string Path, string ControlType, string ClassName, string[] Texts)> elements)
+    {
+        if (!string.Equals(className, "TMessageForm", StringComparison.Ordinal))
+            return null;
+        var rows = elements.ToArray();
+        static bool Button((string Path, string ControlType, string ClassName, string[] Texts) row) =>
+            row.ControlType == "ControlType.Button" || row.ClassName.Contains("Btn", StringComparison.Ordinal) || row.ClassName.Contains("Button", StringComparison.Ordinal);
+        var excluded = new HashSet<string>(StringComparer.Ordinal) { title.Trim() };
+        foreach (var row in rows.Where(Button))
+            foreach (var caption in row.Texts.Where(value => !string.IsNullOrWhiteSpace(value)))
+            {
+                excluded.Add(caption.Trim());
+                excluded.Add(caption.Replace("&", "", StringComparison.Ordinal).Trim());
+            }
+        var parts = new List<string>();
+        foreach (var row in rows.Where(row => !Button(row)))
+            foreach (var value in row.Texts)
+            {
+                var text = value?.Trim() ?? "";
+                if (text.Length != 0 && !excluded.Contains(text) && !parts.Contains(text))
+                    parts.Add(text);
+            }
+        if (parts.Count == 0)
+            return null;
+        var joined = string.Join(" | ", parts);
+        return PublicText(joined, MaxMessageText);
     }
 
     /// <summary>The structural identity of <paramref name="content"/> (a captured window fingerprint) without

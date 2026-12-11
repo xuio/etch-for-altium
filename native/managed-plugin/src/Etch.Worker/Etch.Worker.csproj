@@ -80,6 +80,7 @@
     <Compile Include="..\Etch.Plugin\BomFileHash.cs" Link="BomFileHash.cs" />
     <Compile Include="..\Etch.Plugin\SchDocContentHash.cs" Link="SchDocContentHash.cs" />
     <Compile Include="..\Etch.Plugin\ProjectReopenSet.cs" Link="ProjectReopenSet.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectLookupCore.cs" Link="ProjectLookupCore.cs" />
     <Compile Include="..\Etch.Plugin\SchematicConstraintPlan.cs" Link="SchematicConstraintPlan.cs" />
     <Compile Include="..\Etch.Plugin\BomTableReader.cs" Link="BomTableReader.cs" />
     <Compile Include="..\Etch.Plugin\BomValidationActions.cs" Link="BomValidationActions.cs" />
@@ -217,6 +218,7 @@
     <Compile Include="..\Etch.Plugin\RuleLayerWidthPlan.cs" Link="RuleLayerWidthPlan.cs" />
     <Compile Include="..\Etch.Plugin\HarnessTypeLabelPlan.cs" Link="HarnessTypeLabelPlan.cs" />
     <Compile Include="..\Etch.Plugin\PcbDfmFixActions.cs" Link="PcbDfmFixActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbReadoutActions.cs" Link="PcbReadoutActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoutingPathActions.cs" Link="PcbRoutingPathActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoutingQualityActions.cs" Link="PcbRoutingQualityActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoutingHelperActions.cs" Link="PcbRoutingHelperActions.cs" />

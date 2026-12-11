@@ -31,7 +31,8 @@ def _catalogue() -> list[tuple[str, bool]]:
     return [(name, flag == "true") for name, flag in rows]
 
 
-RESTORE_ACTIONS = {"pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement"}
+RESTORE_ACTIONS = {"pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement", "pcb.routing.context",
+                   "pcb.routing.quality", "design.state.inspect"}
 
 
 def test_restore_is_limited_to_the_allowlisted_read_actions():
@@ -47,6 +48,16 @@ def test_restore_is_limited_to_the_allowlisted_read_actions():
     assert "ReadOnlyFlagsCore.RestoreAllowed(CurrentAction)" in _body(text, "internal static bool TryRestore(")
 
 
+
+def test_routing_context_refresh_flag_is_restored_and_a_refusal_is_reported():
+    """BATCH-FIX9: pcb.routing.context on a fresh copy failed READ_ONLY_INSPECTION_MUTATED_FILE (job 5a7707a9): its
+    ConnectivelyValidateNets set the flag, disk unchanged, and the guard's restore refused (action not allowlisted)."""
+    context = _body(_text("PcbRoutingPathActions.cs"), "internal static object Context(")
+    assert "ConnectivityActions.RefreshConnectivity(" in context and '"pcb.routing.context"' in context
+    verify = _body(_text("ReadOnlyDocumentGuard.cs"), "internal JsonNode Verify()")
+    assert "out var restoreRefusal" in verify
+    assert 'evidence["modified_flag_restore_refused"] = restoreRefusal' in verify
+
 def test_execute_wraps_the_outermost_dispatch_and_attaches_the_report():
     execute = _body(_text("ManagedActions.cs"), "internal static object Execute(")
     begin = execute.index("ReadOnlyJobFlags.Begin(client, action, parameters)")
@@ -56,7 +67,7 @@ def test_execute_wraps_the_outermost_dispatch_and_attaches_the_report():
     assert "outermost ? ReadOnlyJobFlags.Begin" in execute
     # Finish runs in the finally block: a failed read still restores what it may.
     assert execute.index("finally", dispatch) < finish
-    assert "ReadOnlyJobFlags.Attach(result, readOnlyReport)" in execute
+    assert "ReadOnlyJobFlags.Attach(result, readOnlyReport, guardRestored)" in execute
     # A COM error in Finish cannot replace the action's result or error.
     assert "try { readOnlyReport = readOnlyFlags?.Finish(); }" in execute
 
@@ -84,7 +95,7 @@ def test_flag_is_cleared_only_with_unchanged_file_and_fingerprint_and_never_save
 
 def test_guarded_inspections_restore_a_flag_only_change():
     verify = _body(_text("ReadOnlyDocumentGuard.cs"), "internal JsonNode Verify()")
-    restore = verify.index("ReadOnlyJobFlags.TryRestore(document, path, HashBefore, after, fingerprintBefore)")
+    restore = verify.index("ReadOnlyJobFlags.TryRestore(document, path, HashBefore, after, fingerprintBefore, out var restoreRefusal)")
     assert verify.index("!InitiallyModified && modifiedAfter") < restore < verify.index("ReadOnlyGuardCore.Evaluate(")
 
 
@@ -112,3 +123,23 @@ def test_missing_input_file_is_a_404_inside_bulk_items_and_design_state_scopes()
     state = _text("DesignStateActions.cs")
     assert 'ManagedActions.MissingFile(ex, "design.state.inspect", parameters) is { } missingFile' in state
     assert "(missingFile.Code, missingFile.Message)" in state
+
+
+def test_success_reply_names_a_restored_refresh_only_flag():
+    """BATCH-FIX10 (A): a cleared refresh-only flag is visible in the success reply (read_only_restored), not inferred."""
+    verify = _body(_text("ReadOnlyDocumentGuard.cs"), "internal JsonNode Verify()")
+    restore = verify.index("ReadOnlyJobFlags.TryRestore(document, path, HashBefore, after, fingerprintBefore, out var restoreRefusal)")
+    assert restore < verify.index("ReadOnlyJobFlags.NoteGuardRestored(path)") < verify.index("ReadOnlyGuardCore.Evaluate(")
+    flags = _text("ReadOnlyJobFlags.cs")
+    assert 'internal const string RestoredKey = "read_only_restored";' in flags
+    attach = _body(flags, "internal static object Attach(")
+    assert "ReadOnlyFlagsCore.RestoredPaths(guardRestored, report)" in attach
+    assert "node[RestoredKey]" in attach
+    execute = _body(_text("ManagedActions.cs"), "internal static object Execute(")
+    # Reset when the outermost action starts, collected once it ends (nested calls add to the same list).
+    reset = execute.index("ReadOnlyJobFlags.ResetGuardRestored()")
+    take = execute.index("guardRestored = ReadOnlyJobFlags.TakeGuardRestored()")
+    assert reset < execute.index("PlanHandles.Run(") < execute.index("finally") < take
+    core = (PLUGIN.parent / "Etch.ProviderData/ReadOnlyFlagsCore.cs").read_text(encoding="utf-8")
+    body = _body(core, "public static IReadOnlyList<string> RestoredPaths(")
+    assert '"restored"' in body and "StringComparer.OrdinalIgnoreCase" in body

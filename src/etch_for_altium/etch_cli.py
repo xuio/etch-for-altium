@@ -873,7 +873,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "board": ("project",), "mcad": ("project", "exchange"), "project": ("project", "prjpcb", "footprint_library"), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
-                "pcb copper-at": ("input",), "pcb place-audit": ("source", "annotations"), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "copper fanout": ("context", "copper"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project", "links", "footprint_library"),
+                "pcb copper-at": ("input",), "pcb place-audit": ("source", "annotations"), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "copper fanout": ("context", "copper"), "copper feasibility": ("context", "copper"), "copper whatif": ("context", "copper"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project", "links", "footprint_library"),
                 "import": ("path",), "adopt": ("path",), "release verify": ("bundle",), "release review-plan": ("plan",),
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
@@ -1201,6 +1201,10 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     actions_p.add_argument("filter", nargs="?", help="substring of the action name or description")
     actions_p.add_argument("--family", help="only this family, e.g. pcb, schematic, render")
     actions_p.add_argument("--read-only", action="store_true", help="leave out mutating actions")
+    actions_p.add_argument("--live", action="store_true",
+                           help="ask the host (GET /v1/capabilities): count per state, every non-available action with "
+                                "its reasons; rc 1 on an unavailable-altium-incompatible action or a state that differs "
+                                "from generated/actions.json")
     actions_p.add_argument("--json", action="store_true")
     search_p = sub.add_parser("search", help="Find verbs, native actions and raw host tools (the etch_search rows: name, "
                                             "kind, read_only, summary); no host")
@@ -1645,6 +1649,43 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                          "native batch DRC give no rows (needs --rules)")
     check_p.add_argument("--top", type=int, default=5, help="Rows in the reply (default 5, max 50); cut marked")
     check_p.add_argument("--out", metavar="FILE", help="Also write every row here (JSON)")
+    feas_p = copper_sub.add_parser("feasibility", help="Routability report (offline, advisory): gap capacity, pin "
+                                   "escape, per-edge path yes/no with the wall objects; never draws copper",
+                                   epilog="exit 0 = report written (findings are advisory), 2 = usage/input error")
+    feas_p.add_argument("context", metavar="CONTEXT_JSON",
+                        help="Routing context JSON from etch pcb route context (pads, layers, rules, outline)")
+    feas_p.add_argument("--copper", action="append", default=[], metavar="COPPER_JSON",
+                        help="Copper IR on the board (obstacles; its nets' joined pads are not open); repeatable")
+    feas_p.add_argument("--net", dest="nets", action="append", default=[], metavar="NET", help="Only these nets; repeatable")
+    feas_p.add_argument("--skip-net", dest="skip_nets", action="append", default=[], metavar="NET",
+                        help="Leave this net out (e.g. GND on a plane); repeatable")
+    feas_p.add_argument("--edge", action="append", default=[], metavar="NET:END:END",
+                        help="Check this connection instead of the open ratsnest edges; an end is a pad, a via of "
+                        "the net as named in the copper ('NET via K') or a via site via@X,Y in mm; repeatable")
+    feas_p.add_argument("--grid", metavar="LENGTH", help="Search grid (default 0.1mm)")
+    feas_p.add_argument("--margin", metavar="LENGTH", help="Search margin around the edge box (default 3mm)")
+    feas_p.add_argument("--escape", metavar="LENGTH", help="Pin-escape search radius (default 1.5mm)")
+    feas_p.add_argument("--gap-max", dest="gap_max", metavar="LENGTH", help="Widest gap measured (default 1.5mm)")
+    feas_p.add_argument("--budget", type=int, metavar="N", help="Search nodes per edge (default 60000)")
+    feas_p.add_argument("--out", metavar="FILE", help="Write the JSON report here and print the text table")
+    wi_p = copper_sub.add_parser("whatif", help="Placement what-if (offline, advisory): ratsnest length, crossings "
+                                 "and score per proposed part move or rotation, rotation hint, congestion map; "
+                                 "moves nothing", epilog="exit 0 = report written (advisory), 2 = usage/input error")
+    wi_p.add_argument("context", metavar="CONTEXT_JSON",
+                      help="Routing context JSON from etch pcb route context (pads, layers, rules, outline)")
+    wi_p.add_argument("--copper", action="append", default=[], metavar="COPPER_JSON",
+                      help="Copper IR on the board (stays in place; leave out for a pads-only ratsnest); repeatable")
+    wi_p.add_argument("--move", action="append", default=[], metavar="REF:DX,DY[,ROT]",
+                      help="Proposed move of one part in mm, rotation in degrees counter-clockwise, e.g. U1:1.5,0,90; "
+                      "each move is scored alone; repeatable")
+    wi_p.add_argument("--net", dest="nets", action="append", default=[], metavar="NET", help="Only these nets; repeatable")
+    wi_p.add_argument("--skip-net", dest="skip_nets", action="append", default=[], metavar="NET",
+                      help="Leave this net out (e.g. GND on a plane); repeatable")
+    wi_p.add_argument("--cell", metavar="LENGTH", help="Congestion map cell size (default 2mm)")
+    wi_p.add_argument("--crossing", metavar="LENGTH", help="Score of one ratsnest crossing as length (default 2mm)")
+    wi_p.add_argument("--top", type=int, metavar="N", help="Busiest congestion cells listed (default 20)")
+    wi_p.add_argument("--no-hint", dest="hint", action="store_false", help="Skip the best-of-4 rotation hint")
+    wi_p.add_argument("--out", metavar="FILE", help="Write the JSON report here and print the text table")
     fanout_p = copper_sub.add_parser("fanout", help="Fanout sites for one part (offline): dog-bone, alternate escape "
                                      "or EP via array as copper IR; sites the copper check rejects are refused; no host",
                                      epilog="exit 0 = all sites planned, 1 = refused sites, 2 = usage/input error")
@@ -2677,6 +2718,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if args.command == "copper check":
             from . import etch_copper_digest_cli
             return etch_copper_digest_cli.check_main(args)
+        if args.command == "copper feasibility":
+            from . import etch_copper_digest_cli
+            return etch_copper_digest_cli.feasibility_main(args)
+        if args.command == "copper whatif":
+            from . import etch_copper_digest_cli
+            return etch_copper_digest_cli.whatif_main(args)
         if args.command == "copper fanout":
             from . import etch_copper_digest_cli
             return etch_copper_digest_cli.fanout_main(args)
@@ -2760,6 +2807,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 ux.emit_error({"error": {"code": "SPATIAL_" + type(exc).__name__.upper(), "message": str(exc)}})
                 return 2
         if args.command == "actions":
+            if args.live:
+                value = etch_actions.live_report(_bridge(args).capabilities())
+                etch_actions.emit(value, etch_actions.live_lines(value), args.json)
+                return 0 if value["ok"] else 1
             value = etch_actions.listing(args.filter, family=args.family, read_only=args.read_only)
             etch_actions.emit(value, etch_actions.listing_lines(value), args.json)
             return 0

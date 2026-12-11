@@ -193,6 +193,92 @@ Bench1r signal set (Mac): per-net compile 37 edges, 12 paths refused (8 short, 4
 edges, 10 refused (8 short, 2 clearance). Copper-check ShortCircuit and Clearance rows drop from 34 / 49 and
 36 / 46 to 0 / 0.
 
+Sub-feature fillets (COMPILE-FILLET1/2): an arc corner whose radius, reduced because a leg is short, falls below
+`min_feature` (default `DEFAULT_MIN_FEATURE_NM`, 0.1 mm; width rules do not change it), or that would leave a leg
+piece shorter than that, is emitted as a plain corner instead of a sliver arc that Altium would re-cut. Every such
+corner is listed in `reply["plain_corners"]` as `{net, layer, at_nm, radius_nm, reason, min_feature_nm}` (`reason`
+`radius` or `leg`; the key is always present, empty when none) and adds a note. Reduced fillets and leg pieces of
+at least 0.1 mm stay as before. `compile_routes(..., min_feature="0.2mm")` overrides the threshold.
+
+## Routability report: `route_feasibility` / `etch copper feasibility` (ROUTE-FEAS1)
+
+An offline debug tool, advisory only: it measures and explains, it never draws copper and never blocks.
+`route_feasibility(context, copper, *, nets=None, skip_nets=(), edges=None, grid="0.1mm", margin="3mm",
+escape="1.5mm", gap_max="1.5mm", budget=60000)` (in `etch_for_altium.design.feasibility`) reads a
+`pcb.routing.context` reply and the copper IR on the board, builds the same obstacle field and rules as
+`compile_routes` (pads, keepouts, copper, outline, the clearance table, the Width and RoutingVias rules) and reports
+the connections the copper leaves open (per net, pad islands joined by an MST, as a ratsnest would; or `edges=`):
+
+- `gaps` (a): per signal layer, a passage between two obstacles (or one and the outline) no wider than `gap_max`
+  whose straight gate is crossed by more open ratsnest lines than tracks of the rule width + clearance fit:
+  `capacity`, `demand`, `over`, the two bounding objects (`between`) and their nets, the edges. Demand counts the
+  straight line, so an edge may still go round: read it as congestion, not as a wall. Code `ROUTE_FEAS_GAP_OVER`.
+- `escapes` (b): each SMD pad of an open edge reaches a via site (the net's via, clear on every signal layer and
+  outside the pad itself) within `escape`; a through-hole pad or a pad whose island already has a via passes. Else
+  `ROUTE_FEAS_ESCAPE_BLOCKED` with the objects that stopped the search.
+- `edges` (c): per open edge, a grid search on all signal layers with vias of the net's rule (no via inside an SMD
+  pad), one net at a time, within `margin` of the edge box: `possible` true (`layers`, `vias`, `how`), false
+  (`ROUTE_FEAS_NO_PATH`) or null (`ROUTE_FEAS_LIMIT`, budget ran out). On false, the search runs again with the
+  routed copper (tracks, arcs, vias) of each of the four most-hit other nets removed in turn; the first net whose
+  removal opens the edge is `wall_net` and `wall` lists the pieces of it the new path crosses (what to move).
+  When no single net opens it, each pair of those nets is tried (a multi-net wall, e.g. two nets sharing one cut):
+  `wall_nets` names the net or the pair (`wall_net` only for one net) and `wall` the pieces of both. When nothing
+  opens it, `wall` = the objects both searches hit most often; `pocket` = the endpoints' own parts' pads.
+- ROUTE-FEAS3: `wall` lists EVERY piece of the wall net(s) the new path comes too close to (not only the first
+  object per grid step: removing only the first left the edge closed); `wall_opens` = true when removing exactly
+  those pieces lets the search through (checked, not assumed).
+- `shared_gap` (d, joint scoring, ROUTE-FEAS3): edges found possible alone are scored together. When the paths of
+  two edges of different nets pass one gate (a passage up to `gap_max`, as in (a)) that fits fewer tracks than cross
+  it, and one edge no longer routes once the other's path is laid as copper, each of the two rows gets a
+  `ROUTE_FEAS_SHARED_GAP` note: the narrowest such gate (`layer`, `between`, `gap_mm`, `capacity`, `gate_mm`) and
+  `with` = the other edges. Read "possible" there as "possible, but not together with". `summary.shared_gap` counts
+  the rows with a note.
+- Stable object keys (ROUTE-FEAS3): copper labels are member-list indices (`NET via K`), so removing one piece on a
+  copy renames the later ones. Every row also carries the content key of each named object (`wall_keys`,
+  `blocker_keys` on blocked escapes, `between_keys` on gaps and shared gaps): `NET kind LAYER geometry` in mm
+  (track `x1,y1>x2,y2` with sorted ends, via `x,y`, arc `cx,cy rR a0>a1` degrees); pads, keepouts and the outline
+  keep their label as key. Compare keys, not labels, across copies.
+- `via_sites` (e, ROUTE-FEAS4): per SMD pad of an open edge, every legal via site within `escape` of the pad:
+  grid points (`grid`, anchored at the pad centre) where the net's via (`via` rule `preferred_d` and
+  `preferred_hole`, default 0.6 / 0.3 mm) clears every other-net object on every signal layer by the clearance
+  rule, its hole lies outside every pad, and a track of the net's width reaches it from the pad on the pad layer
+  (or the annulus touches the pad). Pad sizes are the context's, already in board orientation: a 90-degree pad is
+  never swapped. Own-net pads and copper never block; the annulus may touch them (`contact` lists the own-net pads
+  the nearest site touches). Points whose hole falls in the pad itself are no candidates. Row: `via_d_mm`,
+  `hole_mm`, `reach_mm`, `count`, `nearest_mm` / `nearest_dist_mm` (null when none), `unreachable` (clear but not
+  reached), `refused_count`, `refused_by` (content key -> refused candidates, most first) and `refused` = the 8
+  nearest refused candidates (`at_mm`, `dist_mm`, `why` clearance / hole_in_pad, `blocker_keys`). Code
+  `ROUTE_FEAS_VIA_SITES` or `ROUTE_FEAS_NO_VIA_SITE`; `summary.no_via_site` counts the pads without one.
+- Explicit `edges` may end on a via (ROUTE-FEAS2): the via's copper label of the edge's net (`NET via K`, as in
+  the copper IR) or a free via site `via@X,Y` (mm, the net's via rule); a via end reaches every signal layer and
+  has no escape row.
+
+The reply also carries `summary`, a short `text` table and `report_sha256` (same input, same report). The model
+decides what to move or route; the report only names where and why. CLI: `etch copper feasibility CONTEXT_JSON
+--copper board.ir.json [--net/--skip-net/--edge NET:PAD:PAD/--grid/--margin/--escape/--gap-max/--budget/--out]`;
+exit 0 with any findings, 2 on bad input (`ROUTE_FEAS_INPUT`).
+
+## Placement what-if: `placement_whatif` / `etch copper whatif` (ROUTE-FEAS2)
+
+`placement_whatif(context, copper=(), *, moves=(), nets=None, skip_nets=(), cell="2mm", crossing=None, top=20,
+hint=True)` scores model-proposed moves; it never moves a part and never picks a placement (no optimiser).
+Each move `{"ref": "U1", "dx_mm": 1.5, "dy_mm": 0, "rotate": 90}` turns the part's pads counter-clockwise about
+the centre of their box, then shifts them, and is scored alone against `before`:
+
+- `before` / `after`: open ratsnest edges (as in `route_feasibility`), total length, `crossings` (pairs of lines
+  of different nets that cross) and `score` = length + crossings x `crossing` (default 2 mm; lower is better).
+  The copper stays where it is: a moved pad leaves its copper behind, so leave `copper` out for a pads-only view.
+- `delta` with `ROUTE_WHATIF_GAIN` / `_LOSS` / `_NEUTRAL`; `overlaps` (`ROUTE_WHATIF_OVERLAP`): moved pads on
+  another part's pad (shared layer) or off the board.
+- `rotation_hint` (`hint_only`: never applied): the best of the four rotations at the proposed spot, with all four
+  `scores`.
+- `combined` (more than one move): all moves together. `congestion`: the busiest `cell` squares by ratsnest lines
+  through them (`count`, `nets`), busiest first, then by y and x; `before` and, with moves, `after`.
+
+`text` is a short table and `report_sha256` covers the JSON. CLI: `etch copper whatif CONTEXT_JSON [--copper
+board.ir.json] --move U1:1.5,0,90 [--move ...] [--net/--skip-net/--cell/--crossing/--top/--no-hint/--out]`; exit 0
+with a report, 2 on bad input (`ROUTE_WHATIF_INPUT`).
+
 ## Bench1 example and copper-check numbers
 
 Bench1 signal copper (18 nets, the same waypoints and vias as the hand-written route file) is 44 lines in the DSL,

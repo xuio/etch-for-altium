@@ -374,7 +374,8 @@ ACTIONS: dict[str, dict] = {
         "connectors": "value", "expected_sha256": "handle", "path": "design-doc", "wires": "value",
     }),
     'harness.apply': _d('write-design', {
-        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "if_hash": "handle", "operations": "value",
+        "path": "design-doc",
     }),
     'harness.inspect': _d('read', {"project_path": "design-doc"}),
     'ipc_footprint.batch': _d('write-design', {
@@ -874,6 +875,7 @@ ACTIONS: dict[str, dict] = {
     'pcb.routing.paths.check': _d('read', {"ignore_prefix": "value", "include_pours": "value", "max_violations": "value", "path": "design-doc", "primitives": "value"}),
     'pcb.routing.corridors': _d('read', {"from_mm": "value", "include_pours": "value", "layers": "value", "max_bands": "value", "net": "value", "path": "design-doc", "search_mm": "value", "to_mm": "value", "verify": "value", "width_mm": "value"}),
     'pcb.routing.vias.suggest': _d('read', {"count": "value", "directions": "value", "include_pours": "value", "layer": "value", "max_escape_mm": "value", "pads": "value", "path": "design-doc", "step_mm": "value", "tented": "value", "verify": "value", "via": "value", "width_mm": "value"}),
+    'pcb.readouts.inspect': _d('read', {"artifact_path": "output-path", "limit": "value", "nets": "value", "path": "design-doc"}),
     'pcb.routing.quality': _d('read', {"area_mm": "value", "include_rules": "value", "max_rows": "value", "net_class": "value", "nets": "value", "pairs": "value", "path": "design-doc"}),
     'pcb.routing.topology.inspect': _d('read', {
         "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",
@@ -1128,7 +1130,8 @@ ACTIONS: dict[str, dict] = {
         "rollback_receipt_path": "output-path",
     }),
     'schematic.apply': _d('write-design', {
-        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "if_hash": "handle", "operations": "value",
+        "path": "design-doc",
     }),
     'schematic.block.apply': _d('write-design', {
         "allow_delete": "value", "allow_update": "value", "delete_stable_ids": "handle", "expected_sha256": "handle", "fault_after": "test-only",
@@ -1230,7 +1233,8 @@ ACTIONS: dict[str, dict] = {
     'schematic.pin.terminal.hunt': _d('read', {"path": "design-doc", "project_path": "design-doc"}),
     'schematic.pin.terminal.svg.hunt': _d('read', {"artifact_directory": "output-path", "project_path": "design-doc"}),
     'schematic.plan': _d('read', {
-        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+        "allow_delete": "value", "compare": "value", "expected_sha256": "handle", "if_hash": "handle", "operations": "value",
+        "path": "design-doc",
     }),
     'schematic.project.refresh': _d('write-host', {
         "artifact_path": "output-path", "bundle_directory": "output-path", "capture_directory": "output-path",
@@ -1273,7 +1277,7 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "library_hashes_path": "input-path", "library_key": "handle",
         "library_path": "design-doc", "plan_artifact_path": "output-path", "plan_path": "input-path",
         "project_path": "design-doc", "schlib_bundle_path": "output-path", "state_path": "input-path",
-        "target_path": "design-doc",
+        "target_path": "design-doc", "template_path": "design-doc",
     }),
     'schematic.sheet_plan.pull': _d('read', {
         "artifact_path": "output-path", "output_path": "output-path", "state_path": "input-path",
@@ -1597,6 +1601,15 @@ VERBS: dict[str, dict] = {
         "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
         "rules": "input-path", "drc_options": "input-path",
     }),
+    'copper feasibility': _d('read', {
+        "budget": "value", "context": "input-path", "copper": "input-path", "edge": "value", "escape": "value",
+        "gap_max": "value", "grid": "value", "margin": "value", "nets": "value", "out": "output-path",
+        "skip_nets": "value",
+    }),
+    'copper whatif': _d('read', {
+        "cell": "value", "context": "input-path", "copper": "input-path", "crossing": "value", "hint": "value",
+        "move": "value", "nets": "value", "out": "output-path", "skip_nets": "value", "top": "value",
+    }),
     'copper fanout': _d('read', {
         "arc_radius": "value", "clearance": "value", "context": "input-path", "copper": "input-path", "ep_pitch": "value",
         "ep_tent": "value", "hole_gap": "value", "mask_expansion": "value", "mask_sliver": "value", "nets": "value",
@@ -1698,7 +1711,7 @@ VERBS: dict[str, dict] = {
         "plan": {"role": "embedded-paths", "pointers": [["/*/receipt", "cwd", "skip-host"]]}, "preview_id": "handle", "receipt": "output-path", "seat": "value", "set": "value",
         "views": "value", "zoom": "value",
     }, restricted='model apply'),
-    'actions': _d('read', {"family": "value", "filter": "value", "read_only": "value"}),
+    'actions': _d('read', {"family": "value", "filter": "value", "live": "value", "read_only": "value"}),
     'search': _d('read', {"include_hidden": "value", "include_legacy": "value", "kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
     'describe': _d('read', {"name": "value", "schema": "value", "sections": "value", "stub": "value", "verbose": "value"}),
     'describe-warning': _d('read', {"code": "value"}),

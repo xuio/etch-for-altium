@@ -83,6 +83,14 @@ NuGet cache, which the offline package source does not carry: fetch it once with
 `-Release` refuses anything but the 26.10.1.5 set, so released builds stay `net8.0` (that assembly also runs in .NET 10 Altium). The build records the Altium it
 compiled against in its surface manifest (`compiled_against`).
 
+The .NET SDK is pinned only where byte identity matters; the repository has no `global.json`, so development and
+gate builds use any .NET 8+ SDK. `-Release` builds with SDK **8.0.424** only (selected through a `global.json` with
+`rollForward: disable` in a private working folder; pass `-Dotnet <root>\dotnet.exe` or set `ETCH_DOTNET` when it is
+not the default) and stops with the SDKs it found when it is missing. `scripts/check_deterministic_build.sh <scratch>`
+pins the same SDK (`ETCH_SDK_ROOT=<dotnet root>`, else `DOTNET_ROOT`, else `dotnet` on PATH) and prints it. Every
+build prints `ETCH_BUILD_SDK: <version>` and stamps it into the dlls (`system.ping` `worker.build.sdk`), so two builds
+of one commit on the pinned SDK give the same Etch.Worker.dll and Etch.Plugin.dll bytes on Windows and macOS.
+
 Draftsman is an Altium extension, not part of `System`, so the reference set also carries
 `Extensions\Draftsman\Altium.Designer.PcbDrawing.dll`, copied from an Altium **26.12.2.9** installation (the extension
 folder under `ProgramData\Altium\Altium Designer {id}\Extensions\Draftsman`). It is pinned by its sha256

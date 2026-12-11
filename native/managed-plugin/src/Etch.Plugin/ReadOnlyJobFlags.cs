@@ -21,6 +21,23 @@ namespace Etch.Plugin;
 internal sealed class ReadOnlyJobFlags
 {
     internal const string ResultKey = "read_only_modified_flags";
+
+    /// <summary>Success-reply key: the documents whose refresh-only modified flag this action cleared (BATCH-FIX10).</summary>
+    internal const string RestoredKey = "read_only_restored";
+
+    /// <summary>Paths whose flag a ReadOnlyDocumentGuard cleared during the outermost action (nested calls included).</summary>
+    [ThreadStatic] private static List<string>? guardRestoredPaths;
+
+    internal static void ResetGuardRestored() => guardRestoredPaths = null;
+
+    internal static void NoteGuardRestored(string path) => (guardRestoredPaths ??= []).Add(path);
+
+    internal static IReadOnlyList<string> TakeGuardRestored()
+    {
+        IReadOnlyList<string> paths = guardRestoredPaths ?? [];
+        guardRestoredPaths = null;
+        return paths;
+    }
     private sealed record Entry(string Path, string? Sha256, string? Fingerprint);
     private readonly IClient client;
     private readonly List<Entry> entries;
@@ -99,16 +116,21 @@ internal sealed class ReadOnlyJobFlags
     internal static string? Refusal(string? hashBefore, string? hashAfter, string? fingerprintBefore, string? fingerprintAfter) =>
         ReadOnlyFlagsCore.Refusal(hashBefore, hashAfter, fingerprintBefore, fingerprintAfter);
 
-    internal static object Attach(object result, JsonObject? report)
+    internal static object Attach(object result, JsonObject? report, IReadOnlyList<string> guardRestored)
     {
-        if (report is null)
+        var restoredPaths = ReadOnlyFlagsCore.RestoredPaths(guardRestored, report);
+        if (report is null && restoredPaths.Count == 0)
             return result;
         var serialized = result as JsonNode ?? JsonSerializer.SerializeToNode(result, JsonOptions.Default);
-        if (serialized is not JsonObject node)
-            return new JsonObject { ["result"] = serialized?.DeepClone(), ["resource_actuals"] = new JsonObject { [ResultKey] = report } };
-        var actuals = node["resource_actuals"] as JsonObject ?? new JsonObject();
-        actuals[ResultKey] = report;
-        node["resource_actuals"] = actuals;
+        var node = serialized as JsonObject ?? new JsonObject { ["result"] = serialized?.DeepClone() };
+        if (report is not null)
+        {
+            var actuals = node["resource_actuals"] as JsonObject ?? new JsonObject();
+            actuals[ResultKey] = report;
+            node["resource_actuals"] = actuals;
+        }
+        if (restoredPaths.Count > 0)
+            node[RestoredKey] = new JsonArray(restoredPaths.Select(path => (JsonNode?)path).ToArray());
         return node;
     }
 

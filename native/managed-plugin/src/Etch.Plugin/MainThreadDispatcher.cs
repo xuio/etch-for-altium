@@ -569,6 +569,10 @@ internal sealed class MainThreadDispatcher
             catch (Exception ex)
             {
                 outcome = "failed";
+                // F31: book the time of the stage that threw (preflight or native_action) and restart the stage
+                // timer, so lifecycle_finish counts only the lifecycle close and a failed job shows where its time went.
+                if (JobStageTiming.RecordFailure(job.TimingsMs, stage.Elapsed.TotalMilliseconds) is not null)
+                    stage.Restart();
                 if (validationRun is not null)
                     try { NativeBindings.EndValidation(validationRun, false); }
                     catch (Exception end) when (end is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { JobErrorLog.Write(job.Id, "validation", end.ToString()); }

@@ -431,9 +431,11 @@ works the same in local and remote mode and needs no ssh. `ETCH_AUTO_DISMISS_DIA
 verb dismiss automatically, as before 1.8.3; `ETCH_AUTO_DISMISS_DIALOGS=0` turns the watch off.
 
 **Sign-in windows.** etch never triggers, uses or completes an Altium 365 / account sign-in. A window whose
-title or class looks like a sign-in (sign in, log in, Altium 365, account, Workspace login) is cancelled or
-closed without typing anything, and the job fails at once with `ALTIUM_SIGN_IN_REQUIRED` and a plain message;
-etch does not wait, dismiss-and-retry or resubmit around it. Sign in yourself in Altium only if you want to.
+title or class looks like a sign-in (sign in, log in, Altium 365, account, Workspace login) is closed by
+WM_CLOSE without typing anything (the only button etch may ever press on it is the exact Cancel), the incident
+is recorded, and the job fails at once with `ALTIUM_SIGN_IN_REQUIRED` and the hint to sign in to Altium yourself,
+then retry (OWNER H240). This also holds when a dialog etch is driving turns into a sign-in window. etch never
+continues the job as an advisory pass and does not dismiss-and-retry or resubmit around it.
 Licence windows keep `ACTION_DIALOG_SIGNIN_LICENSE_DENIED`.
 
 **Progress windows.** A native progress window that has nothing to press (Draftsman's "Updating Board
@@ -598,6 +600,11 @@ session-0 launches are rejected.
 ## API and CLI
 
 `etch actions [filter] [--family F] [--read-only]` lists every managed action (read/mutating, maturity, one-line summary).
+`etch actions --live [--json]` asks the host instead (GET /v1/capabilities): the count per state, every action not
+plain `available` with its reasons, and exit code 1 when an action is `unavailable-altium-incompatible` or its live
+state differs from `generated/actions.json` (both named on the FAIL line). `available-test-only` rows (`test.host.*`)
+are listed, never a failure; names on one side only are listed (`etch doctor` judges those). `etch doctor`'s
+`versions` check compares states too: same names with another live state warn as `state-drift`.
 `etch search [words] [--kind verb|action|tool] [--limit N] [--read-only|--writes] [--include-legacy] [--include-hidden]`
 finds verbs,
 native actions and raw host tools: the same rows as MCP `etch_search`. Each row carries `sig`, the name with its
@@ -851,7 +858,8 @@ native creation covers schematic harness connectivity and graphics.
   into a fresh `<PcbDoc dir>\_etch-place\<stem>.<utc>.pull` folder), binds the declared files to the pulled
   board, plans with `design.pcb.plan` and, without `--dry-run`, applies that plan by `plan_id`
   (`design.pcb.apply`). Binding fills each move's `from` with the pulled position, rotation and side; a part
-  already at its target (rotation compared modulo a full turn) drops out. A designator the board lacks, one
+  already at its target (position within 1 nm per axis, the planner's `HALF_NATIVE_UNIT_NM`, so Altium's readback
+  rounding is no move; rotation compared modulo a full turn) drops out. A designator the board lacks, one
   that matches twice, one moved twice or a side other than `top`/`bottom` is refused. Rooms bind to create
   or shape update, their component classes to create or add/remove members; an unknown member, a room bound
   to another class or a create-only field that differs from the board (layer, confinement, lock, enabled) is refused.

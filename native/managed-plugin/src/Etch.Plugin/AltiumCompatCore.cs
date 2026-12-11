@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -90,6 +91,12 @@ internal static class AltiumCompatCore
         return modules.All(pair => pair.Value?.GetValueKind() == JsonValueKind.String && running.TryGetValue(pair.Key, out var sha)
             && string.Equals(sha, (string?)pair.Value, StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>The families a compatibility summary qualifies: those of promoted capabilities only, distinct and ordinal
+    /// sorted. Test-only diagnostics (the overlay's family <c>test</c>) are admitted but never a family to qualify.</summary>
+    internal static string[] QualifiableFamilies(IEnumerable<(string Family, string Maturity)> catalogue) =>
+        catalogue.Where(c => c.Maturity != CapabilityMaturityCore.TestOnly).Select(c => c.Family)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
 
     internal static string[] Families(JsonNode? record) =>
         record?["families"] is JsonArray families ? families.Where(f => f?.GetValueKind() == JsonValueKind.String).Select(f => (string)f!).ToArray() : [];

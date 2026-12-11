@@ -13,6 +13,7 @@ import pytest
 
 from etch_for_altium import etch_native_bindings as nb
 from test_etch_update import _keypair, _pem, _sign
+from dotnet_build_lock import tool_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "native/managed-plugin/tools/AltiumSurfaceProbeTests/AltiumSurfaceProbeTests.csproj"
@@ -59,9 +60,10 @@ def core(tmp_path_factory):
     _write(folder, "good", _update())
     _write(folder, "otherbuild", _update(modules={"Demo.dll": "0" * 64}))
     _write(folder, "notschema", json.dumps({"schema": "x", "version": 1, "serial": 1, "builds": {}}).encode())
-    result = subprocess.run(["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet", "--",
-                             "--native-update", str(folder)], capture_output=True, text=True, timeout=600,
-                            env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"})
+    with tool_lock(TOOL):
+        result = subprocess.run(["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet", "--",
+                                 "--native-update", str(folder)], capture_output=True, text=True, timeout=600,
+                                env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"})
     assert result.returncode == 0 and " 0 failed" in result.stdout, result.stdout[-4000:] + result.stderr[-2000:]
     return {line[5:] for line in result.stdout.splitlines() if line.startswith("PASS ")}
 

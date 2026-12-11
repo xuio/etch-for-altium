@@ -98,7 +98,7 @@ internal static class WorkspaceActions
                     document_paths = Array.Empty<string>()
                 }
             };
-        IClientHelper.CloseDocument(client, document);
+        ForegroundLease.CloseDocument(client, document);
         if (IClientHelper.GetDocumentByPath(client, path) is not null)
             throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
         return new
@@ -430,7 +430,7 @@ internal static class WorkspaceActions
                 discardedModified.Add(path);
                 continue;
             }
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
             if (IClientHelper.GetDocumentByPath(client, path) is not null)
                 throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
             closed.Add(path);
@@ -567,7 +567,7 @@ internal static class WorkspaceActions
             }
         }
         if (loaded is null)
-            throw new ApiException(404, "PROJECT_HANDLE_NOT_FOUND", "No loaded project outside the work roots has this handle (closed already, or the worker restarted: run workspace.inspect again).", new { project_handle = handle });
+            throw new ApiException(404, "PROJECT_HANDLE_NOT_FOUND", "No loaded project outside the work roots has this handle (closed already, or the worker restarted: run workspace.inspect again). A project inside the work root has no handle: close it with project (its path).", new { project_handle = handle });
         var target = loaded.DM_ProjectFullPath();
         var members = new List<string>();
         var memberStates = new List<(string Path, bool Modified)>();
@@ -756,6 +756,9 @@ internal static class WorkspaceActions
         var workspace = GetWorkspace();
         if (parameters.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "INVALID_PARAMS", "Project parameters must be an object.");
+        if (ProjectLookupCore.MisnamedProjectField(parameters) is { } misnamed)
+            throw new ApiException(400, "UNKNOWN_FIELD",
+                $"params.{misnamed} is not a project parameter; pass the project file as params.{ProjectLookupCore.ProjectField}.");
         var requested = JsonFields.String(parameters, "project_path");
         if (!string.IsNullOrWhiteSpace(requested))
             requested = ServerConfig.Load().RequireAllowedPath(requested);
@@ -787,8 +790,17 @@ internal static class WorkspaceActions
             }
             throw new ApiException(422, "PROJECT_LOAD_FAILED", requested);
         }
-        return IWorkspaceHelper.DM_FocusedProject(workspace)
-            ?? throw new ApiException(404, "PROJECT_NOT_FOUND", "No matching or focused project is available.");
+        return FocusedProject(workspace)
+            ?? throw new ApiException(404, "PROJECT_NOT_FOUND",
+                "No matching or focused project is available (Altium's Free Documents container is not a project); pass params.project_path.");
+    }
+
+    /// <summary>The focused project, or null when Altium focuses no real project file (for example the "Free Documents"
+    /// container). BATCH-FIX12 S1: the fallback never returns a non-project.</summary>
+    internal static IProject? FocusedProject(IWorkspace workspace)
+    {
+        var focused = IWorkspaceHelper.DM_FocusedProject(workspace);
+        return focused is not null && ProjectLookupCore.IsProjectFile(focused.DM_ProjectFullPath()) ? focused : null;
     }
 
     internal static object Inspect()
@@ -927,7 +939,11 @@ internal static class WorkspaceActions
     {
         var document = IClientHelper.GetDocumentByPath(client, path)
             ?? throw new ApiException(422, "COMPILE_SOURCE_NOT_OPEN", "The candidate source is not present in the native document registry: " + path);
-        if (openBeforeCompile && document.GetModified())
+        // F7 (BATCH-FIX14): only a sheet open at invocation is user-open. A sheet this call's own
+        // project open or source load registered (openBeforeCompile = registry presence) can carry
+        // Altium's load-time modified flag; that is a refresh, recorded and cleared after the
+        // transient check (disk hash + primitive census), never refused.
+        if (AutomationModule.WasDocumentOpenAtInvocation(path) && document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "An already-open candidate sheet is modified before compile; no transient cleanup is permitted.", new
             {
                 path
@@ -1066,9 +1082,10 @@ internal static class WorkspaceActions
                 ?? throw new ApiException(422, "PROJECT_SHOWN_OPEN_FAILED", requestedPath);
         }
         if (string.IsNullOrWhiteSpace(requestedPath))
-            project ??= IWorkspaceHelper.DM_FocusedProject(workspace);
+            project ??= FocusedProject(workspace);
         if (project is null)
-            throw new ApiException(404, "PROJECT_NOT_FOUND", "No matching or focused project is available.");
+            throw new ApiException(404, "PROJECT_NOT_FOUND",
+                "No matching or focused project is available (Altium's Free Documents container is not a project); pass params.project_path.");
         var candidateSourceOpenedAtCompile = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         if (loadMode is "loaded" or "shown_loaded")
             for (var index = 0; index < project.DM_LogicalDocumentCount(); index++)
@@ -1448,14 +1465,18 @@ internal static class WorkspaceActions
                     kind = designKind,
                     native_kind = document.DM_DocumentKind()
                 });
-            if (document.DM_HarnessConnectorCount() == 0 && document.DM_HarnessNetCount() == 0)
+            // Har.Core's DocumentAdapterBase (.WirDoc/.LdrDoc, F20) throws NotImplementedException for these counts:
+            // read them as null (not implemented) instead of failing the inspection.
+            var connectorCount = NotImplementedField(document.DM_HarnessConnectorCount);
+            var netCount = NotImplementedField(document.DM_HarnessNetCount);
+            if ((connectorCount ?? 0) == 0 && (netCount ?? 0) == 0)
                 continue;
             documents.Add(new
             {
                 path = document.DM_FullPath(),
                 kind = document.DM_DocumentKind(),
-                harness_connector_count = document.DM_HarnessConnectorCount(),
-                harness_net_count = document.DM_HarnessNetCount()
+                harness_connector_count = connectorCount,
+                harness_net_count = netCount
             });
         }
         var definitions = new List<object>();

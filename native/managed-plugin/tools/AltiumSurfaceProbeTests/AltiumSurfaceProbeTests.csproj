@@ -14,6 +14,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\Etch.Plugin\AltiumSurfaceProbe.cs" Link="AltiumSurfaceProbe.cs" />
     <Compile Include="..\..\src\Etch.Plugin\AltiumCompatCore.cs" Link="AltiumCompatCore.cs" />
+    <Compile Include="..\..\src\Etch.ProviderData\CapabilityMaturityCore.cs" Link="CapabilityMaturityCore.cs" />
     <Compile Include="..\..\src\Etch.Plugin\SelfTestCanaryCore.cs" Link="SelfTestCanaryCore.cs" />
     <Compile Include="..\..\src\Etch.Plugin\AltiumCompatNotice.cs" Link="AltiumCompatNotice.cs" />
     <Compile Include="..\..\src\Etch.Plugin\NativeBindingsCore.cs" Link="NativeBindingsCore.cs" />

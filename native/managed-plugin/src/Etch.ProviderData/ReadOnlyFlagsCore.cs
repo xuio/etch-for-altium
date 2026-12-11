@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json;
 
 namespace Etch.ProviderData;
@@ -6,15 +7,36 @@ namespace Etch.ProviderData;
 public static class ReadOnlyFlagsCore
 {
     /// <summary>Read actions known to set Altium's modified flag on a document they only looked at (connectivity refresh,
-    /// DRC markers). Only these may have a flag cleared; every other read keeps the flag and reports it.</summary>
+    /// DRC markers). Only these may have a flag cleared; every other read keeps the flag and reports it.
+    /// pcb.routing.context refreshes connectivity like pcb.connectivity.inspect (BATCH-FIX9: a fresh copy failed
+    /// READ_ONLY_INSPECTION_MUTATED_FILE with the disk file unchanged); pcb.routing.quality refreshes it the same way
+    /// (BATCH-FIX10 read-only sweep, job 8d381c87). design.state.inspect runs that refresh in its
+    /// pcb-geometry-placement scope (BATCH-FIX11 F4, job 51cbd6bc: restore refused as action-not-allowed).</summary>
     public static readonly IReadOnlySet<string> RestoreActions = new HashSet<string>(StringComparer.Ordinal)
     {
         "pcb.connectivity.inspect",
         "pcb.drc",
-        "pcb.components.validate_placement"
+        "pcb.components.validate_placement",
+        "pcb.routing.context",
+        "pcb.routing.quality",
+        "design.state.inspect"
     };
 
     public static bool RestoreAllowed(string? action) => action is not null && RestoreActions.Contains(action);
+
+    /// <summary>The documents whose refresh-only modified flag this action cleared, for the success reply's
+    /// read_only_restored note: the ReadOnlyDocumentGuard restores first, then the job report's "restored" paths, each
+    /// path once (case-insensitive, first spelling kept). Empty when nothing was cleared.</summary>
+    public static IReadOnlyList<string> RestoredPaths(IReadOnlyList<string> guardRestored, JsonObject? report)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var paths = new List<string>();
+        var fromReport = (report?["restored"] as JsonArray ?? []).Select(node => node?.GetValue<string>()).OfType<string>();
+        foreach (var path in guardRestored.Concat(fromReport))
+            if (seen.Add(path))
+                paths.Add(path);
+        return paths;
+    }
 
     /// <summary>Null when the flag may be cleared: the file on disk and the in-memory design are both unchanged.</summary>
     public static string? Refusal(string? hashBefore, string? hashAfter, string? fingerprintBefore, string? fingerprintAfter)

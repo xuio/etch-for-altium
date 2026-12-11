@@ -12,6 +12,8 @@ import subprocess
 
 import pytest
 
+from dotnet_lock import project_lock
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -20,11 +22,12 @@ def core_cases():
     if not shutil.which("dotnet"):
         pytest.skip("the plugin core table requires dotnet")
     project = ROOT / "native/managed-plugin/tools/PluginCoreTests/PluginCoreTests.csproj"
-    result = subprocess.run(
-        ["dotnet", "run", "--project", str(project), "--configuration", "Release", "--verbosity", "quiet",
-         "-p:RestoreSources=" + str(ROOT / "vendor/nuget")],
-        capture_output=True, text=True, timeout=180, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
-    )
+    with project_lock(project):
+        result = subprocess.run(
+            ["dotnet", "run", "--project", str(project), "--configuration", "Release", "--verbosity", "quiet",
+             "-p:RestoreSources=" + str(ROOT / "vendor/nuget")],
+            capture_output=True, text=True, timeout=180, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
+        )
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout.strip().splitlines()[-1])
     skipped = {entry.split(": ", 1)[0]: entry for entry in report["skipped"]}
@@ -58,6 +61,8 @@ def core_cases():
     "harness_type_label_default_sits_above_top_left_with_autoposition", "harness_type_label_default_gap_is_100_mil",
     "harness_type_label_explicit_ir_location_wins", "harness_type_label_update_keeps_offset_and_autoposition",
     "harness_type_label_update_repairs_factory_origin_label",
+    "project_lookup_free_documents_is_not_a_project", "project_lookup_project_files_accepted",
+    "project_lookup_misnamed_project_field_named",
 ])
 def test_plugin_core_case_passed(core_cases, case):
     passed, skipped = core_cases

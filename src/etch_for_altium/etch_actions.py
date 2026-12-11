@@ -240,3 +240,71 @@ def describe_lines(value: dict[str, Any]) -> list[str]:
     lines.append("example: " + value["example"])
     lines.append(f"source: {value['source']} (static source reading; branch-only checks not shown; result keys: docs/MANAGED-API.md)")
     return lines
+
+
+INCOMPATIBLE = "unavailable-altium-incompatible"
+TEST_ONLY = "available-test-only"
+
+
+def _reason_text(reason: Any) -> str:
+    if not isinstance(reason, dict):
+        return str(reason)
+    where = ".".join(str(reason[key]) for key in ("type", "name") if reason.get(key))
+    why = str(reason.get("why") or reason.get("k") or "")
+    return f"{where}: {why}" if where and why else where or why or json.dumps(reason, sort_keys=True)
+
+
+def _reasons(row: dict[str, Any]) -> list[str]:
+    compat = row.get("altium_compat") if isinstance(row.get("altium_compat"), dict) else {}
+    return [_reason_text(reason) for reason in (compat.get("reasons") or row.get("reasons") or row.get("Reasons") or [])]
+
+
+def live_report(capabilities: dict[str, Any]) -> dict[str, Any]:
+    """Compare a host's live action list (GET /v1/capabilities) with generated/actions.json.
+
+    Counts per state, every action not plain ``available`` with its reasons, and the failures: any action
+    in state ``unavailable-altium-incompatible`` and any live state that differs from the generated one.
+    ``available-test-only`` rows (test.host.*) are reported, never a failure; actions present on one side
+    only are listed (``etch doctor`` / version_check judge those)."""
+    generated = {row["action"]: row for row in catalogue()}
+    live = {str(row["action"]): row for row in capabilities.get("actions") or []
+            if isinstance(row, dict) and row.get("action")}
+    counts: dict[str, int] = {}
+    non_available, drift, incompatible, test_only = [], [], [], []
+    for name in sorted(live):
+        row = live[name]
+        state = str(row.get("maturity") or "?")
+        counts[state] = counts.get(state, 0) + 1
+        expected = generated.get(name, {}).get("maturity")
+        if state == TEST_ONLY:
+            test_only.append(name)
+        elif expected is not None and state != expected:
+            drift.append({"action": name, "live": state, "generated": expected})
+        if state == INCOMPATIBLE or (row.get("altium_compat") or {}).get("state") == "incompatible":
+            incompatible.append({"action": name, "reasons": _reasons(row)})
+        if state != "available":
+            non_available.append({"action": name, "maturity": state, "generated": expected, "reasons": _reasons(row)})
+    return {"live": len(live), "generated": len(generated), "counts": dict(sorted(counts.items())),
+            "non_available": non_available, "state_drift": drift, "incompatible": incompatible,
+            "test_only": test_only, "live_only": sorted(set(live) - set(generated) - set(test_only)),
+            "generated_only": sorted(set(generated) - set(live)), "ok": not drift and not incompatible}
+
+
+def live_lines(report: dict[str, Any]) -> list[str]:
+    lines = [f"live {report['live']} actions, generated {report['generated']}: "
+             + ", ".join(f"{state} {count}" for state, count in report["counts"].items())]
+    for row in report["non_available"]:
+        note = f" (generated: {row['generated']})" if row["generated"] not in (None, row["maturity"]) else ""
+        lines.append(f"  {row['action']}  {row['maturity']}{note}" + (f"  {'; '.join(row['reasons'])}" if row["reasons"] else ""))
+    lines += [f"  {row['action']}  available (generated: {row['generated']})" for row in report["state_drift"]
+              if row["live"] == "available"]
+    for key, label in (("live_only", "live only (not in generated/actions.json)"), ("generated_only", "not served live")):
+        if report[key]:
+            lines.append(f"{label}: {', '.join(report[key])}")
+    if report["ok"]:
+        lines.append("OK: every live state equals generated/actions.json; none unavailable-altium-incompatible")
+    else:
+        lines.append(f"FAIL: {len(report['state_drift'])} state drift(s), {len(report['incompatible'])} "
+                     "unavailable-altium-incompatible: " + ", ".join(
+                         sorted({row["action"] for row in report["state_drift"] + report["incompatible"]})))
+    return lines

@@ -33,6 +33,29 @@ if (-not $Dotnet -or -not (Test-Path -LiteralPath $Dotnet)) {
     if ($null -eq $installed) { throw "No .NET 8 SDK found: pass -Dotnet <path\dotnet.exe>, set ETCH_DOTNET, or put dotnet.exe on PATH." }
     $Dotnet = $installed.Source
 }
+# The SDK of a release is pinned here, not in a repo global.json (which would bind every developer and gate build;
+# DET-BUILD7): -Release builds only with this SDK, selected through a global.json (rollForward disable) in a private
+# working folder, and fails without it. Keep equal to scripts/check_deterministic_build.sh (tests check it). The build
+# stamp records the SDK used (EtchBuildSdk, system.ping worker.build.sdk).
+$PinnedSdk = '8.0.424'
+$sdkPinDir = $null
+if ($Release) {
+    $sdkPinDir = Join-Path ([IO.Path]::GetTempPath()) "etch-sdk-pin-$PID"
+    New-Item -ItemType Directory -Force -Path $sdkPinDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $sdkPinDir 'global.json') -Value ('{"sdk":{"version":"' + $PinnedSdk + '","rollForward":"disable"}}') -Encoding ascii
+    Push-Location -LiteralPath $sdkPinDir
+}
+# Windows PowerShell 5.1 turns native stderr into a terminating error under 'Stop': probe with 'Continue'.
+$ErrorActionPreference = 'Continue'
+$buildSdk = "$(@(& $Dotnet --version 2>$null) | Select-Object -First 1)".Trim()
+$sdkExit = $LASTEXITCODE
+$haveSdks = (@(& $Dotnet --list-sdks 2>$null) | ForEach-Object { "$_".Split(' ')[0] }) -join ', '
+$ErrorActionPreference = 'Stop'
+if ($Release -and ($sdkExit -ne 0 -or $buildSdk -ne $PinnedSdk)) {
+    Pop-Location; Remove-Item -LiteralPath $sdkPinDir -Recurse -Force -ErrorAction SilentlyContinue
+    throw "A release build needs .NET SDK $PinnedSdk; $Dotnet has: $haveSdks. Install it and pass -Dotnet <root>\dotnet.exe or set ETCH_DOTNET."
+}
+Write-Host "ETCH_BUILD_SDK: $buildSdk$(if ($Release) { ' (pinned)' } else { '' }) $Dotnet"
 # One build serves every supported Altium: it compiles against the oldest one. Keep equal to
 # etch_product.ALTIUM_COMPILE_TARGET (tests check it).
 $CompileTarget = '26.10.1.5'
@@ -106,6 +129,7 @@ if (Test-Path -LiteralPath $identityFile) {
 $identityArgs = @("-p:EtchBuildCommit=$buildCommit", "-p:EtchBuildDirty=$buildDirty", "-p:EtchBuildKind=$BuildKind")
 & $Dotnet build $project -c Release --no-incremental --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:AltiumSystem=$AltiumSystem -p:RestoreIgnoreFailedSources=true "-p:EtchReleaseBuild=$(if($Release){'true'}else{'false'})" @draftsmanArgs @identityArgs | Tee-Object -FilePath $BuildLog
 $buildExit = $LASTEXITCODE
+if ($sdkPinDir) { Pop-Location; Remove-Item -LiteralPath $sdkPinDir -Recurse -Force -ErrorAction SilentlyContinue }
 if ($buildExit -ne 0) {
     # Callers capture or drop this script's output (dev install: | Out-Null; dev reload: @(...)), so the first
     # compiler errors and the kept log go to the host stream, which reaches the client's reply (VM-BUILD-SILENT).

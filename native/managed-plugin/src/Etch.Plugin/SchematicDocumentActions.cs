@@ -321,7 +321,7 @@ internal static class SchematicDocumentActions
     {
         var document = IClientHelper.GetDocumentByPath(client, path);
         if (document is not null)
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
     }
 
     private static string Required(JsonElement parameters, string name)
@@ -339,7 +339,7 @@ internal static class SchematicDocumentActions
         JsonFields.Only(parameters, "schematic.port_refs.inspect params", "project_path");
         var sheets = ProjectSheets(parameters);
         foreach (var sheet in sheets)
-            _ = IClientHelper.GetDocumentByPath(client, sheet) ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
+            _ = OpenedModifiedDocuments.Open(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet); // recorded open (BATCH-FIX11 F3)
         var hashes = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
         var ports = ReadPorts(sheets);
         return new
@@ -527,7 +527,7 @@ internal static class SchematicDocumentActions
                     if (IClientHelper.GetDocumentByPath(client, sheet) is { } open)
                     {
                         open.SetModified(false);
-                        IClientHelper.CloseDocument(client, open);
+                        ForegroundLease.CloseDocument(client, open);
                     }
                     File.Copy(backups[sheet], sheet, true);
                     if (!HashFile(sheet).Equals(hashes.Single(hash => hash.Path == sheet).Sha256, StringComparison.OrdinalIgnoreCase))
@@ -856,7 +856,7 @@ internal static class SchematicDocumentActions
                     if (IClientHelper.GetDocumentByPath(client, sheet) is { } open)
                     {
                         open.SetModified(false);
-                        IClientHelper.CloseDocument(client, open);
+                        ForegroundLease.CloseDocument(client, open);
                     }
                     File.Copy(backup, sheet, true);
                     if (!HashFile(sheet).Equals(hashes.Single(hash => hash.Path == sheet).Sha256, StringComparison.OrdinalIgnoreCase))

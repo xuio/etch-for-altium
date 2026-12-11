@@ -1340,6 +1340,19 @@ static int Run(string[] args)
                 var reported=(raw["document_paths"] as JsonArray ?? []).Select(value=>value?.GetValue<string>()).OfType<string>().ToArray();
                 Console.WriteLine(new JsonObject{{"expected",DocumentLifecycleCore.WorkspaceSwitchExpected(raw["action"]?.GetValue<string>(),raw["path"]?.GetValue<string>(),reported)}}.ToJsonString());return 0;
             }
+            case "export-workspace-subject":
+            {
+                // F17b: is a modified document the export's own current workspace file (ignored by its unsaved check)?
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                Console.WriteLine(new JsonObject{{"subject",DocumentLifecycleCore.ExportWorkspaceSubject(raw["document"]?.GetValue<string>(),raw["workspace"]?.GetValue<string>())}}.ToJsonString());return 0;
+            }
+            case "lifecycle-workspace-released":
+            {
+                // F17: is a closed document one the import/export switch reported as released?
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var released=(raw["released_paths"] as JsonArray ?? []).Select(value=>value?.GetValue<string>()).OfType<string>().ToArray();
+                Console.WriteLine(new JsonObject{{"released",DocumentLifecycleCore.WorkspaceSwitchReleased(raw["action"]?.GetValue<string>(),raw["path"]?.GetValue<string>(),released)}}.ToJsonString());return 0;
+            }
             case "lifecycle-job-end":
             {
                 // The job-end route of one open document: queued-job handoff candidate, opened-modified rule (with its verdict) or neither.
@@ -1435,6 +1448,49 @@ static int Run(string[] args)
                 }
                 var outcome=ProjectFolderSnapshot.Compare(before.ToDictionary(pair=>pair.Key,pair=>pair.Value!.GetValue<string>()),project,ignore);
                 Console.WriteLine(new JsonObject{["clean"]=outcome.Clean,["declared"]=outcome.DeclaredJson(),["changed"]=new JsonArray(outcome.Changed.Select(value=>(JsonNode?)value).ToArray()),["created"]=new JsonArray(outcome.Created.Select(value=>(JsonNode?)value).ToArray()),["removed"]=new JsonArray(outcome.Removed.Select(value=>(JsonNode?)value).ToArray())}.ToJsonString());return 0;
+            }
+            case "input-folder-guard":
+            {
+                // BATCH-FIX17 F23. Input: {root, steps:[{op:"write",path,text}|{op:"delete",path}]}: capture, replay the
+                // steps (the faulted transaction), restore and print the restore report and whether the folder is unchanged.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var guard=InputFolderGuard.Capture(raw["root"]!.GetValue<string>());
+                foreach(var step in (raw["steps"] as JsonArray??[]).OfType<JsonObject>())
+                {
+                    var target=step["path"]!.GetValue<string>();
+                    if(step["op"]!.GetValue<string>()=="delete") File.Delete(target); else { Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.WriteAllText(target,step["text"]!.GetValue<string>()); }
+                }
+                var changedBefore=!guard.Unchanged();
+                var restore=guard.Restore();
+                Console.WriteLine(new JsonObject{["unchanged_before_restore"]=!changedBefore,["restore"]=restore.ToJson(),["unchanged"]=guard.Unchanged()}.ToJsonString());return 0;
+            }
+            case "sheet-parent-check":
+            {
+                // BATCH-FIX17 F24. Input: {project, target}: print the advisory sheet_plan.plan warning (or null).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                Console.WriteLine(new JsonObject{["warning"]=SheetParentCheck.Warning(raw["project"]!.GetValue<string>(),raw["target"]!.GetValue<string>())}.ToJsonString());return 0;
+            }
+            case "library-identity-resolve":
+            {
+                // BATCH-FIX22 F30. Input: {library_hashes, library_path, library_key?}: the ledger key sheet_plan/sheet_book use
+                // for the bound SchLib (hashing library_path as plan/apply do), how it matched, and the advisory warning.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var ledger=ProviderDocuments.Read(raw["library_hashes"]!.GetValue<string>());
+                var library=raw["library_path"]!.GetValue<string>();
+                var explicitKey=raw["library_key"]?.GetValue<string>();
+                var (key,matchedBy)=SheetDrawingPlanCore.ResolvePublicationKey(ledger,library,explicitKey,explicitKey is null&&File.Exists(library)?FileSha256.Hex(library):null);
+                Console.WriteLine(new JsonObject{["key"]=key,["matched_by"]=matchedBy,["warning"]=SheetDrawingPlanCore.RelocatedLibraryWarning(library,key,matchedBy)}.ToJsonString());return 0;
+            }
+            case "job-stage-timing":
+            {
+                // BATCH-FIX22 F31. Input: {timings:{stage:ms}, elapsed_ms}: what the dispatcher books when the job throws now.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var timings=new Dictionary<string,double>(StringComparer.Ordinal);
+                foreach(var pair in raw["timings"]!.AsObject()) timings[pair.Key]=pair.Value!.GetValue<double>();
+                var stage=JobStageTiming.RecordFailure(timings,raw["elapsed_ms"]!.GetValue<double>());
+                var output=new JsonObject();
+                foreach(var pair in timings) output[pair.Key]=pair.Value;
+                Console.WriteLine(new JsonObject{["stage"]=stage,["timings"]=output}.ToJsonString());return 0;
             }
             case "restart-rollback-summary":
                 Console.WriteLine(RestartRollbackCore.Summary(ProviderDocuments.Read(Required(options,"input"))).ToJsonString());return 0;
@@ -1797,6 +1853,7 @@ static int Run(string[] args)
                     {
                         "refusal" => (JsonNode?)ReadOnlyFlagsCore.Refusal(S("hash_before"), S("hash_after"), S("fingerprint_before"), S("fingerprint_after")),
                         "restore_allowed" => ReadOnlyFlagsCore.RestoreAllowed(S("action")),
+                        "restored_paths" => new JsonArray(ReadOnlyFlagsCore.RestoredPaths(c["guard"]!.AsArray().Select(n => n!.GetValue<string>()).ToList(), c["report"] as JsonObject).Select(path => (JsonNode?)path).ToArray()),
                         "flag_probe" => FlagProbeSamples.FlagProbeCase(c),
                         "harness_record_type" => Etch.ProviderData.SignalHarnessRecord.StoredType(S("record")) is var h
                             ? new JsonObject { ["type"] = h.Type, ["source"] = h.Source, ["absent"] = h.Absent } : null,
@@ -2106,6 +2163,15 @@ static int Run(string[] args)
                 Console.WriteLine(result.ToJsonString());
                 return 0;
             }
+            case "pull-sheet-plan":
+            {
+                var source = ProviderDocuments.Read(Required(options, "plan"));
+                var state = options.TryGetValue("sheet-state-hash", out var stateValues) && stateValues.Count == 1 ? stateValues[0] : SheetDrawingPlanCore.SheetStateHash(source);
+                var result = SheetDrawingPlanCore.PulledPlan(source, state);
+                ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(new JsonObject { ["sheet_state_hash"] = state, ["prior_sheet_state"] = result["bindings"]!["prior_sheet_state"]!.DeepClone() }.ToJsonString());
+                return 0;
+            }
             case "build-design-bundle":
             {
                 var input = ProviderDocuments.Read(Required(options, "input"));
@@ -2259,6 +2325,18 @@ static int Run(string[] args)
                 if (options.ContainsKey("approval-request"))
                     DesignMerkle.WriteBomFree(Required(options, "approval-request"), request, true);
                 Console.WriteLine(new JsonObject { ["status"] = plan["blockers"]?.AsArray().Count == 0 ? "planned" : "blocked", ["plan_hash"] = plan["content_hash"]?.DeepClone(), ["summary"] = plan["summary"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "polygon-apply-target":
+            {
+                // PolygonApplyTarget (POUR-MOVED4) for a JSON list of {desired, observed}.
+                var specs = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray();
+                var output = new JsonArray(specs.Select(item =>
+                {
+                    var (uniqueId, name) = PolygonApplyTarget.Resolve(item!["desired"]!.AsObject(), item["observed"] as JsonObject);
+                    return (JsonNode?)new JsonObject { ["unique_id"] = uniqueId, ["name"] = name };
+                }).ToArray());
+                Console.WriteLine(output.ToJsonString());
                 return 0;
             }
             case "project-state-after-apply":
@@ -2515,27 +2593,27 @@ static int Run(string[] args)
             }
             case "schema-inspect":
             {
-                var result=SchemaMigrationCore.Inspect(ProviderDocuments.Read(Required(options,"input")));
+                var result=SchemaMigrationCore.Inspect(SchemaMigrationCore.ReadDocument(Required(options,"input")));
                 if(options.ContainsKey("output"))ProviderDocuments.Write(Required(options,"output"),result);
                 Console.WriteLine(result.ToJsonString());return 0;
             }
             case "schema-migration-preview":
             {
-                var input=Required(options,"input");var result=SchemaMigrationCore.Preview(ProviderDocuments.Read(input),QualifiedFileHash(input),options.TryGetValue("target-version",out var targets)&&targets.Count==1?targets[0]:null);
+                var input=Required(options,"input");var result=SchemaMigrationCore.Preview(SchemaMigrationCore.ReadDocument(input),QualifiedFileHash(input),options.TryGetValue("target-version",out var targets)&&targets.Count==1?targets[0]:null);
                 ProviderDocuments.Write(Required(options,"output"),result);Console.WriteLine(result.ToJsonString());return 0;
             }
             case "schema-migration-compatibility":
             {
                 var sourcePath=Required(options,"source");var planPath=Required(options,"plan");var output=Required(options,"output");
                 RequireDifferentPath(sourcePath,output,"Compatibility proof cannot overwrite source.");RequireDifferentPath(planPath,output,"Compatibility proof cannot overwrite plan.");
-                var result=SchemaMigrationCore.VerifyCompatibility(ProviderDocuments.Read(sourcePath),ProviderDocuments.Read(planPath));
+                var result=SchemaMigrationCore.VerifyCompatibility(SchemaMigrationCore.ReadDocument(sourcePath),SchemaMigrationCore.ReadDocument(planPath));
                 ProviderDocuments.Write(output,result);Console.WriteLine(result.ToJsonString());return 0;
             }
             case "schema-migration-apply":
             {
                 var sourcePath=Required(options,"source");var planPath=Required(options,"plan");var compatibilityPath=Required(options,"compatibility");
-                var plan=ProviderDocuments.Read(planPath);var compatibility=ProviderDocuments.Read(compatibilityPath);
-                SchemaMigrationCore.RequirePlan(plan);var source=ProviderDocuments.Read(sourcePath);var verified=SchemaMigrationCore.VerifyCompatibility(source,plan);
+                var plan=SchemaMigrationCore.ReadDocument(planPath);var compatibility=SchemaMigrationCore.ReadDocument(compatibilityPath);
+                SchemaMigrationCore.RequirePlan(plan);var source=SchemaMigrationCore.ReadDocument(sourcePath);var verified=SchemaMigrationCore.VerifyCompatibility(source,plan);
                 if(plan["source_native_sha256"]?.GetValue<string>() is {Length:>0} plannedSource)RequireSameHash(QualifiedFileHash(sourcePath),plannedSource,"Migration source bytes changed after preview.");
                 RequireSameHash(RequiredString(compatibility,"content_hash"),RequiredString(verified,"content_hash"),"Compatibility proof is stale.");
                 var output=Required(options,"output");RequireDifferentPath(output,sourcePath,"Migrations never overwrite their source.");RequireDifferentPath(output,planPath,"Migration destination cannot overwrite its plan.");RequireDifferentPath(output,compatibilityPath,"Migration destination cannot overwrite its compatibility proof.");
@@ -2548,7 +2626,7 @@ static int Run(string[] args)
                 try
                 {
                     if(backup is not null){if(File.Exists(backup))throw new IOException("Migration backup collision: "+backup);File.WriteAllBytes(backup,before!);backupCreated=true;}
-                    ProviderDocuments.Write(output,plan["migrated_document"]!.DeepClone());var readback=ProviderDocuments.Read(output);_=SchemaMigrationCore.Inspect(readback);
+                    ProviderDocuments.Write(output,plan["migrated_document"]!.DeepClone());var readback=SchemaMigrationCore.ReadDocument(output);_=SchemaMigrationCore.Inspect(readback);
                     RequireSameHash(DesignMerkle.QualifiedHash(readback),RequiredString(plan,"migrated_semantic_hash"),"Migration readback mismatch.");
                     var receipt=SchemaMigrationCore.Receipt(plan,sourcePath,output,QualifiedFileHash(sourcePath),QualifiedFileHash(output),existed,backup,backup is null?null:QualifiedFileHash(backup));
                     ProviderDocuments.Write(receiptPath,receipt);Console.WriteLine(receipt.ToJsonString());return 0;
@@ -2835,6 +2913,12 @@ static int Run(string[] args)
                 var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
                 try { Console.WriteLine(new JsonObject { ["sha256"] = SchCoordRoundCore.Restore(spec["path"]!.GetValue<string>(), spec["backup"]!.GetValue<string>(), spec["sha256"]!.GetValue<string>()) }.ToJsonString()); }
                 catch (IOException error) { Console.WriteLine(new JsonObject { ["code"] = "ROLLBACK_FAILED", ["error"] = error.Message }.ToJsonString()); }
+                return 0;
+            }
+            case "readouts-nets":
+            {
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(ReadoutsCore.Build(spec).ToJsonString());
                 return 0;
             }
             case "cross-junctions-plan":

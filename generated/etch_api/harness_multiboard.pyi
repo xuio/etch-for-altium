@@ -8,11 +8,12 @@ from typing import Any, Literal
 # harness.apply  effect=write-design
 def harness_apply(
     *,
-    expected_sha256: str,
     operations: list[Any],
     path: str,
     allow_delete: bool = False,
     compare: bool = False,
+    expected_sha256: str = ...,
+    if_hash: str = ...,
 ) -> dict[str, Any]:
     """Create native signal-harness and harness-connector objects (entries on the left, right, top or bottom; side 0-3)..."""
 
@@ -94,15 +95,15 @@ def multiboard_assembly_initialize(
 
 
 # multiboard.assembly.inspect  effect=read
-def multiboard_assembly_inspect(*, artifact_path: str = ..., path: str = ...) -> dict[str, Any]:
+def multiboard_assembly_inspect(*, path: str, artifact_path: str = ...) -> dict[str, Any]:
     """Inspect native MbaDoc parts, transforms, exact bounds and mates through Altium's MultiBoardAssembly typed SDK."""
 
 
 # multiboard.assembly.mating_candidates  effect=read
 def multiboard_assembly_mating_candidates(
     *,
+    path: str,
     part_ids: list[Any] = ...,
-    path: str = ...,
     ray_radius: str = ...,
 ) -> dict[str, Any]:
     """Resolve stable native board/component mating faces using bounded axis-ray queries for reviewed mate creation."""
@@ -112,11 +113,11 @@ def multiboard_assembly_mating_candidates(
 def multiboard_assembly_plan(
     *,
     expected_sha256: str,
+    path: str,
     mate_creates: list[Any] = ...,
     mate_removals: list[Any] = ...,
     mate_updates: list[Any] = ...,
     part_transforms: list[Any] = ...,
-    path: str = ...,
     step_parts: list[Any] = ...,
 ) -> dict[str, Any]:
     """Plan hash-bound typed native part transforms and stable-face mate create, update and remove operations.; plus..."""
@@ -125,6 +126,7 @@ def multiboard_assembly_plan(
 # multiboard.assembly.validate  effect=read
 def multiboard_assembly_validate(
     *,
+    path: str,
     artifact_path: str = ...,
     clearance_mm: float = 0,
     cross_board_check: bool = True,
@@ -132,7 +134,6 @@ def multiboard_assembly_validate(
     frame_tolerance_mm: float = ...,
     max_components: int = 400,
     native_cross_check: bool = False,
-    path: str = ...,
     scratch_directory: str = ...,
     waiver_path: str = ...,
 ) -> dict[str, Any]:
@@ -143,8 +144,8 @@ def multiboard_assembly_validate(
 def multiboard_assembly_waivers_apply(
     *,
     expected_sha256: str,
+    path: str,
     waivers: list[Any],
-    path: str = ...,
     waiver_path: str = ...,
 ) -> dict[str, Any]:
     """Write reviewed project-local collision waivers bound to the exact MbaDoc hash and stable collision identity."""

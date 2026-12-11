@@ -286,7 +286,9 @@ def normalize(segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM
     """Canonical members of one net plus the count of footprint-owned primitives left out.
 
     Rounds coordinates to ``grid_nm``, orders track endpoints, normalizes arc angles, merges collinear touching
-    tracks (and contiguous arcs) of equal layer and width where nothing else meets the joint, and sorts."""
+    tracks (and contiguous arcs) of equal layer and width where nothing else meets the joint, and sorts. Only vias
+    and other members block a joint: pads do not block the join (a stub meeting a pad centre merges with its
+    collinear neighbour)."""
     if not isinstance(grid_nm, int) or grid_nm < 1:
         raise CopperInputError("GRID_INVALID", "grid_nm must be a positive integer")
     members: list[dict[str, Any]] = []; owned = 0
@@ -311,7 +313,7 @@ def summary(members: list[dict[str, Any]]) -> dict[str, Any]:
     counts = Counter(member["kind"] for member in members)
     return {"length_nm": {layer: int(round(value)) for layer, value in sorted(length.items())},
             "track_count": counts["track"], "arc_count": counts["arc"], "via_count": counts["via"],
-            "hash": qualified_hash(members)}
+            "hash": qualified_hash(sorted(members, key=_sort_key))}
 
 
 def net_resource(net: str, segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM) -> dict[str, Any]:

@@ -215,7 +215,10 @@ text labels and no button, edit, list or menu. It is waited for, never pressed o
 the window is skipped while other dialogs are searched, its structure is re-checked every 2 s (a changed window
 is classified again from scratch) and a window still open after 10 minutes latches `DIALOG_PROGRESS_TIMEOUT`.
 Denied sign-in/account/365 windows are classified with CamelCase form classes too (`TEnterpriseSignInForm`,
-`TA365LoginDlg`) and fail with `ALTIUM_SIGN_IN_REQUIRED`.
+`TA365LoginDlg`) and fail with `ALTIUM_SIGN_IN_REQUIRED` (OWNER H240): the window is closed by WM_CLOSE with no
+input (at most its exact Cancel is pressed), the incident is recorded (`blocked-sign-in`, `denied-cancelled`, or
+`denied-closed` when the parent of an after-child chain turns into one), and the job fails with the hint to sign in
+to Altium yourself, then retry. There is no advisory pass and the bridge never resubmits.
 
 The stable host loads `config/dialog-policy-registry.json` from its immutable
 extension release. Policies are matched by **structural identity**
@@ -531,7 +534,10 @@ widen what a request may do.
 - `workspace.close_project`: closes an explicit project (`project`, like
   `workspace.open_project` and the `project.*` actions; `project_path` stays a
   deprecated alias; or `project_handle` from `workspace.inspect`; neither is
-  `PROJECT_PATH_REQUIRED`) through the typed
+  `PROJECT_PATH_REQUIRED`; `project_handle` applies only for a project outside the
+  work root: `workspace.inspect` lists no handle for a project inside it, which
+  is closed by `project`, its path, and an unknown handle is
+  `PROJECT_HANDLE_NOT_FOUND`) through the typed
   workspace API after its documents are closed and verifies that it disappeared
   from the native project inventory. Repeated project canaries use it to avoid
   retaining a new project object graph after every test run.
@@ -1207,7 +1213,7 @@ widen what a request may do.
   `decoupling`, `locked_not_moved`, `courtyards` (layer or fallback per part), the board's component clearance rules
   and `score` (`ratsnest_before_mm`, `ratsnest_after_mm`, `overlaps_before/after`, `outside_region_after`, `swaps`).
   Apply: write the moves into a `design.pcb.pull` bundle (`etch_for_altium.placement_moves.apply_placement_moves`,
-  which refuses stale `from` poses) and run `design.pcb.plan`/`design.pcb.apply`. `mode: "native"` copies the board
+  which refuses stale `from` poses; positions within the planner's 1 nm `HALF_NATIVE_UNIT_NM`) and run `design.pcb.plan`/`design.pcb.apply`. `mode: "native"` copies the board
   to a scratch PcbDoc beside it, runs `IPCB_ConfinementConstraint.ArrangeComponents` there, closes and deletes the
   copy, and scores Altium's result the same way (`native_arranged`); the target is never written.
   It returns integer-nanometre XY, normalized microdegree rotation, side,
@@ -2763,7 +2769,8 @@ widen what a request may do.
   this action; project vs its PCB -> `design.sync.check` / `pcb.eco.preview`;
   one project over time from etch snapshots -> `project.semantic_diff`.
 - `project.compile_incremental`: hashes logical documents against a prior
-  snapshot, invokes Altium `DM_CompileProjectOrDocument` for changed documents,
+  snapshot (`previous_snapshot_path`, required: write it with `project.snapshot`;
+  there is no baseline run without one), invokes Altium `DM_CompileProjectOrDocument` for changed documents,
   falls back to a full native compile for structural/project-only changes, and
   can require an incremental-versus-full semantic-hash equivalence proof.
   The `skipped` and `native-document-incremental` modes are live only on a
@@ -3025,6 +3032,16 @@ In `pcb.routing.quality` with `area_mm`, only copper whose midpoint lies inside 
 are null (the pads are not clipped), and a segment cut at the area edge can count as a stub. Zero-length tracks are
 counted but take no part in corner or stub detection. `pcb.routing.topology.apply` replaces every primitive that
 shares one ownership index (a gloss/retrace split, or a track Altium split at a junction) by the desired one.
+`pcb.readouts.inspect` is a read-only table of Altium's own readouts (schema `org.etch.pcb-readouts-inspect`), after
+an in-memory connectivity refresh: per net `routed_length_nm`/`_mm` (IPCB_Net2.RoutedLength64), `signal_length_nm`/`_mm`
+and `signal_delay_ps` (IPCB_Net2; Altium returns -1 when a net has no single pad-to-pad path, reported as null with
+`*_reason`), `delay_total_ps`, `via_count`, `in_differential_pair`, `copper_track_count`; per xSignal (IPCB_PinPair)
+`length_nm`, `routed_length_nm`, `unrouted_length_nm`, `delay_total_ps`; per differential pair the member routed lengths
+and delays and `skew_nm`/`skew_ps` (etch arithmetic on the native values, H207). Delays are SDK seconds x 1e12
+(`delay_units.status` `confirmed`), `*_native` keeps the raw value. A failed read, a native 0 on a net with tracks or arcs
+and a -1 are null with a reason, counted in `unavailable_fields`; `nets` selects nets (404 `NET_NOT_FOUND` for unknown
+names), `limit` (default 2000) caps the net and xSignal rows (`truncated`).
+
 `pcb.routing.quality` (`etch pcb route quality`) is a read-only report of the routed copper as raw metrics, without a
 single score: per net the track, arc and via counts, layers, routed length against the Manhattan length of a minimum
 spanning tree over the net's pad centres, corners (all, 90-degree, acute), stub ends (a track or arc end that meets no
@@ -3749,7 +3766,10 @@ for conflicts. `bom_path` may also be etch's own `bom.export` JSON (schema
 snake_case (`designator`, `footprint`, `library_reference`, `fitted`, ...), so
 the default column names match; other JSON is refused `BOM_JSON_UNSUPPORTED`. A grouped export
 (`grouped=true`: empty `parts`, rows in `groups`) is refused `BOM_JSON_UNSUPPORTED`
-too; export with `grouped=false` for validation.
+too; export with `grouped=false` for validation. `bom_path` must end in `.csv`,
+`.json`, `.txt` or have no extension: a native Altium BOM document (`.BomDoc`), a
+spreadsheet or any other extension is refused `422 BOM_FORMAT_UNSUPPORTED` before
+the project is opened; write the table with `bom.export` first.
 
 `passed` and `finding_count` cover only the BOM reconciliation findings.
 `violation_count` (also in `bom.export`) is Altium's compiler message count for
@@ -3779,8 +3799,25 @@ can preserve routing and placement independently of physical construction.
 `eV6_MidLayer1`, else 400 `STACKUP_LAYER_KIND_REQUIRED`; a non-copper kind is 400 `STACKUP_LAYER_NOT_COPPER`)
 or by the name of an existing layer. The rules are the ones `design.pcb.apply` uses (one shared helper,
 `StackupTopologyPlan` + `PcbStackTopology`): ids unique (`DUPLICATE_LAYER_ID`), Top first and Bottom last
-(`LAYER_STACK_BOUNDARIES_INVALID`), a layer native primitives use is never removed (409 `LAYER_IN_USE` with
-`layer_id` and `name`, refused before any change, file hash unchanged). The native stack is changed with
+(`LAYER_STACK_BOUNDARIES_INVALID`), a layer native objects use is never removed (409 `LAYER_IN_USE` with
+`layer_id`, `name`, `objects` as sorted `kind:unique_id` and `object_count`). "In use" means objects on the layer
+plus blind/buried vias that start or stop on it; Altium's derived split plane of an internal plane and polygon fill (InPolygon: its pullback border tracks and fill region) are not users,
+so an empty plane is removable (H215). The pull records the users per layer as
+`altium.properties.layer_users` (`{"<layer_id>": [...]}`, only when there are any; readback, never a change), and
+`design.pcb.plan` turns removing such a layer into a plan blocker with code `LAYER_IN_USE` and the same message.
+Removing an internal plane layer deletes its split planes first (STACK-APPLY8; RemovePCBObject, then
+RemoveFromStack). The pull records per plane layer `altium.properties.layer_removal` (split-plane nets with the vias
+whose span crosses the plane and the Multi-Layer pads on each net; readback, ignored in diffs). `design.pcb.plan`
+lists them in `operation.layer_removals` (`layer_id`, `name`, `split_plane_count`, `split_plane_nets`) and adds a
+plan warning `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` (`plan.warnings[]` with `nets[{net, vias, pads}]`,
+`summary.warning_codes`): a warning, not a blocker. All three are absent when no split plane is removed.
+Removing an internal plane layer is refused (STACK-REFUSE1): live, neither V7 RemoveFromStack nor a master-stack
+RemoveLayer survived save + reopen (Altium restored the plane). `design.pcb.plan` blocks it with code
+`LAYER_REMOVE_PLANE_UNSUPPORTED` (after `LAYER_IN_USE`; `layer_removals` and the warning stay), and
+`pcb.stackup.apply` / `design.pcb.apply` refuse with 409 `LAYER_REMOVE_PLANE_UNSUPPORTED` (`layer_id`, `name`,
+`fix`). Fix: remove the layer in Altium's Layer Stack Manager. Signal (mid) layers are still removable.
+Apply re-checks the live board: `pcb.stackup.apply` refuses before any change; `design.pcb.apply` refuses during
+the apply and rolls back (`DESIGN_PCB_APPLY_ROLLED_BACK`, rollback verified, file hash unchanged). The native stack is changed with
 `IPCB_LayerStack_V7Helper` RemoveFromStack / InsertLayer / InsertInStackBelow, then names, copper and
 dielectrics are set, saved, reopened and read back. The reply says `topology: "changed"` with
 `layers_added`/`layers_removed` (layer kinds); same-count applies keep `preserved-exactly` and still require
@@ -4817,12 +4854,12 @@ PCB footprints: without an open, compiled project a schematic selection reports
 
 The read actions of C6 (`pcb.query`, `sch.query`, `altium.selection.get`, `design.show`
 targets, `pcb.geometry.distance` locators) return one record format, built only by
-`ObjectRecords` (schema `org.etch.object-record` 1.2.0): `document` (`pcb`/`sch`),
+`ObjectRecords` (schema `org.etch.object-record` 1.3.0): `document` (`pcb`/`sch`),
 `kind` (lower-case, hyphenated: `component`, `pad`, `track`, `board-cutout`, `board-region` (the board's own planning region / outline-sized phantom, never a cutout), `room`,
 `pin`, `net-label`, …), native `object_id`, `unique_id`, `designator` (a component's
 own source designator), `physical_designator` (1.1.0, PCB components only: the annotated
 Name text, e.g. `R1_CH1` in a multi-channel design; not in the fingerprint), `owner` `{kind, designator, unique_id, physical_designator}` for children (`designator` is the owner's source designator, the same on every channel; `physical_designator` (1.2.0, PCB only) is its annotated Name text), `pad` (pad or pin number),
-`net`, `layer` (PCB), `bounds_mm` `[x1,y1,x2,y2]` (null when an object has no bounds,
+`net`, `layer` (PCB), `name` (1.3.0, PCB polygons, regions and rooms: Altium's own object name, null when unnamed; not in the fingerprint), `bounds_mm` `[x1,y1,x2,y2]` (null when an object has no bounds,
 never zeros), `mapping` (schematic only) and `unavailable_fields`. The `locator`
 `{document_path, document_sha256, identity, unique_id, guid, dimension_guid,
 fingerprint_sha256}` says how a later action finds the object again: `unique_id` for all
@@ -6460,6 +6497,12 @@ Altium and nothing is saved. Otherwise the result carries `read_only_unchanged`:
 `true`, or `"unverified_document_already_modified"` when the document was already
 modified before the call (only the file hash is then verified, never claimed clean).
 `read_only_unchanged` is observation-only for design-state hashing.
+Exception: for the restore actions (`ReadOnlyFlagsCore.RestoreActions`) a flag set
+only by Altium's own refresh (connectivity, DRC markers) is cleared when the file
+hash and the in-memory design fingerprint are both unchanged; the success reply
+then lists the document under top-level `read_only_restored` (an array of paths,
+also covering the job-level `resource_actuals.read_only_modified_flags.restored`
+documents; absent when nothing was cleared), so a restore is visible, not inferred.
 If the guard cannot hash the file it fails typed before or after the read:
 `404 FILE_NOT_FOUND` (file gone) or `409 DOCUMENT_LOCKED` (another process holds
 it open or read access is denied; `details.reason`). The flag is not touched.
@@ -6549,11 +6592,13 @@ still saves (unchanged behaviour).
 
 `schematic.export {format: dwg, path, project_path, outjob_path, out_dir, output_medium, variant_name?}` writes a
 schematic as AutoCAD DWG through a project OutJob's `AutoCAD dwg/dxf Schematic` output (add it with
-`outjob.outputs.apply` kind `mcad`, type `schematic-dxf`). Altium's other route, the SchDwgUtility File > Export filter,
+`outjob.outputs.apply` kind `mcad`, type `schematic-dxf`). `output_medium` is required: the name of the OutJob's output
+container to run (e.g. `Folder Structure`); without it the call is refused 400 `FIELD_REQUIRED` before any job starts. Altium's other route, the SchDwgUtility File > Export filter,
 is an interactive save dialog and is not used. Only `dwg` is accepted: the output's DWG/DXF choice has no typed or
 settings route, so `dxf` is refused with 400 `SCH_EXPORT_FORMAT_UNSUPPORTED` (`details.reason`). `path` (the `.SchDoc`)
 is hashed before and after the run (500 `SCH_EXPORT_MUTATED_FILE` on change). Altium names the file after the output's
-source, e.g. `[Project Physical Documents].dwg`; every fresh `.dwg` under `out_dir` must carry an AutoCAD header (AC10xx,
+source, e.g. `[Project Physical Documents].dwg` (the run's Status Report.Txt names it whole, inner brackets included,
+when the action checks that every reported file was written: 422 `REPORTED_OUTPUT_MISSING` otherwise); every fresh `.dwg` under `out_dir` must carry an AutoCAD header (AC10xx,
 else 422 `SCH_EXPORT_NOT_DWG`), is read back with the Altium.Dxf parser and is listed with `bytes`, `sha256`,
 `acad_version`, `layers` and `model_space_entities`. Documents the OutJob run opens under the project folder or `out_dir`
 are declared and closed by the action. The outputer also opens its virtual source document (server `SCH`, name exactly

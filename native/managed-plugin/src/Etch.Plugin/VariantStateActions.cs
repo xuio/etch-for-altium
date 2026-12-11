@@ -109,6 +109,8 @@ internal static class VariantStateActions
         // Folder snapshot (top-level files + History\*.Zip; etch's own outputs ignored) for the native-save receipt check.
         var etchOutputs = new[] { journalPath, backup, receiptPath, journalPath + ".applied.snapshot.json" };
         var folderBefore = ProjectFolderSnapshot.Capture(input.ProjectPath, etchOutputs);
+        // F23: the observed bundle is an input; keep its bytes so a rolled-back apply leaves it exactly as it was.
+        var observedGuard = InputFolderGuard.Capture(input.ObservedRoot);
         { File.Copy(input.ProjectPath, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.ProjectPath, backup); }
         var journal = new JsonObject
         {
@@ -251,6 +253,11 @@ internal static class VariantStateActions
                     force_refresh = true
                 }, JsonOptions.Default));
                 RequireSourceHashes(sourceHashes);
+                // F23: the verification pull above (and a failed forward pull) wrote into the observed bundle input;
+                // put its kept bytes back and check the folder is byte-identical to the one before the apply.
+                journal["observed_bundle_rollback"] = observedGuard.Restore().ToJson();
+                if (!observedGuard.Unchanged())
+                    throw new IOException("Restored observed bundle differs from the input before the apply.");
                 journal["status"] = "rolled-back";
                 journal["rollback_verified"] = true;
                 journal["error"] = error.Message;
@@ -258,7 +265,7 @@ internal static class VariantStateActions
                 Stamp(journalPath, journal);
             }
             catch (Exception rollback) { throw new ApiException(500, "VARIANT_ROLLBACK_FAILED", "Variant apply and byte-exact rollback both failed.", new { apply_error = error.Message, rollback_error = rollback.Message, journal_path = journalPath }); }
-            throw new ApiException(422, "VARIANT_APPLY_ROLLED_BACK", "Variant apply failed; byte-exact project state, source hashes and observed mirror were restored.", new
+            throw new ApiException(422, "VARIANT_APPLY_ROLLED_BACK", "Variant apply failed; byte-exact project state, source hashes and the observed bundle input were restored.", new
             {
                 error = error.Message,
                 code = (error as ApiException)?.Code,

@@ -386,8 +386,11 @@ Inputs `etch sheets plan|apply` needs beside the book:
 - `--template <blank .SchDoc>` (optional): a full host path, or a plain name resolved under etch's template root
   `C:\Etch\templates`. Without it, each new page is created through Altium's new-document route (as
   `project.scaffold` does) on Altium's default 100 mil snap grid. With it, the plan refuses a template whose snap
-  grid does not divide 100 mil (`TEMPLATE_GRID_INCOMPATIBLE`). The single-sheet plan (`schematic.sheet.*`) and the
-  library actions still require a template (`TEMPLATE_REQUIRED`).
+  grid does not divide 100 mil (`TEMPLATE_GRID_INCOMPATIBLE`). The single-sheet plan (`schematic.sheet_plan.*`)
+  takes the same optional `template_path` for a new sheet: without it Altium's new-document route, a template that is
+  not a `.SchDoc` (`TEMPLATE_INVALID`) or is missing (`TEMPLATE_NOT_FOUND`) is a plan blocker, and the reply's
+  `new_sheet` names the source and whether the sheet joins the existing project. The library actions still require a
+  template (`TEMPLATE_REQUIRED`).
 - Local paths may be relative to the current folder; a relative path that does not exist here is refused
   before upload (`file not found ... needs its absolute path`), never sent for the host to resolve.
 

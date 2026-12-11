@@ -156,6 +156,10 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/LibraryPackageActions.cs|is|RT_Workspace.IProject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/LibraryTransferActions.cs|as|SCH.ISch_Component": {
       "count": 1,
       "category": "single-kind-source"
@@ -396,9 +400,9 @@
       "count": 1,
       "category": "single-kind-source"
     },
-    "Etch.Plugin/PcbStackTopology.cs|is|PCB.IPCB_LayerObject": {
-      "count": 1,
-      "category": "single-kind-source"
+    "Etch.Plugin/PcbStackTopology.cs|is|PCB.IPCB_Via": {
+      "count": 2,
+      "category": "id-checked"
     },
     "Etch.Plugin/PcbStackupActions.cs|as|PCB.IPCB_ElectricalLayer": {
       "count": 1,

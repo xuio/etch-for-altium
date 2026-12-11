@@ -470,6 +470,24 @@ Check("winforms_settle_after_two_equal_captures", SettleKiCad([partial, full, fu
     Check("invoked_control_delegation_ambiguous_is_null", DialogInvokedControl.FromDelegationEvidence(two) is null);
     Check("invoked_control_delegation_missing_is_null", DialogInvokedControl.FromDelegationEvidence(null) is null && DialogInvokedControl.FromDelegationEvidence(new { other = 1 }) is null);
 }
+// BATCH-FIX20 F25a: a TMessageForm's message text (label read in process), title and buttons excluded, redacted, <= 512.
+{
+    (string, string, string, string[])[] confirm =
+    [
+        ("root", "ControlType.Window", "TMessageForm", ["Confirm", "Confirm", ""]),
+        ("root/0", "ControlType.Pane", "TXPExtPanel", ["", ""]),
+        ("root/0/0", "ControlType.Button", "TXPBitBtn", ["&No", "No"]),
+        ("root/0/1", "ControlType.Button", "TXPBitBtn", ["&Yes", "Yes"]),
+        ("root/1", "ControlType.Text", "", ["Save changes to " + @"C:\work\" + Secret + ".SchDoc" + "?", "No"]),
+    ];
+    var text = DialogPrivacy.MessageText("TMessageForm", "Confirm", confirm);
+    Check("message_form_text_is_the_label_without_title_and_buttons", text == "Save changes to <redacted>");
+    Check("message_form_text_redacts_paths", text is not null && !text.Contains(Secret, StringComparison.Ordinal));
+    Check("message_text_only_for_message_forms", DialogPrivacy.MessageText("TOpenDialog", "Confirm", confirm) is null);
+    Check("message_form_without_label_text_is_null", DialogPrivacy.MessageText("TMessageForm", "Confirm", confirm.Take(4).ToArray()) is null);
+    var longText = DialogPrivacy.MessageText("TMessageForm", "Information", [("root/1", "ControlType.Text", "", [new string('x', 900)])]);
+    Check("message_form_text_is_bounded_to_512", longText is not null && longText.Length == 513 && longText.EndsWith("…", StringComparison.Ordinal));
+}
 Console.WriteLine(JsonSerializer.Serialize(new { passed = passed.Count, failed = 0, cases = passed }));
 
 sealed record Box(JsonElement Content);

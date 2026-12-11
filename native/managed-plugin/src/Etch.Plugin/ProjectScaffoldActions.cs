@@ -824,10 +824,21 @@ internal static class ProjectScaffoldActions
         _ => throw new ApiException(400, "UNSUPPORTED_IO_TYPE", name)
     };
 
+    // vertices_mm / vertices are client-side keys: the client converts them to vertices_nm only when desired.schema is
+    // org.etch.project-scaffold. Say so instead of a bare id when mm keys arrive here unconverted.
+    internal static string OutlineRequiredMessage(JsonElement document)
+    {
+        var id = Required(document, "id");
+        var mmKey = new[] { "vertices_mm", "vertices" }.FirstOrDefault(key => document.TryGetProperty(key, out _));
+        return mmKey is null
+            ? id
+            : $"{id}: {mmKey} is not converted to vertices_nm; set desired.schema to \"org.etch.project-scaffold\" (the client converts mm keys then) or pass vertices_nm";
+    }
+
     private static JsonElement RequireBoardVertices(JsonElement document)
     {
         if (!document.TryGetProperty("vertices_nm", out var vertices) || vertices.ValueKind != JsonValueKind.Array || vertices.GetArrayLength() < 4)
-            throw new ApiException(400, "PCB_OUTLINE_REQUIRED", Required(document, "id"));
+            throw new ApiException(400, "PCB_OUTLINE_REQUIRED", OutlineRequiredMessage(document));
         foreach (var point in vertices.EnumerateArray())
             if (point.ValueKind != JsonValueKind.Array || point.GetArrayLength() != 2 || point.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out _)))
                 throw new ApiException(400, "PCB_OUTLINE_INVALID", Required(document, "id"));
@@ -849,10 +860,24 @@ internal static class ProjectScaffoldActions
     private static JsonElement Desired(JsonElement parameters)
     {
         if (parameters.TryGetProperty("desired", out var desired) && desired.ValueKind == JsonValueKind.Object)
-            return desired;
+            return RequireDesiredShape(desired);
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "desired_path"));
         using var document = JsonDocument.Parse(File.ReadAllText(path));
-        return document.RootElement.Clone();
+        return RequireDesiredShape(document.RootElement.Clone());
+    }
+
+    /// <summary>BATCH-FIX12 S3: a desired document without <c>project.name</c> or a <c>documents</c> array (for example
+    /// <c>desired: {}</c>) is a caller error (400 SCAFFOLD_DESIRED_INVALID), not a KeyNotFound internal failure.</summary>
+    private static JsonElement RequireDesiredShape(JsonElement desired)
+    {
+        if (desired.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "SCAFFOLD_DESIRED_INVALID", "desired must be a JSON object with project and documents.");
+        if (!desired.TryGetProperty("project", out var project) || project.ValueKind != JsonValueKind.Object
+            || string.IsNullOrWhiteSpace(JsonFields.String(project, "name")))
+            throw new ApiException(400, "SCAFFOLD_DESIRED_INVALID", "desired.project.name is required.");
+        if (!desired.TryGetProperty("documents", out var documents) || documents.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "SCAFFOLD_DESIRED_INVALID", "desired.documents must be an array.");
+        return desired;
     }
 
     private static string? FirstString(JsonElement value, string name)

@@ -208,6 +208,14 @@ Rows are one per (class, rule, object pair). An arc is measured as chords of at 
 (`NET:arc#k`); the chord rows of one pair merge into one row that keeps the worst (smallest) `measured_mm` and its
 `at_mm` and carries `samples` (how many chord rows merged; absent when only one). Counts and `blocking` count merged rows.
 
+Every violation row (blocking or listed under `non_blocking`) carries `hint`: one short fix naming the edit and its
+number, the deficit rounded up to 0.1 um so the printed move is enough (HINTS-1). Clearance `move B by >= d mm from A`,
+Width `widen A to >= w mm` (max-width rules: `narrow A to <= w mm`), HoleToHoleClearance `move A or B apart by >= d mm`,
+ViasUnderSMD `move via V off pad P by >= d mm`, ShortCircuit `separate B from A ... by >= d mm plus the clearance`,
+MinimumSolderMaskSliver `move B by >= d mm from A ..., or tent the via`, UnRoutedNet `route NET: join B to A`,
+DanglingVia `connect via V ... or delete it`, DiffPairsRouting `couple P/N: cut uncoupled length by >= d mm`. A pair
+within its limit has no hint. The hint is advice for the next plan-copper edit; the numbers in the row stay the contract.
+
 `--pad-pairs` adds pad-to-pad clearance (placement, off by default); pad/pad mask slivers are always checked. Context
 obstacle rows are bounding boxes: an obstacle pad takes the row's `shape`, else the shape of a same-size pad of the same
 footprint, else round for a square no-net drilled pad (an NPTH hole); two obstacle rows with one name (`X1.NP`) become
@@ -228,7 +236,7 @@ context's signal layers, never from its name: the first is `TOPLAYER`, the last 
 preferred width is not judged. ShortCircuit: copper of two different nets touching on one layer (track, arc, via, pad,
 incl. pad/pad) is a row unless the matching rule has `ALLOWED=TRUE` (a net tie between those nets); without `--rules`
 shorts are still rows (a short is always an error). An object a higher-priority rule outside the subset may match
-(e.g. `IsBGA`) is left to native DRC and gives no row. A Width rule scoped `InRegion(x1, y1, x2, y2)` (bare mil) is checked per segment box (track: its ends +- half the width; arc: its points +- half the width): a segment inside the region gets the region rule, one outside it gets the next matching rule, and one crossing the edge is judged by both (a row for each rule it fails). `InPolygon` is ruled out per object: pulled tracks/arcs carry their polygon ownership and vias and pads are never polygon primitives, so a rule scoped `InPolygon` (native only) leaves every other object to the next rule; polygon-owned strokes stay native. Disabled rules give no rows. Offline scope subset: `All`, `InNet`, `InNetClass`, `InComponent`, `OnLayer`, `IsVia`,
+(e.g. `IsBGA`) is left to native DRC and gives no row. A Width rule scoped `InRegion(x1, y1, x2, y2)` (bare mil) is checked per segment box (track: its ends +- half the width; arc: its points +- half the width): a segment inside the region or crossing its edge gets the region rule alone (the highest-priority matching rule judges it, like native DRC), one outside it gets the next matching rule. `InPolygon` is ruled out per object: pulled tracks/arcs carry their polygon ownership and vias and pads are never polygon primitives, so a rule scoped `InPolygon` (native only) leaves every other object to the next rule; polygon-owned strokes stay native. Disabled rules give no rows. Offline scope subset: `All`, `InNet`, `InNetClass`, `InComponent`, `OnLayer`, `IsVia`,
 `IsPad` with `And`/`Or` and parentheses; bare numbers in scope text are mil, as in Altium. A rule outside the subset
 (e.g. `IsBGA`, `CompPinCount`, `InRegion` outside Width rules), of a kind not checked offline or a pour kind (polygon pours stay native only; repour on apply) is listed under `coverage.native_only`
 with its reason, never skipped silently. `--drc-options PCB_DRC_JSON` (a `pcb.drc` reply, needs `--rules`) adds the
@@ -242,8 +250,8 @@ Every length needs a unit (`0.15mm`); a bare number is refused with `BARE_LENGTH
 (pads join at track ends inside their copper; ends from `--pair-end NET=PAD_A,PAD_B`, else the farthest pad pair);
 `--pair-total` adds the uncoupled share of the total length. The reply holds counts per class and the first `--top`
 rows (default 5, max 50, `truncated` marked); `--out FILE` writes every row. Exit codes: 0 clean, 1 blocking rows,
-2 refused input (`COPPER_CHECK_INPUT_INVALID`, `BARE_LENGTH`; a missing file is `PATH_NOT_FOUND` on the
-CLI, `COPPER_CHECK_INPUT_NOT_FOUND` on MCP).
+2 refused input (`COPPER_CHECK_INPUT_INVALID`, `BARE_LENGTH`; a missing copper, context or rules file is
+`PATH_NOT_FOUND` on the CLI and on MCP).
 
 Parity: on the Bench1 r3b board the pair lengths, coupled/uncoupled lengths and skew match the `signal.py` reference to
 0.001 mm, and mask, hole-to-hole, unrouted and clearance counts agree. `signal.py` skips power nets, so a power-net via

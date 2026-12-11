@@ -40,16 +40,59 @@ NOT_SELF_TESTABLE = {
 #: Families the maintainers prove by hand on the release build and put on the maintainer list
 #: (``scripts/make_altium_compat_list.py --proven``), with the routes that proof covers and the documented limits.
 MAINTAINER_PROVEN = {
+    # Proofs on 26.12.2.9 recorded with 8-character job ids only, so these entries carry no proof_job; the limits
+    # name the notes section that holds the evidence.
     "harness-multiboard": {
-        "routes": ["harness.apply", "multiboard.apply", "multiboard.assembly.apply"],
-        "limits": ["the self test covers the family only when multi-board writes are on; otherwise the hand proof "
-                   "on scratch copies is the evidence"],
+        "routes": ["harness.document.inspect", "harness.document.create", "multiboard.assembly.initialize"],
+        "limits": ["proven live on 26.12.2.9 (notes: QUALIFY-ALL): a harness layout drawing created on a scratch "
+                   "project copy and read back",
+                   "multiboard.assembly.initialize proven live on 26.12.2.9 with multi-board writes on (notes: "
+                   "QUALIFY-ALL2, job 8db45676): a new MbaDoc over two scratch board copies, native read back, the "
+                   "boards unchanged; the family self test passed there too with multi-board writes on",
+                   "the other multiboard writes (harness.apply, multiboard.apply, multiboard.assembly.apply) are not "
+                   "hand-proven: they need multi-board writes on, and the self test covers the family only then"],
+    },
+    "variant-bom": {
+        "routes": ["design.variant.pull", "bom.activebom.apply", "design.variant.apply"],
+        "limits": ["proven live on 26.12.2.9 on scratch project copies: apply with read back and a byte-exact "
+                   "rollback (notes: VARIANT-PROVE-B for design.variant.apply with an approved plan, READONLY-FIX12 "
+                   "for the pull and the ActiveBOM apply)",
+                   "design.variant.apply always needs an approved plan; the self test never mints one"],
+    },
+    "multiboard": {
+        "routes": ["multiboard.native_types"],
+        "limits": ["reads only: proven live on 26.12.2.9 (notes: QUALIFY-ALL); no multiboard write is covered"],
+    },
+    "project-state": {
+        "routes": ["project.options.pull"],
+        "limits": ["proven live on 26.12.2.9 with a pull on a scratch project copy (notes: QUALIFY-ALL); "
+                   "project.options.apply is not exercised (approval-bound writer)"],
     },
     "draftsman": {
-        "routes": ["design.draftsman.drawing.plan", "design.draftsman.drawing.apply", "design.draftsman.drawing.export"],
-        "limits": ["a new fabrication view draws only the board outline",
+        "routes": ["design.draftsman.drawing.plan", "design.draftsman.drawing.apply", "design.draftsman.drawing.export",
+                   "design.draftsman.pull"],
+        "limits": ["design.draftsman.pull is proven as a read only (notes: QUALIFY-ALL2, 26.12.2.9): the pull is lossy, "
+                   "it reported loss_complete false with 2 loss blockers on a fabrication drawing copy (source "
+                   "unchanged)",
+                   "a new fabrication view draws only the board outline",
                    "Altium prints the drill table's Plated column with fixed Russian yes/no words",
                    "an added sheet keeps Altium's Add Sheet size (A4 landscape) unless the page names a sheet_template"],
+    },
+    "operations": {
+        "routes": ["plan.attribution.query"],
+        "limits": ["proven live on 26.12.2.9 with an attribution query on a stored apply receipt (notes: QUALIFY-ALL2)",
+                   "plan.review is proven live on an unapplied sheet plan (notes: LIVE-SWEEP2, job 72eae6dc: "
+                   "reviewable, 0 blockers); it is not a route of this family"],
+    },
+    "schematic-state": {
+        "routes": ["schematic.refresh"],
+        "limits": ["reads only: proven live on 26.12.2.9 with a refresh of a scratch SchDoc copy (notes: QUALIFY-ALL2, "
+                   "complete, source unchanged); no schematic-state write is covered"],
+    },
+    "state": {
+        "routes": ["schema.inspect"],
+        "limits": ["reads only: proven live on 26.12.2.9 with schema.inspect on a stored component IR (notes: "
+                   "QUALIFY-ALL2, no implicit migration); an approved schema migration is not covered"],
     },
     "connectivity": {
         "routes": ["pcb.eco.describe"],

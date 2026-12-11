@@ -10,6 +10,7 @@ import shutil
 import subprocess
 
 import pytest
+from dotnet_build_lock import tool_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,11 +20,12 @@ def plan_cases():
     if not shutil.which("dotnet"):
         pytest.skip("the multi-board system plan table requires dotnet")
     project = ROOT / "native/managed-plugin/tools/MultiBoardSystemPlanTests/MultiBoardSystemPlanTests.csproj"
-    result = subprocess.run(
-        ["dotnet", "run", "--project", str(project), "--configuration", "Release", "--verbosity", "quiet",
-         "-p:RestoreSources=" + str(ROOT / "vendor/nuget")],
-        capture_output=True, text=True, timeout=180, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
-    )
+    with tool_lock(project):
+        result = subprocess.run(
+            ["dotnet", "run", "--project", str(project), "--configuration", "Release", "--verbosity", "quiet",
+             "-p:RestoreSources=" + str(ROOT / "vendor/nuget")],
+            capture_output=True, text=True, timeout=180, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
+        )
     assert result.returncode == 0, result.stdout + result.stderr
     return set(json.loads(result.stdout.strip().splitlines()[-1])["passed"])
 

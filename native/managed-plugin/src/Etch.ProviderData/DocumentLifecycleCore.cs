@@ -339,6 +339,28 @@ public static class DocumentLifecycleCore
         && !string.IsNullOrWhiteSpace(path) && path.EndsWith(".DsnWrk", StringComparison.OrdinalIgnoreCase)
         && reportedPaths.Contains(path, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>F17b: workspace.project_group.export's unsaved-document check ignores the current workspace file itself
+    /// (open_project dirties it; the export writes it, so it is the export's subject, not an operator document). True only
+    /// for a .DsnWrk document whose path equals the current workspace path (rooted: full path; the never-saved default
+    /// group: its unrooted name), ordinal, case-insensitive; every other modified document still refuses.</summary>
+    public static bool ExportWorkspaceSubject(string? documentPath, string? workspacePath)
+    {
+        if (string.IsNullOrWhiteSpace(documentPath) || string.IsNullOrWhiteSpace(workspacePath)
+            || !documentPath.EndsWith(".DsnWrk", StringComparison.OrdinalIgnoreCase))
+            return false;
+        static string Normal(string value) => Path.IsPathFullyQualified(value) ? Path.GetFullPath(value) : value.Trim();
+        return string.Equals(Normal(documentPath), Normal(workspacePath), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>workspace.project_group.import/export reopen a .DsnWrk with IWSM_Workspace.Import_FromFile, which closes
+    /// the member documents open before the switch and the previous (possibly unsaved, unrooted) project group (F17).
+    /// The action reports exactly those in resource_actuals.workspace_switch_released_paths; a closed document is an
+    /// expected release only when its path is one of them (ordinal, case-insensitive); anything else stays a finding.</summary>
+    public static bool WorkspaceSwitchReleased(string? action, string? path, IEnumerable<string> releasedPaths) =>
+        action is "workspace.project_group.import" or "workspace.project_group.export"
+        && !string.IsNullOrWhiteSpace(path)
+        && releasedPaths.Contains(path, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Job end, per open document: an owned file-backed document may go to the queued-job handoff unless it is
     /// a recorded job open that is modified now (a recorded open that is still unmodified is kept like any owned one).</summary>
     public static bool HandoffCandidate(bool owned, bool recordedOpen, bool modifiedNow, bool fileBacked) =>

@@ -93,7 +93,7 @@ internal static partial class PinTerminalActions
             project_path = projectPath
         }, JsonOptions.Default)))
         {
-            var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path)
+            var document = OpenedModifiedDocuments.Open(client, "SCH", path) // recorded open (BATCH-FIX11 F5)
                 ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
             // Read-only guard (ReadOnlyDocumentGuard): a detected change (bytes or modified flag) fails the hunt; the flag is never reset.
             var guard = ReadOnlyDocumentGuard.Begin(document, path, "schematic.pin.terminal.svg.hunt", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));

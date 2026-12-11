@@ -6,6 +6,7 @@ import shutil
 import subprocess
 
 import pytest
+from dotnet_build_lock import tool_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 POC = ROOT / "native/managed-plugin/src/Etch.Plugin"
@@ -16,11 +17,12 @@ def matcher_cases():
     if not shutil.which("dotnet"):
         pytest.skip("shared dialog matcher executable requires dotnet")
     project = ROOT / "native/managed-plugin/tools/DialogIdentityTests/DialogIdentityTests.csproj"
-    result = subprocess.run(
-        ["dotnet", "run", "--project", str(project), "--configuration", "Release", "--verbosity", "quiet", "-p:RestoreSources=" + str(ROOT / "vendor/nuget")],
-        capture_output=True, text=True, timeout=60,
-        env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
-    )
+    with tool_lock(project):
+        result = subprocess.run(
+            ["dotnet", "run", "--project", str(project), "--configuration", "Release", "--verbosity", "quiet", "-p:RestoreSources=" + str(ROOT / "vendor/nuget")],
+            capture_output=True, text=True, timeout=60,
+            env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
+        )
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout.strip().splitlines()[-1])
     assert report["failed"] == 0
@@ -310,3 +312,9 @@ def test_winforms_identity_rule_is_narrow():
     assert not any(word in settle for word in ("PostMessage", "SendMessage", "BM_CLICK", "WM_CLOSE"))
     monitor = (ROOT / "native/managed-plugin/src/Etch.Plugin/DialogPolicyMonitor.cs").read_text()
     assert "DialogStructuralIdentity.IsWinFormsForm(fingerprint.ClassName)" in monitor and "WinFormsSettle.Run<DialogWindowFingerprint>(" in monitor
+
+
+def test_message_form_text_is_read_bounded_and_redacted(matcher_cases):
+    assert {"message_form_text_is_the_label_without_title_and_buttons", "message_form_text_redacts_paths",
+            "message_text_only_for_message_forms", "message_form_without_label_text_is_null",
+            "message_form_text_is_bounded_to_512"} <= matcher_cases

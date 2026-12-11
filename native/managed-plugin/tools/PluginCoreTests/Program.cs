@@ -242,6 +242,17 @@ Case("bom_export_json_rows_carry_values", () =>
     return r7[Col(rows, "fitted")] == "false" && r7[Col(rows, "footprint")] == "R0603" && c1[Col(rows, "library_reference")] == "CAP"
         && c1[Col(rows, "description")] == "100nF, 16 V" && Col(rows, "parameters") < 0;
 });
+// BATCH-FIX21B F29: bom.validate refuses a native BOM document (.BomDoc etc.) by extension before any Altium call.
+Case("bom_native_bomdoc_refused_before_parse", () =>
+{
+    try { BomTableReader.RequireSupportedPath(@"C:\x\Board.BomDoc"); return false; }
+    catch (ApiException error) { return error.HttpStatus == 422 && error.Code == "BOM_FORMAT_UNSUPPORTED" && error.Message.Contains("bom.export", StringComparison.Ordinal); }
+});
+Case("bom_supported_extensions_pass", () =>
+{
+    foreach (var path in new[] { "a.csv", "a.CSV", "a.json", "a.txt", "a", @"C:\dir.v2\bom" }) BomTableReader.RequireSupportedPath(path);
+    return Code(() => BomTableReader.RequireSupportedPath("a.xlsx")) == "BOM_FORMAT_UNSUPPORTED";
+});
 Case("bom_json_detected_without_extension", () => BomTableReader.Parse("\uFEFF  " + ExportJson, ".txt").Count == 3);
 Case("bom_pascal_case_json_maps_to_snake_case", () =>
 {
@@ -695,7 +706,7 @@ bool StCopper(int id) => id is >= 1 and <= 32 or >= 39 and <= 54;
 string? StKind(int id) => id switch { 1 => "eV6_TopLayer", 32 => "eV6_BottomLayer", 33 => "eV6_TopOverlay", >= 2 and <= 31 => $"eV6_MidLayer{id - 1}", >= 39 and <= 54 => $"eV6_InternalPlane{id - 38}", _ => null };
 StackupTopologyPlan.NativeLayer[] TwoLayer() => [new(StTop, "Top Layer"), new(StBottom, "Bottom Layer")];
 StackupTopologyPlan.Result StPlan(StackupTopologyPlan.NativeLayer[] native, int[] desired, params int[] used)
-    => StackupTopologyPlan.Plan(native, desired, StTop, StBottom, used.Contains);
+    => StackupTopologyPlan.Plan(native, desired, StTop, StBottom, id => used.Contains(id) ? ["track:t1"] : []);
 int[] StResolve(StackupTopologyPlan.NativeLayer[] native, params StackupTopologyPlan.DesiredLayer[] rows)
     => StackupTopologyPlan.Resolve(rows, native, StCopper, StKind);
 Case("stackup_topology_two_to_four_on_copper_free_inner", () =>
@@ -718,6 +729,74 @@ Case("stackup_topology_refuses_removing_used_layer", () =>
         return error.Code == "LAYER_IN_USE" && error.HttpStatus == 409 && details.GetProperty("name").GetString() == "Mid1" && details.GetProperty("layer_id").GetInt32() == StMid1;
     }
 });
+// STACK-APPLY3 (H215): an internal plane is in use only through real objects; Altium's derived split plane is not one.
+Case("stackup_topology_unused_plane_with_only_its_derived_split_plane_is_removable", () =>
+{
+    var users = StackupTopologyPlan.Users([new("split-plane", "sp1")]);
+    var plan = StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(StPlane1, "GND"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom,
+        id => id == StPlane1 ? users : []);
+    return users.Length == 0 && plan.Remove.SequenceEqual(new[] { StPlane1 });
+});
+// STACK-APPLY6 (H215): the split plane's own fill (Altium's "Polygon Track" pullback border along the board outline and
+// its "Polygon Region", InPolygon, no UniqueId; probed on par5) is derived, not a user; a real track beside it still is.
+Case("stackup_topology_split_plane_fill_is_not_a_user", () =>
+{
+    var users = StackupTopologyPlan.Users([new("split-plane", ""), new("track", "", true), new("track", "", true), new("region", "", true)]);
+    var plan = StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(StPlane1, "GND"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom,
+        id => id == StPlane1 ? users : []);
+    return users.Length == 0 && plan.Remove.SequenceEqual(new[] { StPlane1 });
+});
+// STACK-REFUSE1 (ruling main 14:46): plane-layer removal does not survive save + reopen live, so apply refuses it.
+Case("stackup_topology_refuses_removing_a_plane_layer", () =>
+{
+    try { StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(StPlane1, "GND"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom, id => [], id => id is >= 39 and <= 54); return false; }
+    catch (ApiException error)
+    {
+        var details = JsonSerializer.SerializeToElement(error.Details);
+        return error.Code == "LAYER_REMOVE_PLANE_UNSUPPORTED" && error.HttpStatus == 409 && details.GetProperty("layer_id").GetInt32() == StPlane1
+            && error.Message == StackupTopologyPlan.PlaneUnsupportedMessage("GND", StPlane1);
+    }
+});
+Case("stackup_topology_plane_predicate_keeps_mid_layer_removal", () =>
+    StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(StMid1, "Mid1"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom, id => [], id => id is >= 39 and <= 54)
+        .Remove.SequenceEqual(new[] { StMid1 }));
+Case("stackup_topology_real_object_beside_plane_fill_is_a_user", () =>
+    StackupTopologyPlan.Users([new("region", "", true), new("track", "t1"), new("track", "", true)]).SequenceEqual(new[] { "track:t1" }));
+// STACK-APPLY8 (ruling main 14:01): a plane removal deletes its own split planes and warns about the nets whose
+// vias/pads lose their plane connection (by net only, no object on the layer, so not a blocker).
+Case("stackup_plane_removal_counts_plane_connections_per_split_plane_net", () =>
+{
+    var removal = StackupTopologyPlan.Removal(["VCC", "GND"], [new("via", "GND"), new("via", "gnd"), new("pad", "GND"), new("via", "SIG"), new("pad", "VCC")]);
+    return removal.SplitPlaneNets.SequenceEqual(new[] { "GND", "VCC" })
+        && removal.Connections.SequenceEqual(new[] { ("GND", 2, 1), ("VCC", 0, 1) })
+        && StackupTopologyPlan.DropsConnectionsMessage("GND", 39, removal.Connections)
+            == "Removing layer GND (layer_id 39) drops the plane connection of 2 net(s): GND (2 via(s), 1 pad(s)), VCC (0 via(s), 1 pad(s)).";
+});
+Case("stackup_plane_removal_without_ties_has_no_connections", () =>
+{
+    var removal = StackupTopologyPlan.Removal(["", "GND"], [new("via", "SIG")]);
+    return removal.SplitPlaneNets.SequenceEqual(new[] { "", "GND" }) && removal.Connections.Length == 0;
+});
+Case("stackup_topology_signal_pour_still_blocks", () =>
+{
+    var users = StackupTopologyPlan.Users([new("polygon", "p1"), new("region", "", true), new("track", "", true)]);
+    try { StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(2, "Mid-Layer 1"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom, id => id == 2 ? users : []); return false; }
+    catch (ApiException error) { return error.Code == "LAYER_IN_USE" && users.SequenceEqual(new[] { "polygon:p1" }); }
+});
+Case("stackup_topology_plane_in_use_names_its_objects", () =>
+{
+    var users = StackupTopologyPlan.Users([new("split-plane", "sp1"), new("via", "v2"), new("track", "t1")]);
+    try { StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(StPlane2, "GND2"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom, id => id == StPlane2 ? users : []); return false; }
+    catch (ApiException error)
+    {
+        var details = JsonSerializer.SerializeToElement(error.Details);
+        return error.Code == "LAYER_IN_USE" && error.HttpStatus == 409 && users.SequenceEqual(new[] { "track:t1", "via:v2" })
+            && details.GetProperty("objects").EnumerateArray().Select(value => value.GetString()).SequenceEqual(users)
+            && details.GetProperty("object_count").GetInt32() == 2
+            && error.Message == StackupTopologyPlan.InUseMessage("GND2", StPlane2, users)
+            && error.Message == "Layer GND2 (layer_id 40) is used by 2 native object(s): track:t1, via:v2; delete or move them first.";
+    }
+});
 Case("stackup_topology_new_layer_needs_kind", () =>
     ApiCode(() => StResolve(TwoLayer(), new(null, "Top Layer"), new(null, "GND1"), new(null, "Bottom Layer"))) == "STACKUP_LAYER_KIND_REQUIRED");
 Case("stackup_topology_outer_layers_fixed", () =>
@@ -735,6 +814,21 @@ Case("stackup_length_height_matches_on_native_grid", () =>
     StackupTopologyPlan.LengthMatches(15200, 15199, StNative)
     && !StackupTopologyPlan.LengthMatches(15210, 15199, StNative)
     && StackupTopologyPlan.LengthMatches(200000, 200000, StNative));
+
+// BATCH-FIX12 S1: ResolveProject never takes Altium's "Free Documents" pseudo-project and refuses a misnamed project field.
+Case("project_lookup_free_documents_is_not_a_project", () =>
+    !ProjectLookupCore.IsProjectFile(@"C:\WINDOWS\system32\Free Documents")
+    && !ProjectLookupCore.IsProjectFile("Free Documents") && !ProjectLookupCore.IsProjectFile(null) && !ProjectLookupCore.IsProjectFile(""));
+Case("project_lookup_project_files_accepted", () =>
+    ProjectLookupCore.IsProjectFile(@"C:\Etch\work\Bench1R.PrjPcb") && ProjectLookupCore.IsProjectFile(@"C:\w\h.PrjHar")
+    && ProjectLookupCore.IsProjectFile(@"C:\w\m.prjmbd") && !ProjectLookupCore.IsProjectFile(@"C:\w\a.SchDoc")
+    && !ProjectLookupCore.IsProjectFile(@"C:\w\a.Prj"));
+Case("project_lookup_misnamed_project_field_named", () =>
+    ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":\"C:/w/a.PrjPcb\"}").RootElement) == "project"
+    && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":\"a\",\"project_path\":\"b\"}").RootElement) is null
+    && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":true,\"project_path\":\"b\"}").RootElement) is null
+    && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":false}").RootElement) is null
+    && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{}").RootElement) is null);
 
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;

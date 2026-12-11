@@ -47,7 +47,7 @@ internal static class SheetDrawingPlanActions
 
     internal static object Plan(JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.sheet_plan.plan params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "artifact_path", "emit_change_set");
+        JsonFields.Only(parameters, "schematic.sheet_plan.plan params", "plan_path", "target_path", "project_path", "library_path", "template_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "artifact_path", "emit_change_set");
         var emitChangeSet = JsonFields.Bool(parameters, "emit_change_set", false);
         var request = Request.Load(parameters, requireTarget: true);
         var timer = Stopwatch.StartNew();
@@ -64,9 +64,15 @@ internal static class SheetDrawingPlanActions
                 ? new JsonObject { ["change_set"] = null, ["gaps"] = new JsonArray("plan has blockers") }
                 : ChangeSetProducer("schematic.sheet_plan.plan", nativePlan["content_hash"]!.GetValue<string>(),
                     [("sheet", request.TargetPath, NativeOperations(nativePlan["operations"]!.AsArray(), request.LibraryPath, PublishedLibrarySha256(request)))], []);
+        // F24: advisory only (outside the plan hash, never a blocker): a new sheet in an existing project that no
+        // sheet symbol references compiles as an extra top-level sheet.
+        var parentWarning = SheetParentCheck.Warning(request.ProjectPath, request.TargetPath);
+        // F30: advisory only (outside the plan hash): the SchLib identity was found by its bytes, not by its path.
+        var relocatedWarning = SheetDrawingPlanCore.RelocatedLibraryWarning(request.LibraryPath, request.LibraryKey!, request.LibraryMatchedBy);
         return new
         {
             producer,
+            warnings = new JsonArray(new[] { parentWarning, relocatedWarning }.Where(value => value is not null).ToArray<JsonNode?>()),
             status = nativePlan["blockers"]!.AsArray().Count == 0 ? "planned" : "blocked",
             plan = nativePlan,
             plan_hash = nativePlan["content_hash"]!.GetValue<string>(),
@@ -375,14 +381,22 @@ internal static class SheetDrawingPlanActions
             {
                 missing
             });
-        AtomicWriteBytes(output, bytes);
+        // F15: hand back the source plan bound to this sheet (prior_sheet_state = sidecar sheet_state_hash), so
+        // pull -> plan is a no-op plan; the stored source bytes stay the provenance (source_plan_sha256).
+        var sheetStateHash = state["sheet_state_hash"]!.GetValue<string>();
+        JsonObject pulled;
+        try { pulled = SheetDrawingPlanCore.PulledPlan(sourcePlan, sheetStateHash); }
+        catch (InvalidDataException error) { throw new ApiException(400, "SHEET_STATE_INVALID", error.Message); }
+        ProviderDocuments.Write(output, pulled);
         return new
         {
             status = "pulled",
             target_path = target,
             output_path = output,
             native_sha256 = native,
-            sheet_state_hash = state["sheet_state_hash"]!.GetValue<string>(),
+            sheet_state_hash = sheetStateHash,
+            prior_sheet_state = sheetStateHash,
+            pulled_plan_sha256 = HashFile(output),
             source_plan_sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
             meta_byte_exact = true,
             verified_managed_count = ids.Count,
@@ -415,10 +429,23 @@ internal static class SheetDrawingPlanActions
         }
         else
             blockers.Add(new JsonObject { ["code"] = "PLAN_STALE", ["message"] = "Bound SchLib has no published identity." });
+        JsonObject? newSheet = null;
         if (priorHash == "new")
         {
             if (File.Exists(request.TargetPath) || File.Exists(request.StatePath))
                 blockers.Add(new JsonObject { ["code"] = "PLAN_STALE", ["message"] = "prior_sheet_state=new but native/state already exists" });
+            // F8: the new sheet's source is decided (and refused) here, so apply never finds out at scaffold time.
+            var template = request.TemplatePath is null ? null : ProjectScaffoldActions.ResolveTemplate(request.TemplatePath);
+            if (template is not null && !template.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+                blockers.Add(new JsonObject { ["code"] = "TEMPLATE_INVALID", ["message"] = "template_path must be a blank .SchDoc (an AD26 .SchDot is not copied); omit template_path for Altium's native new sheet.", ["template_path"] = template });
+            else if (template is not null && !File.Exists(template))
+                blockers.Add(new JsonObject { ["code"] = "TEMPLATE_NOT_FOUND", ["message"] = "template_path does not exist.", ["template_path"] = template });
+            newSheet = new JsonObject
+            {
+                ["source"] = template is null ? "native-new" : "template",
+                ["template_path"] = template,
+                ["project"] = File.Exists(request.ProjectPath) ? "add-to-existing" : "scaffold-new"
+            };
         }
         else
         {
@@ -477,6 +504,8 @@ internal static class SheetDrawingPlanActions
             ["policy_hash"] = ApplyPolicyHash,
             ["provider_fingerprint"] = ApplyProviderFingerprint
         };
+        if (newSheet is not null)
+            result["new_sheet"] = newSheet;
         result["content_hash"] = ProviderDocuments.QualifiedHash(result);
         return result;
     }
@@ -770,20 +799,26 @@ internal static class SheetDrawingPlanActions
         return result;
     }
 
+    /// <summary>The new target sheet. An existing project gets one SchDoc added (<see cref="AddSheetToProject"/>,
+    /// BATCH-FIX13 F13: the whole-project scaffold refuses a non-empty folder); a project that does not exist yet is
+    /// scaffolded with its one sheet. Without template_path the sheet is Altium's native new SchDoc (F11b).</summary>
     private static void Scaffold(IClient client, Request request)
     {
-        if (request.TemplatePath is null)
-            throw new ApiException(400, "TEMPLATE_REQUIRED", "A new candidate sheet requires template_path.");
         var destination = Path.GetDirectoryName(request.TargetPath)!;
         if (!string.Equals(Path.GetDirectoryName(request.ProjectPath), destination, StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "PROJECT_TARGET_DIRECTORY_MISMATCH", destination);
+        if (File.Exists(request.ProjectPath))
+        {
+            AddSheetToProject(client, request, SheetOptions(request));
+            return;
+        }
         var desired = JsonSerializer.SerializeToElement(new
         {
             project = new
             {
                 name = Path.GetFileNameWithoutExtension(request.ProjectPath)
             },
-            documents = new[] { new { id = request.Plan["project"]!["page_key"]!.GetValue<string>(), kind = "schdoc", file = Path.GetFileName(request.TargetPath), template = request.TemplatePath, document_options = new { sheet_style = request.Plan["sheet"]!["format"]!.GetValue<string>(), orientation = request.Plan["sheet"]!["orientation"]!.GetValue<string>() } } }
+            documents = new[] { new { id = request.Plan["project"]!["page_key"]!.GetValue<string>(), kind = "schdoc", file = Path.GetFileName(request.TargetPath), template = request.TemplatePath, document_options = SheetOptions(request) } }
         }, JsonOptions.Default);
         var planResult = ProjectScaffoldActions.Plan(JsonSerializer.SerializeToElement(new
         {
@@ -799,6 +834,34 @@ internal static class SheetDrawingPlanActions
         }, JsonOptions.Default));
         if (!File.Exists(request.TargetPath) || !File.Exists(request.ProjectPath))
             throw new ApiException(422, "APPLY_FAULT", "Scaffold did not create the requested target paths.");
+    }
+
+    private static JsonElement SheetOptions(Request request) => JsonSerializer.SerializeToElement(new
+    {
+        sheet_style = request.Plan["sheet"]!["format"]!.GetValue<string>(),
+        orientation = request.Plan["sheet"]!["orientation"]!.GetValue<string>()
+    }, JsonOptions.Default);
+
+    /// <summary>One new SchDoc in an existing project: the template copy or Altium's native new sheet
+    /// (ProjectScaffoldActions.CreateBlankSchDoc, sheet options applied), then IProject.DM_AddSourceDocument and a
+    /// native project save, read back through DM_IndexOfSourceDocument.</summary>
+    private static void AddSheetToProject(IClient client, Request request, JsonElement options)
+    {
+        ProjectScaffoldActions.CreateBlankSchDoc(client, request.TargetPath, request.TemplatePath, options);
+        var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
+        {
+            project_path = request.ProjectPath
+        }, JsonOptions.Default));
+        if (project.DM_IndexOfSourceDocument(request.TargetPath) < 0)
+        {
+            project.DM_AddSourceDocument(request.TargetPath);
+            var projectDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", request.ProjectPath);
+            projectDocument.SetModified(true);
+            PcbPreSave.Clear(projectDocument);
+            { projectDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+        }
+        if (!File.Exists(request.TargetPath) || project.DM_IndexOfSourceDocument(request.TargetPath) < 0)
+            throw new ApiException(422, "APPLY_FAULT", "The new sheet was not added to the project.", new { target_path = request.TargetPath, project_path = request.ProjectPath });
     }
 
     private static void ApplyTitleBlock(Request request)
@@ -1206,7 +1269,7 @@ internal static class SheetDrawingPlanActions
     {
         var document = IClientHelper.GetDocumentByPath(client, path);
         if (document is not null)
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
     }
 
     // The same anchored test as the sheet book (SheetDrawingBookActions.IsCandidate): canaries below a work root, or the
@@ -1248,7 +1311,7 @@ internal static class SheetDrawingPlanActions
     private sealed record NetlistVerification(bool Match, int ExpectedMemberCount, int ActualMemberCount, object Diff);
     private sealed record BackupSet(string? Target, string? Project, string? State);
 
-    private sealed record Request(string PlanPath, byte[] RawPlan, JsonObject Plan, string TargetPath, string ProjectPath, string LibraryPath, string StatePath, string? TemplatePath, string? PlanArtifactPath, string? ReceiptPath, string? NetlistPath, string? CaptureDirectory, JsonObject? Publication, string? LibraryKey, JsonObject? SchLibBundle)
+    private sealed record Request(string PlanPath, byte[] RawPlan, JsonObject Plan, string TargetPath, string ProjectPath, string LibraryPath, string StatePath, string? TemplatePath, string? PlanArtifactPath, string? ReceiptPath, string? NetlistPath, string? CaptureDirectory, JsonObject? Publication, string? LibraryKey, JsonObject? SchLibBundle, string LibraryMatchedBy = "library_path")
     {
         internal static Request Load(JsonElement parameters, bool requireTarget)
         {
@@ -1264,7 +1327,13 @@ internal static class SheetDrawingPlanActions
             string? Optional(string name) => JsonFields.String(parameters, name) is { Length: > 0 } value ? Allowed(value) : null;
             var publicationPath = Optional("library_hashes_path");
             var bundlePath = Optional("schlib_bundle_path");
-            return new Request(planPath, raw, plan, target, project, library, state, Optional("template_path"), Optional("plan_artifact_path"), Optional("receipt_path"), Optional("netlist_path"), Optional("capture_directory"), publicationPath is null ? null : ProviderDocuments.Read(publicationPath), JsonFields.String(parameters, "library_key") ?? (requireTarget ? library : null), bundlePath is null ? null : ProviderDocuments.Read(bundlePath));
+            var publication = publicationPath is null ? null : ProviderDocuments.Read(publicationPath);
+            var explicitKey = JsonFields.String(parameters, "library_key");
+            if (!requireTarget)
+                return new Request(planPath, raw, plan, target, project, library, state, Optional("template_path"), Optional("plan_artifact_path"), Optional("receipt_path"), Optional("netlist_path"), Optional("capture_directory"), publication, explicitKey, bundlePath is null ? null : ProviderDocuments.Read(bundlePath));
+            // F30: a relocated SchLib (path not in the ledger) is matched by its bytes; see ResolvePublicationKey.
+            var (key, matchedBy) = SheetDrawingPlanCore.ResolvePublicationKey(publication, library, explicitKey, explicitKey is null && publication is not null && File.Exists(library) ? HashFile(library) : null);
+            return new Request(planPath, raw, plan, target, project, library, state, Optional("template_path"), Optional("plan_artifact_path"), Optional("receipt_path"), Optional("netlist_path"), Optional("capture_directory"), publication, key, bundlePath is null ? null : ProviderDocuments.Read(bundlePath), matchedBy);
         }
     }
 }
