@@ -186,6 +186,11 @@ which always share one version number.
   disk hash before the load and the in-memory fingerprint right after it, and clears a load-only flag without saving
   under the same rule as the ECO loader (after the load, after the compile, after idle); a document open at job start
   or changed on disk or in memory stays modified. The reply reports each case in `document_load_transient`.
+- The board-setup emitter (`<board>.board.json`) writes rule scopes with the IR's unit-suffixed lengths instead
+  of Altium's stored bare mil, which `etch board apply` -> `pcb.rules.apply` refused with
+  `RULE_SCOPE_UNIT_REQUIRED`; the writer converts. A `Rule` scope with no Altium encoding is `RULE_SCOPE_INVALID`
+  with its source line at compile, and `etch board apply` treats a pulled bare-mil scope and the source's
+  unit-suffixed scope of the same region as equal (a 0.01 mm shift still writes the rule).
 - `etch mcad import` (and MCP `etch_mcad` mode=import) takes a host `.PrjPcb` (`C:\...`) like `etch board`
   instead of failing with FileNotFoundError: the project is used in place (no staging, no pull back),
   `--pcb` is project-relative or a host path, else the one PcbDoc the project lists (MCAD-HOSTPATH1).
