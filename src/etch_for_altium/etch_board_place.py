@@ -138,7 +138,13 @@ class BridgeHost:
             design_sparse.upload_root(etch_daily.Stager(self.bridge, self.settings), local, desired)
         else:
             desired = str(local)
-        reply = _result(self.bridge.call("design.pcb.plan", {"path": native_pcb, "desired_bundle_path": desired}))
+        from .schema_migrations import REGISTRY_FINGERPRINT
+        # design.pcb.plan requires the observed root (the pull's host folder; the local pull root in local mode)
+        # and this client's migration registry, as design_sparse.plan_options adds them for `etch plan`.
+        observed = self.host_root if self._remote() else str(self.root)
+        reply = _result(self.bridge.call("design.pcb.plan", {
+            "path": native_pcb, "desired_bundle_path": desired, "observed_bundle_path": observed,
+            "migration_registry_fingerprint": REGISTRY_FINGERPRINT}))
         summary = reply.get("plan_summary") or {}
         return {"plan_id": reply.get("plan_id"), "plan_hash": summary.get("plan_hash") or reply.get("plan_hash"),
                 "operations": summary.get("operations"), "blockers": summary.get("blockers"),

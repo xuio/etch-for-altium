@@ -208,3 +208,78 @@ def test_board_place_apply_then_second_run_is_a_no_op(tmp_path):
 def test_board_place_needs_a_file(tmp_path):
     with pytest.raises(ValueError, match="--placement"):
         etch_board_place.place(Host(bundle()), "C:\\E\\B.PcbDoc")
+
+
+# ---- etch board place (real BridgeHost, recording bridge): every host call carries what the action requires ----
+
+class RecordingBridge:
+    """Records each bridge call; design.pcb.pull writes a pulled root, plan returns a plan_id."""
+
+    def __init__(self):
+        self.calls = []
+
+    def call(self, action, params):
+        self.calls.append((action, copy.deepcopy(params)))
+        if action == "design.pcb.plan":
+            return {"result": {"plan_id": "plan-1", "plan_summary": {"plan_hash": "sha256:p", "operations": 2}}}
+        return {"result": {"status": "applied", "receipt_path": "r.json"}}
+
+
+def _pulled_root(root):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "manifest.json").write_text(json.dumps({"document_kind": "pcbdoc", "document_id": "pcb/b",
+                                                    "native": {}, "policy_hash": "sha256:h"}))
+
+
+def _host_schema_errors(action, params):
+    """The host's own param schema (generated/action-schemas.json, old names mapped by action-aliases.json)."""
+    import jsonschema
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "generated"
+    schema = json.loads((root / "action-schemas.json").read_text(encoding="utf-8"))["params"][action]
+    renames = json.loads((root / "action-aliases.json").read_text(encoding="utf-8"))["params"].get(action, {})
+    canonical = {renames.get(key, key): value for key, value in params.items()}
+    return [error.message for error in jsonschema.Draft202012Validator(schema).iter_errors(canonical)]
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+def test_board_place_bridge_calls_carry_every_field_the_host_requires(tmp_path, monkeypatch, mode):
+    from types import SimpleNamespace
+    from etch_for_altium import design_merkle, design_sparse, etch_daily
+    from etch_for_altium.schema_migrations import REGISTRY_FINGERPRINT
+    monkeypatch.setattr(design_sparse, "_collections", lambda root: bundle())
+    monkeypatch.setattr(design_sparse, "mirror", lambda stager, host_root, root: _pulled_root(root))
+    monkeypatch.setattr(design_sparse, "upload_root", lambda stager, local, desired: None)
+    monkeypatch.setattr(etch_daily, "Stager", lambda bridge, settings: None)
+    monkeypatch.setattr(design_merkle, "read_root_document", lambda manifest, root, name: {})
+    monkeypatch.setattr(design_merkle, "build_bundle", lambda source, out: {"manifest": {"content_hash": "sha256:c"}})
+    bridge = RecordingBridge()
+    host = etch_board_place.BridgeHost(bridge, SimpleNamespace(mode=mode, state_dir=str(tmp_path / "state")))
+    pull = host.pull
+    def pull_and_write(native_pcb):
+        if mode == "local":
+            monkeypatch.setattr(bridge, "call", _writing(bridge.call))
+        return pull(native_pcb)
+    host.pull = pull_and_write
+    placement, rooms = files(tmp_path)
+    summary = etch_board_place.place(host, str(tmp_path / "B.PcbDoc"), placement=placement, rooms=rooms)
+    assert summary["applied"] is True
+    actions = [action for action, _ in bridge.calls]
+    assert actions == ["design.pcb.pull", "design.pcb.plan", "design.pcb.apply"]
+    for action, params in bridge.calls:
+        assert _host_schema_errors(action, params) == [], action
+    pulled = bridge.calls[0][1]["output_directory"]
+    plan = bridge.calls[1][1]
+    assert plan["observed_bundle_path"] == (pulled if mode == "remote" else str(host.root))
+    assert plan["migration_registry_fingerprint"] == REGISTRY_FINGERPRINT
+    assert bridge.calls[2][1] == {"plan_id": "plan-1"}
+
+
+def _writing(call):
+    """Local mode: the host writes the pulled root at output_directory itself."""
+    from pathlib import Path
+    def wrapped(action, params):
+        if action == "design.pcb.pull":
+            _pulled_root(Path(params["output_directory"]))
+        return call(action, params)
+    return wrapped

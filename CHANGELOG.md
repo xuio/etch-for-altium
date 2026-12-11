@@ -191,6 +191,10 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch board place` no longer fails at `design.pcb.plan` with FIELD_REQUIRED `observed_bundle_path`: the plan
+  call now sends `observed_bundle_path` (the pull's host folder, the local pull root in local mode) and
+  `migration_registry_fingerprint`. A test checks every bridge call the verb makes against the host's own
+  action schema, so a stubbed bridge cannot hide a missing field again.
 
 - `etch board apply` compares rules the way `pcb.rules.apply` rewrites them: unstated properties count as the
   writer's defaults, so a read-back board (Bench1R ir6) no longer plans 6 rule writes; board-only classes are
