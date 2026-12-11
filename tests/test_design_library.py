@@ -17,6 +17,11 @@ SCH = Library("TLib", "SchLib")
 PCB = Library("TFp", "PcbLib")
 
 
+# every document `etch design compile` splits Bench1 into (libraries, links, board setup, mcad, pairs, planes)
+BENCH1_DOCS = ["Bench1.board.json", "Bench1.desired.json", "Bench1.links.json", "Bench1.mcad.json",
+               "Bench1.pairs.json", "Bench1.planes.json", "Bench1Footprints.desired.json"]
+
+
 def _pin(des, name):
     return {"kind": "pin", "designator": des, "name": name, "at": ["0mil", "0mil"], "length": "100mil"}
 
@@ -59,7 +64,7 @@ def test_bench1_bundles_equal_bench1_library_ir():
     'SchLib' (loaders compare case-insensitively), the only difference."""
     ir = compile_file(str(BENCH1 / "bench1.py"))
     docs = split_documents(ir)
-    assert sorted(docs) == ["Bench1.desired.json", "Bench1.links.json", "Bench1Footprints.desired.json"]
+    assert sorted(docs) == BENCH1_DOCS
     for name in ("Bench1.desired.json", "Bench1Footprints.desired.json"):
         ref = json.loads((BENCH1 / "library-ir" / name).read_text(encoding="utf-8"))
         if ref["library_kind"] == "schlib":
@@ -169,7 +174,7 @@ def test_cli_writes_split_documents_and_checks_them(tmp_path, capsys):
     src = str(BENCH1 / "bench1.py")
     assert etch_cli.main(["design", "compile", src, "-o", str(out), "--json"]) == 0
     summary = json.loads(capsys.readouterr().out)
-    assert summary["documents"] == ["Bench1.desired.json", "Bench1.links.json", "Bench1Footprints.desired.json"]
+    assert summary["documents"] == BENCH1_DOCS
     docs = split_documents(compile_file(src))
     for name, doc in docs.items():
         assert (out.parent / name).read_bytes() == canonical_bytes(doc) + b"\n"

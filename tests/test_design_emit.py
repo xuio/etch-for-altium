@@ -123,9 +123,11 @@ def test_board_json_loads_in_board_apply_and_round_trips_the_bench1_header():
     emitted = {item: status for item, status, _ in compare_applied(ir["header"], view)["rows"]}
     assert set(today) == set(emitted)
     carried = [i for i in today if i.startswith(("rules", "stackup", "net_classes"))]
-    # the file carries the IR's unit-suffixed InRegion scope; the bare-unit readback form is etch's B21 concern
-    assert carried and all(emitted[i] == today[i] or (today[i] == "equal" and emitted[i] == "differs (B21)")
+    # H171: the file carries Altium's stored scope (bare mil); it compares equal where the old readback is B21
+    assert carried and all(emitted[i] == today[i] or (today[i] == "differs (B21)" and emitted[i] == "equal")
                            for i in carried), {i: (today[i], emitted[i]) for i in carried}
+    scopes = {r["name"]: r["scope1"] for r in setup["rules"]}
+    assert scopes["Width_U1_GND"] == "InNet('GND') And InRegion(1000, 409.4488, 1322.8346, 732.2835)"
 
 
 def test_mcad_json_carries_outline_and_holes_in_the_mcad_import_form():
@@ -145,3 +147,9 @@ def test_pairs_json_is_the_diff_pairs_apply_input():
     ir = compile_design(_board(), source_root=str(BENCH1))
     pairs = split_documents(ir)[f"{ir['board']}.pairs.json"]
     assert pairs == {"pairs": [{"name": "USB_D", "positive_net": "USB_D_P", "negative_net": "USB_D_N", "present": True}]}
+
+
+def test_planes_json_is_the_planes_apply_input():
+    ir = compile_design(_board(), source_root=str(BENCH1))
+    planes = split_documents(ir)[f"{ir['board']}.planes.json"]
+    assert planes == {"internal_planes": [{"layer": "GND1", "net_name": "GND"}, {"layer": "GND2", "net_name": "GND"}]}

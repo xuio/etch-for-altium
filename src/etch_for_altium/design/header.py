@@ -304,6 +304,15 @@ def _bare_scope(text: str, unit: str) -> str:
         re.sub(rf"(?<=\d){unit}$", "", a.strip()) for a in m.group(2).split(",")) + ")", text)
 
 
+def _stored_scope_equal(declared: str, applied: Any, unit: str) -> bool:
+    """Declared (suffixed) scope equals the applied scope in Altium's stored form (bare = mil, H171)."""
+    from ..design_plan import _normalize_rule_scope
+    if not isinstance(applied, str):
+        return False
+    mine = _normalize_rule_scope(declared, unit)
+    return mine is not None and mine == _normalize_rule_scope(applied, unit)
+
+
 def compare_applied(header: dict[str, Any], applied: dict[str, Any]) -> dict[str, Any]:
     """Compiled header vs an applied-header readback -> {"rows": [[item, status, detail]], "counts", "undeclared"}."""
     rows: list[list[str]] = []
@@ -352,7 +361,7 @@ def compare_applied(header: dict[str, Any], applied: dict[str, Any]) -> dict[str
                 bad.append(k)
         b21 = []
         for k in ("scope1", "scope2"):
-            if r[k] != A.get(k):
+            if r[k] != A.get(k) and not _stored_scope_equal(r[k], A.get(k), header["unit"]):
                 (b21 if _bare_scope(r[k], header["unit"]) == A.get(k) else bad).append(k)
         if b21 and not bad:
             add(item, False, f"{'/'.join(b21)} stored without units", "differs (B21)")

@@ -517,17 +517,26 @@ def board_setup(ir: dict[str, Any]) -> dict[str, Any]:
     """The IR header -> an ``etch board apply`` file (org.etch.board-setup, writers' shape: ``*_nm`` lengths).
 
     Carries stackup, rules (kinds with a write path; header gaps stay out) and net classes. Outline and holes go to
-    ``<board>.mcad.json`` (:func:`mcad_exchange`), diff pairs to ``<board>.pairs.json``; layer roles and plane nets
-    have no board-setup field (``pcb.planes.apply``)."""
+    ``<board>.mcad.json`` (:func:`mcad_exchange`), diff pairs to ``<board>.pairs.json``, plane nets to
+    ``<board>.planes.json`` (``pcb.planes.apply``). Rule scopes carry Altium's stored form (bare mil inside
+    ``InRegion``, B21/H171), converted from the IR's unit-suffixed text by the design-plan scope normalizer."""
+    from ..design_plan import _normalize_rule_scope
     from ..etch_board import SCHEMA
     h = ir["header"]
+
+    def stored(text: str, rule: str) -> str:
+        out = _normalize_rule_scope(text, h["unit"])
+        if out is None:
+            raise DesignError("RULE_SCOPE_INVALID", f"rule {rule}: scope {text!r} has no Altium encoding")
+        return out
+
     gaps = {g["address"] for g in h.get("gaps", [])}
     out: dict[str, Any] = {"schema": SCHEMA, "version": "1.0.0", "pcb": f"{ir['board']}.PcbDoc"}
     if h.get("stackup"):
         out["stackup"] = [{"name": L["name"], "copper_thickness_nm": L["copper_thickness_nm"],
                            "dielectric": L["dielectric"]} for L in h["stackup"]["layers"]]
-    out["rules"] = [{"name": r["name"], "kind": r["altium_kind"], "scope1": r.get("scope1", "All"),
-                     "scope2": r.get("scope2", "All"), "priority": r["priority"], "enabled": r["enabled"],
+    out["rules"] = [{"name": r["name"], "kind": r["altium_kind"], "scope1": stored(r.get("scope1", "All"), r["name"]),
+                     "scope2": stored(r.get("scope2", "All"), r["name"]), "priority": r["priority"], "enabled": r["enabled"],
                      "comment": "", "properties": dict(r["constraints"])}
                     for r in h.get("rules", []) if f"header.rules.{r['name']}" not in gaps]
     out["classes"] = [{"kind": "upsert-net-class", "name": c["name"], "members": list(c["nets"])}
@@ -540,7 +549,9 @@ def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
 
     ``<library_name>.desired.json`` per library bundle and ``<board>.links.json`` (component address -> symbol,
     SchLib, footprint, PcbLib, designator). Empty for an IR without Symbol/Footprint objects. A Board with
-    ``sheets()`` adds ``<board>.book.json`` (sheet book); a header adds ``<board>.board.json`` (board setup).
+    ``sheets()`` adds ``<board>.book.json`` (sheet book); a header adds ``<board>.board.json`` (board setup) and,
+    when it declares them, ``<board>.mcad.json`` (outline/holes), ``<board>.pairs.json`` (diff pairs) and
+    ``<board>.planes.json`` (internal plane nets).
     """
     out: dict[str, Any] = {}
     for name, bundle in sorted((ir.get("libraries") or {}).items()):
@@ -558,6 +569,10 @@ def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
             out[f"{ir['board']}.pairs.json"] = {"pairs": [
                 {"name": p["name"], "positive_net": p["positive"], "negative_net": p["negative"], "present": True}
                 for p in ir["header"]["diff_pairs"]]}
+        planes = [{"layer": L["name"], "net_name": L["plane_net"]}
+                  for L in (ir["header"].get("stackup") or {}).get("layers", []) if L.get("plane_net")]
+        if planes:
+            out[f"{ir['board']}.planes.json"] = {"internal_planes": planes}
     return out
 
 
