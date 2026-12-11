@@ -983,6 +983,7 @@ internal static partial class PcbEcoActions
         private readonly IClient _client;
         private readonly List<string> _loaded = new();
         private readonly Dictionary<string, (string? Hash, string? Fingerprint)> _loadRecords = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<object> _routes = new();
 
         /// <summary>Marks sheets whose bytes a rollback restored; the next load of their project reloads them.</summary>
         internal static void MarkStale(IEnumerable<string> paths)
@@ -999,9 +1000,18 @@ internal static partial class PcbEcoActions
                 return Stale.Remove(Path.GetFullPath(path));
         }
 
-        internal SchematicSourcesLoaded(IClient client, EDP.IProject project)
+        /// <param name="client">The Altium client.</param>
+        /// <param name="project">The resolved project whose schematic sheets are loaded.</param>
+        /// <param name="openAtJobStart">ECO-DIRTY1C (main 04:50): the documents open at job start, given only when the
+        /// project was NOT open at job start (so this job's own project open loaded its sheets). A sheet that open
+        /// already loaded, and that was not open at job start, is recorded (disk hash + in-memory fingerprint) right
+        /// after that open, so ClearLoadTransient applies the same rule to it. Null = project open before the job:
+        /// its already-loaded sheets are never recorded (never cleared).</param>
+        internal SchematicSourcesLoaded(IClient client, EDP.IProject project, IReadOnlyCollection<string>? openAtJobStart = null)
         {
             _client = client;
+            ProjectOpenAtJobStart = openAtJobStart is null;
+            var openBeforeJob = new HashSet<string>((openAtJobStart ?? []).Where(value => !string.IsNullOrWhiteSpace(value)).Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
             var refreshed = false;
             for (var index = 0; index < project.DM_LogicalDocumentCount(); index++)
             {
@@ -1029,10 +1039,17 @@ internal static partial class PcbEcoActions
                     }
                     if (openBeforeRefresh is null)
                         _loaded.Add(path);
+                    _routes.Add(new { path = Path.GetFileName(path), route = openBeforeRefresh is null ? "stale-refresh" : "stale-refresh-open-before" });
                     continue;
                 }
                 if (source.DM_DocumentIsLoaded())
+                {
+                    var byJobOpen = openAtJobStart is not null && !openBeforeJob.Contains(Path.GetFullPath(path));
+                    if (byJobOpen)
+                        _loadRecords[Path.GetFullPath(path)] = (DocumentLifecycleCore.TryFileSha256(path), OpenedModifiedDocuments.InMemoryFingerprint(path));
+                    _routes.Add(new { path = Path.GetFileName(path), route = byJobOpen ? "loaded-by-job-project-open" : "already-loaded" });
                     continue;
+                }
                 var openBefore = IClientHelper.GetDocumentByPath(client, path) is not null;
                 var hashBeforeLoad = openBefore ? null : DocumentLifecycleCore.TryFileSha256(path);
                 if (!source.DM_LoadDocument())
@@ -1045,6 +1062,7 @@ internal static partial class PcbEcoActions
                     _loaded.Add(path);
                     _loadRecords[Path.GetFullPath(path)] = (hashBeforeLoad, OpenedModifiedDocuments.InMemoryFingerprint(path));
                 }
+                _routes.Add(new { path = Path.GetFileName(path), route = openBefore ? "loaded-open-before" : "loaded" });
             }
             if (refreshed)
                 ((RT_Workspace.IProject)project).DM_ResetLastCompileTimeForAllDocuments();
@@ -1052,6 +1070,13 @@ internal static partial class PcbEcoActions
 
         /// <summary>Sheets this call loaded (the ones it closes again).</summary>
         internal IReadOnlyList<string> Loaded => _loaded;
+
+        /// <summary>True when the project was registered before the job (its already-loaded sheets are never cleared).</summary>
+        internal bool ProjectOpenAtJobStart { get; }
+
+        /// <summary>ECO-DIRTY1C: the path the loader took per sheet (stale-refresh, stale-refresh-open-before,
+        /// already-loaded, loaded-by-job-project-open, loaded, loaded-open-before), for the reply and the 409 details.</summary>
+        internal object[] Routes => [.. _routes];
 
         /// <summary>ECO-DIRTY1 (SCH-REFRESH-TITLE rule): loading a sheet can set Altium's modified flag without any edit
         /// (live par4 2026-12-11: every sheet of a project whose footprint links a component-links apply had saved).
@@ -1065,7 +1090,10 @@ internal static partial class PcbEcoActions
             foreach (var (path, record) in _loadRecords)
             {
                 if (IClientHelper.GetDocumentByPath(_client, path) is not { } document)
+                {
+                    report.Add(new { path = Path.GetFileName(path), action = "not-open", reason = (string?)null, disk_sha256_at_load = record.Hash, disk_sha256_now = (string?)null, fingerprint_at_load = record.Fingerprint, fingerprint_now = (string?)null });
                     continue;
+                }
                 // Evidence for each loaded sheet: disk hash before the load vs now, in-memory fingerprint right after
                 // the load vs now. The flag is cleared only when all four agree (OpenedModifiedRefusal is null).
                 var hashNow = DocumentLifecycleCore.TryFileSha256(path);

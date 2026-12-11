@@ -704,6 +704,16 @@ internal static class WorkspaceActions
         return (IWorkspace)(object)dxpWorkspace;
     }
 
+    /// <summary>True when a project with this full path is registered in the workspace (ECO-DIRTY1C job-start record).</summary>
+    internal static bool ProjectRegistered(string path)
+    {
+        var workspace = GetWorkspace();
+        for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+            if (IWorkspaceHelper.DM_Projects(workspace, index) is { } candidate && string.Equals(candidate.DM_ProjectFullPath(), path, StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
     internal static IProject ResolveProject(JsonElement parameters)
     {
         var workspace = GetWorkspace();

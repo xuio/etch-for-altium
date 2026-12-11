@@ -4194,7 +4194,13 @@ computes the designators and writes them through the SCH object API; no annotate
   other modified sheet (open before the job, changed on disk or in memory, fingerprint unreadable) stays modified,
   and the clean check still refuses `UNSAVED_DOCUMENT_CHANGES`. The reply lists each loaded sheet in
   `sheet_load_transient` (`path`, `action` = `load-transient-cleared` | `kept-modified` | `not-modified`, `reason`,
-  `disk_sha256_at_load`, `disk_sha256_now`, `fingerprint_at_load`, `fingerprint_now`).
+  `disk_sha256_at_load`, `disk_sha256_now`, `fingerprint_at_load`, `fingerprint_now`; `not-open` when the sheet
+  has no client document). When the project was not open at job start, a sheet the job's own project open
+  already loaded (and that was not open at job start) is recorded right after that open and follows the same
+  rule; in a project open before the job, an already-loaded sheet is never cleared. `sheet_load_routes` lists the
+  loader's path per sheet (`loaded`, `loaded-open-before`, `loaded-by-job-project-open`, `already-loaded`,
+  `stale-refresh`, `stale-refresh-open-before`). The `UNSAVED_DOCUMENT_CHANGES` details are an object: `paths`,
+  `project_open_at_job_start`, `sheet_load_routes`, `sheet_load_transient`.
 - Back-annotation of PCB designators (Update Schematic): `pcb.eco.plan` with `policy: {"default_action":
   "update-source", "allow_kinds": ["eDifference_ComponentDesignator"]}` selects only the designator differences
   (matched by unique ID), then `pcb.eco_from_schematic` performs them through `IDifferenceManager.Action_PerformECOs`,

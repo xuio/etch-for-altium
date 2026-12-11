@@ -144,7 +144,8 @@ internal static class PcbEcoStateActions
         var resources = TransactionResources(freshComparison.Project, projectPath, pcbPath);
         // ECO-DIRTY1: a modified flag the job's own sheet load set (nothing edited) is not an unsaved change.
         var loadTransient = sheets.ClearLoadTransient();
-        RequireClean(client, resources);
+        // ECO-DIRTY1C: a refusal carries the loader's path per sheet and the clear's evidence, so a live 409 shows why.
+        RequireClean(client, resources, sheets, loadTransient);
         JobPhases.Mark("eco.clean_check");
         var backups = PrepareBackups(resources, journalPath);
         var before = ResourceHashes(resources, projectPath);
@@ -292,6 +293,7 @@ internal static class PcbEcoStateActions
                 native_timings_ms = JobPhases.Take(),
                 direction = toSource ? "schematic" : "pcb",
                 sheet_load_transient = loadTransient,
+                sheet_load_routes = sheets.Routes,
                 authority = Authority
             };
         }
@@ -343,8 +345,15 @@ internal static class PcbEcoStateActions
     }
 
     /// <summary>Loads every schematic sheet of the project for this job's compiles (see PcbEcoActions.SchematicSourcesLoaded).</summary>
-    private static PcbEcoActions.SchematicSourcesLoaded LoadSheets(IClient client, string projectPath) =>
-        new(client, WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)));
+    /// <summary>ECO-DIRTY1C (main 04:50): whether the project was open, and which documents were, is recorded before the
+    /// project is resolved; only a project this job opens itself lets the loader record (and later clear) its sheets.</summary>
+    private static PcbEcoActions.SchematicSourcesLoaded LoadSheets(IClient client, string projectPath)
+    {
+        var projectOpenAtJobStart = WorkspaceActions.ProjectRegistered(projectPath);
+        var openAtJobStart = WorkActions.OpenDocumentPaths(client);
+        var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+        return new(client, project, projectOpenAtJobStart ? null : openAtJobStart);
+    }
 
     /// <summary>New differences a back-annotation may leave behind (returned with how many of them are re-keyed):
     /// designator-derived kinds (auto net names, component class members) that Altium can update in the PCB
@@ -518,11 +527,17 @@ internal static class PcbEcoStateActions
         }
         return values.Order(StringComparer.OrdinalIgnoreCase).ToArray();
     }
-    private static void RequireClean(IClient client, IEnumerable<string> resources)
+    private static void RequireClean(IClient client, IEnumerable<string> resources, PcbEcoActions.SchematicSourcesLoaded sheets, object[] loadTransient)
     {
         var dirty = resources.Where(path => IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true).ToArray();
         if (dirty.Length != 0)
-            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "ECO transaction resources contain unsaved changes.", dirty);
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "ECO transaction resources contain unsaved changes.", new
+            {
+                paths = dirty,
+                project_open_at_job_start = sheets.ProjectOpenAtJobStart,
+                sheet_load_routes = sheets.Routes,
+                sheet_load_transient = loadTransient
+            });
     }
     private static BackupEntry[] PrepareBackups(IEnumerable<string> resources, string journalPath)
     {

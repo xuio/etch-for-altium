@@ -26,7 +26,7 @@ def _loaded_class() -> str:
 
 def test_the_eco_sheet_loader_records_hash_before_and_fingerprint_after_its_own_load():
     cls = _loaded_class()
-    load = cls[cls.index("if (source.DM_DocumentIsLoaded())"):cls.index("internal IReadOnlyList<string> Loaded")]
+    load = cls[cls.index("var openBefore = IClientHelper.GetDocumentByPath(client, path) is not null;"):cls.index("internal IReadOnlyList<string> Loaded")]
     assert load.index("DocumentLifecycleCore.TryFileSha256(path)") < load.index("source.DM_LoadDocument()")
     assert load.index("source.DM_LoadDocument()") < load.index("OpenedModifiedDocuments.InMemoryFingerprint(path)")
     # only sheets this call loaded itself are recorded (an already-open sheet is never cleared)
@@ -51,16 +51,16 @@ def test_eco_apply_clears_the_load_transient_after_compare_and_before_the_clean_
     apply = state[state.index("internal static object Apply("):state.index("private static NativeComparison Compare(")]
     clear = apply.index("sheets.ClearLoadTransient()")
     assert apply.index("using var sheets = LoadSheets(") < apply.index("freshComparison = Compare(client,") < clear
-    assert clear < apply.index("RequireClean(client, resources);")
+    assert clear < apply.index("RequireClean(client, resources, sheets, loadTransient);")
     assert "sheet_load_transient = loadTransient" in apply
 
 
 def test_the_load_transient_report_carries_the_disk_and_in_memory_evidence_per_sheet():
     clear = _loaded_class()
     clear = clear[clear.index("internal object[] ClearLoadTransient()"):]
-    assert '"not-modified"' in clear
+    assert '"not-modified"' in clear and '"not-open"' in clear
     for field in ("disk_sha256_at_load", "disk_sha256_now", "fingerprint_at_load", "fingerprint_now"):
-        assert clear.count(f"{field} = ") == 2, field
+        assert clear.count(f"{field} = ") == 3, field  # not-open, not-modified, cleared/kept
     # The rule sees exactly the values the reply reports.
     assert "OpenedModifiedRefusal(false, false, record.Hash, hashNow, record.Fingerprint, fingerprintNow)" in clear
 
@@ -80,3 +80,35 @@ def test_the_eco_clear_refuses_a_sheet_whose_memory_or_disk_differs_from_its_loa
     result = json.loads(subprocess.check_output(["dotnet", str(CLI), "lifecycle-opened-modified", "--input", str(path)], text=True))
     assert result["refusal"] == refusal
     assert result["close_without_saving"] is (refusal is None)
+
+
+def test_eco_apply_records_the_project_and_open_documents_before_it_resolves_the_project():
+    """ECO-DIRTY1C (main 04:50): the job-start state is taken before the job's own project open."""
+    state = (PLUGIN / "PcbEcoStateActions.cs").read_text()
+    load = state[state.index("private static PcbEcoActions.SchematicSourcesLoaded LoadSheets"):]
+    load = load[:load.index("\n    }\n")]
+    assert load.index("WorkspaceActions.ProjectRegistered(projectPath)") < load.index("WorkspaceActions.ResolveProject(")
+    assert load.index("WorkActions.OpenDocumentPaths(client)") < load.index("WorkspaceActions.ResolveProject(")
+    assert "projectOpenAtJobStart ? null : openAtJobStart" in load
+
+
+def test_only_a_project_this_job_opened_lets_the_loader_record_its_already_loaded_sheets():
+    cls = _loaded_class()
+    branch = cls[cls.index("if (source.DM_DocumentIsLoaded())"):cls.index("var openBefore = IClientHelper.GetDocumentByPath(client, path) is not null;")]
+    # Null openAtJobStart = project open before the job: nothing recorded, so nothing cleared.
+    assert "openAtJobStart is not null && !openBeforeJob.Contains(Path.GetFullPath(path))" in branch
+    assert branch.index("if (byJobOpen)") < branch.index("_loadRecords[")
+    assert "DocumentLifecycleCore.TryFileSha256(path), OpenedModifiedDocuments.InMemoryFingerprint(path)" in branch
+    assert '"loaded-by-job-project-open"' in branch and '"already-loaded"' in branch
+
+
+def test_the_eco_clean_refusal_carries_the_loader_routes_and_the_clear_evidence():
+    state = (PLUGIN / "PcbEcoStateActions.cs").read_text()
+    clean = state[state.index("private static void RequireClean("):]
+    clean = clean[:clean.index("\n    }\n")]
+    for field in ("paths = dirty", "project_open_at_job_start = sheets.ProjectOpenAtJobStart", "sheet_load_routes = sheets.Routes", "sheet_load_transient = loadTransient"):
+        assert field in clean
+    assert "RequireClean(client, resources, sheets, loadTransient);" in state
+    assert "sheet_load_routes = sheets.Routes," in state[state.index("sheet_load_transient = loadTransient,"):]
+    for route in ('"stale-refresh"', '"stale-refresh-open-before"', '"loaded"', '"loaded-open-before"'):
+        assert route in _loaded_class()
