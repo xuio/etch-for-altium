@@ -1,5 +1,6 @@
-"""etch-default 1.3.0 pad shape (footprint.pad_shape): rounded lands on leaded and QFN/DFN signal pins, the exposed
-pad rectangular; the IPC batch post-step and the footprint lint (docs/DRAWING-PROFILE.md)."""
+"""etch-default 1.4.0 pad shape (footprint.pad_shape, owner H196): rounded lands only on IC lead families and QFN/DFN
+signal pins, every other SMD package rectangular, the exposed pad rectangular; the IPC batch post-step and the
+footprint lint (docs/DRAWING-PROFILE.md)."""
 import json
 
 from etch_for_altium import drawing_profile as dp
@@ -9,7 +10,7 @@ from etch_for_altium.library_form import expand
 
 
 def _pad(designator, x, y, w, h, shape="rectangular", **extra):
-    return {"kind": "pad", "designator": designator, "layer": "Top Layer", "x": f"{x}mm", "y": f"{y}mm",
+    return {"kind": "pad", "designator": designator, "layer": "Top Layer", "x": f"{round(x, 4)}mm", "y": f"{round(y, 4)}mm",
             "x_size": f"{w}mm", "y_size": f"{h}mm", "shape": shape, **extra}
 
 
@@ -34,19 +35,19 @@ HDR = _footprint("SIP254P1X2", [_pad("1", 0, 0, 1.7, 1.7, layer="Multi-Layer", h
 
 def test_profile_carries_the_pad_shape_rule_and_ipc_first_model_priority():
     profile = dp.load("etch-default")
-    assert profile.data["version"] == "1.3.0"
+    assert profile.data["version"] == "1.4.0"
     rule = profile.get("footprint.pad_shape")
     assert rule["shape"] == "rounded" and rule["exposed_pad"] == "rectangular" and rule["min_corner_radius_percent"] == 100
     assert profile.get("model3d.source_priority")[0] == "altium_ipc_generator"
 
 
 def test_family_from_the_ipc_name_prefix():
-    assert pad_convention.family("SOIC127P600X175-8N") == "leaded"
-    assert pad_convention.family("QFP50P900X900X160-48N") == "leaded"
-    assert pad_convention.family("SOT95P280X145-5N") == "leaded"
-    assert pad_convention.family("SON220P320X250X100-4N") == "no_lead"
-    assert pad_convention.family("QFN50P300X300X80-17N") == "no_lead"
-    assert pad_convention.family("RESC1608X55N") is None
+    assert pad_convention.family("SOIC127P600X175-8N") == "rounded"
+    assert pad_convention.family("QFP50P900X900X160-48N") == "rounded"
+    assert pad_convention.family("SOT95P280X145-5N") == "rectangular"
+    assert pad_convention.family("SON220P320X250X100-4N") == "rounded"
+    assert pad_convention.family("QFN50P300X300X80-17N") == "rounded"
+    assert pad_convention.family("RESC1608X55N") == "rectangular"
     assert pad_convention.family("BGA196C100P14X14_1500X1500X155N") is None
 
 
@@ -56,7 +57,7 @@ def test_apply_rounds_signal_pins_and_keeps_the_exposed_pad_and_other_families()
     assert all(shapes["QFN50P300X300X80-17N"][str(i)] == "rounded" for i in range(1, 17))
     assert shapes["QFN50P300X300X80-17N"]["17"] == "rectangular"           # exposed pad
     assert set(shapes["SOIC127P600X175-8N"].values()) == {"rounded"}
-    assert set(shapes["RESC1608X55N"].values()) == {"rectangular"}           # chip passives are not governed
+    assert set(shapes["RESC1608X55N"].values()) == {"rectangular"}           # chip passives: rectangular
     assert shapes["SIP254P1X2"] == {"1": "rectangular", "2": "rounded"}      # through-hole untouched
     assert len(changes) == 16 + 8
     again, more = pad_convention.apply_to_bundle(desired)
@@ -128,3 +129,121 @@ def test_ipc_applies_the_profile_pad_shape_after_download(tmp_path, monkeypatch)
     wizard = etch_ops.ipc(Bridge(), object(), ["C:\\w\\q.csv"], destination=tmp_path / "w", per_footprint=False,
                           no_3d=False, log=lambda line: None, poll_s=0, pad_shape="wizard")
     assert "pads_rounded" not in wizard["libraries"][0]
+
+
+# etch-default 1.4.0 (owner H196): rounded only for IC lead families, every other SMD package rectangular, unknown
+# names by land aspect ratio (footprint.pad_shape.rounded_name_prefixes / rectangular_name_prefixes / aspect_ratio_fallback).
+def _five(name, shape, pitch=0.95, span=2.5, w=1.0, h=0.6):
+    return _footprint(name, [_pad("1", -span / 2, pitch, w, h, shape), _pad("2", -span / 2, 0, w, h, shape),
+                             _pad("3", -span / 2, -pitch, w, h, shape), _pad("4", span / 2, -pitch, w, h, shape),
+                             _pad("5", span / 2, pitch, w, h, shape)])
+
+
+SOT23_5 = _five("SOT95P280X145-5N", "rounded")
+SC70_5 = _five("SOT65P210X110-5N", "rounded", pitch=0.65, span=2.0)
+SOD123 = _footprint("SOD3716X135N", [_pad("1", -1.6, 0, 0.9, 1.2, "rounded"), _pad("2", 1.6, 0, 0.9, 1.2, "rounded")])
+SOT223 = _footprint("SOT230P700X180-4N", [_pad(str(i + 1), -2.3 + 2.3 * i, -3.15, 0.95, 2.15, "rounded") for i in range(3)]
+                    + [_pad("4", 0, 3.15, 3.25, 2.15, "rounded")])
+DPAK = _footprint("TO252P1000X230-3N", [_pad("1", -2.28, -4.2, 1.1, 2.0, "rounded"), _pad("3", 2.28, -4.2, 1.1, 2.0, "rounded"),
+                                        _pad("2", 0, 2.0, 6.0, 6.4, "rounded")])
+CAP = _footprint("CAPC1005X55N", [_pad("1", -0.48, 0, 0.56, 0.62, "rounded"), _pad("2", 0.48, 0, 0.56, 0.62, "rounded")])
+TSSOP = _footprint("TSSOP65P640X120-14N", [_pad(str(i + 1), -2.9 if i < 7 else 2.9, 1.95 - 0.65 * (i % 7), 1.5, 0.45)
+                                           for i in range(14)])
+LQFP = _footprint("LQFP50P900X900X160-48N", [_pad(str(i + 1), -4.2, 2.75 - 0.5 * (i % 12), 1.5, 0.3) for i in range(48)])
+LONG = _five("ACME-SENSOR-5", "rectangular", w=1.5, h=0.3)        # unknown name, aspect 5.0 -> rounded
+SQUAT = _five("ACME-SENSOR-6", "rounded", w=1.0, h=0.8)           # unknown name, aspect 1.25 -> rectangular
+BGA = _footprint("BGA4C50P2X2_100X100X50N", [_pad(str(i + 1), 0.25 * (i % 2), 0.25 * (i // 2), 0.25, 0.25, "rounded")
+                                              for i in range(4)])
+
+
+def _shapes(bundle):
+    return {r["name"]: {p["designator"]: p["shape"] for p in r["spec"]["primitives"]} for r in bundle["resources"]}
+
+
+def test_profile_carries_the_family_lists_and_the_aspect_ratio_fallback():
+    rule = dp.load("etch-default").get("footprint.pad_shape")
+    assert "rectangular_small" not in rule and "leaded_name_prefixes" not in rule
+    assert {"SOIC", "TSSOP", "LQFP", "QFN", "DFN", "PLCC", "SOJ"} <= set(rule["rounded_name_prefixes"])
+    assert {"SOT", "SC70", "SC88", "SC89", "SOD", "TO252", "TO263", "DPAK", "D2PAK", "SOTFL", "SODFL", "CFP",
+            "RESC", "CAPC", "INDC", "DIOC", "LEDC", "CAPCP"} <= set(rule["rectangular_name_prefixes"])
+    assert rule["aspect_ratio_fallback"]["min_length_to_width"] == 2.5 and rule["aspect_ratio_fallback"]["enabled"]
+
+
+def test_family_by_name_then_aspect_ratio():
+    for name in ("SOT95P280X145-5N", "SOT65P210X110-5N", "SOT230P700X180-4N", "SOT150P450X160-3N", "TO252P1000X230-3N",
+                 "TO263P1524X465-3N", "SOD3716X135N", "SOD2513X100N", "CAPC1005X55N", "RESC1608X55N", "CAPCP3528X210N",
+                 "SC70-5", "SOTFL95P240X90-3N", "DPAK", "D2PAK"):
+        assert pad_convention.family(name) == "rectangular", name
+    for name in ("SOIC127P600X175-8N", "TSSOP65P640X120-14N", "LQFP50P900X900X160-48N", "QFN50P300X300X80-17N",
+                 "SON50P300X300X80-9N", "PLCC127P990X990X457-28N"):
+        assert pad_convention.family(name) == "rounded", name
+    long_pads = expand(_bundle(LONG))["resources"][0]["spec"]["primitives"]
+    squat_pads = expand(_bundle(SQUAT))["resources"][0]["spec"]["primitives"]
+    assert pad_convention.family("ACME-SENSOR-5", pads=long_pads) == "rounded"
+    assert pad_convention.family("ACME-SENSOR-6", pads=squat_pads) == "rectangular"
+    assert pad_convention.family("ACME-SENSOR-5") is None                       # no lands, no decision
+    bga_pads = expand(_bundle(BGA))["resources"][0]["spec"]["primitives"]
+    assert pad_convention.family("BGA4C50P2X2_100X100X50N", pads=bga_pads) is None
+
+
+def test_apply_both_ways_and_idempotent():
+    desired, changes = pad_convention.apply_to_bundle(_bundle(SOT23_5, SC70_5, SOT223, DPAK, SOD123, CAP, SOIC, TSSOP,
+                                                              LQFP, QFN, LONG, SQUAT, BGA, HDR))
+    shapes = _shapes(desired)
+    for name in ("SOT95P280X145-5N", "SOT65P210X110-5N", "SOT230P700X180-4N", "TO252P1000X230-3N", "SOD3716X135N",
+                 "CAPC1005X55N", "ACME-SENSOR-6"):
+        assert set(shapes[name].values()) == {"rectangular"}, name
+    for name in ("SOIC127P600X175-8N", "TSSOP65P640X120-14N", "LQFP50P900X900X160-48N", "ACME-SENSOR-5"):
+        assert set(shapes[name].values()) == {"rounded"}, name
+    assert all(shapes["QFN50P300X300X80-17N"][str(i)] == "rounded" for i in range(1, 17))
+    assert shapes["QFN50P300X300X80-17N"]["17"] == "rectangular"               # exposed pad
+    assert set(shapes["BGA4C50P2X2_100X100X50N"].values()) == {"rounded"}       # BGA untouched
+    assert shapes["SIP254P1X2"] == {"1": "rectangular", "2": "rounded"}         # through-hole untouched
+    squared = [c for c in changes if c["to"] == "rectangular"]
+    assert len(squared) == 5 + 5 + 4 + 3 + 2 + 2 + 5 and {c["from"] for c in squared} == {"rounded"}
+    total = pad_convention.summary(changes)
+    assert total["pads_rectangular"] == 26 and total["pads_rounded"] == 8 + 14 + 48 + 16 + 5
+    again, more = pad_convention.apply_to_bundle(desired)
+    assert more == [] and again == desired
+
+
+def test_lint_both_ways():
+    report = lint_footprint_bundle(_bundle(SOT23_5, SC70_5, SOT223, DPAK, SOD123, CAP, SQUAT, LONG, TSSOP, BGA))
+    flagged = {f["footprint"] for f in report["findings"] if f["rule"] == "pad_shape"}
+    assert flagged == {"SOT95P280X145-5N", "SOT65P210X110-5N", "SOT230P700X180-4N", "TO252P1000X230-3N",
+                       "SOD3716X135N", "CAPC1005X55N", "ACME-SENSOR-6", "ACME-SENSOR-5", "TSSOP65P640X120-14N"}
+    fixed, _ = pad_convention.apply_to_bundle(_bundle(SOT23_5, SC70_5, SOT223, DPAK, SOD123, CAP, SQUAT, LONG, TSSOP, BGA))
+    assert not [f for f in lint_footprint_bundle(fixed)["findings"] if f["rule"] == "pad_shape"]
+
+
+def test_exempt_footprint_and_fallback_off(tmp_path):
+    path = tmp_path / "house.json"
+    path.write_text(json.dumps({"schema": dp.SCHEMA, "version": "1.4.0", "name": "house", "extends": "etch-default",
+                                "footprint": {"pad_shape": {"exempt_footprints": [
+                                    {"target": "SOT95P280X145-5N", "rule": "footprint.pad_shape", "value": "rounded",
+                                     "reason": "house stencil"}]}}}))
+    _, changes = pad_convention.apply_to_bundle(_bundle(SOT23_5, SC70_5), dp.load(path))
+    assert {c["footprint"] for c in changes} == {"SOT65P210X110-5N"}
+    off = tmp_path / "off.json"
+    off.write_text(json.dumps({"schema": dp.SCHEMA, "version": "1.4.0", "name": "off", "extends": "etch-default",
+                               "footprint": {"pad_shape": {"aspect_ratio_fallback": {"enabled": False}}}}))
+    _, changes = pad_convention.apply_to_bundle(_bundle(LONG, SQUAT), dp.load(off))
+    assert changes == []
+
+
+USB_C = _five("USB_C_RECEPT_TOP_16P", "rectangular", w=1.5, h=0.3)  # connector: long lands, aspect 5.0
+
+
+def test_connectors_are_ungoverned_by_lint_and_apply():
+    # main ruling 00:36: connector pads stay as the vendor/wizard made them; the aspect fallback skips them
+    rule = dp.load("etch-default").get("footprint.pad_shape")
+    assert {"BGA", "USB", "CONN", "HDR", "JST"} <= set(rule["ungoverned_name_prefixes"])
+    pads = expand(_bundle(USB_C))["resources"][0]["spec"]["primitives"]
+    assert pad_convention.family("USB_C_RECEPT_TOP_16P", pads=pads) is None
+    for name in ("CONN_2X5_P1.27", "HDR1X4_P254", "JST_PH_S2B"):
+        assert pad_convention.family(name, pads=pads) is None, name
+    desired, changes = pad_convention.apply_to_bundle(_bundle(USB_C, LONG))
+    assert set(_shapes(desired)["USB_C_RECEPT_TOP_16P"].values()) == {"rectangular"}
+    assert {c["footprint"] for c in changes} == {"ACME-SENSOR-5"}               # non-connector fallback still applies
+    report = lint_footprint_bundle(_bundle(USB_C))
+    assert not [f for f in report["findings"] if f["rule"] == "pad_shape"]

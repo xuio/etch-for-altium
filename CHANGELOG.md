@@ -715,6 +715,16 @@ which always share one version number.
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
 ### Changed
+- Drawing profile etch-default 1.4.0, pad shape by family (owner H196): rounded lands only on IC lead families
+  (SOIC/SOP/SSOP/TSSOP/MSOP/QSOP/SOJ, QFP, PLCC) and on QFN/DFN/SON/LCC signal pins; every other SMD package gets
+  rectangular lands (SOT incl. SOT-89/SOT-223, SC70/SC88/SC89, SOD incl. SOD-123, DPAK/D2PAK, CFP, chip and molded
+  passives). New keys `footprint.pad_shape.rounded_name_prefixes`, `rectangular_name_prefixes` (longest prefix wins),
+  `ungoverned_name_prefixes` (BGA and connectors: USB, CONN, HDR, JST, DF40, TRS; pads left as the vendor made them) and `aspect_ratio_fallback` (`min_length_to_width` 2.5: a footprint whose name
+  matches no list gets rounded lands when its median signal land length / width is >= 2.5, else rectangular); they
+  replace `leaded_name_prefixes`, `no_lead_name_prefixes` and the H194 `rectangular_small` class. `etch lint`
+  (`pad_shape`) flags wrong shapes both ways and `etch library ipc --pad-shape profile` rewrites both ways (summary
+  `pads_rectangular` next to `pads_rounded`); the exposed pad stays rectangular, BGAs and through-hole pads are not
+  governed, `exempt_footprints` still applies.
 - Replies state their units (H170 U7A): `pcb.query` and MCP `etch_spatial` replies add a top-level
   `board_unit` (`mm`/`mil`) and an integer `<base>_nm` next to every `<base>_mm` (`pcb.copper.inspect`: `board_unit`); `library.inspect` on a
   PcbLib adds `<base>_nm` next to every `<base>_internal` plus `internal_unit: "altium_coord"`. Existing fields
