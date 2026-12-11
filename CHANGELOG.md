@@ -24,6 +24,11 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- Build: the .NET SDK is pinned where byte identity matters, not repo-wide (no `global.json`; normal and gate builds
+  keep any .NET 8+ SDK): `scripts/check_deterministic_build.sh` and `windows/build-plugin.ps1 -Release` select SDK
+  8.0.424 explicitly (`ETCH_SDK_ROOT` / `-Dotnet`), print it and fail clearly without it; every build prints
+  `ETCH_BUILD_SDK:` and stamps the SDK (`worker.build.sdk`). A Mac and a VM build of the same commit on that SDK give
+  byte-identical Etch.Worker.dll and Etch.Plugin.dll (DET-BUILD6, DET-BUILD7).
 - Removing an internal plane layer is now refused with `LAYER_REMOVE_PLANE_UNSUPPORTED` (plan blocker in
   `design.pcb.plan`, 409 in `pcb.stackup.apply` / `design.pcb.apply`; fix: remove it in Altium's Layer Stack
   Manager): live, the removal never survived save + reopen. The `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` warning and
