@@ -535,3 +535,76 @@ def test_mask_expansion_rule_tents_vias_and_flag_wins(tmp_path):
     pri = _mask_rul(tmp_path, _mask_rec("SME", "0mil", priority=2), _mask_rec("ViaSME", "0.2mm", s1="IsVia"))
     (row,) = sl(copper_check.check_files([cp], [xp], top=50, rules=pri))
     assert row["measured_mm"] == pytest.approx(0.1, abs=1e-4)
+
+
+SHAPE_COLS = ["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm",
+              "hole_rotation_deg", "plated", "hole_shape", "corner_radius_mm", "layers"]
+
+
+def _shape_pad(ref, net, x, y, size=0.5, layer=TOP, corner=None, layers=None, hole=None):
+    return [ref, net, x, y, layer, size, size, 0, "rect", hole, None, None, True if hole else None,
+            "round" if hole else None, corner, layers]
+
+
+def _slivers(v):
+    return [r for r in v["top"] if r["class"] == "MinimumSolderMaskSliver"]
+
+
+def test_rounded_corner_pads_open_no_sliver_at_the_corner(tmp_path):
+    """OFFCHK2A: two QFN-like 0.5 mm pads corner to corner (0.15 mm along each axis): as plain rects the 0.212 mm
+    corner web is a sliver; with corner_radius_mm 0.15 the rounded corners are 0.336 mm apart. Mask expansion 0.05 mm
+    per side: webs 0.112 mm (sharp) and 0.236 mm (rounded), so the sliver limit is 0.2 mm (the 0.254 default would
+    rightly flag the rounded web too)."""
+    nets = {"A": [tr((0, 0), (0, 2))], "B": [tr((0.65, 0.65), (2, 0.65))]}
+    sharp = [_shape_pad("U1.1", "A", 0, 0), _shape_pad("U1.2", "B", 0.65, 0.65)]
+    cp, xp = write(tmp_path, nets, [], mask={"via_expansion": 0.05, "sliver": 0.2})
+    _ctx_extra(xp, pads={"columns": SHAPE_COLS, "rows": sharp})
+    # pad/pad slivers are non-blocking (H177: blocking only with a foreign via), so they are counted, not in "top"
+    assert copper_check.check_files([cp], [xp], top=50)["counts"] == {"MinimumSolderMaskSliver": 1}
+    _ctx_extra(xp, pads={"columns": SHAPE_COLS, "rows": [r[:14] + [0.15, None] for r in sharp]})
+    v = copper_check.check_files([cp], [xp], top=50)
+    assert _slivers(v) == [] and v["counts"] == {}
+    item = copper_check._pad("U1.1", "A", TOP, 0, 0, 500_000, 500_000, "rect", 150_000)
+    assert item["shape"] == "roundrect" and item["r"] == 150_000 and item["core"][1] == (-100_000, -100_000, 100_000, 100_000)
+
+
+def test_per_layer_pad_shapes_are_judged_per_layer(tmp_path):
+    """OFFCHK2A: a through-hole pad 1.6 mm on top but 0.8 mm on the bottom (layers column) next to a foreign bottom
+    track 0.6 mm from its centre: no Clearance row on the bottom (the top size would overlap it); the bottom item is
+    the same pad for connectivity (no UnRoutedNet); a removed bottom layer is no copper at all."""
+    nets = {"A": [tr((0, 0), (3, 0))], "B": [tr((0.6 + 0.1, -2), (0.6 + 0.1, 2), layer=BOT)]}
+    pads = [_shape_pad("J1.1", "A", 0, 0, size=1.6, layer="Multi-Layer", hole=0.5,
+                       layers=[[BOT, 0.8, 0.8, "round", None, False]]),
+            _shape_pad("J1.2", "A", 3, 0)]
+    cp, xp = write(tmp_path, nets, [])
+    _ctx_extra(xp, pads={"columns": SHAPE_COLS, "rows": pads})
+    v = copper_check.check_files([cp], [xp], top=50)
+    assert v["counts"] == {} and v["checked"]["pads"] == 2  # the reply carries stats as "checked"
+    full = [p[:15] + [None] for p in pads]
+    _ctx_extra(xp, pads={"columns": SHAPE_COLS, "rows": full})
+    assert "ShortCircuit" in copper_check.check_files([cp], [xp], top=50)["counts"]
+    gone = [pads[0][:15] + [[[BOT, 1.6, 1.6, "rect", None, True]]], pads[1]]
+    _ctx_extra(xp, pads={"columns": SHAPE_COLS, "rows": gone})
+    assert copper_check.check_files([cp], [xp], top=50)["counts"] == {}
+
+
+def test_boxed_pad_gives_no_sliver_and_is_counted(tmp_path):
+    """OFFCHK2A: a pad known only as a Multi-Layer obstacle box 0.15 mm from a pad of another net (a sliver as copper)
+    gives no MinimumSolderMaskSliver row; coverage.boxed counts the pad and the skipped pair."""
+    cp, xp = write(tmp_path, {"A": [tr((0, 0), (5, 0))]}, [pad("A1", "A", 0, 0), pad("A2", "A", 5, 0)])
+    _ctx_extra(xp, obstacles={"columns": ["kind", "net", "layer", "l", "b", "r", "t", "ref"], "rows": [
+        ["pad", "GND", "Multi-Layer", 0.45, -0.3, 1.05, 0.3, "X1.5"]]})
+    v = copper_check.check_files([cp], [xp], top=50)
+    assert _slivers(v) == []
+    assert v["coverage"]["boxed"]["pads"] == 1 and v["coverage"]["boxed"]["sliver_pairs_skipped"] >= 1
+
+
+def test_routing_context_lists_area_pads_with_shape_columns():
+    """OFFCHK2A (source): the pads block lists every pad overlapping the obstacle area and carries corner_radius_mm +
+    layers from PcbCopperActions.Pad (per-layer ShapeOnLayer/XSizeOnLayer/IsPadRemoved/CRPercentageOnLayer)."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    src = (root / "PcbRoutingPathActions.cs").read_text()
+    assert '"hole_shape", "corner_radius_mm", "layers"]' in src
+    assert "Overlaps(Box(p.Native), absArea, 0)" in src and "PcbCopperActions.Pad(board, p.Native, stack)" in src
+    assert "internal static JsonObject Pad(" in (root / "PcbCopperActions.cs").read_text()

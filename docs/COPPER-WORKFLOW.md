@@ -221,10 +221,14 @@ obstacle rows are bounding boxes: an obstacle pad takes the row's `shape`, else 
 footprint, else round for a square no-net drilled pad (an NPTH hole); two obstacle rows with one name (`X1.NP`) become
 `X1.NP#1`/`X1.NP#2`. A box is the pad's copper only for a single-layer pad whose shape is known (the row's `shape` or a
 same-size sibling); a Multi-Layer box (through-hole pad, NPTH hole) spans all layers and is larger than the copper. Such
-box-only pads give no Clearance and no ShortCircuit rows (a box touching a foreign track is not a short: native DRC
-judges the real pad); the reply's `notes` names them (`Clearance/ShortCircuit: N pads known only as obstacle bounding
+box-only pads give no Clearance, ShortCircuit or MinimumSolderMaskSliver rows (a box touching a foreign track is not a
+short: native DRC judges the real pad); `coverage.boxed` counts them (`pads`, `sliver_pairs_skipped`) and the reply's `notes` names them (`Clearance/ShortCircuit: N pads known only as obstacle bounding
 boxes ... not judged: X3.7, X3.NP#1, ...`). A truncated context reply (`paging.truncated`) adds a note: its pads block
-can be empty. Pull them into the pads block (`component`) to judge them. A context may carry `"rule_enabled": {"ViasUnderSMD": false}` (class names): rows of a disabled
+can be empty. Pull them into the pads block (`component`) to judge them. A context with `obstacles` lists every pad
+whose box overlaps the obstacle area in its pads block too (any net), so these pads are judged by their shape: the
+pads block carries `corner_radius_mm` (rounded rectangle of the top layer: the rect shrunk by the radius, plus the
+radius) and `layers` (null, or `[layer, size_x, size_y, shape, corner_radius_mm, removed]` for each copper layer whose
+pad differs from the top columns: that layer is judged with its own shape, a removed layer has no copper). A context may carry `"rule_enabled": {"ViasUnderSMD": false}` (class names): rows of a disabled
 class are dropped and the reply lists them under `disabled_classes`; without it every class is checked.
 
 Board rules (DRC-1, owner H183): `--rules FILE.RUL` (a `pcb.rules.export` file) judges with the board's own rules

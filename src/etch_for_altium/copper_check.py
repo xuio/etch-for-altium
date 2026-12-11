@@ -171,9 +171,11 @@ def _context(values: list[Any]) -> dict[str, Any]:
                 out["layer_ids"][row["name"]] = row["layer_id"]
         for row in _rows(value.get("pads")):
             sx, sy = _mm(row["size_x"]), _mm(row["size_y"]); x, y = _mm(row["x"]), _mm(row["y"])
-            out["pads"][row["pad"]] = _pad(row["pad"], row.get("net"), row["layer"], x, y, sx, sy, row.get("shape"))
+            corner = _mm(row["corner_radius_mm"]) if row.get("corner_radius_mm") else 0
+            out["pads"][row["pad"]] = _pad(row["pad"], row.get("net"), row["layer"], x, y, sx, sy, row.get("shape"), corner)
             if "hole_mm" in row and row["layer"] == "Multi-Layer" and row["hole_mm"]:
                 out["pads"][row["pad"]]["drill"] = _pad_hole(row, x, y)
+            _pad_layers(out["pads"], row, x, y)
         sizes = {(ref.split(".")[0], p["size"]): p["shape"] for ref, p in out["pads"].items()}
         obstacles = [row for row in _rows(value.get("obstacles")) if row.get("kind") == "pad"]
         seen: dict[str, int] = {}
@@ -254,10 +256,29 @@ def _box_is_copper(row, ref, sx, sy, sizes):
     return bool(row.get("shape") or sizes.get((comp, (sx, sy))) or sizes.get((comp, (sy, sx))))
 
 
-def _pad(ref, net, layer, x, y, sx, sy, shape):
+def _pad_layers(pads, row, x, y):
+    """OFFCHK2A: a pad row's `layers` column lists the copper layers whose pad differs from the top columns
+    ([layer, size_x, size_y, shape, corner_radius_mm, removed]): the base item leaves those layers out ("except") and each
+    differing layer that has copper gets its own item (same label, no drill; joined to the base pad for connectivity)."""
+    ref = row["pad"]; base = pads[ref]
+    for entry in row.get("layers") or ():
+        layer, sx, sy, shape, corner, removed = entry
+        base.setdefault("except", set()).add(layer)
+        if removed:
+            continue
+        item = _pad(ref, row.get("net"), layer, x, y, _mm(sx), _mm(sy), shape, _mm(corner) if corner else 0)
+        item["smd"] = base["smd"]; item["part_of"] = ref
+        pads[f"{ref}@{layer}"] = item
+
+
+def _pad(ref, net, layer, x, y, sx, sy, shape, corner=0):
     if shape in ("round", "oval", "rounded") :  # board-frame sizes: a stadium along the long side
         r = min(sx, sy) / 2; dx = max(0, sx - sy) // 2; dy = max(0, sy - sx) // 2
         core = ("seg", (x - dx, y - dy), (x + dx, y + dy))
+    elif corner and corner > 0:  # OFFCHK2A roundrect: the rect shrunk by the corner radius, plus r = corner
+        r = float(min(corner, min(sx, sy) // 2)); k = int(r)
+        core = ("rect", (x - sx // 2 + k, y - sy // 2 + k, x + sx // 2 - k, y + sy // 2 - k))
+        shape = "roundrect"
     else:
         r = 0.0; core = ("rect", (x - sx // 2, y - sy // 2, x + sx // 2, y + sy // 2))
     return {"kind": "pad", "net": net, "layer": layer, "core": core, "r": r, "label": ref, "smd": layer != "Multi-Layer",
@@ -315,7 +336,8 @@ def _span(layers, start, stop):
 def _layers_of(item, layers):
     if "layers" in item:
         return item["layers"]
-    return frozenset(layers) if item["layer"] == "Multi-Layer" else frozenset((item["layer"],))
+    own = frozenset(layers) if item["layer"] == "Multi-Layer" else frozenset((item["layer"],))
+    return own - item["except"] if "except" in item else own
 
 
 def _bbox(item):
@@ -418,8 +440,13 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                 rules["mask_sliver_nm"] + 2 * max([rules["mask_expansion_nm"], rules["via_mask_expansion_nm"]]
                                                   + [x["mask_rule"][0] for x in allx if "mask_rule" in x])])
     edges: dict[str, list[tuple[int, int]]] = {}
+    at_index = {(x["label"], x.get("part_of")): k for k, x in enumerate(allx) if x["kind"] == "pad"}
+    for k, x in enumerate(allx):  # OFFCHK2A: a pad's per-layer item is the same pad (one copper object through the hole)
+        if x.get("part_of") and x["net"] and (x["part_of"], None) in at_index:
+            edges.setdefault(x["net"], []).append((at_index[(x["part_of"], None)], k))
     n_pairs = 0
     boxed: set[str] = set()
+    sliver_boxed = 0
     for i, j in _near_pairs(allx, reach):
         a, b = allx[i], allx[j]
         both_pads = a["kind"] == "pad" and b["kind"] == "pad"
@@ -470,7 +497,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             if need is not None and hg < need:
                 rows.append(_row("HoleToHoleClearance", [a["net"], b["net"]], [a["label"], b["label"]],
                                  ((ax + bx) / 2, (ay + by) / 2), hg, need, **_named(r)))
-        if "via" in (a["kind"], b["kind"]) or both_pads:  # native checks pad/pad mask slivers too
+        if ("via" in (a["kind"], b["kind"]) or both_pads) and (a.get("boxed") or b.get("boxed")):
+            # OFFCHK2A: a bounding box is not the pad's mask opening either: no sliver row from it (coverage.boxed)
+            boxed.update(x["label"] for x in (a, b) if x.get("boxed")); sliver_boxed += 1
+        elif "via" in (a["kind"], b["kind"]) or both_pads:  # native checks pad/pad mask slivers too
             r = pick("MinimumSolderMaskSliver", a, b) if pick else None
             if pick is None:
                 rows += _sliver(a, b, layers, rules, tented)
@@ -493,7 +523,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                    pair_total)
     disabled = sorted(c for c, on in ctx["enabled"].items() if on is False and c in CLASSES)
     rows = [r for r in rows if r["class"] not in disabled]  # the native rule is off: no rows (context rule_enabled)
-    stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": len(pads), "pairs_measured": n_pairs}
+    stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": sum(1 for p in pads if not p.get("part_of")),
+             "pairs_measured": n_pairs}
     notes = list(ctx["notes"])
     holeless = sorted(p["label"] for p in pads if p["layer"] == "Multi-Layer" and "drill" not in p)
     if holeless:
@@ -509,6 +540,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         drc_rules.defaults_coverage(c for c in CLASSES if c not in RULE_ONLY)
     coverage["mask_expansion"] = _mask_coverage(mask_src, rules, rule_set is not None)
     coverage["summary"] += "; " + coverage["mask_expansion"]["summary"]
+    coverage["boxed"] = {"pads": len(boxed), "sliver_pairs_skipped": sliver_boxed}
     return {"rules": rules, "tented": tented, "planes": sorted(planes), "layers": layers, "stats": stats, "rows": rows,
             "disabled": disabled, "coverage": coverage, "notes": notes}
 

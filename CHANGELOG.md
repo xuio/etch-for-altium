@@ -88,6 +88,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `copper check` pad shapes (OFFCHK2A): `pcb.routing.context` with `obstacles` lists every pad overlapping the obstacle
+  area in its pads block (any net), with `corner_radius_mm` (rounded rectangle) and `layers` (copper layers whose pad
+  differs from top, incl. removed pads); the check judges rounded corners and each differing layer by its own shape,
+  and box-only pads give no MinimumSolderMaskSliver rows (`coverage.boxed` counts them).
 - `copper check` mask slivers with `--rules` (OFFCHK1B): each pad/via takes its mask expansion and via tenting from
   the board's `SolderMaskExpansion` rule (highest-priority match) instead of the assumed 0.1016 mm, so a board with
   `EXPANSION=0` no longer gets false MinimumSolderMaskSliver rows; `coverage.mask_expansion` names the source.
