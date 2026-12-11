@@ -3805,6 +3805,20 @@
       }
     },
     {
+      "action": "pcb.readouts.inspect",
+      "description": "Read-only Altium readouts per net, xSignal and differential pair: routed length (IPCB_Net2 RoutedLength64), signal length and signal delay (-1 = no single pad-to-pad path, null with a reason), delay total, via count; xSignal length, routed and unrouted length and delay; pair member lengths and skew (H207). Lengths in nm and mm, delays in ps (SDK seconds, units confirmed live); a failed or implausible read is null with a reason, never 0; nets selects nets, limit caps rows.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "limit": "value",
+        "nets": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.reannotate.apply",
       "description": "Write the planned PCB designators and back-annotate the SchDocs through the object APIs, save, reopen, read back and re-plan to empty; rollback from backups on any mismatch.",
       "effect": "write-design",

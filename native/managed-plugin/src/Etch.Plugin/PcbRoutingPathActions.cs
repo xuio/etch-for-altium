@@ -281,7 +281,7 @@ internal static partial class PcbRoutingPathActions
 
     // ---------------------------------------------------------------- helpers
 
-    static (string Path, IServerDocument Document, ReadOnlyDocumentGuard Guard, PCB.IPCB_ServerInterface Server, PCB.IPCB_Board Board) OpenReadOnly(IClient client, JsonElement parameters, string action)
+    internal static (string Path, IServerDocument Document, ReadOnlyDocumentGuard Guard, PCB.IPCB_ServerInterface Server, PCB.IPCB_Board Board) OpenReadOnly(IClient client, JsonElement parameters, string action)
     {
         var path = ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "PATH_REQUIRED", action + " requires params.path."));
         if (!path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))

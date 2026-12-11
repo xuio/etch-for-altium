@@ -1483,7 +1483,7 @@ internal static class LogicalConnectivityActions
             var open = IClientHelper.GetDocumentByPath(client, path);
             if (open is null)
                 return;
-            IClientHelper.CloseDocument(client, open);
+            ForegroundLease.CloseDocument(client, open);
             System.Threading.Thread.Sleep(50);
         }
         if (IClientHelper.GetDocumentByPath(client, path) is not null)

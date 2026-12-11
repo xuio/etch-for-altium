@@ -66,7 +66,7 @@ def test_close_documents_applies_the_close_decision_and_reports_stale_modified_s
     close = (PLUGIN / "WorkspaceActions.cs").read_text()
     close = close[close.index("internal static object CloseDocuments("):]
     loop = close[close.index("foreach (var path in requested.OrderBy("):]
-    assert loop.index("LifecycleRecovery.CloseDecision(document.GetModified(), IsStale(path), forceModified)") < loop.index("IClientHelper.CloseDocument(")
+    assert loop.index("LifecycleRecovery.CloseDecision(document.GetModified(), IsStale(path), forceModified)") < loop.index("ForegroundLease.CloseDocument(")
     assert "skipped_stale_modified = skippedStaleModified" in close
 def _review_close(stale: bool, modified: bool, force: bool) -> str:
     run = subprocess.run(["dotnet", str(ensure_cli()), "review-rules", "--stale", str(stale).lower(), "--modified",
@@ -89,7 +89,7 @@ def test_close_documents_discards_forced_modified_documents_without_a_save_promp
     close = close[close.index("internal static object CloseDocuments("):close.index("internal static object CloseProject(")]
     loop = close[close.index("foreach (var path in requested.OrderBy("):]
     assert 'if (decision == "discard")' in loop
-    assert loop.index('if (decision == "discard")') < loop.index("ProjectScaffoldActions.CloseDiscarding(client, document)") < loop.index("IClientHelper.CloseDocument(client, document)")
+    assert loop.index('if (decision == "discard")') < loop.index("ProjectScaffoldActions.CloseDiscarding(client, document)") < loop.index("ForegroundLease.CloseDocument(client, document)")
     assert '"DOCUMENT_DISCARD_FAILED"' in loop
     assert "discarded_modified = discardedModified" in close
     assert "SaveDocument" not in close and "DoFileSave" not in close

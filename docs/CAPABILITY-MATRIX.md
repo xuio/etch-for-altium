@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **445**.
+Total actions: **446**.
 
 ## connectivity
 
@@ -364,6 +364,7 @@ Total actions: **445**.
 | `pcb.pads.unused.plan` | `available` | no | yes | Read-only plan of unused pad shapes on vias and through-hole pads: per signal layer, remove the pad where no same-net copper touches it (inner layers by default) or restore removed pads. |
 | `pcb.planes.apply` | `available` | yes | yes | Manage internal planes and ownership-scoped split planes with exact rollback/readback; explicit teardrop topology uses pcb.teardrops.apply. |
 | `pcb.planes.inspect` | `available` | no | yes | Inspect internal-plane assignments, split-plane polygons and native teardrop state. |
+| `pcb.readouts.inspect` | `available` | no | yes | Read-only Altium readouts per net, xSignal and differential pair: routed length (IPCB_Net2 RoutedLength64), signal length and signal delay (-1 = no single pad-to-pad path, null with a reason), delay total, via count; xSignal length, routed and unrouted length and delay; pair member lengths and skew (H207). Lengths in nm and mm, delays in ps (SDK seconds, units confirmed live); a failed or implausible read is null with a reason, never 0; nets selects nets, limit caps rows. |
 | `pcb.routing.constraints.apply` | `available` | yes | yes | Apply typed width, differential-pair, length, matched-length, stub, clearance and impedance constraints; no autonomous routing. |
 | `pcb.routing.context` | `available` | no | yes | Read-only routing context for a caller that routes itself: unrouted connections with pad positions, the dominant width/clearance/via/diff-pair rules per net and layer from Altium's rule engine, copper layers, pads and nearby copper as compact tables (board frame, mm); etch does not route. |
 | `pcb.routing.corridors` | `available` | no | yes | Read-only free-corridor query for a caller that routes itself: per signal layer, the bands of offsets from a from-to line in which a straight track of the net's rule width (or width_mm) keeps the clearance rule to all other-net copper, keepouts and the board outline; each band with its bounding obstacles, a centreline, how many parallel tracks fit, and an ActualCheck re-check; own-net copper is no obstacle; etch does not route. |

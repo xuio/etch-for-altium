@@ -354,6 +354,7 @@ internal static class ManagedActions
         "pcb.maintenance.run" => PcbAdvancedActions.Maintain(client, parameters),
         "pcb.routing.inspect" => PcbAdvancedActions.Inspect(client, parameters),
         "pcb.routing.topology.inspect" => PcbTopologyActions.RoutingInspect(client, parameters),
+        "pcb.readouts.inspect" => PcbReadoutActions.Inspect(client, parameters),
         "pcb.routing.context" => PcbRoutingPathActions.Context(client, parameters),
         "pcb.routing.paths.check" => PcbRoutingPathActions.Check(client, parameters),
         "pcb.routing.quality" => PcbRoutingPathActions.Quality(client, parameters),

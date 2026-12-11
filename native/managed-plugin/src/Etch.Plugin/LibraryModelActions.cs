@@ -1269,7 +1269,7 @@ internal static partial class LibraryModelActions
             var document = IClientHelper.GetDocumentByPath(client, path);
             if (document is null)
                 return;
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
             Thread.Sleep(50);
         }
         throw new ApiException(422, code, path);
@@ -1418,7 +1418,7 @@ internal static partial class LibraryModelActions
             var document = IClientHelper.GetDocumentByPath(client, path);
             if (document is null)
                 return;
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
             Thread.Sleep(50);
         }
         throw new ApiException(422, "PCBLIB_CLOSE_FAILED", path);
