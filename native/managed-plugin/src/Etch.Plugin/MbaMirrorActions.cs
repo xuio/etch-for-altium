@@ -22,6 +22,10 @@ internal static class MbaMirrorActions
         if (!File.Exists(path) || !path.EndsWith(".MbaDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "MBADOC_NOT_FOUND", path);
         var output = config.RequireAllowedPath(Required(parameters, "output_directory"));
+        if (File.Exists(output))
+            throw new ApiException(400, "BUNDLE_OUTPUT_NOT_DIRECTORY", output);
+        if (MirrorBundleTarget.Check(output, path, "mbadoc") is { } unsafeTarget)
+            throw new ApiException(409, "BUNDLE_OUTPUT_UNSAFE", "Refused output_directory: " + unsafeTarget.Hint, MirrorBundleTarget.Details(unsafeTarget));
         var bindingsPath = config.RequireAllowedPath(Required(parameters, "bindings_path"));
         if (!File.Exists(bindingsPath))
             throw new ApiException(404, "MBA_CHILD_BINDINGS_NOT_FOUND", bindingsPath);

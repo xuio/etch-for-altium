@@ -110,6 +110,21 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "mirror-bundle-target":
+            {
+                // MirrorBundleTarget (PULL-SAFE1) over a JSON array of {output, source, kind}: {code, reason, found_document_kind} each.
+                var results = new JsonArray();
+                using var spec = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "spec")));
+                foreach (var item in spec.RootElement.EnumerateArray())
+                {
+                    var refusal = MirrorBundleTarget.Check(item.GetProperty("output").GetString()!, item.GetProperty("source").GetString()!, item.GetProperty("kind").GetString()!);
+                    results.Add(refusal is null ? new JsonObject { ["code"] = null } : new JsonObject
+                    {
+                        ["code"] = MirrorBundleTarget.Code, ["reason"] = refusal.Reason, ["found_document_kind"] = refusal.FoundKind
+                    });
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "length-vectors":
             {
                 // LengthCore (H170) over the shared vectors tests/data/length_vectors.json: {result} or {code} per case.

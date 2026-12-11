@@ -15,6 +15,13 @@ which always share one version number.
 - `design.pcb.apply` renames a polygon pour in place: an `update` op now finds the native polygon by its observed
   (pre-apply) name and only a `create` uses the declared name (`PolygonApplyTarget`). Before, a rename created a
   second polygon with the same outline beside the old one, and the next plan showed a remove + adopt pair.
+- Mirror pulls no longer delete the folder they pull from (PULL-SAFE1): `design.pcb.pull`, `design.mba.pull` and
+  `design.variant.pull` replace `output_directory` (`--bundle`) on publish, and a pull whose bundle folder was the
+  board's own folder deleted the board and its project. A shared check (`MirrorBundleTarget`, ProviderDataCli
+  `mirror-bundle-target`) now refuses, before any read, a folder that is or contains the source document's folder,
+  or a non-empty folder that is not an earlier bundle of the same `document_kind`: 409 `BUNDLE_OUTPUT_UNSAFE` with
+  `reason` and `fix`, nothing moved or deleted. `design.mba.pull` also refuses a file as output
+  (`BUNDLE_OUTPUT_NOT_DIRECTORY`), like the other two.
 - The embedded build stamps (`Etch.NativeBuildStamp.txt`, `Etch.ReOverlay.Stamp.txt`) are written with LF on every
   OS (`EtchWriteLfFile`, `EtchLfFile.targets`): `WriteLinesToFile` wrote CRLF on Windows, so the same commit and
   toolchain gave a different plugin and worker hash on the VM than on a Mac (16 B in the resources; DET-BUILD4).

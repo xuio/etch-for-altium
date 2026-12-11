@@ -517,6 +517,9 @@ CODES: dict[str, Entry] = {
                              "(placement.escape.via_diameter plus two clearances) fits"),
     "PLACE_ESCAPE_VIA": (False, None, "these pins escape only through a via next to the IC; keep the room free or "
                          "move the blocker beyond placement.escape.length"),
+    # mirror pulls (PULL-SAFE1): a publish replaces output_directory, so an unsafe target is refused before any read
+    "BUNDLE_OUTPUT_UNSAFE": (False, None, "output_directory is the source document's folder (or a parent of it), or a "
+                             "non-empty folder that is not an earlier bundle of this kind; pass a new or empty folder"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

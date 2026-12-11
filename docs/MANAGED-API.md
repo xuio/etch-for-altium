@@ -1066,6 +1066,12 @@ widen what a request may do.
   only to keep the inspected candidate visible; no result depends on focus or
   pixels.
 - `design.pcb.pull`: promoted read-only state projection for a saved PcbDoc.
+  `output_directory` is replaced on publish, so `design.pcb.pull`, `design.mba.pull`
+  and `design.variant.pull` check it first (shared `MirrorBundleTarget`) and refuse
+  with 409 `BUNDLE_OUTPUT_UNSAFE` (details `reason` = `output-holds-source`,
+  `output-not-a-bundle` or `output-other-bundle-kind`, plus `fix`) a folder that is
+  or contains the source document's folder, or a non-empty folder without a
+  manifest.json of the same `document_kind`; nothing is moved or deleted.
   It performs one serial native walk, emits a verified IR-v2 Merkle bundle,
   and records stable component/net correlation, connection topology, route
   geometry, layer/outline/rule/class/polygon resources, and addressed loss.
