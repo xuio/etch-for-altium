@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import logging
 from typing import Any
 
 PLAN_SCHEMA = "org.etch.pcb-room-plan"
 SHAPE_FIELDS = ("boundary_nm", "shape_kind", "rectangle_nm")
 # TClassMemberKind order in the Altium SDK (eClassMemberKind_Net = 0, eClassMemberKind_Component = 1); used only when
-# the bundle has no component class to copy the native member kind from.
+# the bundle has no component class to copy the native member kind from (the pull resolves it by name at runtime).
 COMPONENT_MEMBER_KIND = 1
+LOG = logging.getLogger(__name__)
 
 
 def mint(prefix: str, seed: str) -> str:
@@ -31,6 +33,21 @@ def _template(collections: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
             if row.get("schema") == "org.etch.pcb-resource":
                 return row
     raise ValueError("the pulled bundle has no pcb resources")
+
+
+def _component_member_kind(classes: list[dict[str, Any]]) -> int:
+    """The native member kind of a component class as the pull read it back (the mirror resolves
+    eClassMemberKind_Component by name at runtime); the SDK constant only when no component class carries one."""
+    kinds = {row["altium"]["properties"].get("native_member_kind") for row in classes
+             if row["spec"].get("class_kind") == "component"} - {None}
+    if len(kinds) > 1:
+        raise ValueError(f"pulled component classes disagree on native_member_kind {sorted(kinds)}; "
+                         "pull again and re-plan")
+    if kinds:
+        return kinds.pop()
+    LOG.warning("no pulled component class carries native_member_kind; using COMPONENT_MEMBER_KIND = %d",
+                COMPONENT_MEMBER_KIND)
+    return COMPONENT_MEMBER_KIND
 
 
 def _by_name(rows: list[dict[str, Any]], name: str, kind: str | None = None) -> list[dict[str, Any]]:
@@ -68,8 +85,7 @@ def apply_room_plan(collections: dict[str, list[dict[str, Any]]], plan: dict[str
         missing = [designator for designator in edit["members"] if designator not in components]
         if missing:
             raise ValueError(f"members without a component resource: {missing}")
-        donor = next((row for row in classes if row["spec"].get("class_kind") == "component"), None)
-        member_kind = donor["altium"]["properties"].get("native_member_kind") if donor else COMPONENT_MEMBER_KIND
+        member_kind = _component_member_kind(classes)
         address = mint("pcb/class/", "component:" + name)
         classes.append({
             "schema": template["schema"], "version": template["version"], "address": address, "resource_type": "class",

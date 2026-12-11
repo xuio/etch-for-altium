@@ -61,29 +61,7 @@ def _layer_key(layer: str) -> str:
     return layer.replace(" ", "").replace("-", "").upper()  # Top Layer -> TOPLAYER, Mid-Layer 1 -> MIDLAYER1
 
 
-def _ev(node: Any, obj: dict[str, Any], box: tuple[int, int, int, int]) -> Any:
-    """A Width scope over a box: True, False, 'straddle' (the box crosses an InRegion edge) or 'unknown' (outside
-    the subset). and/or follow Kleene logic; unknown wins over straddle."""
-    op = node[0]
-    if op == "region":
-        l, b, r, t = node[1:]
-        if l <= box[0] and box[2] <= r and b <= box[1] and box[3] <= t:
-            return True
-        if box[2] < l or box[0] > r or box[3] < b or box[1] > t:
-            return False
-        return "straddle"
-    if op in ("unknown", "flag"):
-        return "unknown"
-    if op in ("and", "or"):
-        x, y = _ev(node[1], obj, box), _ev(node[2], obj, box)
-        if (op == "and" and False in (x, y)) or (op == "or" and True in (x, y)):
-            return op == "or"
-        if "unknown" in (x, y):
-            return "unknown"
-        if "straddle" in (x, y):
-            return "straddle"
-        return op == "and"
-    return drc_rules.matches(node, obj)
+_ev = drc_rules.box_eval  # a Width scope over a box (moved to drc_rules, BATCH-FIX5C)
 
 
 class _WidthRules:
