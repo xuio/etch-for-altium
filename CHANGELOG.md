@@ -5,6 +5,12 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+- `Room(..., margin=length)` in the design DSL: the room is the rectangle around every member's pads (Place +
+  library Footprint) plus the margin, rounded outward to the coordinate lattice; a member without that geometry is
+  refused (`ROOM_MEMBER_GEOMETRY_UNKNOWN`), and a hand `rect=`/`polygon=` tighter than its placed members' pads
+  compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
+
 ### Fixed
 - Removing an internal plane layer that still had split planes failed natively: the apply now deletes the layer's
   split planes before RemoveFromStack. The pull records them as `altium.properties.layer_removal` (nets, via/pad
@@ -17,6 +23,12 @@ which always share one version number.
   (objects on the layer that are not polygon fill, blind/buried vias ending on it) and names them (`objects`, `object_count`). The pull
   records them as `layer_users` on the layer stack, so `design.pcb.plan` blocks the removal at plan time with the
   same `LAYER_IN_USE` message instead of planning it with 0 blockers (H215).
+- `copper.check` judges a Width rule scoped `InRegion` (bare mil) offline by segment containment: a track or
+  arc inside the region gets the region rule, one outside it the next matching rule, one crossing the edge both;
+  such rules are no longer listed under `coverage.native_only`.
+- A component class created from a room plan takes the member kind the pull resolved by name from the pulled
+  component classes (they must agree, else the edit is refused); the SDK constant `COMPONENT_MEMBER_KIND` is only a
+  logged fallback when no pulled class carries one (BATCH-FIX5B).
 - An apply that plans 0 changes writes no `.etch-backups` copy (no write, no backup): `pcb.planes.apply` takes its
   backup only after it counted a change and its `unchanged` reply has `backup: null`; a disk change on that path is
   `PLANES_NOOP_FILE_CHANGED` (no save, no rollback), during the save path `PLANES_INPUT_CHANGED_BEFORE_SAVE`; the ECO

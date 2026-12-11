@@ -6,6 +6,7 @@ declared placement, bound against the pulled board by ``etch board place``) and 
 (1 coord = 2.54 nm) so a readback compares equal."""
 from __future__ import annotations
 
+import math
 from typing import Any, Callable
 
 from ..etch_lengths import coord_to_nm, nm_to_coord
@@ -20,6 +21,13 @@ FULL_TURN_UDEG = 360_000_000
 
 def _snap(nm: int) -> int:
     return coord_to_nm(nm_to_coord(nm))
+
+
+def _snap_out(nm: float, up: bool) -> int:
+    """The nearest lattice value at or below (``up=False``) / at or above (``up=True``) ``nm``."""
+    edge = math.ceil(nm) if up else math.floor(nm)
+    coord = -(-edge * 50 // 127) if up else edge * 50 // 127  # 1 coord = 127/50 nm
+    return coord_to_nm(coord)
 
 
 def _xy(x: Any, y: Any, what: str) -> list[int]:
@@ -56,17 +64,25 @@ class Place:
 
 
 class Room:
-    """A confinement room: ``rect=(x1, y1, x2, y2)`` or ``polygon=[(x, y), ...]`` with units, members by designator
-    and/or by hierarchy sheet (page key), on one side. ``component_class`` defaults to the room name."""
+    """A confinement room: ``rect=(x1, y1, x2, y2)``, ``polygon=[(x, y), ...]`` with units, or ``margin=`` (the
+    rectangle around every member's pads plus the margin, rounded outward; needs each member placed with a
+    library Footprint), members by designator and/or by hierarchy sheet (page key), on one side.
+    ``component_class`` defaults to the room name."""
 
-    def __init__(self, name: str, *, rect: Any = None, polygon: Any = None, members: Any = (), sheets: Any = (),
-                 side: str = "top", component_class: str | None = None):
+    def __init__(self, name: str, *, rect: Any = None, polygon: Any = None, margin: Any = None, members: Any = (),
+                 sheets: Any = (), side: str = "top", component_class: str | None = None):
         if not isinstance(name, str) or not name:
             raise DesignError("ROOM_INVALID", f"Room name must be a non-empty string, got {name!r}")
         what = f"Room {name}"
-        if (rect is None) == (polygon is None):
-            raise DesignError("ROOM_INVALID", f"{what}: give exactly one of rect= or polygon=")
-        if rect is not None:
+        if [rect is None, polygon is None, margin is None].count(False) != 1:
+            raise DesignError("ROOM_INVALID", f"{what}: give exactly one of rect=, polygon= or margin=")
+        self.margin_nm: int | None = None
+        if margin is not None:
+            self.margin_nm = length(margin, f"{what} margin")
+            if self.margin_nm < 0:
+                raise DesignError("ROOM_INVALID", f"{what}: margin must not be negative")
+            self.shape_kind, self.rectangle_nm, self.boundary_nm = "rectangle", None, []  # set at compile
+        elif rect is not None:
             if len(rect) != 4:
                 raise DesignError("ROOM_INVALID", f"{what}: rect is (x1, y1, x2, y2)")
             (ax, ay), (bx, by) = _xy(rect[0], rect[1], what), _xy(rect[2], rect[3], what)
@@ -110,6 +126,37 @@ def _inside(point: list[int], polygon: list[list[int]]) -> bool:
     return inside
 
 
+def _pad_corners(spec: dict[str, Any]) -> list[tuple[float, float]]:
+    """Footprint-local corners of every pad (short form: x, y, x_size/y_size or the largest per-layer size,
+    rotation_deg)."""
+    from ..library_form import length_to_nm
+    corners = []
+    for prim in spec.get("primitives") or []:
+        if prim.get("kind") != "pad":
+            continue
+        sizes = [(length_to_nm(prim[f"{lay}x_size"], "x_size"), length_to_nm(prim[f"{lay}y_size"], "y_size"))
+                 for lay in ("", "top_", "mid_", "bottom_") if prim.get(f"{lay}x_size") is not None]
+        if not sizes:
+            continue
+        hx, hy = max(w for w, _ in sizes) / 2, max(h for _, h in sizes) / 2
+        cx, cy = length_to_nm(prim.get("x", "0mm"), "x"), length_to_nm(prim.get("y", "0mm"), "y")
+        a = math.radians(float(prim.get("rotation_deg", "0")))
+        c, s = math.cos(a), math.sin(a)
+        corners += [(cx + dx * c - dy * s, cy + dx * s + dy * c)
+                    for dx, dy in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))]
+    return corners
+
+
+def _member_pads(place: Place, spec: dict[str, Any]) -> list[list[tuple[float, float]]]:
+    """Board-coordinate corners of each pad of a placed footprint: mirror x on the bottom, rotate, translate."""
+    a = math.radians(place.rotation_udeg / 1_000_000)
+    c, s = math.cos(a), math.sin(a)
+    mx = -1 if place.side == "bottom" else 1
+    x0, y0 = place.at_nm
+    pts = [(x0 + mx * x * c - y * s, y0 + mx * x * s + y * c) for x, y in _pad_corners(spec)]
+    return [pts[i:i + 4] for i in range(0, len(pts), 4)]
+
+
 def _hook(board: Any, name: str, kind: type, code: str) -> list[Any] | None:
     fn = getattr(board, name, None)
     if not callable(fn):
@@ -121,9 +168,12 @@ def _hook(board: Any, name: str, kind: type, code: str) -> list[Any] | None:
 
 
 def compile_layout(board: Any, ir: dict[str, Any], where: Callable[[Any], str],
-                   natural: Callable[[str], Any]) -> tuple[dict[str, Any], dict[str, str]]:
+                   natural: Callable[[str], Any], footprints: dict[str, dict[str, Any]] | None = None,
+                   warnings: list[str] | None = None) -> tuple[dict[str, Any], dict[str, str]]:
     """Check ``placement()``/``rooms()`` against the compiled IR; returns (IR additions, source-map additions).
-    Both are empty for a Board without the hooks, so its IR and content hash do not change."""
+    Both are empty for a Board without the hooks, so its IR and content hash do not change. ``footprints``
+    ({designator: library Footprint spec}) gives the pads of ``margin=`` rooms and of the
+    ROOM_TIGHTER_THAN_MEMBERS warning, which goes to ``warnings`` (never into the IR)."""
     places = _hook(board, "placement", Place, "PLACE_INVALID")
     rooms = _hook(board, "rooms", Room, "ROOM_INVALID")
     out: dict[str, Any] = {}
@@ -157,6 +207,8 @@ def compile_layout(board: Any, ir: dict[str, Any], where: Callable[[Any], str],
         by_sheet: dict[str, list[str]] = {}
         for d, row in designators.items():
             by_sheet.setdefault(row["sheet"], []).append(d)
+        placed = {p.designator: p for p in reversed(places or [])}  # first Place wins, as for the placement
+        footprints = footprints or {}
         names: dict[str, Room] = {}
         classes: dict[str, Room] = {}
         rows = []
@@ -174,6 +226,26 @@ def compile_layout(board: Any, ir: dict[str, Any], where: Callable[[Any], str],
                 if s not in by_sheet:
                     find("ROOM_SHEET_UNKNOWN", f"Room {r.name}: sheet {s!r} is not one of {sorted(by_sheet)}", r.site)
             members = set(r.members) | {d for s in r.sheets for d in by_sheet.get(s, [])}
+            pads = {d: _member_pads(placed[d], footprints[d]) for d in members
+                    if d in placed and d in footprints and _pad_corners(footprints[d])}
+            if r.margin_nm is not None:
+                unknown = sorted(members - set(pads), key=natural)
+                if unknown:
+                    find("ROOM_MEMBER_GEOMETRY_UNKNOWN", f"Room {r.name}: margin= needs a Place and a library "
+                         f"Footprint with pads for every member; missing for {', '.join(unknown)}", r.site)
+                    continue
+                pts = [pt for quads in pads.values() for quad in quads for pt in quad]
+                m = r.margin_nm
+                x1, y1 = _snap_out(min(x for x, _ in pts) - m, False), _snap_out(min(y for _, y in pts) - m, False)
+                x2, y2 = _snap_out(max(x for x, _ in pts) + m, True), _snap_out(max(y for _, y in pts) + m, True)
+                r.rectangle_nm, r.boundary_nm = [x1, y1, x2, y2], [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+            elif warnings is not None:
+                tight = sorted((d for d, quads in pads.items()
+                                if not all(_inside([round(x), round(y)], r.boundary_nm) for q in quads for x, y in q)),
+                               key=natural)
+                if tight:
+                    warnings.append(f"ROOM_TIGHTER_THAN_MEMBERS: Room {r.name} ({where(r.site)}): pads of "
+                                    f"{', '.join(tight)} reach outside the room")
             rows.append({"name": r.name, "component_class": r.component_class, "side": r.side,
                          "shape_kind": r.shape_kind, "rectangle_nm": r.rectangle_nm, "boundary_nm": r.boundary_nm,
                          "members": sorted(members, key=natural)})

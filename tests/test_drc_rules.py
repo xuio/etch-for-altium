@@ -168,13 +168,42 @@ def test_width_layer_key_without_ids_uses_default_mid_layer_numbers(tmp_path):
         (0, "min", 0.3), (1, "max", 0.12), (2, "max", 0.11), (3, "max", 0.13)]
 
 
+REGION_W = rec("Width", "WR", "InNet('A') And InRegion(0, 0, 400, 400)", priority=1, MINLIMIT="0.05mm",
+               MAXLIMIT="0.08mm")  # 400 mil = 10.16 mm
+
+
+def region_width_rows(tmp_path, nets, records):
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    v = copper_check.check_files([cp], [xp], rules=rul(tmp_path, *records), out=str(tmp_path / "all.json"))
+    rows = [r for r in json.loads((tmp_path / "all.json").read_text())["rows"] if r["class"] == "Width"]
+    return v, sorted((r["objects"][0], r["rule"], r["limit"]) for r in rows)
+
+
+def test_width_inregion_judges_the_segment_inside_by_the_region_rule(tmp_path):
+    nets = {"A": [tr((1, 1), (5, 1), w=0.1)], "B": [tr((1, 2), (5, 2), w=0.1)]}
+    v, rows = region_width_rows(tmp_path, nets, BASE + [REGION_W, WIDTHS[1]])
+    assert rows == [("A:track#0", "WR", "max"), ("B:track#0", "W", "min")]  # B: InNet('A') false, next rule
+    assert v["coverage"]["native_only"] == []  # an InRegion Width rule is checked offline now
+
+
+def test_width_inregion_leaves_a_segment_outside_to_the_next_rule(tmp_path):
+    nets = {"A": [tr((12, 1), (15, 1), w=0.1)]}
+    _, rows = region_width_rows(tmp_path, nets, BASE + [REGION_W, WIDTHS[1]])
+    assert rows == [("A:track#0", "W", "min")]
+
+
+def test_width_inregion_segment_crossing_the_edge_is_judged_by_both(tmp_path):
+    nets = {"A": [tr((8, 3), (12, 3), w=0.1)]}
+    _, rows = region_width_rows(tmp_path, nets, BASE + [REGION_W, WIDTHS[1]])
+    assert rows == [("A:track#0", "W", "min"), ("A:track#0", "WR", "max")]
+
+
 def test_width_object_under_unsupported_higher_priority_rule_is_left_to_native(tmp_path):
-    region = rec("Width", "WR", "InNet('A') And InRegion(0, 0, 400, 400)", priority=1, MINLIMIT="0.05mm",
-                 MAXLIMIT="1mm")
+    other = rec("Width", "WX", "InNet('A') And IsBGA", priority=1, MINLIMIT="0.05mm", MAXLIMIT="1mm")
     nets = {"A": [tr((0, 0), (5, 0), w=0.1)], "B": [tr((0, 2), (5, 2), w=0.1)]}
-    v, rows = width_rows(tmp_path, nets, BASE + [region, WIDTHS[1]])
-    assert rows == [("W", "min", 0.1, 0.15)]  # B only: WR cannot match B, may match A
-    assert [r["rule"] for r in v["coverage"]["native_only"]] == ["WR"]
+    v, rows = width_rows(tmp_path, nets, BASE + [other, WIDTHS[1]])
+    assert rows == [("W", "min", 0.1, 0.15)]  # B only: WX cannot match B, may match A
+    assert [r["rule"] for r in v["coverage"]["native_only"]] == ["WX"]
 
 
 def short_nets():
