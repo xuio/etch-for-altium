@@ -137,6 +137,8 @@
     <Compile Include="..\Etch.Plugin\MultiBoardProjectActions.cs" Link="MultiBoardProjectActions.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardSystemActions.cs" Link="MultiBoardSystemActions.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardSystemPlan.cs" Link="MultiBoardSystemPlan.cs" />
+    <Compile Include="..\Etch.Plugin\MultiBoardPreflightCore.cs" Link="MultiBoardPreflightCore.cs" />
+    <Compile Include="..\Etch.Plugin\MultiBoardPreflight.cs" Link="MultiBoardPreflight.cs" />
     <Compile Include="..\Etch.Plugin\ProjectImportActions.cs" Link="ProjectImportActions.cs" />
     <Compile Include="..\Etch.Plugin\ImportWizardDriver.cs" Link="ImportWizardDriver.cs" />
     <Compile Include="..\Etch.Plugin\NativeDxfImport.cs" Link="NativeDxfImport.cs" />
@@ -177,6 +179,7 @@
     <Compile Include="..\Etch.Plugin\PcbMirrorActions.cs" Link="PcbMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbComponentLock.cs" Link="PcbComponentLock.cs" />
     <Compile Include="..\Etch.Plugin\PcbPolygonNative.cs" Link="PcbPolygonNative.cs" />
+    <Compile Include="..\Etch.Plugin\PcbReadoutBoardNative.cs" Link="PcbReadoutBoardNative.cs" />
     <Compile Include="..\Etch.Plugin\PcbKeepoutState.cs" Link="PcbKeepoutState.cs" />
     <Compile Include="..\Etch.Plugin\PcbFreePrimitiveState.cs" Link="PcbFreePrimitiveState.cs" />
     <Compile Include="..\Etch.Plugin\PcbDimensionState.cs" Link="PcbDimensionState.cs" />

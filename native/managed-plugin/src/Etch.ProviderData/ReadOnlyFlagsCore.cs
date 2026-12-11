@@ -11,7 +11,9 @@ public static class ReadOnlyFlagsCore
     /// pcb.routing.context refreshes connectivity like pcb.connectivity.inspect (BATCH-FIX9: a fresh copy failed
     /// READ_ONLY_INSPECTION_MUTATED_FILE with the disk file unchanged); pcb.routing.quality refreshes it the same way
     /// (BATCH-FIX10 read-only sweep, job 8d381c87). design.state.inspect runs that refresh in its
-    /// pcb-geometry-placement scope (BATCH-FIX11 F4, job 51cbd6bc: restore refused as action-not-allowed).</summary>
+    /// pcb-geometry-placement scope (BATCH-FIX11 F4, job 51cbd6bc: restore refused as action-not-allowed).
+    /// pcb.readouts.inspect refreshes connectivity for the board group's unrouted count (RO-BOARD4B: a board with open
+    /// connections failed READ_ONLY_INSPECTION_MUTATED_FILE).</summary>
     public static readonly IReadOnlySet<string> RestoreActions = new HashSet<string>(StringComparer.Ordinal)
     {
         "pcb.connectivity.inspect",
@@ -19,7 +21,8 @@ public static class ReadOnlyFlagsCore
         "pcb.components.validate_placement",
         "pcb.routing.context",
         "pcb.routing.quality",
-        "design.state.inspect"
+        "design.state.inspect",
+        "pcb.readouts.inspect"
     };
 
     public static bool RestoreAllowed(string? action) => action is not null && RestoreActions.Contains(action);

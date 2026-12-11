@@ -42,13 +42,25 @@ internal static class ForegroundLease
     /// Every close in a job that may have shown such a document goes through here: a document this job showed is
     /// closed only after the message loop is pumped until idle, and the close is retried once (after another pump)
     /// when the first attempt throws and the document is still open. Any other document closes directly.
+    /// F37: a close that throws (IClient.CloseDocument E_UNEXPECTED on an MbaDoc) but leaves the document closed is a
+    /// close incident (the lifecycle books it as the advisory finding DOCUMENT_CLOSE_THREW plus a job warning), not a
+    /// job error; a close fails only while the document is still open afterwards.
     /// </summary>
     internal static void CloseDocument(IClient client, IServerDocument document)
     {
         var path = PathOf(document);
         if (path is null || !_shownPcbFamily.Contains(path))
         {
-            IClientHelper.CloseDocument(client, document);
+            try
+            {
+                IClientHelper.CloseDocument(client, document);
+            }
+            catch (Exception error)
+            {
+                if (path is null || IClientHelper.GetDocumentByPath(client, path) is not null)
+                    throw;
+                RecordCloseIncident(path, "direct-close-threw", error, null);
+            }
             return;
         }
         using var profSpan = Prof.Span("document.close_shown");
@@ -57,15 +69,50 @@ internal static class ForegroundLease
         {
             IClientHelper.CloseDocument(client, document);
         }
-        catch (Exception)
+        catch (Exception first)
         {
             PumpUntilIdle();
             var still = IClientHelper.GetDocumentByPath(client, path);
-            if (still is not null)
-                IClientHelper.CloseDocument(client, still);   // the one retry; a second failure propagates
+            if (still is null)
+            {
+                RecordCloseIncident(path, "first-close-threw", first, null);
+            }
+            else
+            {
+                try
+                {
+                    IClientHelper.CloseDocument(client, still);   // the one retry
+                    RecordCloseIncident(path, "first-close-threw-retried", first, null);
+                }
+                catch (Exception second)
+                {
+                    PumpUntilIdle();
+                    if (IClientHelper.GetDocumentByPath(client, path) is not null)
+                        throw;   // the retry failed and the document is still open: a real close failure
+                    RecordCloseIncident(path, "retry-threw-closed", first, second);
+                }
+            }
         }
         if (IClientHelper.GetDocumentByPath(client, path) is null)
             _shownPcbFamily.Remove(path);
+    }
+
+    /// <summary>F37: one close that threw although the document ended up closed (path is hashed by the lifecycle).</summary>
+    internal sealed record CloseIncident(string Path, string Stage, string FirstHResult, string? RetryHResult);
+    private static readonly List<CloseIncident> _closeIncidents = [];
+
+    private static void RecordCloseIncident(string path, string stage, Exception first, Exception? retry)
+    {
+        _closeIncidents.Add(new(path, stage, "0x" + first.HResult.ToString("x8"), retry is null ? null : "0x" + retry.HResult.ToString("x8")));
+        using (Prof.Span("document.close_threw", stage)) { }   // a profiler mark when the profiler is on
+    }
+
+    /// <summary>F37: the close incidents of the current job, once (the lifecycle finish books them).</summary>
+    internal static CloseIncident[] DrainCloseIncidents()
+    {
+        var incidents = _closeIncidents.ToArray();
+        _closeIncidents.Clear();
+        return incidents;
     }
 
     /// <summary>True when this job showed the PCB-family document at <paramref name="path"/> and it is still open.</summary>
@@ -124,6 +171,7 @@ internal static class ForegroundLease
     internal static void Release()
     {
         _shownPcbFamily.Clear();
+        _closeIncidents.Clear();
         var mutex = _held;
         _held = null;
         if (mutex is null)

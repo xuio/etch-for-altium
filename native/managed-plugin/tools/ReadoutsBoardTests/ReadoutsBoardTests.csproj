@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The exact SDK-free board readout core the plugin and Worker compile (via Etch.ProviderData). -->
+    <Compile Include="..\..\src\Etch.ProviderData\ReadoutsBoardCore.cs" Link="ReadoutsBoardCore.cs" />
+  </ItemGroup>
+</Project>

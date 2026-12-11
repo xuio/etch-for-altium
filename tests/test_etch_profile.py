@@ -197,7 +197,8 @@ def test_dispatcher_and_worker_are_wired():
 
 #: Identifiers a span detail may be: enumerated words that never carry design data.
 # "server": the warm-up's engine names (PCB, SCH, PCB3D) from WarmUpState.Servers.
-_SAFE_DETAIL_IDENTIFIERS = {"process", "view", "action", "server", "Prof.On ? RouteTemplate(context.Request.HttpMethod, path) : null"}
+# "stage": ForegroundLease.RecordCloseIncident, every caller passes one of four literal stage words (F37).
+_SAFE_DETAIL_IDENTIFIERS = {"process", "view", "action", "server", "stage", "Prof.On ? RouteTemplate(context.Request.HttpMethod, path) : null"}
 _CALL = re.compile(r"\bProf\.(Span|SpanN|SpanPath)\(")
 
 

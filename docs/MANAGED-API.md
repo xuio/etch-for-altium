@@ -2901,6 +2901,16 @@ STEP or Parasolid. `output_path` must carry the format's extension and may exist
 MbaDoc is not saved and its modified flag is restored. The MbaDoc is leased to the call before it is opened, so the
 document lifecycle check accepts it. STEP and Parasolid are proven live on 26.12.
 
+Multiboard preflight (SIGNIN-PRE3B): every action that loads PrjMbd child projects natively (`multiboard.erc.check`,
+`multiboard.inspect`, `multiboard.apply`, `multiboard.system.plan` / `apply`, `multiboard.import_children`,
+`multiboard.reconcile`, `multiboard.author`, `multiboard.assembly.*` except `plan` / `waivers.apply`) reads the PrjMbd
+(given, focused, or the PrjMbd in the document's folder that lists the MbsDoc / MbaDoc) before its first native call.
+A listed child `.PrjPcb` that does not exist fails 422 `MULTIBOARD_CHILD_PROJECT_MISSING` (`missing_child_projects`);
+a PrjMbd or child with a non-empty Workspace link key (`ManagedProjectGUID`, `VaultGUID`, ...) fails 403
+`ALTIUM_SIGN_IN_REQUIRED` (`subtype: preflight`, `linked_projects`, `sign_in_state`) unless Altium reads signed in;
+without the overlay's window-free sign-in reader every linked project is refused. etch never signs in.
+`multiboard.project.create` is not preflighted.
+
 `multiboard.erc.check {project_path, max_messages?}` runs Altium's Run ERC of the PrjMbd's MbsDoc
 (`WorkspaceManager:RunERC` with `ObjectKind=Document`, no dialog) and returns `status`
 (`clean` / `warnings` / `errors`), the Messages rows it added (`messages`, `by_severity`,
@@ -3040,7 +3050,13 @@ and `signal_delay_ps` (IPCB_Net2; Altium returns -1 when a net has no single pad
 and delays and `skew_nm`/`skew_ps` (etch arithmetic on the native values, H207). Delays are SDK seconds x 1e12
 (`delay_units.status` `confirmed`), `*_native` keeps the raw value. A failed read, a native 0 on a net with tracks or arcs
 and a -1 are null with a reason, counted in `unavailable_fields`; `nets` selects nets (404 `NET_NOT_FOUND` for unknown
-names), `limit` (default 2000) caps the net and xSignal rows (`truncated`).
+names), `limit` (default 2000) caps the net and xSignal rows (`truncated`). The `board` group (schema
+`org.etch.pcb-readouts-board`, RO-BOARD) is board-wide whatever `nets` selects: `totals` (pad, via, component, net and
+unrouted connection counts from the board iterator, unrouted = ratsnest after the refresh, which therefore covers every
+net), `holes` (plated / non-plated / mechanical / laser hole counts and minimum diameters from
+IPCB_ManufacturingInfo_Holes, `min_drill` = the smaller native drill minimum) and `polygons` (`outline_area_mm2` from
+IPCB_Polygon.AreaSize: the polygon OUTLINE area, not the poured copper; poured copper: `copper.inspect`; a polygon's
+`unique_id` may be null, Altium returns none for polygons); `board.sources` names each native source, unavailable values are null with a `*_reason`.
 The `stack` group opens an in-memory Layer Stack Manager document from the board (`OpenDocumentFromPcb`), runs
 `ComputeImpedance()` and reads every enabled transmission line per impedance profile; it never calls `ApplyToPcb`,
 `SaveToFile` or `ShowDialog`, so the board and its file stay unchanged. Per profile `kind`, `target_ohm`,
@@ -3051,9 +3067,9 @@ x 1000, `lsm_delay_authority` `lsm_solved`) and `board_delay_ps_per_m` (IPCB_Boa
 netted track of the layer, with `board_delay_source`); both delays are reported, neither is preferred.
 `impedance_at_routed_width_ohm` is null with `impedance_at_routed_width_reason` (`solver_solves_width` in width mode):
 the SDK has a calc-mode getter only, so no read-only analysis at the routed width (`calc_mode_finding`). Layer names
-come from row order: the enabled rows of a profile are matched to the board's non-plane copper layers top to bottom
-when the counts match and the outer rows have no outer reference layer (`layer_naming`), else `layer` is null with
-`layer_reason`. A failed LSM step gives `stack.status` `unavailable` with the step and error; the net groups are unaffected.
+come from Altium's own key: each row's `ILsmSdkTLId.GetLayerId()` equals the LSM layer's id (`layer_naming`, RO-STACK5);
+each profile lists `board_layers_without_row` (with `used_as_reference`), a board with 0 profiles reports naming
+`not_applicable`, and a row whose id matches no LSM layer has `layer` null with `layer_reason`. A failed LSM step gives `stack.status` `unavailable` with the step and error; the net groups are unaffected.
 
 `pcb.routing.quality` (`etch pcb route quality`) is a read-only report of the routed copper as raw metrics, without a
 single score: per net the track, arc and via counts, layers, routed length against the Manhattan length of a minimum
@@ -6516,6 +6532,8 @@ hash and the in-memory design fingerprint are both unchanged; the success reply
 then lists the document under top-level `read_only_restored` (an array of paths,
 also covering the job-level `resource_actuals.read_only_modified_flags.restored`
 documents; absent when nothing was cleared), so a restore is visible, not inferred.
+`pcb.readouts.inspect` is a restore action: its board group refreshes connectivity for the unrouted count,
+which sets the flag on a board with open connections (RO-BOARD4B).
 If the guard cannot hash the file it fails typed before or after the read:
 `404 FILE_NOT_FOUND` (file gone) or `409 DOCUMENT_LOCKED` (another process holds
 it open or read access is denied; `details.reason`). The flag is not touched.

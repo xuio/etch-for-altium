@@ -47,6 +47,7 @@
         "render_count": {"$ref": "#/$defs/count"},
         "native_passes": {"$ref": "#/$defs/count"},
         "closed_document_count": {"$ref": "#/$defs/count"},
+        "close_incident_count": {"$ref": "#/$defs/count"},
         "retained_document_count": {"$ref": "#/$defs/count"},
         "unexpected_document_count": {"$ref": "#/$defs/count"},
         "modified_job_owned_count": {"$ref": "#/$defs/count"},
