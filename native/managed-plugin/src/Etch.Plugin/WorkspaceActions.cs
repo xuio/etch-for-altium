@@ -156,6 +156,8 @@ internal static class WorkspaceActions
         var wasOpen = Enumerable.Range(0, workspace.DM_ProjectCount()).Select(index => IWorkspaceHelper.DM_Projects(workspace, index))
             .Any(project => project is not null && string.Equals(project.DM_ProjectFullPath(), path, StringComparison.OrdinalIgnoreCase));
         var hashBeforeOpen = wasOpen ? null : DocumentLifecycleCore.TryFileSha256(path);
+        // DRYRUN-CLEAN1: the documents open at job start, so only documents this job brought up are ever cleared.
+        var openAtJobStart = new HashSet<string>(WorkActions.OpenDocumentPaths(client).Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
         var opened = workspace.DM_OpenProject(path, true) ?? throw new ApiException(422, "PROJECT_SHOWN_OPEN_FAILED", path);
         // B8: report (and, under DocumentLifecycleCore.ProjectLoadTransientRefusal, clear) the project-file modified flag
         // after each step of this open, so a later close_project does not meet a flag the open itself set.
@@ -164,6 +166,28 @@ internal static class WorkspaceActions
         {
             if (ProjectLoadTransient.Clear(client, opened, path, wasOpen, hashBeforeOpen, stage) is { } step)
                 loadTransient.Add(step);
+        }
+        // DRYRUN-CLEAN1 (eco-dirty pattern): loading a SCH/PCB document sets Altium's modified flag without any edit
+        // (live par5: board apply --dry-run left MCU/POWER/TOP modified, close_project 409). For each document this
+        // job brought up, the disk hash before its load and the in-memory fingerprint right after it are recorded;
+        // the flag is cleared WITHOUT saving only when DocumentLifecycleCore.OpenedModifiedRefusal allows it. Any
+        // other modified document is reported and left modified, so close_project still refuses real changes.
+        var loadRecords = new Dictionary<string, (string? Hash, string? Fingerprint)>(StringComparer.OrdinalIgnoreCase);
+        var documentTransient = new List<object>();
+        void DocumentTransient(string stage)
+        {
+            foreach (var (recordPath, record) in loadRecords)
+            {
+                if (IClientHelper.GetDocumentByPath(client, recordPath) is not { } loaded || !loaded.GetModified())
+                    continue;
+                var hashNow = DocumentLifecycleCore.TryFileSha256(recordPath);
+                var fingerprintNow = OpenedModifiedDocuments.InMemoryFingerprint(recordPath);
+                var refusal = DocumentLifecycleCore.OpenedModifiedRefusal(false, false, record.Hash, hashNow, record.Fingerprint, fingerprintNow);
+                if (refusal is null)
+                    loaded.SetModified(false);
+                var cleared = refusal is null && !loaded.GetModified();
+                documentTransient.Add(new { stage, path = Path.GetFileName(recordPath), action = cleared ? "load-transient-cleared" : "kept-modified", reason = cleared ? null : refusal ?? "flag-not-cleared", disk_sha256_at_load = record.Hash, disk_sha256_now = hashNow, fingerprint_at_load = record.Fingerprint, fingerprint_now = fingerprintNow });
+            }
         }
         ProjectTransient("open");
         var documents = new List<object>();
@@ -178,14 +202,20 @@ internal static class WorkspaceActions
             var documentPath = document.DM_FullPath();
             if (!kind.Equals("SCH", StringComparison.OrdinalIgnoreCase) && !kind.Equals("PCB", StringComparison.OrdinalIgnoreCase))
                 continue;
+            var byThisJob = !openAtJobStart.Contains(Path.GetFullPath(documentPath));
+            // Loaded by this job's own DM_OpenProject (project not open before): its disk bytes are still the pre-open ones.
+            var hashBeforeLoad = byThisJob && (!wasOpen || !document.DM_DocumentIsLoaded()) ? DocumentLifecycleCore.TryFileSha256(documentPath) : null;
             if (!document.DM_DocumentIsLoaded() && !document.DM_LoadDocument())
                 throw new ApiException(422, "PROJECT_DOCUMENT_LOAD_FAILED", documentPath);
+            if (hashBeforeLoad is not null)
+                loadRecords[Path.GetFullPath(documentPath)] = (hashBeforeLoad, OpenedModifiedDocuments.InMemoryFingerprint(documentPath));
             retained.Add(documentPath);
             if (kind.Equals("SCH", StringComparison.OrdinalIgnoreCase))
                 sheets.Add(documentPath);
             documents.Add(new { path = documentPath, kind, loaded = document.DM_DocumentIsLoaded() });
         }
         ProjectTransient("load-documents");
+        DocumentTransient("load-documents");
         bool? compiled = null;
         object[] compileTransient = [];
         string[] modifiedBeforeCompile = [];
@@ -200,10 +230,12 @@ internal static class WorkspaceActions
             compiled = opened.DM_Compile();
             compileTransient = guards.Select(guard => VerifyCompileTransient(client, guard)).ToArray();
             ProjectTransient("compile");
+            DocumentTransient("compile");
         }
         // Altium may finish the project-file upgrade from its message queue after the calls above return.
         System.Windows.Forms.Application.DoEvents();
         ProjectTransient("idle");
+        DocumentTransient("idle");
         AutomationModule.RetainNativeDependencyPaths([.. retained]);
         return new
         {
@@ -216,9 +248,10 @@ internal static class WorkspaceActions
             compile_transient_cleanup = compileTransient,
             modified_before_compile = modifiedBeforeCompile,
             project_load_transient = loadTransient,
+            document_load_transient = documentTransient,
             project_modified = ProjectLoadTransient.Modified(client, opened, path),
             retained = retained.Count,
-            authority = "IWorkspace.DM_OpenProject(shown) + IDocument.DM_LoadDocument + optional IProject.DM_Compile (transient sheet dirty flag cleared as project.compile does); project and documents retained by the job lifecycle as native dependencies"
+            authority = "IWorkspace.DM_OpenProject(shown) + IDocument.DM_LoadDocument + optional IProject.DM_Compile (transient sheet dirty flag cleared as project.compile does; load-only document flag cleared under DocumentLifecycleCore.OpenedModifiedRefusal, never saved); project and documents retained by the job lifecycle as native dependencies"
         };
     }
 

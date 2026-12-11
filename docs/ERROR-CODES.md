@@ -29,6 +29,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `BARE_LENGTH` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `BOARD_RULE_KEPT_NATIVE` | no | none: warning only: the last rule of a kind Altium re-creates on save/reopen is kept, not removed; edit it instead |
 | `BOOK_ID_IS_DESIGNATOR` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `CAVITY_CREATE_FAILED` | no | none: an internal or integrity fault; report it with the job id |
 | `CAVITY_HEIGHT_INVALID` | no | none: height_mm must be > 0 and at most the thickest dielectric next to the layer (details.max_height_nm) |
