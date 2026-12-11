@@ -275,6 +275,43 @@ def _bend(a: tuple[int, int], b: tuple[int, int], style: str, bend: str | None) 
     return [(round(x * NM), round(y * NM)) for x, y in mids]
 
 
+def _declared_vias(routes: Routes, ctx: _Ctx) -> list[dict[str, Any]]:
+    """Every via the source declares, as resolver obstacles, before any leg is solved (ROUTE-DSL1B2).
+
+    Via positions never depend on the solver (an ``auto`` leg ends at its anchor), so an early auto leg must not
+    run over the via a later path puts down. Paths whose anchors cannot be resolved yet are skipped here; the main
+    pass reports them."""
+    saved, out = dict(ctx.marks), []
+    for p in routes.paths:
+        try:
+            cur = p.start.resolve(ctx)
+            for op in p.ops:
+                kind = op[0]
+                if kind in ("to", "at"):
+                    cur = op[1].resolve(ctx)
+                elif kind == "go":
+                    a = math.radians(op[1])
+                    cur = (cur[0] + round(op[2] * math.cos(a)), cur[1] + round(op[2] * math.sin(a)))
+                elif kind in ("x", "y"):
+                    v = op[1].resolve(ctx)[0 if kind == "x" else 1] if isinstance(op[1], Anchor) else op[1]
+                    cur = (v, cur[1]) if kind == "x" else (cur[0], v)
+                elif kind == "auto":
+                    cur = op[1][-1].resolve(ctx)
+                elif kind == "mark":
+                    ctx.marks[op[1]] = (cur, None)
+                elif kind == "via":
+                    out.append({"net": p.net, "layer": "Multi-Layer", "core": ("seg", cur, cur),
+                                "r": routes.vias[op[1]].diameter / 2, "label": f"{p.net} via {_mm_pt(cur)}"})
+        except (DesignError, KeyError):
+            continue
+    ctx.marks.clear(); ctx.marks.update(saved)
+    return out
+
+
+def _mm_pt(p: tuple[int, int]) -> str:
+    return f"({p[0] / 1e6:g}, {p[1] / 1e6:g}) mm"
+
+
 def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any] | None = None,
                    context: dict[str, Any] | None = None, copper: Iterable[dict[str, Any]] = (),
                    grid: Any = "0.05mm", margin: Any = "5mm") -> dict[str, Any]:
@@ -296,6 +333,7 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         from .resolve import Field, member_items, solve_leg
         field = Field(context, copper, notes)
         step, reach = length(grid, "grid"), length(margin, "margin")
+        field.add(_declared_vias(routes, ctx))
     for n, p in enumerate(routes.paths):
         where = f"{p.net} path {n}"
         style = p.style or routes.style

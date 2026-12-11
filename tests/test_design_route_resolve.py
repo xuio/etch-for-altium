@@ -124,3 +124,17 @@ def test_same_input_twice_is_byte_identical():
     build = lambda r: r.path("N1", pad("A.1")).auto(pad("B.1"), through=[at("6mm", "8mm")])  # noqa: E731
     a, b = (json.dumps(_compile(ctx, build), sort_keys=True) for _ in range(2))
     assert a == b
+
+
+def test_vias_declared_by_later_paths_are_reserved():
+    """ROUTE-DSL1B2: a via a later path declares is an obstacle for earlier auto legs (BENCH1 cause of all new rows)."""
+    from etch_for_altium.design.route import ViaStyle
+    ctx = _ctx(TWO)
+    r = Routes(width="0.2mm")
+    r.vias["v"] = ViaStyle("0.6mm", "0.3mm")
+    r.path("N1", pad("A.1")).auto(pad("B.1"))
+    r.path("N3", at("10mm", "5mm"), TOP).via("v")
+    ir = compile_routes(r, Placement.from_context(ctx), context=ctx)
+    assert [b for b in _blocking(ir, ctx) if b["class"] in ("ShortCircuit", "Clearance")] == []
+    n1 = [m for res in ir["resources"] if res["net"] == "N1" for m in res["members"] if m["kind"] == "track"]
+    assert len(n1) > 1
