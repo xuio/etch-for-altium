@@ -294,7 +294,8 @@ Case("build_identity_reads_stamped_metadata", () =>
 {
     var identity = BuildIdentity.Read(typeof(BuildIdentity).Assembly);
     return identity.commit == "0123456789abcdef0123456789abcdef01234567" && identity.dirty == true
-        && identity.kind == "dev-reload" && DateTimeOffset.TryParse(identity.built_at, out _);
+        && identity.kind == "dev-reload" && identity.built_at == "2026-01-01T00:00:00Z"
+        && !string.IsNullOrEmpty(identity.sdk) && identity.ref_packs is { } packs && packs.Contains("Microsoft.NETCore.App.Ref ", StringComparison.Ordinal);
 });
 Case("build_identity_unstamped_assembly_is_unknown", () =>
 {
