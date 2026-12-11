@@ -43,7 +43,86 @@ internal static class BoardSetupActions
             impedance_profiles = ImpedanceSpecs(board),
             drill_pairs = PcbDrillActions.Specs(board),
             readout_probe = ReadoutProbe(board),
+            lsm_probe = LsmProbe(client, board),
             authority = "typed native readers projected onto the pcb.*.apply writer input shapes"
+        };
+    }
+
+    /// <summary>RO-STACK2 probe only (never merged): LayerStackManager in-memory document from the board, ComputeImpedance, solved TL values. Never ApplyToPcb, SaveToFile or ShowDialog.</summary>
+    private static object LsmProbe(IClient client, PCB.IPCB_Board board)
+    {
+        var steps = new List<string>();
+        static string Nd(object? raw)
+        {
+            try
+            {
+                if (raw is not PCB.ILsmSdkNullableDouble v)
+                    return raw is null ? "nullref" : "type " + raw.GetType().FullName;
+                return v.GetHasValue() ? v.GetValue().ToString("R", System.Globalization.CultureInfo.InvariantCulture) : "null";
+            }
+            catch (Exception e) { return "ERR " + e.GetType().Name + ": " + e.Message; }
+        }
+        bool Step(string name, Action act)
+        {
+            try { act(); steps.Add(name + " ok"); return true; }
+            catch (Exception e) { steps.Add(name + " ERR " + e.GetType().Name + ": " + e.Message); return false; }
+        }
+        List<object> Lines(PCB.ILayerStackDocument doc)
+        {
+            var rows = new List<object>();
+            Step("read", () =>
+            {
+                var stackup = PCB.ILayerStackDocumentHelper.GetState_Stackup(doc) ?? throw new InvalidOperationException("stackup null");
+                var lines = stackup.Internal_GetState_TransmissionLines() as PCB.ILsmSdkTransmissionLineCollection
+                    ?? throw new InvalidOperationException("transmission line collection null");
+                for (var i = 0; i < lines.GetCount() && i < 80; i++)
+                {
+                    if (lines.Internal_GetItem(i) is not PCB.ILsmSdkTransmissionLine line)
+                    {
+                        rows.Add("item " + i + " not a transmission line");
+                        continue;
+                    }
+                    var id = line.Internal_GetState_ID();
+                    var ep = line.Internal_GetState_ElectricParameters();
+                    rows.Add(new object?[]
+                    {
+                        id?.GetProfileId(), id?.GetLayerId(), id?.GetStackId(), line.GetState_IsEnabled(), line.GetState_IsDifferential(), line.Internal_GetState_CalcMode(), line.GetState_TLTypeName(),
+                        Nd(line.Internal_GetState_TraceWidth_mm()), Nd(line.Internal_GetState_TraceGap_mm()),
+                        Nd(ep?.GetZohm()), Nd(ep?.GetZeohm()), Nd(ep?.GetZoohm()), Nd(ep?.GetTPnsperm()), Nd(ep?.GetLnHperm()), Nd(ep?.GetCpFperm()),
+                        Nd(line.Internal_GetState_ImpedanceErrorPercent()), line.GetState_TopRefLayerId(), line.GetState_BottomRefLayerId()
+                    });
+                }
+            });
+            return rows;
+        }
+        var profiles = new List<object>();
+        PCB.ILayerStackManager? lsm = null;
+        PCB.ILayerStackDocument? document = null;
+        List<object> before = [], after = [];
+        if (Step("start_server", () => client.StartServer("LayerStackManager"))
+            && Step("module", () => lsm = IClientHelper.GetServerModuleByName(client, "LayerStackManager") as PCB.ILayerStackManager ?? throw new InvalidOperationException("module null or not PCB.ILayerStackManager"))
+            && Step("open_from_pcb", () => document = PCB.ILayerStackManagerHelper.OpenDocumentFromPcb(lsm!, board) ?? throw new InvalidOperationException("document null")))
+        {
+            Step("profiles", () =>
+            {
+                var stackup = PCB.ILayerStackDocumentHelper.GetState_Stackup(document!);
+                if (stackup?.Internal_GetState_ImpedanceProfiles() is not PCB.ILsmSdkImpedanceProfileCollection collection)
+                    throw new InvalidOperationException("profile collection null");
+                for (var i = 0; i < collection.GetCount(); i++)
+                    if (collection.Internal_GetItem(i) is PCB.ILsmSdkImpedanceProfile profile)
+                        profiles.Add(new object[] { profile.GetState_ID(), profile.GetState_CustomName(), profile.GetState_AutoName(), profile.Internal_GetState_Type(), profile.GetState_Impedance_ohm(), profile.GetState_TolerancePercent() });
+            });
+            before = Lines(document!);
+            if (Step("compute_impedance", () => document!.ComputeImpedance()))
+                after = Lines(document!);
+        }
+        return new
+        {
+            note = "RO-STACK2 probe; tl rows = [profile_id, layer_id, stack_id, enabled, differential, calc_mode, tl_type, width_mm, gap_mm, Z, Ze, Zo, TP_ns_per_m, L_nH_per_m, C_pF_per_m, error_pct, top_ref, bottom_ref]; profiles = [id, custom_name, auto_name, type, ohm, tol_pct]",
+            steps,
+            profiles,
+            before_compute = before,
+            after_compute = after
         };
     }
 
