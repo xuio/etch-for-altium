@@ -249,6 +249,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTE_FEAS_INPUT` | no | none: pass a pcb.routing.context reply, copper IR docs and edges as NET:END:END (a pad in the context, NET via K from the copper or via@X,Y in mm) |
 | `ROUTE_FEAS_LIMIT` | no | none: advisory: the search budget ran out; raise --budget or check a smaller --margin |
 | `ROUTE_FEAS_NO_PATH` | no | none: advisory: no path through free space on the signal layers; move or reroute a named wall object |
+| `ROUTE_FEAS_NO_VIA_SITE` | no | none: advisory: no legal via site within reach of the pad; move or remove the objects named in refused_by |
+| `ROUTE_FEAS_SHARED_GAP` | no | none: advisory: this edge and the named others each pass only through this gap, which fits fewer tracks; choose which one takes it or widen the gap |
+| `ROUTE_FEAS_VIA_SITES` | no | none: advisory: legal via sites exist within reach of the pad; the nearest is named, place the via there |
 | `ROUTE_LOCK_INVALID` | no | none: the route lock file is unreadable or not etch.routes.lock v1; delete it or relock |
 | `ROUTE_LOCK_MODE` | no | none: frozen and relock exclude each other and need a lock= path |
 | `ROUTE_LOCK_STALE` | no | none: frozen route lock: the named legs changed area or spec; compile without frozen to re-solve them |

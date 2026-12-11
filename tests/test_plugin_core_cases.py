@@ -61,6 +61,8 @@ def core_cases():
     "harness_type_label_default_sits_above_top_left_with_autoposition", "harness_type_label_default_gap_is_100_mil",
     "harness_type_label_explicit_ir_location_wins", "harness_type_label_update_keeps_offset_and_autoposition",
     "harness_type_label_update_repairs_factory_origin_label",
+    "project_lookup_free_documents_is_not_a_project", "project_lookup_project_files_accepted",
+    "project_lookup_misnamed_project_field_named",
 ])
 def test_plugin_core_case_passed(core_cases, case):
     passed, skipped = core_cases

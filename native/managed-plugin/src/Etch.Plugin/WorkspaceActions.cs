@@ -756,6 +756,9 @@ internal static class WorkspaceActions
         var workspace = GetWorkspace();
         if (parameters.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "INVALID_PARAMS", "Project parameters must be an object.");
+        if (ProjectLookupCore.MisnamedProjectField(parameters) is { } misnamed)
+            throw new ApiException(400, "UNKNOWN_FIELD",
+                $"params.{misnamed} is not a project parameter; pass the project file as params.{ProjectLookupCore.ProjectField}.");
         var requested = JsonFields.String(parameters, "project_path");
         if (!string.IsNullOrWhiteSpace(requested))
             requested = ServerConfig.Load().RequireAllowedPath(requested);
@@ -787,8 +790,17 @@ internal static class WorkspaceActions
             }
             throw new ApiException(422, "PROJECT_LOAD_FAILED", requested);
         }
-        return IWorkspaceHelper.DM_FocusedProject(workspace)
-            ?? throw new ApiException(404, "PROJECT_NOT_FOUND", "No matching or focused project is available.");
+        return FocusedProject(workspace)
+            ?? throw new ApiException(404, "PROJECT_NOT_FOUND",
+                "No matching or focused project is available (Altium's Free Documents container is not a project); pass params.project_path.");
+    }
+
+    /// <summary>The focused project, or null when Altium focuses no real project file (for example the "Free Documents"
+    /// container). BATCH-FIX12 S1: the fallback never returns a non-project.</summary>
+    internal static IProject? FocusedProject(IWorkspace workspace)
+    {
+        var focused = IWorkspaceHelper.DM_FocusedProject(workspace);
+        return focused is not null && ProjectLookupCore.IsProjectFile(focused.DM_ProjectFullPath()) ? focused : null;
     }
 
     internal static object Inspect()
@@ -927,7 +939,11 @@ internal static class WorkspaceActions
     {
         var document = IClientHelper.GetDocumentByPath(client, path)
             ?? throw new ApiException(422, "COMPILE_SOURCE_NOT_OPEN", "The candidate source is not present in the native document registry: " + path);
-        if (openBeforeCompile && document.GetModified())
+        // F7 (BATCH-FIX14): only a sheet open at invocation is user-open. A sheet this call's own
+        // project open or source load registered (openBeforeCompile = registry presence) can carry
+        // Altium's load-time modified flag; that is a refresh, recorded and cleared after the
+        // transient check (disk hash + primitive census), never refused.
+        if (AutomationModule.WasDocumentOpenAtInvocation(path) && document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "An already-open candidate sheet is modified before compile; no transient cleanup is permitted.", new
             {
                 path
@@ -1066,9 +1082,10 @@ internal static class WorkspaceActions
                 ?? throw new ApiException(422, "PROJECT_SHOWN_OPEN_FAILED", requestedPath);
         }
         if (string.IsNullOrWhiteSpace(requestedPath))
-            project ??= IWorkspaceHelper.DM_FocusedProject(workspace);
+            project ??= FocusedProject(workspace);
         if (project is null)
-            throw new ApiException(404, "PROJECT_NOT_FOUND", "No matching or focused project is available.");
+            throw new ApiException(404, "PROJECT_NOT_FOUND",
+                "No matching or focused project is available (Altium's Free Documents container is not a project); pass params.project_path.");
         var candidateSourceOpenedAtCompile = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         if (loadMode is "loaded" or "shown_loaded")
             for (var index = 0; index < project.DM_LogicalDocumentCount(); index++)

@@ -6,6 +6,16 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Routability report via sites (ROUTE-FEAS4, advisory): `via_sites` lists, per SMD pad of an open edge, the legal
+  via sites within `escape` (the net's via diameter and hole from the board rules; pad sizes in board orientation,
+  never swapped for a rotated pad; contact with own-net pads allowed; clearance to other nets per rule): count,
+  nearest site, and the blocker keys of each refused candidate (`ROUTE_FEAS_VIA_SITES` / `ROUTE_FEAS_NO_VIA_SITE`,
+  `summary.no_via_site`).
+- Routability report joint scoring (ROUTE-FEAS3, advisory): edges possible alone whose paths share one gate that fits
+  fewer tracks, and of which one no longer routes with the other's path laid, get a `shared_gap` note each
+  (`ROUTE_FEAS_SHARED_GAP`: the gate, its capacity and the other edges; `summary.shared_gap`). Every named object
+  also carries a content key (`wall_keys`, `blocker_keys`, `between_keys`: net, kind, layer, geometry) that
+  survives removals on a copy, unlike the member-index label.
 - Read-only success replies name a cleared refresh-only modified flag: top-level `read_only_restored` lists the
   documents whose flag the read-only guard (or the job-level restore) cleared with file hash and design fingerprint
   unchanged; absent when nothing was cleared (BATCH-FIX10).
@@ -39,6 +49,10 @@ which always share one version number.
   refused (`ROOM_MEMBER_GEOMETRY_UNKNOWN`), and a hand `rect=`/`polygon=` tighter than its placed members' pads
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
+### Changed
+- Routability report walls (ROUTE-FEAS3): `wall` names every piece of the wall net(s) on the opening path, not only
+  the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
+
 ### Fixed
 - `schematic.sheet_plan.apply` adds a new sheet to an existing project: one SchDoc (template copy or Altium's native
   new sheet) through `IProject.DM_AddSourceDocument` and a native project save, instead of a whole-project scaffold
@@ -55,6 +69,31 @@ which always share one version number.
 - `schematic.sheet_plan.pull` returns the plan bound to the sheet it was pulled from (`bindings.prior_sheet_state` =
   the sidecar `sheet_state_hash`; reply adds `prior_sheet_state` and `pulled_plan_sha256`), so pull -> plan is a
   no-op plan instead of PLAN_STALE "prior_sheet_state=new but native/state already exists" (BATCH-FIX13B F15).
+- Compile guard (BATCH-FIX14, F7): `project.documents.compare` and every `CompileLeased` caller no longer refuse
+  409 UNSAVED_DOCUMENT_CHANGES on a candidate sheet that the call's own project open or source load registered and
+  Altium flagged modified on load; only a sheet open at invocation counts as user-open. The load-time flag is still
+  checked (disk hash + primitive census) and cleared after compile.
+- Read-only lifecycle (BATCH-FIX11): `schematic.pin.terminal.hunt`, `schematic.pin.terminal.svg.hunt` and
+  `schematic.port_refs.inspect` record the sheets they open, so a sheet Altium flags modified during or after the open
+  is closed unsaved by the job lifecycle instead of failing `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`;
+  `design.state.inspect` may restore the modified flag its connectivity refresh sets (disk + design unchanged), like
+  `pcb.connectivity.inspect`; `design.pcb.census` refuses a non-PcbDoc path (`INVALID_PCBDOC_EXTENSION`) instead of
+  opening a PrjPcb as a board (that raised the physical-annotation Warning outside any dialog context).
+- Project lookup (BATCH-FIX12 S1): the focused-project fallback of every project action and of project.compile
+  never returns Altium's "Free Documents" container (404 PROJECT_NOT_FOUND, message names params.project_path); a
+  string `params.project` without `project_path` is refused with 400 UNKNOWN_FIELD instead of silently using the
+  focused project.
+- schema.inspect / schema.migration.* and the `etch schema-*` CLI (BATCH-FIX12 S2): an input file that is not a JSON
+  object (for example a .PrjPcb) is a 400 SCHEMA_INPUT_NOT_JSON naming the path, not ALTIUM_OPERATION_FAILED.
+- project.scaffold.plan / .apply (BATCH-FIX12 S3): a desired document without project.name or a documents array
+  (`desired: {}`) is a 400 SCAFFOLD_DESIRED_INVALID, not a KeyNotFound internal failure.
+- design.route `pad()` (BATCH-FIX12): a bare pad name of a designator pin with several pads is refused with
+  ROUTE_ANCHOR_AMBIGUOUS listing `X1.4#i (x, y)` candidates in mm (it silently took #0); `#i` is 0-based in ctx row
+  order (pads rows, then obstacle rows) and a non-integer index is ROUTE_ANCHOR_SYNTAX. Note: copper_check and
+  copper_digest name copies 1-based.
+- copper_ir summary hash (BATCH-FIX12): the hash no longer depends on member order, so design.route output with kept
+  input copper first and a re-normalized merge give the same hash. normalize documents that pads do not block a
+  collinear join.
 - `pcb.routing.quality` no longer fails READ_ONLY_INSPECTION_MUTATED_FILE on an unmodified board: its connectivity
   refresh only sets Altium's modified flag, which the read-only guard now clears (file hash unchanged) (BATCH-FIX10).
 - Route compile (COMPILE-FILLET1/2): a fillet reduced to a sliver on a short leg (bench1r NRST: a 12.07 um arc

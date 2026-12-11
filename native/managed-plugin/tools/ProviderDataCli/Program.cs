@@ -2537,27 +2537,27 @@ static int Run(string[] args)
             }
             case "schema-inspect":
             {
-                var result=SchemaMigrationCore.Inspect(ProviderDocuments.Read(Required(options,"input")));
+                var result=SchemaMigrationCore.Inspect(SchemaMigrationCore.ReadDocument(Required(options,"input")));
                 if(options.ContainsKey("output"))ProviderDocuments.Write(Required(options,"output"),result);
                 Console.WriteLine(result.ToJsonString());return 0;
             }
             case "schema-migration-preview":
             {
-                var input=Required(options,"input");var result=SchemaMigrationCore.Preview(ProviderDocuments.Read(input),QualifiedFileHash(input),options.TryGetValue("target-version",out var targets)&&targets.Count==1?targets[0]:null);
+                var input=Required(options,"input");var result=SchemaMigrationCore.Preview(SchemaMigrationCore.ReadDocument(input),QualifiedFileHash(input),options.TryGetValue("target-version",out var targets)&&targets.Count==1?targets[0]:null);
                 ProviderDocuments.Write(Required(options,"output"),result);Console.WriteLine(result.ToJsonString());return 0;
             }
             case "schema-migration-compatibility":
             {
                 var sourcePath=Required(options,"source");var planPath=Required(options,"plan");var output=Required(options,"output");
                 RequireDifferentPath(sourcePath,output,"Compatibility proof cannot overwrite source.");RequireDifferentPath(planPath,output,"Compatibility proof cannot overwrite plan.");
-                var result=SchemaMigrationCore.VerifyCompatibility(ProviderDocuments.Read(sourcePath),ProviderDocuments.Read(planPath));
+                var result=SchemaMigrationCore.VerifyCompatibility(SchemaMigrationCore.ReadDocument(sourcePath),SchemaMigrationCore.ReadDocument(planPath));
                 ProviderDocuments.Write(output,result);Console.WriteLine(result.ToJsonString());return 0;
             }
             case "schema-migration-apply":
             {
                 var sourcePath=Required(options,"source");var planPath=Required(options,"plan");var compatibilityPath=Required(options,"compatibility");
-                var plan=ProviderDocuments.Read(planPath);var compatibility=ProviderDocuments.Read(compatibilityPath);
-                SchemaMigrationCore.RequirePlan(plan);var source=ProviderDocuments.Read(sourcePath);var verified=SchemaMigrationCore.VerifyCompatibility(source,plan);
+                var plan=SchemaMigrationCore.ReadDocument(planPath);var compatibility=SchemaMigrationCore.ReadDocument(compatibilityPath);
+                SchemaMigrationCore.RequirePlan(plan);var source=SchemaMigrationCore.ReadDocument(sourcePath);var verified=SchemaMigrationCore.VerifyCompatibility(source,plan);
                 if(plan["source_native_sha256"]?.GetValue<string>() is {Length:>0} plannedSource)RequireSameHash(QualifiedFileHash(sourcePath),plannedSource,"Migration source bytes changed after preview.");
                 RequireSameHash(RequiredString(compatibility,"content_hash"),RequiredString(verified,"content_hash"),"Compatibility proof is stale.");
                 var output=Required(options,"output");RequireDifferentPath(output,sourcePath,"Migrations never overwrite their source.");RequireDifferentPath(output,planPath,"Migration destination cannot overwrite its plan.");RequireDifferentPath(output,compatibilityPath,"Migration destination cannot overwrite its compatibility proof.");
@@ -2570,7 +2570,7 @@ static int Run(string[] args)
                 try
                 {
                     if(backup is not null){if(File.Exists(backup))throw new IOException("Migration backup collision: "+backup);File.WriteAllBytes(backup,before!);backupCreated=true;}
-                    ProviderDocuments.Write(output,plan["migrated_document"]!.DeepClone());var readback=ProviderDocuments.Read(output);_=SchemaMigrationCore.Inspect(readback);
+                    ProviderDocuments.Write(output,plan["migrated_document"]!.DeepClone());var readback=SchemaMigrationCore.ReadDocument(output);_=SchemaMigrationCore.Inspect(readback);
                     RequireSameHash(DesignMerkle.QualifiedHash(readback),RequiredString(plan,"migrated_semantic_hash"),"Migration readback mismatch.");
                     var receipt=SchemaMigrationCore.Receipt(plan,sourcePath,output,QualifiedFileHash(sourcePath),QualifiedFileHash(output),existed,backup,backup is null?null:QualifiedFileHash(backup));
                     ProviderDocuments.Write(receiptPath,receipt);Console.WriteLine(receipt.ToJsonString());return 0;

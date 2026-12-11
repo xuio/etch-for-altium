@@ -849,10 +849,24 @@ internal static class ProjectScaffoldActions
     private static JsonElement Desired(JsonElement parameters)
     {
         if (parameters.TryGetProperty("desired", out var desired) && desired.ValueKind == JsonValueKind.Object)
-            return desired;
+            return RequireDesiredShape(desired);
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "desired_path"));
         using var document = JsonDocument.Parse(File.ReadAllText(path));
-        return document.RootElement.Clone();
+        return RequireDesiredShape(document.RootElement.Clone());
+    }
+
+    /// <summary>BATCH-FIX12 S3: a desired document without <c>project.name</c> or a <c>documents</c> array (for example
+    /// <c>desired: {}</c>) is a caller error (400 SCAFFOLD_DESIRED_INVALID), not a KeyNotFound internal failure.</summary>
+    private static JsonElement RequireDesiredShape(JsonElement desired)
+    {
+        if (desired.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "SCAFFOLD_DESIRED_INVALID", "desired must be a JSON object with project and documents.");
+        if (!desired.TryGetProperty("project", out var project) || project.ValueKind != JsonValueKind.Object
+            || string.IsNullOrWhiteSpace(JsonFields.String(project, "name")))
+            throw new ApiException(400, "SCAFFOLD_DESIRED_INVALID", "desired.project.name is required.");
+        if (!desired.TryGetProperty("documents", out var documents) || documents.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "SCAFFOLD_DESIRED_INVALID", "desired.documents must be an array.");
+        return desired;
     }
 
     private static string? FirstString(JsonElement value, string name)

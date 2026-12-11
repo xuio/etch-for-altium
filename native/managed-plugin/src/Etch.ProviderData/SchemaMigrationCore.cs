@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -18,6 +20,17 @@ public sealed class SchemaMigrationException(string code, string message) : Exce
 public static class SchemaMigrationCore
 {
     public const string Version = "2.0.0";
+
+    /// <summary>Reads a JSON IR document for inspection or migration. A file that is not a JSON object (for example a
+    /// .PrjPcb passed as path) is a caller error, SCHEMA_INPUT_NOT_JSON, not an internal failure (BATCH-FIX12 S2).</summary>
+    public static JsonObject ReadDocument(string path)
+    {
+        try { return ProviderDocuments.Read(path); }
+        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidDataException)
+        {
+            throw new SchemaMigrationException("SCHEMA_INPUT_NOT_JSON", $"{path} is not a JSON IR document: {error.Message}");
+        }
+    }
     public const string PlanSchema = "org.etch.schema-migration-plan";
     public const string CompatibilitySchema = "org.etch.schema-migration-compatibility";
     public const string ReceiptSchema = "org.etch.schema-migration-receipt";
