@@ -1772,11 +1772,14 @@ def _copper_check(bridge: ManagedBridge, stager: etch_daily.Stager, project: Pat
     if isinstance(project, Path):
         listed, missing = _listed_pcbdocs(project)
         pcbs = [etch_daily.slot_path(stager.settings, path) for path in listed if path not in missing]
+        if missing:
+            log("copper-layer check: listed PcbDoc missing: "
+                + ", ".join(path.relative_to(project.parent).as_posix() for path in missing))
     else:
         guess = f"{ntpath.dirname(project)}\\{_stem(project)}.PcbDoc"
         pcbs = [guess] if stager.remote_sha256(guess) else []
     if len(pcbs) != 1:
-        log(f"copper-layer check skipped: {len(pcbs)} PcbDoc files next to {project}")
+        log(f"copper-layer check skipped: {len(pcbs)} listed PcbDoc files found for {project}")
         return None
     pcb_name = ntpath.basename(pcbs[0])
     inspected = bridge.call("pcb.inspect", {"path": pcbs[0]})

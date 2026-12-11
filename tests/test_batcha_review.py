@@ -102,3 +102,71 @@ def test_new_waiver_requires_new_review(tmp_path):
                            last_applied=last, state_path=str(tmp_path / "state.json"),
                            work_dir=str(tmp_path / "work"), drc_mode="gate")
     assert caught.value.code == "PLAN_STALE" and caught.value.details["reason"] == "accepted_drc_changed"
+
+
+@pytest.mark.parametrize("change", ["removed", "edited_object", "edited_reason"])
+def test_waiver_removed_or_edited_after_plan_is_stale(tmp_path, change):
+    bridge, desired, last, _ = setup(tmp_path, DESIRED)
+    desired["accepted_drc"] = [WAIVER]
+    plan = copper_ir.plan(desired, last, last)
+    if change == "removed":
+        desired.pop("accepted_drc")
+    else:
+        key, value = ("object", "R2") if change == "edited_object" else ("reason", "reviewed again")
+        desired["accepted_drc"] = [{**WAIVER, key: value}]
+    with pytest.raises(copper_apply.CopperApplyError) as caught:
+        copper_apply.apply(bridge, "C:/canary/b.PcbDoc", plan, plan["plan_hash"], desired,
+                           last_applied=last, state_path=str(tmp_path / "state.json"),
+                           work_dir=str(tmp_path / "work"), drc_mode="gate")
+    assert caught.value.code == "PLAN_STALE" and caught.value.details["reason"] == "accepted_drc_changed"
+
+
+class _Stop(Exception):
+    pass
+
+
+def test_eco_on_a_nested_listed_board_uses_its_host_path(tmp_path, monkeypatch):
+    # The project lists pcb\Main.PcbDoc: eco must hash and plan C:\w\pcb\Main.PcbDoc, not C:\w\Main.PcbDoc.
+    bridge, project, _ = _local_project(tmp_path, monkeypatch, "[Document1]\nDocumentPath=pcb\\Main.PcbDoc\n",
+                                        sibling=True)
+    monkeypatch.setattr(etch_ops, "_native_project", lambda *args, **kwargs: (NATIVE, ROOT, tmp_path.resolve()))
+    hashed = []
+    stager = Mock()
+    stager.remote_sha256.side_effect = lambda path: hashed.append(path) or "0" * 64
+    sent = []
+
+    def call(action, params, **kwargs):
+        sent.append(params)
+        raise _Stop(action)
+
+    bridge.call.side_effect = call
+    bridge._request_bytes.side_effect = _Stop
+    with pytest.raises(_Stop):
+        etch_ops.eco(bridge, stager, str(project), log=lambda line: None)
+    assert hashed[:2] == [NATIVE, MAIN]
+    assert all(params.get("pcb_path") == MAIN for params in sent)
+
+
+@pytest.mark.parametrize("text, eco_runs", [
+    ("[Document1]\nDocumentPath=pcb\\Main.PcbDoc\n", True),                                      # listed, present
+    ("[Document1]\nDocumentPath=pcb\\Gone.PcbDoc\n", False),                                     # listed, missing
+    ("[Document1]\nDocumentPath=pcb\\Main.PcbDoc\n[Document2]\nDocumentPath=Two.PcbDoc\n", False),  # two listed
+    ("[Document1]\nDocumentPath=A.SchDoc\n", False),                                             # none listed
+])
+def test_sync_runs_eco_only_on_one_present_listed_board(tmp_path, monkeypatch, text, eco_runs):
+    _, project, _ = _local_project(tmp_path, monkeypatch, text, sibling=True)
+    (tmp_path / "Two.PcbDoc").touch()
+    stager = Mock()
+    stager.remote_sha256.return_value = None             # nothing on the host yet: no pull
+    ecos, logs = [], []
+
+    def eco(bridge, stager, project, **kwargs):
+        ecos.append(project)
+        return {"operations": [], "selected": 0, "blockers": [], "applied": False}
+
+    monkeypatch.setattr(etch_ops, "eco", eco)
+    monkeypatch.setattr(etch_ops, "check", lambda *args, **kwargs: {"passed": True, "errors": 0, "warnings": 0,
+                                                                    "drc": []})
+    summary = etch_ops.sync(Mock(), stager, str(project), log=logs.append)
+    assert bool(ecos) is eco_runs and ("eco" in summary) is eco_runs
+    assert eco_runs or any("ECO skipped" in line for line in logs)
