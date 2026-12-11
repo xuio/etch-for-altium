@@ -6,6 +6,12 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Placement what-if (ROUTE-FEAS2, advisory, offline): `design.feasibility.placement_whatif` and `etch copper whatif`
+  score model-proposed part moves / rotations by ratsnest length and crossings (`ROUTE_WHATIF_GAIN` / `_LOSS` /
+  `_NEUTRAL`, pad overlaps `ROUTE_WHATIF_OVERLAP`), give a best-of-4 rotation hint (never applied) and a congestion
+  map of ratsnest lines per cell; nothing is moved or chosen. The routability report now names multi-net walls
+  (`wall_nets`, a pair of nets whose copper together closes an edge) and takes via ends in `--edge`
+  (`NET via K` or `via@X,Y`).
 - Routability report (ROUTE-FEAS1, advisory, offline): `design.feasibility.route_feasibility(context, copper)` and
   `etch copper feasibility` report narrow gaps crossed by more open edges than tracks fit (`ROUTE_FEAS_GAP_OVER`,
   both bounding objects and nets), pads with no via escape (`ROUTE_FEAS_ESCAPE_BLOCKED`) and per open edge whether a

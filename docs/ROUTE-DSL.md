@@ -209,13 +209,38 @@ the connections the copper leaves open (per net, pad islands joined by an MST, a
   (`ROUTE_FEAS_NO_PATH`) or null (`ROUTE_FEAS_LIMIT`, budget ran out). On false, the search runs again with the
   routed copper (tracks, arcs, vias) of each of the four most-hit other nets removed in turn; the first net whose
   removal opens the edge is `wall_net` and `wall` lists the pieces of it the new path crosses (what to move).
-  When no single net opens it, `wall` = the objects both searches hit most often; `pocket` = the endpoints' own
-  parts' pads.
+  When no single net opens it, each pair of those nets is tried (a multi-net wall, e.g. two nets sharing one cut):
+  `wall_nets` names the net or the pair (`wall_net` only for one net) and `wall` the pieces of both. When nothing
+  opens it, `wall` = the objects both searches hit most often; `pocket` = the endpoints' own parts' pads.
+- Explicit `edges` may end on a via (ROUTE-FEAS2): the via's copper label of the edge's net (`NET via K`, as in
+  the copper IR) or a free via site `via@X,Y` (mm, the net's via rule); a via end reaches every signal layer and
+  has no escape row.
 
 The reply also carries `summary`, a short `text` table and `report_sha256` (same input, same report). The model
 decides what to move or route; the report only names where and why. CLI: `etch copper feasibility CONTEXT_JSON
 --copper board.ir.json [--net/--skip-net/--edge NET:PAD:PAD/--grid/--margin/--escape/--gap-max/--budget/--out]`;
 exit 0 with any findings, 2 on bad input (`ROUTE_FEAS_INPUT`).
+
+## Placement what-if: `placement_whatif` / `etch copper whatif` (ROUTE-FEAS2)
+
+`placement_whatif(context, copper=(), *, moves=(), nets=None, skip_nets=(), cell="2mm", crossing=None, top=20,
+hint=True)` scores model-proposed moves; it never moves a part and never picks a placement (no optimiser).
+Each move `{"ref": "U1", "dx_mm": 1.5, "dy_mm": 0, "rotate": 90}` turns the part's pads counter-clockwise about
+the centre of their box, then shifts them, and is scored alone against `before`:
+
+- `before` / `after`: open ratsnest edges (as in `route_feasibility`), total length, `crossings` (pairs of lines
+  of different nets that cross) and `score` = length + crossings x `crossing` (default 2 mm; lower is better).
+  The copper stays where it is: a moved pad leaves its copper behind, so leave `copper` out for a pads-only view.
+- `delta` with `ROUTE_WHATIF_GAIN` / `_LOSS` / `_NEUTRAL`; `overlaps` (`ROUTE_WHATIF_OVERLAP`): moved pads on
+  another part's pad (shared layer) or off the board.
+- `rotation_hint` (`hint_only`: never applied): the best of the four rotations at the proposed spot, with all four
+  `scores`.
+- `combined` (more than one move): all moves together. `congestion`: the busiest `cell` squares by ratsnest lines
+  through them (`count`, `nets`), busiest first, then by y and x; `before` and, with moves, `after`.
+
+`text` is a short table and `report_sha256` covers the JSON. CLI: `etch copper whatif CONTEXT_JSON [--copper
+board.ir.json] --move U1:1.5,0,90 [--move ...] [--net/--skip-net/--cell/--crossing/--top/--no-hint/--out]`; exit 0
+with a report, 2 on bad input (`ROUTE_WHATIF_INPUT`).
 
 ## Bench1 example and copper-check numbers
 

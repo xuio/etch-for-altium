@@ -104,3 +104,43 @@ def test_bad_input_is_route_feas_input():
     with pytest.raises(DesignError) as ei:
         route_feasibility(_boxed_ctx(), edges=[("N1", "P.1", "Z.9")])
     assert ei.value.code == "ROUTE_FEAS_INPUT"
+
+
+def _track(net, x):
+    return {"net": net, "members": [{"kind": "track", "layer": BOTTOM, "start_nm": [x, 0], "end_nm": [x, 10_000_000],
+                                     "width_nm": 200_000}]}
+
+
+def test_multi_net_wall_is_one_wall_naming_both_nets():
+    """Top closed by a fixed pad, Bottom by two tracks of N2 and N4 side by side: no single net's copper opens the
+    edge, the pair does; one wall row names both nets and the pieces of both (ROUTE-FEAS2, SWDIO cut)."""
+    ctx = _ctx([("A.1", "N1", 2, 5, 1, 1), ("B.1", "N1", 18, 5, 1, 1), ("U9.1", "N3", 10, 5, 1, 10)])
+    doc = {"resources": [_track("N2", 9_000_000), _track("N4", 11_000_000)]}
+    rep = route_feasibility(ctx, [doc])
+    (e,) = rep["edges"]
+    assert e["possible"] is False and e["code"] == "ROUTE_FEAS_NO_PATH"
+    assert e["wall_nets"] == ["N2", "N4"] and "wall_net" not in e
+    assert sorted(e["wall"]) == ["N2 track 0", "N4 track 0"]
+    assert "wall nets N2+N4" in rep["text"]
+    single = route_feasibility(ctx, [{"resources": [_track("N2", 9_000_000)]}])["edges"][0]
+    assert single["wall_net"] == "N2" and single["wall_nets"] == ["N2"]
+
+
+def _via_doc(net, x, y):
+    return {"resources": [{"net": net, "members": [{"kind": "via", "at_nm": [x, y], "diameter_nm": 600_000,
+                                                    "hole_nm": 300_000}]}]}
+
+
+def test_via_is_an_edge_target():
+    """An edge may end on a via of its net (its copper label, or a free via site via@X,Y in mm): the via reaches
+    every signal layer, so a Top wall is passed on Bottom; no escape row for a via end (X1.6#2-fv, ROUTE-FEAS1C)."""
+    ctx = _ctx([("A.1", "N1", 2, 5, 1, 1)], keepouts=[("KW", 9.9, 0, 10.1, 10)])
+    rep = route_feasibility(ctx, [_via_doc("N1", 18_000_000, 5_000_000)], edges=[("N1", "A.1", "N1 via 0")])
+    (e,) = rep["edges"]
+    assert (e["from"], e["to"], e["possible"]) == ("A.1", "N1 via 0", True) and BOTTOM in e["layers"]
+    assert [r["pad"] for r in rep["escapes"]] == ["A.1"]
+    site = route_feasibility(ctx, edges=[("N1", "A.1", "via@18,5")])["edges"][0]
+    assert site["possible"] is True and site["to"] == "via@18,5" and site["length_mm"] == 16.0
+    with pytest.raises(DesignError) as exc:
+        route_feasibility(ctx, [_via_doc("N2", 18_000_000, 5_000_000)], edges=[("N1", "A.1", "N2 via 0")])
+    assert exc.value.code == "ROUTE_FEAS_INPUT"
