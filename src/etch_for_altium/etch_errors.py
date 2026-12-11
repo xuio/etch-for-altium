@@ -411,6 +411,16 @@ CODES: dict[str, Entry] = {
     "LENGTH_OUT_OF_RANGE": (False, "describe", "the length is beyond 1 km or the Altium coordinate range"),
     "COORD_UNREPRESENTABLE": (False, "describe", "Altium stores lengths in 2.54 nm steps (1 mil = 10000); give a "
                               "multiple of 127 nm (any whole 0.001 mil or 0.000127 mm step)"),
+    # `etch pcb place-audit` (PLACE-AUDIT1A): advisory findings (exit 0); thresholds in the profile `placement`
+    "DECOUPLING_PIN_DISTANCE": (False, None, "move the cap toward the supply pin it serves, or raise "
+                                "placement.decoupling.max_pin_distance in the drawing profile"),
+    "DECOUPLING_VALUE_ORDER": (False, None, "place the smallest-value cap on that supply pin nearest to the pin"),
+    "DECOUPLING_SIDE": (False, None, "put the cap on the same board side as the IC it serves, or set "
+                        "placement.decoupling.same_side false"),
+    "DECOUPLING_GND_VIA": (False, None, "add a ground via next to the cap's ground pad, or raise "
+                           "placement.decoupling.max_gnd_via_distance in the drawing profile"),
+    "PASSIVE_SIZE": (False, None, "use the profile's placement.passive_size.default package, or give the part a "
+                     "size_reason"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

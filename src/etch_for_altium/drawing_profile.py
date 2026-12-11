@@ -25,7 +25,7 @@ SCHEMA = "org.etch.drawing-profile"
 VERSION = "1.0.0"
 DEFAULT = "etch-default"
 PROJECT_FILE = Path(".etch") / "profile.json"
-SECTIONS = ("symbol", "sheet", "footprint", "model3d", "naming", "clone_import", "board", "gates")
+SECTIONS = ("symbol", "sheet", "footprint", "model3d", "naming", "clone_import", "board", "placement", "gates")
 _BUILTIN_DIR = Path(__file__).resolve().parent / "profiles"
 _MAX_DEPTH = 8
 
