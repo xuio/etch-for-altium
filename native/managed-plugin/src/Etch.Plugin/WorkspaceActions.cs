@@ -733,7 +733,7 @@ internal static class WorkspaceActions
         };
     }
 
-    private static IWorkspace GetWorkspace()
+    internal static IWorkspace GetWorkspace()
     {
         var dxpWorkspace = DXP.GlobalVars.DXPWorkSpace;
         if (dxpWorkspace is null)

@@ -35,6 +35,15 @@ internal sealed class ProjectFileGuard
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
 
+    /// <summary>RECOVER1C: the requested projects that were not registered in the workspace before the action, i.e. the
+    /// ones the action loads itself and must close unsaved itself (distinct, full paths, case-insensitive). A project
+    /// registered before the action is never in the list, so the action never closes or saves it.</summary>
+    internal static string[] OpenedByAction(IEnumerable<string> requested, IEnumerable<string> registeredBefore)
+    {
+        var before = new HashSet<string>(registeredBefore.Where(path => !string.IsNullOrWhiteSpace(path)).Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+        return requested.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).Where(path => !before.Contains(path)).ToArray();
+    }
+
     /// <summary>Hashes every guarded file and snapshots each project's side files (absent = null).</summary>
     internal static ProjectFileGuard Capture(IEnumerable<string> guarded, IEnumerable<string> projectPaths)
     {

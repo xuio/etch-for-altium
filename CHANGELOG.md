@@ -94,6 +94,11 @@ which always share one version number.
   missed. Project side files (.PrjPcbStructure/.PrjPcbVariants/.PrjPcbSettings) are now snapshotted and restored (or removed
   if created) and listed in `restored_project_files`; every logical document of both projects is hash-guarded; any other
   changed file fails with `COMPARE_MUTATED_FILE`.
+- `project.documents.compare` 1.3.0 (RECOVER1C): a project the comparison loaded itself stayed open and modified after
+  compile; the job lifecycle closed it through Altium's save prompt and `<stem>.PrjPcbStructure` was rewritten after the
+  restore. Such projects are now closed unsaved inside the action (modified flag cleared, then `workspace.close_project`)
+  before the side files are restored and listed in `closed_projects`; projects open before the call are never closed or
+  saved. A failed close ends with `COMPARE_PROJECT_CLOSE_FAILED`.
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
   successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
   as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /

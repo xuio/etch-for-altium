@@ -30,7 +30,7 @@ namespace Etch.Plugin;
 internal static class DocumentCompareActions
 {
     internal const string Schema = "org.etch.project-documents-compare";
-    internal const string Version = "1.2.0";
+    internal const string Version = "1.3.0";
     private const int DefaultMaxRows = 200;
     private const int MaxRowsCeiling = 5000;
 
@@ -68,6 +68,14 @@ internal static class DocumentCompareActions
         // inputs never saw: the project side files are snapshotted and restored, every other file is guarded.
         var guard = ProjectFileGuard.Capture([firstPath, secondPath, firstProjectPath, secondProjectPath], [firstProjectPath, secondProjectPath]);
         ProjectFileGuard.Outcome? settled = null;
+        // RECOVER1C (par8, 00:20): compile leaves a project the compare loaded itself modified; the job lifecycle then
+        // closed it through Altium's save prompt ("Confirm", No/Yes) and the project rewrote <stem>.PrjPcbStructure
+        // after Settle. Projects this action loads are closed here, unsaved and before Settle, through the API (no prompt
+        // can appear); projects registered before the action are never closed or saved by this code.
+        var openedByAction = ProjectFileGuard.OpenedByAction([firstProjectPath, secondProjectPath], RegisteredProjects());
+        var closedProjects = new List<string>();
+        var releasedDocuments = new List<string>();
+        var closeFailures = new List<object>();
         object result;
         try
         {
@@ -155,16 +163,65 @@ internal static class DocumentCompareActions
         }
         finally
         {
-            // Runs on failure paths too: a failed compile must not leave rewritten side files behind.
+            // Runs on failure paths too: a failed compile must not leave rewritten side files behind. Close first:
+            // closing a project may write its side files, which Settle then restores.
+            foreach (var path in openedByAction)
+            {
+                try
+                {
+                    if (CloseUnsaved(client, path) is { } released)
+                    {
+                        closedProjects.Add(path);
+                        releasedDocuments.AddRange(released);
+                    }
+                }
+                catch (Exception error)
+                {
+                    closeFailures.Add(new { project_path = path, code = (error as ApiException)?.Code ?? error.GetType().Name });
+                }
+            }
             settled = guard.Settle();
         }
         if (!settled.Clean)
             throw new ApiException(500, "COMPARE_MUTATED_FILE", "Compare-only document comparison changed project file bytes.",
                 new { changed = settled.Changed, unrestorable = settled.Unrestorable, restored = settled.Restored, removed = settled.Removed });
+        if (closeFailures.Count > 0)
+            throw new ApiException(500, "COMPARE_PROJECT_CLOSE_FAILED", "A project the comparison loaded itself did not close unsaved.", new { failures = closeFailures });
         var restoredFiles = settled.Restored.Concat(settled.Removed).Order(StringComparer.OrdinalIgnoreCase).ToArray();
         var reply = JsonSerializer.SerializeToNode(result, JsonOptions.Default)!.AsObject();
         reply["restored_project_files"] = JsonSerializer.SerializeToNode(restoredFiles, JsonOptions.Default);
+        reply["closed_projects"] = JsonSerializer.SerializeToNode(closedProjects.Order(StringComparer.OrdinalIgnoreCase).ToArray(), JsonOptions.Default);
+        // The released documents are an intentional release for the job lifecycle (OPEN-CLOSE-RECON).
+        reply["resource_actuals"] = new JsonObject
+        {
+            ["document_paths"] = JsonSerializer.SerializeToNode(releasedDocuments.Concat(closedProjects).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray(), JsonOptions.Default)
+        };
         return reply;
+    }
+
+    private static IEnumerable<string> RegisteredProjects()
+    {
+        var workspace = WorkspaceActions.GetWorkspace();
+        return Enumerable.Range(0, workspace.DM_ProjectCount()).Select(index => IWorkspaceHelper.DM_Projects(workspace, index)?.DM_ProjectFullPath())
+            .Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => path!).ToArray();
+    }
+
+    /// <summary>Close a project this action loaded itself without saving: clear the modified flag of the project
+    /// document and of its open members (the comparison is read-only, so the flag only reflects this action's
+    /// compile), then typed workspace.close_project (which refuses a modified document, so no save prompt can appear).
+    /// Returns the released document paths, or null when the project is no longer registered.</summary>
+    private static string[]? CloseUnsaved(IClient client, string projectPath)
+    {
+        var workspace = WorkspaceActions.GetWorkspace();
+        var project = Enumerable.Range(0, workspace.DM_ProjectCount()).Select(index => IWorkspaceHelper.DM_Projects(workspace, index))
+            .FirstOrDefault(value => value is not null && string.Equals(value.DM_ProjectFullPath(), projectPath, StringComparison.OrdinalIgnoreCase));
+        if (project is null)
+            return null;
+        foreach (var path in LogicalPaths(project).Append(projectPath))
+            if (IClientHelper.GetDocumentByPath(client, path) is { } open && open.GetModified())
+                open.SetModified(false);
+        var closed = JsonSerializer.SerializeToNode(WorkspaceActions.CloseProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)), JsonOptions.Default);
+        return (closed?["resource_actuals"]?["document_paths"] as JsonArray)?.Select(value => value?.GetValue<string>()).Where(value => !string.IsNullOrEmpty(value)).Select(value => value!).ToArray() ?? [];
     }
 
     private static IEnumerable<string> LogicalPaths(IProject project) =>

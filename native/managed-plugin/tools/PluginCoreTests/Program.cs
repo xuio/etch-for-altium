@@ -886,6 +886,22 @@ Case("compare_guard_two_projects_sidecars_by_stem", () =>
         && File.ReadAllText(Path.Combine(a.Root, "Bench.PrjPcbStructure")) == "structure v1";
 });
 
+Case("compare_closes_only_projects_it_opened", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "etch-opened-" + Guid.NewGuid().ToString("N"));
+    var a = Path.Combine(root, "A", "Bench.PrjPcb"); var b = Path.Combine(root, "B", "Bench.PrjPcb");
+    var none = ProjectFileGuard.OpenedByAction([a, b], []);
+    var one = ProjectFileGuard.OpenedByAction([a, b], [a.ToUpperInvariant(), Path.Combine(root, "Other.PrjPcb")]);
+    var both = ProjectFileGuard.OpenedByAction([a, b], [b, a]);
+    return none.SequenceEqual([a, b]) && one.SequenceEqual([b]) && both.Length == 0;
+});
+Case("compare_opened_by_action_distinct_same_project", () =>
+{
+    var a = Path.Combine(Path.GetTempPath(), "etch-same", "Bench.PrjPcb");
+    var opened = ProjectFileGuard.OpenedByAction([a, a.ToLowerInvariant()], ["", "  "]);
+    return opened.Length == 1 && opened[0] == Path.GetFullPath(a);
+});
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
 

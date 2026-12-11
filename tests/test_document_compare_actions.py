@@ -112,3 +112,19 @@ def test_mode_documented_in_catalog():
     catalog = (PLUGIN / "CapabilityCatalog.cs").read_text()
     line = next(row for row in catalog.splitlines() if 'new("project.documents.compare"' in row)
     assert "eCompareOnlyPhysical" in line and "mode=logical" in line and "COMPARE_REPORT_MISSING" in line
+
+
+def test_closes_only_projects_it_opened_before_settle():
+    # RECOVER1C (par8): the job lifecycle closed the compiled, modified project through Altium's save prompt and
+    # PrjPcbStructure was rewritten after Settle. The action closes the projects it loaded itself, unsaved, before Settle.
+    opened = SOURCE.index("ProjectFileGuard.OpenedByAction([firstProjectPath, secondProjectPath], RegisteredProjects())")
+    resolve = SOURCE.index("WorkspaceActions.ResolveProject(")
+    close = SOURCE.index("CloseUnsaved(client, path)")
+    settle = SOURCE.index("settled = guard.Settle();")
+    assert opened < resolve < close < settle
+    assert SOURCE.rindex("finally", 0, close) > resolve
+    assert SOURCE.index('"COMPARE_PROJECT_CLOSE_FAILED"') > settle
+    body = SOURCE[SOURCE.index("private static string[]? CloseUnsaved("):]
+    assert body.index("open.SetModified(false)") < body.index("WorkspaceActions.CloseProject(client,")
+    assert "DoFileSave" not in body and "SaveDocument" not in body
+    assert 'reply["closed_projects"]' in SOURCE and 'reply["resource_actuals"]' in SOURCE
