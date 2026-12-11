@@ -2921,6 +2921,12 @@ static int Run(string[] args)
                 Console.WriteLine(ReadoutsCore.Build(spec).ToJsonString());
                 return 0;
             }
+            case "readouts-stack":
+            {
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(ReadoutsStackCore.Build(spec).ToJsonString());
+                return 0;
+            }
             case "cross-junctions-plan":
             {
                 var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();

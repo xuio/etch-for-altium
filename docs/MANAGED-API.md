@@ -3041,6 +3041,19 @@ and delays and `skew_nm`/`skew_ps` (etch arithmetic on the native values, H207).
 (`delay_units.status` `confirmed`), `*_native` keeps the raw value. A failed read, a native 0 on a net with tracks or arcs
 and a -1 are null with a reason, counted in `unavailable_fields`; `nets` selects nets (404 `NET_NOT_FOUND` for unknown
 names), `limit` (default 2000) caps the net and xSignal rows (`truncated`).
+The `stack` group opens an in-memory Layer Stack Manager document from the board (`OpenDocumentFromPcb`), runs
+`ComputeImpedance()` and reads every enabled transmission line per impedance profile; it never calls `ApplyToPcb`,
+`SaveToFile` or `ShowDialog`, so the board and its file stay unchanged. Per profile `kind`, `target_ohm`,
+`tolerance_percent`; per layer `calc_mode`, `lsm_width_nm`, `solved_width_nm` (calc mode `trace_width`: AD26 solves the
+width for the target), `gap_nm` (differential), `target_z_ohm`/`solver_z_ohm` or `target_zdiff_ohm`, `target_zo_ohm`,
+`solver_ze_ohm`, `solver_zo_ohm`, `solver_zdiff_ohm` (2 x Zo), `impedance_error_percent`, `lsm_delay_ps_per_m` (solver TP
+x 1000, `lsm_delay_authority` `lsm_solved`) and `board_delay_ps_per_m` (IPCB_BoardEx.GetSignalDelayPerMeter on the first
+netted track of the layer, with `board_delay_source`); both delays are reported, neither is preferred.
+`impedance_at_routed_width_ohm` is null with `impedance_at_routed_width_reason` (`solver_solves_width` in width mode):
+the SDK has a calc-mode getter only, so no read-only analysis at the routed width (`calc_mode_finding`). Layer names
+come from row order: the enabled rows of a profile are matched to the board's non-plane copper layers top to bottom
+when the counts match and the outer rows have no outer reference layer (`layer_naming`), else `layer` is null with
+`layer_reason`. A failed LSM step gives `stack.status` `unavailable` with the step and error; the net groups are unaffected.
 
 `pcb.routing.quality` (`etch pcb route quality`) is a read-only report of the routed copper as raw metrics, without a
 single score: per net the track, arc and via counts, layers, routed length against the Manhattan length of a minimum
