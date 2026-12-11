@@ -336,7 +336,8 @@ Inputs `etch sheets plan|apply` needs beside the book:
   `bindings.schlib_content_hash` must equal that `bundle_content_hash` (`<L>.observed.json` content hash), or
   the plan refuses with `PLAN_STALE`. A host SchLib pulled with `etch pull --background <host L.SchLib> --bundle
   <host bundle>` writes the same record on the host, at `<library folder>\published\library-hashes.json` keyed by
-  that host path; pass that host path as `--library-hashes`.
+  that host path; pass that host path as `--library-hashes`. `--bundle` must be a host path too: a local one is
+  refused before the submit (`ARGUMENT_INVALID`), as the job could only fail on it on the host.
 - `--template <blank .SchDoc>` (optional): a full host path, or a plain name resolved under etch's template root
   `C:\Etch\templates`. Without it, each new page is created through Altium's new-document route (as
   `project.scaffold` does) on Altium's default 100 mil snap grid. With it, the plan refuses a template whose snap
@@ -357,3 +358,34 @@ dotnet native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll v
 It prints `org.etch.sheet-drawing-plan-validation` (`status`, `violations[]` with `code`); 0 violations means the
 book passes the schema, geometry and (with `--library-hashes`) binding checks. It is a ProviderDataCli verb, not
 an `etch sheets` action.
+
+### Flow from a compiled design to a PCB
+
+The emitted files go through five etch commands, in this order, with no glue script in between:
+
+```
+etch design compile boards/bench/board.py -o out/                       # 1. emit the files above (offline)
+etch apply lib/Bench.SchLib out/Bench.desired.json                      # 2. library apply (each emitted library;
+etch apply lib/BenchFootprints.PcbLib out/BenchFootprints.desired.json  #    then `etch pull` the SchLib to publish its hashes)
+etch sheets apply out/Bench.book.json --project <PrjPcb> --target TOP.SchDoc \
+  --library lib/Bench.SchLib --library-hashes lib/published/library-hashes.json \
+  --links out/Bench.links.json [--footprint-library lib/BenchFootprints.PcbLib]   # 3. sheets + footprint links
+etch project complete out/Bench.board.json --prjpcb <PrjPcb> \
+  [--footprint-library lib/BenchFootprints.PcbLib]                     # 4. PcbDoc, outline, PcbLib members
+etch eco <PrjPcb> --apply                                          # 5. schematic -> PCB
+```
+
+- Step 3, `--links <board>.links.json`: after the book is applied, each page's placed parts get their footprint
+  library link (`schematic.component_links.plan` + `.apply` per page, matched by designator, bound to the page
+  hash the plan read). The pages are then accepted as the book's baseline, so the next `etch sheets plan` is not
+  `PLAN_STALE` because of the links. It also runs when the book plan is empty (pages already drawn: each page
+  reports `unchanged` when the links are already written). A link whose designator the book does not place is
+  refused before any host call. `--footprint-library` (repeatable) names the PcbLib the links point to; the
+  default is `<pcblib>.PcbLib` beside `--library`.
+- Step 4, `etch project complete <board>.board.json --prjpcb <PrjPcb>`: the `org.etch.board-setup` file is
+  detected by its schema. The board outline comes from the sibling `<board>.mcad.json` (etch repeats the first
+  vertex to close it). The PcbDoc and the PcbLibs the sibling `<board>.links.json` names (or
+  `--footprint-library`) are added as project members in one call. An existing PcbDoc is never re-initialized,
+  so the step is safe to re-run.
+- Step 5, `etch eco`: the PCB gets the components with the footprints step 3 linked. Stackup, rules and classes
+  from `<board>.board.json` are applied with `etch board apply --file`, holes with `etch mcad import`.

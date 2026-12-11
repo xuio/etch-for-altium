@@ -108,7 +108,11 @@ DAILY_TOOLS = [
          "apply": {"type": "boolean"},
          "mode": {"type": "string", "enum": ["plan", "apply", "keep", "restore"],
                   "description": "keep: accept hand edits on `pages` as the new baseline; restore: put the last applied version back (book/library/template not needed)"},
-         "pages": _STRINGS}, ["project"])},
+         "pages": _STRINGS,
+         "links": {"description": "apply: <board>.links.json from etch design compile; also writes each placed part's "
+                                  "footprint library link (also when the book has no changes)"},
+         "footprint_library": {"description": "PcbLibs the links name (matched by file stem; default <name>.PcbLib "
+                                              "beside library)"}}, ["project"])},
     {"name": "etch_project_pull", "description": (
         "Like `etch project pull`: download changed and newly generated project documents from the host slot into the "
         "local project folder (git is the review gate). Local files edited since their last sync are reported as "
@@ -117,9 +121,14 @@ DAILY_TOOLS = [
     {"name": "etch_project_complete", "description": (
         "Like `etch project complete`: add the PcbDoc (initialized from a trusted template and the board.json outline), "
         "OutJob (when a template exists) and project parameters that a sheet-book-created board project lacks, then "
-        "pull the changed files back. Reads altium/<board>/board.json; steps already done are skipped." + _LOCAL_PATHS),
-     "inputSchema": _schema({"board": {"type": "string", "description": "altium/<board>/board.json"},
-                             "pcb_template": {}, "outjob_template": {}}, ["board"])},
+        "pull the changed files back. Reads altium/<board>/board.json, or an emitted <board>.board.json with prjpcb; "
+        "steps already done are skipped." + _LOCAL_PATHS),
+     "inputSchema": _schema({"board": {"type": "string", "description": "altium/<board>/board.json or <board>.board.json"},
+                             "pcb_template": {}, "outjob_template": {},
+                             "prjpcb": {"description": "with an emitted <board>.board.json: the .PrjPcb to complete "
+                                                       "(local or host)"},
+                             "footprint_library": {"description": "PcbLibs the <board>.links.json beside board names; "
+                                                                  "added as project members"}}, ["board"])},
     {"name": "etch_sync", "description": (
         "Like `etch sync`: the daily project round trip for a local .PrjPcb: pull host-side changes (local edits kept), "
         "compile/ERC (drc adds native DRC), schematic -> PCB ECO preview (apply_eco applies it), optional outputs package "
@@ -1146,7 +1155,8 @@ def _daily_sheets(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
     summary = etch_ops.sheets(bridge, _stager(bridge, log), arguments["book"], project=arguments["project"],
                               target=arguments.get("target") or "Top.SchDoc", library=arguments["library"],
                               library_hashes=arguments["library_hashes"], template=arguments.get("template"),
-                              apply=bool(arguments.get("apply")), log=log)
+                              apply=bool(arguments.get("apply")), log=log, links=arguments.get("links"),
+                              footprint_libraries=_strings(arguments.get("footprint_library")))
     return {**summary, "exit_code": 3 if summary["blockers"] else 0}
 
 
@@ -1159,7 +1169,9 @@ def _daily_project_pull(bridge: Any, arguments: dict[str, Any], log: Log) -> dic
 def _daily_project_complete(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     value = etch_ops.project_complete(bridge, _stager(bridge, log), Path(arguments["board"]).expanduser(),
                                       pcb_template=arguments.get("pcb_template"),
-                                      outjob_template=arguments.get("outjob_template"), log=log)
+                                      outjob_template=arguments.get("outjob_template"), log=log,
+                                      prjpcb=arguments.get("prjpcb"),
+                                      footprint_libraries=_strings(arguments.get("footprint_library")))
     return {**value, "exit_code": 0}
 
 

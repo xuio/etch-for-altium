@@ -1485,31 +1485,37 @@ VERBS: dict[str, dict] = {
     }),
     'sheets plan': _d('write-design', {
         "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
+        "footprint_library": "input-path", "links": "input-path",
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
     }),
     'sheets apply': _d('write-design', {
         "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
+        "footprint_library": "input-path", "links": "input-path",
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
-    }),
+    }, reaches=[["schematic.sheet_book.accept", "if:links"]]),
     'sheets keep': _d('write-design', {
         "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
+        "footprint_library": "input-path", "links": "input-path",
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
     }, reaches=[["schematic.sheet_book.accept"]]),
     'sheets restore': _d('write-design', {
         "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
+        "footprint_library": "input-path", "links": "input-path",
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
     }),
     'project pull': _d('write-design', {
+        "footprint_library": "input-path",
         "outjob_template": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "overwrite_local": "value",
-        "pcb_template": "input-path", "project": "input-path",
+        "pcb_template": "input-path", "prjpcb": "input-path", "project": "input-path",
     }),
     'project complete': _d('write-design', {
+        "footprint_library": "input-path",
         "outjob_template": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "overwrite_local": "value",
-        "pcb_template": "input-path", "project": {"role": "embedded-paths", "pointers": [["/project", "file"], ["/pcb/template", "cwd"], ["/outjob/template", "cwd"]]},
+        "pcb_template": "input-path", "prjpcb": "input-path", "project": {"role": "embedded-paths", "pointers": [["/project", "file"], ["/pcb/template", "cwd"], ["/outjob/template", "cwd"]]},
     }, reaches=[["schematic.sheet_book.accept"]]),
     'outputs': _d('write-design', {
         "allow_project_changes": "value", "kind": "value", "medium": "value", "out": "output-path",
@@ -1793,12 +1799,14 @@ TOOLS: dict[str, dict] = {
     'etch_sheets': _d('write-design', {
         "apply": "value", "book": "input-path", "library": "input-path", "library_hashes": "input-path",
         "mode": "value", "pages": "value", "project": "input-path", "target": "value", "template": "input-path",
-    }, reaches=[["schematic.sheet_book.accept", "if:mode=keep"]]),
+        "footprint_library": "input-path", "links": "input-path",
+    }, reaches=[["schematic.sheet_book.accept", "if:mode=keep"], ["schematic.sheet_book.accept", "if:links"]]),
     'etch_project_pull': _d('write-design', {"overwrite_local": "value", "project": "input-path"}),
     'etch_project_complete': _d('write-design', {
 
         "board": {"role": "embedded-paths", "pointers": [["/project", "file"], ["/pcb/template", "cwd"], ["/outjob/template", "cwd"]]},
         "outjob_template": "input-path", "pcb_template": "input-path",
+        "footprint_library": "input-path", "prjpcb": "input-path",
     }, reaches=[["schematic.sheet_book.accept"]]),
     'etch_sync': _d('write-design', {
         "allow_project_changes": "value", "apply_eco": "value", "drc": "value", "out": "output-path",

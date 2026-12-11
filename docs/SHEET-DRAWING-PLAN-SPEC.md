@@ -123,6 +123,10 @@ are in the symbol's unrotated frame and follow the same order.
 with sheet symbols). A sheet net is named by every net label, power port, port and sheet entry on it; a wire on a
 harness connector entry is a member net named `<carrier>.<entry>` by the harness port or harness sheet entry of
 that harness type on the sheet. Two names on one net = `NET_MULTIPLE_NAMES` (object_id = the disagreeing label).
+A port and a net label of one name on one sheet are joined only by a wire: Altium does not connect them by
+name on the same sheet, so a same-name label off the port's net = `PORT_LABEL_SAME_NAME` (object_id = the label;
+fix: draw a wire to the port, or keep the one port and drop the label). A second port of one name on a sheet =
+`SAME_SHEET_PORT_REUSE` (wire to the existing port).
 A harness definition file must be `<sheet>.Harness` for a sheet holding a connector of that type
 (`HARNESS_FILE_NOT_SHEET_NAMED`). Not modelled: Flat/Global scope, project name-priority options, pin geometry.
 

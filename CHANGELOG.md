@@ -6,6 +6,14 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch sheets apply BOOK --links <board>.links.json [--footprint-library PCBLIB]` writes the compiled footprint
+  library links per page (schematic.component_links plan + apply, hash-bound) in the same run, also when the book has
+  no changes, and accepts the linked pages as the book baseline; `etch project complete <board>.board.json --prjpcb
+  PRJPCB [--footprint-library PCBLIB]` takes the emitted board setup, initializes the PcbDoc from `<board>.mcad.json`
+  (etch closes the outline) and adds the PcbDoc plus the links' PcbLibs as project members (DESIGN-EMIT2). docs/ECAD-IR.md "Flow from a compiled design to a PCB" lists
+  the five commands from `etch design compile` to `etch eco` (DESIGN-EMIT2C).
+- MCP: `etch_sheets` takes `links` and `footprint_library`, `etch_project_complete` takes `prjpcb` and
+  `footprint_library`, with the same meaning and refusals as the CLI flags (DESIGN-EMIT2D).
 - `etch sheets plan|apply`: `--template` is optional. Without it, new pages are created through Altium's
   new-document route (as `project.scaffold` does); live on AD26 both pages get the 100 mil snap grid. The
   single-sheet plan and the library actions still require a template.
@@ -168,6 +176,15 @@ which always share one version number.
   same evidence rule as the apply job, then closes them, so a following `etch eco --apply` no longer finds them open before the job
   and refuses `UNSAVED_DOCUMENT_CHANGES`. Sheets open before the job are never cleared.
 - `pcb.eco_from_schematic` (`etch eco --apply`) no longer refuses `UNSAVED_DOCUMENT_CHANGES` on a clean saved project whose sheets Altium marks modified on load alone: the job clears that flag without saving on sheets it loaded itself when disk hash and in-memory fingerprint are unchanged since the load, and reports each sheet in `sheet_load_transient`. A sheet that the job's own project open loaded (project not open at job start, sheet not open at job start) is recorded right after that open under the same rule; a refusal now carries `paths`, `project_open_at_job_start`, `sheet_load_routes` and `sheet_load_transient` in its details.
+- `etch new <relative path>` resolves the path against the caller's folder (`ETCH_CALLER_CWD`, else the cwd), as
+  `etch pull --only` does, so a wrapper that changes directory no longer writes the library into its own tree; a
+  host path stays as given. `etch pull --background` refuses a local `--bundle` path before the submit
+  (`ARGUMENT_INVALID`) instead of failing on the host with `PATH_NOT_ALLOWED` (CLI-PATH1).
+- `validate-sheet-plan` refuses a net label that shares its name with a port on the same sheet but is not on the
+  port's net (`PORT_LABEL_SAME_NAME`, SHEET-PORT3): Altium keeps the two apart (BENCH1R-1H: ERC DuplicateNets), while
+  the offline naming model had joined them. `Sheet.attach` refuses the same pair (`SCH_PORT_LABEL_SAME_NAME`). The
+  `SAME_SHEET_PORT_REUSE` hint now says "wire to the existing port" instead of pointing at net labels. The final
+  Bench1 test book carries three such labels on MCU (L134, L136, L210); its test records them as findings.
 - `Sheet.sheet_symbol` refuses a sheet entry whose side is not left/right or whose io_type is not input, output, bidirectional or unspecified (`SCH_SHEET_ENTRY`, with the fix in the message). Before, top/bottom failed only on a live apply (409 `SHEET_ENTRY_SIDE_NOT_PROMOTED`) and an unknown io_type silently became 0 in Altium.
 - Sheet books from `Board.sheets()`: compile refuses a generated object id (W/L/P/PT + number) that equals a part key or sheet-symbol id case-insensitively (`SHEET_ID_COLLISION`), instead of emitting a book that validate-sheet-plan rejects with `DUPLICATE_ID`.
 - `etch pull <local .SchLib>` now writes the library publication record the spec promises:

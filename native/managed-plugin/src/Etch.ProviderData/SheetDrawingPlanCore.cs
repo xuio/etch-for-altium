@@ -107,9 +107,9 @@ public static class SheetDrawingPlanCore
                 {
                     var name = Text(item, "name");
                     if (name is not null && !portNames.TryAdd(name, index))
-                        Add("SAME_SHEET_PORT_REUSE", $"Port {name} is repeated on one sheet; use net_label objects for same-sheet named connectivity.", id, index);
+                        Add("SAME_SHEET_PORT_REUSE", $"Port {name} is repeated on one sheet; wire to the existing port instead of placing a second one.", id, index);
                     if (item["requires_parent_entry"]?.GetValue<bool?>() == false)
-                        Add("SAME_SHEET_PORT_REUSE", "A sheet-plan port is a hierarchical boundary and cannot disable requires_parent_entry; use a net_label for local connectivity.", id, index);
+                        Add("SAME_SHEET_PORT_REUSE", "A sheet-plan port is a hierarchical boundary and cannot disable requires_parent_entry; for local connectivity wire to the existing port, or name the net with net labels only (never a port and a net label of one name on one sheet).", id, index);
                 }
             }
             for (var index = 0; index < objects.Count; index++)
@@ -548,7 +548,7 @@ public static class SheetDrawingPlanCore
                 }
             }
             if (scope == "local" && localPortMembers > 1)
-                add("SAME_SHEET_PORT_REUSE", $"Local net {net} contains multiple sheet ports; use net labels for same-sheet connectivity.", null, null);
+                add("SAME_SHEET_PORT_REUSE", $"Local net {net} contains multiple sheet ports; wire to the existing port instead of placing a second one.", null, null);
         }
     }
 

@@ -867,10 +867,10 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "export": ("project",), "islands": ("project",), "ask": ("project",), "summary": ("project",),
                 "erc-config": ("project",), "trace": ("project",), "spice": ("project",),
                 "snapshot": ("project",), "find": ("document",), "show": ("document",), "open": ("project",),
-                "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project", "against"),
+                "board": ("project",), "mcad": ("project", "exchange"), "project": ("project", "prjpcb", "footprint_library"), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
-                "pcb copper-at": ("input",), "pcb place-audit": ("source", "annotations"), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "copper fanout": ("context", "copper"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
+                "pcb copper-at": ("input",), "pcb place-audit": ("source", "annotations"), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "copper fanout": ("context", "copper"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project", "links", "footprint_library"),
                 "import": ("path",), "adopt": ("path",), "release verify": ("bundle",), "release review-plan": ("plan",),
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
@@ -1809,6 +1809,10 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     sheets_p.add_argument("--library", help="plan/apply: published SchLib the book binds to")
     sheets_p.add_argument("--library-hashes", help="plan/apply: library publication record the book binds to")
     sheets_p.add_argument("--template", help="plan/apply: blank SchDoc for new sheets (default: Altium new document)")
+    sheets_p.add_argument("--links", help="apply: <board>.links.json from etch design compile; writes each placed part's "
+                                          "footprint library link in the same run (also when the book has no changes)")
+    sheets_p.add_argument("--footprint-library", action="append", default=[], metavar="PCBLIB",
+                          help="apply --links: a PcbLib the links name (repeatable; default <pcblib>.PcbLib beside --library)")
     sheets_p.add_argument("--allow-warning", action="append", default=[], metavar="KIND",
                           help="apply: an Altium compile WARNING kind this book accepts (repeatable), for example "
                                "eError_NetsWithNoDrivingSource; the blocking error lists the kinds. Errors are never allowed")
@@ -1891,11 +1895,14 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     reuse_pcb_apply.add_argument("--if-hash", help="Refuse unless this is the PcbDoc sha256 the plan was made against")
     reuse_pcb_apply.add_argument("--dry-run", action="store_true", help="Check plan, receipt and target hash; write nothing")
     reuse_pcb_apply.add_argument("--allow-locked", action="store_true", help="Also move mapped parts that are locked")
-    project_p = sub.add_parser("project", help="pull: changed project files from the host slot; complete: add PcbDoc/OutJob/parameters from altium/<board>/board.json")
+    project_p = sub.add_parser("project", help="pull: changed project files from the host slot; complete: add PcbDoc/OutJob/parameters from altium/<board>/board.json or an emitted <board>.board.json (--prjpcb)")
     project_p.add_argument("project_mode", choices=("pull", "complete"))
     project_p.add_argument("project", help=".PrjPcb (pull) or board.json (complete)")
     project_p.add_argument("--pcb-template", help="complete: trusted PcbDoc stackup/rules template (overrides board.json)")
     project_p.add_argument("--outjob-template", help="complete: OutJob template (overrides board.json)")
+    project_p.add_argument("--prjpcb", help="complete with an emitted <board>.board.json: the .PrjPcb to complete (local or host)")
+    project_p.add_argument("--footprint-library", action="append", default=[], metavar="PCBLIB",
+                           help="complete: a PcbLib the <board>.links.json beside board.json names; added as a project member")
     project_p.add_argument("--overwrite-host", action="store_true", help="complete: replace host files changed since the last sync")
     project_p.add_argument("--overwrite-local", action="store_true", help="Replace local files changed since the last sync")
     fetch_p = sub.add_parser("fetch", help="Download the host working copy of a local library over it (after --detach or Ctrl-C)")
@@ -2400,6 +2407,15 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         args = parser.parse_args(effective_argv)
         if getattr(args, "command", None) == "pull" and isinstance(getattr(args, "only", None), Path):
             args.only = _caller_path(args.only)
+        # CLI-PATH1: a relative local `etch new` path resolves against the caller too (a host path stays as given).
+        if getattr(args, "command", None) == "new" and not etch_daily.is_host_path(args.path):
+            args.path = str(_caller_path(Path(args.path)))
+        # CLI-PATH1: the library.refresh job of `pull --background` reads the bundle on the host; a local path would
+        # only fail there (PATH_NOT_ALLOWED) after the submit, so it is refused here, before any host call.
+        if (getattr(args, "command", None) == "pull" and getattr(args, "background", False) and args.bundle
+                and not etch_daily.is_native_path(args.bundle)):
+            raise etch_daily.InputError("ARGUMENT_INVALID", f"etch pull --background needs a host --bundle path "
+                                        f"(C:\\...), not a local one: {args.bundle}")
     finally:
         parser.command_block = previous_block
     ux.Colour.configure(getattr(args, "color", None))
@@ -2935,7 +2951,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 if args.project_mode == "complete":
                     _print(etch_ops.project_complete(bridge, stager, Path(args.project), pcb_template=args.pcb_template,
                                                      outjob_template=args.outjob_template,
-                                                     log=lambda line: print(line, file=sys.stderr)))
+                                                     log=lambda line: print(line, file=sys.stderr),
+                                                     prjpcb=args.prjpcb, footprint_libraries=args.footprint_library))
                     return 0
                 _print(etch_daily.pull_project(stager, Path(args.project), overwrite_local=args.overwrite_local))
                 return 0
@@ -2952,7 +2969,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                           library=args.library, library_hashes=args.library_hashes,
                                           template=args.template, apply=args.sheets_mode == "apply",
                                           log=lambda line: print(line, file=sys.stderr),
-                                          allow_warnings=args.allow_warning)
+                                          allow_warnings=args.allow_warning, links=args.links,
+                                          footprint_libraries=args.footprint_library)
                 if args.json or not sys.stdout.isatty():
                     _print(summary)
                 etch_daily.emit_lines(etch_ops.format_sheets(summary))

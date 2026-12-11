@@ -312,6 +312,20 @@ def test_attach_port_side_is_the_stub_direction():
     assert (item["at"], item["side"], item["width"]) == (M(1600, 1000), "right", 800 * MIL)
 
 
+
+def test_attach_refuses_a_label_and_a_port_of_one_name_on_one_sheet():
+    # SHEET-PORT3: Altium does not join a port and a same-name net label on one sheet
+    s, p = _placed()
+    s.attach("port", p.pin(1), net="USB_D_N")
+    with pytest.raises(DesignError) as e:
+        s.attach("label", p.pin(2), net="USB_D_N", side="right")
+    assert e.value.code == "SCH_PORT_LABEL_SAME_NAME" and "wire" in str(e.value)
+    s, p = _placed()
+    s.attach("label", p.pin(2), net="USB_D_N", side="right")
+    with pytest.raises(DesignError) as e:
+        s.attach("port", p.pin(1), net="USB_D_N")
+    assert e.value.code == "SCH_PORT_LABEL_SAME_NAME"
+
 @pytest.mark.parametrize("rot", [0, 180])  # pin 2 points up (0) or down (180)
 def test_attach_port_on_a_vertical_pin_needs_left_or_right(rot):
     # SHEET-PORT1: the plan core accepts only left/right port sides (SheetDrawingPlanCore.cs); never emit up/down

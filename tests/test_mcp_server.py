@@ -371,7 +371,8 @@ def test_render_downloads_captures_and_reports_qa(host, env, tmp_path):
 def test_sheets_and_project_pull_adapters(env, monkeypatch, tmp_path):
     seen = {}
 
-    def fake_sheets(bridge, stager, book, *, project, target, library, library_hashes, template, apply, log):
+    def fake_sheets(bridge, stager, book, *, project, target, library, library_hashes, template, apply, log,
+                    links=None, footprint_libraries=None):
         seen["sheets"] = dict(book=book, project=project, target=target, apply=apply, stager_bridge=stager.bridge)
         return {"pages": {"DIGITAL": {"update": 1}}, "empty": False, "applied": False,
                 "blockers": [{"code": "PLAN_STALE", "message": "Native SchDoc changed after managed apply: DIGITAL."}]}
