@@ -17,11 +17,12 @@ internal static class DocumentCompareCore
 
     /// <summary>Outcome of the precheck: id counts (-1 = id list unavailable), shared count (-1 = not
     /// evaluated) and the skip reason (null = the check ran).</summary>
-    internal sealed record CompareIdCheck(int FirstIds, int SecondIds, int Shared, string? Skipped);
+    /// F25E: the two documents' own unique ids (SCH; null for PCB or when unavailable), diagnostic only.
+    internal sealed record CompareIdCheck(int FirstIds, int SecondIds, int Shared, string? Skipped, string? FirstDocumentId = null, string? SecondDocumentId = null);
 
     /// <summary>F25D: runs the precheck when both id lists exist (409 when nothing is shared), else
     /// reports the skip reasons, so a job always says whether the check ran or why it did not.</summary>
-    internal static CompareIdCheck Check(string kind, IEnumerable<string?>? firstIds, IEnumerable<string?>? secondIds, string? firstSkip, string? secondSkip, string firstPath, string secondPath)
+    internal static CompareIdCheck Check(string kind, IEnumerable<string?>? firstIds, IEnumerable<string?>? secondIds, string? firstSkip, string? secondSkip, string firstPath, string secondPath, string? firstDocumentId = null, string? secondDocumentId = null)
     {
         if (firstIds is null || secondIds is null)
         {
@@ -30,18 +31,22 @@ internal static class DocumentCompareCore
                 reasons.Add(string.IsNullOrWhiteSpace(firstSkip) ? "first_ids_null" : firstSkip!);
             if (secondIds is null)
                 reasons.Add(string.IsNullOrWhiteSpace(secondSkip) ? "second_ids_null" : secondSkip!);
-            return new CompareIdCheck(firstIds is null ? -1 : Clean(firstIds).Count, secondIds is null ? -1 : Clean(secondIds).Count, -1, string.Join("+", reasons));
+            return new CompareIdCheck(firstIds is null ? -1 : Clean(firstIds).Count, secondIds is null ? -1 : Clean(secondIds).Count, -1, string.Join("+", reasons), firstDocumentId, secondDocumentId);
         }
         var first = Clean(firstIds);
         var second = Clean(secondIds);
         var shared = RequireCorresponding(kind, first, second, firstPath, secondPath);
-        return new CompareIdCheck(first.Count, second.Count, shared, null);
+        return new CompareIdCheck(first.Count, second.Count, shared, null, firstDocumentId, secondDocumentId);
     }
 
     /// <summary>One-line job progress text for a precheck outcome.</summary>
     internal static string ProgressText(CompareIdCheck check) => check.Skipped is null
-        ? $"Compare precheck: first {check.FirstIds} ids, second {check.SecondIds} ids, shared {check.Shared}"
-        : $"Compare precheck skipped ({check.Skipped}): first {Count(check.FirstIds)} ids, second {Count(check.SecondIds)} ids";
+        ? $"Compare precheck: first {check.FirstIds} ids, second {check.SecondIds} ids, shared {check.Shared}{Documents(check)}"
+        : $"Compare precheck skipped ({check.Skipped}): first {Count(check.FirstIds)} ids, second {Count(check.SecondIds)} ids{Documents(check)}";
+
+    private static string Documents(CompareIdCheck check) => check.FirstDocumentId is null && check.SecondDocumentId is null
+        ? ""
+        : $", documents {check.FirstDocumentId ?? "-"} / {check.SecondDocumentId ?? "-"}";
 
     private static string Count(int value) => value < 0 ? "-" : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 

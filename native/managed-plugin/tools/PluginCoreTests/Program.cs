@@ -859,6 +859,15 @@ Case("compare_check_reports_counts_and_shared", () =>
     return check.FirstIds == 2 && check.SecondIds == 3 && check.Shared == 1 && check.Skipped is null
         && DocumentCompareCore.ProgressText(check) == "Compare precheck: first 2 ids, second 3 ids, shared 1";
 });
+// --- F25E: the precheck also reports the two documents' own unique ids (diagnostic, SCH only) ---
+Case("compare_check_reports_document_unique_ids", () =>
+{
+    var check = DocumentCompareCore.Check("SCH", ["S1"], ["S1"], null, null, "a.SchDoc", "b.SchDoc", "DOCA", "DOCB");
+    var none = DocumentCompareCore.Check("PCB", ["X"], ["X"], null, null, "a.PcbDoc", "b.PcbDoc");
+    return check.FirstDocumentId == "DOCA" && check.SecondDocumentId == "DOCB"
+        && DocumentCompareCore.ProgressText(check) == "Compare precheck: first 1 ids, second 1 ids, shared 1, documents DOCA / DOCB"
+        && none.FirstDocumentId is null && DocumentCompareCore.ProgressText(none) == "Compare precheck: first 1 ids, second 1 ids, shared 1";
+});
 Case("compare_check_skips_when_an_id_list_is_null", () =>
 {
     var first = DocumentCompareCore.Check("SCH", null, ["B1"], "first_doc_not_loaded", null, "a.SchDoc", "b.SchDoc");

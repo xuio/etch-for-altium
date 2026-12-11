@@ -93,9 +93,9 @@ internal static class DocumentCompareActions
             DocumentCompareCore.CompareIdCheck? precheck = null;
             if (physical)
             {
-                var firstIds = UniqueIds(kind, firstPath, "first", out var firstSkip);
-                var secondIds = UniqueIds(kind, secondPath, "second", out var secondSkip);
-                precheck = DocumentCompareCore.Check(kind, firstIds, secondIds, firstSkip, secondSkip, firstPath, secondPath);
+                var firstIds = UniqueIds(kind, firstPath, "first", out var firstSkip, out var firstDocumentId);
+                var secondIds = UniqueIds(kind, secondPath, "second", out var secondSkip, out var secondDocumentId);
+                precheck = DocumentCompareCore.Check(kind, firstIds, secondIds, firstSkip, secondSkip, firstPath, secondPath, firstDocumentId, secondDocumentId);
                 JobProgress.Phase(DocumentCompareCore.ProgressText(precheck));
             }
             IDifferenceService service = DifferenceServiceFactory.DifferenceService;
@@ -140,7 +140,7 @@ internal static class DocumentCompareActions
                 second_project_path = secondProjectPath,
                 first_sha256 = before[firstPath],
                 second_sha256 = before[secondPath],
-                precheck = precheck is null ? null : new { first_unique_ids = precheck.FirstIds, second_unique_ids = precheck.SecondIds, shared_unique_ids = precheck.Shared, skipped = precheck.Skipped },
+                precheck = precheck is null ? null : new { first_unique_ids = precheck.FirstIds, second_unique_ids = precheck.SecondIds, shared_unique_ids = precheck.Shared, skipped = precheck.Skipped, first_document_unique_id = precheck.FirstDocumentId, second_document_unique_id = precheck.SecondDocumentId },
                 compare_mode = mode,
                 identical = differenceCount == 0,
                 difference_count = differenceCount,
@@ -193,9 +193,10 @@ internal static class DocumentCompareActions
 
     /// <summary>Top-level object unique ids of a loaded document; null when the native document is not
     /// available (the precheck is then skipped, never guessed).</summary>
-    private static List<string>? UniqueIds(string kind, string path, string side, out string? skip)
+    private static List<string>? UniqueIds(string kind, string path, string side, out string? skip, out string? documentId)
     {
         skip = null;
+        documentId = null;
         var ids = new List<string>();
         if (kind == "SCH")
         {
@@ -205,6 +206,8 @@ internal static class DocumentCompareActions
                 skip = side + "_doc_not_loaded";
                 return null;
             }
+            // F25E diagnostic: the sheet's own unique id (ISch_Document inherits ISch_BasicObject.GetState_UniqueId).
+            documentId = document.GetState_UniqueId();
             var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(document);
             if (iterator is null)
             {

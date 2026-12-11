@@ -132,4 +132,14 @@ def test_compare_precheck_reports_counts_and_skip_reason():
     assert SOURCE.index('var documentB = Document(projectB, secondPath, "second_path");') < check < SOURCE.index("new ProjectHelper().DoCompare(")
     assert "JobProgress.Phase(DocumentCompareCore.ProgressText(" in SOURCE[check:check + 600]
     assert "precheck = " in SOURCE
-    assert "UniqueIds(kind, firstPath, \"first\", out var firstSkip)" in SOURCE
+    assert "UniqueIds(kind, firstPath, \"first\", out var firstSkip," in SOURCE
+
+
+def test_compare_precheck_reports_document_unique_ids():
+    # F25E: object unique ids overlap between TOP and MCU live (217/462, shared 31), so the job also reports
+    # each schematic document's own unique id (ISch_Document.GetState_UniqueId) in the progress line + result.
+    core = (PLUGIN / "DocumentCompareCore.cs").read_text()
+    assert "string? FirstDocumentId = null, string? SecondDocumentId = null" in core
+    assert "UniqueIds(kind, firstPath, \"first\", out var firstSkip, out var firstDocumentId)" in SOURCE
+    assert "documentId = document.GetState_UniqueId()" in SOURCE
+    assert "first_document_unique_id = precheck.FirstDocumentId" in SOURCE
