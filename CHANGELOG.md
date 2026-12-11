@@ -12,6 +12,10 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- Removing an internal plane layer is now refused with `LAYER_REMOVE_PLANE_UNSUPPORTED` (plan blocker in
+  `design.pcb.plan`, 409 in `pcb.stackup.apply` / `design.pcb.apply`; fix: remove it in Altium's Layer Stack
+  Manager): live, the removal never survived save + reopen. The `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` warning and
+  `operation.layer_removals` stay (STACK-REFUSE1).
 - Removing an internal plane layer that still had split planes failed natively: the apply now deletes the layer's
   split planes before RemoveFromStack. The pull records them as `altium.properties.layer_removal` (nets, via/pad
   counts), and `design.pcb.plan` lists them (`operation.layer_removals`) with the warning

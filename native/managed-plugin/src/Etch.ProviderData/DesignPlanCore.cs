@@ -106,6 +106,8 @@ public static class DesignPlanCore
                 (code, unwritable) = ("PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ActiveLayerUnreadable);
             if (unwritable is null && RemovedLayerInUse(before, after) is string inUse)
                 (code, unwritable) = ("LAYER_IN_USE", inUse);
+            if (unwritable is null && RemovedPlane(before, after) is string plane)
+                (code, unwritable) = ("LAYER_REMOVE_PLANE_UNSUPPORTED", plane);
             if (!promoted || !approved || unwritable is not null)
             {
                 var blocker = operation.DeepClone().AsObject();
@@ -411,6 +413,28 @@ public static class DesignPlanCore
         }
         return null;
     }
+
+    /// <summary>STACK-REFUSE1 (ruling main 14:46, twin of design_plan._removed_plane): a layer-stack plan that removes an
+    /// internal-plane layer is blocked; the removal did not survive save + reopen live, so apply refuses the same way
+    /// (StackupTopologyPlan.Plan, same message).</summary>
+    internal static string? RemovedPlane(JsonObject? before, JsonObject after)
+    {
+        if (before is null || after["resource_type"]?.GetValue<string>() != "layer-stack")
+            return null;
+        var kept = (after["spec"]?["layers"] as JsonArray ?? []).Select(row => row?["layer_id"]?.GetValue<int>()).ToHashSet();
+        foreach (var row in before["spec"]?["layers"] as JsonArray ?? [])
+        {
+            var id = row?["layer_id"]?.GetValue<int>() ?? 0;
+            if (!kept.Contains(id) && row?["role"] is JsonValue role && role.GetValueKind() == System.Text.Json.JsonValueKind.String
+                && role.GetValue<string>() == "internal-plane")
+                return PlaneUnsupportedMessage(row?["name"]?.GetValue<string>() ?? "", id);
+        }
+        return null;
+    }
+
+    /// <summary>The LAYER_REMOVE_PLANE_UNSUPPORTED message; StackupTopologyPlan and design_plan.py word it the same.</summary>
+    private static string PlaneUnsupportedMessage(string name, int id)
+        => $"Removing internal plane layer {name} (layer_id {id}) is not supported through the API: Altium restores the plane on save + reopen; remove the layer in Altium's Layer Stack Manager.";
 
     /// <summary>STACK-APPLY8 (ruling main 14:01, twin of design_plan._layer_removals): a layer-stack operation that
     /// removes a plane the pull saw split planes on (altium.properties.layer_removal) lists them on the operation

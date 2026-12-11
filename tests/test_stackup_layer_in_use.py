@@ -71,8 +71,8 @@ def _stack_blockers(plan: dict) -> list[dict]:
 
 
 @pytest.mark.parametrize("users", [None, []], ids=["no-census", "empty-census"])
-def test_an_unused_plane_plans_as_a_writable_removal(tmp_path: Path, users):
-    source, plan, _ = _plan(tmp_path, users)
+def test_an_unused_signal_layer_plans_as_a_writable_removal(tmp_path: Path, users):
+    source, plan, _ = _plan(tmp_path, users, None, (2, "Mid-Layer 1", "signal"))
     stack = next(row for rows in source["collections"].values() for row in rows if row.get("address") == STACK)
     assert "layer_users" not in stack["altium"]["properties"]  # no users -> no evidence key, unchanged hashes
     assert [row["address"] for row in plan["operations"]] == [STACK]
@@ -80,8 +80,26 @@ def test_an_unused_plane_plans_as_a_writable_removal(tmp_path: Path, users):
     assert "blocker_codes" not in plan["summary"]
     csharp = _csharp(tmp_path)
     if csharp is not None:
-        # The C# twin runs without approvals, so only its coded blockers matter here: none (no LAYER_IN_USE).
+        # The C# twin runs without approvals, so only its coded blockers matter here: none.
         assert [row for row in _stack_blockers(csharp) if "code" in row] == [] and "blocker_codes" not in csharp["summary"]
+
+
+PLANE_REFUSAL = ("Removing internal plane layer GND (layer_id 39) is not supported through the API: Altium restores "
+                 "the plane on save + reopen; remove the layer in Altium's Layer Stack Manager.")
+
+
+@pytest.mark.parametrize("users", [None, []], ids=["no-census", "empty-census"])
+def test_an_unused_plane_is_refused_at_plan_time(tmp_path: Path, users):
+    """STACK-REFUSE1 (ruling main 14:46): plane-layer removal does not survive save + reopen live (apC9, apC10)."""
+    _, plan, _ = _plan(tmp_path, users)
+    blockers = _stack_blockers(plan)
+    assert [row["code"] for row in blockers] == ["LAYER_REMOVE_PLANE_UNSUPPORTED"]
+    assert blockers[0]["reason"] == PLANE_REFUSAL
+    assert plan["summary"]["blocker_codes"] == ["LAYER_REMOVE_PLANE_UNSUPPORTED"]
+    csharp = _csharp(tmp_path)
+    if csharp is not None:
+        assert _stack_blockers(csharp) == blockers
+        assert csharp["summary"]["blocker_codes"] == ["LAYER_REMOVE_PLANE_UNSUPPORTED"]
 
 
 def test_a_plane_with_objects_is_blocked_at_plan_time_naming_them(tmp_path: Path):
@@ -133,12 +151,13 @@ def _stack_operation(plan: dict) -> dict:
 
 def test_plane_removal_lists_its_split_planes_and_warns_about_plane_connections(tmp_path: Path):
     """STACK-APPLY8 (ruling 14:01): removing a plane deletes its own split planes in the same apply; the plan lists
-    them (count + nets) and warns LAYER_REMOVE_DROPS_PLANE_CONNECTIONS (nets with via/pad counts). Not a blocker."""
+    them (count + nets) and warns LAYER_REMOVE_DROPS_PLANE_CONNECTIONS (nets with via/pad counts). Since STACK-REFUSE1
+    the plan is blocked (LAYER_REMOVE_PLANE_UNSUPPORTED); the listing and the warning stay."""
     source, plan, _ = _plan(tmp_path, None, GND_REMOVAL)
     stack = next(row for rows in source["collections"].values() for row in rows if row.get("address") == STACK)
     assert stack["altium"]["properties"]["layer_removal"] == {"39": GND_REMOVAL}
     assert all("removal" not in row for row in stack["spec"]["layers"])
-    assert _stack_blockers(plan) == [] and "blocker_codes" not in plan["summary"]
+    assert plan["summary"]["blocker_codes"] == ["LAYER_REMOVE_PLANE_UNSUPPORTED"]  # STACK-REFUSE1; warning stays
     assert _stack_operation(plan)["layer_removals"] == [
         {"layer_id": 39, "name": "GND", "split_plane_count": 1, "split_plane_nets": ["GND"]}]
     assert plan["warnings"] == [{
@@ -148,7 +167,7 @@ def test_plane_removal_lists_its_split_planes_and_warns_about_plane_connections(
     assert plan["summary"]["warning_codes"] == ["LAYER_REMOVE_DROPS_PLANE_CONNECTIONS"]
     csharp = _csharp(tmp_path)
     if csharp is not None:
-        assert [row for row in _stack_blockers(csharp) if "code" in row] == []
+        assert _stack_blockers(csharp) == _stack_blockers(plan)
         assert _stack_operation(csharp)["layer_removals"] == _stack_operation(plan)["layer_removals"]
         assert csharp["warnings"] == plan["warnings"]
         assert csharp["summary"]["warning_codes"] == ["LAYER_REMOVE_DROPS_PLANE_CONNECTIONS"]
@@ -208,3 +227,15 @@ def test_plane_connection_warning_is_a_declared_warning_code():
     assert etch_errors.CODES["LAYER_REMOVE_DROPS_PLANE_CONNECTIONS"][0] is False
     doc = (Path(__file__).resolve().parents[1] / "docs" / "ERROR-CODES.md").read_text(encoding="utf-8")
     assert "`LAYER_REMOVE_DROPS_PLANE_CONNECTIONS`" in doc
+
+
+def test_plan_twins_word_the_plane_refusal_the_same():
+    from etch_for_altium import etch_errors
+    from etch_for_altium.design_plan import plane_removal_unsupported_message
+    needle = ('$"Removing internal plane layer {name} (layer_id {id}) is not supported through the API: Altium restores '
+              'the plane on save + reopen; remove the layer in Altium\'s Layer Stack Manager."')
+    for path in ("native/managed-plugin/src/Etch.ProviderData/DesignPlanCore.cs", "native/managed-plugin/src/Etch.Plugin/StackupTopologyPlan.cs"):
+        assert needle in (ROOT / path).read_text(), path
+    assert plane_removal_unsupported_message("GND", 39) == PLANE_REFUSAL
+    assert etch_errors.CODES["LAYER_REMOVE_PLANE_UNSUPPORTED"][0] is False
+    assert "`LAYER_REMOVE_PLANE_UNSUPPORTED`" in (ROOT / "docs" / "ERROR-CODES.md").read_text(encoding="utf-8")

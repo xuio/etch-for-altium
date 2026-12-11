@@ -734,6 +734,20 @@ Case("stackup_topology_split_plane_fill_is_not_a_user", () =>
         id => id == StPlane1 ? users : []);
     return users.Length == 0 && plan.Remove.SequenceEqual(new[] { StPlane1 });
 });
+// STACK-REFUSE1 (ruling main 14:46): plane-layer removal does not survive save + reopen live, so apply refuses it.
+Case("stackup_topology_refuses_removing_a_plane_layer", () =>
+{
+    try { StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(StPlane1, "GND"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom, id => [], id => id is >= 39 and <= 54); return false; }
+    catch (ApiException error)
+    {
+        var details = JsonSerializer.SerializeToElement(error.Details);
+        return error.Code == "LAYER_REMOVE_PLANE_UNSUPPORTED" && error.HttpStatus == 409 && details.GetProperty("layer_id").GetInt32() == StPlane1
+            && error.Message == StackupTopologyPlan.PlaneUnsupportedMessage("GND", StPlane1);
+    }
+});
+Case("stackup_topology_plane_predicate_keeps_mid_layer_removal", () =>
+    StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(StMid1, "Mid1"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom, id => [], id => id is >= 39 and <= 54)
+        .Remove.SequenceEqual(new[] { StMid1 }));
 Case("stackup_topology_real_object_beside_plane_fill_is_a_user", () =>
     StackupTopologyPlan.Users([new("region", "", true), new("track", "t1"), new("track", "", true)]).SequenceEqual(new[] { "track:t1" }));
 // STACK-APPLY8 (ruling main 14:01): a plane removal deletes its own split planes and warns about the nets whose

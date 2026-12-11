@@ -3785,6 +3785,11 @@ whose span crosses the plane and the Multi-Layer pads on each net; readback, ign
 lists them in `operation.layer_removals` (`layer_id`, `name`, `split_plane_count`, `split_plane_nets`) and adds a
 plan warning `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` (`plan.warnings[]` with `nets[{net, vias, pads}]`,
 `summary.warning_codes`): a warning, not a blocker. All three are absent when no split plane is removed.
+Removing an internal plane layer is refused (STACK-REFUSE1): live, neither V7 RemoveFromStack nor a master-stack
+RemoveLayer survived save + reopen (Altium restored the plane). `design.pcb.plan` blocks it with code
+`LAYER_REMOVE_PLANE_UNSUPPORTED` (after `LAYER_IN_USE`; `layer_removals` and the warning stay), and
+`pcb.stackup.apply` / `design.pcb.apply` refuse with 409 `LAYER_REMOVE_PLANE_UNSUPPORTED` (`layer_id`, `name`,
+`fix`). Fix: remove the layer in Altium's Layer Stack Manager. Signal (mid) layers are still removable.
 Apply re-checks the live board: `pcb.stackup.apply` refuses before any change; `design.pcb.apply` refuses during
 the apply and rolls back (`DESIGN_PCB_APPLY_ROLLED_BACK`, rollback verified, file hash unchanged). The native stack is changed with
 `IPCB_LayerStack_V7Helper` RemoveFromStack / InsertLayer / InsertInStackBelow, then names, copper and

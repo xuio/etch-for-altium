@@ -21,8 +21,10 @@ internal static class StackupTopologyPlan
             throw new ApiException(422, "LAYER_STACK_BOUNDARIES_INVALID", "Top Layer must be first and Bottom Layer last.");
     }
 
-    /// <summary>Which layers the native stack loses and gains to reach <paramref name="desired"/>.</summary>
-    internal static Result Plan(NativeLayer[] native, int[] desired, int top, int bottom, Func<int, string[]> users)
+    /// <summary>Which layers the native stack loses and gains to reach <paramref name="desired"/>.
+    /// <paramref name="plane"/> marks internal-plane layers: removing one is refused (STACK-REFUSE1, ruling main 14:46:
+    /// neither V7 RemoveFromStack nor a master-stack RemoveLayer survived save + reopen live).</summary>
+    internal static Result Plan(NativeLayer[] native, int[] desired, int top, int bottom, Func<int, string[]> users, Func<int, bool>? plane = null)
     {
         RequireOrder(desired, top, bottom);
         var wanted = desired.ToHashSet();
@@ -39,6 +41,13 @@ internal static class StackupTopologyPlan
                     name = layer.Name,
                     objects = using_,
                     object_count = using_.Length
+                });
+            if (plane?.Invoke(layer.Id) == true)
+                throw new ApiException(409, "LAYER_REMOVE_PLANE_UNSUPPORTED", PlaneUnsupportedMessage(layer.Name, layer.Id), new
+                {
+                    layer_id = layer.Id,
+                    name = layer.Name,
+                    fix = "remove the layer in Altium's Layer Stack Manager"
                 });
         }
         var present = native.Select(layer => layer.Id).ToHashSet();
@@ -83,6 +92,10 @@ internal static class StackupTopologyPlan
         var rows = nets.ToArray();
         return $"Removing layer {name} (layer_id {id}) drops the plane connection of {rows.Length} net(s): {string.Join(", ", rows.Select(row => $"{row.Net} ({row.Vias} via(s), {row.Pads} pad(s))"))}.";
     }
+
+    /// <summary>The LAYER_REMOVE_PLANE_UNSUPPORTED message; DesignPlanCore (plan blocker) and design_plan.py word it the same.</summary>
+    internal static string PlaneUnsupportedMessage(string name, int id)
+        => $"Removing internal plane layer {name} (layer_id {id}) is not supported through the API: Altium restores the plane on save + reopen; remove the layer in Altium's Layer Stack Manager.";
 
     /// <summary>The LAYER_IN_USE message; DesignPlanCore (plan blocker) and design_plan.py word it the same.</summary>
     internal static string InUseMessage(string name, int id, string[] users)

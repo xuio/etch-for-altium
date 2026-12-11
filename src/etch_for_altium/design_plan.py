@@ -104,6 +104,8 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
             code, unwritable = "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ACTIVE_LAYER_UNREADABLE
         if unwritable is None and (in_use := _removed_layer_in_use(before, after)) is not None:
             code, unwritable = "LAYER_IN_USE", in_use
+        if unwritable is None and (plane := _removed_plane(before, after)) is not None:
+            code, unwritable = "LAYER_REMOVE_PLANE_UNSUPPORTED", plane
         if not promoted or not approved or unwritable is not None:
             blocker = deepcopy(operation)
             blocker["action"] = "blocked"
@@ -316,6 +318,26 @@ def _removed_layer_in_use(before: dict[str, Any] | None, after: dict[str, Any]) 
         found = users.get(str(row.get("layer_id"))) or []
         if row.get("layer_id") not in kept and found:
             return layer_in_use_reason(row.get("name", ""), row["layer_id"], sorted(found))
+    return None
+
+
+def plane_removal_unsupported_message(name: str, layer_id: int) -> str:
+    """The LAYER_REMOVE_PLANE_UNSUPPORTED wording, shared with the apply-time refusal
+    (StackupTopologyPlan.PlaneUnsupportedMessage) and the C# twin (DesignPlanCore)."""
+    return (f"Removing internal plane layer {name} (layer_id {layer_id}) is not supported through the API: Altium "
+            "restores the plane on save + reopen; remove the layer in Altium's Layer Stack Manager.")
+
+
+def _removed_plane(before: dict[str, Any] | None, after: dict[str, Any]) -> str | None:
+    """STACK-REFUSE1 (ruling main 14:46): a layer-stack plan that removes an internal-plane layer is blocked (twin of
+    DesignPlanCore.RemovedPlane); neither V7 RemoveFromStack nor a master-stack RemoveLayer survived save + reopen
+    live (apC9, apC10), so apply refuses the same way (StackupTopologyPlan.Plan)."""
+    if before is None or after.get("resource_type") != "layer-stack":
+        return None
+    kept = {row.get("layer_id") for row in (after.get("spec") or {}).get("layers") or []}
+    for row in (before.get("spec") or {}).get("layers") or []:
+        if row.get("layer_id") not in kept and row.get("role") == "internal-plane":
+            return plane_removal_unsupported_message(row.get("name", ""), row["layer_id"])
     return None
 
 

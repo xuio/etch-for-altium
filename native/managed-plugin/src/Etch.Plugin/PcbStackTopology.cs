@@ -15,7 +15,8 @@ internal static class PcbStackTopology
         var byId = layers.ToDictionary(LayerId);
         Dictionary<string, string[]>? census = null;
         return StackupTopologyPlan.Plan(layers.Select(layer => new StackupTopologyPlan.NativeLayer(LayerId(layer), Name(layer))).ToArray(),
-            desired, Top, Bottom, id => (census ??= Users(board)).TryGetValue(Name(byId[id]), out var users) ? users : []);
+            desired, Top, Bottom, id => (census ??= Users(board)).TryGetValue(Name(byId[id]), out var users) ? users : [],
+            id => id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16"));
     }
 
     /// <summary>Per copper layer name: the native objects that keep it in use (StackupTopologyPlan.Users form,
