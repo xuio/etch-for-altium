@@ -9,6 +9,7 @@ from typing import Any
 
 from . import project_state
 from . import etch_lengths
+from . import route_writer
 from .etch_lengths import _round_div
 from .design_merkle import VERSION, qualified_hash, read_collections, verify_bundle
 
@@ -16,7 +17,7 @@ from .design_merkle import VERSION, qualified_hash, read_collections, verify_bun
 PLAN_SCHEMA = "org.etch.design-plan"
 APPROVAL_REQUEST_SCHEMA = "org.etch.design-approval-request"
 APPROVAL_LEDGER_SCHEMA = "org.etch.design-approval-ledger"
-PROMOTED = {"layer-stack", "rule", "class", "via-profile", "impedance-profile", "differential-pair", "from-to", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set", "text", "fill", "region"}
+PROMOTED = {"route", "layer-stack", "rule", "class", "via-profile", "impedance-profile", "differential-pair", "from-to", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set", "text", "fill", "region"}
 PROMOTED_RULE_KINDS = {
     "eRule_Clearance", "eRule_ParallelSegment", "eRule_MaxMinWidth", "eRule_DifferentialPairsRouting",
     "eRule_MaxMinLength", "eRule_MatchedLengths", "eRule_DaisyChainStubLength", "eRule_PolygonConnectStyle",
@@ -70,17 +71,17 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         # observe -> managed with nothing else changed is an adopt (ADOPT-NOOP; the C# twin DesignPlanCore agrees).
         # A declared-ownership family (component, polygon, polygon-manager, layer-stack) is never an adopt: its "managed" only authorizes this plan's writes.
         adopt = (not changes and before is not None and before.get("ownership") != "managed"
-                 and after.get("resource_type", "") not in declared)
+                 and route_writer.resource_type(after) not in declared)
         if not changes and not adopt:
             continue
         if adopt:
             changes.append({"path": "/ownership", "before": before.get("ownership"), "after": "managed"})
         before_hash = qualified_hash(before) if before is not None else None
         after_hash = qualified_hash(after)
-        risk = _risk(after.get("resource_type", ""))
+        risk = _risk(route_writer.resource_type(after))
         approval = _approval(address, risk, before_hash, after_hash)
         approved = _approval_key(approval) in granted
-        resource_type = after.get("resource_type", "")
+        resource_type = route_writer.resource_type(after)
         operation = {
             "address": address,
             "action": "adopt" if adopt else "create" if before is None else "update",
@@ -90,6 +91,9 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
             "required_approvals": [deepcopy(approval)],
             "changes": changes,
         }
+        if resource_type == route_writer.RESOURCE_TYPE:
+            # H256: the writer's member delta (the C# twin DesignPlanCore.RouteDelta agrees).
+            operation["route_delta"] = route_writer.route_delta(before, after)
         operations.append(operation)
         if approved:
             approvals.append(deepcopy(approval))
@@ -399,10 +403,12 @@ ADOPTABLE = frozenset({"text", "fill", "region", "keepout", "dimension"})
 # Families whose ownership is declared by the desired state and never stored: the pull reads every component, polygon,
 # the polygon manager and the layer stack as observe, so "managed" on one only lets the writer change it; with nothing
 # else changed it is converged, not an adopt. Its values still compare after save (STACKUP-FIX1, B10).
-DECLARED_OWNERSHIP = frozenset({"component", "polygon", "polygon-manager", "layer-stack"})
+DECLARED_OWNERSHIP = frozenset({"component", "polygon", "polygon-manager", "layer-stack", "route"})
 
 
 def _changes(before: dict[str, Any] | None, after: dict[str, Any], board_unit: str | None = None) -> list[dict[str, Any]]:
+    if route_writer.is_route(after):
+        return route_writer.changes(before, after)
     scope_unit = board_unit if after.get("resource_type") == "rule" else None
     ignored = set(after.get("ignore_changes", []))
     # A keepout's native identity (UnionIndex/UniqueID provenance) is provider-owned: the writer derives it from the
@@ -591,7 +597,7 @@ def _approval_key(value: dict[str, Any]) -> str:
 def _risk(resource_type: str) -> str:
     if resource_type in {"layer-stack", "via-profile", "impedance-profile"}:
         return "top"
-    if resource_type in {"rule", "class", "differential-pair", "from-to", "xsignal", "polygon", "polygon-manager", "keepout", "fill", "region"}:
+    if resource_type in {"route", "rule", "class", "differential-pair", "from-to", "xsignal", "polygon", "polygon-manager", "keepout", "fill", "region"}:
         return "electrical-risk"
     if resource_type == "room":
         return "layout-risk"

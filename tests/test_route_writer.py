@@ -1,0 +1,73 @@
+"""H256 route writer (offline): a managed pcb/route/* resource plans as one writable operation with a member delta,
+and a part move's dependent copper comes from the pre/post-move pull diff of the moved pad nets only."""
+from __future__ import annotations
+
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+from etch_for_altium import route_writer
+from etch_for_altium.design_merkle import build_bundle
+from etch_for_altium.design_plan import approval_request, build_pcb_plan
+from etch_for_altium.pcb_mirror import project
+from test_stackup_layer_in_use import MIGRATION, _snapshot
+
+ROUTE = "pcb/route/n-gnd"
+
+
+def seg(sid: str, a: list[int], b: list[int], net: str = "n-gnd") -> dict:
+    return {"id": sid, "kind": "track", "layer": "Top Layer", "net_address": "pcb/net/" + net,
+            "start_nm": a, "end_nm": b, "width_nm": 250000}
+
+
+def route(net: str, *segments: dict, ownership: str = "observe") -> dict:
+    return {"schema": route_writer.ROUTE_SCHEMA, "version": "2.0.0", "address": "pcb/route/" + net,
+            "connection_address": "pcb/connection/" + net, "ownership": ownership, "segments": list(segments),
+            "derived_tuning": None}
+
+
+def plan(tmp_path: Path, observed_routes: list[dict], desired_routes: list[dict]) -> dict:
+    source = project(_snapshot(None))["bundle_input"]
+    source["collections"]["routes"] = observed_routes
+    build_bundle(source, tmp_path / "observed")
+    build_bundle(route_writer.carry(source, desired_routes), tmp_path / "desired")
+    request = approval_request(build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION))
+    return build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION, request["approvals"])
+
+
+def test_a_managed_route_change_is_one_writable_operation_with_its_member_delta(tmp_path: Path):
+    # Before ROUTEW1: the segment change was invisible (changes = /ownership only) and the op was blocked
+    # ADOPT_NOT_STORABLE for resource_type="" (ROUTE_GEOMETRY_OBSERVED, no write path).
+    result = plan(tmp_path, [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0]))],
+                  [route("n-gnd", seg("s1", [0, 0], [2_000_000, 0]), ownership="managed")])
+    assert result["blockers"] == []
+    (op,) = result["operations"]
+    assert (op["address"], op["action"], op["risk"]) == (ROUTE, "update", "electrical-risk")
+    assert op["changes"] == [{"path": "/segments", "before": 1, "after": 1, "removed": 1, "added": 1}]
+    assert op["route_delta"]["modified"] == ["s1"]
+    assert [m["end_nm"] for m in op["route_delta"]["add_members"]] == [[2_000_000, 0]]
+    assert "id" not in op["route_delta"]["remove_members"][0]
+
+
+def test_a_route_marked_managed_without_a_geometry_change_is_no_op(tmp_path: Path):
+    rows = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0]))]
+    managed = [dict(deepcopy(rows[0]), ownership="managed")]
+    assert plan(tmp_path, rows, managed)["operations"] == []
+
+
+def test_dependent_copper_comes_from_the_pull_diff_of_moved_pad_nets_only():
+    before = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0])), route("n-vcc", seg("v1", [0, 5], [9, 5], "n-vcc"))]
+    after = [route("n-gnd", seg("s9", [0, 0], [500_000, 0]), seg("s10", [500_000, 0], [1_000_000, 0])), before[1]]
+    (carried,) = route_writer.dependent_copper(before, after, {"pcb/net/n-gnd"})
+    assert carried["ownership"] == "managed" and carried["address"] == ROUTE
+    with pytest.raises(route_writer.RouteWriteError) as refused:
+        route_writer.dependent_copper(before, after, {"pcb/net/n-vcc"})
+    assert refused.value.code == "ROUTE_CHANGE_UNRELATED"
+
+
+def test_a_move_with_dragged_copper_is_one_change_set(tmp_path: Path):
+    before = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0]))]
+    after = [route("n-gnd", seg("s1", [0, 0], [1_200_000, 0]))]
+    result = plan(tmp_path, before, route_writer.dependent_copper(before, after, {"pcb/net/n-gnd"}))
+    assert [op["address"] for op in result["operations"]] == [ROUTE] and result["blockers"] == []
