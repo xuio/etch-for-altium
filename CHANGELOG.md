@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Dialog incident records (BATCH-FIX20 F25a, schema 2.1.0): a TMessageForm's message text, read in process from the
+  form's own non-button elements (title and button captions excluded), is reported as `dialog.native_text.message_text`,
+  redacted like the title (paths and file names replaced) and bounded to 512 characters; other dialogs keep only the hash.
 - Routability report via sites (ROUTE-FEAS4, advisory): `via_sites` lists, per SMD pad of an open edge, the legal
   via sites within `escape` (the net's via diameter and hole from the board rules; pad sizes in board orientation,
   never swapped for a rotated pad; contact with own-net pads allowed; clearance to other nets per rule): count,
@@ -62,6 +65,10 @@ which always share one version number.
 - Failed-job timings (BATCH-FIX22 F31): when an action throws, the dispatcher books the elapsed time on the stage
   that was open (`dispatch_preflight` or `native_action`) and restarts the stage timer, so `lifecycle_finish` no
   longer includes the action's own time.
+- `project.compile_incremental` (BATCH-FIX20 F26): `previous_snapshot_path` is now marked required in the catalog,
+  the generated params and the action schema (the call always refused without it, FIELD_REQUIRED); the param
+  derivation counts a getter that reads its field with `?? throw` as required, which also marks
+  `project.semantic_diff` `before_path`/`after_path` required.
 - Compatibility summary (BATCH-FIX17 F21): `GET /v1/altium-compat` listed the family `test` of the overlay's
   test-only diagnostics, so `etch upgrade status` reported a phantom unqualified family. Families now come from
   `AltiumCompatCore.QualifiableFamilies`, which leaves out `available-test-only` capabilities.
@@ -89,6 +96,9 @@ which always share one version number.
   and closed after, plus an unsaved previous "Project Group N.DsnWrk"), and the job lifecycle accepts exactly those as
   released instead of failing 422 DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED. Export now refuses 409
   PROJECT_GROUP_UNSAVED_CHANGES when an open document is modified, before writing the file.
+- Project group export (BATCH-FIX19, F17b): the unsaved-document check ignores the current workspace .DsnWrk itself
+  (workspace.open_project dirties it; the export writes it), so export after open_project, to a new path or in place
+  with `if_hash`, no longer refuses 409; any other modified document still refuses PROJECT_GROUP_UNSAVED_CHANGES.
 - `harness.inspect` (BATCH-FIX16, F20): harness design documents whose adapter does not implement
   `DM_HarnessConnectorCount`/`DM_HarnessNetCount` read those counts as null instead of failing 500.
 - Tests (BATCH-FIX16): every test that builds or runs a .NET tool project holds its project lock, and the shared

@@ -933,7 +933,7 @@ internal static class DialogPolicyMonitor
         var value = new
         {
             schema = "org.etch.dialog-policy-incident",
-            version = "2.0.0",
+            version = "2.1.0",
             incident_id = incidentId,
             classification,
             code,
@@ -964,7 +964,10 @@ internal static class DialogPolicyMonitor
                     status = nativeText.Status,
                     element_count = nativeText.Elements.Length,
                     sha256 = "sha256:" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(nativeText, JsonOptions.Default))).ToLowerInvariant(),
-                    withheld = "the text itself stays in the process"
+                    // A TMessageForm's message (its label, read in process): redacted like the title, <= 512 chars.
+                    message_text = DialogPrivacy.MessageText(fingerprint.ClassName, fingerprint.Title, nativeText.Elements.Select(element =>
+                        (element.Path, element.ControlType, element.ClassName, new[] { element.Name, element.Value, element.Text, element.LegacyName, element.LegacyValue, element.LegacyDescription, element.HelpText }))),
+                    withheld = "the text itself stays in the process; only a TMessageForm's message text is reported (message_text, redacted, <= 512 chars)"
                 }
             },
             action,

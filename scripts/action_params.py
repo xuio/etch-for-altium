@@ -192,8 +192,10 @@ class Source:
 
 def _hands_on(body: str, var: str, name: str) -> bool:
     """True when a getter body fails on a missing field: it hands its name argument to a ``Require*`` read or
-    ends in ``: throw new ApiException(.., "..REQUIRED", ..)`` (ProjectOptionsActions.Path)."""
+    ends in ``: throw new ApiException(.., "..REQUIRED", ..)`` (ProjectOptionsActions.Path), or reads it with a
+    coalescing throw ``Text(var, name) ?? throw`` (ProjectSnapshotActions.SnapshotPath, BATCH-FIX20 F26)."""
     return bool(re.search(rf'\bRequire\w*\(\s*{var}\s*,\s*{name}\s*\)', body)
+                or re.search(rf'\b[A-Z]\w*\(\s*{var}\s*,\s*{name}\s*\)\s*\?\?\s*throw\b', body)
                 or re.search(rf'TryGetProperty\(\s*{name}\b[^;]*:\s*throw\s+new\s+ApiException\(\s*\d{{3}}\s*,\s*"[A-Z_]*REQUIRED"', body)
                 or _presence_throw(body, var, name) is not None)
 

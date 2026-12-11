@@ -312,3 +312,9 @@ def test_winforms_identity_rule_is_narrow():
     assert not any(word in settle for word in ("PostMessage", "SendMessage", "BM_CLICK", "WM_CLOSE"))
     monitor = (ROOT / "native/managed-plugin/src/Etch.Plugin/DialogPolicyMonitor.cs").read_text()
     assert "DialogStructuralIdentity.IsWinFormsForm(fingerprint.ClassName)" in monitor and "WinFormsSettle.Run<DialogWindowFingerprint>(" in monitor
+
+
+def test_message_form_text_is_read_bounded_and_redacted(matcher_cases):
+    assert {"message_form_text_is_the_label_without_title_and_buttons", "message_form_text_redacts_paths",
+            "message_text_only_for_message_forms", "message_form_without_label_text_is_null",
+            "message_form_text_is_bounded_to_512"} <= matcher_cases
