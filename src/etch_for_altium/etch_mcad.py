@@ -196,12 +196,24 @@ def _same_outline(a: list[dict], b: list[dict]) -> bool:
 # --------------------------------------------------------------------------- verbs
 
 def _resolve(stager: etch_daily.Stager, project: str, pcb: str | None) -> tuple[Path, Path, str]:
+    """(local project, local PcbDoc, host PcbDoc) for a local .PrjPcb, staging it (``export`` needs local files)."""
     local = Path(project).expanduser().resolve()
     if local.suffix.lower() != ".prjpcb":
         raise ValueError("etch mcad takes the local .PrjPcb (use --pcb when it has several PcbDocs)")
     local_pcb = etch_board.find_pcbdoc(local, pcb, verb="etch mcad")
     etch_daily.stage_project(stager, local)
     return local, local_pcb, etch_daily.slot_path(stager.settings, local_pcb)
+
+
+def _resolve_import(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, pcb: str | None) -> tuple[bool, str]:
+    """(local?, host PcbDoc) for ``import``: a local .PrjPcb is staged as before; a host .PrjPcb (``C:\\...`` given on
+    a Mac/Linux client) is used in place like ``etch board`` (BOARD-HOSTPATH1): --pcb project-relative or a host
+    path, else the one PcbDoc project.inspect lists (none or several refuse); nothing is staged or pulled back."""
+    if not project.lower().endswith(".prjpcb"):
+        raise ValueError("etch mcad import takes the local or host .PrjPcb (use --pcb when it has several PcbDocs)")
+    if etch_daily.is_host_path(project) and not etch_daily.is_local_file(project):
+        return False, etch_board._host_pcbdoc(bridge, project, pcb, verb="etch mcad")
+    return True, _resolve(stager, project, pcb)[2]
 
 
 def _board_step(bridge: ManagedBridge, stager: etch_daily.Stager, local: Path, destination: Path,
@@ -276,9 +288,9 @@ def export(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pc
 def import_(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, exchange_path: Path, *,
             pcb: str | None = None, sections: tuple[str, ...] = SECTIONS, dry_run: bool = False,
             log: Callable[[str], None] = lambda _line: None) -> dict:
-    """Apply outline/cutouts/holes/keepouts from an exchange file to the PcbDoc, then pull it back."""
+    """Apply outline/cutouts/holes/keepouts from an exchange file to the PcbDoc, then pull a local project back."""
     exchange = json.loads(exchange_path.read_text(encoding="utf-8"))
-    _local, _local_pcb, native_pcb = _resolve(stager, project, pcb)
+    local, native_pcb = _resolve_import(bridge, stager, project, pcb)
     native = _result(bridge.call("pcb.mcad.inspect", {"path": native_pcb}))
     params = to_native(exchange, native["origin_nm"], sections)
     if "outline" in params and _same_outline(params["outline"], native.get("outline") or []):
@@ -297,7 +309,8 @@ def import_(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, exch
     log(f"applied {', '.join(f'{k} {v}' for k, v in result.get('counts', {}).items())}")
     summary["applied"] = True
     summary["counts"] = result.get("counts")
-    summary["pulled"] = etch_daily.pull_project(stager, Path(project))
+    if local:          # a host project has no local copy to pull back into
+        summary["pulled"] = etch_daily.pull_project(stager, Path(project))
     return summary
 
 

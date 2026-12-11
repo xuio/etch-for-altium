@@ -1396,7 +1396,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     mcad_export.add_argument("--vias", action="store_true", help="Also list vias as holes")
     mcad_export.add_argument("--overwrite-host", action="store_true")
     mcad_import = mcad_sub.add_parser("import", help="Apply an org.etch.mcad-exchange file (from the mechanical side) to the PcbDoc")
-    mcad_import.add_argument("project", help="Local .PrjPcb")
+    mcad_import.add_argument("project", help="Local or host .PrjPcb (host: used in place, nothing pulled back)")
     mcad_import.add_argument("exchange", type=Path, help="Exchange JSON")
     mcad_import.add_argument("--pcb", help="PcbDoc name when the project has several")
     mcad_import.add_argument("--only", action="append", choices=("outline", "cutouts", "holes", "keepouts", "height_zones"),

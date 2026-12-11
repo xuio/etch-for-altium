@@ -10,6 +10,9 @@ etch mcad export <PrjPcb>   ->  <PcbDoc>.mcad.json + <PcbDoc>.step   ->  mechani
 etch mcad import <PrjPcb> <file>  <-  org.etch.mcad-exchange JSON     <-  mechanical tool
 ```
 
+Import takes a local or a host `.PrjPcb` (`C:\...`, used in place like `etch board`; `--pcb` when the
+project lists several PcbDocs); export needs the local project.
+
 ## Frame and units
 
 - Millimetres, relative to the PcbDoc's **board origin** (Altium's relative origin).

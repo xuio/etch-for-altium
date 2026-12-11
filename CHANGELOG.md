@@ -180,6 +180,9 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch mcad import` (and MCP `etch_mcad` mode=import) takes a host `.PrjPcb` (`C:\...`) like `etch board`
+  instead of failing with FileNotFoundError: the project is used in place (no staging, no pull back),
+  `--pcb` is project-relative or a host path, else the one PcbDoc the project lists (MCAD-HOSTPATH1).
 - `pcb.stackup.apply` readback no longer fails on lengths AD26 stores on its 2.54 nm coordinate grid: copper
   thickness and dielectric height requests are converted to the native coordinate the way the writer converts them,
   then compared exactly (35000 nm reads back as 35001 nm and passes; 35010 nm vs 35001 nm still fails

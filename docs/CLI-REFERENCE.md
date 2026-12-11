@@ -817,6 +817,11 @@ native creation covers schematic harness connectivity and graphics.
   writes outline, cutouts, free-pad mounting holes, keepout regions and height zones (room +
   max-height rule) as mcad-owned objects;
   each section in the file replaces only mcad-owned objects, and re-importing is a no-op.
+  `etch mcad import` also takes a host `.PrjPcb` (`C:\...`) like `etch board`: used in place, nothing
+  staged or pulled back; `--pcb` is project-relative or a host PcbDoc path (without it the one PcbDoc the
+  project lists; none or several refuse), e.g.
+  `etch mcad import 'C:\Etch\work\B1\B1.PrjPcb' ir/B1.mcad.json --only outline`. `etch mcad export`
+  still needs the local project.
 - **Multi-board writes: off by default.** Mutating `multiboard.*` actions are refused unless
   `server.json` sets `multiboardWritesEnabled`, and `etch project complete` stops on a multi-board `board.json`.
   Notes: a child connector needs the component parameter `System` = `Connector`; modules match

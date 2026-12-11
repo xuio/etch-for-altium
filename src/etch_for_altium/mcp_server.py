@@ -163,8 +163,10 @@ DAILY_TOOLS = [
         "(outline with arcs, board cutouts, drilled holes, component placement/height/bounds, keepouts) and the board STEP "
         "(holes included) to out (default ./etch-outputs/<stem>/MCAD). mode=import applies outline, cutouts, free-pad "
         "mounting holes and keepout regions from exchange; each section present replaces only mcad-owned objects; only "
-        "limits sections; dry_run lists changes." + _LOCAL_PATHS),
-     "inputSchema": _schema({"mode": {"enum": ["export", "import"]}, "project": {"description": "Local .PrjPcb"},
+        "limits sections; dry_run lists changes. mode=import also takes a host .PrjPcb (C:\\...) in place: nothing "
+        "is pulled back." + _LOCAL_PATHS),
+     "inputSchema": _schema({"mode": {"enum": ["export", "import"]},
+                             "project": {"description": "Local .PrjPcb (import: local or host)"},
                              "pcb": {}, "out": {}, "step": {"type": "boolean"},
                              "exchange": {}, "only": {}, "dry_run": {}},
                             ["mode", "project"])},
