@@ -345,11 +345,14 @@ internal static class TuneProbe
                                 if (!TuneHook.HasSink(hookRoute)) { stop = true; trace.Add(new { step = "Hook." + name, ok = false, error = "impl+0x1a0 is nil; not called" }); return; }
                                 Hook(name, slot);
                             }
+                            // TUNE-HOOK14: maker-build gate inputs (settings target/clip/old length, +0x180 start/end scan, current maker fields).
+                            Step("Hook.Gate.beforeRebuild", () => TuneHook.Gate(hookRoute, acc?.GetState_Settings()));
                             if (parameters.TryGetProperty("hook_rebuild", out var hrb) && hrb.GetBoolean())
                                 Native("Rebuild", TuneHook.SlotRebuild);
                             else if (!parameters.TryGetProperty("hook_calc", out var hcl) || hcl.GetBoolean())
                                 Native("CalculateAccordion", TuneHook.SlotCalculateAccordion);
                             Step("Hook.Fields.afterCalculate", () => TuneHook.Fields(hookRoute));
+                            Step("Hook.Gate.afterCalculate", () => TuneHook.Gate(hookRoute, acc?.GetState_Settings()));
                             // TUNE-HOOK11: the primitives CalculateAccordion exported from the path (+0x180 -> +0x148): type, endpoints, on board.
                             if (acc2 is not null) Step("Hook.PrimList.afterCalculate", () => PrimRows(acc2));
                             Step("Hook.NetState.afterUpdate", () => NetState(context.Board, netName));

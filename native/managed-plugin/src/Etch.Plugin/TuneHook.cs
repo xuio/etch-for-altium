@@ -266,6 +266,71 @@ internal static class TuneHook
             restore_1b8 = P(0x1b8), path_1f0 = P(0x1f0) };
     }
 
+    /// <summary>TUNE-HOOK14: the inputs of the maker-build gate in 0x4879110 (Advpcb 26.12.2). n = sink[0x160] (GetState_OldLength),
+    /// len = drag 0x28f7de0: sink[0xd0] (ClipToTargetLength) ? sink[0xa0] (TargetLength) - n : 999990000; len &lt;= 0 or a start/end
+    /// index of -1 in the +0x180 item scan (item flags 0x2b3d290/0x2b3d2e0) returns -1 and skips the build. Read-only getters only.</summary>
+    internal static unsafe object Gate(Route route, object? settings)
+    {
+        var image = Advpcb();
+        var impl = Ptr(route.Intf - (nint)route.Offset + 0x28);
+        string H(IntPtr p) => "0x" + ((long)p).ToString("x");
+        string Rva(IntPtr p) => Inside(p, image) ? "0x" + ((long)p - image.Base).ToString("x") : H(p);
+        IntPtr Fn(long rva) => (IntPtr)(image.Base + rva);
+        var sink = Ptr(impl + 0x1a0);
+        string? settingsPtr = null;
+        if (settings is not null)
+        {
+            var p = Marshal.GetComInterfaceForObject(settings, typeof(RT_PCB.IPCB_AccordionMakerSettings));
+            settingsPtr = H(p);
+            Marshal.Release(p);
+        }
+        object? sinkRead = null;
+        int? target = null, old = null; bool? clip = null;
+        if (sink != IntPtr.Zero)
+        {
+            var vt = Ptr(sink);
+            int t = 0, o = 0; byte c = 0;
+            var hrT = ((delegate* unmanaged<IntPtr, int*, int>)Ptr(vt + 0xa0))(sink, &t);
+            var hrC = ((delegate* unmanaged<IntPtr, byte*, int>)Ptr(vt + 0xd0))(sink, &c);
+            var hrO = ((delegate* unmanaged<IntPtr, int*, int>)Ptr(vt + 0x160))(sink, &o);
+            if (hrT >= 0) target = t;
+            if (hrC >= 0) clip = c != 0;
+            if (hrO >= 0) old = o;
+            sinkRead = new { chain = Chain(sink, image).FirstOrDefault(), slot_a0 = Rva(Ptr(vt + 0xa0)), slot_d0 = Rva(Ptr(vt + 0xd0)), slot_160 = Rva(Ptr(vt + 0x160)),
+                hr = new[] { hrT, hrC, hrO }.Select(h => "0x" + h.ToString("x8")).ToArray(), target_a0 = target, clip_d0 = clip, old_160 = old };
+        }
+        int? expect = clip is null ? null : clip == true ? (target ?? 0) - (old ?? 0) : 999990000;
+        object? items = null;
+        var list = Ptr(impl + 0x180);
+        if (list != IntPtr.Zero && Ptr(list + 8) != IntPtr.Zero)
+        {
+            var count = ((delegate* unmanaged<IntPtr, int>)Fn(0x2b3da10))(list);
+            int start = -1, end = -1, scanned = 0;
+            for (var i = 0; i < Math.Min(count, 256); i++)
+            {
+                var item = ((delegate* unmanaged<IntPtr, int, IntPtr>)Fn(0x2b3d8f0))(list, i);
+                if (item == IntPtr.Zero || Ptr(item + 8) == IntPtr.Zero) break;
+                if ((((delegate* unmanaged<IntPtr, int>)Fn(0x2b3d290))(item) & 0xff) != 0) start = i;
+                if ((((delegate* unmanaged<IntPtr, int>)Fn(0x2b3d2e0))(item) & 0xff) != 0) end = i;
+                scanned++;
+            }
+            items = new { count, scanned, start_idx = start, end_idx = end };
+        }
+        object? maker = null;
+        var makers = Ptr(impl + 0x198);
+        if (makers != IntPtr.Zero)
+        {
+            var m = ((delegate* unmanaged<IntPtr, IntPtr>)Fn(0x2b37ef0))(makers);
+            int MI(int o) => BitConverter.ToInt32(Bytes(m + o, 4));
+            maker = m == IntPtr.Zero
+                ? new { index = BitConverter.ToInt32(Bytes(makers + 0x10, 4)), ptr = "0x0" } as object
+                : new { index = BitConverter.ToInt32(Bytes(makers + 0x10, 4)), ptr = H(m), cls = Chain(m, image).FirstOrDefault(), f20 = H(Ptr(m + 0x20)),
+                    max_amp_a0 = MI(0xa0), gap_a8 = MI(0xa8), target_b8 = MI(0xb8), remaining_bc = MI(0xbc) };
+        }
+        return new { sink_1a0 = H(sink), settings_intf = settingsPtr, same = settingsPtr == H(sink), sink = sinkRead, expect_len = expect,
+            items_180 = items, makers_198 = H(makers), maker, f1f8 = H(Ptr(impl + 0x1f8)) };
+    }
+
     internal static bool HasSink(Route route) => Ptr(Ptr(route.Intf - (nint)route.Offset + 0x28) + 0x1a0) != IntPtr.Zero;
 
     /// <summary>Current X/Y in the implementation (fields +0x1b0/+0x1b4, written by SetX/SetY).</summary>
