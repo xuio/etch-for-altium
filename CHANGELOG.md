@@ -7,8 +7,8 @@ which always share one version number.
 
 ### Added
 - `etch copper fanout` / `etch_copper_fanout` (SITE-1): offline fanout sites for one part and side(s) as copper IR:
-  dog-bone (leaded/SOIC/QFP), alternate escape (fine pitch: two staggered via rows, 45 degree legs joined by arcs,
-  H197) and an exposed-pad via array (tented bottom by default). Every stub and via is judged by the copper check;
+  dog-bone (leaded/SOIC/QFP), alternate escape (fine pitch: 2-4 staggered in-line via rows, each stub at its own
+  net-class width, wide pins in row 0, 45 degree legs joined by arcs, H197; side pitch from distinct SMD pad positions) and an exposed-pad via array (tented bottom by default). Every stub and via is judged by the copper check;
   a site that would make a Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver or ShortCircuit row
   is refused with `FANOUT_SITE_REFUSED` naming pin, rule, against, measured/required. `--tent auto` tents a via side
   instead where its mask would make a sliver (TENT-1). Lengths with units (H169). Exit 0 planned, 1 refused, 2 input.
