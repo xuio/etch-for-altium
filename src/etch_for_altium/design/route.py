@@ -20,6 +20,8 @@ moves every route anchored to it, and emits ``{"resources": [copper IR net resou
 and ``etch copper check``. Widths come from the width rule rows (net row, preferred) or the route default."""
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from typing import Any, Iterable
 
@@ -35,6 +37,12 @@ MODES = ("walkaround", "shove")  # resolver mode per path / net (ROUTE-DSL1D-A, 
 PUSH_LIMIT_NM = 1_000_000  # the farthest a shove moves a push=True via (ROUTE-DSL1D-A)
 # shove limits (ROUTE-DSL1D-B, owner H200 c): over any of them the head falls back to walkaround and says why
 SHOVE_LIMITS = {"max_routes": 4, "max_displacement": 5_000_000, "max_depth": 1}
+MAX_DEPTH = 8  # the deepest shove chain shove_limits may ask for (ROUTE-DSL1D-C)
+# springback (ROUTE-DSL1D-C): a displaced leg keeps its original points and re-solves only the span the head blocks,
+# padded by SPRING_PAD_NM on each side, sampled every SPRING_PIECE_NM
+SPRING_PIECE_NM, SPRING_PAD_NM = 250_000, 1_000_000
+# a pair member counts as coupled to the other where it lies within PAIR_TOL_NM of the other offset by the gap
+PAIR_TOL_NM = 10_000
 NM = 1_000_000
 
 
@@ -214,15 +222,19 @@ class Routes:
 
     def __init__(self, *, width: Any, style: str = "45-arc", arc_radius: Any = "0.4mm",
                  vias: dict[str, ViaStyle] | None = None, bend: str | None = None, mode: str = "walkaround",
-                 modes: dict[Any, str] | None = None, shove_limits: dict[str, Any] | None = None):
+                 modes: dict[Any, str] | None = None, shove_limits: dict[str, Any] | None = None,
+                 pairs: Iterable[Any] = ()):
         """``mode`` is the resolver mode of every path, ``modes`` per net name or per ``NetClass`` (the header's
         class object: every net of the class; a net key wins over a class key, ROUTE-DSL1D-B); ``path(mode=...)``
         wins over both. ``"shove"`` is opt-in (ROUTE-DSL1D-A). ``shove_limits`` overrides ``SHOVE_LIMITS``:
         ``max_routes`` (routes one head may displace), ``max_displacement`` (farthest a displaced route or via
-        moves), ``max_depth`` (only 1: one level)."""
+        moves), ``max_depth`` (1..8: how many waves of routes behind a displaced route may move, ROUTE-DSL1D-C).
+        ``pairs`` (header ``DiffPair`` objects or 2-tuples of net names) are shoved as one unit: both members move
+        together and keep their gap (each member one auto leg, no vias)."""
         self.mode = _mode(mode)
         self.modes = _modes(modes)
         self.shove_limits = _shove_limits(shove_limits)
+        self.pairs = _pairs(pairs)
         if style not in STYLES:
             raise DesignError("ROUTE_STYLE", f"style {style!r}: one of {STYLES}")
         self.width, self.style, self.bend = length(width, "width"), style, bend
@@ -274,12 +286,146 @@ def _shove_limits(given: dict[str, Any] | None) -> dict[str, int]:
             out[key] = value
         elif key == "max_displacement":
             out[key] = length(value, "max_displacement")
-        elif key == "max_depth" and value == 1:
-            out[key] = 1
+        elif key == "max_depth" and isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_DEPTH:
+            out[key] = value
         else:
             raise DesignError("ROUTE_SHOVE_LIMIT", f"shove_limits {key}={value!r}: max_routes (int >= 0), "
-                              f"max_displacement (a length) or max_depth (1: deeper propagation is not built)")
+                              f"max_displacement (a length) or max_depth (int 1..{MAX_DEPTH})")
     return out
+
+
+def _plen(pts: list[tuple[int, int]]) -> float:
+    return sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+
+
+def _pairs(given: Iterable[Any]) -> dict[str, tuple[str, str]]:
+    """``{net: (pair name, partner net)}`` of ``Routes(pairs=...)`` (ROUTE-DSL1D-C)."""
+    out: dict[str, tuple[str, str]] = {}
+    for e in given or ():
+        a = b = name = None
+        if hasattr(e, "positive") and hasattr(e, "negative"):
+            name, a, b = getattr(e, "name", None), e.positive, e.negative
+        elif isinstance(e, (tuple, list)) and len(e) == 2:
+            a, b = e
+            name = f"{a}/{b}"
+        if not (isinstance(a, str) and isinstance(b, str) and a and b and a != b) or a in out or b in out:
+            raise DesignError("ROUTE_SHOVE_PAIR", f"pairs entry {e!r}: a DiffPair or a 2-tuple of two different net "
+                              "names, each net in one pair")
+        out[a], out[b] = (name, b), (name, a)
+    return out
+
+
+def _offset(pts: list[tuple[int, int]], d: float) -> list[tuple[int, int]]:
+    """``pts`` offset by ``d`` to the left of its direction (miter joins); one point per input point."""
+    segs = [(a, b) for a, b in zip(pts, pts[1:]) if a != b]
+    if not segs or len(segs) != len(pts) - 1:
+        raise DesignError("ROUTE_UNSOLVABLE", "pair shove: repeated points in a pair member")
+    nrm = []
+    for a, b in segs:
+        L = math.dist(a, b)
+        nrm.append((-(b[1] - a[1]) / L, (b[0] - a[0]) / L))
+    out = [(segs[0][0][0] + d * nrm[0][0], segs[0][0][1] + d * nrm[0][1])]
+    for k in range(1, len(segs)):
+        n1, n2 = nrm[k - 1], nrm[k]
+        mx, my = n1[0] + n2[0], n1[1] + n2[1]
+        c = (mx * n1[0] + my * n1[1])
+        if abs(c) < 1e-9:
+            raise DesignError("ROUTE_UNSOLVABLE", "pair shove: the pair turns back on itself")
+        out.append((segs[k][0][0] + d * mx / c, segs[k][0][1] + d * my / c))
+    out.append((segs[-1][1][0] + d * nrm[-1][0], segs[-1][1][1] + d * nrm[-1][1]))
+    return [(round(x), round(y)) for x, y in out]
+
+
+def _near(pts: list[tuple[int, int]], q: tuple[int, int]) -> tuple[float, int, tuple[int, int]]:
+    """(distance, segment index, foot point) of ``q`` on the polyline ``pts``."""
+    best: tuple[float, int, tuple[int, int]] = (math.inf, 0, tuple(pts[0]))
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L2 = dx * dx + dy * dy
+        t = 0.0 if not L2 else max(0.0, min(1.0, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2))
+        f = (round(a[0] + t * dx), round(a[1] + t * dy))
+        if math.dist(q, f) < best[0]:
+            best = (math.dist(q, f), i, f)
+    return best
+
+
+class _PairField:
+    """The resolver's view of a pair centreline (ROUTE-DSL1D-C): a centreline segment is free when both member
+    segments, offset by ``-half`` (net ``a``) and ``+half`` (net ``b``) to its left, keep clearance with width
+    ``width``. A point (zero-length segment) uses ``normal``."""
+
+    def __init__(self, field: Any, a: str, b: str, half: float, width: int, normal: tuple[float, float]):
+        self.field, self.a, self.b, self.half, self.width, self.normal = field, a, b, half, width, normal
+        self.normals: dict[tuple[int, int], tuple[float, float]] = {}  # per end point (the span's own direction)
+        self.bounds = None  # the member checks below include the outline
+
+    def blocker(self, p: tuple[int, int], q: tuple[int, int], net: str, layer: str, halfw: float,
+                skip: Any = None) -> str | None:
+        L = math.dist(p, q)
+        n = ((p[1] - q[1]) / L, (q[0] - p[0]) / L) if L else self.normals.get(tuple(p), self.normal)
+        for net_, d in ((self.a, -self.half), (self.b, self.half)):
+            o = (n[0] * d, n[1] * d)
+            lab = self.field.blocker((round(p[0] + o[0]), round(p[1] + o[1])), (round(q[0] + o[0]), round(q[1] + o[1])),
+                                     net_, layer, self.width / 2, skip)
+            if lab:
+                return lab
+        return None
+
+
+class _DrcFail(Exception):
+    """The offline DRC subset found violations in a shove's result (ROUTE-DSL1D-C)."""
+
+
+def _pieces(pts: list[tuple[int, int]], piece: int) -> list[tuple[int, int]]:
+    out = [tuple(pts[0])]
+    for a, b in zip(pts, pts[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        k = max(1, int(max(abs(dx), abs(dy)) // piece))
+        out += [(a[0] + round(dx * i / k), a[1] + round(dy * i / k)) for i in range(1, k)] + [tuple(b)]
+    return out
+
+
+def _simplify(pts: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Drop repeated points and points on the line of their neighbours (within 2 nm)."""
+    out: list[tuple[int, int]] = []
+    for q in pts:
+        q = tuple(q)
+        if out and out[-1] == q:
+            continue
+        if len(out) >= 2:
+            (ax, ay), (bx, by) = out[-2], out[-1]
+            cross = (bx - ax) * (q[1] - ay) - (by - ay) * (q[0] - ax)
+            dot = (bx - ax) * (q[0] - bx) + (by - ay) * (q[1] - by)
+            if dot >= 0 and abs(cross) <= 2 * math.dist((ax, ay), q):
+                out[-1] = q
+                continue
+        out.append(q)
+    return out
+
+
+def _spring_cut(field: Any, orig: list[tuple[int, int]], *, net: str, layer: str, width: int,
+                skip: Any = None) -> tuple[list[tuple[int, int]], tuple[int, int] | None] | None:
+    """Springback span of ``orig`` (ROUTE-DSL1D-C): (pieces, None) when the field allows all of it, (pieces, (i0, i1))
+    for the blocked pieces padded by SPRING_PAD_NM, None when the whole leg is blocked (re-solve it end to end)."""
+    pts = _pieces(orig, SPRING_PIECE_NM)
+    bad = [i for i in range(len(pts) - 1) if field.blocker(pts[i], pts[i + 1], net, layer, width / 2, skip)]
+    if not bad:
+        return pts, None
+    k = max(1, SPRING_PAD_NM // SPRING_PIECE_NM)
+    i0, i1 = max(0, bad[0] - k), min(len(pts) - 1, bad[-1] + 1 + k)
+    if i0 == 0 and i1 == len(pts) - 1:
+        return None
+    return pts, (i0, i1)
+
+
+def _spring(orig: list[tuple[int, int]], cut: tuple[list[tuple[int, int]], tuple[int, int] | None],
+            solve: Any) -> list[tuple[int, int]]:
+    """Springback: ``orig`` where the field allows, a re-solve (``solve(a, b)``) only over the blocked span."""
+    pts, span = cut
+    if span is None:
+        return [tuple(p) for p in orig]
+    i0, i1 = span
+    return _simplify(pts[:i0] + [tuple(q) for q in solve(pts[i0], pts[i1])] + pts[i1 + 1:])
 
 
 class _OverLimit(Exception):
@@ -334,6 +480,19 @@ def _widths(rules: dict[str, Any] | None) -> dict[str, int]:
         r = dict(zip(cols, row))
         if r.get("layer", "*") == "*" and isinstance(r.get("preferred"), (int, float)):
             out[r["net"]] = round(r["preferred"] * NM)
+    return out
+
+
+def _width_bounds(rules: dict[str, Any] | None) -> dict[str, tuple[Any, Any]]:
+    """``{net: (min_nm | None, max_nm | None)}`` of the all-layer width rule rows (the offline DRC subset)."""
+    block = (rules or {}).get("width") or {}
+    cols = block.get("columns") or []
+    out = {}
+    for row in block.get("rows") or []:
+        r = dict(zip(cols, row))
+        if r.get("layer", "*") == "*":
+            out[r["net"]] = tuple(round(r[k] * NM) if isinstance(r.get(k), (int, float)) else None
+                                  for k in ("min", "max"))
     return out
 
 
@@ -436,13 +595,14 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         raise DesignError("ROUTE_LOCK_MODE", "frozen / relock need compile_routes(..., lock=<name>.routes.lock.json)")
     if rules is None and context is not None:
         rules = context.get("rules")
-    widths = _widths(rules)
+    widths, bounds = _widths(rules), _width_bounds(rules)
     field = None
     if any(op[0] == "auto" for p in routes.paths for op in p.ops):
         if context is None:
             raise DesignError("ROUTE_SOLVE_CONTEXT", "auto() legs need compile_routes(..., context=<pcb.routing.context "
                               "reply>) for the obstacles and clearances")
-        from .resolve import Field, member_items, solve_leg
+        from . import resolve
+        from .resolve import Field, member_items
         solved_nets = sorted({p.net for p in routes.paths if any(op[0] == "auto" for op in p.ops)})
         field = Field(context, copper, notes, replaced=solved_nets)
         step, reach = length(grid, "grid"), length(margin, "margin")
@@ -464,10 +624,15 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         nths.append(ordinal.get(p.net, 0)); ordinal[p.net] = nths[-1] + 1
     path_out: list[list[dict[str, Any]]] = []
     via_at: list[dict[int, tuple[int, int]]] = []  # path -> {via op index: point}
+    leg_at: list[dict[int, list[tuple[int, int]]]] = []  # path -> {leg no: solved points} (springback originals)
+    sprung: set[int] = set()  # paths whose last run kept part of an original leg (springback)
 
     def run(n: int, skip: Any = None, moves: dict[int, tuple[int, int]] | None = None, tag: str = "",
-            shoved_by: str | None = None) -> list[dict[str, Any]]:
+            shoved_by: str | None = None, spring: dict[int, list[tuple[int, int]]] | None = None,
+            force: list[tuple[int, int]] | None = None) -> list[dict[str, Any]]:
         p = routes.paths[n]
+        legs_out: dict[int, list[tuple[int, int]]] = {}
+        sprung.discard(n)
         where = f"{p.net} path {n}"
         style = p.style or routes.style
         width = widths.get(p.net, routes.width)
@@ -499,15 +664,39 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                 for k, anchor in enumerate(op[1]):
                     last = k == len(op[1]) - 1
                     tgt = moves[i + 1] if last and moves and i + 1 in moves else anchor.resolve(ctx)
-                    solve = (lambda _a=cur, _b=tgt, _l=layer, _w=width, _n=p.net: solve_leg(
+                    solve = (lambda _a=cur, _b=tgt, _l=layer, _w=width, _n=p.net: resolve.solve_leg(
                         field, _a, _b, net=_n, layer=_l, width=_w, step=step, margin=reach, skip=skip))
-                    if locker is None:
+                    orig = (spring or {}).get(leg_no)
+                    if orig and tuple(orig[0]) == tuple(cur) and tuple(orig[-1]) == tuple(tgt):
+                        cut = _spring_cut(field, orig, net=p.net, layer=layer, width=width, skip=skip)
+                        if cut is not None:  # decided before solving, so a reused lock leg reports it too
+                            sprung.add(n)
+                            solve = (lambda _o=orig, _c=cut, _l=layer, _w=width, _n=p.net: _spring(
+                                _o, _c, lambda a, b: resolve.solve_leg(field, a, b, net=_n, layer=_l, width=_w,
+                                                                       step=step, margin=reach, skip=skip)))
+                    if force is not None:  # a pair member from the pair's shoved centreline (ROUTE-DSL1D-C)
+                        if tuple(force[0]) != tuple(cur) or tuple(force[-1]) != tuple(tgt):
+                            raise DesignError("ROUTE_UNSOLVABLE", f"{where}: pair shove leg ends moved")
+                        pts = [tuple(q) for q in force]
+                        if locker is not None:  # recorded like any leg; the fingerprint holds the forced geometry
+                            fp = field.fingerprint(cur, tgt, net=p.net, layer=layer, width=width, step=step,
+                                                   margin=reach, skip=skip)
+                            fp = "sha256:" + hashlib.sha256(f"{fp}|{json.dumps([list(q) for q in pts])}".encode()
+                                                            ).hexdigest()
+                            pts = locker.leg(f"{p.net}#{nth}.{leg_no}>{anchor_desc(anchor)}{tag}", fp,
+                                             lambda _p=pts: _p, net=p.net, layer=layer, width=width,
+                                             shoved_by=shoved_by)
+                    elif locker is None:
                         pts = solve()
                     else:
                         key = f"{p.net}#{nth}.{leg_no}>{anchor_desc(anchor)}{tag}"
                         fp = field.fingerprint(cur, tgt, net=p.net, layer=layer, width=width, step=step, margin=reach,
                                                skip=skip)
+                        if orig:  # a springback leg also depends on the original it keeps
+                            fp = "sha256:" + hashlib.sha256(f"{fp}|{json.dumps([list(q) for q in orig])}".encode()
+                                                            ).hexdigest()
                         pts = locker.leg(key, fp, solve, net=p.net, layer=layer, width=width, shoved_by=shoved_by)
+                    legs_out[leg_no] = [tuple(q) for q in pts]
                     leg_no += 1
                     run_ += pts[1:]; cur = tgt; solved = True
                     if not last:  # a pinned waypoint: the path passes through it, sharp
@@ -530,9 +719,9 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                 layer = op[2] or (vs.span[1] if layer == vs.span[0] else vs.span[0])
         out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify if solved else None)
         if len(via_at) > n:
-            via_at[n] = vias
+            via_at[n], leg_at[n] = vias, legs_out
         else:
-            via_at.append(vias)
+            via_at.append(vias); leg_at.append(legs_out)
         return out
 
     def items_of(n: int, out: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -544,11 +733,144 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
             it["movable"] = shovable[n] and (not is_via or tuple(it["core"][1]) in push_pts)
         return its
 
+    def drc_subset(heads: list[tuple[str, list[dict[str, Any]]]]) -> dict[str, Any]:
+        """Offline DRC subset after a shove (ROUTE-DSL1D-C): clearance of every track/arc piece of the head and the
+        displaced routes against the field (nothing skipped) plus the all-layer width rule bounds."""
+        checked, bad = 0, []
+        for net, out in heads:
+            lo, hi = bounds.get(net, (None, None))
+            for it in member_items(net, out):
+                if it["core"][0] != "seg":
+                    continue
+                checked += 1
+                w = round(it["r"] * 2)
+                if (lo is not None and w < lo) or (hi is not None and w > hi):
+                    bad.append(f"{net} width {w / NM:g} mm outside {lo}..{hi} nm")
+                    continue
+                lab = field.blocker(it["core"][1], it["core"][2], net, it["layer"], it["r"])
+                if lab:
+                    bad.append(f"{it['label']} too close to {lab}")
+        return {"checked": checked, "violations": len(bad), "first": bad[:3]}
+
+    def pair_partner(h: int, movable: set[int]) -> int:
+        net, (name, other) = routes.paths[h].net, routes.pairs[routes.paths[h].net]
+        cand = [g for g, q in enumerate(routes.paths) if q.net == other]
+        if len(cand) != 1 or cand[0] not in movable:
+            raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: partner {other} of {net} is not one movable route "
+                              "drawn before the head")
+        for g in (h, cand[0]):
+            q = routes.paths[g]
+            if len(q.ops) != 1 or q.ops[0][0] != "auto" or len(q.ops[0][1]) != 1 or 0 not in leg_at[g]:
+                raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: {q.net} needs exactly one auto leg (no vias, "
+                                  "waypoints or drawn segments) to shove as a pair")
+        return cand[0]
+
+    def pair_lines(h: int, h2: int, orig: dict[int, list[tuple[int, int]]],
+                   skip: Any) -> dict[int, list[tuple[int, int]]]:
+        """New legs of the pair (h, h2) (ROUTE-DSL1D-C): the longer member is the leader; its pieces plus the
+        follower's (the leader offset by the measured gap, only where the follower lies there) give the blocked
+        span, padded by SPRING_PAD_NM and clamped to where both members run coupled. The centreline is re-solved
+        inside the span (both members checked at +-gap/2), then offset by +-gap/2 and spliced into each member."""
+        ia, ib = (h, h2) if _plen(orig[h]) >= _plen(orig[h2]) else (h2, h)
+        qa, qb = routes.paths[ia], routes.paths[ib]
+        name = routes.pairs[qa.net][0]
+        la, lb = (q.layer or (ctx.marks[q.start.name][1] if isinstance(q.start, mark) else TOP) for q in (qa, qb))
+        if la != lb:
+            raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: members on {la} and {lb}")
+        wa, wb = widths.get(qa.net, routes.width), widths.get(qb.net, routes.width)
+        A0, B0 = [tuple(q) for q in orig[ia]], [tuple(q) for q in orig[ib]]
+        P = _pieces(A0, SPRING_PIECE_NM)
+        bp = _pieces(B0, SPRING_PIECE_NM)
+        g, si, foot = _near(P, bp[len(bp) // 2])
+        a, b = P[si], P[si + 1]
+        mid = bp[len(bp) // 2]
+        side = 1 if (b[0] - a[0]) * (mid[1] - a[1]) - (b[1] - a[1]) * (mid[0] - a[0]) > 0 else -1
+        gap = round(g)
+        F = _offset(P, side * gap)
+        coupled = [_near(B0, f)[0] <= PAIR_TOL_NM for f in F]
+        bad = [i for i in range(len(P) - 1) if field.blocker(P[i], P[i + 1], qa.net, la, wa / 2, skip)
+               or (coupled[i] and coupled[i + 1] and field.blocker(F[i], F[i + 1], qb.net, la, wb / 2, skip))]
+        if not bad or not any(coupled):
+            raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: the head hits the pair where it is not coupled")
+        k = max(1, SPRING_PAD_NM // SPRING_PIECE_NM)
+        first, last = coupled.index(True), len(coupled) - 1 - coupled[::-1].index(True)
+        i0, i1 = max(first, bad[0] - k), min(last, bad[-1] + 1 + k)
+        if not (i0 <= bad[0] and i1 >= bad[-1] + 1 and all(coupled[i0:i1 + 1])):
+            raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: the blocked span leaves the coupled section")
+        half = side * gap / 2
+        C = _offset(P, half)
+        nrm = {}
+        for i, j in ((i0, i0 + 1), (i1 - 1, i1)):
+            L = math.dist(P[i], P[j])
+            nrm[i if i == i0 else j] = (-(P[j][1] - P[i][1]) / L, (P[j][0] - P[i][0]) / L)
+        pf = _PairField(field, qa.net, qb.net, half, max(wa, wb), nrm[i0])
+        pf.normals = {tuple(C[i0]): nrm[i0], tuple(C[i1]): nrm[i1]}
+        cn = _simplify(resolve.solve_leg(pf, C[i0], C[i1], net=qa.net, layer=la, width=max(wa, wb), step=step,
+                                         margin=reach, skip=skip))
+        full, m = C[:i0] + cn + C[i1 + 1:], len(cn)
+        oa, ob = _offset(full, -half), _offset(full, half)
+        (d0, s0, _f0), (d1, s1, _f1) = _near(B0, ob[i0]), _near(B0, ob[i0 + m - 1])
+        if max(d0, d1) > PAIR_TOL_NM:
+            raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: the splice ends leave {qb.net}")
+        return {ia: _simplify(P[:i0] + oa[i0:i0 + m] + P[i1 + 1:]),
+                ib: _simplify(list(B0[:s0 + 1]) + ob[i0:i0 + m] + list(B0[s1 + 1:]))}
+
     def shove(n: int) -> tuple[list[dict[str, Any]], bool, dict[str, Any]]:
         """Head path ``n``: solve it with shovable routes transparent, re-route every hit one around it (pushing hit
-        push=True vias), one level; any failure falls back to walkaround with the reason. Returns (out, added, rec)."""
+        push=True vias, springing back to the original legs away from the head); a displaced route that cannot move
+        on its own moves through the routes behind it, which are displaced in the next wave, up to max_depth waves
+        (ROUTE-DSL1D-C). The result passes the offline DRC subset. Any failure falls back to walkaround with the
+        reason. Returns (out, added, rec)."""
         p = routes.paths[n]
         rec: dict[str, Any] = {"net": p.net, "path": n, "status": "walkaround", "reason": "", "displaced": []}
+        lim = routes.shove_limits
+
+        def move_pair(h: int, depth: int, old: dict[int, tuple[Any, Any, Any]], movable: set[int],
+                      head_id: str) -> dict[int, set[int]]:
+            h2 = pair_partner(h, movable)
+            name = routes.pairs[routes.paths[h].net][0]
+            for g in (h, h2):
+                old[g] = (path_out[g], dict(via_at[g]), dict(leg_at[g]))
+                field.kill(g)
+            orig = {g: old[g][2][0] for g in (h, h2)}
+            behind = movable - set(old)
+
+            def place(skip: Any) -> tuple[dict[int, list[dict[str, Any]]], dict[int, int]]:
+                lines = pair_lines(h, h2, orig, skip)
+                outs, disps = {}, {}
+                for g in (h, h2):
+                    outs[g] = run(g, skip=skip, tag=f"^by{head_id}^pair", shoved_by=head_id, force=lines[g])
+                    disps[g] = d = _displacement(old[g][0], outs[g])
+                    if d > lim["max_displacement"]:
+                        raise _OverLimit("max_displacement", d, lim["max_displacement"], f"pair {name}: "
+                                         f"{routes.paths[g].net} moves {d / NM:g} mm, at most "
+                                         f"{lim['max_displacement'] / NM:g} mm")
+                return outs, disps
+
+            sub: dict[int, set[int]] = {}
+            nh, mh = len(notes), dict(ctx.marks)
+            try:
+                outs, disps = place(None)
+            except (DesignError, _OverLimit):
+                if depth >= lim["max_depth"] or not behind:
+                    raise
+                del notes[nh:]; ctx.marks.clear(); ctx.marks.update(mh)
+                outs, disps = place(behind)
+                for g in (h, h2):
+                    for f, ks in field.hits(member_items(routes.paths[g].net, outs[g]), routes.paths[g].net,
+                                            behind).items():
+                        sub.setdefault(f, set()).update(ks)
+            for g in (h, h2):
+                field.add(items_of(g, outs[g]))
+                path_out[g] = outs[g]
+                before = old[g][0]
+                rec["displaced"].append({"net": routes.paths[g].net, "path": g, "depth": depth, "pair": name,
+                                         "length_before_nm": round(_length(before)),
+                                         "length_after_nm": round(_length(outs[g])),
+                                         "delta_nm": round(_length(outs[g])) - round(_length(before)),
+                                         "displacement_nm": disps[g], "springback": True, "vias_moved": []})
+            return sub
+
         movable = {h for h in range(n) if shovable[h] and routes.paths[h].net != p.net}
         if not movable:
             rec["reason"] = "no earlier resolver-owned route of another net to shove (fixed routes never move)"
@@ -567,56 +889,103 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
             return run(n), False, rec
         head_marks = dict(ctx.marks)
         field.add(items_of(n, head))
-        old = {h: (path_out[h], dict(via_at[h])) for h in hit}
-        lim, head_id = routes.shove_limits, f"{p.net}#{nths[n]}"
+        old: dict[int, tuple[Any, Any, Any]] = {}
+        head_id = f"{p.net}#{nths[n]}"
+        cur_h = n
         try:
             if len(hit) > lim["max_routes"]:
                 raise _OverLimit("max_routes", len(hit), lim["max_routes"],
                                  f"the head displaces {len(hit)} routes, at most {lim['max_routes']}")
-            for h in sorted(hit):
-                q = routes.paths[h]
-                moves = {}
-                for k in sorted(hit[h]):
-                    it = field.items[k]
-                    if it["layer"] != "Multi-Layer" or it["core"][1] != it["core"][2]:
+            wave, depth = hit, 1
+            while wave:
+                nxt: dict[int, set[int]] = {}
+                for h in sorted(wave):
+                    if h in old:  # displaced in an earlier wave: it already clears what it was moved for
                         continue
-                    i = next(i for i in sorted(pushable[h]) if via_at[h].get(i) == tuple(it["core"][1]))
-                    vs = routes.vias[q.ops[i][1]]
+                    cur_h, q = h, routes.paths[h]
+                    if q.net in routes.pairs:  # the pair moves as one unit (ROUTE-DSL1D-C)
+                        for g, ks in move_pair(h, depth, old, movable, head_id).items():
+                            nxt.setdefault(g, set()).update(ks)
+                        continue
+                    old[h] = (path_out[h], dict(via_at[h]), dict(leg_at[h]))
+                    moves = {}
+                    for k in sorted(wave[h]):
+                        it = field.items[k]
+                        if it["layer"] != "Multi-Layer" or it["core"][1] != it["core"][2]:
+                            continue
+                        i = next(i for i in sorted(pushable[h]) if via_at[h].get(i) == tuple(it["core"][1]))
+                        vs = routes.vias[q.ops[i][1]]
+                        field.kill(h)
+                        to = field.push(tuple(it["core"][1]), net=q.net, r=vs.diameter / 2, layers=vs.span,
+                                        step=step, limit=PUSH_LIMIT_NM)
+                        if to is None:
+                            raise DesignError("ROUTE_UNSOLVABLE", f"{q.net} via at {_mm_pt(it['core'][1])} has no "
+                                              f"clear spot within {PUSH_LIMIT_NM / NM:g} mm")
+                        moves[i] = to
                     field.kill(h)
-                    to = field.push(tuple(it["core"][1]), net=q.net, r=vs.diameter / 2, layers=vs.span, step=step,
-                                    limit=PUSH_LIMIT_NM)
-                    if to is None:
-                        raise DesignError("ROUTE_UNSOLVABLE", f"{q.net} via at {_mm_pt(it['core'][1])} has no clear "
-                                          f"spot within {PUSH_LIMIT_NM / NM:g} mm")
-                    moves[i] = to
-                field.kill(h)
-                before = path_out[h]
-                after = run(h, moves=moves, tag=f"^by{head_id}", shoved_by=head_id)
-                disp = max([_displacement(before, after)] + [round(math.dist(old[h][1][i], t)) for i, t in moves.items()])
-                if disp > lim["max_displacement"]:
-                    raise _OverLimit("max_displacement", disp, lim["max_displacement"], f"{q.net} path {h} moves "
-                                     f"{disp / NM:g} mm, at most {lim['max_displacement'] / NM:g} mm")
-                field.add(items_of(h, after))
-                path_out[h] = after
-                rec["displaced"].append({"net": q.net, "path": h, "length_before_nm": round(_length(before)),
-                                         "length_after_nm": round(_length(after)),
-                                         "delta_nm": round(_length(after)) - round(_length(before)),
-                                         "displacement_nm": disp,
-                                         "vias_moved": [{"from_nm": list(old[h][1][i]), "to_nm": list(t)}
-                                                        for i, t in sorted(moves.items())]})
-        except (DesignError, StopIteration, _OverLimit) as e:
+                    before, orig = old[h][0], old[h][2]
+
+                    def disp_of(after: list[dict[str, Any]]) -> int:
+                        d = max([_displacement(before, after)] + [round(math.dist(old[h][1][i], t))
+                                                                   for i, t in moves.items()])
+                        if d > lim["max_displacement"]:
+                            raise _OverLimit("max_displacement", d, lim["max_displacement"], f"{q.net} path {h} moves "
+                                             f"{d / NM:g} mm, at most {lim['max_displacement'] / NM:g} mm")
+                        return d
+
+                    behind = movable - set(old) - {h}
+                    sub: dict[int, set[int]] = {}
+                    nh, mh = len(notes), dict(ctx.marks)
+                    try:
+                        after = run(h, moves=moves, tag=f"^by{head_id}", shoved_by=head_id, spring=orig)
+                        disp = disp_of(after)
+                    except (DesignError, _OverLimit):
+                        if depth >= lim["max_depth"] or not behind:
+                            raise
+                        del notes[nh:]; ctx.marks.clear(); ctx.marks.update(mh)
+                        after = run(h, skip=behind, moves=moves, tag=f"^by{head_id}^deep", shoved_by=head_id,
+                                    spring=orig)
+                        disp = disp_of(after)
+                        sub = field.hits(member_items(q.net, after), q.net, behind)
+                    field.add(items_of(h, after))
+                    path_out[h] = after
+                    rec["displaced"].append({"net": q.net, "path": h, "depth": depth,
+                                             "length_before_nm": round(_length(before)),
+                                             "length_after_nm": round(_length(after)),
+                                             "delta_nm": round(_length(after)) - round(_length(before)),
+                                             "displacement_nm": disp, "springback": h in sprung,
+                                             "vias_moved": [{"from_nm": list(old[h][1][i]), "to_nm": list(t)}
+                                                            for i, t in sorted(moves.items())]})
+                    for g, ks in sub.items():
+                        nxt.setdefault(g, set()).update(ks)
+                if len(old) + len(set(nxt) - set(old)) > lim["max_routes"]:
+                    k = len(old) + len(set(nxt) - set(old))
+                    raise _OverLimit("max_routes", k, lim["max_routes"],
+                                     f"the shove displaces {k} routes, at most {lim['max_routes']}")
+                wave, depth = nxt, depth + 1
+            cur_h = n
+            rec["drc"] = drc_subset([(p.net, head)] + [(routes.paths[h].net, path_out[h]) for h in sorted(old)])
+            if rec["drc"]["violations"]:
+                raise _DrcFail("; ".join(rec["drc"]["first"]))
+        except (DesignError, StopIteration, _OverLimit, _DrcFail) as e:
             field.rollback(state)
-            for h, (o, va) in old.items():
-                path_out[h], via_at[h] = o, va
+            for h, (o, va, la) in old.items():
+                path_out[h], via_at[h], leg_at[h] = o, va, la
             ctx.marks.clear(); ctx.marks.update(saved_marks); del notes[nn:]
             msg = str(e)
             if isinstance(e, _OverLimit):
                 rec["reason"], rec["limit"] = msg, e.info
+            elif isinstance(e, _DrcFail):
+                rec["reason"] = f"offline DRC after shove: {rec['drc']['violations']} violation(s): {msg}"
             else:
-                rec["reason"] = f"{routes.paths[h].net} path {h} cannot move around the head: {msg or type(e).__name__}"
+                rec["reason"] = (f"{routes.paths[cur_h].net} path {cur_h} cannot move around the head: "
+                                 f"{msg or type(e).__name__}")
             rec["displaced"] = []
+            if "drc" in rec:
+                rec["drc"].pop("first", None)
             notes.append(f"{p.net} path {n}: shove fell back to walkaround: {rec['reason']}")
             return run(n), False, rec
+        rec["drc"].pop("first")
         ctx.marks.clear(); ctx.marks.update(head_marks)
         rec["status"] = "shoved"
         rec["length_nm"] = round(_length(head))

@@ -17,6 +17,7 @@ from typing import Any
 
 from .header import compile_header
 from .layout import compile_layout, placement_document, rooms_document
+from .pours import compile_pours, pours_document
 from .core import Board, DesignError, Footprint, Library, Module, Net, Part, Pin, Symbol
 
 IR_SCHEMA = "etch.design.ir"
@@ -354,6 +355,9 @@ def compile_design(board: Board, *, source_root: str | None = None,
     layout, layout_map = compile_layout(board, ir, where, _natural)
     ir.update(layout)
     source_map.update(layout_map)
+    pours, pours_map = compile_pours(board, ir, where)
+    ir.update(pours)
+    source_map.update(pours_map)
     ir["content_hash"] = content_hash(ir)
     ir["source_map"] = dict(sorted(source_map.items()))
     return ir
@@ -636,7 +640,7 @@ def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
     ``sheets()`` adds ``<board>.book.json`` (sheet book); a header adds ``<board>.board.json`` (board setup) and,
     when it declares them, ``<board>.mcad.json`` (outline/holes), ``<board>.pairs.json`` (diff pairs) and
     ``<board>.planes.json`` (internal plane nets). ``placement()`` adds ``<board>.placement.json`` (declared poses)
-    and ``rooms()`` adds ``<board>.rooms.json`` (room-plan form).
+    and ``rooms()`` adds ``<board>.rooms.json`` (room-plan form); ``pours()`` adds ``<board>.pours.json`` (pour plan).
     """
     out: dict[str, Any] = {}
     for name, bundle in sorted((ir.get("libraries") or {}).items()):
@@ -662,6 +666,8 @@ def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
         out[f"{ir['board']}.placement.json"] = placement_document(ir)
     if "rooms" in ir:
         out[f"{ir['board']}.rooms.json"] = rooms_document(ir)
+    if "pours" in ir:
+        out[f"{ir['board']}.pours.json"] = pours_document(ir)
     return out
 
 

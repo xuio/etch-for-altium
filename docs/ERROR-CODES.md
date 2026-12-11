@@ -212,6 +212,16 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PLACE_ESCAPE_BLOCKED` | no | none: move the named blocking pads away from the pin's escape side so a via (placement.escape.via_diameter plus two clearances) fits |
 | `PLACE_ESCAPE_VIA` | no | none: these pins escape only through a via next to the IC; keep the room free or move the blocker beyond placement.escape.length |
 | `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
+| `POUR_AMBIGUOUS` | no | none: several pulled polygons carry the pour name; rename or remove the extra ones in Altium |
+| `POUR_DUPLICATE` | no | none: two pours share a name (case-insensitive); rename one in pours() |
+| `POUR_INVALID` | no | none: Pour(name, net=, layer=, outline=, order=) got a bad argument; fix the pours() source |
+| `POUR_LAYER_INVALID` | no | none: the pour layer is not a signal copper layer of the stackup; fix layer= |
+| `POUR_MARGIN_TOO_LARGE` | no | none: the board_margin inset collapses the outline; use a smaller margin |
+| `POUR_NET_UNKNOWN` | no | none: the pour net is not a net of the design or the pulled board; fix net= or add the net |
+| `POUR_ORDER_INVALID` | no | none: pour orders must be ints 1..N, each once; fix order= in pours() |
+| `POUR_OUTLINE_UNKNOWN` | no | none: board_margin() needs a header outline; declare the board outline first |
+| `POUR_OUTSIDE_OUTLINE` | no | none: a pour vertex lies outside the board outline; move it inside |
+| `POUR_PLAN_INVALID` | no | none: --pours takes the compiled <board>.pours.json (org.etch.pcb-pour-plan); recompile |
 | `QUANTITY_PRECISION` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |
@@ -225,7 +235,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTE_LOCK_MODE` | no | none: frozen and relock exclude each other and need a lock= path |
 | `ROUTE_LOCK_STALE` | no | none: frozen route lock: the named legs changed area or spec; compile without frozen to re-solve them |
 | `ROUTE_MODE` | no | none: the resolver mode is walkaround (default) or shove; fix the mode= / modes= value |
-| `ROUTE_SHOVE_LIMIT` | no | none: shove_limits takes max_routes (int >= 0), max_displacement (a length) and max_depth (1); fix the value |
+| `ROUTE_SHOVE_LIMIT` | no | none: shove_limits takes max_routes (int >= 0), max_displacement (a length) and max_depth (int 1..8); fix the value |
+| `ROUTE_SHOVE_PAIR` | no | none: pairs takes DiffPair objects or 2-tuples of two different net names, each net in one pair; fix the pairs= value |
 | `ROUTE_SOLVE_BLOCKED` | no | none: an auto() anchor or waypoint sits inside an obstacle plus clearance; move it |
 | `ROUTE_SOLVE_CONTEXT` | no | none: auto() legs need compile_routes(..., context=<pcb.routing.context reply>) |
 | `ROUTE_SOLVE_LIMIT` | no | none: the resolver search budget ran out; add a waypoint or a smaller margin |
