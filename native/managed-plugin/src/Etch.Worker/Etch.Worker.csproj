@@ -138,6 +138,7 @@
     <Compile Include="..\Etch.Plugin\MultiBoardSystemActions.cs" Link="MultiBoardSystemActions.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardSystemPlan.cs" Link="MultiBoardSystemPlan.cs" />
     <Compile Include="..\Etch.Plugin\MultiBoardPreflightCore.cs" Link="MultiBoardPreflightCore.cs" />
+    <Compile Include="..\Etch.Plugin\MultiBoardPreflight.cs" Link="MultiBoardPreflight.cs" />
     <Compile Include="..\Etch.Plugin\ProjectImportActions.cs" Link="ProjectImportActions.cs" />
     <Compile Include="..\Etch.Plugin\ImportWizardDriver.cs" Link="ImportWizardDriver.cs" />
     <Compile Include="..\Etch.Plugin\NativeDxfImport.cs" Link="NativeDxfImport.cs" />

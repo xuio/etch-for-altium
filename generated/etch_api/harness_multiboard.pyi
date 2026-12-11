@@ -96,7 +96,7 @@ def multiboard_assembly_initialize(
 
 # multiboard.assembly.inspect  effect=read
 def multiboard_assembly_inspect(*, path: str, artifact_path: str = ...) -> dict[str, Any]:
-    """Inspect native MbaDoc parts, transforms, exact bounds and mates through Altium's MultiBoardAssembly typed SDK."""
+    """Inspect native MbaDoc parts, transforms, exact bounds and mates through Altium's MultiBoardAssembly typed SDK"""
 
 
 # multiboard.assembly.mating_candidates  effect=read
@@ -106,7 +106,7 @@ def multiboard_assembly_mating_candidates(
     part_ids: list[Any] = ...,
     ray_radius: str = ...,
 ) -> dict[str, Any]:
-    """Resolve stable native board/component mating faces using bounded axis-ray queries for reviewed mate creation."""
+    """Resolve stable native board/component mating faces using bounded axis-ray queries for reviewed mate creation"""
 
 
 # multiboard.assembly.plan  effect=read

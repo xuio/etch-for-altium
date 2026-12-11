@@ -219,6 +219,23 @@ Case("preflight_linked_no_reader_or_unverified_refuses", () =>
 Case("preflight_sign_in_refusal_is_a_preflight_with_the_hint", () =>
     Refusal(() => MultiBoardPreflightCore.RequireSignInForLinkedProjects("multiboard.erc.check", [(Mbd, Offline), (ChildA, Linked)], State(SignInReadState.NoSingleton))) is { } e
     && e.Message.Contains("Sign in to Altium yourself") && Json(e.Details).Contains("\"subtype\":\"preflight\"") && Json(e.Details).Contains(Json(ChildA)) && !Json(e.Details).Contains(Json(Mbd)));
+// SIGNIN-PRE3B: the one shared preflight (both checks, file reads only) and the owning-PrjMbd lookup for MbsDoc/MbaDoc paths.
+string Texts(string path) => path.Equals(Mbd, StringComparison.OrdinalIgnoreCase) ? MbdText : path.Equals(ChildB, StringComparison.OrdinalIgnoreCase) ? Linked : Offline;
+Case("preflight_run_child_missing_before_any_state_read", () =>
+{
+    reads = 0;
+    return Refusal(() => MultiBoardPreflightCore.Run("multiboard.inspect", Mbd, Fs(ChildA), Texts, State(SignInReadState.Read, true, true)))?.Code == "MULTIBOARD_CHILD_PROJECT_MISSING" && reads == 0;
+});
+Case("preflight_run_linked_child_refuses_without_reader", () =>
+    Refusal(() => MultiBoardPreflightCore.Run("multiboard.system.plan", Mbd, Fs(ChildA, ChildB), Texts, State(SignInReadState.Unavailable)))?.Code == "ALTIUM_SIGN_IN_REQUIRED");
+Case("preflight_run_offline_complete_passes_without_read", () =>
+{
+    reads = 0;
+    return Refusal(() => MultiBoardPreflightCore.Run("multiboard.erc.check", Mbd, Fs(ChildA, ChildB), _ => Offline, State(SignInReadState.Unavailable))) is null && reads == 0;
+});
+Case("preflight_owning_projects_match_listed_documents_only", () =>
+    MultiBoardPreflightCore.OwningProjects(@"C:\w\lsweep\mb\audio4system.mbadoc", [Mbd, @"C:\w\lsweep\mb\Other.PrjMbd"], p => p == Mbd ? MbdText : "[Document1]\r\nDocumentPath=Else.MbaDoc\r\n").SequenceEqual([Mbd])
+    && MultiBoardPreflightCore.OwningProjects(@"C:\w\lsweep\mb\Loose.MbsDoc", [Mbd], _ => MbdText).Length == 0);
 
 Console.WriteLine(string.Join("\n", failed.Select(f => "FAILED " + f)));
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed }));

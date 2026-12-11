@@ -15,6 +15,7 @@ internal static partial class MultiBoardActions
     {
         JsonFields.Only(parameters, "multiboard.inspect params", "path", "artifact_path", "include_native_contract");
         var path = PathValue(parameters, "path", mustExist: true);
+        MultiBoardPreflight.ForDocument("multiboard.inspect", path);
         // The inspected document (an MbsDoc or the PrjMbd itself) is this job's own open, not an unexpected one.
         AutomationModule.LeaseDocumentPaths([path]);
         var openBefore = new HashSet<string>(WorkActions.OpenDocumentPaths(client), StringComparer.OrdinalIgnoreCase);
@@ -119,6 +120,7 @@ internal static partial class MultiBoardActions
     {
         JsonFields.Only(parameters, "multiboard.apply params", "path", "template_path", "expected_sha256", "replace", "expected_module_count", "expected_connection_count");
         var path = PathValue(parameters, "path", mustExist: false);
+        MultiBoardPreflight.ForDocument("multiboard.apply", path);
         // Without template_path Altium creates an empty MbsDoc itself (OpenNewDocument of the SdDoc kind).
         var template = parameters.TryGetProperty("template_path", out _) ? PathValue(parameters, "template_path", mustExist: true) : null;
         if ((template is not null && !template.EndsWith(".MbsDoc", StringComparison.OrdinalIgnoreCase)) || !path.EndsWith(".MbsDoc", StringComparison.OrdinalIgnoreCase))

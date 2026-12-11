@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace Etch.Plugin;
@@ -85,6 +88,32 @@ internal static class MultiBoardPreflightCore
             parts.Add(part);
         }
         return (unc ? @"\\" : "") + string.Join('\\', parts);
+    }
+
+    /// <summary>The DocumentPath values of every [DocumentN] section of a PrjMbd, as written.</summary>
+    internal static string[] DocumentPaths(string prjMbdText) =>
+        Entries(prjMbdText).Where(e => DocumentSection.IsMatch(e.Section) && e.Key.Equals("DocumentPath", StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.Value).ToArray();
+
+    /// <summary>The PrjMbd files among <paramref name="prjMbdPaths"/> that list <paramref name="documentPath"/> (an MbsDoc /
+    /// MbaDoc) as a [DocumentN] entry, resolved against the PrjMbd folder (Windows paths, case-insensitive).</summary>
+    internal static string[] OwningProjects(string documentPath, IEnumerable<string> prjMbdPaths, Func<string, string> readText)
+    {
+        var target = ResolveWindowsPath("", documentPath);
+        return prjMbdPaths.Where(prj => DocumentPaths(readText(prj))
+                .Any(doc => ResolveWindowsPath(prj, doc).Equals(target, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+    }
+
+    /// <summary>SIGNIN-PRE3B shared preflight of one PrjMbd (file reads only, no native call): (a) every listed child
+    /// .PrjPcb exists, else MULTIBOARD_CHILD_PROJECT_MISSING (checked first, the state is not read); (b) OWNER H244: a
+    /// Workspace-linked PrjMbd or child runs only when Altium reads signed in, else ALTIUM_SIGN_IN_REQUIRED.</summary>
+    internal static void Run(string action, string prjMbdPath, Func<string, bool> exists, Func<string, string> readText, Func<SignInRead> read)
+    {
+        var text = readText(prjMbdPath);
+        RequireChildProjects(action, prjMbdPath, text, exists);
+        var children = ChildProjectPaths(text).Select(child => ResolveWindowsPath(prjMbdPath, child)).ToArray();
+        RequireSignInForLinkedProjects(action, [(prjMbdPath, text), .. children.Select(child => (child, readText(child)))], read);
     }
 
     /// <summary>(a) Refuse when a child project listed by the PrjMbd does not exist. Details name every missing child

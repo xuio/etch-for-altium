@@ -73,6 +73,10 @@ def plan_cases():
     "preflight_linked_signed_in_passes",
     "preflight_linked_no_reader_or_unverified_refuses",
     "preflight_sign_in_refusal_is_a_preflight_with_the_hint",
+    "preflight_run_child_missing_before_any_state_read",
+    "preflight_run_linked_child_refuses_without_reader",
+    "preflight_run_offline_complete_passes_without_read",
+    "preflight_owning_projects_match_listed_documents_only",
 ])
 def test_multiboard_system_plan_case_passed(plan_cases, case):
     assert case in plan_cases

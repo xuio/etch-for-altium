@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Multiboard preflight (SIGNIN-PRE3B): actions that load PrjMbd child projects natively refuse before any native call
+  with 422 `MULTIBOARD_CHILD_PROJECT_MISSING` (a listed child `.PrjPcb` is missing) or 403 `ALTIUM_SIGN_IN_REQUIRED`
+  (`subtype: preflight`; a Workspace-linked PrjMbd or child while Altium does not read signed in; without the overlay
+  sign-in reader every linked project is refused). One shared helper (`MultiBoardPreflight`); `multiboard.project.create`
+  is excluded.
 - Dialog incident records (BATCH-FIX20 F25a, schema 2.1.0): a TMessageForm's message text, read in process from the
   form's own non-button elements (title and button captions excluded), is reported as `dialog.native_text.message_text`,
   redacted like the title (paths and file names replaced) and bounded to 512 characters; other dialogs keep only the hash.
