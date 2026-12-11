@@ -84,6 +84,21 @@ ShortCircuit/Clearance rows that the hand routes do not have. The one net it did
 sits inside the C14.2 clearance on Top and the +3V3 clearance on Bottom (the hand rows flag it too), and there
 is no legal via spot within 1.5 mm that U1.7 can reach.
 
+## Resolver mode: `shove` (opt-in, one level)
+
+The default mode is `walkaround` and its output is byte-identical to a compile without a mode. `mode="shove"`
+on `Routes(...)` (every path), `Routes(modes={net: mode})` (per net; list a net class's nets with one mode) or
+`path(..., mode=...)` (one path, wins) lets a path's `.auto()` legs push earlier resolver-owned routes of other
+nets aside instead of walking around them. One level only: a displaced route is re-solved around the head and
+must not need to push a third route. What can move: `.auto()` legs of earlier paths and vias declared
+`.via(style, push=True)` between two auto legs (a discrete move, the anchor before it becomes a hint). What never
+moves: pads, keepouts, existing copper, paths with `fixed=True`, `through=` waypoints and vias without
+`push=True` (those are the author's). When the head finds nothing movable in its way, or a displaced route cannot
+be re-solved, the path falls back to walkaround, the other routes stay byte-identical and a note gives the reason.
+The reply then carries `shove`: one record per shove path with `status` (`shoved` / `walkaround`), `reason` and
+`displaced` (net, path, length before/after and `delta_nm`, `vias_moved` from/to). A bad mode raises
+`ROUTE_MODE`; shove with `lock=` raises `ROUTE_LOCK_MODE` (lock dependencies come with 1D-b).
+
 ## Resolver lock file: `lock=` (solve once, reuse)
 
 `compile_routes(routes, placement, context=ctx, lock="Board.routes.lock.json")` stores every solved `auto()` leg

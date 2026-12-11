@@ -30,6 +30,8 @@ from .core import DesignError
 
 TOP, BOTTOM = "Top Layer", "Bottom Layer"
 STYLES = ("45", "45-arc", "90", "90-arc", "any")
+MODES = ("walkaround", "shove")  # resolver mode per path / net (ROUTE-DSL1D-A, owner H200)
+PUSH_LIMIT_NM = 1_000_000  # the farthest a shove moves a push=True via (ROUTE-DSL1D-A)
 NM = 1_000_000
 
 
@@ -154,8 +156,10 @@ class ViaStyle:
 
 
 class Path:
-    def __init__(self, routes: "Routes", net: str, start: Anchor, layer: str, style: str | None):
+    def __init__(self, routes: "Routes", net: str, start: Anchor, layer: str, style: str | None,
+                 mode: str | None = None, fixed: bool = False):
         self.routes, self.net, self.start, self.layer, self.style = routes, net, start, layer, style
+        self.mode, self.fixed = _mode(mode, allow_none=True), bool(fixed)
         self.ops: list[tuple[Any, ...]] = []
 
     def to(self, anchor: Anchor, bend: str | None = None) -> "Path":
@@ -183,10 +187,11 @@ class Path:
     def at(self, x: Any, y: Any) -> "Path":
         self.ops.append(("at", at(x, y))); return self
 
-    def via(self, style: str = "default", layer: str | None = None) -> "Path":
+    def via(self, style: str = "default", layer: str | None = None, push: bool = False) -> "Path":
+        """``push=True`` (between two ``auto`` legs only) makes the spot a hint a shove head may move the via off."""
         if style not in self.routes.vias:
             raise DesignError("VIA_STYLE_UNKNOWN", f"via({style!r}): declare it in Routes(vias={{...}})")
-        self.ops.append(("via", style, layer)); return self
+        self.ops.append(("via", style, layer, bool(push))); return self
 
     def mark(self, name: str) -> "Path":
         self.ops.append(("mark", f"{self.net}.{name}")); return self
@@ -205,7 +210,12 @@ class Routes:
     """Route source: defaults (width, corner style, arc radius, via styles) and paths in drawing order."""
 
     def __init__(self, *, width: Any, style: str = "45-arc", arc_radius: Any = "0.4mm",
-                 vias: dict[str, ViaStyle] | None = None, bend: str | None = None):
+                 vias: dict[str, ViaStyle] | None = None, bend: str | None = None, mode: str = "walkaround",
+                 modes: dict[str, str] | None = None):
+        """``mode`` is the resolver mode of every path, ``modes`` per net (a net class = its nets listed with one
+        mode); ``path(mode=...)`` wins over both. ``"shove"`` is opt-in (ROUTE-DSL1D-A)."""
+        self.mode = _mode(mode)
+        self.modes = {str(k): _mode(v) for k, v in (modes or {}).items()}
         if style not in STYLES:
             raise DesignError("ROUTE_STYLE", f"style {style!r}: one of {STYLES}")
         self.width, self.style, self.bend = length(width, "width"), style, bend
@@ -213,13 +223,23 @@ class Routes:
         self.vias = dict(vias or {})
         self.paths: list[Path] = []
 
-    def path(self, net: str, start: Anchor, layer: str | None = None, style: str | None = None) -> Path:
-        """A new path of ``net``; layer defaults to the start mark's layer, else Top."""
+    def path(self, net: str, start: Anchor, layer: str | None = None, style: str | None = None,
+             mode: str | None = None, fixed: bool = False) -> Path:
+        """A new path of ``net``; layer defaults to the start mark's layer, else Top. ``fixed=True``: a shove never
+        moves it."""
         if style is not None and style not in STYLES:
             raise DesignError("ROUTE_STYLE", f"style {style!r}: one of {STYLES}")
-        p = Path(self, net, start, layer, style)
+        p = Path(self, net, start, layer, style, mode, fixed)
         self.paths.append(p)
         return p
+
+
+def _mode(mode: Any, allow_none: bool = False) -> str | None:
+    if mode is None and allow_none:
+        return None
+    if mode not in MODES:
+        raise DesignError("ROUTE_MODE", f"mode {mode!r}: one of {MODES}")
+    return mode
 
 
 class _Ctx:
@@ -282,10 +302,10 @@ def _declared_vias(routes: Routes, ctx: _Ctx) -> list[dict[str, Any]]:
     run over the via a later path puts down. Paths whose anchors cannot be resolved yet are skipped here; the main
     pass reports them."""
     saved, out = dict(ctx.marks), []
-    for p in routes.paths:
+    for n, p in enumerate(routes.paths):
         try:
             cur = p.start.resolve(ctx)
-            for op in p.ops:
+            for i, op in enumerate(p.ops):
                 kind = op[0]
                 if kind in ("to", "at"):
                     cur = op[1].resolve(ctx)
@@ -301,7 +321,8 @@ def _declared_vias(routes: Routes, ctx: _Ctx) -> list[dict[str, Any]]:
                     ctx.marks[op[1]] = (cur, None)
                 elif kind == "via":
                     out.append({"net": p.net, "layer": "Multi-Layer", "core": ("seg", cur, cur),
-                                "r": routes.vias[op[1]].diameter / 2, "label": f"{p.net} via {_mm_pt(cur)}"})
+                                "r": routes.vias[op[1]].diameter / 2, "label": f"{p.net} via {_mm_pt(cur)}",
+                                "owner": n, "op": i})
         except (DesignError, KeyError):
             continue
     ctx.marks.clear(); ctx.marks.update(saved)
@@ -328,16 +349,18 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
     ``ROUTE_LOCK_STALE`` instead of re-solving; ``relock`` re-solves every leg."""
     ctx, notes = _Ctx(placement), []
     locker = None
+    modes = [p.mode or routes.modes.get(p.net) or routes.mode for p in routes.paths]
     if lock is not None:
+        if "shove" in modes:
+            raise DesignError("ROUTE_LOCK_MODE", "shove paths cannot use a lock yet (shove dependencies come with "
+                              "ROUTE-DSL1D-b); drop lock= or set mode='walkaround'")
         from .route_lock import Locker, anchor_desc
         locker = Locker(lock, frozen=frozen, relock=relock)
     elif frozen or relock:
         raise DesignError("ROUTE_LOCK_MODE", "frozen / relock need compile_routes(..., lock=<name>.routes.lock.json)")
-    ordinal: dict[str, int] = {}
     if rules is None and context is not None:
         rules = context.get("rules")
     widths = _widths(rules)
-    members: dict[str, list[dict[str, Any]]] = {}
     field = None
     if any(op[0] == "auto" for p in routes.paths for op in p.ops):
         if context is None:
@@ -347,38 +370,60 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         solved_nets = sorted({p.net for p in routes.paths if any(op[0] == "auto" for op in p.ops)})
         field = Field(context, copper, notes, replaced=solved_nets)
         step, reach = length(grid, "grid"), length(margin, "margin")
-        field.add(_declared_vias(routes, ctx))
-    for n, p in enumerate(routes.paths):
+    # shove (ROUTE-DSL1D-A): a path is shovable when the resolver owns all of its copper (auto legs between pinned
+    # anchors, marks, vias; no hand-drawn segments) and it is not fixed; a via is pushable when declared push=True
+    # between two auto legs (the anchor before it is then a hint, not a pin)
+    shovable = [not p.fixed and any(op[0] == "auto" for op in p.ops) and all(op[0] in ("auto", "mark", "via")
+                for op in p.ops) for p in routes.paths]
+    pushable = [{i for i, op in enumerate(p.ops) if op[0] == "via" and op[3] and shovable[n] and 0 < i < len(p.ops) - 1
+                 and p.ops[i - 1][0] == "auto" and p.ops[i + 1][0] == "auto"} for n, p in enumerate(routes.paths)]
+    if field is not None:
+        decl = _declared_vias(routes, ctx)
+        for it in decl:
+            it["movable"] = it["op"] in pushable[it["owner"]]
+        field.add(decl)
+    nths: list[int] = []
+    ordinal: dict[str, int] = {}
+    for p in routes.paths:
+        nths.append(ordinal.get(p.net, 0)); ordinal[p.net] = nths[-1] + 1
+    path_out: list[list[dict[str, Any]]] = []
+    via_at: list[dict[int, tuple[int, int]]] = []  # path -> {via op index: point}
+
+    def run(n: int, skip: Any = None, moves: dict[int, tuple[int, int]] | None = None) -> list[dict[str, Any]]:
+        p = routes.paths[n]
         where = f"{p.net} path {n}"
         style = p.style or routes.style
         width = widths.get(p.net, routes.width)
-        out = members.setdefault(p.net, [])
-        nth, leg_no = ordinal.get(p.net, 0), 0
-        ordinal[p.net] = nth + 1
+        prior = [m["at_nm"] for q, o in zip(routes.paths[:n], path_out) if q.net == p.net for m in o
+                 if m["kind"] == "via"]
+        out: list[dict[str, Any]] = []
+        vias: dict[int, tuple[int, int]] = {}
+        nth, leg_no = nths[n], 0
         cur = p.start.resolve(ctx)
-        solved, drawn = False, len(out)
+        solved = False
         verify = (lambda ms, _n=p.net, _w=width: next((lab for it in member_items(_n, ms) for lab in
-                  [field.blocker(it["core"][1], it["core"][2], _n, it["layer"], _w / 2)] if lab), None)) \
+                  [field.blocker(it["core"][1], it["core"][2], _n, it["layer"], _w / 2, skip)] if lab), None)) \
             if field is not None else None
-        layer, run = p.layer or (ctx.marks[p.start.name][1] if isinstance(p.start, mark) else TOP), [cur]
-        for op in p.ops:
+        layer, run_ = p.layer or (ctx.marks[p.start.name][1] if isinstance(p.start, mark) else TOP), [cur]
+        for i, op in enumerate(p.ops):
             kind = op[0]
             if kind == "to":
                 tgt = op[1].resolve(ctx)
-                run += _bend(cur, tgt, style, op[2] or routes.bend) + [tgt]; cur = tgt
+                run_ += _bend(cur, tgt, style, op[2] or routes.bend) + [tgt]; cur = tgt
             elif kind == "go":
                 a = math.radians(op[1])
-                cur = (cur[0] + round(op[2] * math.cos(a)), cur[1] + round(op[2] * math.sin(a))); run.append(cur)
+                cur = (cur[0] + round(op[2] * math.cos(a)), cur[1] + round(op[2] * math.sin(a))); run_.append(cur)
             elif kind in ("x", "y"):
                 v = op[1].resolve(ctx)[0 if kind == "x" else 1] if isinstance(op[1], Anchor) else op[1]
-                cur = (v, cur[1]) if kind == "x" else (cur[0], v); run.append(cur)
+                cur = (v, cur[1]) if kind == "x" else (cur[0], v); run_.append(cur)
             elif kind == "at":
-                cur = op[1].resolve(ctx); run.append(cur)
+                cur = op[1].resolve(ctx); run_.append(cur)
             elif kind == "auto":
                 for k, anchor in enumerate(op[1]):
-                    tgt = anchor.resolve(ctx)
+                    last = k == len(op[1]) - 1
+                    tgt = moves[i + 1] if last and moves and i + 1 in moves else anchor.resolve(ctx)
                     solve = (lambda _a=cur, _b=tgt, _l=layer, _w=width, _n=p.net: solve_leg(
-                        field, _a, _b, net=_n, layer=_l, width=_w, step=step, margin=reach))
+                        field, _a, _b, net=_n, layer=_l, width=_w, step=step, margin=reach, skip=skip))
                     if locker is None:
                         pts = solve()
                     else:
@@ -386,25 +431,120 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                         fp = field.fingerprint(cur, tgt, net=p.net, layer=layer, width=width, step=step, margin=reach)
                         pts = locker.leg(key, fp, solve, net=p.net, layer=layer, width=width)
                     leg_no += 1
-                    run += pts[1:]; cur = tgt; solved = True
-                    if k < len(op[1]) - 1:  # a pinned waypoint: the path passes through it, sharp
-                        out += _flush(run, layer, width, style, routes.arc_radius, where, notes, verify); run = [cur]
+                    run_ += pts[1:]; cur = tgt; solved = True
+                    if not last:  # a pinned waypoint: the path passes through it, sharp
+                        out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify); run_ = [cur]
             elif kind == "mark":
                 ctx.marks[op[1]] = (cur, layer)
-                out += _flush(run, layer, width, style, routes.arc_radius, where, notes, verify if solved else None); run = [cur]
+                out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify if solved else None)
+                run_ = [cur]
             elif kind == "via":
                 vs = routes.vias[op[1]]
-                out += _flush(run, layer, width, style, routes.arc_radius, where, notes, verify if solved else None); run = [cur]
+                out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify if solved else None)
+                run_ = [cur]
                 via = {"kind": "via", "layer": "Multi-Layer", "at_nm": list(cur), "diameter_nm": vs.diameter,
                        "hole_diameter_nm": vs.hole, "start_layer": vs.span[0], "stop_layer": vs.span[1]}
                 if vs.tent:
                     via["tent_top"] = via["tent_bottom"] = True
-                if list(cur) not in [m["at_nm"] for m in out if m["kind"] == "via"]:
+                vias[i] = cur
+                if list(cur) not in prior + [m["at_nm"] for m in out if m["kind"] == "via"]:
                     out.append(via)
                 layer = op[2] or (vs.span[1] if layer == vs.span[0] else vs.span[0])
-        out += _flush(run, layer, width, style, routes.arc_radius, where, notes, verify if solved else None)
-        if field is not None:
-            field.add(member_items(p.net, out[drawn:]))
+        out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify if solved else None)
+        if len(via_at) > n:
+            via_at[n] = vias
+        else:
+            via_at.append(vias)
+        return out
+
+    def items_of(n: int, out: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        push_pts = {via_at[n][i] for i in pushable[n] if i in via_at[n]}
+        its = member_items(routes.paths[n].net, out)
+        for it in its:
+            is_via = it["layer"] == "Multi-Layer" and it["core"][1] == it["core"][2]
+            it["owner"] = n
+            it["movable"] = shovable[n] and (not is_via or tuple(it["core"][1]) in push_pts)
+        return its
+
+    def shove(n: int) -> tuple[list[dict[str, Any]], bool, dict[str, Any]]:
+        """Head path ``n``: solve it with shovable routes transparent, re-route every hit one around it (pushing hit
+        push=True vias), one level; any failure falls back to walkaround with the reason. Returns (out, added, rec)."""
+        p = routes.paths[n]
+        rec: dict[str, Any] = {"net": p.net, "path": n, "status": "walkaround", "reason": "", "displaced": []}
+        movable = {h for h in range(n) if shovable[h] and routes.paths[h].net != p.net}
+        if not movable:
+            rec["reason"] = "no earlier resolver-owned route of another net to shove (fixed routes never move)"
+            return run(n), False, rec
+        saved_marks, state, nn = dict(ctx.marks), field.state(), len(notes)
+        try:
+            head = run(n, skip=movable)
+        except DesignError as e:
+            ctx.marks.clear(); ctx.marks.update(saved_marks); del notes[nn:]
+            rec["reason"] = f"no head path even with shovable routes moved: {e.code}"
+            return run(n), False, rec
+        hit = field.hits(member_items(p.net, head), p.net, movable)
+        if not hit:
+            ctx.marks.clear(); ctx.marks.update(saved_marks); del notes[nn:]
+            rec["reason"] = "the head hits no movable route (pads, keepouts, fixed routes and waypoints stay)"
+            return run(n), False, rec
+        head_marks = dict(ctx.marks)
+        field.add(items_of(n, head))
+        old = {h: (path_out[h], dict(via_at[h])) for h in hit}
+        try:
+            for h in sorted(hit):
+                q = routes.paths[h]
+                moves = {}
+                for k in sorted(hit[h]):
+                    it = field.items[k]
+                    if it["layer"] != "Multi-Layer" or it["core"][1] != it["core"][2]:
+                        continue
+                    i = next(i for i in sorted(pushable[h]) if via_at[h].get(i) == tuple(it["core"][1]))
+                    vs = routes.vias[q.ops[i][1]]
+                    field.kill(h)
+                    to = field.push(tuple(it["core"][1]), net=q.net, r=vs.diameter / 2, layers=vs.span, step=step,
+                                    limit=PUSH_LIMIT_NM)
+                    if to is None:
+                        raise DesignError("ROUTE_UNSOLVABLE", f"{q.net} via at {_mm_pt(it['core'][1])} has no clear "
+                                          f"spot within {PUSH_LIMIT_NM / NM:g} mm")
+                    moves[i] = to
+                field.kill(h)
+                before = path_out[h]
+                after = run(h, moves=moves)
+                field.add(items_of(h, after))
+                path_out[h] = after
+                rec["displaced"].append({"net": q.net, "path": h, "length_before_nm": round(_length(before)),
+                                         "length_after_nm": round(_length(after)),
+                                         "delta_nm": round(_length(after)) - round(_length(before)),
+                                         "vias_moved": [{"from_nm": list(old[h][1][i]), "to_nm": list(t)}
+                                                        for i, t in sorted(moves.items())]})
+        except (DesignError, StopIteration) as e:
+            field.rollback(state)
+            for h, (o, va) in old.items():
+                path_out[h], via_at[h] = o, va
+            ctx.marks.clear(); ctx.marks.update(saved_marks); del notes[nn:]
+            msg = str(e)
+            rec["reason"] = f"{routes.paths[h].net} path {h} cannot move around the head: {msg or type(e).__name__}"
+            rec["displaced"] = []
+            notes.append(f"{p.net} path {n}: shove fell back to walkaround: {rec['reason']}")
+            return run(n), False, rec
+        ctx.marks.clear(); ctx.marks.update(head_marks)
+        rec["status"] = "shoved"
+        rec["length_nm"] = round(_length(head))
+        return head, True, rec
+
+    shoves = []
+    for n, p in enumerate(routes.paths):
+        if field is not None and modes[n] == "shove" and any(op[0] == "auto" for op in p.ops):
+            out, added, rec = shove(n)
+            shoves.append(rec)
+        else:
+            out, added = run(n), False
+        path_out.append(out)
+        if field is not None and not added:
+            field.add(items_of(n, out))
+    members: dict[str, list[dict[str, Any]]] = {}
+    for p, out in zip(routes.paths, path_out):
+        members.setdefault(p.net, []).extend(out)
     resources = [net_resource(net, ms) for net, ms in sorted(members.items())]
     reply = {"resources": resources, "notes": notes, "nets": len(resources)}
     if field is not None:
@@ -412,9 +552,22 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         if open_:
             reply["open"] = open_
             notes.append("resolver: " + "; ".join(f"{o['net']} open ({len(o['islands'])} pad islands)" for o in open_))
+    if shoves:
+        reply["shove"] = shoves
     if locker is not None:
         reply["lock"] = locker.finish()
     return reply
+
+
+def _length(members: Iterable[dict[str, Any]]) -> float:
+    tot = 0.0
+    for m in members:
+        if m["kind"] == "track":
+            tot += math.dist(m["start_nm"], m["end_nm"])
+        elif m["kind"] == "arc":
+            sweep = (m["end_angle_udeg"] - m["start_angle_udeg"]) % 360_000_000 or 360_000_000
+            tot += m["radius_nm"] * math.radians(sweep / 1e6)
+    return tot
 
 
 __all__ = ["BOTTOM", "TOP", "Anchor", "Path", "Placement", "Routes", "ViaStyle", "at", "compile_routes", "length",

@@ -57,6 +57,7 @@ CODES: dict[str, Entry] = {
     "ROUTE_LOCK_STALE": (False, None, "frozen route lock: the named legs changed area or spec; compile without frozen to re-solve them"),
     "ROUTE_LOCK_INVALID": (False, None, "the route lock file is unreadable or not etch.routes.lock v1; delete it or relock"),
     "ROUTE_LOCK_MODE": (False, None, "frozen and relock exclude each other and need a lock= path"),
+    "ROUTE_MODE": (False, None, "the resolver mode is walkaround (default) or shove; fix the mode= / modes= value"),
     "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "
                                  "rows in the IR's accepted_drc"),
