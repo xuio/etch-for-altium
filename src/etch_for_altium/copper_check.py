@@ -519,9 +519,9 @@ def _layer_key(layer, layers, ids=None):
 
 
 def _widths(by_net, rule_set, layers=(), ids=None):
-    """Width rows: each track/arc judged by the highest-priority Width rule whose scope holds for its whole box
-    (InRegion: the region contains it), plus every higher InRegion rule whose edge it crosses, against the value
-    for its layer (<LAYER>_MINWIDTH/_MAXWIDTH) when the rule stores one, else MINLIMIT/MAXLIMIT."""
+    """Width rows: each track/arc judged by the highest-priority Width rule whose scope matches it (InRegion: the
+    box lies in the region or crosses its edge), like native DRC, against the value for its layer
+    (<LAYER>_MINWIDTH/_MAXWIDTH) when the rule stores one, else MINLIMIT/MAXLIMIT."""
     rows = []
     for net, members in sorted(by_net.items()):
         for k, m in enumerate(members):

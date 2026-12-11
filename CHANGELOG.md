@@ -31,6 +31,10 @@ which always share one version number.
   (`blocked by N3 track 0`); the resolver's own `blocked by` text (board outline, straight-leg hit) is dropped.
 - `pcb.query` records (BATCH-FIX8): polygons, regions and rooms carry Altium's own object name as `name`
   (`org.etch.object-record` 1.3.0); the name is not in the fingerprint, so 1.2.0 locators still resolve.
+- `copper.check` judges each track/arc by the highest-priority Width rule whose scope matches it, like native
+  DRC: a segment crossing an `InRegion` rule's edge is judged by that rule alone, no longer also by the next
+  matching rule (a 0.25 mm supply leg legal under a priority-1 region rule was reported against a broader
+  priority-2 net rule; BATCH-FIX7).
 - Build: the .NET SDK is pinned where byte identity matters, not repo-wide (no `global.json`; normal and gate builds
   keep any .NET 8+ SDK): `scripts/check_deterministic_build.sh` and `windows/build-plugin.ps1 -Release` select SDK
   8.0.424 explicitly (`ETCH_SDK_ROOT` / `-Dotnet`), print it and fail clearly without it; every build prints

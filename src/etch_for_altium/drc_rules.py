@@ -361,10 +361,10 @@ class RuleSet:
         return None
 
     def pick_width(self, obj: dict[str, Any], box: tuple[int, int, int, int]) -> list[Rule] | None:
-        """Width rules judging a segment box, by priority: each InRegion rule the box straddles, then the first rule
-        whose scope holds for the whole box (InRegion: the region contains it). None: no rule matches, or a
-        higher-priority native-only rule may match (left to native DRC)."""
-        held: list[Rule] = []
+        """The Width rule judging a segment box, as a one-item list: the highest-priority rule whose scope matches it,
+        like native DRC. InRegion matches a box inside the region or crossing its edge (r3nt: legs crossing
+        Width_U1_PWR's edge have no native Width rows; BATCH-FIX7). None: no rule matches, or a higher-priority
+        native-only rule may match (left to native DRC)."""
         for r in self.rules:
             if r.kind != "Width" or not r.enabled:
                 continue
@@ -372,12 +372,9 @@ class RuleSet:
                 if r.partial is not None and box_eval(r.partial[0], obj, box) is not False:
                     return None
                 continue
-            v = box_eval(r.scope1, obj, box)
-            if v is True:
-                return held + [r]
-            if v == "straddle":
-                held.append(r)
-        return held or None
+            if box_eval(r.scope1, obj, box) in (True, "straddle"):
+                return [r]
+        return None
 
     def checked_classes(self) -> list[str]:
         return sorted({CHECKED_KINDS[r.kind] for r in self.rules if r.kind in CHECKED_KINDS and r.enabled and r.reason is None})
