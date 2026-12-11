@@ -43,7 +43,7 @@ def resource_type(resource: dict[str, Any]) -> str:
 def segment_key(segment: dict[str, Any]) -> str:
     if segment.get("kind") not in KINDS:
         raise RouteWriteError("ROUTE_SEGMENT_KIND_INVALID", f"segment kind must be one of {KINDS}: {segment.get('kind')!r}")
-    return json.dumps({k: v for k, v in segment.items() if k not in PROVIDER_FIELDS}, sort_keys=True, separators=(",", ":"))
+    return json.dumps({k: v for k, v in segment.items() if k not in PROVIDER_FIELDS}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def route_delta(before: dict[str, Any] | None, after: dict[str, Any] | None) -> dict[str, Any]:

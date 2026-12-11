@@ -71,3 +71,39 @@ def test_a_move_with_dragged_copper_is_one_change_set(tmp_path: Path):
     after = [route("n-gnd", seg("s1", [0, 0], [1_200_000, 0]))]
     result = plan(tmp_path, before, route_writer.dependent_copper(before, after, {"pcb/net/n-gnd"}))
     assert [op["address"] for op in result["operations"]] == [ROUTE] and result["blockers"] == []
+
+
+def test_the_csharp_planner_gives_the_same_route_operation_and_member_order(tmp_path: Path):
+    # Parity (ROUTEW1B): DesignPlanCore + RouteWriterCore must plan the route op as design_plan + route_writer do,
+    # member order included: "+" (net "+3V3", user layer "+Mid") must not become \u002B, which sorts after "T".
+    import json
+    import subprocess
+    from test_stackup_layer_in_use import ROOT
+    cli = ROOT / "native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll"
+    if not cli.exists():
+        pytest.skip("ProviderDataCli not built")
+    def p3(sid: str, a: list, b: list, width) -> dict:
+        return {**seg(sid, a, b, "+3V3"), "width_nm": width}
+    via = {"id": "v1", "kind": "via", "net_address": "pcb/net/+3V3", "at_nm": [5, 5], "hole_nm": 200000, "layers": ["Top Layer", "Bottom Layer"]}
+    observed = [route("+3V3", p3("s1", [0, 0], [10, 0], 250000), p3("s2", [10, 0], [10, 10], 150), via)]
+    desired = [route("+3V3", p3("s1", [0, 0], [20, 0], 250000), p3("s2", [10, 0], [10, 10], 150),
+                     {**p3("s3", [20, 0], [20, 5], 200), "layer": "+Mid"}, {**via, "at_nm": [6, 5]}, ownership="managed")]
+    source = project(_snapshot(None))["bundle_input"]
+    source["collections"]["routes"] = observed
+    build_bundle(source, tmp_path / "observed")
+    build_bundle(route_writer.carry(source, desired), tmp_path / "desired")
+    python = build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION)
+    result = subprocess.run(["dotnet", str(cli), "plan-design-pcb",
+                             "--desired-manifest", str(tmp_path / "desired/manifest.json"), "--desired-objects", str(tmp_path / "desired"),
+                             "--observed-manifest", str(tmp_path / "observed/manifest.json"), "--observed-objects", str(tmp_path / "observed"),
+                             "--migration-fingerprint", MIGRATION, "--output", str(tmp_path / "cs-plan.json")],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    csharp = json.loads((tmp_path / "cs-plan.json").read_text())
+    pick = lambda plan: [{k: op.get(k) for k in ("address", "action", "risk", "changes", "route_delta")}
+                         for op in plan["operations"] if op["address"].startswith("pcb/route/")]
+    (op,) = pick(python)
+    assert op["route_delta"]["modified"] == ["s1", "v1"]
+    assert len(op["route_delta"]["add_members"]) == 3 and len(op["route_delta"]["remove_members"]) == 2
+    assert pick(csharp) == pick(python)
+    assert json.dumps(pick(csharp)) == json.dumps(pick(python))  # member order, not only set equality
