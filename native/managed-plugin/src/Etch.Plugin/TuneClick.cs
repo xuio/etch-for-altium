@@ -18,6 +18,8 @@ internal static class TuneClick
 {
     internal const string BoardPath = @"C:\AltiumAutomation\lanes\BOARD.md";
     internal const string PanelCaption = "Properties";
+    // TUNE-RE16: internal panel name from System/advpcb.ins (PanelInfo Category 'Properties'); the window caption stays "Properties".
+    internal const string PanelName = "PCBInteractivePropertiesPanelView";
 
     internal static object Run(IClient client, JsonElement parameters)
     {
@@ -61,9 +63,9 @@ internal static class TuneClick
                 bool? valid = null, visible = null; string? showError = null;
                 try
                 {
-                    valid = gui?.IsPanelValidInCurrentForm(PanelCaption);
-                    visible = gui?.IsPanelVisibleInCurrentForm(PanelCaption);
-                    if (valid == true && visible != true) gui!.SetPanelVisibleInCurrentForm(PanelCaption, true);
+                    valid = gui?.IsPanelValidInCurrentForm(PanelName);
+                    visible = gui?.IsPanelVisibleInCurrentForm(PanelName);
+                    if (valid == true && visible != true) gui!.SetPanelVisibleInCurrentForm(PanelName, true);
                 }
                 catch (Exception error) { showError = error.GetType().Name + ": " + error.Message; }
                 Pump(1500);
