@@ -49,7 +49,7 @@ def test_new_host_path_is_not_rebased_on_the_caller_cwd(host, env, capsys, tmp_p
     assert _litter(caller) == [] and _litter(runner) == []
 
 
-@pytest.mark.parametrize("bundle", ["b.json", "bundles/b.json", "/Users/someone/b.json"])
+@pytest.mark.parametrize("bundle", ["b.json", "bundles/b.json", "/srv/bundles/b.json"])
 def test_background_pull_refuses_a_local_bundle_before_any_host_call(host, env, capsys, bundle):
     assert run(host, env, "pull", WORK + "\\Bench1.SchLib", "--bundle", bundle, "--background") != 0
     err = capsys.readouterr().err
