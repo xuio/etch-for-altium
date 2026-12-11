@@ -355,7 +355,8 @@ internal static class TuneClick
             report["canvas"] = new { cls = canvas.ClassName, w = canvas.Width, h = canvas.Height };
             report["fg_before_input"] = Fg();
             var modalsBefore = VisibleTopLevels();
-            using var input = new CanvasInput(main, canvas, transport == "system" ? CanvasTransport.SystemInput : CanvasTransport.WindowMessages);
+            var sendMessages = spec.TryGetProperty("send", out var sv) && sv.ValueKind == JsonValueKind.True;
+            using var input = new CanvasInput(main, canvas, transport == "system" ? CanvasTransport.SystemInput : sendMessages ? CanvasTransport.WindowMessagesSent : CanvasTransport.WindowMessages);
             (int X, int Y) Screen(int cx, int cy) { var sp = new Pt { X = cx, Y = cy }; _ = TcClientToScreen(canvas.Handle, ref sp); return (sp.X, sp.Y); }
             using var hook = transport == "hook" ? new TuneInputHook(Screen(canvas.Width / 2, canvas.Height / 2).X, Screen(canvas.Width / 2, canvas.Height / 2).Y) : null;
             if (hook is not null)
@@ -376,7 +377,7 @@ internal static class TuneClick
             var c2 = Probe(bx, by);
             var sx = (double)(c2.X - c1.X) / (bx - ax);
             var sy = (double)(c2.Y - c1.Y) / (by - ay);
-            report["calibration"] = new { p1 = new[] { ax, ay }, b1 = new[] { c1.X, c1.Y }, p2 = new[] { bx, by }, b2 = new[] { c2.X, c2.Y }, coord_per_px_x = sx, coord_per_px_y = sy };
+            report["calibration"] = new { p1 = new[] { ax, ay }, b1 = new[] { c1.X, c1.Y }, p2 = new[] { bx, by }, b2 = new[] { c2.X, c2.Y }, coord_per_px_x = sx, coord_per_px_y = sy, send = sendMessages, target = input.InputTarget(ax, ay).ClassName, events = input.Events.Count, hook_reads = TuneInputHook.Reads() };
             if (Math.Abs(sx) < 1 || Math.Abs(sy) < 1)
                 throw new ApiException(422, "TUNE_TOOL_CALIBRATION_FAILED", "the board cursor did not follow the canvas cursor", report);
             (int X, int Y) ToClient(double bxv, double byv) => ((int)Math.Round(ax + (bxv - c1.X) / sx), (int)Math.Round(ay + (byv - c1.Y) / sy));

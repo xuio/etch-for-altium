@@ -15,12 +15,14 @@ internal sealed class TuneInputHook : IDisposable
 {
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate bool CursorFn(out HookPt point);
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate uint MessagePosFn();
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate bool CursorInfoFn(IntPtr info);
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate short KeyFn(int vk);
     [StructLayout(LayoutKind.Sequential)] internal struct HookPt { public int X; public int Y; }
 
     // Kept alive for the process lifetime: a hung tool loop may still call through them after Dispose.
     static readonly CursorFn CursorHook = HookedCursor, PhysicalHook = HookedPhysical;
     static readonly MessagePosFn MessagePosHook = HookedMessagePos;
+    static readonly CursorInfoFn CursorInfoHook = HookedCursorInfo;
     static readonly KeyFn AsyncHook = HookedAsync, KeyStateHook = HookedKeyState;
     static volatile bool _active;
     static int _x, _y, _buttons;   // _buttons: 1 = left, 2 = right, 4 = escape
@@ -49,6 +51,7 @@ internal sealed class TuneInputHook : IDisposable
         Target("GetMessagePos", Marshal.GetFunctionPointerForDelegate(MessagePosHook));
         Target("GetAsyncKeyState", Marshal.GetFunctionPointerForDelegate(AsyncHook));
         Target("GetKeyState", Marshal.GetFunctionPointerForDelegate(KeyStateHook));
+        Target("GetCursorInfo", Marshal.GetFunctionPointerForDelegate(CursorInfoHook));
         foreach (ProcessModule module in Process.GetCurrentProcess().Modules)
         {
             try { PatchModule(module.BaseAddress, module.ModuleName ?? "?", targets); }
@@ -125,6 +128,16 @@ internal sealed class TuneInputHook : IDisposable
         return true;
     }
 
+    static bool HookedCursorInfo(IntPtr info)
+    {
+        var ok = RealCursorInfo(info);
+        if (!_active || !ok) return ok;
+        Interlocked.Increment(ref _cursorReads);
+        Marshal.WriteInt32(info + 16, Volatile.Read(ref _x));   // CURSORINFO.ptScreenPos (x64 layout)
+        Marshal.WriteInt32(info + 20, Volatile.Read(ref _y));
+        return true;
+    }
+
     static uint HookedMessagePos()
     {
         if (!_active) return RealMessagePos();
@@ -145,6 +158,7 @@ internal sealed class TuneInputHook : IDisposable
 
     [DllImport("user32.dll", EntryPoint = "GetCursorPos")] static extern bool RealCursorPos(out HookPt point);
     [DllImport("user32.dll", EntryPoint = "GetPhysicalCursorPos")] static extern bool RealPhysicalCursorPos(out HookPt point);
+    [DllImport("user32.dll", EntryPoint = "GetCursorInfo")] static extern bool RealCursorInfo(IntPtr info);
     [DllImport("user32.dll", EntryPoint = "GetMessagePos")] static extern uint RealMessagePos();
     [DllImport("user32.dll", EntryPoint = "GetAsyncKeyState")] static extern short RealAsyncKeyState(int vk);
     [DllImport("user32.dll", EntryPoint = "GetKeyState")] static extern short RealKeyState(int vk);
