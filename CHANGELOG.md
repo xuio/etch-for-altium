@@ -214,6 +214,10 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Changed
+- Deterministic Worker/Plugin build (DET-BUILD1): the same source built with the same arguments gives the same
+  `Etch.Plugin.dll` / `Etch.Worker.dll` bytes, so a recorded dll hash proves which code an instance runs. The build
+  time is no longer stamped by default (`worker.build.built_at` is null unless `-p:EtchBuildTimeUtc` is passed);
+  the tree root is path-mapped to `/_/etch/` and SourceLink is off. `scripts/check_deterministic_build.sh` checks it.
 - `etch board pull|apply` (and MCP `etch_board`) take a host `.PrjPcb` (`C:\...`) like `etch outputs`:
   the project is used in place (no staging, no pull back), `--pcb` is project-relative or a host path (default:
   the one PcbDoc the project lists), `--file` defaults to the current directory (BOARD-HOSTPATH1).

@@ -8,7 +8,9 @@
     <EtchBuildDirty Condition="'$(EtchBuildDirty)' == ''">unknown</EtchBuildDirty>
     <EtchBuildKind Condition="'$(EtchBuildKind)' == '' and '$(GITHUB_ACTIONS)' == 'true'">ci</EtchBuildKind>
     <EtchBuildKind Condition="'$(EtchBuildKind)' == ''">unknown</EtchBuildKind>
-    <EtchBuildTimeUtc Condition="'$(EtchBuildTimeUtc)' == ''">$([System.DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))</EtchBuildTimeUtc>
+    <!-- DET-BUILD1: no wall-clock default. A clock time in the assembly made every build of the same source a
+         different dll; built_at is now null unless the builder passes -p:EtchBuildTimeUtc explicitly. -->
+    <EtchBuildTimeUtc Condition="'$(EtchBuildTimeUtc)' == ''">unknown</EtchBuildTimeUtc>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="EtchBuildCommit" Value="$(EtchBuildCommit)" />
