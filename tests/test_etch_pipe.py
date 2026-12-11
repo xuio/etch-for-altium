@@ -125,7 +125,7 @@ def test_drc_spans_and_main_pass_collision_block() -> None:
     # The separate pass runs unless the main pass may cover it, and again (after a clear) when the main pass did not.
     assert "if (collisionCheck && !mainPassMayCover)" in drc
     fallback = drc[drc.index("if (mainPassMayCover)"):]
-    assert fallback.index("ResetViolations(client, path)") < fallback.index("RunCollisionPass();") < fallback.index("RunMainPass();")
+    assert fallback.index("ClearTransientViolations(path)") < fallback.index("RunCollisionPass();") < fallback.index("RunMainPass();")
     collision = _read("Etch.Plugin/PcbCollisionActions.cs")
     for span in ("drc.collision.configure", "drc.collision.run", "drc.collision.readback", "drc.collision.restore", "drc.collision.from_main_pass"):
         assert f'"{span}"' in collision, span
