@@ -455,6 +455,12 @@ Check("stack_kind_by_layer_id", Kind(Top) == "signal" && Kind(Bottom) == "signal
         [("Clearance", "X1"), ("Clearance", "*"), ("Width", "X1")]).SequenceEqual(new[] { 2, 3, 0 }));
     Check("guard_accepted_object_rule", RouteApplyGuard.AcceptedObjectMatches("X1", RoomText, ["X1"]) && !RouteApplyGuard.AcceptedObjectMatches("X1", RoomText, ["U1"])
         && RouteApplyGuard.AcceptedObjectMatches("*", "", []) && RouteApplyGuard.AcceptedObjectMatches("X1", "Pad X1-4", []));
+    // BATCHA R3: exact match; an entry for R1 never matches R10 (component or descriptor token).
+    Check("guard_accepted_exact_component", !RouteApplyGuard.AcceptedObjectMatches("R1", "Clearance between Pad R10-1 and Pad C2-1", ["R10", "C2"])
+        && !RouteApplyGuard.AcceptedObjectMatches("R1", "Clearance between Pad R10-1 and Pad C2-1", [])
+        && !RouteApplyGuard.AcceptedObjectMatches("C2", "Clearance between Pad R1-1 and Pad C2-1", ["R1"])
+        && RouteApplyGuard.AcceptedObjectMatches("R1", "Clearance between Pad R1-1 and Track", [])
+        && RouteApplyGuard.AcceptedObjectMatches("Clearance between Pad R10-1", "Clearance between Pad R10-1", ["R10"]));
     // Stitching / via fence: a grid of through vias in one region repours the pours there on every layer, never the
     // far pour; a removed via (re-plan delete) touches its pours too, so the void it leaves is refilled.
     var stitchGrid = Enumerable.Range(0, 4).Select(i => new RouteApplyGuard.Copper("GND", "Multi-Layer", [100 + i * 200, 100, 200 + i * 200, 200])).ToArray();

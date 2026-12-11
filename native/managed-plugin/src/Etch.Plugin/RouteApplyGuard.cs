@@ -26,10 +26,30 @@ internal static class RouteApplyGuard
             && AcceptedObjectMatches(entry.Object, row.Text, (row.Objects ?? []).Select(o => o.Component).OfType<string>().ToArray()))).ToArray();
 
     /// <summary>The object half of an accepted entry (COPPER-MAP2 B26; host twin copper_apply.accepted_object_matches,
-    /// same rule): "*" matches every row; else a row object of that component (the object is the component or is owned
-    /// by it); else the descriptor contains it. A room row names its component only in the object.</summary>
-    internal static bool AcceptedObjectMatches(string entryObject, string? text, IReadOnlyCollection<string> components) =>
-        entryObject == "*" || components.Contains(entryObject, StringComparer.Ordinal) || (text ?? "").Contains(entryObject, StringComparison.Ordinal);
+    /// same rule): "*" matches every row; the whole descriptor (full violation key) matches its row; a row with
+    /// component objects matches only an exact component (the object is the component or is owned by it: R1 never
+    /// matches R10); a row without component objects matches the entry as a whole descriptor token ("R1" in
+    /// "Pad R1-1", not in "Pad R10-1"). A room row names its component only in the object.</summary>
+    internal static bool AcceptedObjectMatches(string entryObject, string? text, IReadOnlyCollection<string> components)
+    {
+        var descriptor = text ?? "";
+        if (entryObject == "*" || string.Equals(entryObject, descriptor, StringComparison.Ordinal))
+            return true;
+        if (components.Count > 0)
+            return components.Contains(entryObject, StringComparer.Ordinal);
+        if (entryObject.Length == 0)
+            return false;
+        for (var at = descriptor.IndexOf(entryObject, StringComparison.Ordinal); at >= 0;
+             at = descriptor.IndexOf(entryObject, at + 1, StringComparison.Ordinal))
+        {
+            var end = at + entryObject.Length;
+            if ((at == 0 || !IsTokenChar(descriptor[at - 1])) && (end == descriptor.Length || !IsTokenChar(descriptor[end])))
+                return true;
+        }
+        return false;
+    }
+
+    static bool IsTokenChar(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
 
     static System.Text.Json.Nodes.JsonObject RowNode(DrcRow row)
     {

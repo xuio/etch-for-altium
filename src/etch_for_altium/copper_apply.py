@@ -167,8 +167,8 @@ def member_id(address: str, member: dict[str, Any]) -> str:
 
 def accepted_list(desired: Any) -> list[dict[str, Any]]:
     """The IR's accepted-violations list (``accepted_drc`` beside ``resources`` in the desired bundle). Each entry:
-    ``rule`` + ``reason`` + one of ``address`` (net address or member id) / ``object`` (descriptor substring, or
-    ``"*"`` for every row of the rule)."""
+    ``rule`` + ``reason`` + one of ``address`` (net address or member id) / ``object`` (exact component, whole
+    descriptor token or full descriptor, or ``"*"`` for every row of the rule; see accepted_object_matches)."""
     rows = desired.get("accepted_drc", []) if isinstance(desired, dict) else []
     if not isinstance(rows, list):
         raise CopperApplyError("COPPER_ACCEPTED_INVALID", "accepted_drc must be a list")
@@ -263,10 +263,17 @@ def map_drc_row(row: dict[str, Any], written: list[tuple[str, dict[str, Any], st
 
 def accepted_object_matches(obj: str, descriptor: str | None, components: list[str]) -> bool:
     """The object half of an accepted {rule, object} entry (COPPER-MAP2 B26; the native twin is
-    RouteApplyGuard.AcceptedObjectMatches, same rule): ``*`` matches every row; else the row's primitives name that
-    component (the primitive is the component or is owned by it), else the descriptor text contains it. A room row
-    ("Room Definition Between Component on TopLayer ...") names its component only in the primitive."""
-    return obj == "*" or obj in components or obj in str(descriptor or "")
+    RouteApplyGuard.AcceptedObjectMatches, same rule): ``*`` matches every row; the whole descriptor (the full
+    violation key) matches its row; else a row whose primitives name components matches only an exact component
+    (the primitive is the component or is owned by it: ``R1`` never matches ``R10``); a row without component
+    primitives matches the object as a whole descriptor token (``R1`` in "Pad R1-1", not in "Pad R10-1"). A room row
+    ("Room Definition Between Component on TopLayer ...") names its component only in the primitive. (BATCHA R3)"""
+    text = str(descriptor or "")
+    if obj == "*" or obj == text:
+        return True
+    if components:
+        return obj in components
+    return bool(obj) and re.search(r"(?<![A-Za-z0-9_])" + re.escape(obj) + r"(?![A-Za-z0-9_])", text) is not None
 
 
 def _row_components(native_row: dict[str, Any]) -> list[str]:
@@ -283,7 +290,7 @@ def _accepts(entry: dict[str, Any], row: dict[str, Any], components: list[str] =
 
 def accepted_wire(accepted: list[dict[str, Any]]) -> list[dict[str, str]]:
     """The object entries sent to the native write (``drc_accepted``): it counts the rows of the after-write DRC each
-    matches (rule, then ``*``, a row primitive of that component or a descriptor substring), so an entry for a row the board already had is not reported stale.
+    matches (rule, then ``*``, the full descriptor, an exact row component or a whole descriptor token), so an entry for a row the board already had is not reported stale.
     Address entries name IR members and match new rows only."""
     return [{"rule": e["rule"], "object": e["object"]} for e in accepted if e.get("object")]
 
@@ -465,6 +472,9 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
         raise CopperApplyError("PLAN_STALE", "the desired bundle changed after planning")
     if _inputs_hash(last) != plan["inputs"]["last_applied"]:
         raise CopperApplyError("PLAN_STALE", "the last-applied state changed after planning")
+    if copper_ir.accepted_hash(desired) != plan["inputs"].get("accepted_drc"):
+        raise CopperApplyError("PLAN_STALE", "the accepted_drc waiver set changed after planning; re-plan and review it",
+                               {"reason": "accepted_drc_changed"})
     nets, adopted = write_ops(plan)
     # Every net the write touches is re-pulled, also from a plan written before actual_scope listed added nets (B16).
     scope = sorted(set(plan["actual_scope"]) | {row["address"] for row in nets})
