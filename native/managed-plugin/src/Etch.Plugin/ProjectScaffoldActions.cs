@@ -187,17 +187,22 @@ internal static class ProjectScaffoldActions
         return template;
     }
 
-    internal static void CreateBlankSchDoc(IClient client, string outputPath, string templatePath, JsonElement documentOptions)
+    /// <summary>A new blank sheet: a copy of the blank SchDoc template, or without one (null) Altium's own new SchDoc
+    /// (<see cref="CreateNativeDocument"/>, as project.scaffold does); then the sheet options.</summary>
+    internal static void CreateBlankSchDoc(IClient client, string outputPath, string? templatePath, JsonElement documentOptions)
     {
         var output = ServerConfig.Load().RequireAllowedPath(outputPath);
-        var template = ResolveTemplate(templatePath) ?? throw new ApiException(400, "BLANK_SHEET_TEMPLATE_INVALID", "A blank SchDoc template path is required.");
-        if (!output.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !template.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(template))
-            throw new ApiException(400, "BLANK_SHEET_TEMPLATE_INVALID", template);
+        var template = templatePath is null ? null : ResolveTemplate(templatePath) ?? throw new ApiException(400, "BLANK_SHEET_TEMPLATE_INVALID", "A blank SchDoc template path is required.");
+        if (!output.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || (template is not null && (!template.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(template))))
+            throw new ApiException(400, "BLANK_SHEET_TEMPLATE_INVALID", template ?? output);
         if (File.Exists(output))
             throw new ApiException(409, "BLANK_SHEET_TARGET_EXISTS", output);
         AutomationModule.LeaseDocumentPaths([output]);
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        File.Copy(template, output, false);
+        if (template is null)
+            CreateNativeDocument(client, "SCH", "SCH", output);
+        else
+            File.Copy(template, output, false);
         PrepareEmptySheet(client, output, SheetFromPolicy(documentOptions, default));
     }
 

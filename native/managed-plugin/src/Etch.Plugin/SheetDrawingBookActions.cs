@@ -87,10 +87,10 @@ internal static class SheetDrawingBookActions
             blockers.Add(Blocker("BOOK_STATE_OUTSIDE_TARGET", "Book state must reside beside its candidate SchDocs for all-file rollback."));
         if (newBook || newChildren.Length > 0)
         {
+            // No template: Altium creates each new page itself (OpenNewDocument + native save-as), as project.scaffold
+            // does; template_path and template_sha256 stay null in the hash-bound plan.
             var template = JsonFields.String(parameters, "template_path");
-            if (string.IsNullOrWhiteSpace(template))
-                blockers.Add(Blocker("TEMPLATE_REQUIRED", "A new book or child sheet needs one trusted blank SchDoc template."));
-            else
+            if (!string.IsNullOrWhiteSpace(template))
             {
                 // Same resolver as project.scaffold: relative -> etch template root, outside the allowed roots -> refused here.
                 templatePath = ProjectScaffoldActions.ResolveTemplate(template)!;
@@ -254,9 +254,10 @@ internal static class SheetDrawingBookActions
         if (receiptPath is not null)
             OutputFolders.PrepareFolder(ServerConfig.Load(), receiptPath);
         var needsTemplate = newBook || book["new_page_keys"]!.AsArray().Count > 0;
-        var templatePath = needsTemplate ? book["template_path"]!.GetValue<string>() : null;
-        var templateHash = needsTemplate ? book["template_sha256"]!.GetValue<string>() : null;
-        if (needsTemplate && HashFile(templatePath!) != templateHash)
+        // Null template_path: the new pages come from Altium's new-document route (no file to hash).
+        var templatePath = needsTemplate ? book["template_path"]?.GetValue<string>() : null;
+        var templateHash = templatePath is null ? null : book["template_sha256"]!.GetValue<string>();
+        if (templatePath is not null && HashFile(templatePath) != templateHash)
             throw new ApiException(409, "TEMPLATE_STALE", "Blank SchDoc template changed after planning.");
         var projectPath = book["project_path"]!.GetValue<string>();
         var statePath = book["state_path"]!.GetValue<string>();
@@ -285,7 +286,7 @@ internal static class SheetDrawingBookActions
         {
             if (newBook)
             {
-                var scaffold = ScaffoldDesired(desired, templatePath!, projectPath);
+                var scaffold = ScaffoldDesired(desired, templatePath, projectPath);
                 var scaffoldPlan = JsonSerializer.SerializeToElement(ProjectScaffoldActions.Plan(JsonSerializer.SerializeToElement(new
                 {
                     destination,
@@ -299,7 +300,7 @@ internal static class SheetDrawingBookActions
                     expected_desired_hash = scaffoldPlan.GetProperty("desired_hash").GetString()
                 }, JsonOptions.Default));
                 journal["scaffold"] = JsonSerializer.SerializeToNode(scaffoldResult, JsonOptions.Default);
-                if (HashFile(templatePath!) != templateHash)
+                if (templatePath is not null && HashFile(templatePath) != templateHash)
                     throw new ApiException(409, "TEMPLATE_STALE", "Blank SchDoc template changed during scaffolding.");
                 if (EntrylessHierarchy(desired))
                 {
@@ -310,7 +311,7 @@ internal static class SheetDrawingBookActions
             else if (book["new_page_keys"]!.AsArray().Count > 0)
             {
                 journal["phase"] = "add-child-sheets";
-                journal["new_pages"] = AddChildSheets(client, book, pagePaths, projectPath, templatePath!, templateHash!);
+                journal["new_pages"] = AddChildSheets(client, book, pagePaths, projectPath, templatePath, templateHash);
             }
             AutomationModule.LeaseDocumentPaths(pagePaths.Values.Append(projectPath).ToArray());
             foreach (var page in book["native_pages"]!.AsArray().OfType<JsonObject>())
@@ -1009,20 +1010,23 @@ internal static class SheetDrawingBookActions
         return result;
     }
 
-    private static JsonObject ScaffoldDesired(JsonObject desired, string templatePath, string projectPath)
+    private static JsonObject ScaffoldDesired(JsonObject desired, string? templatePath, string projectPath)
     {
         var project = desired["project"]!.AsObject();
         var documents = new JsonArray();
         void Add(string key, string file, JsonObject sheet)
         {
-            documents.Add(new JsonObject
+            var document = new JsonObject
             {
                 ["id"] = key,
                 ["kind"] = "schdoc",
                 ["file"] = file,
-                ["template"] = templatePath,
                 ["document_options"] = SheetOptions(sheet)
-            });
+            };
+            // Without a template key project.scaffold lets Altium create the SchDoc (source altium-new-document).
+            if (templatePath is not null)
+                document["template"] = templatePath;
+            documents.Add(document);
         }
         Add(project["page_key"]!.GetValue<string>(), project["doc_name"]!.GetValue<string>(), desired["sheet"]!.AsObject());
         foreach (var child in desired["children"]!.AsArray().OfType<JsonObject>())
@@ -1051,7 +1055,7 @@ internal static class SheetDrawingBookActions
         return options;
     }
 
-    private static JsonArray AddChildSheets(IClient client, JsonObject book, Dictionary<string, string> pagePaths, string projectPath, string templatePath, string templateHash)
+    private static JsonArray AddChildSheets(IClient client, JsonObject book, Dictionary<string, string> pagePaths, string projectPath, string? templatePath, string? templateHash)
     {
         var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
         {
@@ -1063,7 +1067,7 @@ internal static class SheetDrawingBookActions
         var added = new JsonArray();
         foreach (var key in book["new_page_keys"]!.AsArray().Select(value => value!.GetValue<string>()))
         {
-            if (HashFile(templatePath) != templateHash)
+            if (templatePath is not null && HashFile(templatePath) != templateHash)
                 throw new ApiException(409, "TEMPLATE_STALE", "Blank SchDoc template changed during child-sheet addition.");
             var page = book["native_pages"]!.AsArray().OfType<JsonObject>().Single(value => value["page_key"]!.GetValue<string>() == key);
             var path = pagePaths[key];
