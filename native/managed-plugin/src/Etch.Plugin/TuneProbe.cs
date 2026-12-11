@@ -12,7 +12,7 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid");
         var route = JsonFields.String(parameters, "route", "union") ?? "union";
         var save = !parameters.TryGetProperty("save", out var s) || s.GetBoolean();
         var register = parameters.TryGetProperty("register", out var r) && r.GetBoolean();
@@ -21,6 +21,17 @@ internal static class TuneProbe
         var refresh = !parameters.TryGetProperty("refresh", out var rf) || rf.GetBoolean();
         var ensureSettings = parameters.TryGetProperty("ensure_settings", out var es) && es.GetBoolean();
         var preview = parameters.TryGetProperty("preview", out var pv) && pv.GetBoolean();
+        var addRule = parameters.TryGetProperty("rule", out var ru) && ru.GetBoolean();
+        var range = parameters.TryGetProperty("range", out var rg) && rg.GetBoolean();
+        var pattern = !parameters.TryGetProperty("pattern", out var pt) || pt.GetBoolean();
+        var setValid = parameters.TryGetProperty("set_valid", out var sv) && sv.GetBoolean();
+        var targetMode = (JsonFields.String(parameters, "target_mode", "manual") ?? "manual") switch
+        {
+            "rules" => AltiumEnum.Value<RT_PCB.TTargetLengthMode>("eTargetLength_FromRules"),
+            "net" => AltiumEnum.Value<RT_PCB.TTargetLengthMode>("eTargetLength_FromNet"),
+            _ => AltiumEnum.Value<RT_PCB.TTargetLengthMode>("eTargetLength_Manual")
+        };
+        var manualTarget = targetMode == AltiumEnum.Value<RT_PCB.TTargetLengthMode>("eTargetLength_Manual");
         var context = PcbTopologyActions.Open(client, parameters, true);
         PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
         var id = PcbTopologyActions.Required(parameters, "stable_id");
@@ -73,6 +84,28 @@ internal static class TuneProbe
                     if (acc is null)
                         throw new ApiException(422, "TUNE_PROBE_NOT_ACCORDION", "The smart union is not an IPCB_Accordion", new { trace });
                     var rtNet = net;
+                    PCB.IPCB_MaxMinLengthConstraint? lengthRule = null;
+                    if (addRule)
+                        Step("LengthRule.Add", () =>
+                        {
+                            var made = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(context.Server, AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinLength"))
+                                ?? throw new ApiException(422, "RULE_CREATE_FAILED", "max-min-length");
+                            made.SetState_Name("TuneRe1_" + netName);
+                            made.SetState_Scope1Expression("InNet('" + netName + "')");
+                            made.SetState_Scope2Expression("All");
+                            made.SetState_DRCEnabled(true);
+                            lengthRule = (PCB.IPCB_MaxMinLengthConstraint)made;
+                            lengthRule.SetState_MinLimit(target);
+                            lengthRule.SetState_MaxLimit(target + gap * 4);
+                            context.Board.AddPCBObject(made);
+                            return new { min = lengthRule.GetState_MinLimit(), max = lengthRule.GetState_MaxLimit(), scope = made.GetState_Scope1Expression() };
+                        });
+                    object SettingsState()
+                    {
+                        var st = acc.GetState_Settings();
+                        if (st is null) return "null";
+                        return new { mode = st.GetState_TargetLengthMode().ToString(), target = st.GetState_TargetLength(), rule = st.GetState_LengthRule() is not null, rule_exist = st.GetState_RuleExist(), range_valid = st.GetState_RangeIsValid(), min_valid = st.GetState_MinValidLength(), max_valid = st.GetState_MaxValidLength(), min = st.GetState_MinLength(), max = st.GetState_MaxLength(), original = st.GetState_OriginalNetLength(), use_source = st.GetState_UseTargetSource(), net = st.GetState_Net()?.GetState_Name(), last_net = st.GetState_LastSourceNet()?.GetState_Name(), amplitude = st.GetState_Amplitude(), gap = st.GetState_Gap() };
+                    }
                     object SeedState()
                     {
                         var inIterator = PcbTopologyActions.Objects(context.Board).Any(value => RoomActions.StableId(value) == id);
@@ -87,20 +120,43 @@ internal static class TuneProbe
                         var settings = acc.GetState_Settings();
                         if (settings is null) return "null";
                         settings.SetState_TunedObject(raw);
-                        settings.SetState_TargetLengthMode(AltiumEnum.Value<RT_PCB.TTargetLengthMode>("eTargetLength_Manual"));
-                        settings.SetState_TargetLength(target);
-                        settings.SetState_Amplitude(amplitude);
-                        settings.SetState_Gap(gap);
-                        settings.SetState_Style(style);
-                        settings.SetState_AccordionMode(mode);
-                        return new { target = settings.GetState_TargetLength(), amplitude = settings.GetState_Amplitude(), gap = settings.GetState_Gap() };
+                        settings.SetState_LastSourceNet(rtNet);
+                        if (lengthRule is not null)
+                        {
+                            settings.SetState_LengthRule((RT_PCB.IPCB_MaxMinLengthConstraint)(object)lengthRule);
+                            settings.SetState_RuleExist(true);
+                            settings.SetState_UseTargetSource(true);
+                        }
+                        settings.SetState_TargetLengthMode(targetMode);
+                        if (manualTarget)
+                            settings.SetState_TargetLength(target);
+                        if (pattern)
+                        {
+                            settings.SetState_Amplitude(amplitude);
+                            settings.SetState_Gap(gap);
+                            settings.SetState_Style(style);
+                            settings.SetState_AccordionMode(mode);
+                        }
+                        settings.UpdatePrimitive(raw);
+                        return SettingsState();
                     });
+                    if (range)
+                        Step("TargetRange", () =>
+                        {
+                            var st = acc.GetState_Settings() ?? throw new InvalidOperationException("no settings");
+                            st.InitilizeTargetRange();
+                            st.RecalculateTargetRange();
+                            return SettingsState();
+                        });
                     Step("Accordion setters", () =>
                     {
                         acc.SetState_Net(rtNet);
-                        acc.SetState_MaxAmplitude(amplitude);
-                        acc.SetState_Gap(gap);
-                        acc.SetState_Style(style);
+                        if (pattern)
+                        {
+                            acc.SetState_MaxAmplitude(amplitude);
+                            acc.SetState_Gap(gap);
+                            acc.SetState_Style(style);
+                        }
                         return null;
                     });
                     if (acc2 is not null)
@@ -135,8 +191,15 @@ internal static class TuneProbe
                     Step("UpdateNetByPrimitive", () => { acc.UpdateNetByPrimitive(raw); return null; });
                     if (register && smart is not null)
                         Step("UnionManager_RegisterUnion", () => ((PCBInterfaces.IPCB_Board2)(object)context.Board).UnionManager_RegisterUnion(smart));
+                    if (acc2 is not null)
+                        Step("Valid.beforeRebuild", () => acc2.GetState_Valid());
+                    if (setValid && acc2 is not null)
+                        Step("SetState_Valid(true)", () => { acc2.SetState_Valid(true); return acc2.GetState_Valid(); });
                     if (rebuild)
                         Step("Rebuild", () => acc.Rebuild());
+                    if (acc2 is not null)
+                        Step("Valid.afterRebuild", () => acc2.GetState_Valid());
+                    Step("Settings.afterRebuild", SettingsState);
                     Step("SeedTrack.afterRebuild", SeedState);
                     if (seed && acc2 is not null)
                     {
