@@ -339,7 +339,7 @@ internal static class SchematicDocumentActions
         JsonFields.Only(parameters, "schematic.port_refs.inspect params", "project_path");
         var sheets = ProjectSheets(parameters);
         foreach (var sheet in sheets)
-            _ = IClientHelper.GetDocumentByPath(client, sheet) ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
+            _ = OpenedModifiedDocuments.Open(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet); // recorded open (BATCH-FIX11 F3)
         var hashes = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
         var ports = ReadPorts(sheets);
         return new

@@ -28,6 +28,9 @@ internal static class PcbCensusActions
         var path = config.RequireAllowedPath(Required(parameters, "path"));
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
+        // BATCH-FIX11 F1: a PrjPcb opened with kind PCB loaded the project and raised the physical-annotation Warning.
+        if (!path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "INVALID_PCBDOC_EXTENSION", path);
         var sampleLimit = JsonFields.Int(parameters, "sample_limit", 24);
         var propertySampleLimit = JsonFields.Int(parameters, "property_sample_limit", 1);
         if (sampleLimit is < 1 or > 1000)
