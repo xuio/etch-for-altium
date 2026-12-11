@@ -25,6 +25,7 @@ which always share one version number.
 ### Added
 
 - Pour adoption by source match (POUR-WRITE1D, H220): `etch board place --pours` makes every pour the source names owned on the next apply (an unchanged pour is a state-only `adopt`; summary `pours.adopt` / `pours.remove`); the CLI host reads the project state file on the host to know the owned pours; ownership never reads old `etch:` unique ids and the writer no longer stamps them on created polygons.
+- POUR-WRITE1E (Flag 3 ruling, H165/H166): after an apply a created or adopted pour binds its state row by fingerprint (net + layer + outline, pour order for equal ones; `fingerprint` on the row), never by a pulled name or a re-derived address. `project-state-after-apply` takes `--desired-manifest`/`--desired-objects`.
 - Pour ownership in the project state file (POUR-WRITE1C, H210 P2): `polygon` is a state-backed kind (row = address, name, last-applied hash; no marker), a deleted owned pour drops its row, and `bind_pours(owned=...)` removes an undeclared pour only when the state owns it.
 - Pours from source: `Board.pours()` returns `Pour("GND_BOTTOM", net="GND", layer="Bottom Layer",
   outline=board_margin("0.5mm"), order=1)` rows; `etch design compile` checks them against the stackup (signal

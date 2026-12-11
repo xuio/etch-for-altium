@@ -274,3 +274,62 @@ def test_pour_write1c_a_deleted_owned_pour_drops_its_state_row():
     after = project_state.after_apply(state, {"operations": [{"address": owned["address"], "action": "delete"}]}, {})
     assert after["resources"] == [] and after["serial"] == state["serial"] + 1
     project_state.validate(after)
+
+
+# POUR-WRITE1E (Flag 3 ruling, H165/H166): after_apply binds a created or adopted pour to its state row by fingerprint
+# (net + layer + outline, plus pour order), never by a pulled name or a re-derived address.
+def _pour(address: str, name: str, boundary: list, net: str = "pcb/net/gnd", layer_id: int = 32) -> dict:
+    return {"address": address, "resource_type": "polygon", "ownership": "observe",
+            "spec": {"name": name, "layer_id": layer_id, "layer_name": "Bottom Layer", "net_address": net, "boundary": boundary},
+            "altium": {"properties": {}}}
+
+
+def _manager(order: list[str]) -> dict:
+    return {"address": "pcb/polygon-manager/main", "resource_type": "polygon-manager", "ownership": "managed",
+            "spec": {"order": order, "shelved_polygon_addresses": []}, "altium": {"properties": {}}}
+
+
+_BOX_A = [{"x": 0, "y": 0}, {"x": 10, "y": 0}, {"x": 10, "y": 10}]
+_BOX_B = [{"x": 20, "y": 0}, {"x": 30, "y": 0}, {"x": 30, "y": 10}]
+
+
+def _index(*resources: dict) -> dict:
+    return {r["address"]: r for r in resources}
+
+
+def test_pour_write1e_a_renamed_readback_still_binds_the_same_row_by_fingerprint():
+    declared = _pour("pcb/polygon/decl", "GND_POUR", _BOX_A)
+    renamed = _pour("pcb/polygon/minted", "Polygon 7", _BOX_A)  # readback under another name and address
+    plan = {"operations": [{"address": declared["address"], "action": "create"}]}
+    state = project_state.after_apply(project_state.empty_state(), plan, _index(renamed, _manager([renamed["address"]])),
+                                      desired=_index(declared, _manager([declared["address"]])))
+    (row,) = state["resources"]
+    assert (row["address"], row["name"]) == (declared["address"], "Polygon 7")
+    assert row["fingerprint"] == project_state.polygon_fingerprint(renamed) == project_state.polygon_fingerprint(declared)
+    project_state.validate(state)
+
+
+def test_pour_write1e_two_pours_on_one_net_and_layer_keep_distinct_rows():
+    d1, d2 = _pour("pcb/polygon/d1", "GND_A", _BOX_A), _pour("pcb/polygon/d2", "GND_B", _BOX_B)
+    # the readback swaps the names: a name bind would cross the rows, the fingerprint does not
+    r1, r2 = _pour("pcb/polygon/r1", "GND_B", _BOX_A), _pour("pcb/polygon/r2", "GND_A", _BOX_B)
+    plan = {"operations": [{"address": a, "action": "create"} for a in (d1["address"], d2["address"])]}
+    state = project_state.after_apply(project_state.empty_state(), plan, _index(r1, r2), desired=_index(d1, d2))
+    rows = {row["address"]: row for row in state["resources"]}
+    assert rows[d1["address"]]["fingerprint"] == project_state.polygon_fingerprint(d1)
+    assert rows[d2["address"]]["fingerprint"] == project_state.polygon_fingerprint(d2)
+    assert rows[d1["address"]]["fingerprint"] != rows[d2["address"]]["fingerprint"]
+
+
+def test_pour_write1e_equal_fingerprints_bind_by_pour_order_and_an_address_alone_never_binds():
+    d1, d2 = _pour("pcb/polygon/d1", "A", _BOX_A), _pour("pcb/polygon/d2", "B", _BOX_A)
+    r1, r2 = _pour("pcb/polygon/r1", "X", _BOX_A), _pour("pcb/polygon/r2", "Y", _BOX_A)
+    plan = {"operations": [{"address": a, "action": "create"} for a in (d2["address"], d1["address"])]}
+    state = project_state.after_apply(project_state.empty_state(), plan, _index(r2, r1, _manager([r2["address"], r1["address"]])),
+                                      desired=_index(d1, d2, _manager([d1["address"], d2["address"]])))
+    assert {row["address"]: row["name"] for row in state["resources"]} == {d1["address"]: "Y", d2["address"]: "X"}
+    # a readback at the declared address with another outline is not the pour: no row
+    moved = _pour(d1["address"], "A", _BOX_B)
+    none = project_state.after_apply(project_state.empty_state(), {"operations": [{"address": d1["address"], "action": "create"}]},
+                                     _index(moved), desired=_index(d1))
+    assert none["resources"] == []
