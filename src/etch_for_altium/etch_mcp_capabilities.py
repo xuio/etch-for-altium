@@ -1585,6 +1585,11 @@ VERBS: dict[str, dict] = {
         "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
         "rules": "input-path", "drc_options": "input-path",
     }),
+    'copper preview': _d('write-artifact', {
+        "check": "input-path", "context": "input-path", "copper": "input-path", "focus_net": "value",
+        "focus_violations": "value", "layer": "value", "margin": "value", "out": "output-path", "png": "value",
+        "region": "value",
+    }),
     'copper freemap': _d('read', {
         "clearance_nm": "value", "context": "input-path", "copper": "input-path", "layer": "value",
         "net": "value", "out": "output-path", "region_nm": "value", "step_nm": "value", "width_nm": "value",
@@ -1941,6 +1946,11 @@ TOOLS: dict[str, dict] = {
         "pair": "value", "pair_end": "value", "pair_gap": "value", "pair_max_uncoupled": "value", "pair_total": "value",
         "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
         "rules": "input-path", "drc_options": "input-path",
+    }),
+    'etch_copper_preview': _d('write-artifact', {
+        "check": "input-path", "context": "input-path", "copper": "input-path", "focus_net": "value",
+        "focus_violations": "value", "layer": "value", "margin": "value", "out": "output-path", "png": "value",
+        "region": "value",
     }),
     'etch_plan_copper': _d('read', {
         "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",

@@ -349,7 +349,7 @@ def add_arguments(sub: Any) -> None:
                             help="read-only agent access: agents only read, check, list and render (artifacts in "
                                  "etch's own folder); written as ETCH_MCP_ACCESS=read-only, wins over --restricted")
         parser.add_argument("--all-tools", action="store_true",
-                            help="list the full legacy tool set (about 14.7k tokens) instead of the hybrid surface (about 2.2k)")
+                            help="list the full legacy tool set (about 16.5k tokens) instead of the hybrid surface (about 2.2k)")
         if verb == "install":
             parser.add_argument("--yes", action="store_true", help="write without asking")
             parser.add_argument("--path", help="write this config file instead of the client's default")
