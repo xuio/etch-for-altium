@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Multiboard preflight (SIGNIN-PRE3B): actions that load PrjMbd child projects natively refuse before any native call
+  with 422 `MULTIBOARD_CHILD_PROJECT_MISSING` (a listed child `.PrjPcb` is missing) or 403 `ALTIUM_SIGN_IN_REQUIRED`
+  (`subtype: preflight`; a Workspace-linked PrjMbd or child while Altium does not read signed in; without the overlay
+  sign-in reader every linked project is refused). One shared helper (`MultiBoardPreflight`); `multiboard.project.create`
+  is excluded.
 - `pcb.readouts.inspect` (H242/H243, RO-NET): read-only Altium readouts per net (routed length from
   IPCB_Net2.RoutedLength64, signal length, signal delay, delay total, via count), per xSignal (IPCB_PinPair length,
   routed / unrouted length, delay total) and per differential pair (member lengths, skew from the native values, H207).
