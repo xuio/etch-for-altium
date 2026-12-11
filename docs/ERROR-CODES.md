@@ -242,6 +242,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTE_SOLVE_LIMIT` | no | none: the resolver search budget ran out; add a waypoint or a smaller margin |
 | `ROUTE_STYLE` | no | none: route style must be one of the route DSL STYLES; fix the route source |
 | `ROUTE_UNSOLVABLE` | no | none: no same-layer path around the named obstacle; the resolver adds no vias or layers: add a waypoint or a via, or move parts |
+| `ROUTE_VERIFY_CLEARANCE` | no | none: a compiled path breaks the clearance to foreign copper and was left out (reply refused); add a waypoint or move parts |
+| `ROUTE_VERIFY_SHORT` | no | none: a compiled path touches foreign copper and was left out (reply refused); add a waypoint, a via or a fixed leg, or move parts |
 | `RULES_EXPORT_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `RULES_FILE_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `RULE_PRIORITY_INVALID` | no | `etch_describe name={name}` / `etch describe {name}` |
