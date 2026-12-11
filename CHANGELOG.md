@@ -115,11 +115,21 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Changed
+- `etch copper fanout` (SITE-1A8, owner H206): neck-down. A stub that does not fit at its net's preferred Width
+  necks to the widest width that clears (never below the Width rule's min) for as short as needed from the pad, then
+  runs at preferred width; sites report `neck` (count, width_mm, length_mm) and the reply lists `necks`. Adjacent
+  0.5 mm-pitch power pins with min 0.2 / preferred 0.4 mm both get sites; min = preferred keeps the old refusal.
 - `etch copper check` (COPPER-ARCROWS): one row per (class, rule, object pair) instead of one per arc chord sample.
   A merged row keeps the worst gap and its location and adds `samples`; counts and `blocking` count merged rows
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- Offline DRC resolves a per-layer Width key (`MIDLAYER<n>_MAXWIDTH`, TOPLAYER, BOTTOMLAYER) by the native layer_id like
+  Altium (MIDLAYER<n> = layer_id n+1), not by stack position: `pcb.routing.context` layers now carry `layer_id`
+  (on a renamed MiniPC stack MIDLAYER4 is 12_int11, not 5_int4) (DRC-3M).
+- `pcb.initialize` from a template now also clears the polygon pour regions without a UniqueID (they survived and
+  gave Clearance rows far outside the new outline), and refuses with `PCB_INITIALIZE_CONTENT_OUTSIDE_OUTLINE`
+  (count per object type) when any template primitive still lies outside the new outline (DRC-3M).
 - The example generators no longer leave examples/ changed on a clean checkout: `generate_mixsig_board.py` keeps
   the `routing` block that `route_mixsig_board.py` adds to MixSig4L.board.json, `generate_bga6_book.py` writes no
   EtchBga6.book.json under examples/ without an output path, and the mixsig-4l and bga6 footprint STEP assets are
