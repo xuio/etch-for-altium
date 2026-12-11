@@ -315,7 +315,7 @@ as they are (no hand-written glue, no second unit converter):
 | `<library>.desired.json` | `org.etch.library-bundle` per Symbol/Footprint library | the library-bundle apply path (unchanged) |
 | `<board>.links.json` | component address -> symbol, SchLib, footprint, PcbLib, designator | link data (unchanged) |
 | `<board>.book.json` | `org.etch.sheet-drawing-plan` 0.3.0 book from `Board.sheets()` (sheet symbol ids are child hierarchy addresses; `bindings.schlib_content_hash` is a stand-in until bound to the published SchLib) | `etch sheets apply` |
-| `<board>.board.json` | `org.etch.board-setup` 1.0.0: stackup (copper thickness, dielectric), rules (header gaps left out), net classes | `etch board apply --file` |
+| `<board>.board.json` | `org.etch.board-setup` 1.0.0: stackup rows in the `pcb.stackup.apply` form (see below), rules (header gaps left out), net classes | `etch board apply --file` |
 | `<board>.mcad.json` | `org.etch.mcad-exchange` 1.0.0 (mm): polygon outline as line segments, holes `H1..n` without owner | `etch mcad import --only outline --only holes` |
 | `<board>.pairs.json` | `{"pairs": [{name, positive_net, negative_net, present}]}` | `pcb.diff_pairs.plan` / `.apply` params |
 | `<board>.planes.json` | `{"internal_planes": [{layer, net_name}]}` from stackup `plane_net` | `pcb.planes.apply` params (caller adds `path`, `expected_sha256`, `managed_prefix`) |
@@ -323,7 +323,17 @@ as they are (no hand-written glue, no second unit converter):
 Rule scopes in `<board>.board.json` are Altium's stored form: lengths inside `InRegion(...)` are bare mil
 (B21), converted from the IR's unit-suffixed text by the design-plan scope normalizer (the twin of the C#
 `PcbRuleScopeCore.Normalize`). The IR itself keeps the suffixed text. Files appear only when the design declares
-their content (a Board without `sheets()` emits no book). Emit refusals: `SHEETS_INVALID`, `SHEET_DUPLICATE`,
+their content (a Board without `sheets()` emits no book).
+
+Stackup rows in `<board>.board.json` carry every field `pcb.stackup.apply` writes: `name`, `layer_kind` (first copper
+`eV6_TopLayer`, last `eV6_BottomLayer`, inner signal layers `eV6_MidLayerN`, `plane_net` layers
+`eV6_InternalPlaneN`, numbered top down), `copper_thickness_nm` and `dielectric` = `{material, height_nm,
+dielectric_constant, loss_tangent, type}` (constant and loss tangent as decimals, `type` the `PCB.TDielectricType`
+ordinal: none 0, core 1, prepreg 2, surface-material 3, film 4) or null. The IR header keeps
+`dielectric_constant_ppm`, `loss_tangent_ppm` and the `type` name. The source states each value
+(`Dielectric(height, er=, loss_tangent=, type=)`); a missing one is `HEADER_STACKUP_VALUE_MISSING` with the source
+line, never a default, and an internal plane as first or last layer is `HEADER_ITEM_INVALID`. Plane nets stay in
+`<board>.planes.json`. Emit refusals: `SHEETS_INVALID`, `SHEET_DUPLICATE`,
 `SHEET_UNKNOWN`, `SHEET_MISSING`, `MCAD_OUTLINE_KIND`, `RULE_SCOPE_INVALID`.
 
 Inputs `etch sheets plan|apply` needs beside the book:

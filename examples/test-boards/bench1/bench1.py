@@ -101,10 +101,12 @@ class Bench1(Board):
     unit = "mm"
     outline = Outline.rect("40mm", "30mm")
     holes: list = []
+    # loss_tangent and type: applied-header.json does not hold them; "0" and "none" (eNoDielectric) are what Altium
+    # reads back on this 4-layer stack (pcb.board_setup.inspect, STACKUP-EMIT1); the loss tangent is not writable.
     stackup = Stackup(
-        Copper("Top Layer", "35um"), Dielectric("0.2mm", er="4.4"),
-        Copper("GND1", "15.2um", plane_net="GND"), Dielectric("1.065mm", er="4.6"),
-        Copper("GND2", "15.2um", plane_net="GND"), Dielectric("0.2mm", er="4.4"),
+        Copper("Top Layer", "35um"), Dielectric("0.2mm", er="4.4", loss_tangent="0", type="none"),
+        Copper("GND1", "15.2um", plane_net="GND"), Dielectric("1.065mm", er="4.6", loss_tangent="0", type="none"),
+        Copper("GND2", "15.2um", plane_net="GND"), Dielectric("0.2mm", er="4.4", loss_tangent="0", type="none"),
         Copper("Bottom Layer", "35um"),  # the applied 12.6mil er 4.8 below it is Altium's V7 placeholder (IR-3B)
     )
     rules = [

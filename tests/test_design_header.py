@@ -35,9 +35,9 @@ def test_unit_missing_late_invalid():
 def test_item_and_rule_kind_refusals():
     assert _code(lambda: Rule("X", "teleport")) == "HEADER_RULE_KIND_UNKNOWN"
     assert _code(lambda: Outline("0mm", "0mm", "1mm", "0mm")) == "HEADER_ITEM_INVALID"
-    assert _code(lambda: Stackup(Dielectric("0.2mm", er="4.4"))) == "HEADER_ITEM_INVALID"
-    assert _code(lambda: Stackup(Copper("Top", "35um"), Dielectric("1mm", er="4.4"),
-                                 Copper("Bottom", "35um"), Dielectric("12.6mil", er="4.8"))) == "HEADER_ITEM_INVALID"
+    assert _code(lambda: Stackup(Dielectric("0.2mm", er="4.4", loss_tangent="0", type="core"))) == "HEADER_ITEM_INVALID"
+    assert _code(lambda: Stackup(Copper("Top", "35um"), Dielectric("1mm", er="4.4", loss_tangent="0", type="core"),
+                                 Copper("Bottom", "35um"), Dielectric("12.6mil", er="4.8", loss_tangent="0", type="core"))) == "HEADER_ITEM_INVALID"
     assert _code(lambda: DiffPair("P", "A", "A")) == "HEADER_ITEM_INVALID"
     assert _code(lambda: NetClass("C")) == "HEADER_ITEM_INVALID"
     assert _code(lambda: _header(unit="mm", rules=[Rule("A", "clearance"), Rule("A", "clearance")])) == \
@@ -49,7 +49,7 @@ def test_lengths_need_units_and_no_floats():
     assert _code(lambda: Rule("C", "clearance", gap="0.15")) == "BARE_LENGTH"
     assert _code(lambda: Rule("C", "clearance", gap=0.15)) == "FLOAT_QUANTITY"
     assert _code(lambda: Rule("C", "clearance", gap="0.15mm", foo=1.0)) == "FLOAT_QUANTITY"
-    assert _code(lambda: Dielectric("0.2mm", er=4.4)) == "FLOAT_QUANTITY"
+    assert _code(lambda: Dielectric("0.2mm", er=4.4, loss_tangent="0", type="core")) == "FLOAT_QUANTITY"
     assert _code(lambda: _header(unit="mm", rules=[Rule("W", "width", scope1="InRegion(1, 2mm, 3mm, 4mm)")])) == \
         "BARE_LENGTH"
 
@@ -71,14 +71,14 @@ def test_canonical_form_is_stable_and_sorted():
         rules = [Rule("Z", "clearance", gap="1mil"), Rule("A", "width", min="0.2mm", max="1mm")]
         holes = [Hole(("3mm", "3mm"), "3.2mm"), Hole(("1mm", "1mm"), "3.2mm", plated=True)]
         return _header(unit="mm", outline=Outline.rect("40mm", "30mm"), holes=holes[::order],
-                       stackup=Stackup(Copper("Top", "35um"), Dielectric("1.5mm", er="4.4"), Copper("Bottom", "35um")),
+                       stackup=Stackup(Copper("Top", "35um"), Dielectric("1.5mm", er="4.4", loss_tangent="0", type="core"), Copper("Bottom", "35um")),
                        rules=rules[::order], diff_pairs=[DiffPair("D", "D_P", "D_N")])
     a, b = make(1), make(-1)
     assert canonical_bytes(a) == canonical_bytes(b)
     assert [r["name"] for r in a["rules"]] == ["A", "Z"] and a["holes"][0]["at_nm"] == [1000000, 1000000]
     assert a["outline"]["vertices_nm"][2] == [40000000, 30000000]
     assert a["stackup"]["layers"][0]["dielectric"] == {"dielectric_constant_ppm": 4400000, "height_nm": 1500000,
-                                                       "material": "FR-4"}
+                                                       "loss_tangent_ppm": 0, "type": "core", "material": "FR-4"}
     assert a["rules"][1]["constraints"] == {"gap_nm": 25400} and a["rules"][1]["altium_kind"] == "eRule_Clearance"
     assert all(isinstance(v, int) for v in a["rules"][0]["constraints"].values())
 

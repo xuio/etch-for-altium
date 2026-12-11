@@ -6,7 +6,8 @@ A ``Board`` subclass declares its header as class attributes, in this order, ``u
         unit = "mm"                                   # "mm" | "mil"; the board's Altium unit (H169)
         outline = Outline.rect("40mm", "30mm")         # or Outline("0mm", "0mm", "40mm", "0mm", ...) x/y pairs
         holes = [Hole(("3mm", "3mm"), "3.2mm")]        # non-plated by default; plated=True
-        stackup = Stackup(Copper("Top Layer", "35um"), Dielectric("0.2mm", er="4.4"), ...)
+        stackup = Stackup(Copper("Top Layer", "35um"),
+                          Dielectric("0.2mm", er="4.4", loss_tangent="0.02", type="prepreg"), ...)
         rules = [Rule("Clearance", "clearance", gap="0.15mm"), ...]
         net_classes = [NetClass("POWER_NETS", "VBUS", "GND")]
         diff_pairs = [DiffPair("USB_D", "USB_D_P", "USB_D_N")]
@@ -19,7 +20,10 @@ lengths; other constraints are ints, bools or enum strings (floats refused).
 Rule scopes are query text with SUFFIXED lengths inside ``InRegion(...)``/``InRegionAbsolute(...)`` (H169);
 the IR keeps that suffixed text only; the Altium encoding (bare mil, B21/B17FIX3) is etch's concern.
 
-Stackup: Copper layers top to bottom, each but the last followed by the Dielectric below it; a Dielectric after
+Stackup: Copper layers top to bottom, each but the last followed by the Dielectric below it. A Dielectric states
+every value ``pcb.stackup.apply`` writes: height, ``er`` and ``loss_tangent`` (decimal strings, stored as integer
+ppm) and ``type`` (one of ``DIELECTRIC_TYPES``); a missing one is HEADER_STACKUP_VALUE_MISSING naming the source
+line, never a default. A ``plane_net`` Copper is an internal plane and cannot be the first or last layer. A Dielectric after
 the last copper is refused (Altium's V7 layer stack reads a placeholder dielectric under the bottom layer, default
 12.6mil er 4.8; that is not a declared resource and ``compare_applied`` reports it as ``ignored``).
 
@@ -45,7 +49,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from ..etch_lengths import ALTIUM_UNITS, Length, LengthError, nm_to_coord, parse_length
-from .core import DesignError
+from .core import DesignError, _caller_site
 
 HEADER_ITEMS = ("unit", "outline", "holes", "stackup", "rules", "net_classes", "diff_pairs")
 
@@ -142,9 +146,27 @@ class Copper:
         self.name, self.thickness, self.plane_net = name, _nm(thickness, f"{name} thickness"), plane_net
 
 
+#: Dielectric ``type`` names in the IR, in the order of Altium's PCB.TDielectricType (the board-setup emitter writes
+#: the ordinal: none 0 = eNoDielectric, core 1, prepreg 2, surface-material 3, film 4; read from the SDK metadata).
+DIELECTRIC_TYPES = ("none", "core", "prepreg", "surface-material", "film")
+
+
 class Dielectric:
-    def __init__(self, height: Any, *, er: Any, material: str = "FR-4"):
+    def __init__(self, height: Any, *, er: Any, loss_tangent: Any = None, type: Any = None,  # noqa: A002
+                 material: str = "FR-4"):
+        file, line = _caller_site()
+        missing = [name for name, value in (("loss_tangent", loss_tangent), ("type", type)) if value is None]
+        if missing:
+            message = (f"Dielectric {height!r}: {' and '.join(missing)} not given; pcb.stackup.apply writes it, so the "
+                       "source states it (no default)")
+            raise DesignError("HEADER_STACKUP_VALUE_MISSING", message,
+                              [{"code": "HEADER_STACKUP_VALUE_MISSING", "message": message, "source": f"{file}:{line}"}])
+        if type not in DIELECTRIC_TYPES:
+            raise _bad(f"Dielectric {height!r}: type {type!r} is not one of {list(DIELECTRIC_TYPES)}")
         self.height, self.er, self.material = _nm(height, "dielectric height"), _ppm(er, "dielectric er"), material
+        self.loss_tangent, self.type = _ppm(loss_tangent, "dielectric loss_tangent"), type
+        if self.loss_tangent > 1_000_000:
+            raise _bad(f"Dielectric {height!r}: loss_tangent {loss_tangent!r} is not in [0, 1]")
 
 
 class Stackup:
@@ -159,11 +181,15 @@ class Stackup:
                                     "dielectric": None})
             elif isinstance(it, Dielectric) and self.layers and self.layers[-1]["dielectric"] is None:
                 self.layers[-1]["dielectric"] = {"height_nm": it.height, "dielectric_constant_ppm": it.er,
+                                                 "loss_tangent_ppm": it.loss_tangent, "type": it.type,
                                                  "material": it.material}
             else:
                 raise _bad(f"Stackup takes Copper, each optionally followed by one Dielectric; got {it!r}")
         if not self.layers:
             raise _bad("Stackup needs at least one Copper layer")
+        outer = [L["name"] for L in (self.layers[0], self.layers[-1]) if L["role"] == "internal-plane"]
+        if outer:
+            raise _bad(f"Stackup: internal plane {outer[0]!r} cannot be the first or last copper layer")
         if self.layers[-1]["dielectric"] is not None:
             raise _bad(f"Stackup: a Dielectric after the last copper layer {self.layers[-1]['name']!r} is not a stackup "
                        "dielectric (solder mask/coating); drop it")
