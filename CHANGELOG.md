@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- `pcb.planes.apply` with nothing to change (every layer already on its net, no region to repair) no longer saves:
+  the PcbDoc keeps its hash, the reply is `status: unchanged`, `saved: false` (`saved: true` on a write); a disk
+  hash change on that path is `PLANES_NOOP_FILE_CHANGED` and rolls back (BATCH-FIX2, PLANE-NET1C).
 - `etch pull` and `etch job` take `--inline` after the verb too (`etch job <id> --inline`), as the global
   `etch --inline`: a scoped copper pull over 32 KiB is readable in full without opening the `result_file`. Before,
   argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.
