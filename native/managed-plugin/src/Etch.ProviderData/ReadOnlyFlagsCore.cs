@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json;
 
 namespace Etch.ProviderData;
@@ -15,6 +16,20 @@ public static class ReadOnlyFlagsCore
     };
 
     public static bool RestoreAllowed(string? action) => action is not null && RestoreActions.Contains(action);
+
+    /// <summary>The documents whose refresh-only modified flag this action cleared, for the success reply's
+    /// read_only_restored note: the ReadOnlyDocumentGuard restores first, then the job report's "restored" paths, each
+    /// path once (case-insensitive, first spelling kept). Empty when nothing was cleared.</summary>
+    public static IReadOnlyList<string> RestoredPaths(IReadOnlyList<string> guardRestored, JsonObject? report)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var paths = new List<string>();
+        var fromReport = (report?["restored"] as JsonArray ?? []).Select(node => node?.GetValue<string>()).OfType<string>();
+        foreach (var path in guardRestored.Concat(fromReport))
+            if (seen.Add(path))
+                paths.Add(path);
+        return paths;
+    }
 
     /// <summary>Null when the flag may be cleared: the file on disk and the in-memory design are both unchanged.</summary>
     public static string? Refusal(string? hashBefore, string? hashAfter, string? fingerprintBefore, string? fingerprintAfter)

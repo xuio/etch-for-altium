@@ -31,6 +31,16 @@ def test_restore_allowlist():
     assert check(*({"kind": "restore_allowed", "action": a} for a in actions)) == [True, True, True, False, False, False, False]
 
 
+def test_restored_paths_merge_guard_and_job_restores_once():
+    a, b = "C:\\w\\a.PcbDoc", "C:\\w\\b.SchDoc"
+    assert check(
+        {"kind": "restored_paths", "guard": [], "report": None},
+        {"kind": "restored_paths", "guard": [a, a.upper()], "report": None},
+        {"kind": "restored_paths", "guard": [a], "report": {"restored": [b, a], "kept_modified": []}},
+        {"kind": "restored_paths", "guard": [], "report": {"restored": [], "kept_modified": [{"path": b, "reason": "file-hash-changed"}]}},
+    ) == [[], [a], [a, b], []]
+
+
 def test_quoted_path():
     assert check(
         {"kind": "quoted_path", "message": "Could not find a part of the path 'C:\\w\\a b.PcbDoc'."},

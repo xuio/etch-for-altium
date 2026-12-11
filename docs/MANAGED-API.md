@@ -6477,6 +6477,12 @@ Altium and nothing is saved. Otherwise the result carries `read_only_unchanged`:
 `true`, or `"unverified_document_already_modified"` when the document was already
 modified before the call (only the file hash is then verified, never claimed clean).
 `read_only_unchanged` is observation-only for design-state hashing.
+Exception: for the restore actions (`ReadOnlyFlagsCore.RestoreActions`) a flag set
+only by Altium's own refresh (connectivity, DRC markers) is cleared when the file
+hash and the in-memory design fingerprint are both unchanged; the success reply
+then lists the document under top-level `read_only_restored` (an array of paths,
+also covering the job-level `resource_actuals.read_only_modified_flags.restored`
+documents; absent when nothing was cleared), so a restore is visible, not inferred.
 If the guard cannot hash the file it fails typed before or after the read:
 `404 FILE_NOT_FOUND` (file gone) or `409 DOCUMENT_LOCKED` (another process holds
 it open or read access is denied; `details.reason`). The flag is not touched.

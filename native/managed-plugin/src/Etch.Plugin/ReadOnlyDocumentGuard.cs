@@ -66,6 +66,7 @@ internal sealed class ReadOnlyDocumentGuard
         {
             modifiedAfter = false;
             evidence["modified_flag_restored"] = true;
+            ReadOnlyJobFlags.NoteGuardRestored(path);
         }
         var verdict = ReadOnlyGuardCore.Evaluate(InitiallyModified, modifiedAfter, HashBefore, after);
         if (verdict.Mutated)

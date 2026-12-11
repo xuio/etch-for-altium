@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Read-only success replies name a cleared refresh-only modified flag: top-level `read_only_restored` lists the
+  documents whose flag the read-only guard (or the job-level restore) cleared with file hash and design fingerprint
+  unchanged; absent when nothing was cleared (BATCH-FIX10).
 - Placement what-if (ROUTE-FEAS2, advisory, offline): `design.feasibility.placement_whatif` and `etch copper whatif`
   score model-proposed part moves / rotations by ratsnest length and crossings (`ROUTE_WHATIF_GAIN` / `_LOSS` /
   `_NEUTRAL`, pad overlaps `ROUTE_WHATIF_OVERLAP`), give a best-of-4 rotation hint (never applied) and a congestion
