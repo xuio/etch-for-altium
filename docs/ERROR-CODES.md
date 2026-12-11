@@ -244,7 +244,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTE_DIRECTION` | no | none: go() takes a direction word (see the route DSL DIRECTIONS) or integer degrees; fix the route source |
 | `ROUTE_FEAS_ESCAPE_BLOCKED` | no | none: advisory: the pad reaches no free via site; free the named blockers or escape on the pad layer by hand |
 | `ROUTE_FEAS_GAP_OVER` | no | none: advisory: more open edges cross this gap than tracks fit; route some round it, on another layer or move a bounding object |
-| `ROUTE_FEAS_INPUT` | no | none: pass a pcb.routing.context reply, copper IR docs and edges as NET:PAD:PAD with pads in the context |
+| `ROUTE_FEAS_INPUT` | no | none: pass a pcb.routing.context reply, copper IR docs and edges as NET:END:END (a pad in the context, NET via K from the copper or via@X,Y in mm) |
 | `ROUTE_FEAS_LIMIT` | no | none: advisory: the search budget ran out; raise --budget or check a smaller --margin |
 | `ROUTE_FEAS_NO_PATH` | no | none: advisory: no path through free space on the signal layers; move or reroute a named wall object |
 | `ROUTE_LOCK_INVALID` | no | none: the route lock file is unreadable or not etch.routes.lock v1; delete it or relock |
@@ -260,6 +260,11 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTE_UNSOLVABLE` | no | none: no same-layer path around the named obstacle; the resolver adds no vias or layers: add a waypoint or a via, or move parts |
 | `ROUTE_VERIFY_CLEARANCE` | no | none: a compiled path breaks the clearance to foreign copper and was left out (reply refused); add a waypoint or move parts |
 | `ROUTE_VERIFY_SHORT` | no | none: a compiled path touches foreign copper and was left out (reply refused); add a waypoint, a via or a fixed leg, or move parts |
+| `ROUTE_WHATIF_GAIN` | no | none: advisory: the proposed move lowers the ratsnest score (length + crossings); the model decides whether to place it |
+| `ROUTE_WHATIF_INPUT` | no | none: pass a pcb.routing.context reply and moves as REF:DX,DY[,ROT] for parts with pads in the context |
+| `ROUTE_WHATIF_LOSS` | no | none: advisory: the proposed move raises the ratsnest score; try the rotation hint or another spot |
+| `ROUTE_WHATIF_NEUTRAL` | no | none: advisory: the proposed move leaves the ratsnest score unchanged |
+| `ROUTE_WHATIF_OVERLAP` | no | none: advisory: a moved pad lands on another part's pad or off the board; shift the move |
 | `RULES_EXPORT_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `RULES_FILE_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `RULE_PRIORITY_INVALID` | no | `etch_describe name={name}` / `etch describe {name}` |

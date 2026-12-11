@@ -1,6 +1,7 @@
 """Placement what-if (ROUTE-FEAS2, owner H223 part 2): ratsnest length / crossings per proposed move or rotation,
 a score, a best-of-4 rotation hint and a congestion map. Advisory only: nothing is moved, nothing is picked."""
 import copy
+import re
 
 import pytest
 
@@ -23,6 +24,8 @@ def test_rotation_removes_the_crossing_and_scores_better():
     assert m["delta"]["length_mm"] == pytest.approx(-0.331, abs=0.01)  # 2 x 12.166 -> 2 x 12
     assert m["delta"]["score"] < 0 and m["code"] == "ROUTE_WHATIF_GAIN"
     assert m["overlaps"] == []
+    text = rep["text"] if isinstance(rep["text"], str) else "\n".join(rep["text"])
+    assert re.search(r"score -\S+ GAIN$", text, re.M)  # full code suffix, not "AIN"
 
 
 def test_move_reports_length_delta_and_best_of_4_rotation_hint():

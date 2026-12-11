@@ -752,7 +752,7 @@ def whatif_text(rep: dict[str, Any]) -> str:
     for m in rep["moves"]:
         d, a = m["delta"], m["after"]
         line = (f"  move {m['ref']} dx {m['dx_mm']} dy {m['dy_mm']} rot {m['rotate']:g}: length {d['length_mm']:+}mm, "
-                f"crossings {d['crossings']:+} ({a['crossings']}), score {d['score']:+} {m['code'][14:]}")
+                f"crossings {d['crossings']:+} ({a['crossings']}), score {d['score']:+} {m['code'][13:]}")
         h = m.get("rotation_hint")
         if h and h["rotate"] != m["rotate"]:
             line += f"; hint rot {h['rotate']:g} score {h['score']} ({h['crossings']} crossings)"
@@ -762,7 +762,7 @@ def whatif_text(rep: dict[str, Any]) -> str:
     if "combined" in rep:
         c = rep["combined"]
         out.append(f"  all moves: score {c['delta']['score']:+}, crossings {c['delta']['crossings']:+} "
-                   f"{c['code'][14:]}")
+                   f"{c['code'][13:]}")
     cg = rep["congestion"]
     for key in ("before", "after"):
         if cg.get(key):
