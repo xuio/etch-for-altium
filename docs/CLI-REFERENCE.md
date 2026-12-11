@@ -804,6 +804,11 @@ native creation covers schematic harness connectivity and graphics.
   must match, a different row count adds/removes unused mid and plane layers (new rows give
   `layer_kind`; a used layer is refused with `LAYER_IN_USE`). Rule kinds the writer cannot author are
   listed as `unmanaged_rules` and never touched.
+  The project may also be a host `.PrjPcb` (`C:\...`, like `etch outputs` and `project complete --prjpcb`):
+  it is used in place, nothing is staged or pulled back; `--pcb` takes a project-relative name or a host
+  PcbDoc path (without it the one PcbDoc the project lists is used), and `--file` defaults to
+  `<PcbDoc stem>.board-setup.json` in the current directory, e.g.
+  `etch board apply 'C:\Etch\work\B1\B1.PrjPcb' --file ir/B1.board.json`.
 - **`etch mcad export|import`** is the Altium side of the enclosure loop; the mechanical CAD side is a
   separate tool. The contract is [docs/MCAD-EXCHANGE.md](MCAD-EXCHANGE.md): mm from the
   board origin; outline with arcs, board cutouts, holes, component placement/height/footprint

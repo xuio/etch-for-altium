@@ -24,6 +24,7 @@ from __future__ import annotations
 from copy import deepcopy
 from decimal import Decimal, ROUND_HALF_UP
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Callable
@@ -325,26 +326,59 @@ def find_pcbdoc(local: Path, pcb: str | None, verb: str = "etch board") -> Path:
     return path
 
 
-def _resolve(stager: etch_daily.Stager, project: str, pcb: str | None, *,
-             allow_missing_libraries: bool = False) -> tuple[Path, str, str]:
-    """(local PcbDoc, host project, host PcbDoc) for a local .PrjPcb, staging it.
+def _caller_dir() -> Path:
+    """Where a host project's setup file goes by default: the caller's directory (``ETCH_CALLER_CWD`` from a wrapper
+    that changed directory, else the cwd), since a host project has no local folder."""
+    base = os.environ.get("ETCH_CALLER_CWD")
+    if base and not Path(base).is_absolute():
+        raise etch_daily.InputError("CALLER_CWD_INVALID", f"ETCH_CALLER_CWD must be an absolute directory: {base}")
+    return Path(base) if base else Path.cwd()
+
+
+def _host_pcbdoc(bridge: ManagedBridge, project: str, pcb: str | None) -> str:
+    """The host PcbDoc of a host .PrjPcb: ``pcb`` as a host path, or project-relative; else the one the project lists."""
+    if pcb:
+        if etch_daily.is_native_path(pcb):
+            return pcb
+        return project.rsplit("\\", 1)[0] + "\\" + pcb.replace("/", "\\").strip("\\")
+    from . import etch_ops
+    return etch_ops._project_pcbdocs(bridge, project, verb="etch board")[0]
+
+
+def _resolve(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, pcb: str | None, *,
+             allow_missing_libraries: bool = False) -> tuple[Path | None, str, str]:
+    """(local PcbDoc, host project, host PcbDoc) for a local .PrjPcb, staging it; (None, project, host PcbDoc) for a
+    host .PrjPcb (``C:\\...`` given on a Mac/Linux client), which is neither staged nor pulled back.
 
     ``allow_missing_libraries`` (read-only pull) stages without a locally missing library and warns;
     ``apply`` mutates the board and stays strict.
     """
+    if not project.lower().endswith(".prjpcb"):
+        raise ValueError("etch board takes the local or host .PrjPcb (use --pcb when it has several PcbDocs)")
+    if etch_daily.is_host_path(project) and not etch_daily.is_local_file(project):
+        return None, project, _host_pcbdoc(bridge, project, pcb)
     local = Path(project).expanduser().resolve()
-    if local.suffix.lower() != ".prjpcb":
-        raise ValueError("etch board takes the local .PrjPcb (use --pcb when it has several PcbDocs)")
     local_pcb = find_pcbdoc(local, pcb)
     staged = etch_daily.stage_project(stager, local, allow_missing_libraries=allow_missing_libraries)
     return local_pcb, staged["project"], etch_daily.slot_path(stager.settings, local_pcb)
 
 
+def _pcb_name(local_pcb: Path | None, native_pcb: str) -> str:
+    return local_pcb.name if local_pcb is not None else native_pcb.rsplit("\\", 1)[-1]
+
+
+def _setup_file(local_pcb: Path | None, native_pcb: str) -> Path:
+    if local_pcb is not None:
+        return default_file(local_pcb)
+    return _caller_dir() / default_file(Path(native_pcb.rsplit("\\", 1)[-1])).name
+
+
 def pull(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: str | None = None,
          out: Path | None = None) -> dict:
-    local_pcb, _native_project, native_pcb = _resolve(stager, project, pcb, allow_missing_libraries=True)
-    document = compact(to_file(_result(bridge.call("pcb.board_setup.inspect", {"path": native_pcb})), local_pcb.name))
-    target = out or default_file(local_pcb)
+    local_pcb, _native_project, native_pcb = _resolve(bridge, stager, project, pcb, allow_missing_libraries=True)
+    document = compact(to_file(_result(bridge.call("pcb.board_setup.inspect", {"path": native_pcb})),
+                                _pcb_name(local_pcb, native_pcb)))
+    target = out or _setup_file(local_pcb, native_pcb)
     target.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     return {"file": str(target), **{section: len(document[section]) for section in SECTIONS},
             "unmanaged_rules": len(document["unmanaged_rules"])}
@@ -352,12 +386,12 @@ def pull(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb:
 
 def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: str | None = None,
           setup: Path | None = None, dry_run: bool = False, log: Callable[[str], None] = lambda _line: None) -> dict:
-    local_pcb, _native_project, native_pcb = _resolve(stager, project, pcb)
-    setup = setup or default_file(local_pcb)
+    local_pcb, _native_project, native_pcb = _resolve(bridge, stager, project, pcb)
+    setup = setup or _setup_file(local_pcb, native_pcb)
     desired = json.loads(setup.read_text(encoding="utf-8"))
     if desired.get("schema") != SCHEMA:
         raise ValueError(f"{setup} is not an {SCHEMA} file (etch board pull writes one)")
-    current = to_file(_result(bridge.call("pcb.board_setup.inspect", {"path": native_pcb})), local_pcb.name)
+    current = to_file(_result(bridge.call("pcb.board_setup.inspect", {"path": native_pcb})), _pcb_name(local_pcb, native_pcb))
     changes = plan(current, desired)
     summary: dict = {"file": str(setup), "pcb": native_pcb, "dry_run": dry_run, "warnings": changes.pop("warnings"),
                      "changes": {section: _count(section, value) for section, value in changes.items()}, "applied": []}
@@ -400,7 +434,8 @@ def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb
                                               "allow_replace": True, "pairs": changes["drill_pairs"]})
         summary["applied"].append("drill_pairs")
         log("drill pairs replaced")
-    summary["pulled"] = etch_daily.pull_project(stager, Path(project))
+    if local_pcb is not None:          # a host project has no local copy to pull back into
+        summary["pulled"] = etch_daily.pull_project(stager, Path(project))
     return summary
 
 

@@ -153,8 +153,8 @@ DAILY_TOOLS = [
         "impedance profiles, drill pairs) as <PcbDoc stem>.board-setup.json beside the PcbDoc. mode=pull writes the file; "
         "mode=apply compares it with the board and writes only changed sections through the typed writers (rules missing "
         "from the file are removed; classes/profiles are only upserted), then pulls the PcbDoc back. dry_run lists the "
-        "changes." + _LOCAL_PATHS),
-     "inputSchema": _schema({"mode": {"enum": ["pull", "apply"]}, "project": {"description": "Local .PrjPcb"},
+        "changes. A host .PrjPcb (C:\\...) is used in place: file defaults to the cwd, nothing is pulled back." + _LOCAL_PATHS),
+     "inputSchema": _schema({"mode": {"enum": ["pull", "apply"]}, "project": {"description": "Local or host .PrjPcb"},
                              "pcb": {}, "file": {}, "dry_run": {}},
                             ["mode", "project"])},
     {"name": "etch_mcad", "description": (
