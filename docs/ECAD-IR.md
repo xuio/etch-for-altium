@@ -334,10 +334,14 @@ Inputs `etch sheets plan|apply` needs beside the book:
   record of docs/SHEET-DRAWING-PLAN-SPEC.md. The key is the host path the pull staged the SchLib to, which is
   the `library_path` `etch sheets --library <same local SchLib>` sends. The book's
   `bindings.schlib_content_hash` must equal that `bundle_content_hash` (`<L>.observed.json` content hash), or
-  the plan refuses with `PLAN_STALE`.
-- `--template <blank .SchDoc>`: a full host path, or a plain name resolved under etch's template root
-  `C:\Etch\templates`. No etch command writes a blank sheet template yet: the template is an input the operator
-  provides (an Altium-created blank SchDoc), not an emitted file.
+  the plan refuses with `PLAN_STALE`. A host SchLib pulled with `etch pull --background <host L.SchLib> --bundle
+  <host bundle>` writes the same record on the host, at `<library folder>\published\library-hashes.json` keyed by
+  that host path; pass that host path as `--library-hashes`.
+- `--template <blank .SchDoc>` (optional): a full host path, or a plain name resolved under etch's template root
+  `C:\Etch\templates`. Without it, each new page is created through Altium's new-document route (as
+  `project.scaffold` does) on Altium's default 100 mil snap grid. With it, the plan refuses a template whose snap
+  grid does not divide 100 mil (`TEMPLATE_GRID_INCOMPATIBLE`). The single-sheet plan (`schematic.sheet.*`) and the
+  library actions still require a template (`TEMPLATE_REQUIRED`).
 - Local paths may be relative to the current folder; a relative path that does not exist here is refused
   before upload (`file not found ... needs its absolute path`), never sent for the host to resolve.
 

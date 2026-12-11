@@ -151,7 +151,7 @@ etch board pull path/to/project.PrjPcb                 # <PcbDoc>.board-setup.js
 etch board apply path/to/project.PrjPcb [--dry-run]    # write only the sections you changed, then pull the PcbDoc back
 etch mcad export path/to/project.PrjPcb                # enclosure loop: <PcbDoc>.mcad.json + board STEP (holes) for the mechanical tool
 etch mcad import path/to/project.PrjPcb from-mcad.json [--only holes] [--dry-run]   # outline/cutouts/mounting holes/keepouts back in
-etch sheets plan|apply book.json --project boards/main/Main.PrjPcb --library L.SchLib --library-hashes H.json --template T.SchDoc
+etch sheets plan|apply book.json --project boards/main/Main.PrjPcb --library L.SchLib --library-hashes H.json [--template T.SchDoc]
                                                        # sch-layout book -> sheets; a hand-edited sheet blocks (PLAN_STALE)
 etch project pull boards/main/Main.PrjPcb       # changed + newly generated documents back into the project folder
 etch project complete boards/main/board.json     # after the first book: add PcbDoc, OutJob, parameters (board.json)

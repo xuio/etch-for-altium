@@ -955,3 +955,26 @@ def test_sheets_still_sends_a_plain_template_name_to_the_host_template_root(tmp_
                     library="C:\\l\\x.SchLib", library_hashes="C:\\l\\h.json", template="blank.SchDoc",
                     apply=False, log=lambda line: None)
     assert bridge.calls[0][1]["template_path"] == "blank.SchDoc"
+
+
+def test_sheets_without_a_template_sends_no_template_path(tmp_path, monkeypatch):
+    # SHEET-FLOW2: no --template means Altium creates each new page itself (new-document route), so no
+    # template_path key is sent at all (a JSON null or "" is not a path).
+    monkeypatch.chdir(tmp_path)
+    bridge = RecordingBridge({"schematic.sheet_book.plan": {"plan_hash": "sha256:p", "empty": True, "plan": {"operations": [], "blockers": []}}})
+    etch_ops.sheets(bridge, NoStage(), "C:\\w\\in\\book.json", project="C:\\w\\p\\Book.PrjPcb", target="Top.SchDoc",
+                    library="C:\\l\\x.SchLib", library_hashes="C:\\l\\h.json", template=None,
+                    apply=False, log=lambda line: None)
+    assert "template_path" not in bridge.calls[0][1]
+
+
+def test_sheet_book_without_a_template_takes_altiums_new_document_route():
+    native = Path(__file__).resolve().parents[1] / "native" / "managed-plugin" / "src" / "Etch.Plugin"
+    book = (native / "SheetDrawingBookActions.cs").read_text(encoding="utf-8")
+    scaffold = (native / "ProjectScaffoldActions.cs").read_text(encoding="utf-8")
+    # The plan no longer refuses a new book or child sheet without a template.
+    assert '"TEMPLATE_REQUIRED"' not in book
+    # New child sheets without a template: Altium's own new SchDoc (OpenNewDocument + native save-as).
+    blank = scaffold[scaffold.index("internal static void CreateBlankSchDoc("):]
+    blank = blank[:blank.index("internal static object Plan(")]
+    assert "string? templatePath" in blank and 'CreateNativeDocument(client, "SCH", "SCH", output)' in blank
