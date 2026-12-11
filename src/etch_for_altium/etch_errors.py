@@ -212,6 +212,11 @@ CODES: dict[str, Entry] = {
     # WIDTH-CCC-WARN1 (H213): a warning in etch design compile and etch board apply (warnings[]), never an error
     "RULE_WIDTH_CCC_DEFAULT": (False, None, "warning only: a scoped Width rule leaves check_connected_copper at "
                                "the default while a competing Width rule sets it false; set it explicitly"),
+    # BATCH-FIX5B: Room(margin=...) in etch design compile; the first is a finding, the second a warning (warnings[])
+    "ROOM_MEMBER_GEOMETRY_UNKNOWN": (False, None, "a margin= room needs a Place and a library Footprint with pads for "
+                                     "every member; add them or give rect=/polygon="),
+    "ROOM_TIGHTER_THAN_MEMBERS": (False, None, "warning only: member pads reach outside a hand rect=/polygon= room; "
+                                  "widen it or use margin="),
     # RULE-PRIORITY1: pcb.rules.apply priorities (1 = highest, per kind; AD26 has no priority setter, the writer re-adds)
     "RULE_PRIORITY_INVALID": (False, "describe", "A rule priority is outside 1..rules of its kind, repeated, or names "
                               "an unknown rule; give distinct priorities within the kind"),

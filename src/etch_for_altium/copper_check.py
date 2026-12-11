@@ -519,25 +519,29 @@ def _layer_key(layer, layers, ids=None):
 
 
 def _widths(by_net, rule_set, layers=(), ids=None):
-    """Width rows: each track/arc judged by the highest-priority matching Width rule, against the value for its
-    layer (<LAYER>_MINWIDTH/_MAXWIDTH) when the rule stores one, else MINLIMIT/MAXLIMIT."""
+    """Width rows: each track/arc judged by the highest-priority Width rule whose scope holds for its whole box
+    (InRegion: the region contains it), plus every higher InRegion rule whose edge it crosses, against the value
+    for its layer (<LAYER>_MINWIDTH/_MAXWIDTH) when the rule stores one, else MINLIMIT/MAXLIMIT."""
     rows = []
     for net, members in sorted(by_net.items()):
         for k, m in enumerate(members):
             kind = m.get("kind")
             if kind not in ("track", "arc"):
                 continue
-            r = rule_set.pick("Width", {"net": net, "kind": kind, "layers": frozenset((m["layer"],)), "component": None})
-            if r is None:
-                continue
             w = m["width_nm"]
             if kind == "track":
                 (x1, y1), (x2, y2) = m["start_nm"], m["end_nm"]; at = ((x1 + x2) / 2, (y1 + y2) / 2)
+                pts = [(x1, y1), (x2, y2)]
             else:
                 pts = _arc_points(m); at = pts[len(pts) // 2]
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            box = (min(xs) - w / 2, min(ys) - w / 2, max(xs) + w / 2, max(ys) + w / 2)
+            picked = rule_set.pick_width({"net": net, "kind": kind, "layers": frozenset((m["layer"],)),
+                                          "component": None}, box)
             prefix = _layer_key(m["layer"], layers, ids)
-            for limit, summary, bad in (("min", "MINLIMIT", lambda lim: w < lim - WIDTH_TOL_NM),
-                                        ("max", "MAXLIMIT", lambda lim: w > lim + WIDTH_TOL_NM)):
+            for r, (limit, summary, bad) in [(r, c) for r in picked or () for c in (
+                    ("min", "MINLIMIT", lambda lim: w < lim - WIDTH_TOL_NM),
+                    ("max", "MAXLIMIT", lambda lim: w > lim + WIDTH_TOL_NM))]:
                 key = f"{prefix}_{limit.upper()}WIDTH" if prefix else summary
                 key = key if key in r.values else summary
                 if key in r.values and bad(r.nm(key)):

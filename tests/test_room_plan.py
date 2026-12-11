@@ -433,3 +433,34 @@ def test_apply_room_plan_arrange_refuses_a_member_moved_since_the_plan():
             "moves": [{"designator": "U1", "from": {"at_nm": [5, 5], "rotation_udeg": 0}, "to": {"at_nm": [105, 5], "rotation_udeg": 0}}]}
     with pytest.raises(ValueError, match="moved since the plan"):
         apply_room_plan(data, plan)
+
+
+def _create_aux(data):
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned", "rooms": [edit("AUX", "create", "AUX", (5, 0, 9, 9))],
+            "component_classes": [{"name": "AUX", "action": "create", "members": ["C1"]}]}
+    apply_room_plan(data, plan)
+    return next(row for row in data["classes"] if row["spec"]["name"] == "AUX")["altium"]["properties"]["native_member_kind"]
+
+
+def test_class_create_copies_the_member_kind_the_pull_resolved_by_name():
+    data = bundle()
+    data["classes"][0]["altium"]["properties"]["native_member_kind"] = 7  # whatever eClassMemberKind_Component reads back
+    assert _create_aux(data) == 7
+
+
+def test_class_create_without_a_donor_falls_back_to_the_sdk_constant_and_logs_it(caplog):
+    data = bundle()
+    data["classes"][0]["spec"]["class_kind"] = "net"
+    with caplog.at_level("WARNING", logger="etch_for_altium.room_edits"):
+        assert _create_aux(data) == 1
+    assert any("COMPONENT_MEMBER_KIND" in r.getMessage() for r in caplog.records)
+
+
+def test_class_create_refuses_donors_that_disagree_on_the_member_kind():
+    data = bundle()
+    other = copy.deepcopy(data["classes"][0])
+    other["address"], other["spec"]["name"] = "pcb/class/b", "SIG"
+    other["altium"]["properties"]["native_member_kind"] = 2
+    data["classes"].append(other)
+    with pytest.raises(ValueError, match="native_member_kind"):
+        _create_aux(data)
