@@ -614,7 +614,18 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
     ``lock`` (a ``<name>.routes.lock.json`` path, ROUTE-DSL1B3) reuses each solved leg whose input fingerprint is
     unchanged and re-solves only the others; the reply then carries ``lock`` (resolved / reused / stale / dropped leg
     ids, counts, and old vs new points of every re-solved leg). ``frozen`` refuses a stale lock with
-    ``ROUTE_LOCK_STALE`` instead of re-solving; ``relock`` re-solves every leg."""
+    ``ROUTE_LOCK_STALE`` instead of re-solving; ``relock`` re-solves every leg.
+
+    Input copper (ROUTE-DSL1B5): the copper of every net that has an ``.auto()`` leg is dropped from the field for
+    ALL paths, because this run solves those nets again; the reply replaces their copper, so the caller applies it
+    as a replacement of those nets. Copper of every other net stays an obstacle and is never returned.
+
+    Verify (ROUTE-VERIFY1): whenever ``context`` is given (hand-only sources too), every emitted member of path n is
+    judged against pads, keepouts, kept input copper and the paths before n that were not refused, with the exact
+    clearance of the copper check (a via on all layers). A path that clashes is refused whole: its copper is left out
+    and ``reply["refused"]`` lists ``{code, edge, net, path, member, object, gap_nm, required_nm}`` with code
+    ``ROUTE_VERIFY_SHORT`` (copper touches) or ``ROUTE_VERIFY_CLEARANCE``, plus a note. The key is absent when
+    nothing is refused."""
     ctx, notes = _Ctx(placement), []
     locker = None
     modes = [p.mode or routes.modes.get(p.net) or routes.mode for p in routes.paths]

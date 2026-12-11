@@ -60,6 +60,11 @@ CODES: dict[str, Entry] = {
     "ROUTE_MODE": (False, None, "the resolver mode is walkaround (default) or shove; fix the mode= / modes= value"),
     "ROUTE_SHOVE_LIMIT": (False, None, "shove_limits takes max_routes (int >= 0), max_displacement (a length) and "
                           "max_depth (int 1..8); fix the value"),
+    # route DSL verify pass (ROUTE-VERIFY1): reply["refused"] rows, not raised
+    "ROUTE_VERIFY_SHORT": (False, None, "a compiled path touches foreign copper and was left out (reply refused); "
+                           "add a waypoint, a via or a fixed leg, or move parts"),
+    "ROUTE_VERIFY_CLEARANCE": (False, None, "a compiled path breaks the clearance to foreign copper and was left out "
+                               "(reply refused); add a waypoint or move parts"),
     "ROUTE_SHOVE_PAIR": (False, None, "pairs takes DiffPair objects or 2-tuples of two different net names, each net "
                          "in one pair; fix the pairs= value"),
     "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
