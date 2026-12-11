@@ -4837,12 +4837,12 @@ PCB footprints: without an open, compiled project a schematic selection reports
 
 The read actions of C6 (`pcb.query`, `sch.query`, `altium.selection.get`, `design.show`
 targets, `pcb.geometry.distance` locators) return one record format, built only by
-`ObjectRecords` (schema `org.etch.object-record` 1.2.0): `document` (`pcb`/`sch`),
+`ObjectRecords` (schema `org.etch.object-record` 1.3.0): `document` (`pcb`/`sch`),
 `kind` (lower-case, hyphenated: `component`, `pad`, `track`, `board-cutout`, `board-region` (the board's own planning region / outline-sized phantom, never a cutout), `room`,
 `pin`, `net-label`, …), native `object_id`, `unique_id`, `designator` (a component's
 own source designator), `physical_designator` (1.1.0, PCB components only: the annotated
 Name text, e.g. `R1_CH1` in a multi-channel design; not in the fingerprint), `owner` `{kind, designator, unique_id, physical_designator}` for children (`designator` is the owner's source designator, the same on every channel; `physical_designator` (1.2.0, PCB only) is its annotated Name text), `pad` (pad or pin number),
-`net`, `layer` (PCB), `bounds_mm` `[x1,y1,x2,y2]` (null when an object has no bounds,
+`net`, `layer` (PCB), `name` (1.3.0, PCB polygons, regions and rooms: Altium's own object name, null when unnamed; not in the fingerprint), `bounds_mm` `[x1,y1,x2,y2]` (null when an object has no bounds,
 never zeros), `mapping` (schematic only) and `unavailable_fields`. The `locator`
 `{document_path, document_sha256, identity, unique_id, guid, dimension_guid,
 fingerprint_sha256}` says how a later action finds the object again: `unique_id` for all

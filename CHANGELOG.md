@@ -37,6 +37,13 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- Object records (BATCH-FIX8D): the polygon `name` lookup compared with `ePolygonObject`, which AD26's
+  `PCB.TObjectId` does not have (`ePolyObject`); the surface probe then refused `pcb.query`, `design.show` and
+  `altium.selection.get` (`enum-member-missing`). A guard test now scans every plugin source for the wrong name.
+- Route DSL pair shove (BATCH-FIX8): a blocked pair refusal names exactly one blocker, the push-side one
+  (`blocked by N3 track 0`); the resolver's own `blocked by` text (board outline, straight-leg hit) is dropped.
+- `pcb.query` records (BATCH-FIX8): polygons, regions and rooms carry Altium's own object name as `name`
+  (`org.etch.object-record` 1.3.0); the name is not in the fingerprint, so 1.2.0 locators still resolve.
 - `pcb.routing.context` no longer fails `READ_ONLY_INSPECTION_MUTATED_FILE` on a freshly opened PcbDoc: its in-memory
   connectivity refresh (`ConnectivelyValidateNets`) sets Altium's modified flag, and the action now joins the read
   actions whose flag is cleared when the file hash and design fingerprint are unchanged. When the guard cannot clear

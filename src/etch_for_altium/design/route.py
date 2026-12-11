@@ -24,6 +24,7 @@ import copy
 import hashlib
 import json
 import math
+import re
 from typing import Any, Iterable
 
 from ..copper_ir import net_resource, summary
@@ -44,6 +45,8 @@ MAX_DEPTH = 8  # the deepest shove chain shove_limits may ask for (ROUTE-DSL1D-C
 SPRING_PIECE_NM, SPRING_PAD_NM = 250_000, 1_000_000
 # a pair member counts as coupled to the other where it lies within PAIR_TOL_NM of the other offset by the gap
 PAIR_TOL_NM = 10_000
+# solve_leg's own blocker text inside a pair refusal ("; blocked by X (the straight leg hits Y)"), BATCH-FIX8
+_PAIR_OWN_BLOCKER = re.compile(r"; blocked by [^;]*")
 NM = 1_000_000
 
 
@@ -999,13 +1002,15 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
             except (DesignError, _OverLimit) as e:
                 lab = pair_state["block"]
                 text = str(e).split("\n")[0]
-                if not lab or f"blocked by {lab}" in text:
+                if not lab:
                     raise
+                # name only the push-side blocker: drop solve_leg's own "blocked by" (and straight-leg) text
+                text = f"{_PAIR_OWN_BLOCKER.sub('', text)}; blocked by {lab}"
                 if isinstance(e, _OverLimit):
-                    e.args = (f"{text}; blocked by {lab}",)
+                    e.args = (text,)
                     raise
                 text = text[len(e.code) + 2:] if text.startswith(f"{e.code}: ") else text
-                raise DesignError(e.code, f"{text}; blocked by {lab}") from e
+                raise DesignError(e.code, text) from e
 
         def move_pair_in(h: int, h2: int, name: str, depth: int, old: dict[int, tuple[Any, Any, Any]],
                          movable: set[int], head_id: str) -> dict[int, set[int]]:
