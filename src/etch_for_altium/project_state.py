@@ -18,7 +18,8 @@ from .design_merkle import qualified_hash
 SCHEMA = "org.etch.project-state"
 VERSION = "1.0.0"
 # Kinds whose ownership is stored in the state file only (no "etch:" UniqueID marker is written for them).
-STATE_BACKED = frozenset({"layer-stack", "room"})
+# A polygon (pour, POUR-WRITE1C / H210 P2) is keyed by its address; its row is the fingerprint (name + last-applied hash).
+STATE_BACKED = frozenset({"layer-stack", "polygon", "room"})
 STATE_DIRECTORY = ".etch"
 STATE_FILE = "state.json"
 
@@ -102,6 +103,7 @@ def overlay(observed: dict[str, dict[str, Any]], state: dict[str, Any]) -> tuple
     apply can refuse until `state_import` wrote its row. Returns (index, imported addresses).
     """
     rows = {row["address"]: row for row in state.get("resources", [])}
+    pours = bind_polygons(observed, rows)
     index: dict[str, dict[str, Any]] = {}
     imported: list[str] = []
     for address, resource in observed.items():
@@ -109,7 +111,7 @@ def overlay(observed: dict[str, dict[str, Any]], state: dict[str, Any]) -> tuple
         if kind not in STATE_BACKED:
             index[address] = resource
             continue
-        row = rows.get(address)
+        row = rows.get(pours[address]) if address in pours else None if kind == "polygon" else rows.get(address)
         if row is not None and (row.get("native_id") is None or row.get("native_id") == native_id(resource)):
             if resource.get("ownership") != "managed":
                 resource = deepcopy(resource)
@@ -120,11 +122,71 @@ def overlay(observed: dict[str, dict[str, Any]], state: dict[str, Any]) -> tuple
     return index, sorted(imported)
 
 
-def _row(resource: dict[str, Any]) -> dict[str, Any]:
+def polygon_fingerprint(resource: dict[str, Any]) -> str:
+    """A pour's identity (H165/H166, POUR-WRITE1E): net + layer + outline; never its name or address."""
+    spec = resource.get("spec") or {}
+    return qualified_hash({"net_address": spec.get("net_address"), "layer_id": spec.get("layer_id"), "boundary": spec.get("boundary")})
+
+
+def _row(resource: dict[str, Any], address: str | None = None) -> dict[str, Any]:
     spec = resource.get("spec") or {}
     name = spec.get("name") if isinstance(spec.get("name"), str) else None
-    return {"address": resource["address"], "resource_type": resource["resource_type"], "ownership": "managed",
-            "native_id": native_id(resource), "name": name, "last_applied_hash": qualified_hash(resource)}
+    row = {"address": address or resource["address"], "resource_type": resource["resource_type"], "ownership": "managed",
+           "native_id": native_id(resource), "name": name, "last_applied_hash": qualified_hash(resource)}
+    if resource["resource_type"] == "polygon":
+        row["fingerprint"] = polygon_fingerprint(resource)
+    return row
+
+
+def _pour_order(index: dict[str, dict[str, Any]]) -> dict[str, int]:
+    managers = [r for r in index.values() if r.get("resource_type") == "polygon-manager"]
+    return {a: i for i, a in enumerate((managers[0].get("spec") or {}).get("order") or [])} if managers else {}
+
+
+def bind_polygons(observed: dict[str, dict[str, Any]], rows: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """Observed polygon address -> state row address (H215/H220, POUR-WRITE1G): by fingerprint first (equal
+    fingerprints pair up in pour order with the rows in address order), then by address. A polygon held by one row
+    is never taken by another. The pull stays a pure board read; plan (overlay), ownership, removal and
+    after_apply all bind through this one step (C# twin ProjectStateCore.BindPolygons)."""
+    order = _pour_order(observed)
+    polygons = sorted((a for a, r in observed.items() if r.get("resource_type") == "polygon"),
+                      key=lambda a: (order.get(a, len(order)), a))
+    free = sorted(a for a, r in rows.items() if r.get("resource_type") == "polygon")
+    bound: dict[str, str] = {}
+    for address in polygons:
+        fingerprint = polygon_fingerprint(observed[address])
+        match = next((a for a in free if rows[a].get("fingerprint") == fingerprint), None)
+        if match is not None:
+            bound[address] = match
+            free.remove(match)
+    for address in polygons:
+        if address not in bound and address in free:
+            bound[address] = address
+            free.remove(address)
+    return bound
+
+
+def _bind_pours(plan: dict[str, Any], after: dict[str, dict[str, Any]], desired: dict[str, dict[str, Any]],
+                held: set[str]) -> dict[str, dict[str, Any]]:
+    """Declared pour address -> read-back polygon, matched by fingerprint; equal fingerprints pair up in pour order
+    (desired order with read-back order). Read-back polygons other state rows hold are never taken."""
+    wanted: dict[str, list[str]] = {}
+    for operation in plan.get("operations") or []:
+        address = operation.get("address")
+        source = desired.get(address)
+        if operation.get("action") != "delete" and source is not None and source.get("resource_type") == "polygon":
+            wanted.setdefault(polygon_fingerprint(source), []).append(address)
+    found: dict[str, list[str]] = {}
+    for address, resource in after.items():
+        if resource.get("resource_type") == "polygon" and address not in held:
+            found.setdefault(polygon_fingerprint(resource), []).append(address)
+    want_order, found_order = _pour_order(desired), _pour_order(after)
+    bound: dict[str, dict[str, Any]] = {}
+    for fingerprint, addresses in wanted.items():
+        mine = sorted(addresses, key=lambda a: (want_order.get(a, len(want_order)), a))
+        theirs = sorted(found.get(fingerprint, []), key=lambda a: (found_order.get(a, len(found_order)), a))
+        bound.update({a: after[b] for a, b in zip(mine, theirs)})
+    return bound
 
 
 def imported(state: dict[str, Any], observed: dict[str, dict[str, Any]], addresses: list[str]) -> dict[str, Any]:
@@ -138,15 +200,37 @@ def imported(state: dict[str, Any], observed: dict[str, dict[str, Any]], address
     return result
 
 
-def after_apply(state: dict[str, Any], plan: dict[str, Any], after: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def after_apply(state: dict[str, Any], plan: dict[str, Any], after: dict[str, dict[str, Any]],
+                desired: dict[str, dict[str, Any]] | None = None,
+                before: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The state after an apply: every applied operation of a state-backed kind gets a managed row from the
-    read-back resource (native id and name as found after save/reopen); plan imports are written too."""
+    read-back resource (native id and name as found after save/reopen); plan imports are written too.
+    With the desired index, a pour (polygon) binds its read-back by fingerprint, never by name or address (POUR-WRITE1E).
+    With the pre-apply observed index (``before``), a pour operation on an observed polygon writes or drops the state
+    row that polygon was bound to (bind_polygons), so an update refreshes the row's fingerprint in place and a removal
+    drops it (POUR-WRITE1G)."""
     result = deepcopy(state)
     rows = {row["address"]: row for row in result["resources"]}
+    target = bind_polygons(before, rows) if before is not None else {}
     changed = False
+    pours = None
+    if desired is not None:
+        planned = {target.get(op.get("address"), op.get("address")) for op in plan.get("operations") or []}
+        held = {a: r for a, r in rows.items() if r.get("resource_type") == "polygon" and a not in planned}
+        pours = _bind_pours(plan, after, desired, set(bind_polygons(after, held)))
     for operation in plan.get("operations") or []:
         address = operation.get("address")
         resource = after.get(address)
+        row_address = target.get(address, address)
+        if pours is not None and (desired.get(address) or {}).get("resource_type") == "polygon" and operation.get("action") != "delete":
+            if address in pours:
+                rows[row_address] = _row(pours[address], row_address)
+                changed = True
+            continue
+        if operation.get("action") == "delete" and resource is None and row_address in rows:
+            del rows[row_address]  # an owned resource the apply removed leaves the state with it
+            changed = True
+            continue
         if resource is None or resource.get("resource_type") not in STATE_BACKED:
             continue
         rows[address] = _row(resource)
@@ -159,3 +243,13 @@ def after_apply(state: dict[str, Any], plan: dict[str, Any], after: dict[str, di
         result["resources"] = sorted(rows.values(), key=lambda row: row["address"])
         result["serial"] = state.get("serial", 0) + 1
     return result
+
+
+def owned(state: dict[str, Any] | None, resource_type: str) -> set[str]:
+    """Addresses of the managed rows of one state-backed kind (the resources an apply may remove)."""
+    return {row["address"] for row in (state or {}).get("resources", []) if row.get("resource_type") == resource_type}
+
+
+def rows(state: dict[str, Any] | None, resource_type: str) -> dict[str, dict[str, Any]]:
+    """The managed rows of one state-backed kind by address (the input of bind_polygons)."""
+    return {row["address"]: row for row in (state or {}).get("resources", []) if row.get("resource_type") == resource_type}

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from etch_for_altium import project_state
-from etch_for_altium.design_merkle import build_bundle, read_collections
+from etch_for_altium.design_merkle import VERSION as MIRROR_VERSION, build_bundle, read_collections
 from etch_for_altium.design_plan import build_pcb_plan, converged_after_create
 from etch_for_altium.pcb_mirror import _mint, project
 from providerdata_cli import LAZY_CLI
@@ -235,3 +235,143 @@ def test_b12_serial_must_be_a_non_negative_json_integer(serial, use_cli: bool, t
                              "--observed-manifest", missing, "--observed-objects", missing, "--output", tmp_path / "out.json"],
                             capture_output=True, text=True)
     assert result.returncode != 0 and "PROJECT_STATE_INVALID" in result.stderr
+
+
+# POUR-WRITE1C (H210 P2): pour ownership lives in the state file (no "etch:" marker, the row is the fingerprint).
+def _polygon(address: str, ownership: str = "observe", name: str = "GND_BOTTOM") -> dict:
+    return {"address": address, "resource_type": "polygon", "ownership": ownership,
+            "spec": {"name": name, "layer_name": "Bottom Layer"}, "altium": {"properties": {}}}
+
+
+def test_pour_write1c_polygon_is_state_backed_and_apply_records_its_row():
+    assert "polygon" in project_state.STATE_BACKED
+    poly = _polygon("pcb/polygon/gnd")
+    plan = {"operations": [{"address": poly["address"], "action": "create"}]}
+    state = project_state.after_apply(project_state.empty_state(), plan, {poly["address"]: poly})
+    project_state.validate(state)
+    (row,) = state["resources"]
+    assert (row["address"], row["resource_type"], row["name"], row["native_id"]) == (poly["address"], "polygon", "GND_BOTTOM", None)
+    assert row["last_applied_hash"].startswith("sha256:") and state["serial"] == 1
+    assert "etch:" not in json.dumps(state)
+    # rerun: nothing applied, the state does not move
+    assert project_state.after_apply(state, {"operations": []}, {poly["address"]: poly}) == state
+
+
+def test_pour_write1c_owned_vs_unowned_polygons_and_import_of_marker_pours():
+    owned, hand, legacy = _polygon("pcb/polygon/gnd"), _polygon("pcb/polygon/hand", name="HAND"), _polygon("pcb/polygon/old", "managed", "OLD")
+    state = project_state.after_apply(project_state.empty_state(), {"operations": [{"address": owned["address"]}]}, {owned["address"]: owned})
+    index, imported = project_state.overlay({p["address"]: p for p in (owned, hand, legacy)}, state)
+    assert index[owned["address"]]["ownership"] == "managed" and index[hand["address"]]["ownership"] == "observe"
+    assert imported == [legacy["address"]]
+    migrated = project_state.imported(state, index, imported)
+    assert [r["address"] for r in migrated["resources"]] == sorted([owned["address"], legacy["address"]])
+    assert project_state.owned(migrated, "polygon") == {owned["address"], legacy["address"]}
+
+
+def test_pour_write1c_a_deleted_owned_pour_drops_its_state_row():
+    owned = _polygon("pcb/polygon/gnd")
+    state = project_state.after_apply(project_state.empty_state(), {"operations": [{"address": owned["address"]}]}, {owned["address"]: owned})
+    after = project_state.after_apply(state, {"operations": [{"address": owned["address"], "action": "delete"}]}, {})
+    assert after["resources"] == [] and after["serial"] == state["serial"] + 1
+    project_state.validate(after)
+
+
+# POUR-WRITE1E (Flag 3 ruling, H165/H166): after_apply binds a created or adopted pour to its state row by fingerprint
+# (net + layer + outline, plus pour order), never by a pulled name or a re-derived address.
+def _pour(address: str, name: str, boundary: list, net: str = "pcb/net/gnd", layer_id: int = 32) -> dict:
+    return {"address": address, "resource_type": "polygon", "ownership": "observe",
+            "spec": {"name": name, "layer_id": layer_id, "layer_name": "Bottom Layer", "net_address": net, "boundary": boundary},
+            "altium": {"properties": {}}}
+
+
+def _manager(order: list[str]) -> dict:
+    return {"address": "pcb/polygon-manager/main", "resource_type": "polygon-manager", "ownership": "managed",
+            "spec": {"order": order, "shelved_polygon_addresses": []}, "altium": {"properties": {}}}
+
+
+_BOX_A = [{"x": 0, "y": 0}, {"x": 10, "y": 0}, {"x": 10, "y": 10}]
+_BOX_B = [{"x": 20, "y": 0}, {"x": 30, "y": 0}, {"x": 30, "y": 10}]
+
+
+def _index(*resources: dict) -> dict:
+    return {r["address"]: r for r in resources}
+
+
+def test_pour_write1e_a_renamed_readback_still_binds_the_same_row_by_fingerprint():
+    declared = _pour("pcb/polygon/decl", "GND_POUR", _BOX_A)
+    renamed = _pour("pcb/polygon/minted", "Polygon 7", _BOX_A)  # readback under another name and address
+    plan = {"operations": [{"address": declared["address"], "action": "create"}]}
+    state = project_state.after_apply(project_state.empty_state(), plan, _index(renamed, _manager([renamed["address"]])),
+                                      desired=_index(declared, _manager([declared["address"]])))
+    (row,) = state["resources"]
+    assert (row["address"], row["name"]) == (declared["address"], "Polygon 7")
+    assert row["fingerprint"] == project_state.polygon_fingerprint(renamed) == project_state.polygon_fingerprint(declared)
+    project_state.validate(state)
+
+
+def test_pour_write1e_two_pours_on_one_net_and_layer_keep_distinct_rows():
+    d1, d2 = _pour("pcb/polygon/d1", "GND_A", _BOX_A), _pour("pcb/polygon/d2", "GND_B", _BOX_B)
+    # the readback swaps the names: a name bind would cross the rows, the fingerprint does not
+    r1, r2 = _pour("pcb/polygon/r1", "GND_B", _BOX_A), _pour("pcb/polygon/r2", "GND_A", _BOX_B)
+    plan = {"operations": [{"address": a, "action": "create"} for a in (d1["address"], d2["address"])]}
+    state = project_state.after_apply(project_state.empty_state(), plan, _index(r1, r2), desired=_index(d1, d2))
+    rows = {row["address"]: row for row in state["resources"]}
+    assert rows[d1["address"]]["fingerprint"] == project_state.polygon_fingerprint(d1)
+    assert rows[d2["address"]]["fingerprint"] == project_state.polygon_fingerprint(d2)
+    assert rows[d1["address"]]["fingerprint"] != rows[d2["address"]]["fingerprint"]
+
+
+def test_pour_write1e_equal_fingerprints_bind_by_pour_order_and_an_address_alone_never_binds():
+    d1, d2 = _pour("pcb/polygon/d1", "A", _BOX_A), _pour("pcb/polygon/d2", "B", _BOX_A)
+    r1, r2 = _pour("pcb/polygon/r1", "X", _BOX_A), _pour("pcb/polygon/r2", "Y", _BOX_A)
+    plan = {"operations": [{"address": a, "action": "create"} for a in (d2["address"], d1["address"])]}
+    state = project_state.after_apply(project_state.empty_state(), plan, _index(r2, r1, _manager([r2["address"], r1["address"]])),
+                                      desired=_index(d1, d2, _manager([d1["address"], d2["address"]])))
+    assert {row["address"]: row["name"] for row in state["resources"]} == {d1["address"]: "Y", d2["address"]: "X"}
+    # a readback at the declared address with another outline is not the pour: no row
+    moved = _pour(d1["address"], "A", _BOX_B)
+    none = project_state.after_apply(project_state.empty_state(), {"operations": [{"address": d1["address"], "action": "create"}]},
+                                     _index(moved), desired=_index(d1))
+    assert none["resources"] == []
+
+
+# POUR-WRITE1F (1E Flag 3): the C# twin (ProviderDataCli project-state-after-apply --desired-*) writes the same
+# polygon rows (address, name, fingerprint, hash) as the Python twin for every fingerprint-bind case above.
+def _pour_bundle(tmp: Path, tag: str, index: dict) -> Path:
+    out = tmp / tag
+    source = project(_board())["bundle_input"]
+    source["collections"] = {"polygons": [{"schema": "org.etch.pcb-resource", "version": MIRROR_VERSION, **row} for row in index.values()]}
+    build_bundle(source, out)
+    return out
+
+
+_D1, _D2 = _pour("pcb/polygon/d1", "A", _BOX_A), _pour("pcb/polygon/d2", "B", _BOX_A)
+_PARITY_CASES = {
+    "renamed": ([_pour("pcb/polygon/decl", "GND_POUR", _BOX_A), _manager(["pcb/polygon/decl"])],
+                [_pour("pcb/polygon/minted", "Polygon 7", _BOX_A), _manager(["pcb/polygon/minted"])], ["pcb/polygon/decl"]),
+    "distinct": ([_pour("pcb/polygon/d1", "GND_A", _BOX_A), _pour("pcb/polygon/d2", "GND_B", _BOX_B)],
+                 [_pour("pcb/polygon/r1", "GND_B", _BOX_A), _pour("pcb/polygon/r2", "GND_A", _BOX_B)],
+                 ["pcb/polygon/d1", "pcb/polygon/d2"]),
+    "order": ([_D1, _D2, _manager([_D1["address"], _D2["address"]])],
+              [_pour("pcb/polygon/r2", "Y", _BOX_A), _pour("pcb/polygon/r1", "X", _BOX_A),
+               _manager(["pcb/polygon/r2", "pcb/polygon/r1"])], ["pcb/polygon/d2", "pcb/polygon/d1"]),
+    "no-bind": ([_D1], [_pour(_D1["address"], "A", _BOX_B)], [_D1["address"]]),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_PARITY_CASES))
+def test_pour_write1f_csharp_twin_writes_the_same_fingerprint_rows_as_python(case: str, tmp_path: Path):
+    desired_rows, after_rows, created = _PARITY_CASES[case]
+    desired, after = _pour_bundle(tmp_path, "desired", _index(*desired_rows)), _pour_bundle(tmp_path, "after", _index(*after_rows))
+    plan = {"operations": [{"address": a, "action": "create"} for a in created]}
+    python = project_state.after_apply(project_state.empty_state(), plan, StateTwin.index(after), desired=StateTwin.index(desired))
+    state_path, plan_path, out = tmp_path / "state.json", tmp_path / "plan.json", tmp_path / "state-after.json"
+    state_path.write_text(project_state.canonical(project_state.empty_state()))
+    plan_path.write_text(json.dumps(plan))
+    StateTwin(tmp_path, True)._cli("project-state-after-apply", "--state", state_path, "--plan", plan_path,
+                                   "--observed-manifest", after / "manifest.json", "--observed-objects", after,
+                                   "--desired-manifest", desired / "manifest.json", "--desired-objects", desired, "--output", out)
+    csharp = project_state.validate(json.loads(out.read_text()))
+    assert csharp["resources"] == python["resources"]
+    assert csharp == python
+    assert (case == "no-bind") == (python["resources"] == [])
