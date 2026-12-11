@@ -804,6 +804,21 @@ Case("stackup_length_height_matches_on_native_grid", () =>
     && !StackupTopologyPlan.LengthMatches(15210, 15199, StNative)
     && StackupTopologyPlan.LengthMatches(200000, 200000, StNative));
 
+// BATCH-FIX12 S1: ResolveProject never takes Altium's "Free Documents" pseudo-project and refuses a misnamed project field.
+Case("project_lookup_free_documents_is_not_a_project", () =>
+    !ProjectLookupCore.IsProjectFile(@"C:\WINDOWS\system32\Free Documents")
+    && !ProjectLookupCore.IsProjectFile("Free Documents") && !ProjectLookupCore.IsProjectFile(null) && !ProjectLookupCore.IsProjectFile(""));
+Case("project_lookup_project_files_accepted", () =>
+    ProjectLookupCore.IsProjectFile(@"C:\Etch\work\Bench1R.PrjPcb") && ProjectLookupCore.IsProjectFile(@"C:\w\h.PrjHar")
+    && ProjectLookupCore.IsProjectFile(@"C:\w\m.prjmbd") && !ProjectLookupCore.IsProjectFile(@"C:\w\a.SchDoc")
+    && !ProjectLookupCore.IsProjectFile(@"C:\w\a.Prj"));
+Case("project_lookup_misnamed_project_field_named", () =>
+    ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":\"C:/w/a.PrjPcb\"}").RootElement) == "project"
+    && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":\"a\",\"project_path\":\"b\"}").RootElement) is null
+    && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":true,\"project_path\":\"b\"}").RootElement) is null
+    && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":false}").RootElement) is null
+    && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{}").RootElement) is null);
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
 
