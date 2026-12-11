@@ -19,6 +19,13 @@ which always share one version number.
   `design compile -o` takes a file, not a directory (CLI-REFERENCE "Usage notes").
 
 ### Added
+- Pours from source: `Board.pours()` returns `Pour("GND_BOTTOM", net="GND", layer="Bottom Layer",
+  outline=board_margin("0.5mm"), order=1)` rows; `etch design compile` checks them against the stackup (signal
+  layers) and the netlist and writes `<board>.pours.json` (`org.etch.pcb-pour-plan`). `etch board place --pours`
+  (MCP `etch_board` `mode=place` `pours`) binds it to the pulled board by address, then name: create, update or
+  no change, plus the `polygon-manager` order. New codes POUR_INVALID, POUR_DUPLICATE, POUR_ORDER_INVALID,
+  POUR_NET_UNKNOWN, POUR_LAYER_INVALID, POUR_OUTLINE_UNKNOWN, POUR_MARGIN_TOO_LARGE, POUR_OUTSIDE_OUTLINE,
+  POUR_AMBIGUOUS, POUR_PLAN_INVALID (docs/ERROR-CODES.md).
 - Route DSL shove (`mode="shove"`): springback (a displaced route keeps its original leg outside the blocked span,
   `springback` in the record), propagation depth > 1 (`shove_limits={"max_depth": 1..8}`, `depth` per displaced
   route) and an offline DRC subset after each shove (clearance + width rule bounds, `drc` in the record; a
@@ -214,6 +221,13 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch design compile` checks the nets the header names again: the check read a key the IR does not have and
+  never ran. A rule scope `InNet('...')`, net class member, diff pair net or plane net missing from the netlist is
+  `HEADER_NET_UNKNOWN` with the source line of each header item (BATCH-FIX2).
+- `etch design compile` refuses a Symbol with more than one current footprint model (`model_type` PCBLIB,
+  `is_current` not False; the bundle form defaults it to True): `SYMBOL_CURRENT_MODEL_MULTIPLE` names the symbol
+  and models with the source line. Altium keeps one current model, so such a symbol drifted on apply
+  (BATCH-FIX3). The header net check now also has plane-net tests (H215).
 - Internal planes: `design.pcb.apply` (layer stack `plane_net_address`) and `pcb.planes.apply internal_planes` set
   only the layer's plane net; the split-plane region Altium derives on that layer kept its old net or none through
   save/reopen, so vias of the plane net reported NetAntennae. Both writers now give the region(s) the plane net (a
