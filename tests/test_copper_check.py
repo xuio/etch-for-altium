@@ -211,7 +211,7 @@ def test_truncation_and_out_file(tmp_path):
 def test_missing_and_bad_inputs(tmp_path):
     with pytest.raises(copper_check.CopperCheckError) as e:
         copper_check.check_files([str(tmp_path / "nope.json")])
-    assert e.value.code == "COPPER_CHECK_INPUT_NOT_FOUND"
+    assert e.value.code == "PATH_NOT_FOUND"
     bad = tmp_path / "bad.json"; bad.write_text("{")
     with pytest.raises(copper_check.CopperCheckError) as e:
         copper_check.check_files([str(bad)])
@@ -250,7 +250,7 @@ def test_cli_and_mcp_twin_share_reply_and_exit(tmp_path, capsys):
     assert "BARE_LENGTH" in "".join(capsys.readouterr())
     missing = str(tmp_path / "missing.json")
     refused = call(server, "etch_copper_check", {"copper": [missing], "context": [xp]})
-    assert refused.get("isError") and refused["value"]["error"]["code"] == "COPPER_CHECK_INPUT_NOT_FOUND"
+    assert refused.get("isError") and refused["value"]["error"]["code"] == "PATH_NOT_FOUND"
     assert etch_cli.main(["copper", "check", missing, "--context", xp]) == 2
     assert "PATH_NOT_FOUND" in "".join(capsys.readouterr())  # CLI input-path pre-check, as for digest/freemap
 

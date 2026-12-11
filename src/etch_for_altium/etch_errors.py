@@ -110,7 +110,7 @@ CODES: dict[str, Entry] = {
                                "directory); pass an absolute path"),
     # etch copper digest / freemap (DIGEST-1): offline board context, refused before any output
     # etch copper check (CHECK-1B): offline copper checker inputs
-    "COPPER_CHECK_INPUT_NOT_FOUND": (False, None, "no copper/context file at the path; pass the replies as written"),
+    # (HINTS-1: a missing copper/context/rules file is PATH_NOT_FOUND, as on the CLI; COPPER_CHECK_INPUT_NOT_FOUND is gone)
     "COPPER_CHECK_INPUT_INVALID": (False, None, "pass a pull-copper --members reply (or copper IR) and mm contexts; "
                                    "pair ends as NET=PAD_A,PAD_B"),
     # route feasibility report (ROUTE-FEAS1): ROUTE_FEAS_INPUT refuses bad input; the others are advisory row codes

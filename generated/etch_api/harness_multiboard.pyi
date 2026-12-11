@@ -8,11 +8,12 @@ from typing import Any, Literal
 # harness.apply  effect=write-design
 def harness_apply(
     *,
-    expected_sha256: str,
     operations: list[Any],
     path: str,
     allow_delete: bool = False,
     compare: bool = False,
+    expected_sha256: str = ...,
+    if_hash: str = ...,
 ) -> dict[str, Any]:
     """Create native signal-harness and harness-connector objects (entries on the left, right, top or bottom; side 0-3)..."""
 

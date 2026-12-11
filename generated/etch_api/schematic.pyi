@@ -136,11 +136,12 @@ def schematic_annotate_plan(
 # schematic.apply  effect=write-design
 def schematic_apply(
     *,
-    expected_sha256: str,
     operations: list[Any],
     path: str,
     allow_delete: bool = False,
     compare: bool = False,
+    expected_sha256: str = ...,
+    if_hash: str = ...,
 ) -> dict[str, Any]:
     """Backup-first SchDoc wire/bus/label/port/power/graphic/directive (No ERC, differential pair, parameter set, blanket..."""
 
@@ -396,11 +397,12 @@ def schematic_pin_swap_groups_inspect(*, path: str, stable_ids: list[str] = ...)
 # schematic.plan  effect=read
 def schematic_plan(
     *,
-    expected_sha256: str,
     operations: list[Any],
     path: str,
     allow_delete: bool = False,
     compare: bool = False,
+    expected_sha256: str = ...,
+    if_hash: str = ...,
 ) -> dict[str, Any]:
     """Hash-bound desired-state SchDoc primitive plan with stable-ID ownership and protected deletion; compare=true..."""
 
