@@ -62,10 +62,15 @@ internal sealed class ReadOnlyDocumentGuard
         var after = Hash(path);
         var modifiedAfter = document.GetModified();
         // Only Altium's flag changed (e.g. a connectivity refresh): restore it, nothing was saved or edited.
-        if (!InitiallyModified && modifiedAfter && ReadOnlyJobFlags.TryRestore(document, path, HashBefore, after, fingerprintBefore))
+        if (!InitiallyModified && modifiedAfter)
         {
-            modifiedAfter = false;
-            evidence["modified_flag_restored"] = true;
+            if (ReadOnlyJobFlags.TryRestore(document, path, HashBefore, after, fingerprintBefore, out var restoreRefusal))
+            {
+                modifiedAfter = false;
+                evidence["modified_flag_restored"] = true;
+            }
+            else
+                evidence["modified_flag_restore_refused"] = restoreRefusal;
         }
         var verdict = ReadOnlyGuardCore.Evaluate(InitiallyModified, modifiedAfter, HashBefore, after);
         if (verdict.Mutated)
