@@ -1808,7 +1808,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     sheets_p.add_argument("--target", default="Top.SchDoc", help="Top sheet of the book (name in the project folder or host path)")
     sheets_p.add_argument("--library", help="plan/apply: published SchLib the book binds to")
     sheets_p.add_argument("--library-hashes", help="plan/apply: library publication record the book binds to")
-    sheets_p.add_argument("--template", help="plan/apply: trusted SchDoc template for new sheets")
+    sheets_p.add_argument("--template", help="plan/apply: blank SchDoc for new sheets (default: Altium new document)")
     sheets_p.add_argument("--allow-warning", action="append", default=[], metavar="KIND",
                           help="apply: an Altium compile WARNING kind this book accepts (repeatable), for example "
                                "eError_NetsWithNoDrivingSource; the blocking error lists the kinds. Errors are never allowed")
@@ -2945,8 +2945,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     handler = etch_ops.sheets_keep if args.sheets_mode == "keep" else etch_ops.sheets_restore
                     _print(handler(bridge, stager, args.items, project=args.project, target=args.target))
                     return 0
-                if len(args.items) != 1 or not (args.library and args.library_hashes and args.template):
-                    parser.error("etch sheets plan|apply needs one book plus --library, --library-hashes and --template")
+                # --template is optional: without it Altium creates each new page itself (new-document route).
+                if len(args.items) != 1 or not (args.library and args.library_hashes):
+                    parser.error("etch sheets plan|apply needs one book plus --library and --library-hashes")
                 summary = etch_ops.sheets(bridge, stager, args.items[0], project=args.project, target=args.target,
                                           library=args.library, library_hashes=args.library_hashes,
                                           template=args.template, apply=args.sheets_mode == "apply",
@@ -3288,11 +3289,19 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.background:
                 if not args.no_recycle:
                     options = {**options, "recycle_after": True}
+                # A complete SchLib pull publishes the record a sheet book binds to, as the foreground local pull
+                # does: <library folder>\published\library-hashes.json keyed by the host library path (the job
+                # writes it on the host, so `etch sheets --library-hashes <that host path>` binds to it).
+                published = None
+                if args.path.lower().endswith(".schlib") and "publication_registry_path" not in options:
+                    published = ntpath.join(ntpath.dirname(args.path), "published", "library-hashes.json")
+                    options = {**options, "publication_registry_path": published, "publication_library_key": args.path}
                 job = bridge.submit("library.refresh", {
                     "path": args.path, "bundle_path": args.bundle, **options,
                 })
                 job_id = job.get("id")
                 value = {
+                    **({"library_hashes": published} if published else {}),
                     "status": "accepted",
                     "job_id": job_id,
                     "background": True,

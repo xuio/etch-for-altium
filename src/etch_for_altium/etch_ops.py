@@ -1868,7 +1868,7 @@ def _stage_input(stager: etch_daily.Stager, value: str, *, template_name: bool =
 
 
 def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, project: str, target: str,
-           library: str, library_hashes: str, template: str, apply: bool, log: Callable[[str], None],
+           library: str, library_hashes: str, template: str | None, apply: bool, log: Callable[[str], None],
            allow_warnings: list[str] | None = None) -> dict:
     """Plan (and with ``apply`` apply) an sch-layout sheet book into a project, then pull changes back.
 
@@ -1884,7 +1884,8 @@ def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, proje
     receipts = f"{directory.rsplit(chr(92), 1)[0]}\\.etch-sheets\\{native_project.rsplit(chr(92), 1)[-1].rsplit('.', 1)[0]}"
     params = {"plan_path": native_book, "target_path": target_path, "project_path": native_project,
               "library_path": _stage_input(stager, library), "library_hashes_path": _stage_input(stager, library_hashes),
-              "template_path": _stage_input(stager, template, template_name=True),
+              # No template: new pages are made by Altium itself (OpenNewDocument + save-as), as project.scaffold does.
+              **({"template_path": _stage_input(stager, template, template_name=True)} if template else {}),
               "plan_artifact_path": f"{receipts}\\{stem}.native-plan.json"}
     planned = bridge.call("schematic.sheet_book.plan", params)
     planned = planned.get("result", planned)

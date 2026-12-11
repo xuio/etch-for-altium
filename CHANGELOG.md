@@ -6,6 +6,12 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch sheets plan|apply`: `--template` is optional. Without it, new pages are created through Altium's
+  new-document route (as `project.scaffold` does); live on AD26 both pages get the 100 mil snap grid. The
+  single-sheet plan and the library actions still require a template.
+- `etch pull --background <host .SchLib>` writes the publication record
+  `<library folder>\published\library-hashes.json` on the host (reply `library_hashes`) like the foreground
+  local pull, so `etch sheets --library-hashes` can bind to a background pull.
 - `etch design compile` emits apply-ready board files next to the library bundles: `<board>.book.json` (sheet
   book from `Board.sheets()`, `Sheet.sheet_symbol`), `<board>.board.json` (board setup; rule scopes in Altium's
   stored mil form), `<board>.mcad.json` (outline + holes for `etch mcad import`), `<board>.pairs.json`

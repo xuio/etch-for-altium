@@ -675,3 +675,20 @@ def test_field_row_accepts_a_whole_document_change_path():
     # A converge result whose change path is "$" crashed the CLI after a successful apply (IndexError).
     row = etch_daily._field_row(etch_daily._change_parts("$"), None, {"implementations": []}, True)
     assert row.startswith("(whole): ")
+
+
+def test_background_schlib_pull_publishes_the_library_hashes_record(host, env, capsys):
+    # SHEET-FLOW2: the library.refresh job writes the same record as a foreground local SchLib pull, beside the
+    # host library (published\library-hashes.json, keyed by the host library path); sheets binds to it.
+    library = WORK + "\\Bench1.SchLib"
+    assert run(host, env, "pull", library, "--bundle", WORK + "\\b.json", "--background") == 0
+    params = [params for action, params in host.calls if action == "library.refresh"][-1]
+    assert params["publication_registry_path"] == WORK + "\\published\\library-hashes.json"
+    assert params["publication_library_key"] == library
+    assert json.loads(capsys.readouterr().out)["library_hashes"] == WORK + "\\published\\library-hashes.json"
+
+
+def test_background_pcblib_pull_publishes_nothing(host, env, capsys):
+    assert run(host, env, "pull", WORK + "\\lib.PcbLib", "--bundle", WORK + "\\b.json", "--background") == 0
+    params = [params for action, params in host.calls if action == "library.refresh"][-1]
+    assert "publication_registry_path" not in params
