@@ -27,8 +27,18 @@ def test_refusal_reasons():
 
 def test_restore_allowlist():
     actions = ["pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement", "pcb.routing.context",
-               "pcb.inspect", "schematic.inspect", "multiboard.inspect", None]
-    assert check(*({"kind": "restore_allowed", "action": a} for a in actions)) == [True, True, True, True, False, False, False, False]
+               "pcb.routing.quality", "pcb.inspect", "schematic.inspect", "multiboard.inspect", None]
+    assert check(*({"kind": "restore_allowed", "action": a} for a in actions)) == [True] * 5 + [False] * 4
+
+
+def test_restored_paths_merge_guard_and_job_restores_once():
+    a, b = "C:\\w\\a.PcbDoc", "C:\\w\\b.SchDoc"
+    assert check(
+        {"kind": "restored_paths", "guard": [], "report": None},
+        {"kind": "restored_paths", "guard": [a, a.upper()], "report": None},
+        {"kind": "restored_paths", "guard": [a], "report": {"restored": [b, a], "kept_modified": []}},
+        {"kind": "restored_paths", "guard": [], "report": {"restored": [], "kept_modified": [{"path": b, "reason": "file-hash-changed"}]}},
+    ) == [[], [a], [a, b], []]
 
 
 def test_quoted_path():
