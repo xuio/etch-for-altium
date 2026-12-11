@@ -90,6 +90,11 @@ CODES: dict[str, Entry] = {
     # etch copper fanout (SITE-1): refused before any planning
     "FANOUT_PART_UNKNOWN": (False, None, "pass a designator whose pads are in the context (pcb.routing.context)"),
     "FANOUT_CONTEXT_UNCOVERED": (False, None, "pull pcb.routing.context with a scope covering the named area (the part's nets or a region)"),
+    "FANOUT_RULES_CONFLICT": (False, None, "pass either a rules file or mask_sliver (the rules file sets the sliver)"),
+    "FANOUT_RULES_INVALID": (False, None, "pass a .RUL file written by pcb.rules.export"),
+    "FANOUT_RULE_SCOPE_UNSUPPORTED": (False, None, "a board Width rule scope outside the offline subset may match the site: simplify the scope or route the pin by hand"),
+    "FANOUT_RULE_SCOPE_STRADDLE": (False, None, "the stub crosses Width rule scopes whose limits do not overlap: widen one rule or move its region"),
+    "FANOUT_RULE_WIDTH": (False, None, "a stub width outside its board Width rule limits: fix the rule or the width option"),
     "FANOUT_PATTERN_INVALID": (False, None, "pattern: auto, dogbone, alternate or via-array (via-array: exposed pad only)"),
     "FANOUT_TENT_INVALID": (False, None, "tent: none, top, bottom, both or auto; ep_tent: none, top, bottom or both"),
     "FANOUT_SIDE_INVALID": (False, None, "side: W, E, S, N or EP"),

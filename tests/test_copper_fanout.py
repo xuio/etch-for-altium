@@ -5,8 +5,10 @@ import json
 
 import pytest
 
-from etch_for_altium import copper_check, copper_fanout
+from etch_for_altium import copper_check, copper_fanout, drc_rules
 from etch_for_altium.etch_lengths import LengthError
+
+from test_drc_rules import rec, rul
 
 COLS = ["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape"]
 RULES = {"clearance": {"columns": ["net", "gap", "rule"], "rows": [["GND", 0.15, "Clearance"]]},
@@ -387,3 +389,120 @@ def test_neck_never_below_min():
     bad = reply["refused"][0]
     assert {bad["net"], bad["against"].split(":")[0]} == {"VCC", "GND"}, bad
     assert reply["necks"] == [] and min(_stub_widths(reply, "VCC") + _stub_widths(reply, "GND")) >= 380_000
+
+
+# --- FANOUT-SCOPE1C: board Width rules (.RUL) judge each site (InRegion scope, per-layer keys, straddle) ---------
+
+def _mil(mm):
+    return f"{mm / 0.0254:.4f}"
+
+
+def _region(x1, y1, x2, y2):
+    return f"InRegion({_mil(x1)}, {_mil(y1)}, {_mil(x2)}, {_mil(y2)})"
+
+
+W_POWER = dict(priority=2, MINLIMIT="0.4mm", PREFEREDWIDTH="0.4mm", MAXLIMIT="1mm")
+W_ALL = rec("Width", "Width", priority=3, MINLIMIT="0.2mm", PREFEREDWIDTH="0.2mm", MAXLIMIT="1mm")
+SCOPE_NETS = ["GND", "", "", "VCC", "", "", "GND", "", "", "VCC", "", ""]  # N row: 37 GND, 40 VCC, 43 GND, 46 VCC
+
+
+def _rules_qfn():
+    """_power_qfn without the context width table: the .RUL Width rules decide."""
+    c = _power_qfn(SCOPE_NETS)
+    c["rules"] = dict(RULES)
+    return c
+
+
+def _power_rule(**keys):
+    return rec("Width", "WidthPower", "(InNet('VCC') Or InNet('GND'))", **{**W_POWER, **keys})
+
+
+def _widths(reply):
+    return {s["pin"]: (s["width_rule"], s["width_mm"]) for s in reply["sites"]}
+
+
+def test_rules_region_scope_picks_width_per_site(tmp_path):
+    """(a) Width_U1_GND = InNet('GND') And InRegion(N row + its vias, bare mil) p1 0.2/0.25/0.4 over WidthPower p2:
+    N-row GND sites 0.25, VCC 0.4, a W-side GND pin outside the region 0.4."""
+    c = _rules_qfn()
+    next(r for r in c["pads"]["rows"] if r[0] == "U2.6")[1] = "GND"
+    rs = drc_rules.load(rul(tmp_path, rec("Width", "Width_U1_GND", f"InNet('GND') And {_region(-3.0, 3.0, 3.0, 7.0)}",
+                                          MINLIMIT="0.2mm", PREFEREDWIDTH="0.25mm", MAXLIMIT="0.4mm"),
+                            _power_rule(), W_ALL))
+    reply = copper_fanout.plan([c], "U2", nets=["GND", "VCC"], rules=rs)
+    assert not reply["refused"], reply["refused"]
+    assert _widths(reply) == {"U2.37": ("Width_U1_GND", 0.25), "U2.43": ("Width_U1_GND", 0.25),
+                              "U2.40": ("WidthPower", 0.4), "U2.46": ("WidthPower", 0.4), "U2.6": ("WidthPower", 0.4)}
+    gnd = {m["width_nm"] for r in reply["resources"] if r["net"] == "GND" for m in r["members"]
+           if m["kind"] == "track" and m["start_nm"][1] > 3_000_000}
+    assert gnd and gnd <= {200_000, 250_000}, gnd
+    assert recheck(reply, c) == []
+
+
+def test_rules_mask_sliver_from_rules_and_conflicts(tmp_path):
+    """(b) MinimumSolderMaskSliver MINSOLDERMASKWIDTH -> rules_mm.mask_sliver; with an explicit mask_sliver too ->
+    FANOUT_RULES_CONFLICT; an unreadable rules file -> FANOUT_RULES_INVALID."""
+    c = _rules_qfn()
+    rs = drc_rules.load(rul(tmp_path, rec("MinimumSolderMaskSliver", "Sliver", MINSOLDERMASKWIDTH="4mil"), _power_rule()))
+    reply = copper_fanout.plan([c], "U2", sides=["N"], rules=rs)
+    assert reply["rules_mm"]["mask_sliver"] == 0.1016
+    with pytest.raises(copper_fanout.FanoutError) as exc:
+        copper_fanout.plan([c], "U2", sides=["N"], rules=rs, mask_sliver=100_000)
+    assert exc.value.code == "FANOUT_RULES_CONFLICT"
+    ctx_path = tmp_path / "ctx.json"
+    ctx_path.write_text(json.dumps(c))
+    bad = tmp_path / "bad.rul"
+    bad.write_bytes(b"not a rules file\r\n")
+    with pytest.raises(copper_fanout.FanoutError) as exc:
+        copper_fanout.plan_files([str(ctx_path)], "U2", sides="N", rules=str(bad))
+    assert exc.value.code == "FANOUT_RULES_INVALID"
+    ok = copper_fanout.plan_files([str(ctx_path)], "U2", sides="N", rules=rul(tmp_path, _power_rule(), name="ok.rul"))
+    assert {w for _, w in _widths(ok).values()} == {0.4}
+
+
+def test_rules_unsupported_scope_refuses_matching_sites(tmp_path):
+    """(c) InComponentClass(..) And InNet('GND') p1 is outside the subset: GND sites it may match are refused
+    FANOUT_RULE_SCOPE_UNSUPPORTED (never planned with a guessed width); VCC (ruled out) is planned by WidthPower."""
+    c = _rules_qfn()
+    rs = drc_rules.load(rul(tmp_path, rec("Width", "Width_U1_X", "InComponentClass('Big') And InNet('GND')",
+                                          MINLIMIT="0.2mm", PREFEREDWIDTH="0.25mm", MAXLIMIT="0.4mm"), _power_rule()))
+    reply = copper_fanout.plan([c], "U2", sides=["N"], rules=rs)
+    assert {(r["pin"], r["code"], r["rule"]) for r in reply["refused"]} == {
+        ("U2.37", "FANOUT_RULE_SCOPE_UNSUPPORTED", "Width_U1_X"), ("U2.43", "FANOUT_RULE_SCOPE_UNSUPPORTED", "Width_U1_X")}
+    assert _widths(reply) == {"U2.40": ("WidthPower", 0.4), "U2.46": ("WidthPower", 0.4)}
+    assert not reply["ok"]
+
+
+def test_rules_straddling_stub_meets_both_rules(tmp_path):
+    """(d) a region covering the pads but not the vias (y 3.0..4.0): the stub leaves it, so each segment must meet the
+    rule it lies under. Region max 0.3 vs WidthPower min 0.4 -> FANOUT_RULE_SCOPE_STRADDLE naming both; max 0.4 -> 0.4."""
+    def run(hi, name):
+        rs = drc_rules.load(rul(tmp_path, rec("Width", "Width_U1_GND", f"InNet('GND') And {_region(-3.0, 3.0, 3.0, 4.0)}",
+                                              MINLIMIT="0.2mm", PREFEREDWIDTH="0.25mm", MAXLIMIT=hi), _power_rule(),
+                                name=name))
+        return copper_fanout.plan([_rules_qfn()], "U2", sides=["N"], rules=rs)
+    bad = run("0.3mm", "a.rul")
+    assert {r["pin"] for r in bad["refused"]} == {"U2.37", "U2.43"}, bad["refused"]
+    assert {r["code"] for r in bad["refused"]} == {"FANOUT_RULE_SCOPE_STRADDLE"}
+    assert all(set(r["rules"]) == {"Width_U1_GND", "WidthPower"} for r in bad["refused"]), bad["refused"]
+    assert _widths(bad) == {"U2.40": ("WidthPower", 0.4), "U2.46": ("WidthPower", 0.4)}
+    good = run("0.4mm", "b.rul")
+    assert not good["refused"], good["refused"]
+    assert {w for _, w in _widths(good).values()} == {0.4}
+
+
+def test_rules_per_layer_width_keys(tmp_path):
+    """(e) TOPLAYER_* keys win over the board-wide values for Top stubs; (f) keys of a layer the context's signal stack
+    does not have (MIDLAYER1 on a 2-layer context) are ignored: board-wide values."""
+    top = drc_rules.load(rul(tmp_path, _power_rule(TOPLAYER_MINWIDTH="0.3mm", TOPLAYER_PREFWIDTH="0.3mm",
+                                                   TOPLAYER_MAXWIDTH="1mm"), name="top.rul"))
+    reply = copper_fanout.plan([_rules_qfn()], "U2", sides=["N"], rules=top)
+    assert set(_widths(reply).values()) == {("WidthPower", 0.3)}, _widths(reply)
+    mid = drc_rules.load(rul(tmp_path, _power_rule(MIDLAYER1_MINWIDTH="0.25mm", MIDLAYER1_PREFWIDTH="0.25mm",
+                                                   MIDLAYER1_MAXWIDTH="0.25mm"), name="mid.rul"))
+    reply = copper_fanout.plan([_rules_qfn()], "U2", sides=["N"], rules=mid)
+    assert set(_widths(reply).values()) == {("WidthPower", 0.4)}, _widths(reply)
+    rule = next(r for r in mid.rules if r.kind == "Width")
+    wr = copper_fanout._WidthRules(mid, ["Top Layer", "Bottom Layer"])
+    assert wr.limits(rule, "Mid-Layer 1") == (400_000, 400_000, 1_000_000)
+    assert copper_fanout._WidthRules(mid, ["Top Layer", "Mid-Layer 1"]).limits(rule, "Mid-Layer 1") == (250_000,) * 3

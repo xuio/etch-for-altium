@@ -21,7 +21,7 @@ import json
 import math
 from typing import Any, Iterable
 
-from . import copper_check, copper_ir, etch_routing_paths
+from . import copper_check, copper_ir, drc_rules, etch_routing_paths
 from .etch_lengths import parse_length
 
 SCHEMA = "org.etch.pcb-copper-fanout"
@@ -55,6 +55,163 @@ def _rows(value: Any) -> list[dict[str, Any]]:
     if isinstance(value, dict) and "columns" in value:
         return [dict(zip(value["columns"], row)) for row in value.get("rows") or []]
     return [r for r in value or [] if isinstance(r, dict)]
+
+
+def _layer_key(layer: str) -> str:
+    return layer.replace(" ", "").replace("-", "").upper()  # Top Layer -> TOPLAYER, Mid-Layer 1 -> MIDLAYER1
+
+
+def _ev(node: Any, obj: dict[str, Any], box: tuple[int, int, int, int]) -> Any:
+    """A Width scope over a box: True, False, 'straddle' (the box crosses an InRegion edge) or 'unknown' (outside
+    the subset). and/or follow Kleene logic; unknown wins over straddle."""
+    op = node[0]
+    if op == "region":
+        l, b, r, t = node[1:]
+        if l <= box[0] and box[2] <= r and b <= box[1] and box[3] <= t:
+            return True
+        if box[2] < l or box[0] > r or box[3] < b or box[1] > t:
+            return False
+        return "straddle"
+    if op in ("unknown", "flag"):
+        return "unknown"
+    if op in ("and", "or"):
+        x, y = _ev(node[1], obj, box), _ev(node[2], obj, box)
+        if (op == "and" and False in (x, y)) or (op == "or" and True in (x, y)):
+            return op == "or"
+        if "unknown" in (x, y):
+            return "unknown"
+        if "straddle" in (x, y):
+            return "straddle"
+        return op == "and"
+    return drc_rules.matches(node, obj)
+
+
+class _WidthRules:
+    """The board's enabled Width rules (.RUL) by priority; InRegion scopes (bare mil) judge a box (FANOUT-SCOPE1B).
+    Per-layer keys (<LAYER>_MINWIDTH/_PREFWIDTH/_MAXWIDTH) count only for a layer of the context's signal stack."""
+
+    def __init__(self, rule_set: Any, layers: Iterable[str]) -> None:
+        self.layers = {_layer_key(x) for x in layers}
+        self.classes = dict(rule_set.net_classes)
+        self.rules: list[tuple[Any, Any]] = []
+        for r in sorted((r for r in rule_set.rules if r.kind == "Width" and r.enabled), key=lambda r: r.priority):
+            try:
+                node = drc_rules.parse_scope(r.scope1_text, region=True)
+            except drc_rules.Unsupported:
+                node = drc_rules.parse_scope(r.scope1_text, True, region=True)
+            missing = drc_rules._classes(node) - set(self.classes)
+            self.rules.append((r, drc_rules._unknown_classes(node, missing) if missing else node))
+
+    def limits(self, rule: Any, layer: str) -> tuple[Any, Any, Any]:
+        """(min, preferred, max) nm; max missing -> inf, min missing -> preferred."""
+        key = _layer_key(layer)
+        own = [f"{key}_MINWIDTH", f"{key}_PREFWIDTH", f"{key}_MAXWIDTH"]
+        if key in self.layers and all(k in rule.values for k in own):
+            return tuple(rule.nm(k) for k in own)
+        v = rule.values
+        pref = rule.nm("PREFEREDWIDTH") if "PREFEREDWIDTH" in v else None
+        lo = rule.nm("MINLIMIT") if "MINLIMIT" in v else pref or 0
+        return lo, pref if pref is not None else max(lo, DEFAULT_WIDTH_NM), \
+            rule.nm("MAXLIMIT") if "MAXLIMIT" in v else math.inf
+
+    def judge(self, net: str, layer: str, box: tuple[int, int, int, int]) -> dict[str, Any] | None:
+        """Limits for copper of the net in the box: {rule, rules, lo, pref, hi}, a refusal {code, rule, rules}, or
+        None (no Width rule matches: context/default width). A straddled rule adds its limits to the next match."""
+        obj = {"net": net, "kind": "track", "layers": [layer],
+               "net_classes": [c for c, nets in self.classes.items() if net in nets]}
+        held: list[Any] = []
+        for rule, node in self.rules:
+            v = _ev(node, obj, box)
+            if v is False:
+                continue
+            names = [r.name for r in held] + [rule.name]
+            if v == "unknown":
+                return {"code": "FANOUT_RULE_SCOPE_UNSUPPORTED", "rule": rule.name, "rules": names}
+            if v == "straddle":
+                held.append(rule); continue
+            lims = [self.limits(r, layer) for r in (*held, rule)]
+            lo, hi = max(x[0] for x in lims), min(x[2] for x in lims)
+            if lo > hi:
+                return {"code": "FANOUT_RULE_SCOPE_STRADDLE", "rule": rule.name, "rules": names}
+            return {"rule": rule.name, "rules": names, "lo": lo, "hi": hi, "pref": min(max(lims[-1][1], lo), hi)}
+        if held:
+            lims = [self.limits(r, layer) for r in held]
+            lo, hi = max(x[0] for x in lims), min(x[2] for x in lims)
+            names = [r.name for r in held]
+            if lo > hi:
+                return {"code": "FANOUT_RULE_SCOPE_STRADDLE", "rule": names[-1], "rules": names}
+            return {"rule": names[0], "rules": names, "lo": lo, "hi": hi, "pref": min(max(DEFAULT_WIDTH_NM, lo), hi)}
+        return None
+
+
+def _member_box(m: dict[str, Any]) -> tuple[int, int, int, int]:
+    w = m.get("width_nm", 0) // 2
+    if m["kind"] == "arc":
+        (x, y), r = m["center_nm"], m["radius_nm"] + w
+        return (x - r, y - r, x + r, y + r)
+    (x1, y1), (x2, y2) = m["start_nm"], m["end_nm"]
+    return (min(x1, x2) - w, min(y1, y2) - w, max(x1, x2) + w, max(y1, y2) + w)
+
+
+def _seg_box(a: tuple[int, int], b: tuple[int, int], width: int) -> tuple[int, int, int, int]:
+    return _member_box({"kind": "track", "width_nm": width, "start_nm": a, "end_nm": b})
+
+
+def _rule_refusal(site: dict[str, Any], j: dict[str, Any]) -> dict[str, Any]:
+    via = site.get("via")
+    return {"code": j["code"], "pin": site["pin"], "net": site["net"], "side": site["side"], "rule": j["rule"],
+            "rules": j["rules"], "via_mm": [via["at_nm"][0] / NM, via["at_nm"][1] / NM] if via else None}
+
+
+def _apply_width_rules(sites: list[dict[str, Any]], wr: "_WidthRules", lengths: dict[str, Any],
+                       arc_radius: int | None, notes: list[str]) -> list[dict[str, Any]]:
+    """Judge each stub segment: one width inside every segment's limits (preferred of the first segment, clipped),
+    neck floor = the joint minimum; refusals (rows) for sites no width satisfies."""
+    refused = []
+    for s in sites:
+        if "_stub" not in s:
+            continue
+        pts, layer, width, _, half = s["_stub"]
+        js = [wr.judge(s["net"], layer, _seg_box(a, b, width)) for a, b in zip(pts, pts[1:])]
+        bad = next((j for j in js if j and "code" in j), None)
+        ok = [j for j in js if j]
+        if bad or not ok:
+            if bad:
+                s["refused"] = _rule_refusal(s, bad); refused.append(s["refused"])
+            continue
+        lo, hi = max(j["lo"] for j in ok), min(j["hi"] for j in ok)
+        names = list(dict.fromkeys(n for j in ok for n in j["rules"]))
+        if lo > hi:
+            s["refused"] = _rule_refusal(s, {"code": "FANOUT_RULE_SCOPE_STRADDLE", "rule": ok[0]["rule"], "rules": names})
+            refused.append(s["refused"]); continue
+        first = ok[0]
+        w = lengths.get("width") or min(max(first["pref"], lo), hi)
+        if not lo <= w <= hi:
+            s["refused"] = _rule_refusal(s, {"code": "FANOUT_RULE_WIDTH", "rule": first["rule"], "rules": names})
+            refused.append(s["refused"]); continue
+        if w != width:
+            s["members"] = _members(pts, layer, w, arc_radius if arc_radius is not None else 2 * w, notes, s["pin"])
+        s["_stub"] = (pts, layer, w, w if lengths.get("width") else lo, half)
+        s["width_rule"] = first["rule"]
+    return refused
+
+
+def _check_width_rules(sites: list[dict[str, Any]], wr: "_WidthRules") -> list[dict[str, Any]]:
+    """After necks and moves: each track/arc against its own judge (out of range: STRADDLE when it crosses a rule
+    edge, else FANOUT_RULE_WIDTH)."""
+    refused = []
+    for s in sites:
+        if "refused" in s or "_stub" not in s:
+            continue
+        for m in s["members"]:
+            if m["kind"] not in ("track", "arc"):
+                continue
+            j = wr.judge(s["net"], s["_stub"][1], _member_box(m))
+            if j and ("code" in j or not j["lo"] <= m["width_nm"] <= j["hi"]):
+                code = j.get("code") or ("FANOUT_RULE_SCOPE_STRADDLE" if len(j["rules"]) > 1 else "FANOUT_RULE_WIDTH")
+                s["refused"] = _rule_refusal(s, {**j, "code": code}); refused.append(s["refused"])
+                break
+    return refused
 
 
 def _net_rules(values: list[dict[str, Any]]) -> tuple[dict[str, tuple[int, int]], dict[str, int], dict[str, int]]:
@@ -225,7 +382,7 @@ def _stagger_rows(row: dict[int, int], k_rows: int, want: list[int], pitch: int,
 
 def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] = (), pattern: str = "auto",
          nets: Iterable[str] = (), tent: str = "none", ep_tent: str = "bottom", copper: Iterable[Any] = (),
-         **lengths: int | None) -> dict[str, Any]:
+         rules: Any = None, **lengths: int | None) -> dict[str, Any]:
     """Fanout of one part (lengths in nm). Reply: IR resources (members per net), sites, refused sites, check counts."""
     values = list(context)
     if pattern not in PATTERNS:
@@ -248,6 +405,21 @@ def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[s
     gap = lengths.get("clearance") or max([ctx["default_gap"] or 0, *ctx["gaps"].values()]) or \
         copper_check.DEFAULTS_NM["clearance"]
     arc_radius = lengths.get("arc_radius")
+    wr = _WidthRules(rules, layers) if rules is not None else None
+    rule_refused: list[dict[str, Any]] = []
+
+    def pad_width(label: str) -> int:
+        """Preliminary stub width: explicit option, the board Width rule at the pad centre, context, default."""
+        net = pads[label]["net"]
+        if lengths.get("width"):
+            return lengths["width"]
+        if wr is not None:
+            cx, cy = _centre(pads[label])
+            j = wr.judge(net, pads[label]["layer"], (round(cx), round(cy), round(cx), round(cy)))
+            if j and "code" not in j:
+                return j["pref"]
+        return width_rules.get(net) or DEFAULT_WIDTH_NM
+
     tent_all = {"none": (False, False), "top": (True, False), "bottom": (False, True), "both": (True, True),
                 "auto": (False, False)}
 
@@ -278,6 +450,12 @@ def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[s
             continue
         if sides and side_of[label] not in sides:
             continue
+        if wr is not None:
+            cx, cy = _centre(pad)
+            j = wr.judge(pad["net"], pad["layer"], (round(cx), round(cy), round(cx), round(cy)))
+            if j and "code" in j:
+                rule_refused.append(_rule_refusal({"pin": label, "net": pad["net"], "side": side_of[label]}, j))
+                continue
         by_side.setdefault(side_of[label], []).append(label)
     patterns: dict[str, str] = {}
     for side, labels in sorted(by_side.items()):
@@ -300,7 +478,7 @@ def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[s
                 labels.remove(k); skipped.append(f"{k}: shares its position with another pad, one site")
             seen.add(along(pads[k]))
         size0 = via_size(pads[labels[0]]["net"], labels[0])
-        width0 = lengths.get("width") or width_rules.get(pads[labels[0]]["net"]) or DEFAULT_WIDTH_NM
+        width0 = pad_width(labels[0])
         sep = max(gap, lengths.get("mask_sliver") or copper_check.DEFAULTS_NM["mask_sliver"])  # via-via, via-pad
         chosen = pattern if pattern != "auto" else ("alternate" if pitch < size0[0] + sep else "dogbone")
         if chosen == "via-array":
@@ -316,8 +494,7 @@ def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[s
                     + 2 * (lengths.get("mask_expansion") or copper_check.DEFAULTS_NM["mask_expansion"]))
         half0 = pads[labels[0]]["size"][0] / 2 if nx else pads[labels[0]]["size"][1] / 2
         stagger = None if inline else _stagger(allside, [along(pads[k]) for k in labels], pitch, size0[0],
-                                               {along(pads[k]): lengths.get("width") or width_rules.get(pads[k]["net"])
-                                                or DEFAULT_WIDTH_NM for k in labels},
+                                               {along(pads[k]): pad_width(k) for k in labels},
                                                gap, sep, half0 + gap, half0 + keep0 + size0[0] / 2)
         if stagger:
             notes.append(f"side {side}: pitch {pitch / NM:g} mm, {stagger[0]} staggered via rows in line with the pins")
@@ -326,7 +503,7 @@ def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[s
                 pts_l, via_l = stagger[1][along(pad)]
                 glob = (lambda t, n: (round(cx + nx * n), round(t))) if nx else (lambda t, n: (round(t), round(cy + ny * n)))
                 pts = [glob(*q) for q in pts_l]
-                width = lengths.get("width") or width_rules.get(pad["net"]) or DEFAULT_WIDTH_NM
+                width = pad_width(label)
                 members = _members(pts, pad["layer"], width, arc_radius if arc_radius is not None else 2 * width,
                                    notes, label)
                 sites.append({"pin": label, "net": pad["net"], "side": side, "pattern": chosen, "members": members,
@@ -340,7 +517,7 @@ def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[s
         for i, label in enumerate(labels):
             pad = pads[label]; net = pad["net"]
             size = via_size(net, label)
-            width = lengths.get("width") or width_rules.get(net) or DEFAULT_WIDTH_NM
+            width = pad_width(label)
             cx, cy = _centre(pad)
             half = pad["size"][0] / 2 if nx else pad["size"][1] / 2
             # copper keep-off of the first via: the mask web (sliver) plus both openings' expansion, so the
@@ -365,9 +542,15 @@ def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[s
             sites.append({"pin": label, "net": net, "side": side, "pattern": chosen, "members": members,
                           "via": _via(via_at, size, layers, tent_all[tent]),
                           "_stub": (pts, pad["layer"], width, neck_min(net, width), half)})
+    if wr is not None:
+        rule_refused += _apply_width_rules(sites, wr, lengths, arc_radius, notes)
+        sites = [s for s in sites if "refused" not in s]
     _require_cover(values, sites, part, gap)
     necks = _neck(sites, values, copper, ep, lengths, arc_radius)
     refused, moved = _reserve(sites, values, copper, ep, lengths, tent, layers, arc_radius)
+    if wr is not None:
+        refused += _check_width_rules(sites, wr)
+    refused = rule_refused + refused
     necks = [n for n in necks if "refused" not in sites[n.pop("_i")]]
     planned = [s for s in sites if "refused" not in s]
     by_net: dict[str, list[dict[str, Any]]] = {}
@@ -379,13 +562,16 @@ def _plan_one(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[s
     rows = [r for r in final["rows"] if r["class"] in REFUSE_CLASSES and r.get("blocking", True)
             and any(o in mine for o in r["objects"])]
     return {"schema": SCHEMA, "version": VERSION, "part": part, "patterns": patterns,
-            "rules_mm": {"clearance": gap / NM, "arc_radius": None if arc_radius is None else arc_radius / NM},
+            "rules_mm": {"clearance": gap / NM, "arc_radius": None if arc_radius is None else arc_radius / NM,
+                         **({"mask_sliver": lengths["mask_sliver"] / NM} if lengths.get("mask_sliver") else {})},
             "ep": sorted(ep), "resources": resources,
             "sites": [{"pin": s["pin"], "net": s["net"], "side": s["side"], "pattern": s["pattern"],
                        "via_mm": [s["via"]["at_nm"][0] / NM, s["via"]["at_nm"][1] / NM],
                        "via_size_mm": [s["via"]["diameter_nm"] / NM, s["via"]["hole_diameter_nm"] / NM],
                        **{k: True for k in copper_ir.TENT_FIELDS if s["via"].get(k)},
-                       **({"neck": s["neck"]} if "neck" in s else {})} for s in planned],
+                       **({"neck": s["neck"]} if "neck" in s else {}),
+                       **({"width_rule": s.get("width_rule"), "width_mm": s["_stub"][2] / NM}
+                          if wr is not None and "_stub" in s else {})} for s in planned],
             "necks": necks, "moved": [m for m in moved if not any(m["pin"] == r["pin"] for r in refused)],
             "refused": refused, "check": {"rows": len(rows), "classes": sorted({r["class"] for r in rows})},
             "skipped": skipped, "notes": sorted(set(notes)), "ok": not refused and not rows}
@@ -439,6 +625,13 @@ def plan(context: Iterable[dict[str, Any]], part: str | Iterable[str], *, copper
     if not parts:
         raise FanoutError("FANOUT_PART_UNKNOWN", "no part given")
     values, copper = list(context), list(copper)
+    rules = options.pop("rules", None)
+    if rules is not None:
+        if options.get("mask_sliver") is not None:
+            raise FanoutError("FANOUT_RULES_CONFLICT", "mask_sliver and a rules file both given: the rules file's "
+                              "MinimumSolderMaskSliver sets it (pass one)")
+        sliver = rules.max_nm("MinimumSolderMaskSliver", "MINSOLDERMASKWIDTH")
+        options = {**options, "rules": rules, **({"mask_sliver": sliver} if sliver else {})}
     if len(parts) == 1:
         return _plan_one(values, parts[0], copper=copper, **options)
     replies: list[dict[str, Any]] = []
@@ -695,6 +888,11 @@ def plan_files(context: Iterable[str], part: str | Iterable[str], *, out: str | 
     for k in ("sides", "nets"):
         if isinstance(kw.get(k), str):
             kw[k] = [x for x in kw[k].split(",") if x]
+    if options.get("rules") is not None:
+        try:
+            kw["rules"] = drc_rules.load(options["rules"])
+        except drc_rules.RulesError as exc:
+            raise FanoutError("FANOUT_RULES_INVALID", f"rules {options['rules']}: {exc}") from None
     reply = plan(values, part, copper=cu, **kw, **parse_options(options))
     if out:
         with open(out, "w", encoding="utf-8") as fh:

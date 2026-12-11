@@ -132,7 +132,12 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `FANOUT_CONTEXT_UNCOVERED` | no | none: pull pcb.routing.context with a scope covering the named area (the part's nets or a region) |
 | `FANOUT_PART_UNKNOWN` | no | none: pass a designator whose pads are in the context (pcb.routing.context) |
 | `FANOUT_PATTERN_INVALID` | no | none: pattern: auto, dogbone, alternate or via-array (via-array: exposed pad only) |
+| `FANOUT_RULES_CONFLICT` | no | none: pass either a rules file or mask_sliver (the rules file sets the sliver) |
+| `FANOUT_RULES_INVALID` | no | none: pass a .RUL file written by pcb.rules.export |
 | `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `FANOUT_RULE_SCOPE_STRADDLE` | no | none: the stub crosses Width rule scopes whose limits do not overlap: widen one rule or move its region |
+| `FANOUT_RULE_SCOPE_UNSUPPORTED` | no | none: a board Width rule scope outside the offline subset may match the site: simplify the scope or route the pin by hand |
+| `FANOUT_RULE_WIDTH` | no | none: a stub width outside its board Width rule limits: fix the rule or the width option |
 | `FANOUT_SIDE_INVALID` | no | none: side: W, E, S, N or EP |
 | `FANOUT_TENT_INVALID` | no | none: tent: none, top, bottom, both or auto; ep_tent: none, top, bottom or both |
 | `FANOUT_VIA_SIZE_MISSING` | no | none: pass a context with a RoutingVias rule, or via_diameter and via_hole with units |
