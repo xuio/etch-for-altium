@@ -137,9 +137,11 @@ public static class ValidationFindingsCore
 
     private static string FileName(string? path) => (path ?? "").Replace('/', '\\').Split('\\')[^1].Trim();
     /// <summary>The file names Altium's <c>Status Report.Txt</c> says the run generated (its
-    /// <c>Generated File[...]</c> lines), in report order, without duplicates.</summary>
+    /// <c>Generated File[...]</c> lines), in report order, without duplicates. A name may itself hold a bracketed
+    /// part: an output whose source is the project writes <c>[Project Physical Documents].dwg</c>, reported as
+    /// <c>Generated File[[Project Physical Documents].dwg]</c>, so one level of inner brackets is kept whole.</summary>
     public static IReadOnlyList<string> ReportedFiles(string statusReportText) =>
-        System.Text.RegularExpressions.Regex.Matches(statusReportText ?? "", @"Generated File\[([^\]\r\n]+)\]")
+        System.Text.RegularExpressions.Regex.Matches(statusReportText ?? "", @"Generated File\[((?:[^\[\]\r\n]|\[[^\[\]\r\n]*\])+)\]")
             .Select(match => match.Groups[1].Value.Trim()).Where(name => name.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 

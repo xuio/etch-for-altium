@@ -64,6 +64,10 @@ which always share one version number.
 - Tests (BATCH-FIX16): every test that builds or runs a .NET tool project holds its project lock, and the shared
   Etch.ProviderData lock first when the project references it (`tests/dotnet_build_lock.py`); the ProviderDataCli
   build in `providerdata_cli.ensure_cli` is locked and rechecked, so pytest-xdist workers no longer build one obj/ twice.
+- OutJob runs (`outjob.run`, `schematic.export` and the other OutJob-backed exports) keep a bracketed file name in
+  Status Report.Txt whole: `Generated File[[Project Physical Documents].dwg]` was cut at the first `]`, so a DWG
+  Altium wrote failed 422 `REPORTED_OUTPUT_MISSING`. The `schematic.export` docs now state that `output_medium` is
+  required (400 `FIELD_REQUIRED` without it).
 - `schematic.sheet_plan.apply` adds a new sheet to an existing project: one SchDoc (template copy or Altium's native
   new sheet) through `IProject.DM_AddSourceDocument` and a native project save, instead of a whole-project scaffold
   that refused the non-empty project folder with DESTINATION_NOT_EMPTY (BATCH-FIX13 F13).
