@@ -478,14 +478,59 @@ def _refused(desired: Any) -> dict[str, list[str]]:
     return {k: sorted(set(v)) for k, v in out.items()}
 
 
+def _pad_rows(value: Any, side: str, key: str) -> list[dict[str, str]]:
+    """H255: pad-net rows ``{part, pad, net}`` under ``key`` of a dict: ``moved_pads`` (moved-pads input, a bare
+    list of rows also accepted) or ``pad_nets`` (an optional section of a desired bundle; a bare list there is the
+    copper resources, not pad rows)."""
+    if isinstance(value, dict):
+        value = value.get(key)
+    elif key == "pad_nets":
+        return []
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise CopperInputError("COPPER_INPUT_INVALID", f"--{side}: pad nets must be a list of {{part, pad, net}} rows")
+    rows = []
+    for row in value:
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row.get(k) for k in ("part", "pad")) \
+                or not isinstance(row.get("net"), str):
+            raise CopperInputError("COPPER_INPUT_INVALID", f"--{side}: pad net row {row!r}: needs part, pad and net")
+        rows.append({"part": row["part"], "pad": row["pad"], "net": row["net"]})
+    return rows
+
+
+def _board_wins(moved_pads: Any, desired: Any) -> tuple[dict[str, list[dict[str, str]]], dict[str, list[dict[str, Any]]]]:
+    """H255: (address -> adopted pad rows, address -> disagreeing pad rows). After a place, the pads of a moved part
+    carry the board's nets; a drift on such a net (the place re-cut or re-joined copper there) is the board's own
+    change, so the board wins without --resolve. A desired ``pad_nets`` row that names another net for a moved pad
+    is a real disagreement: both nets keep their conflict."""
+    board = _pad_rows(moved_pads, "moved-pads", "moved_pads")
+    want = {(r["part"], r["pad"]): r["net"] for r in _pad_rows(stored_form(desired, "desired"), "desired", "pad_nets")}
+    adopted: dict[str, list[dict[str, str]]] = {}; disagree: dict[str, list[dict[str, Any]]] = {}
+    for row in board:
+        named = want.get((row["part"], row["pad"]))
+        if named is not None and named != row["net"]:
+            item = {"part": row["part"], "pad": row["pad"], "board_net": row["net"], "desired_net": named}
+            for net in {row["net"], named} - {""}:
+                disagree.setdefault(address(net), []).append(item)
+        elif row["net"]:
+            adopted.setdefault(address(row["net"]), []).append(row)
+    return adopted, disagree
+
+
 def plan(desired: Any, actual: Any, last_applied: Any = None,
-         resolutions: dict[str, str] | None = None) -> dict[str, Any]:
+         resolutions: dict[str, str] | None = None, moved_pads: Any = None) -> dict[str, Any]:
     """Three-way copper plan. Output only; no write happens here.
 
     A net absent from desired and from last applied is unmanaged and ignored. Any actual copper that differs
     from last applied (out-of-band edit) or that was never applied is a ``drift`` op with choices adopt
     (desired := actual) or revert (Altium := desired); it is never silent, and the plan is not applicable while
-    a drift op has no resolution."""
+    a drift op has no resolution.
+
+    ``moved_pads`` (H255): the pad nets of the parts a place moved, as the board has them after the place. A drift
+    on one of those nets plans as "board wins": the board's copper becomes the base (state_refresh when desired
+    equals it, else an update from it), reported in ``adopted_pad_nets``. A desired ``pad_nets`` row naming another
+    net for such a pad keeps the conflict (reason ``pad_net_disagreement``). An explicit resolution still wins."""
     _refuse_summary_only(actual)
     d, a, last = _index(desired, "desired"), _index(actual, "actual"), _index(last_applied, "prior-state")
     refuse_contained(d)
@@ -494,6 +539,8 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
         if value not in RESOLUTIONS:
             raise CopperInputError("RESOLUTION_INVALID", f"{key}: resolution must be adopt or revert")
     ops: list[dict[str, Any]] = []; counts: Counter[str] = Counter()
+    adopted_pads, disagree_pads = _board_wins(moved_pads, desired)
+    adopted_rows: list[dict[str, str]] = []
     refused = _refused(desired)
     for addr in sorted(set(d) | set(last) | set(a) | set(refused)):
         if addr in refused:  # R2: blocked by name; the actual copper stays, no add/update/remove for this net
@@ -504,14 +551,25 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
         if want is None and was is None:
             counts["unmanaged"] += 1; continue
         if hw == hh:
+            if hl != hh and addr in adopted_pads and addr not in disagree_pads:
+                adopted_rows.extend(adopted_pads[addr])  # H255: desired already carries the board's re-cut
             counts["state_refresh" if hl != hh else "noop"] += 1; continue
         if hh == hl:
             op = "add" if have is None else "remove" if want is None else "update"
             ops.append({"op": op, "address": addr, **_delta(have, want)}); counts[op] += 1; continue
-        reason = ("unmanaged-actual" if was is None else
+        if (addr in adopted_pads and addr not in disagree_pads and addr not in resolutions
+                and have is not None and want is not None):
+            # H255 board wins: the place changed this pad net's copper; plan from the board as it is now.
+            adopted_rows.extend(adopted_pads[addr])
+            ops.append({"op": "update", "address": addr, "board_wins": True, "pads": adopted_pads[addr],
+                        **_delta(have, want)})
+            counts["update"] += 1; counts["board_wins"] += 1; continue
+        reason = ("pad_net_disagreement" if addr in disagree_pads else "unmanaged-actual" if was is None else
                   "conflict" if hw != hl else "out-of-band")
         row: dict[str, Any] = {"op": "drift", "address": addr, "reason": reason, "choices": list(RESOLUTIONS),
                                "actual_vs_last_applied": _delta(was, have), "revert": _delta(have, want)}
+        if addr in disagree_pads:
+            row["pads"] = disagree_pads[addr]
         choice = resolutions.pop(addr, None)
         if choice:
             row["resolution"] = choice
@@ -532,6 +590,8 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
             # stale, and an empty actual still has a scope (B16: [] skipped the re-pull -> PULL_HASH_MISSING). Outside
             # plan_hash on purpose: a changed list cannot reproduce the hash anyway.
             "actual_scope": sorted(set(a) | {op["address"] for op in ops if op["op"] == "add"})}
+    if adopted_rows:  # H255: each pad net the board won, reported (part, pad, net)
+        body["adopted_pad_nets"] = sorted(adopted_rows, key=lambda r: (r["part"], r["pad"], r["net"]))
     body["plan_hash"] = qualified_hash({k: body[k] for k in ("inputs", "ops")})
     return body
 
@@ -555,7 +615,7 @@ def compact_plan(value: dict[str, Any]) -> dict[str, Any]:
 
 
 def plan_files(desired: str, actual: str, prior_state: str | None = None, resolve: Iterable[str] = (),
-               full: bool = False, output: str | None = None) -> dict[str, Any]:
+               full: bool = False, output: str | None = None, moved_pads: str | None = None) -> dict[str, Any]:
     """One route for `altium-ir plan-copper`, `etch plan-copper` and the etch_plan_copper MCP tool: read the bundles,
     plan, optionally write the full plan to ``output``, return the compact plan (``full`` = member lists)."""
     from pathlib import Path
@@ -581,7 +641,7 @@ def plan_files(desired: str, actual: str, prior_state: str | None = None, resolv
     actual_value = load(actual, "actual")
     _refuse_summary_only(actual_value)
     result = plan(load(desired, "desired"), actual_value, load(prior_state, "prior-state") if prior_state else None,
-                  resolutions)
+                  resolutions, load(moved_pads, "moved-pads") if moved_pads else None)
     if output:
         Path(output).expanduser().resolve().write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return result if full else compact_plan(result)

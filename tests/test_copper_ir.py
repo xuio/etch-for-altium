@@ -373,3 +373,69 @@ def test_scoped_pull_compact_reply_counts_board_wide_dirty_addresses(capsys):
                                   "--select", 'pcb.copper.net["GND"]', *extra])
         out = capsys.readouterr().out
         assert code == 0 and ("pcb/route/n-853" in out) is listed and ("dirty_address_count" in out) is not listed
+
+
+# H255 (MOVEPADS1): after a place, the board's pad nets win for the moved parts (BENCH1R 6H/6I: C6 moved).
+G_PRIOR = _r("GND", track(0, 0, 100 * NM, 0), track(0, 50 * NM, 0, 150 * NM))
+G_BOARD = _r("GND", track(0, 0, 100 * NM, 0), track(0, 60 * NM, 0, 150 * NM))  # the place re-cut the C6 pad stub
+G_WANT = _r("GND", track(0, 0, 120 * NM, 0), track(0, 60 * NM, 0, 150 * NM))  # intended edit on top of the re-cut
+P_PRIOR = _r("+3V3", track(200 * NM, 0, 300 * NM, 0))
+P_BOARD = _r("+3V3", track(200 * NM, 10 * NM, 300 * NM, 10 * NM))
+C6_PADS = [{"part": "C6", "pad": "1", "net": "+3V3"}, {"part": "C6", "pad": "2", "net": "GND"}]
+
+
+def test_moved_part_pad_nets_plan_board_wins_without_resolve():
+    before = plan([G_WANT, P_BOARD], [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR])
+    assert before["counts"]["unresolved"] == 1 and not before["applicable"]  # 6H: GND conflict needed --resolve
+    p = plan([G_WANT, P_BOARD], [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR], moved_pads={"moved_pads": C6_PADS})
+    assert p["applicable"] and "drift" not in p["counts"] and "unresolved" not in p["counts"]
+    assert p["counts"] == {"board_wins": 1, "state_refresh": 1, "update": 1}
+    (op,) = p["ops"]
+    assert (op["op"], op["address"], op["board_wins"], op["pads"]) == ("update", address("GND"), True, [C6_PADS[1]])
+    reverted = plan([G_WANT, P_BOARD], [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR],
+                    resolutions={address("GND"): "revert"})
+    assert (op["add_members"], op["remove_members"]) == (reverted["ops"][0]["revert"]["add_members"],
+                                                         reverted["ops"][0]["revert"]["remove_members"])
+    assert p["adopted_pad_nets"] == C6_PADS  # reported: (part, pad, net) of each adopted pad net
+    assert "adopted_pad_nets" not in before
+    # nets that are no moved part's pad net keep the old drift rule
+    other = plan([G_WANT], [G_BOARD], last_applied=[G_PRIOR], moved_pads=[{"part": "R1", "pad": "1", "net": "VBUS"}])
+    assert other["counts"]["unresolved"] == 1 and "adopted_pad_nets" not in other
+    # an explicit resolution still wins over the default
+    res = plan([G_WANT], [G_BOARD], last_applied=[G_PRIOR], resolutions={address("GND"): "adopt"}, moved_pads=C6_PADS)
+    assert res["ops"][0]["op"] == "drift" and res["ops"][0]["resolution"] == "adopt"
+
+
+def test_moved_part_pad_net_real_disagreement_keeps_the_conflict():
+    desired = {"resources": [G_WANT, P_BOARD], "pad_nets": [{"part": "C6", "pad": "2", "net": "+3V3"}]}
+    p = plan(desired, [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR], moved_pads=C6_PADS)
+    assert not p["applicable"] and p["counts"]["unresolved"] == 1
+    (op,) = p["ops"]
+    assert (op["op"], op["address"], op["reason"]) == ("drift", address("GND"), "pad_net_disagreement")
+    assert op["pads"] == [{"part": "C6", "pad": "2", "board_net": "GND", "desired_net": "+3V3"}]
+    fixed = plan(desired, [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR], moved_pads=C6_PADS,
+                 resolutions={address("GND"): "revert"})
+    assert fixed["applicable"]
+    agree = {"resources": [G_WANT, P_BOARD], "pad_nets": C6_PADS}
+    assert plan(agree, [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR], moved_pads=C6_PADS)["applicable"]
+    with pytest.raises(CopperInputError) as bad:
+        plan([G_WANT], [G_BOARD], last_applied=[G_PRIOR], moved_pads=[{"part": "C6", "net": "GND"}])
+    assert bad.value.code == "COPPER_INPUT_INVALID"
+
+
+def test_plan_copper_moved_pads_on_cli_and_mcp_twins(tmp_path, capsys):
+    import json as _json
+    from etch_for_altium import ir_cli, mcp_server
+    paths = {}
+    for name, value in (("desired", [G_WANT, P_BOARD]), ("actual", [G_BOARD, P_BOARD]),
+                        ("prior", [G_PRIOR, P_PRIOR]), ("pads", {"moved_pads": C6_PADS})):
+        paths[name] = tmp_path / f"{name}.json"; paths[name].write_text(_json.dumps(value))
+    args = ["--desired", str(paths["desired"]), "--actual", str(paths["actual"]), "--prior-state", str(paths["prior"]),
+            "--moved-pads", str(paths["pads"])]
+    with pytest.raises(SystemExit) as done:
+        ir_cli.main(["plan-copper", *args])
+    assert done.value.code == 0
+    cli = _json.loads(capsys.readouterr().out)
+    twin = mcp_server._etch_plan_copper({"desired": str(paths["desired"]), "actual": str(paths["actual"]),
+                                         "prior_state": str(paths["prior"]), "moved_pads": str(paths["pads"])})
+    assert cli["adopted_pad_nets"] == twin["adopted_pad_nets"] == C6_PADS and cli["plan_hash"] == twin["plan_hash"]

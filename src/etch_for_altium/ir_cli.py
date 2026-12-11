@@ -62,10 +62,12 @@ def main(argv=None):
     copper_plan.add_argument("--resolve", action="append", default=[], metavar='ADDRESS=adopt|revert',
                              help='Resolve one drift op, e.g. pcb.copper.net["GND"]=adopt (repeatable)')
     copper_plan.add_argument("--full", action="store_true", help="Print member lists, not only counts")
+    copper_plan.add_argument("--moved-pads", help="Pad nets of the parts a place moved ({part, pad, net} rows or a reply with moved_pads): drift on those nets plans board wins")
     args = parser.parse_args(argv)
     if args.command == "plan-copper":
         from . import copper_ir
-        result = copper_ir.plan_files(args.desired, args.actual, args.prior_state, args.resolve, args.full, args.output)
+        result = copper_ir.plan_files(args.desired, args.actual, args.prior_state, args.resolve, args.full, args.output,
+                                      args.moved_pads)
         _print(result); raise SystemExit(0 if result["applicable"] else 1)
     document = ecad_ir.load(args.path) if hasattr(args, "path") else None
     module = _module(document) if document is not None else ecad_ir

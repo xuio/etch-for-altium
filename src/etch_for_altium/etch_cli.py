@@ -2395,6 +2395,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     copper_p.add_argument("--resolve", action="append", default=[], metavar="ADDRESS=adopt|revert",
                           help='Resolve one drift op, e.g. pcb.copper.net["GND"]=adopt (repeatable)')
     copper_p.add_argument("--full", action="store_true", help="Print member lists, not only counts")
+    copper_p.add_argument("--moved-pads", help="Pad nets of the parts a place moved ({part, pad, net} rows or a reply with moved_pads): drift on those nets plans board wins")
 
     copper_a = sub.add_parser("apply-copper", help="Apply an applicable copper plan to a candidate PcbDoc (plan hash + fresh re-pull checked, verified, rollback)")
     copper_a.add_argument("path", help="Host path of the candidate PcbDoc")
@@ -2653,7 +2654,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     if args.command == "plan-copper":
         try:
             from .copper_ir import plan_files
-            value = plan_files(args.desired, args.actual, args.prior_state, args.resolve, args.full, args.output)
+            value = plan_files(args.desired, args.actual, args.prior_state, args.resolve, args.full, args.output,
+                               args.moved_pads)
         except (ValueError, OSError, KeyError) as exc:
             ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
             return 2
