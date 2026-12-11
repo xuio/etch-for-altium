@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Read-only success replies name a cleared refresh-only modified flag: top-level `read_only_restored` lists the
+  documents whose flag the read-only guard (or the job-level restore) cleared with file hash and design fingerprint
+  unchanged; absent when nothing was cleared (BATCH-FIX10).
 - Live action states (CAPS-LIVE1): `etch actions --live [--json]` reads the host's GET /v1/capabilities and prints
   the count per state plus every non-`available` action with its reasons; rc 1 on any `unavailable-altium-incompatible`
   action or a live state that differs from `generated/actions.json` (`test.host.*` reported, never a failure).
@@ -41,6 +44,12 @@ which always share one version number.
   exact nanometres while design.pcb.plan tolerates half a native unit, so Altium's 1 nm readback rounding (declared
   24229999 nm, read 24230000) showed a phantom move. Both now use the planner's `design_plan.HALF_NATIVE_UNIT_NM` per
   axis; a real move (e.g. 0.01 mm) is still reported and rotations still compare exactly (modulo a turn).
+- `pcb.routing.quality` no longer fails READ_ONLY_INSPECTION_MUTATED_FILE on an unmodified board: its connectivity
+  refresh only sets Altium's modified flag, which the read-only guard now clears (file hash unchanged) (BATCH-FIX10).
+- Route compile (COMPILE-FILLET1/2): a fillet reduced to a sliver on a short leg (bench1r NRST: a 12.07 um arc
+  on 5 um legs, which Altium re-cut) is now a plain corner when its radius or a leg piece it leaves is below
+  0.1 mm (`DEFAULT_MIN_FEATURE_NM`, override `compile_routes(..., min_feature=)`); the reply lists such corners in
+  `plain_corners`. Fillets of 0.1 mm and more are unchanged.
 - Object records (BATCH-FIX8D): the polygon `name` lookup compared with `ePolygonObject`, which AD26's
   `PCB.TObjectId` does not have (`ePolyObject`); the surface probe then refused `pcb.query`, `design.show` and
   `altium.selection.get` (`enum-member-missing`). A guard test now scans every plugin source for the wrong name.
