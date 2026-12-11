@@ -1,4 +1,4 @@
-"""etch API stubs, family routing (36 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family routing (37 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -76,6 +76,17 @@ def pcb_planes_apply(
 # pcb.planes.inspect  effect=read
 def pcb_planes_inspect(*, path: str, artifact_path: str = ..., managed_prefix: str = ...) -> dict[str, Any]:
     """Inspect internal-plane assignments, split-plane polygons and native teardrop state."""
+
+
+# pcb.readouts.inspect  effect=read
+def pcb_readouts_inspect(
+    *,
+    path: str,
+    artifact_path: str = ...,
+    limit: int = 2000,
+    nets: list[str] = ...,
+) -> dict[str, Any]:
+    """Read-only Altium readouts per net, xSignal and differential pair: routed length (IPCB_Net2 RoutedLength64), signal..."""
 
 
 # pcb.routing.constraints.apply  effect=write-design

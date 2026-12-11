@@ -236,7 +236,7 @@ internal static class PcbRuleSystem
                     modifiedViews.Add(ViewKey(view));
                     continue;
                 }
-                IClientHelper.CloseDocument(client, view);
+                ForegroundLease.CloseDocument(client, view);
                 PcbBoardConstraintMigration.Pump(1000, policy);
             }
             left = SchematicConstraintViews(client).Where(view => !viewsBefore.Contains(ViewKey(view))).Select(ViewKey).ToList();
@@ -881,7 +881,7 @@ internal static class PcbRuleSystem
         if (IClientHelper.GetDocumentByPath(client, path) is { } open)
         {
             if (open.GetModified()) open.SetModified(false);
-            IClientHelper.CloseDocument(client, open);
+            ForegroundLease.CloseDocument(client, open);
         }
         File.Delete(path);
         if (File.Exists(path))

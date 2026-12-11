@@ -1418,7 +1418,7 @@
       },
       {
         "action": "pcb.eco.describe",
-        "description": "Describe Altium native comparator changes with stable IDs, decoded descriptors and preserved native report evidence.",
+        "description": "Describe Altium native comparator changes with stable IDs, decoded descriptors and preserved native report evidence. Side file: writes Altium's comparator report to report_path (default <work root>/_eco-reports/<pcb>-<id>.txt) and returns that path as report_path.",
         "family": "connectivity",
         "maturity": "available",
         "mutating": false
@@ -1432,7 +1432,7 @@
       },
       {
         "action": "pcb.eco.preview",
-        "description": "Run Altium's native comparator and return stable, individually selectable ECO differences without applying them.",
+        "description": "Run Altium's native comparator and return stable, individually selectable ECO differences without applying them. Side file: writes Altium's comparator report to report_path (default <work root>/_eco-reports/<pcb>-<id>.txt) and returns that path as report_path.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -1742,6 +1742,13 @@
         "action": "pcb.query",
         "description": "Run Altium's PCB query language on a PcbDoc: lexical pre-check (PCB_QUERY_EXPRESSION_INVALID), non-modal native validation (PCB_QUERY_INVALID with line/char), Error box closed as PCB_QUERY_ALTIUM_ERROR, HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged.",
         "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.readouts.inspect",
+        "description": "Read-only Altium readouts per net, xSignal and differential pair: routed length (IPCB_Net2 RoutedLength64), signal length and signal delay (-1 = no single pad-to-pad path, null with a reason), delay total, via count; xSignal length, routed and unrouted length and delay; pair member lengths and skew (H207). Lengths in nm and mm, delays in ps (SDK seconds, units confirmed live); a failed or implausible read is null with a reason, never 0; nets selects nets, limit caps rows.",
+        "family": "routing",
         "maturity": "available",
         "mutating": false
       },

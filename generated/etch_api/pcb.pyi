@@ -299,7 +299,7 @@ def pcb_eco_preview(
     project_path: str,
     report_path: str = ...,
 ) -> dict[str, Any]:
-    """Run Altium's native comparator and return stable, individually selectable ECO differences without applying them."""
+    """Run Altium's native comparator and return stable, individually selectable ECO differences without applying them"""
 
 
 # pcb.eco_from_schematic  effect=write-design

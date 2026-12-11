@@ -113,7 +113,8 @@ New-EtchPrivateFolder $stage
 try {
 $null = New-EtchDirectoryNoLink $WorkRoot   # outputs only (receipt / evidence JSON)
 # The full build output outlives the stage (removed below); build-plugin.ps1 names the first errors in the reply.
-$env:ETCH_BUILD_LOG = Join-Path $WorkRoot 'last-build.log'
+# One build log per instance (BATCH-FIX24 F35): parallel installs/reloads of two instances never share a log.
+$env:ETCH_BUILD_LOG = Join-Path $WorkRoot $(if ($InstanceId -and $InstanceId -ne 'default') { "last-build-$InstanceId.log" } else { 'last-build.log' })
 $env:ETCH_BUILD_KIND = 'dev-reload'   # worker.build.kind (build-plugin.ps1)
 $privateArchive=Join-Path $stage 'etch-dev.tar.gz'
 Copy-Item -LiteralPath $Archive -Destination $privateArchive

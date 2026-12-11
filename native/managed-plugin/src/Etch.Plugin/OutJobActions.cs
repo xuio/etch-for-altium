@@ -419,7 +419,7 @@ internal static class OutJobActions
             try
             {
                 if (created is not null)
-                    IClientHelper.CloseDocument(client, created);
+                    ForegroundLease.CloseDocument(client, created);
                 WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new
                 {
                     project_path = projectPath
@@ -808,7 +808,7 @@ internal static class OutJobActions
             document.SetModified(true);
             PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
             var reopened = IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(422, "OUTJOB_REOPEN_FAILED", path);
             var declared = DeclaredMedia(path);
             if (!declared.Contains(targetName, StringComparer.OrdinalIgnoreCase) || !string.Equals(DeclaredTargetMedium(path), targetName, StringComparison.OrdinalIgnoreCase))
@@ -846,7 +846,7 @@ internal static class OutJobActions
                 authority = "AD26 typed IWSM_OutputJob project binding plus IWSM_OutputMedium/IWSM_Outputer mutation, safe-save, close/reopen and persisted target-medium readback"
             };
         }
-        catch (Exception error) { try { var open = IClientHelper.GetDocumentByPath(client, path); if (open is not null) IClientHelper.CloseDocument(client, open); File.Copy(backup, path, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "OUTJOB_APPLY_ROLLED_BACK", "OutJob apply failed; original restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
+        catch (Exception error) { try { var open = IClientHelper.GetDocumentByPath(client, path); if (open is not null) ForegroundLease.CloseDocument(client, open); File.Copy(backup, path, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "OUTJOB_APPLY_ROLLED_BACK", "OutJob apply failed; original restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
     }
 
     // Public native readback only. AD26 exports negative plane clearances as positive
@@ -892,7 +892,7 @@ internal static class OutJobActions
                         throw new ApiException(422, "IPC2581_NEGATIVE_PLANES_UNSUPPORTED", "Altium IPC-2581 exports negative plane clearances with positive copper polarity. Use Gerber X2 or ODB++ for this board.", new { path, layer_id = (int)id, generator = "IPC2581", evidence = "AD26 minimal solid/divided plane proof" });
                 }
             }
-            finally { if (existing is null) IClientHelper.CloseDocument(client, document); }
+            finally { if (existing is null) ForegroundLease.CloseDocument(client, document); }
         }
     }
 
@@ -1530,7 +1530,7 @@ internal static class OutJobActions
             // rewrite compound-storage bytes.  Close, restore and reopen the
             // exact authored bytes so a release never invalidates a plan or
             // creates unrelated native churn.
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
             File.WriteAllBytes(path, nativeBytesBeforeRun);
             if (FileSha256(path) != nativeHashBeforeRun)
                 throw new ApiException(500, "OUTJOB_NATIVE_STATE_RESTORE_FAILED", "Variant generation could not restore the exact authored OutJob bytes.", new

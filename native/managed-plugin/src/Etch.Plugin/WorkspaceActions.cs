@@ -98,7 +98,7 @@ internal static class WorkspaceActions
                     document_paths = Array.Empty<string>()
                 }
             };
-        IClientHelper.CloseDocument(client, document);
+        ForegroundLease.CloseDocument(client, document);
         if (IClientHelper.GetDocumentByPath(client, path) is not null)
             throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
         return new
@@ -430,7 +430,7 @@ internal static class WorkspaceActions
                 discardedModified.Add(path);
                 continue;
             }
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
             if (IClientHelper.GetDocumentByPath(client, path) is not null)
                 throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
             closed.Add(path);

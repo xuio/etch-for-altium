@@ -688,7 +688,7 @@ internal static class SnippetActions
             var document = IClientHelper.GetDocumentByPath(client, path);
             if (document is null)
                 return;
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
             System.Threading.Thread.Sleep(50);
         }
         throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
