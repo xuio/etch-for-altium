@@ -364,6 +364,7 @@ internal static class ManagedActions
         "pcb.teardrops.inspect" => PcbTopologyActions.TeardropsInspect(client, parameters),
         "pcb.teardrops.apply" => PcbTopologyActions.TeardropsApply(client, parameters),
         "pcb.unions.inspect" => PcbBoardFinishActions.UnionsInspect(client, parameters),
+        "dev.tune_probe" => TuneProbe.Run(client, parameters),
         "pcb.unions.create" => PcbBoardFinishActions.UnionsCreate(client, parameters),
         "pcb.panel.inspect" => PanelActions.Inspect(client, parameters),
         "pcb.panel.plan" => PanelActions.Plan(client, parameters),

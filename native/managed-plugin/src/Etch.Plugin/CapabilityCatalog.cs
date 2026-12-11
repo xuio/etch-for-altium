@@ -373,6 +373,7 @@ internal static class CapabilityCatalog
         new("pcb.teardrops.inspect", "routing", "available", false, "Inspect ownership-scoped native copper-region teardrop topology with exact contours, net and layer."),
         new("pcb.teardrops.apply", "routing", "available", true, "Apply reviewed explicit teardrop contours as native net-bound copper regions; idempotent ownership, a DRC guard (rollback on new violations) and exact save/reopen verification; an all-noop apply writes nothing."),
         new("pcb.unions.inspect", "routing", "available", false, "Inspect the native union table and every UnionIndex group with member fingerprints, and classify which groups etch owns."),
+        new("dev.tune_probe", "routing", "available", true, "PROBE ONLY (TUNE-PROBE2): native length-tuning smart union on one track."),
         new("pcb.unions.create", "routing", "available", true, "Create one native simple union from named primitives through Altium's own union allocator, with save/reopen readback."),
         new("pcb.panel.inspect", "pcb", "available", false, "Inspect a panel PcbDoc: native embedded board arrays (source document, row/column count and spacing, rotation, mirror, origin mode), outline, fiducials, tooling holes, V-score lines and routed cutouts."),
         new("pcb.panel.plan", "pcb", "available", false, "Lay out an N x M panel of a source board (rails, fiducials, tooling holes, V-score or routed tabs) and compare it with the panel PcbDoc; a converged panel plans no changes."),

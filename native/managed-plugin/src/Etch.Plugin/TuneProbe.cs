@@ -1,0 +1,194 @@
+using System.Text.Json;
+using DXP;
+
+namespace Etch.Plugin;
+
+/// <summary>
+/// PROBE ONLY (TUNE-PROBE2, H208): tries to create Altium's native length-tuning object (a NetLengthTuning smart
+/// union) on one track. Not product code: every native step is recorded with its outcome; the action saves,
+/// closes and reopens only when asked, and rolls back byte-exactly on any failure.
+/// </summary>
+internal static class TuneProbe
+{
+    internal static object Run(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild");
+        var route = JsonFields.String(parameters, "route", "union") ?? "union";
+        var save = !parameters.TryGetProperty("save", out var s) || s.GetBoolean();
+        var register = parameters.TryGetProperty("register", out var r) && r.GetBoolean();
+        var rebuild = !parameters.TryGetProperty("rebuild", out var rb) || rb.GetBoolean();
+        var context = PcbTopologyActions.Open(client, parameters, true);
+        PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
+        var id = PcbTopologyActions.Required(parameters, "stable_id");
+        var track = PcbTopologyActions.Objects(context.Board).SingleOrDefault(value => RoomActions.StableId(value) == id)
+            ?? throw new ApiException(404, "TUNE_PROBE_TRACK_NOT_FOUND", id);
+        var net = ((RT_PCB.IPCB_Primitive)(object)track).GetState_Net() ?? throw new ApiException(422, "TUNE_PROBE_TRACK_HAS_NO_NET", id);
+        var netName = net.GetState_Name();
+        var before = NetState(context.Board, netName);
+        var amplitude = NativeUnits.NanometersToCoord(JsonFields.Int(parameters, "amplitude_nm"));
+        var gap = NativeUnits.NanometersToCoord(JsonFields.Int(parameters, "gap_nm"));
+        var target = NativeUnits.NanometersToCoord(before.LengthNm + JsonFields.Int(parameters, "add_nm"));
+        var style = (JsonFields.String(parameters, "style", "mitred") ?? "mitred") switch
+        {
+            "arcs" => AltiumEnum.Value<RT_PCB.TAccordionStyle>("asMitteredArcs"),
+            "rounded" => AltiumEnum.Value<RT_PCB.TAccordionStyle>("asRounded"),
+            _ => AltiumEnum.Value<RT_PCB.TAccordionStyle>("asMittered45DegreeLines")
+        };
+        var mode = (JsonFields.String(parameters, "mode", "accordion") ?? "accordion") switch
+        {
+            "trombone" => AltiumEnum.Value<RT_PCB.TAccordionMode>("eAccordionMode_Trombone"),
+            "sawtooth" => AltiumEnum.Value<RT_PCB.TAccordionMode>("eAccordionMode_Sawtooth"),
+            _ => AltiumEnum.Value<RT_PCB.TAccordionMode>("eAccordionMode_Accordion")
+        };
+        var trace = new List<object>();
+        void Step(string name, Func<object?> action)
+        {
+            try { trace.Add(new { step = name, ok = true, value = action() }); }
+            catch (Exception error) { trace.Add(new { step = name, ok = false, error = error.GetType().Name + ": " + error.Message }); }
+        }
+        var backup = PcbTopologyActions.Backup(context.Path);
+        try
+        {
+            int unionIndex = 0;
+            context.Server.PreProcess();
+            try
+            {
+                var raw = (RT_PCB.IPCB_Primitive)(object)track;
+                if (route == "union")
+                {
+                    var manager = PcbBoardFinishActions.UnionManager(context.Board) ?? throw new ApiException(422, "UNION_MANAGER_UNAVAILABLE", "no manager");
+                    object? su = null;
+                    Step("CreateSmartUnion(eAccordion)", () => { su = manager.CreateSmartUnion(AltiumEnum.Value<RT_PCB.TSmartUnionObjectType>("eAccordion")); return su is null ? "null" : "object"; });
+                    if (su is null)
+                        throw new ApiException(422, "TUNE_PROBE_CREATE_NULL", "CreateSmartUnion(eAccordion) returned null", new { trace });
+                    var acc = su as RT_PCB.IPCB_Accordion;
+                    var acc2 = su as PCBInterfaces.IPCB_Accordion2;
+                    var sl = su as PCBInterfaces.IPCB_Accordion_SaveLoadParameters;
+                    var smart = su as RT_PCB.IPCB_SmartUnionObject;
+                    trace.Add(new { step = "interfaces", accordion = acc is not null, accordion2 = acc2 is not null, save_load = sl is not null, smart_union = smart is not null });
+                    if (acc is null)
+                        throw new ApiException(422, "TUNE_PROBE_NOT_ACCORDION", "The smart union is not an IPCB_Accordion", new { trace });
+                    var rtNet = net;
+                    Step("Settings", () =>
+                    {
+                        var settings = acc.GetState_Settings();
+                        if (settings is null) return "null";
+                        settings.SetState_TunedObject(raw);
+                        settings.SetState_TargetLengthMode(AltiumEnum.Value<RT_PCB.TTargetLengthMode>("eTargetLength_Manual"));
+                        settings.SetState_TargetLength(target);
+                        settings.SetState_Amplitude(amplitude);
+                        settings.SetState_Gap(gap);
+                        settings.SetState_Style(style);
+                        settings.SetState_AccordionMode(mode);
+                        return new { target = settings.GetState_TargetLength(), amplitude = settings.GetState_Amplitude(), gap = settings.GetState_Gap() };
+                    });
+                    Step("Accordion setters", () =>
+                    {
+                        acc.SetState_Net(rtNet);
+                        acc.SetState_MaxAmplitude(amplitude);
+                        acc.SetState_Gap(gap);
+                        acc.SetState_Style(style);
+                        return null;
+                    });
+                    if (acc2 is not null)
+                        Step("Accordion2.SetState_AccordionLength", () => { acc2.SetState_AccordionLength(target); return null; });
+                    if (sl is not null)
+                    {
+                        Step("SetState_UnionBoard", () => { sl.SetState_UnionBoard((RT_PCB.IPCB_Board)(object)context.Board); return null; });
+                        Step("AddToSegmentsToTune", () => { sl.AddToSegmentsToTune(raw); return sl.SegmentsToTuneCount(); });
+                    }
+                    Step("UpdateNetByPrimitive", () => { acc.UpdateNetByPrimitive(raw); return null; });
+                    if (register && smart is not null)
+                        Step("UnionManager_RegisterUnion", () => ((PCBInterfaces.IPCB_Board2)(object)context.Board).UnionManager_RegisterUnion(smart));
+                    if (rebuild)
+                        Step("Rebuild", () => acc.Rebuild());
+                    Step("EstimateLength", () => new { estimate = acc.GetState_EstimateLength(), connection = acc.GetState_ConnecitonLength() });
+                    if (sl is not null)
+                        Step("AccordionListCount", () => sl.AccordionListCount());
+                    if (smart is not null)
+                        Step("UnionIndex", () => unionIndex = smart.GetState_UnionIndex());
+                }
+                else if (route == "autotune")
+                {
+                    Step("AutoTraceTuningOptions", () =>
+                    {
+                        var options = ((RT_PCB.IPCB_BoardEx)(object)context.Board).GetState_AutoTraceTuningOptions();
+                        if (options is null) return "null";
+                        options.SetState_TargetLengthMode(AltiumEnum.Value<RT_PCB.TTargetLengthMode>("eTargetLength_Manual"));
+                        options.SetState_TargetLength(target);
+                        options.SetState_Amplitude(amplitude);
+                        options.SetState_Gap(gap);
+                        options.SetState_Style(style);
+                        return new { target = options.GetState_TargetLength() };
+                    });
+                    Step("Select", () => { track.SetState_Selected(true); return null; });
+                }
+                else throw new ApiException(400, "TUNE_PROBE_ROUTE_INVALID", route);
+            }
+            finally { context.Server.PostProcess(); }
+            if (route == "autotune")
+            {
+                Step("PCB:AutoTraceTuning", () =>
+                {
+                    var args = "";
+                    NativeProcessPolicy.Dispatch(client, "PCB:AutoTraceTuning", ref args, IClientHelper.GetCurrentView(client));
+                    System.Windows.Forms.Application.DoEvents();
+                    return null;
+                });
+                Step("Deselect", () => { track.SetState_Selected(false); return null; });
+            }
+            var after = NetState(context.Board, netName);
+            if (!save)
+            {
+                PcbTopologyActions.Rollback(client, context.Path, backup, new Exception("probe without save"), "TUNE_PROBE_NO_SAVE");
+                return new { status = "probed_not_saved", before, after, trace, target_nm = NativeUnits.CoordToNanometers(target) };
+            }
+            PcbTopologyActions.SaveReopen(client, context);
+            var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+            return new
+            {
+                status = "applied",
+                path = context.Path,
+                backup,
+                union_index = unionIndex,
+                target_nm = NativeUnits.CoordToNanometers(target),
+                before,
+                after,
+                reopened = NetState(reopened, netName),
+                output_sha256 = PcbTopologyActions.Hash(context.Path),
+                trace
+            };
+        }
+        catch (ApiException) { PcbTopologyActions.Rollback(client, context.Path, backup, new Exception("probe failed"), "TUNE_PROBE_ROLLED_BACK"); throw; }
+        catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "TUNE_PROBE_ROLLED_BACK"); throw new ApiException(422, "TUNE_PROBE_FAILED", error.GetType().Name + ": " + error.Message, new { trace }); }
+    }
+
+    static string? NetName(PCB.IPCB_Primitive value) => ((RT_PCB.IPCB_Primitive)(object)value).GetState_Net()?.GetState_Name();
+
+    internal sealed record State(int Tracks, int Arcs, long LengthNm, int[] UnionIndexes);
+
+    static State NetState(PCB.IPCB_Board board, string netName)
+    {
+        int tracks = 0, arcs = 0; double coords = 0; var unions = new SortedSet<int>();
+        foreach (var value in PcbTopologyActions.Objects(board))
+        {
+            var kind = value.Internal_GetState_ObjectID();
+            if (kind == (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject"))
+            {
+                var t = (PCB.IPCB_Track)value;
+                if (NetName(value) != netName) continue;
+                tracks++; coords += Math.Sqrt(Math.Pow(t.GetState_X2() - t.GetState_X1(), 2) + Math.Pow(t.GetState_Y2() - t.GetState_Y1(), 2));
+            }
+            else if (kind == (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject"))
+            {
+                var a = (PCB.IPCB_Arc)value;
+                if (NetName(value) != netName) continue;
+                var sweep = (a.GetState_EndAngle() - a.GetState_StartAngle() + 360.0) % 360.0;
+                arcs++; coords += a.GetState_Radius() * sweep * Math.PI / 180.0;
+            }
+            else continue;
+            if (value.GetState_UnionIndex() != 0) unions.Add(value.GetState_UnionIndex());
+        }
+        return new State(tracks, arcs, NativeUnits.CoordToNanometers((int)Math.Round(coords)), unions.ToArray());
+    }
+}
