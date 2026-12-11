@@ -2114,6 +2114,15 @@ static int Run(string[] args)
                 Console.WriteLine(result.ToJsonString());
                 return 0;
             }
+            case "pull-sheet-plan":
+            {
+                var source = ProviderDocuments.Read(Required(options, "plan"));
+                var state = options.TryGetValue("sheet-state-hash", out var stateValues) && stateValues.Count == 1 ? stateValues[0] : SheetDrawingPlanCore.SheetStateHash(source);
+                var result = SheetDrawingPlanCore.PulledPlan(source, state);
+                ProviderDocuments.Write(Required(options, "output"), result);
+                Console.WriteLine(new JsonObject { ["sheet_state_hash"] = state, ["prior_sheet_state"] = result["bindings"]!["prior_sheet_state"]!.DeepClone() }.ToJsonString());
+                return 0;
+            }
             case "build-design-bundle":
             {
                 var input = ProviderDocuments.Read(Required(options, "input"));

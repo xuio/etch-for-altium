@@ -507,6 +507,7 @@ def schematic_sheet_plan_plan(
     plan_artifact_path: str = ...,
     schlib_bundle_path: str = ...,
     state_path: str = ...,
+    template_path: str = ...,
 ) -> dict[str, Any]:
     """Create a stable-address semantic plan against the last managed sheet state."""
 
@@ -519,7 +520,7 @@ def schematic_sheet_plan_pull(
     artifact_path: str = ...,
     state_path: str = ...,
 ) -> dict[str, Any]:
-    """Verify managed native object identities and reproduce the applied sheet plan including byte-exact meta."""
+    """Verify managed native object identities and reproduce the applied sheet plan (byte-exact meta), bound to the current..."""
 
 
 # schematic.sheet_plan.validate  effect=read

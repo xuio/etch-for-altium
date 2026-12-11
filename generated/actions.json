@@ -5852,12 +5852,13 @@
         "project_path": "design-doc",
         "schlib_bundle_path": "output-path",
         "state_path": "input-path",
-        "target_path": "design-doc"
+        "target_path": "design-doc",
+        "template_path": "design-doc"
       }
     },
     {
       "action": "schematic.sheet_plan.pull",
-      "description": "Verify managed native object identities and reproduce the applied sheet plan including byte-exact meta.",
+      "description": "Verify managed native object identities and reproduce the applied sheet plan (byte-exact meta), bound to the current sheet state so a re-plan is a no-op.",
       "effect": "read",
       "family": "schematic",
       "maturity": "available",
