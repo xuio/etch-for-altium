@@ -155,6 +155,23 @@ Bench1 (54 legs + 7 waypoints = 61 lock legs, 17 nets, Mac): first solve 15.0 s;
 lock bytes unchanged; C9 moved 0.3 mm: 18 legs re-solved, 43 reused, 6.4 s, result byte-identical to a full
 relock of the moved board (23.7 s).
 
+## Verify pass: `refused` (ROUTE-VERIFY1)
+
+Whenever `context` is given, `compile_routes` checks every emitted member of path n against pads, keepouts, the
+kept input copper and the earlier paths that were not refused, with the copper check's exact clearance (a via counts
+on all layers). A clashing path is refused whole: its copper is left out of `resources` and `reply["refused"]`
+lists `{code, edge, net, path, member, object, gap_nm, required_nm}`, code `ROUTE_VERIFY_SHORT` (touching) or
+`ROUTE_VERIFY_CLEARANCE`, with a note. No `refused` key means nothing was refused. Refusals are reply rows, never
+raised; the caller re-plans the listed edges.
+
+Input copper: the copper of every net with an `.auto()` leg is dropped from the field for all paths (this run
+solves those nets again), so apply the reply as a replacement of those nets. Other nets' copper stays an obstacle
+and is never returned.
+
+Bench1r signal set (Mac): per-net compile 37 edges, 12 paths refused (8 short, 4 clearance); one compile 38
+edges, 10 refused (8 short, 2 clearance). Copper-check ShortCircuit and Clearance rows drop from 34 / 49 and
+36 / 46 to 0 / 0.
+
 ## Bench1 example and copper-check numbers
 
 Bench1 signal copper (18 nets, the same waypoints and vias as the hand-written route file) is 44 lines in the DSL,

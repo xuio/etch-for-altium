@@ -151,6 +151,33 @@ class Field:
                 return it["label"]
         return None
 
+    def clash(self, it: dict[str, Any], ignore: Any = None) -> tuple[dict[str, Any], int, int] | None:
+        """The worst clearance violation of the check item ``it`` (a ``member_items`` row) against the field
+        (ROUTE-VERIFY1): ``(obstacle, gap_nm, required_nm)`` with the smallest gap minus required, else None. The
+        exact clearance (no SAFETY_NM), as the copper check judges it; a Multi-Layer item (a via) meets every layer;
+        dead items, same-net copper and items for which ``ignore(item)`` is true do not count."""
+        net, layer = it["net"], it["layer"]
+        l, b, r, t = self._box(it)
+        reach = max(self.gaps.values(), default=self.default) + self.default + SAFETY_NM
+        cand: set[int] = set()
+        for cx in range(math.floor((l - reach) / CELL), math.floor((r + reach) / CELL) + 1):
+            for cy in range(math.floor((b - reach) / CELL), math.floor((t + reach) / CELL) + 1):
+                cand.update(self.buckets.get((cx, cy), ()))
+        worst = None
+        for k in sorted(cand):
+            ob = self.items[k]
+            if k in self.dead or (ignore is not None and ignore(ob)):
+                continue
+            if not ob.get("keepout") and ob["net"] == net and net:
+                continue
+            if layer != "Multi-Layer" and ob["layer"] not in (layer, "Multi-Layer", "*", "Keep-Out Layer"):
+                continue
+            d = copper_check._core_dist(it["core"], ob["core"])[0] - ob["r"] - it["r"]
+            need = self.gap(net, ob["net"])
+            if d < need and (worst is None or d - need < worst[1] - worst[2]):
+                worst = (ob, round(d), need)
+        return worst
+
     def open_nets(self, members: dict[str, list[dict[str, Any]]], nets: Iterable[str]) -> list[dict[str, Any]]:
         """Nets whose context pads the copper of this run does not join into one island (ROUTE-DSL1B5): per net the
         pad islands, sorted; a leg that stops short of its pad or via leaves its pads in separate islands."""

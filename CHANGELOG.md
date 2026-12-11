@@ -13,6 +13,10 @@ which always share one version number.
   (409) before the board is opened (`plan_hash` covers inputs+ops and stays a host-checked echo). The rollback block
   of `COPPER_APPLY_ROLLED_BACK` now echoes `expected_sha256` and states `byte_exact`. `fault_after` is declared
   `test-only` (was `value`).
+- Route DSL (ROUTE-VERIFY1): `compile_routes` no longer emits copper that shorts or breaks clearance. With a
+  `context`, every emitted path is checked against pads, keepouts, kept copper and earlier paths with the
+  copper check's exact clearance. A clashing path is left out whole and listed in `reply["refused"]`
+  (`ROUTE_VERIFY_SHORT` / `ROUTE_VERIFY_CLEARANCE`). Before, shorts surfaced only in a later copper check.
 - `etch pull` and `etch job` take `--inline` after the verb too (`etch job <id> --inline`), as the global
   `etch --inline`: a scoped copper pull over 32 KiB is readable in full without opening the `result_file`. Before,
   argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.
