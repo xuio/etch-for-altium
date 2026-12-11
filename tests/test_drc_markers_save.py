@@ -120,11 +120,15 @@ def test_pre_save_clear_counts_removed_objects_and_warns_on_remaining():
     assert "remaining" in annotate and "Reset()" in helper
 
 
-def test_maintenance_reset_error_markers_keeps_its_sequence():
+def test_maintenance_reset_error_markers_uses_the_native_reset_only():
+    # SAVEREOPEN1C: RemovePCBObject on a large DRC's violations followed by PCB:ResetAllErrorMarkers faulted in ADVPCB
+    # (SAVEREOPEN1B); the maintenance action shares PcbActions.ResetViolations with DrcRows and PcbPreSave.Clear.
     text = (PLUGIN / "PcbAdvancedActions.cs").read_text(encoding="utf-8")
     start = text.index('else if (operation == "reset-error-markers")')
     block = text[start:text.index("else", start + 40)]
-    assert block.index("ClearTransientViolations(") < block.index("ResetErrorMarkers(")
+    assert "removedViolations = PcbActions.ResetViolations(client, path);" in block
+    assert "ClearTransientViolations(" not in block and "RemovePCBObject(" not in block
+    assert "IPCB_Board.RemovePCBObject for every eViolationObject" not in text
 
 
 def test_docs_and_changelog_describe_the_remaining_warning():

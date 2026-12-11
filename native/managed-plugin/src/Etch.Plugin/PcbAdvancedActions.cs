@@ -109,15 +109,13 @@ internal static class PcbAdvancedActions
             }
             else if (operation == "reset-error-markers")
             {
-                // What Altium's Tools > Reset Error Markers does, typed: every violation object on the board is removed
-                // (IPCB_Board.RemovePCBObject), then the native marker reset clears the drawn markers. A violation object
-                // that was saved with the file is otherwise copied with the board and drawn (green part, distance label).
-                JobProgress.Phase("Removing violation objects");
+                // What Altium's Tools > Reset Error Markers does: the native PCB:ResetAllErrorMarkers removes every
+                // violation object itself (one path with DrcRows and PcbPreSave.Clear, SAVEREOPEN1C). An explicit
+                // RemovePCBObject before the reset faulted in ADVPCB after a large DRC (SAVEREOPEN1B). The save below
+                // is unconditional, so violations saved with the file leave it too; the count is re-read after reopen.
+                JobProgress.Phase("Resetting error markers");
                 using (Prof.Span("pcb.reset_error_markers"))
-                {
-                    removedViolations = PcbActions.ClearTransientViolations(path);
-                    PcbActions.ResetErrorMarkers(client, path);
-                }
+                    removedViolations = PcbActions.ResetViolations(client, path);
             }
             else
             {
@@ -167,7 +165,7 @@ internal static class PcbAdvancedActions
                 selected_unique_ids = selected,
                 removed_violation_count = removedViolations,
                 remaining_violation_count = operation == "reset-error-markers" ? PcbRuleActions.ObjectsOfKind(PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path), AltiumEnum.Value<PCB.TObjectId>("eViolationObject")).Length : (int?)null,
-                authority = operation == "reset-error-markers" ? "AD26 IPCB_Board.RemovePCBObject for every eViolationObject plus PCB:ResetAllErrorMarkers, safe-save/close/reopen, violation count re-read" : operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : operation == "reanalyze-nets" ? "AD26 IPCB_Board.AnalyzeNet for every net plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
+                authority = operation == "reset-error-markers" ? "AD26 PCB:ResetAllErrorMarkers (removes every eViolationObject), safe-save/close/reopen, violation count re-read" : operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : operation == "reanalyze-nets" ? "AD26 IPCB_Board.AnalyzeNet for every net plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
             };
         }
         catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB maintenance failed and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_MAINTENANCE_ROLLED_BACK", "PCB maintenance failed; original file restored.", new { operation, error = error.Message, backup }); }

@@ -3852,8 +3852,9 @@ net and saves. A component moved through its X/Y state keeps its ratsnest connec
 positions, and they are saved: the board shows connection lines to places where no pad is. This operation rebuilds
 them. Altium's analysis also splits tracks at T-junctions, so run it after the last managed route apply.
 
-`pcb.maintenance.run` operation `reset-error-markers` removes every violation object on the board
-(`IPCB_Board.RemovePCBObject`), runs Altium's marker reset (`PCB:ResetAllErrorMarkers`), saves, closes and reopens,
+`pcb.maintenance.run` operation `reset-error-markers` runs Altium's marker reset (`PCB:ResetAllErrorMarkers`), which
+removes every violation object on the board itself (no explicit `RemovePCBObject` first: after a large DRC that order
+faulted in ADVPCB.DLL; the same path as the guard DRC and the pre-save clear), saves, closes and reopens,
 and returns `removed_violation_count` and `remaining_violation_count` (re-read after the reopen). `pcb.drc` clears
 violations only in memory; a violation object that was saved with the file (or copied with a board) stays and is
 drawn in every view: the part goes solid green and the measured distance floats beside the board. Run it last,

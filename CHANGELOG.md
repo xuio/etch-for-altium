@@ -191,7 +191,8 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
-- Guarded PCB writes (copper, route, plane, teardrop apply) and every PCB pre-save clear drop DRC violation objects
+- Guarded PCB writes (copper, route, plane, teardrop apply), every PCB pre-save clear and `pcb.maintenance.run`
+  `reset-error-markers` drop DRC violation objects
   through the native `PCB:ResetAllErrorMarkers` only. Removing them with `RemovePCBObject` before that reset faulted
   in ADVPCB.DLL after a large DRC pass (access violation, or E_UNEXPECTED in the next `CloseDocument`). The guard DRC
   resets right after it reads its rows and keeps the document's modified flag. Rollback no longer stops at a failed
