@@ -95,7 +95,7 @@ def test_shove_limits_fall_back_with_report():
         assert name in rec["reason"] and rec["displaced"] == []
         assert _dump({"resources": ir["resources"]}) == _dump({"resources": _run(_routes(None))["resources"]})
     with pytest.raises(DesignError) as e:
-        Routes(width="0.2mm", shove_limits={"max_depth": 3})
+        Routes(width="0.2mm", shove_limits={"max_depth": 9})
     assert e.value.code == "ROUTE_SHOVE_LIMIT"
     with pytest.raises(DesignError) as e:
         Routes(width="0.2mm", shove_limits={"max_routes": -1})
