@@ -26,7 +26,7 @@ import json
 import math
 from typing import Any, Iterable
 
-from ..copper_ir import net_resource, summary
+from ..copper_ir import drop_contained, net_resource, summary
 from ..etch_lengths import Length, LengthError, parse_length
 from ..etch_routing_paths import ARC_STYLES, DIRECTIONS, legs, segments
 from .core import DesignError
@@ -1195,6 +1195,11 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         if res["net"] in kept:
             res["members"] = copy.deepcopy(kept[res["net"]]) + res["members"]
             res["summary"] = summary(res["members"])
+    for res in resources:  # BATCH-FIX6: never emit a track lying inside a longer same-layer, same-width track
+        res["members"], dropped = drop_contained(res["members"], res["grid_nm"])
+        if dropped:
+            res["summary"] = summary(res["members"])
+            notes.append(f"{res['net']}: {dropped} track(s) inside a longer same-layer, same-width track dropped")
     reply = {"resources": resources, "notes": notes, "nets": len(resources)}
     if refused:
         reply["refused"] = refused

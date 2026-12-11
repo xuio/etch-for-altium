@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DXP;
@@ -109,6 +110,11 @@ internal static class PcbCopperApplyActions
         var input = PcbTopologyActions.Hash(context.Path);
         var changes = new List<object>();
         var tentTraces = new List<(string Net, PCB.IPCB_Via Via, int X, int Y, bool? Top, bool? Bottom, JsonArray Stages)>();
+        // BATCH-FIX6: the pours on the board before the write (read from the pre-write walk; the write adds or removes
+        // only tracks/arcs/vias) and the boxes of every removed and created primitive.
+        var pours = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).Cast<PCB.IPCB_Polygon>().ToList();
+        var changed = new List<(int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2)>();
+        JsonArray repoured = [];
         try
         {
             context.Server.PreProcess();
@@ -117,7 +123,10 @@ internal static class PcbCopperApplyActions
                 foreach (var plan in plans)
                 {
                     foreach (var primitive in plan.Remove)
+                    {
+                        changed.Add(ChangedBox(primitive));
                         context.Board.RemovePCBObject(primitive);
+                    }
                     foreach (var member in plan.Add)
                     {
                         var family = Kind(member)!;
@@ -128,6 +137,7 @@ internal static class PcbCopperApplyActions
                         if (tented is not null)
                             stages.Add(RoomActions.ViaTentState(tented, "configured"));
                         context.Board.AddPCBObject(created);
+                        changed.Add(ChangedBox(created));
                         if (tented is not null)
                         {
                             stages.Add(RoomActions.ViaTentState(tented, "added"));
@@ -140,6 +150,9 @@ internal static class PcbCopperApplyActions
                 }
             }
             finally { context.Server.PostProcess(); }
+            // BATCH-FIX6: repour every pour whose outline box overlaps the changed copper (same layer; a via touches every
+            // layer) before the save, so the saved board and the DRC below see poured copper that matches the new tracks.
+            repoured = RepourOverlapping(context.Board, pours, changed);
             foreach (var trace in tentTraces)
                 trace.Stages.Add(RoomActions.ViaTentState(trace.Via, "post_process"));
             PcbTopologyActions.SaveReopen(client, context);
@@ -198,6 +211,7 @@ internal static class PcbCopperApplyActions
                 input_sha256 = input,
                 output_sha256 = PcbTopologyActions.Hash(context.Path),
                 changes,
+                repoured,
                 nets = rows,
                 drc,
                 authority = "AD26 typed track/arc/via factories on the plan's nets; safe-save close/reopen readback; byte-exact rollback"
@@ -232,6 +246,39 @@ internal static class PcbCopperApplyActions
         if (!ConnectivityActions.FixedHash(restore, restored))
             throw new ApiException(500, "COPPER_ROLLBACK_FAILED", path, new { backup, restored });
         return new { status = "rolled_back", path, backup, restored_sha256 = restored };
+    }
+
+    private static (int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2) ChangedBox(PCB.IPCB_Primitive value)
+    {
+        var box = PCB.IPCB_PrimitiveHelper.BoundingRectangle(value);
+        var via = value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject");
+        return ((int)value.Internal_GetState_Layer(), via, Math.Min(box.X1, box.X2), Math.Min(box.Y1, box.Y2), Math.Max(box.X1, box.X2), Math.Max(box.Y1, box.Y2));
+    }
+
+    /// <summary>BATCH-FIX6: Rebuild (native IPCB_Polygon.Rebuild = repour) each unshelved pour whose bounding box overlaps a
+    /// changed primitive's box on its layer (vias count on every layer); returns one row per repoured pour.</summary>
+    private static JsonArray RepourOverlapping(PCB.IPCB_Board board, List<PCB.IPCB_Polygon> pours, List<(int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2)> changed)
+    {
+        var rows = new JsonArray();
+        if (changed.Count == 0)
+            return rows;
+        foreach (var pour in pours)
+        {
+            var layer = (int)pour.Internal_GetState_Layer();
+            var box = PCB.IPCB_PrimitiveHelper.BoundingRectangle(pour);
+            int x1 = Math.Min(box.X1, box.X2), y1 = Math.Min(box.Y1, box.Y2), x2 = Math.Max(box.X1, box.X2), y2 = Math.Max(box.Y1, box.Y2);
+            if (!changed.Any(c => (c.AllLayers || c.Layer == layer) && c.X1 <= x2 && x1 <= c.X2 && c.Y1 <= y2 && y1 <= c.Y2))
+                continue;
+            bool shelved;
+            try { shelved = PcbPolygonNative.IsShelved(pour); }
+            catch (Exception error) when (error is COMException or InvalidCastException or ApiException) { shelved = false; }
+            if (shelved)
+                continue;
+            using (Prof.Span("pcb.repour_polygon"))
+                pour.Rebuild();
+            rows.Add(new JsonObject { ["name"] = pour.GetState_Name(), ["net"] = RoomActions.NetName(pour), ["layer"] = RoomActions.LayerName(board, pour) });
+        }
+        return rows;
     }
 
     private static void RequireCandidate(string path)

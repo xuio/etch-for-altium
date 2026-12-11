@@ -10,6 +10,7 @@ endpoints and volatile object ids. The plan is output only; nothing here writes 
 """
 
 from collections import Counter, defaultdict
+import hashlib
 import json
 import math
 import re
@@ -221,6 +222,66 @@ def _sort_key(member: dict[str, Any]) -> str:
     return json.dumps(member, sort_keys=True, separators=(",", ":"))
 
 
+def member_id(address_: str, member: dict[str, Any]) -> str:
+    """Stable id of one canonical IR member: ``<net address>/<kind>:<12 hex of its canonical form>``."""
+    digest = hashlib.sha256(_sort_key(member).encode("utf-8")).hexdigest()[:12]
+    return f"{address_}/{member['kind']}:{digest}"
+
+
+def _on_track(track: dict[str, Any], point: tuple[int, int], tolerance: int) -> bool:
+    (x1, y1), (x2, y2) = track["start_nm"], track["end_nm"]
+    dx, dy = x2 - x1, y2 - y1
+    length = math.hypot(dx, dy)
+    if length == 0:
+        return math.hypot(point[0] - x1, point[1] - y1) <= tolerance
+    if abs(dx * (point[1] - y1) - dy * (point[0] - x1)) / length > tolerance:
+        return False
+    along = (dx * (point[0] - x1) + dy * (point[1] - y1)) / length
+    return -tolerance <= along <= length + tolerance
+
+
+def _track_length(track: dict[str, Any]) -> float:
+    return math.dist(track["start_nm"], track["end_nm"])
+
+
+def contained_tracks(members: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """(outer, inner) pairs of canonical members of one net: a track whose both ends lie on a LONGER track of the
+    same layer and width (BATCH-FIX6). The native write keeps only one of them, so the readback misses the inner
+    one (COPPER_APPLY_VERIFY_FAILED); plan-copper refuses such a desired state and compile_routes drops the inner."""
+    tracks = [m for m in members if m.get("kind") == "track"]
+    pairs = []
+    for inner in tracks:
+        for outer in tracks:
+            if outer is inner or outer["layer"] != inner["layer"] or outer["width_nm"] != inner["width_nm"]:
+                continue
+            if _track_length(outer) > _track_length(inner) and all(
+                    _on_track(outer, tuple(point), grid_nm) for point in (inner["start_nm"], inner["end_nm"])):
+                pairs.append((outer, inner))
+                break
+    return pairs
+
+
+def drop_contained(members: list[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM) -> tuple[list[dict[str, Any]], int]:
+    """The members without every track contained in a longer same-layer, same-width track, and the count dropped."""
+    inner = {id(pair[1]) for pair in contained_tracks(members, grid_nm)}
+    return [m for m in members if id(m) not in inner], len(inner)
+
+
+def refuse_contained(index: dict[str, dict[str, Any]], side: str = "desired") -> None:
+    """COPPER_TRACK_CONTAINED on the first net of ``index`` that holds a track inside a longer same-net, same-layer,
+    same-width track; the message names both member ids (fix: delete the inner track)."""
+    for addr in sorted(index):
+        resource = index[addr]
+        pairs = contained_tracks(resource["members"], resource.get("grid_nm", DEFAULT_GRID_NM))
+        if pairs:
+            outer, inner = pairs[0]
+            raise CopperInputError("COPPER_TRACK_CONTAINED",
+                                   f"--{side} {addr}: track {member_id(addr, inner)} lies inside the longer track "
+                                   f"{member_id(addr, outer)} (same layer {inner['layer']}, width {inner['width_nm']} nm); "
+                                   f"Altium keeps only one of them. Fix: delete track {member_id(addr, inner)} "
+                                   f"({len(pairs)} contained track(s) in this net)")
+
+
 def normalize(segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM) -> tuple[list[dict[str, Any]], int]:
     """Canonical members of one net plus the count of footprint-owned primitives left out.
 
@@ -408,6 +469,7 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
     a drift op has no resolution."""
     _refuse_summary_only(actual)
     d, a, last = _index(desired, "desired"), _index(actual, "actual"), _index(last_applied, "prior-state")
+    refuse_contained(d)
     resolutions = dict(resolutions or {})
     for key, value in resolutions.items():
         if value not in RESOLUTIONS:

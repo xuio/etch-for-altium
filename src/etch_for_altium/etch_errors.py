@@ -86,6 +86,9 @@ CODES: dict[str, Entry] = {
                                 "canonical form of the received nets, host copper_apply.nets_hash) and it "
                                 "differs; nothing was opened or written; re-plan and send the nets with "
                                 "their own hash"),
+    "COPPER_TRACK_CONTAINED": (False, None, "the desired copper has a track lying inside a longer track of the same "
+                               "net, layer and width (Altium keeps only one); delete the inner track named in "
+                               "the message, then plan again"),
     "COPPER_ACCEPTED_INVALID": (False, None, "every accepted_drc entry in the IR needs rule, reason and address or "
                                 "object; fix the IR"),
     # COPPER-MAP (B26/B27): accepted object entries counted natively on the after-write DRC; member pulls only
