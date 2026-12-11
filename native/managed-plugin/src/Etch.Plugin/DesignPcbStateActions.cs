@@ -127,7 +127,7 @@ internal static class DesignPcbStateActions
         if (ProjectStateCore.StateOnly(freshPlan))
         {
             var observedNow = Index(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
-            var adopted = ProjectStateCore.AfterApply(input.State, freshPlan, observedNow);
+            var adopted = ProjectStateCore.AfterApply(input.State, freshPlan, observedNow, Index(DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot)), observedNow);
             var adoptedHash = ProjectStateCore.Write(input.StatePath, adopted);
             var stateReceipt = new JsonObject
             {
@@ -394,7 +394,7 @@ internal static class DesignPcbStateActions
             // plan and proves that it needs no operations or approvals.
             // OWN-1: state-backed ownership comes from the state file; the new rows take the read-back native ids.
             var afterIndex = Index(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
-            var stateAfter = ProjectStateCore.AfterApply(input.State, freshPlan, afterIndex);
+            var stateAfter = ProjectStateCore.AfterApply(input.State, freshPlan, afterIndex, Index(DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot)), observedIndex);
             var (secondPlan, _) = Build(input with { State = stateAfter, ImportState = false }, useApprovalLedger: false);
             // A created resource of a family that cannot store ownership (ADOPT_NOT_STORABLE) re-exports as observe;
             // that ownership-only adopt converges, any other operation or blocker fails (F06-PVLIB-FIX1 ruling).
@@ -1463,7 +1463,7 @@ internal static class DesignPcbStateActions
                 polygon = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("ePolyObject"),
                     AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_Polygon
                     ?? throw new ApiException(422, "POLYGON_CREATE_FAILED", name);
-                polygon.SetState_UniqueID("etch:" + address);
+                // H220 (POUR-WRITE1D): no "etch:" unique id; the project state file owns the pour after apply.
             }
             var value = polygon!;
             value.BeginModify();
