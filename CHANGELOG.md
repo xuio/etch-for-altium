@@ -8,6 +8,8 @@ which always share one version number.
 ### Added
 - `etch pcb place-audit` (PLACE-AUDIT1A3): a decoupling cap must serve a supply net (IC power pin, else
   `placement.decoupling.supply_net_patterns`); NRST and oscillator load caps are no longer decoupling caps.
+- `etch pcb place-audit` (PLACE-AUDIT1A4): its five finding codes (DECOUPLING_*, PASSIVE_SIZE) are in
+  docs/ERROR-CODES.md with a fix hint; over MCP `drawing_profile` is a confined input path.
 - `etch pcb place-audit SOURCE` (PLACE-AUDIT1A): advisory decoupling-cap audit (served IC pin, edge distance, side,
   ground-via distance, smallest value nearest) and passive-size audit (R/C/L above `placement.passive_size.default`
   without a `size_reason`); new drawing-profile section `placement` (docs/DRAWING-PROFILE.md); exit 0 with findings.

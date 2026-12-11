@@ -5,25 +5,28 @@ queries over cached geometry)
 
 positional arguments:
   SUBCOMMAND
-    copper-at  Is a pad covered by copper of one net on one layer? From a saved copper-inspect
-               result; no host
-    route      Routing helpers (etch does not route): context, quality, plan (read-only check) or
-               apply paths you choose
-    stitch     Via stitching over pours from a spec: plan (read-only), apply the plan, or remove
-               the group
-    geometry   Fetch + cache the whole board's copper geometry for these queries (one read-only
-               host job)
-    under      Nets and copper kinds inside a part's outline (+margin) on one layer
-    gaps       Copper gaps to other nets within a distance of a net, per layer: min gap, location,
-               parallel length
-    net        One net: length per layer, vias, width range, pads, pour share
-    clearance  Smallest copper gap per layer between two net sets (names, globs, @ground, @supply)
-    distance   Pad-to-pad straight distance and routed length over the net's copper
-    pair       Two nets as a pair: coupled/uncoupled length, gap stats, loop area estimate
-    reference  Adjacent-layer reference copper under a net's tracks and where it is interrupted
+    copper-at    Is a pad covered by copper of one net on one layer? From a saved copper-inspect
+                 result; no host
+    route        Routing helpers (etch does not route): context, quality, plan (read-only check)
+                 or apply paths you choose
+    stitch       Via stitching over pours from a spec: plan (read-only), apply the plan, or remove
+                 the group
+    geometry     Fetch + cache the whole board's copper geometry for these queries (one read-only
+                 host job)
+    under        Nets and copper kinds inside a part's outline (+margin) on one layer
+    gaps         Copper gaps to other nets within a distance of a net, per layer: min gap,
+                 location, parallel length
+    net          One net: length per layer, vias, width range, pads, pour share
+    clearance    Smallest copper gap per layer between two net sets (names, globs, @ground,
+                 @supply)
+    distance     Pad-to-pad straight distance and routed length over the net's copper
+    pair         Two nets as a pair: coupled/uncoupled length, gap stats, loop area estimate
+    reference    Adjacent-layer reference copper under a net's tracks and where it is interrupted
+    place-audit  Advisory placement audit: decoupling caps and passive sizes (exit 0 with
+                 findings)
 
 options:
-  -h, --help   show this help message and exit
+  -h, --help     show this help message and exit
 
 examples:
   etch pcb geometry boards/main/Main.PcbDoc
