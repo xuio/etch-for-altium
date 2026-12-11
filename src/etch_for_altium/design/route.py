@@ -230,7 +230,8 @@ class Routes:
         ``max_routes`` (routes one head may displace), ``max_displacement`` (farthest a displaced route or via
         moves), ``max_depth`` (1..8: how many waves of routes behind a displaced route may move, ROUTE-DSL1D-C).
         ``pairs`` (header ``DiffPair`` objects or 2-tuples of net names) are shoved as one unit: both members move
-        together and keep their gap (each member one auto leg, no vias)."""
+        together and keep their gap (each member auto legs joined by vias, the same leg count; shoved leg by leg,
+        the vias stay, SHOVE-PAIR-ML1)."""
         self.mode = _mode(mode)
         self.modes = _modes(modes)
         self.shove_limits = _shove_limits(shove_limits)
@@ -352,21 +353,36 @@ def _near(pts: list[tuple[int, int]], q: tuple[int, int]) -> tuple[float, int, t
 class _PairField:
     """The resolver's view of a pair centreline (ROUTE-DSL1D-C): a centreline segment is free when both member
     segments, offset by ``-half`` (net ``a``) and ``+half`` (net ``b``) to its left, keep clearance with width
-    ``width``. A point (zero-length segment) uses ``normal``."""
+    ``width``. A point (zero-length segment) uses ``normal``. The pair's own vias (``vias``, field items killed with
+    the members but staying where the author put them) are obstacles for both members except on a segment at a span
+    end (SHOVE-PAIR-ML3), so the centreline cannot turn back behind them: ``walls`` (rays from the leg-end vias
+    away from the span) are crossed by neither member."""
 
-    def __init__(self, field: Any, a: str, b: str, half: float, width: int, normal: tuple[float, float]):
+    def __init__(self, field: Any, a: str, b: str, half: float, width: int, normal: tuple[float, float],
+                 vias: Iterable[dict[str, Any]] = (), walls: Iterable[dict[str, Any]] = ()):
         self.field, self.a, self.b, self.half, self.width, self.normal = field, a, b, half, width, normal
+        self.vias, self.walls = list(vias), list(walls)
         self.normals: dict[tuple[int, int], tuple[float, float]] = {}  # per end point (the span's own direction)
         self.bounds = None  # the member checks below include the outline
+
+    def _via(self, p: tuple[int, int], q: tuple[int, int], net: str, own: bool) -> str | None:
+        from .. import copper_check
+        from .resolve import SAFETY_NM
+        for v in self.vias + (self.walls if own else []):
+            if (own or v["net"] != net) and (copper_check._core_dist(("seg", p, q), v["core"])[0] - v["r"] - self.width / 2
+                                    < self.field.gap(net, v["net"]) + SAFETY_NM):
+                return v["label"]
+        return None
 
     def blocker(self, p: tuple[int, int], q: tuple[int, int], net: str, layer: str, halfw: float,
                 skip: Any = None) -> str | None:
         L = math.dist(p, q)
         n = ((p[1] - q[1]) / L, (q[0] - p[0]) / L) if L else self.normals.get(tuple(p), self.normal)
+        own = tuple(p) not in self.normals and tuple(q) not in self.normals  # a span end may meet its own via
         for net_, d in ((self.a, -self.half), (self.b, self.half)):
             o = (n[0] * d, n[1] * d)
-            lab = self.field.blocker((round(p[0] + o[0]), round(p[1] + o[1])), (round(q[0] + o[0]), round(q[1] + o[1])),
-                                     net_, layer, self.width / 2, skip)
+            pp, qq = (round(p[0] + o[0]), round(p[1] + o[1])), (round(q[0] + o[0]), round(q[1] + o[1]))
+            lab = self.field.blocker(pp, qq, net_, layer, self.width / 2, skip) or self._via(pp, qq, net_, own)
             if lab:
                 return lab
         return None
@@ -671,7 +687,7 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
 
     def run(n: int, skip: Any = None, moves: dict[int, tuple[int, int]] | None = None, tag: str = "",
             shoved_by: str | None = None, spring: dict[int, list[tuple[int, int]]] | None = None,
-            force: list[tuple[int, int]] | None = None) -> list[dict[str, Any]]:
+            force: dict[int, list[tuple[int, int]]] | None = None) -> list[dict[str, Any]]:
         p = routes.paths[n]
         legs_out: dict[int, list[tuple[int, int]]] = {}
         sprung.discard(n)
@@ -716,10 +732,11 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                             solve = (lambda _o=orig, _c=cut, _l=layer, _w=width, _n=p.net: _spring(
                                 _o, _c, lambda a, b: resolve.solve_leg(field, a, b, net=_n, layer=_l, width=_w,
                                                                        step=step, margin=reach, skip=skip)))
-                    if force is not None:  # a pair member from the pair's shoved centreline (ROUTE-DSL1D-C)
-                        if tuple(force[0]) != tuple(cur) or tuple(force[-1]) != tuple(tgt):
+                    if force is not None:  # a pair member from the pair's shoved centreline (ROUTE-DSL1D-C), leg by
+                        fl = force[leg_no]  # leg (SHOVE-PAIR-ML1)
+                        if tuple(fl[0]) != tuple(cur) or tuple(fl[-1]) != tuple(tgt):
                             raise DesignError("ROUTE_UNSOLVABLE", f"{where}: pair shove leg ends moved")
-                        pts = [tuple(q) for q in force]
+                        pts = [tuple(q) for q in fl]
                         if locker is not None:  # recorded like any leg; the fingerprint holds the forced geometry
                             fp = field.fingerprint(cur, tgt, net=p.net, layer=layer, width=width, step=step,
                                                    margin=reach, skip=skip)
@@ -800,25 +817,102 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         if len(cand) != 1 or cand[0] not in movable:
             raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: partner {other} of {net} is not one movable route "
                               "drawn before the head")
-        for g in (h, cand[0]):
+        for g in (h, cand[0]):  # auto legs joined by vias (SHOVE-PAIR-ML1); the vias stay where the author put them
             q = routes.paths[g]
-            if len(q.ops) != 1 or q.ops[0][0] != "auto" or len(q.ops[0][1]) != 1 or 0 not in leg_at[g]:
-                raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: {q.net} needs exactly one auto leg (no vias, "
-                                  "waypoints or drawn segments) to shove as a pair")
+            kinds = [op[0] for op in q.ops]
+            if (not kinds or len(kinds) % 2 == 0 or kinds[::2] != ["auto"] * (len(kinds) // 2 + 1)
+                    or kinds[1::2] != ["via"] * (len(kinds) // 2) or any(len(op[1]) != 1 for op in q.ops[::2])
+                    or any(op[3] for op in q.ops[1::2]) or set(leg_at[g]) != set(range(len(kinds) // 2 + 1))):
+                raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: {q.net} needs auto legs joined by vias (no "
+                                  "waypoints, drawn segments or push=True vias) to shove as a pair")
+        if len(routes.paths[h].ops) != len(routes.paths[cand[0]].ops):
+            raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: {net} and {other} have different leg counts")
         return cand[0]
 
-    def pair_lines(h: int, h2: int, orig: dict[int, list[tuple[int, int]]],
-                   skip: Any) -> dict[int, list[tuple[int, int]]]:
-        """New legs of the pair (h, h2) (ROUTE-DSL1D-C): the longer member is the leader; its pieces plus the
+    def leg_layers(g: int) -> list[str]:
+        """The layer of each auto leg of path ``g`` (a via switches like in ``run``)."""
+        q = routes.paths[g]
+        layer, out = q.layer or (ctx.marks[q.start.name][1] if isinstance(q.start, mark) else TOP), []
+        for op in q.ops:
+            if op[0] == "auto":
+                out.append(layer)
+            elif op[0] == "via":
+                vs = routes.vias[op[1]]
+                layer = op[2] or (vs.span[1] if layer == vs.span[0] else vs.span[0])
+        return out
+
+    def pair_lines(h: int, h2: int, orig: dict[int, dict[int, list[tuple[int, int]]]],
+                   skip: Any) -> dict[int, dict[int, list[tuple[int, int]]]]:
+        """Every leg of the pair (h, h2), leg k of one member with leg k of the other (SHOVE-PAIR-ML1): a leg pair
+        the head does not block keeps its original legs; a blocked one is re-solved by ``pair_leg``. A leg that
+        cannot be re-solved fails the whole pair (no partial pair)."""
+        name = routes.pairs[routes.paths[h].net][0]
+        la, lb = leg_layers(h), leg_layers(h2)
+        multi = len(la) > 1
+        out: dict[int, dict[int, list[tuple[int, int]]]] = {h: dict(orig[h]), h2: dict(orig[h2])}
+        moved, free = 0, []
+        for k in range(len(la)):
+            if la[k] != lb[k]:
+                raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: members on {la[k]} and {lb[k]}"
+                                  + (f" (leg {k})" if multi else ""))
+            try:
+                got = pair_leg(h, h2, {h: orig[h][k], h2: orig[h2][k]}, la[k], skip)
+            except DesignError as e:
+                if not multi:
+                    raise
+                msg = str(e).split("\n")[0]
+                msg = msg[len(e.code) + 2:] if msg.startswith(f"{e.code}: ") else msg
+                raise DesignError(e.code, f"pair {name} leg {k}: {msg}") from e
+            if got is None:
+                free.append(k)
+                continue
+            moved += 1
+            for g in (h, h2):
+                out[g][k] = got[g]
+        if not moved:
+            raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: the head hits the pair where it is not coupled"
+                              + (" (or only at its vias, which stay)" if multi else ""))
+        return out
+
+    pair_state: dict[str, Any] = {"vias": [], "block": None, "head": None}  # the pair move in hand (move_pair)
+
+    def push_blocker(pf: _PairField, C: list[tuple[int, int]], bad: list[int], la: str, skip: Any,
+                     own: tuple[str, str]) -> str | None:
+        """The first non-head obstacle on the push side of a blocked pair (SHOVE-PAIR-ML3, Option A): the blocked
+        centreline span, moved away from the head in grid steps up to the search margin, checked with both members
+        (the pair's own nets and the head do not count)."""
+        hn, hnet = pair_state["head"]
+        heads = [it["core"] for k, it in enumerate(field.items) if it.get("owner") == hn and k not in field.dead]
+        i = bad[len(bad) // 2]
+        a, b = C[i], C[i + 1]
+        mid = ((a[0] + b[0]) // 2, (a[1] + b[1]) // 2)
+        foot = min((_near([c[1], c[2]], mid) for c in heads if c[0] == "seg"), default=None, key=lambda t: t[0])
+        if foot is None:
+            return None
+        cross = (b[0] - a[0]) * (foot[2][1] - a[1]) - (b[1] - a[1]) * (foot[2][0] - a[0])
+        push = -1 if cross > 0 else 1  # away from the head, as a multiple of the left normal
+        for d in range(step, max(reach, step) + 1, step):
+            for j in range(bad[0], bad[-1] + 1):
+                p, q = C[j], C[j + 1]
+                L = math.dist(p, q)
+                if not L:
+                    continue
+                o = (-(q[1] - p[1]) / L * d * push, (q[0] - p[0]) / L * d * push)
+                lab = pf.blocker((round(p[0] + o[0]), round(p[1] + o[1])), (round(q[0] + o[0]), round(q[1] + o[1])),
+                                 own[0], la, 0, skip)
+                if lab and not any(lab.startswith(f"{x} ") for x in (*own, hnet)):
+                    return lab
+        return None
+
+    def pair_leg(h: int, h2: int, orig: dict[int, list[tuple[int, int]]], la: str,
+                 skip: Any) -> dict[int, list[tuple[int, int]]] | None:
+        """New legs of one leg pair of (h, h2) on layer ``la`` (ROUTE-DSL1D-C; None when the head leaves it free): the longer member is the leader; its pieces plus the
         follower's (the leader offset by the measured gap, only where the follower lies there) give the blocked
         span, padded by SPRING_PAD_NM and clamped to where both members run coupled. The centreline is re-solved
         inside the span (both members checked at +-gap/2), then offset by +-gap/2 and spliced into each member."""
         ia, ib = (h, h2) if _plen(orig[h]) >= _plen(orig[h2]) else (h2, h)
         qa, qb = routes.paths[ia], routes.paths[ib]
         name = routes.pairs[qa.net][0]
-        la, lb = (q.layer or (ctx.marks[q.start.name][1] if isinstance(q.start, mark) else TOP) for q in (qa, qb))
-        if la != lb:
-            raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: members on {la} and {lb}")
         wa, wb = widths.get(qa.net, routes.width), widths.get(qb.net, routes.width)
         A0, B0 = [tuple(q) for q in orig[ia]], [tuple(q) for q in orig[ib]]
         P = _pieces(A0, SPRING_PIECE_NM)
@@ -832,7 +926,9 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         coupled = [_near(B0, f)[0] <= PAIR_TOL_NM for f in F]
         bad = [i for i in range(len(P) - 1) if field.blocker(P[i], P[i + 1], qa.net, la, wa / 2, skip)
                or (coupled[i] and coupled[i + 1] and field.blocker(F[i], F[i + 1], qb.net, la, wb / 2, skip))]
-        if not bad or not any(coupled):
+        if not bad:
+            return None
+        if not any(coupled):
             raise DesignError("ROUTE_UNSOLVABLE", f"pair {name}: the head hits the pair where it is not coupled")
         k = max(1, SPRING_PAD_NM // SPRING_PIECE_NM)
         first, last = coupled.index(True), len(coupled) - 1 - coupled[::-1].index(True)
@@ -845,8 +941,21 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         for i, j in ((i0, i0 + 1), (i1 - 1, i1)):
             L = math.dist(P[i], P[j])
             nrm[i if i == i0 else j] = (-(P[j][1] - P[i][1]) / L, (P[j][0] - P[i][0]) / L)
-        pf = _PairField(field, qa.net, qb.net, half, max(wa, wb), nrm[i0])
+        walls, far = [], 4 * max(SPRING_PAD_NM, reach) + sum(map(abs, field.bounds or (0, 0, 0, 0)))
+        for v in pair_state["vias"]:  # a via at an end of this leg: its ray points away from the span
+            c = tuple(v["core"][1])
+            if min(math.dist(c, e) for e in (A0[0], A0[-1], B0[0], B0[-1])) > PAIR_TOL_NM:
+                continue
+            e = min((C[i0], C[i1]), key=lambda t: math.dist(t, c))
+            L = math.dist(c, e)
+            if L:
+                walls.append({"net": "", "core": ("seg", c, (round(c[0] + (c[0] - e[0]) / L * far),
+                                                            round(c[1] + (c[1] - e[1]) / L * far))),
+                              "r": 0, "label": f"{v['label']} (behind)"})
+        pf = _PairField(field, qa.net, qb.net, half, max(wa, wb), nrm[i0], pair_state["vias"], walls)
         pf.normals = {tuple(C[i0]): nrm[i0], tuple(C[i1]): nrm[i1]}
+        if pair_state["block"] is None:
+            pair_state["block"] = push_blocker(pf, C, bad, la, skip, (qa.net, qb.net))
         cn = _simplify(resolve.solve_leg(pf, C[i0], C[i1], net=qa.net, layer=la, width=max(wa, wb), step=step,
                                          margin=reach, skip=skip))
         full, m = C[:i0] + cn + C[i1 + 1:], len(cn)
@@ -871,10 +980,28 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                       head_id: str) -> dict[int, set[int]]:
             h2 = pair_partner(h, movable)
             name = routes.pairs[routes.paths[h].net][0]
+            pair_state.update(head=(n, p.net), block=None, vias=[
+                it for k, it in enumerate(field.items) if it.get("owner") in (h, h2) and k not in field.dead
+                and it["layer"] == "Multi-Layer" and it["core"][1] == it["core"][2]])
             for g in (h, h2):
                 old[g] = (path_out[g], dict(via_at[g]), dict(leg_at[g]))
                 field.kill(g)
-            orig = {g: old[g][2][0] for g in (h, h2)}
+            try:
+                return move_pair_in(h, h2, name, depth, old, movable, head_id)
+            except (DesignError, _OverLimit) as e:
+                lab = pair_state["block"]
+                text = str(e).split("\n")[0]
+                if not lab or f"blocked by {lab}" in text:
+                    raise
+                if isinstance(e, _OverLimit):
+                    e.args = (f"{text}; blocked by {lab}",)
+                    raise
+                text = text[len(e.code) + 2:] if text.startswith(f"{e.code}: ") else text
+                raise DesignError(e.code, f"{text}; blocked by {lab}") from e
+
+        def move_pair_in(h: int, h2: int, name: str, depth: int, old: dict[int, tuple[Any, Any, Any]],
+                         movable: set[int], head_id: str) -> dict[int, set[int]]:
+            orig = {g: old[g][2] for g in (h, h2)}
             behind = movable - set(old)
 
             def place(skip: Any) -> tuple[dict[int, list[dict[str, Any]]], dict[int, int]]:

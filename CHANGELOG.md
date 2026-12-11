@@ -59,6 +59,11 @@ which always share one version number.
   `design compile -o` takes a file, not a directory (CLI-REFERENCE "Usage notes").
 
 ### Added
+- Route DSL (SHOVE-PAIR-ML1): a diff pair whose members have several auto legs joined by vias is shoved as
+  one unit, leg by leg with the gap kept; the vias stay. A leg pair that cannot move refuses the whole pair
+  (`pair <name> leg <k>: ...; blocked by <label>`, the first obstacle on the push side). The pair's own vias
+  are obstacles for its centreline (no path back behind them). Before, only single-leg pairs without vias
+  were shoved.
 - Pours from source: `Board.pours()` returns `Pour("GND_BOTTOM", net="GND", layer="Bottom Layer",
   outline=board_margin("0.5mm"), order=1)` rows; `etch design compile` checks them against the stackup (signal
   layers) and the netlist and writes `<board>.pours.json` (`org.etch.pcb-pour-plan`). `etch board place --pours`
