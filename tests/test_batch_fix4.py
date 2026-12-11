@@ -29,7 +29,7 @@ def _body(file: str, start: str) -> str:
 def test_planes_noop_apply_takes_no_backup():
     body = _body("PcbTopologyActions.cs", "internal static object PlanesApply(")
     unchanged = body.index('status = "unchanged"')
-    backup = body.index("Backup(context.Path)")
+    backup = body.index("Backup(context.Path, inputSha)")
     assert unchanged < backup < body.index("SaveReopen(client, context)"), \
         "the backup belongs after the no-change reply and before the save"
     reply = body[unchanged:body.index("};", unchanged)]
