@@ -88,6 +88,12 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `pcb.query` (RECOVER1): AD26's modal "Error" box (TMessageForm, TXPBitBtn "OK") is now answered through UI Automation
+  Invoke; BM_CLICK left it open (ACTION_DIALOG_REMAINED_OPEN) instead of the structured `PCB_QUERY_ALTIUM_ERROR` reply.
+- `project.documents.compare` 1.2.0 (RECOVER1): compile rewrote `<stem>.PrjPcbStructure`, which the read-only hash check
+  missed. Project side files (.PrjPcbStructure/.PrjPcbVariants/.PrjPcbSettings) are now snapshotted and restored (or removed
+  if created) and listed in `restored_project_files`; every logical document of both projects is hash-guarded; any other
+  changed file fails with `COMPARE_MUTATED_FILE`.
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
   successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
   as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /

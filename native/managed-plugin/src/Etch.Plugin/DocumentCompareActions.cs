@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Altium.WorkspaceManager.DataModel;
 using Altium.WorkspaceManager.Differences;
 using Differences.Interfaces;
@@ -29,7 +30,7 @@ namespace Etch.Plugin;
 internal static class DocumentCompareActions
 {
     internal const string Schema = "org.etch.project-documents-compare";
-    internal const string Version = "1.1.0";
+    internal const string Version = "1.2.0";
     private const int DefaultMaxRows = 200;
     private const int MaxRowsCeiling = 5000;
 
@@ -63,8 +64,13 @@ internal static class DocumentCompareActions
         var reportPath = report is null ? PcbEcoActions.DefaultPreviewReportPath(firstPath) : config.RequireAllowedPath(report);
         OutputFolderCore.RefuseDesignFile(reportPath, "report_path");
 
-        var guarded = new[] { firstPath, secondPath, firstProjectPath, secondProjectPath }.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var before = guarded.ToDictionary(path => path, PcbEcoActions.Hash, StringComparer.OrdinalIgnoreCase);
+        // Compile rewrites <stem>.PrjPcbStructure (RECOVER1, par8: c\B only), which a hash check of the four
+        // inputs never saw: the project side files are snapshotted and restored, every other file is guarded.
+        var guard = ProjectFileGuard.Capture([firstPath, secondPath, firstProjectPath, secondProjectPath], [firstProjectPath, secondProjectPath]);
+        ProjectFileGuard.Outcome? settled = null;
+        object result;
+        try
+        {
         AutomationModule.LeaseDocumentPaths([firstPath, secondPath]);
         var projectA = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = firstProjectPath }, JsonOptions.Default));
         var projectB = string.Equals(firstProjectPath, secondProjectPath, StringComparison.OrdinalIgnoreCase)
@@ -77,7 +83,8 @@ internal static class DocumentCompareActions
             throw new ApiException(409, "COMPARE_SAME_PROJECT_UNSUPPORTED",
                 "Altium's document comparator raises a modal error when both documents belong to one project. Put the second document in another project (copy the project folder) and pass that project as second_project_path.",
                 new { first_project_path = firstProjectPath, second_project_path = secondProjectPath, first_path = firstPath, second_path = secondPath });
-        object result;
+        // Every logical document of both projects, hashed before anything compiles.
+        guard.Guard(LogicalPaths(projectA).Concat(LogicalPaths(projectB)));
         using (var loadedA = new PcbEcoActions.SchematicSourcesLoaded(client, projectA))
         using (var loadedB = ReferenceEquals(projectA, projectB) ? null : new PcbEcoActions.SchematicSourcesLoaded(client, projectB))
         {
@@ -126,8 +133,8 @@ internal static class DocumentCompareActions
                 second_path = secondPath,
                 first_project_path = firstProjectPath,
                 second_project_path = secondProjectPath,
-                first_sha256 = before[firstPath],
-                second_sha256 = before[secondPath],
+                first_sha256 = guard.HashBefore(firstPath),
+                second_sha256 = guard.HashBefore(secondPath),
                 compare_mode = mode,
                 identical = differenceCount == 0,
                 difference_count = differenceCount,
@@ -145,11 +152,24 @@ internal static class DocumentCompareActions
                 read_only = true
             };
         }
-        var changed = guarded.Where(path => PcbEcoActions.Hash(path) != before[path]).ToArray();
-        if (changed.Length > 0)
-            throw new ApiException(500, "COMPARE_MUTATED_FILE", "Compare-only document comparison changed native source bytes.", new { changed });
-        return result;
+        }
+        finally
+        {
+            // Runs on failure paths too: a failed compile must not leave rewritten side files behind.
+            settled = guard.Settle();
+        }
+        if (!settled.Clean)
+            throw new ApiException(500, "COMPARE_MUTATED_FILE", "Compare-only document comparison changed project file bytes.",
+                new { changed = settled.Changed, unrestorable = settled.Unrestorable, restored = settled.Restored, removed = settled.Removed });
+        var restoredFiles = settled.Restored.Concat(settled.Removed).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        var reply = JsonSerializer.SerializeToNode(result, JsonOptions.Default)!.AsObject();
+        reply["restored_project_files"] = JsonSerializer.SerializeToNode(restoredFiles, JsonOptions.Default);
+        return reply;
     }
+
+    private static IEnumerable<string> LogicalPaths(IProject project) =>
+        Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
+            .Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => path!).ToArray();
 
     private static string? Short(string? kind) => kind is not null && kind.StartsWith("eDifference_", StringComparison.Ordinal) ? kind.Substring("eDifference_".Length) : kind;
 

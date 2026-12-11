@@ -35,6 +35,9 @@ def core_cases():
 
 
 @pytest.mark.parametrize("case", [
+    "compare_guard_hashes_all_project_files", "compare_guard_restores_rewritten_structure",
+    "compare_guard_removes_created_side_file", "compare_guard_other_changed_file_fails",
+    "compare_guard_two_projects_sidecars_by_stem",
     "ipc_begin_run_takes_lease_before_empty_check", "ipc_begin_run_empty_directory_keeps_lease",
     "ipc_begin_run_probe_only_skips_empty_check", "ipc_failed_run_output_removed",
     "ipc_retry_precondition_satisfied_after_cleanup", "ipc_foreign_entries_kept_and_listed",
