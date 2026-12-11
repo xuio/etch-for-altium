@@ -469,6 +469,7 @@ def _sheet_book(ir: dict[str, Any], drawn: Any, site: str) -> dict[str, Any]:
                 if child is None or o["id"] == root:
                     raise DesignError("SHEET_UNKNOWN", f"sheet symbol {o['id']} on {s.name} is not a child sheet{at}")
                 o["file_name"], o["child_sheet"] = child.doc, child.name.lower()
+                o["id"] = hier[child.name]["address"]  # instance path; the designator stays the page key
         return out
 
     def page(s: Any) -> dict[str, Any]:
@@ -479,7 +480,7 @@ def _sheet_book(ir: dict[str, Any], drawn: Any, site: str) -> dict[str, Any]:
     return {
         "schema": BOOK_SCHEMA, "version": BOOK_VERSION,
         "project": {"project_ref": ir["board"], "page_key": root, "doc_name": top.doc},
-        "sheet": page(top), "provisional": [], "apply_order": children + [root],
+        "sheet": page(top), "provisional": [], "harness_definitions": [], "apply_order": children + [root],
         "objects": objects(top),
         "children": [{"id": n.lower(), "page_key": n, "doc_name": by_name[n].doc, "sheet": page(by_name[n]),
                       "provisional": [], "objects": objects(by_name[n])} for n in children],
@@ -489,11 +490,35 @@ def _sheet_book(ir: dict[str, Any], drawn: Any, site: str) -> dict[str, Any]:
     }
 
 
+def mcad_exchange(ir: dict[str, Any]) -> dict[str, Any]:
+    """Header outline + holes -> an ``etch mcad import`` file (org.etch.mcad-exchange 1.0.0, mm, board origin).
+
+    Only the sections the header owns are present (outline as line segments, holes as free pads), so an import
+    never touches cutouts, keepouts or height zones."""
+    from ..etch_mcad import SCHEMA, VERSION
+    h = ir["header"]
+
+    def mm(v: int) -> float:
+        return v / 1_000_000
+
+    out: dict[str, Any] = {"schema": SCHEMA, "version": VERSION, "source": {"tool": "etch-design", "pcb": f"{ir['board']}.PcbDoc"},
+                           "units": "mm", "frame": "board origin; +x right, +y up, viewed from top"}
+    if h.get("outline"):
+        if h["outline"].get("kind") != "polygon":
+            raise DesignError("MCAD_OUTLINE_KIND", f"board outline kind {h['outline'].get('kind')!r}: only polygon is emitted")
+        out["board"] = {"outline": [{"type": "line", "start": [mm(x), mm(y)]} for x, y in h["outline"]["vertices_nm"]]}
+    out["holes"] = [{"id": f"H{i + 1}", "kind": "free-pad", "at": [mm(c) for c in row["at_nm"]],
+                     "diameter": mm(row["diameter_nm"]), "pad_diameter": mm(row["diameter_nm"]), "plated": row["plated"]}
+                    for i, row in enumerate(h.get("holes") or [])]
+    return out
+
+
 def board_setup(ir: dict[str, Any]) -> dict[str, Any]:
     """The IR header -> an ``etch board apply`` file (org.etch.board-setup, writers' shape: ``*_nm`` lengths).
 
-    Carries stackup, rules (kinds with a write path; header gaps stay out) and net classes. Outline, holes and diff
-    pairs have no board-setup section and stay in the IR header."""
+    Carries stackup, rules (kinds with a write path; header gaps stay out) and net classes. Outline and holes go to
+    ``<board>.mcad.json`` (:func:`mcad_exchange`), diff pairs to ``<board>.pairs.json``; layer roles and plane nets
+    have no board-setup field (``pcb.planes.apply``)."""
     from ..etch_board import SCHEMA
     h = ir["header"]
     gaps = {g["address"] for g in h.get("gaps", [])}
@@ -527,6 +552,12 @@ def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
         out[f"{ir['board']}.book.json"] = ir["book"]
     if ir.get("header"):
         out[f"{ir['board']}.board.json"] = board_setup(ir)
+        if ir["header"].get("outline") or ir["header"].get("holes"):
+            out[f"{ir['board']}.mcad.json"] = mcad_exchange(ir)
+        if ir["header"].get("diff_pairs"):
+            out[f"{ir['board']}.pairs.json"] = {"pairs": [
+                {"name": p["name"], "positive_net": p["positive"], "negative_net": p["negative"], "present": True}
+                for p in ir["header"]["diff_pairs"]]}
     return out
 
 

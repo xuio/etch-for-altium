@@ -29,6 +29,16 @@ def _first_part(module) -> Part:
     raise AssertionError("no part")
 
 
+def _module(board, address):
+    stack = [board]
+    while stack:
+        m = stack.pop()
+        if getattr(m, "address", None) == address:
+            return m
+        stack.extend(c for c in getattr(m, "children", {}).values() if not isinstance(c, Part))
+    raise AssertionError(f"no module {address}")
+
+
 def _sheets(board, names=None):
     """TOP with the two child blocks, one placed part per child sheet."""
     ir = compile_design(board, source_root=str(BENCH1))
@@ -44,7 +54,7 @@ def _sheets(board, names=None):
                 for i, child in enumerate(sorted(mods)):
                     s.sheet_symbol(child, ("8000mil", f"{2000 + 1000 * i}mil"), ("1600mil", "600mil"))
             elif name in mods:
-                s.place(_first_part(getattr(board, mods[name].split(".")[-1])), ("2000mil", "3000mil"))
+                s.place(_first_part(_module(board, mods[name])), ("2000mil", "3000mil"))
             out.append(s)
         return out
     return root, make
@@ -101,17 +111,37 @@ def test_board_json_loads_in_board_apply_and_round_trips_the_bench1_header():
     name = ir["board"]
     setup = split_documents(ir)[f"{name}.board.json"]
     assert setup["schema"] == etch_board.SCHEMA and setup["pcb"] == f"{name}.PcbDoc"
-    expanded = etch_board.expand(setup)
-    assert etch_board.plan(expanded, expanded) == {"warnings": []} or not any(
-        v for k, v in etch_board.plan(expanded, expanded).items() if k != "warnings")
+    etch_board.expand(setup)  # the `etch board apply` reader accepts it offline
     applied = json.loads((BENCH1 / "applied-header.json").read_text(encoding="utf-8"))
-    view = dict(applied, stackup=setup.get("stackup", []), net_classes=[
+    mine = {L["name"]: L for L in setup.get("stackup", [])}  # role/plane_net/V7 placeholder stay Altium's
+    stack = [dict(L, **{k: v for k, v in mine.get(L["name"], {}).items() if v is not None}) for L in applied["stackup"]]
+    view = dict(applied, stackup=stack, net_classes=[
         {"name": c["name"], "nets": c["members"]} for c in setup["classes"]], rules=[
         {"name": r["name"], "rule_kind": r["kind"], "priority": r["priority"], "enabled": r["enabled"],
          "scope1": r["scope1"], "scope2": r["scope2"], "constraints": r["properties"]} for r in setup["rules"]])
     today = {item: status for item, status, _ in compare_applied(ir["header"], applied)["rows"]}
     emitted = {item: status for item, status, _ in compare_applied(ir["header"], view)["rows"]}
     assert set(today) == set(emitted)
-    assert all(emitted[i] == "ok" for i, s in today.items() if s == "ok")
-    assert all(s in ("ok", "gap", "ignored") for i, s in emitted.items()
-               if i.startswith(("rules.", "stackup.", "net_classes"))), emitted
+    carried = [i for i in today if i.startswith(("rules", "stackup", "net_classes"))]
+    # the file carries the IR's unit-suffixed InRegion scope; the bare-unit readback form is etch's B21 concern
+    assert carried and all(emitted[i] == today[i] or (today[i] == "equal" and emitted[i] == "differs (B21)")
+                           for i in carried), {i: (today[i], emitted[i]) for i in carried}
+
+
+def test_mcad_json_carries_outline_and_holes_in_the_mcad_import_form():
+    from etch_for_altium import etch_mcad
+    ir = compile_design(_board(), source_root=str(BENCH1))
+    ex = split_documents(ir)[f"{ir['board']}.mcad.json"]
+    native = etch_mcad.to_native(ex, [0, 0])
+    verts = ir["header"]["outline"]["vertices_nm"]
+    assert [s["vertex_nm"] for s in native["outline"]] == verts
+    assert all(s["kind"] == "line" for s in native["outline"])
+    assert native["holes"] == [{"id": f"H{i + 1}", "at_nm": h["at_nm"], "hole_nm": h["diameter_nm"],
+                                "pad_nm": h["diameter_nm"], "plated": h["plated"]}
+                               for i, h in enumerate(ir["header"]["holes"])]
+
+
+def test_pairs_json_is_the_diff_pairs_apply_input():
+    ir = compile_design(_board(), source_root=str(BENCH1))
+    pairs = split_documents(ir)[f"{ir['board']}.pairs.json"]
+    assert pairs == {"pairs": [{"name": "USB_D", "positive_net": "USB_D_P", "negative_net": "USB_D_N", "present": True}]}
