@@ -3032,6 +3032,16 @@ width, clearance, via and differential-pair rule values used come back in `rules
 the `diff_pair` rule table (also in `pcb.routing.context`) has one row per net and signal layer: `net`, `layer`, min,
 preferred and max width and gap, `rule` (the dominant Differential Pairs Routing rule on that layer); a net whose
 values are equal on every layer collapses to one row with `layer: "*"`.
+The `matched_length` rule table has one row per selected net that a Matched Lengths rule judges (dominant rule on the
+first signal layer): `net`, `routed_length` (Altium's native routed length), `tolerance`, `longest` (the longest routed
+length among the selected nets of the same rule), `delta` (`longest - routed_length`), `within` (`delta <= tolerance`)
+and `rule`.
+`pcb.rules.apply` takes a `matched-lengths` rule with `tolerance` as a length string (e.g. `"5mm"`) or `tolerance_nm`
+(exactly one, else `MATCHED_LENGTH_TOLERANCE_REQUIRED`) and an optional lengthener `style` by name: `90`, `45`,
+`mitered-90` or `round` (else `MATCHED_LENGTH_STYLE_UNKNOWN`). The readback and export return `tolerance_nm` and the
+style NAME (never the raw enum int), so export -> apply is a noop; a style that does not survive save/reopen fails
+`RULE_READBACK_MISMATCH` with rollback. A Differential Pairs Routing readback on a board without signal layers fails
+`DIFF_PAIR_NO_SIGNAL_LAYERS` (422).
 The Differential Pairs Routing rule readers (the rule readbacks and `pcb.diff_pairs.plan`) read width and gap per copper layer
 through Altium's per-layer getters: the top-level values are those of the first signal layer (`layer`, `layer_id`), and
 `layers[]` lists `layer`, `layer_id`, `min/preferred/max_width_nm` and `min/preferred/max_gap_nm` for every signal

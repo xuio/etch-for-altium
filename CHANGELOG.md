@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Matched Lengths rules: `pcb.rules.apply` accepts `tolerance` with units (or `tolerance_nm`) and the lengthener
+  `style` by name (`90`, `45`, `mitered-90`, `round`); readback/export return the style name, re-appliable as a noop.
+  `pcb.routing.quality` rules add a `matched_length` table from Altium's native routed length. New codes
+  `MATCHED_LENGTH_TOLERANCE_REQUIRED`, `MATCHED_LENGTH_STYLE_UNKNOWN`, `DIFF_PAIR_NO_SIGNAL_LAYERS`.
 - Native differential-pair reads: Differential Pairs Routing rules are read per signal layer (min/preferred/max width
   and gap through Altium's per-layer getters, `layers[]` with `layer`/`layer_id`) in the rule readbacks,
   `pcb.diff_pairs.plan` and `pcb.inspect` (new `differential_pair` next to the impedance, with

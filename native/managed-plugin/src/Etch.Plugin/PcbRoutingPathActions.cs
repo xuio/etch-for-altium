@@ -386,6 +386,7 @@ internal static partial class PcbRoutingPathActions
         var clearanceRows = new List<object?[]>();
         var viaRows = new List<object?[]>();
         var pairRows = new List<object?[]>();
+        var matched = new List<(string Net, long RoutedNm, long ToleranceNm, string Rule)>();
         if (signal.Length == 0)
             throw new ApiException(422, "SIGNAL_LAYERS_UNAVAILABLE", "");
         var probeProps = (string? net, string layer) => net is null
@@ -409,6 +410,9 @@ internal static partial class PcbRoutingPathActions
                 {
                     if (board.Internal_FindDominantRuleForObjectPair(probe, other, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance")) is { } foundGap && (PCB.IPCB_ClearanceConstraint)foundGap is var gap)
                         clearanceRows.Add([net, R(Nm(gap.GetState_Gap())), ((PCB.IPCB_Rule)gap).GetState_Name()]);
+                    // ROUTE-DSL1C-B: dominant MatchedLengths rule + Altium's native routed length of the net (H207).
+                    if (nets.TryGetValue(net, out var routedNet) && board.Internal_FindDominantRuleForObject(probe, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_MatchedLengths")) is { } foundMatched && (PCB.IPCB_MatchedNetLengthsConstraint)foundMatched is var matchedRule)
+                        matched.Add((net, Nm(routedNet.GetState_RoutedLength()), Nm(matchedRule.GetState_Tolerance()), ((PCB.IPCB_Rule)matchedRule).GetState_Name()));
                 }
             }
             if (perLayer.Count > 0 && perLayer.All(w => w.Min == perLayer[0].Min && w.Pref == perLayer[0].Pref && w.Max == perLayer[0].Max && w.Rule == perLayer[0].Rule))
@@ -430,6 +434,12 @@ internal static partial class PcbRoutingPathActions
             ["clearance"] = Table(["net", "gap", "rule"], clearanceRows),
             ["via"] = Table(["net", "min_d", "preferred_d", "max_d", "min_hole", "preferred_hole", "max_hole", "rule"], viaRows),
             ["diff_pair"] = Table(["net", "layer", "min_width", "preferred_width", "max_width", "min_gap", "preferred_gap", "max_gap", "rule"], pairRows),
+            // Grouped per rule over the selected nets: delta = longest routed length in the group - this net's routed length.
+            ["matched_length"] = Table(["net", "routed_length", "tolerance", "longest", "delta", "within", "rule"], matched.GroupBy(m => m.Rule).SelectMany(group =>
+            {
+                var longest = group.Max(m => m.RoutedNm);
+                return group.Select(m => new object?[] { m.Net, R(m.RoutedNm), R(m.ToleranceNm), R(longest), R(longest - m.RoutedNm), longest - m.RoutedNm <= m.ToleranceNm, m.Rule });
+            })),
         };
     }
 

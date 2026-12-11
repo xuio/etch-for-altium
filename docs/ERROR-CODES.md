@@ -103,6 +103,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DEVICE_SHEET_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `DEVICE_SHEET_PROJECT_NOT_FOUND` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `DEVICE_SHEET_RECEIPT_MISMATCH` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `DIFF_PAIR_NO_SIGNAL_LAYERS` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `DIGEST_INPUT_INVALID` | no | none: pass the pcb.routing.context reply (and the pull-copper reply) as written |
 | `DIGEST_REGION_TOO_LARGE` | no | none: the freemap would exceed its row cap; raise --step or shrink --region |
 | `DIGEST_UNKNOWN_LAYER` | no | none: --layer is not in the context's layer stack; use a listed layer |
@@ -166,6 +167,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `LIBRARY_CMPLIB_SAVE_UNAVAILABLE` | no | none: no CmpLib save route without the Workspace connection; nothing was written; details.plan is the validated request: create the library in Altium by hand |
 | `LIBRARY_CMPLIB_VAULT_REFUSED` | no | none: Workspace/vault component libraries need a sign-in; etch reads local .CmpLib files only |
 | `LIBRARY_PASTE_PERCENT_PAD_ONLY` | no | none: Altium keeps a paste-mask percent on pads only; on a fill, region or track use paste_mask_expansion_mode manual or rule (details.unique_id) |
+| `MATCHED_LENGTH_STYLE_UNKNOWN` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `MATCHED_LENGTH_TOLERANCE_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `MBA_EXPORT_FORMAT_DIALOG_BOUND` | no | none: Altium writes this format only through its save dialog; use format step or parasolid |
 | `MEMORY_BUDGET_EXCEEDED_DURING_APPLY` | no | none: Altium's private memory passed the lifecycle hard cap during the apply and every candidate file was restored (details.journal_path); restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `MEMORY_RESTART_REQUIRED` | no | none: Altium's private memory stayed over the lifecycle hard cap after the previous job; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
