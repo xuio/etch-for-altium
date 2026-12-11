@@ -362,3 +362,20 @@ def test_no_build_compiles_pre_rename_names_and_packaging_refuses_them(tmp_path)
         assert dev["legacy_names"] is True and dev["test_host_approvals"] is False
         with pytest.raises(SystemExit, match="legacy_names=false"):
             stamp_release_pin.pin_for(tmp_path / f"{encoding}-dev.zip", __version__)
+
+
+# --------------------------------------------------------------------------- embedded stamps are OS-independent
+
+def test_embedded_stamps_are_written_with_lf_on_every_os():
+    """WriteLinesToFile ends lines with Environment.NewLine: CRLF on the VM, LF on a Mac, so the embedded stamp
+    resources (and the assembly hash) differed by toolchain host (DET-BUILD4). Both stamps use the LF-only task."""
+    src = ROOT / "native/managed-plugin/src"
+    task = (src / "EtchLfFile.targets").read_text()
+    assert 'TaskName="EtchWriteLfFile"' in task and "RoslynCodeTaskFactory" in task
+    assert '"\\n"' in task and "Environment.NewLine" not in task
+    for name, stamp in (("NativeBuildStamp.targets", "native-build-stamp.txt"), ("EtchReOverlay.targets", "re-overlay-stamp.txt")):
+        targets = (src / name).read_text()
+        assert '<Import Project="EtchLfFile.targets" Condition="\'$(_EtchLfFileImported)\' != \'true\'" />' in targets
+        writer = targets.split(stamp)[0].rsplit("<", 1)[1]
+        assert writer.startswith("EtchWriteLfFile "), (name, writer[:40])
+        assert "<WriteLinesToFile" not in targets

@@ -1,0 +1,27 @@
+<Project>
+  <!-- EtchWriteLfFile: WriteLinesToFile with "\n" line ends on every OS. WriteLinesToFile uses the host's newline
+       (CRLF on Windows, LF elsewhere), so an embedded stamp written with it made the assembly bytes depend on the
+       build host. Same contract: one line per item, UTF-8 without BOM, rewrite only when the content differs. -->
+  <PropertyGroup>
+    <_EtchLfFileImported>true</_EtchLfFileImported>
+  </PropertyGroup>
+  <UsingTask TaskName="EtchWriteLfFile" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <File ParameterType="System.String" Required="true" />
+      <Lines ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var text = new StringBuilder();
+        foreach (var line in Lines ?? new Microsoft.Build.Framework.ITaskItem[0]) text.Append(line.ItemSpec).Append("\n");
+        var bytes = new UTF8Encoding(false).GetBytes(text.ToString());
+        var dir = Path.GetDirectoryName(Path.GetFullPath(File));
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        var same = System.IO.File.Exists(File) && System.Linq.Enumerable.SequenceEqual(System.IO.File.ReadAllBytes(File), bytes);
+        if (!same) System.IO.File.WriteAllBytes(File, bytes);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+</Project>
