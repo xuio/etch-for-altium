@@ -12,7 +12,7 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "select", "foreground_lock", "amplitude_text", "miter_ratio", "amplitude_increment_nm", "clip_to_target");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "select", "foreground_lock", "pre_settings", "amplitude_text", "miter_ratio", "amplitude_increment_nm", "clip_to_target");
         if (JsonFields.String(parameters, "route", "union") == "scan")
             return Scan(client, parameters);
         if (JsonFields.String(parameters, "route", "union") == "click")
