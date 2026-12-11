@@ -141,10 +141,17 @@ internal static partial class MultiBoardActions
     {
         JsonFields.Only(parameters, "multiboard.erc.check params", "project_path", "max_messages");
         var max = parameters.TryGetProperty("max_messages", out var m) && m.ValueKind == JsonValueKind.Number ? Math.Clamp(m.GetInt32(), 0, 500) : 50;
+        // SIGNIN-PRE3: both window-free preflights run on the requested PrjMbd file BEFORE any native call (the project load
+        // itself may start Altium's server lookup); a focused project is checked right after the lookup, before Run ERC.
+        var requested = JsonFields.String(parameters, "project_path");
+        if (!string.IsNullOrWhiteSpace(requested))
+            ErcPreflight(ServerConfig.Load().RequireAllowedPath(requested));
         var project = WorkspaceActions.ResolveProject(parameters);
         var projectPath = project.DM_ProjectFullPath();
         if (!projectPath.EndsWith(".PrjMbd", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "PRJMBD_REQUIRED", projectPath);
+        if (string.IsNullOrWhiteSpace(requested))
+            ErcPreflight(projectPath);
         var mbsPath = MultiBoardProjectActions.SystemDocument(project);
         // Run ERC opens the child PrjPcb projects it checks; lease them (and their files) up front like multiboard.compare does.
         var children = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
@@ -204,6 +211,26 @@ internal static partial class MultiBoardActions
             authority = "Altium Run ERC of the system document (Design > Run ERC); messages are the rows it added to the Messages panel"
         };
     }
+
+    /// <summary>SIGNIN-PRE3 preflights for Run ERC of a PrjMbd (file reads only, no native call): (a) every child .PrjPcb
+    /// listed by the PrjMbd exists (else MULTIBOARD_CHILD_PROJECT_MISSING), (b) OWNER H244: a Workspace-linked PrjMbd or
+    /// child runs only when Altium reads signed in (else ALTIUM_SIGN_IN_REQUIRED, subtype preflight). Paths that are not
+    /// an existing .PrjMbd are left to the project lookup (PROJECT_FILE_NOT_FOUND / PRJMBD_REQUIRED).</summary>
+    private static void ErcPreflight(string prjMbdPath)
+    {
+        if (!prjMbdPath.EndsWith(".PrjMbd", StringComparison.OrdinalIgnoreCase) || !File.Exists(prjMbdPath))
+            return;
+        const string action = "multiboard.erc.check";
+        var text = File.ReadAllText(prjMbdPath);
+        MultiBoardPreflightCore.RequireChildProjects(action, prjMbdPath, text, File.Exists);
+        var children = MultiBoardPreflightCore.ChildProjectPaths(text).Select(child => MultiBoardPreflightCore.ResolveWindowsPath(prjMbdPath, child));
+        MultiBoardPreflightCore.RequireSignInForLinkedProjects(action, [(prjMbdPath, text), .. children.Select(child => (child, File.ReadAllText(child)))], ReadSignInState);
+    }
+
+    /// <summary>The window-free sign-in state read (private overlay, SIGNIN-PRE2B read path); without it the state is
+    /// Unavailable and a linked project is refused (fail closed).</summary>
+    internal static SignInRead ReadSignInState() =>
+        ReOverlay.Current?.SignIn?.ReadServerState() ?? new SignInRead(SignInReadState.Unavailable, false, false, "the sign-in state reader is not in this build");
 
     // Pump messages until the open-document set is stable for three rounds (max ~3 s): Run ERC may open child projects late.
     private static void SettleOpenDocuments(IClient client)

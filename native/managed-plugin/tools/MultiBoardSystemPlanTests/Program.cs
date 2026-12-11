@@ -175,6 +175,51 @@ Case("refusals", () =>
     && Code(() => P("""{"connections":[{"from":"M1.X1","to":"M2.X1"},{"from":"M2.X1","to":"M1.X1"}]}""")) == "MULTIBOARD_SYSTEM_DUPLICATE_CONNECTION"
     && Code(() => P("""{"modules":[{"designator":"M1","child_project":"a.PrjPcb","x":0,"y":0,"width":1,"height":1,"rotation":90}]}""")) == "UNKNOWN_FIELD");
 
+// SIGNIN-PRE3: preflights before multiboard.erc.check (fake file system + fake sign-in state reads).
+const string Mbd = @"C:\w\lsweep\mb\Audio4System.PrjMbd";
+const string MbdText = "[Design]\r\nVersion=1.0\r\nVaultGUID=\r\n[Document1]\r\nDocumentPath=Audio4System.MbsDoc\r\n[Document2]\r\nDocumentPath=..\\EtchAudio4\\EtchAudio4.PrjPcb\r\n[Document3]\r\nDocumentPath=..\\..\\a4sup\\EtchDemoUsbLdo\\EtchDemoUsbLdo.PrjPcb\r\n[Document4]\r\nDocumentPath=Audio4System.MbaDoc\r\n[GeneratedDocument1]\r\nDocumentPath=Out\\x.PrjPcb\r\n";
+const string ChildA = @"C:\w\lsweep\EtchAudio4\EtchAudio4.PrjPcb";
+const string ChildB = @"C:\w\a4sup\EtchDemoUsbLdo\EtchDemoUsbLdo.PrjPcb";
+Func<string, bool> Fs(params string[] files) => path => files.Contains(path, StringComparer.OrdinalIgnoreCase);
+ApiException? Refusal(Action action) { try { action(); return null; } catch (ApiException error) { return error; } }
+string Json(object? value) => JsonSerializer.Serialize(value);
+const string Linked = "[Design]\r\nManagedProjectGUID={5B1C7E2A-0000-4000-8000-000000000001}\r\nContentTypeGUID=CB6F2064-E317-11DF-B822-12313F0024A2\r\n";
+const string Offline = "[Design]\r\nManagedProjectGUID=\r\nVaultGUID=\r\nRevisionGUID=\r\nContentTypeGUID=CB6F2064-E317-11DF-B822-12313F0024A2\r\nWORKSPACECOLOR=123\r\n";
+var reads = 0;
+Func<SignInRead> State(SignInReadState state, bool connected = false, bool loggedIn = false) => () => { reads++; return new SignInRead(state, connected, loggedIn); };
+string GateCode(string text, Func<SignInRead> read) => Refusal(() => MultiBoardPreflightCore.RequireSignInForLinkedProjects("multiboard.erc.check", [(Mbd, text)], read))?.Code ?? "none";
+
+Case("preflight_child_paths_only_prjpcb_document_sections", () =>
+    MultiBoardPreflightCore.ChildProjectPaths(MbdText).SequenceEqual([@"..\EtchAudio4\EtchAudio4.PrjPcb", @"..\..\a4sup\EtchDemoUsbLdo\EtchDemoUsbLdo.PrjPcb"]));
+Case("preflight_child_path_resolves_against_the_prjmbd", () =>
+    MultiBoardPreflightCore.ResolveWindowsPath(Mbd, @"..\..\a4sup\EtchDemoUsbLdo\EtchDemoUsbLdo.PrjPcb") == ChildB
+    && MultiBoardPreflightCore.ResolveWindowsPath(Mbd, @".\sub/x.PrjPcb") == @"C:\w\lsweep\mb\sub\x.PrjPcb"
+    && MultiBoardPreflightCore.ResolveWindowsPath(Mbd, @"D:\abs\y.PrjPcb") == @"D:\abs\y.PrjPcb");
+Case("preflight_child_missing_refuses_naming_the_paths", () =>
+    Refusal(() => MultiBoardPreflightCore.RequireChildProjects("multiboard.erc.check", Mbd, MbdText, Fs(ChildA))) is { } e
+    && e.Code == "MULTIBOARD_CHILD_PROJECT_MISSING" && Json(e.Details).Contains(Json(ChildB)) && !Json(e.Details).Contains(Json(ChildA)));
+Case("preflight_complete_project_passes", () =>
+    Refusal(() => MultiBoardPreflightCore.RequireChildProjects("multiboard.erc.check", Mbd, MbdText, Fs(ChildA, ChildB))) is null);
+Case("preflight_offline_project_not_gated_and_not_read", () =>
+{
+    reads = 0;
+    return GateCode(Offline, State(SignInReadState.NoSingleton)) == "none" && reads == 0
+        && MultiBoardPreflightCore.WorkspaceLinkFields(Offline).Length == 0;
+});
+Case("preflight_linked_fields_detected", () => MultiBoardPreflightCore.WorkspaceLinkFields(Linked).SequenceEqual(["ManagedProjectGUID"]));
+Case("preflight_linked_nil_singleton_refuses", () => GateCode(Linked, State(SignInReadState.NoSingleton)) == "ALTIUM_SIGN_IN_REQUIRED");
+Case("preflight_linked_offline_state_refuses", () => GateCode(Linked, State(SignInReadState.Read, false, false)) == "ALTIUM_SIGN_IN_REQUIRED");
+Case("preflight_linked_connected_signed_out_refuses", () => GateCode(Linked, State(SignInReadState.Read, true, false)) == "ALTIUM_SIGN_IN_REQUIRED");
+Case("preflight_linked_signed_in_passes", () => GateCode(Linked, State(SignInReadState.Read, true, true)) == "none");
+Case("preflight_linked_no_reader_or_unverified_refuses", () =>
+    GateCode(Linked, State(SignInReadState.Unavailable, true, true)) == "ALTIUM_SIGN_IN_REQUIRED"
+    && GateCode(Linked, State(SignInReadState.Unverified, true, true)) == "ALTIUM_SIGN_IN_REQUIRED"
+    && GateCode(Linked, State(SignInReadState.ModuleNotLoaded)) == "ALTIUM_SIGN_IN_REQUIRED"
+    && GateCode(Linked, () => throw new InvalidOperationException("read")) == "ALTIUM_SIGN_IN_REQUIRED");
+Case("preflight_sign_in_refusal_is_a_preflight_with_the_hint", () =>
+    Refusal(() => MultiBoardPreflightCore.RequireSignInForLinkedProjects("multiboard.erc.check", [(Mbd, Offline), (ChildA, Linked)], State(SignInReadState.NoSingleton))) is { } e
+    && e.Message.Contains("Sign in to Altium yourself") && Json(e.Details).Contains("\"subtype\":\"preflight\"") && Json(e.Details).Contains(Json(ChildA)) && !Json(e.Details).Contains(Json(Mbd)));
+
 Console.WriteLine(string.Join("\n", failed.Select(f => "FAILED " + f)));
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed }));
 return failed.Count == 0 ? 0 : 1;
