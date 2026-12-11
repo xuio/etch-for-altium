@@ -12,12 +12,15 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview");
         var route = JsonFields.String(parameters, "route", "union") ?? "union";
         var save = !parameters.TryGetProperty("save", out var s) || s.GetBoolean();
         var register = parameters.TryGetProperty("register", out var r) && r.GetBoolean();
         var rebuild = !parameters.TryGetProperty("rebuild", out var rb) || rb.GetBoolean();
         var seed = !parameters.TryGetProperty("seed", out var sd) || sd.GetBoolean();
+        var refresh = !parameters.TryGetProperty("refresh", out var rf) || rf.GetBoolean();
+        var ensureSettings = parameters.TryGetProperty("ensure_settings", out var es) && es.GetBoolean();
+        var preview = parameters.TryGetProperty("preview", out var pv) && pv.GetBoolean();
         var context = PcbTopologyActions.Open(client, parameters, true);
         PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
         var id = PcbTopologyActions.Required(parameters, "stable_id");
@@ -70,6 +73,15 @@ internal static class TuneProbe
                     if (acc is null)
                         throw new ApiException(422, "TUNE_PROBE_NOT_ACCORDION", "The smart union is not an IPCB_Accordion", new { trace });
                     var rtNet = net;
+                    object SeedState()
+                    {
+                        var inIterator = PcbTopologyActions.Objects(context.Board).Any(value => RoomActions.StableId(value) == id);
+                        var sameRef = PcbTopologyActions.Objects(context.Board).Any(value => ReferenceEquals(value, track));
+                        return new { in_iterator = inIterator, same_ref = sameRef, net = raw.GetState_Net()?.GetState_Name(), union = raw.GetState_UnionIndex(), in_board = raw.GetState_InBoard(), enabled = raw.GetState_Enabled(), free = raw.IsFreePrimitive() };
+                    }
+                    Step("SeedTrack.before", SeedState);
+                    if (ensureSettings && sl is not null)
+                        Step("EnsureSettingsControllerCreated(false)", () => { sl.EnsureSettingsControllerCreated(false); return null; });
                     Step("Settings", () =>
                     {
                         var settings = acc.GetState_Settings();
@@ -111,6 +123,10 @@ internal static class TuneProbe
                             var q2 = acc2.GetState_EndPoint();
                             return new { sx = q1.x, ex = q2.x, enabled = acc2.GetState_Enabled() };
                         });
+                    if (seed && acc2 is not null)
+                        Step("SeedTrack.afterSeed", SeedState);
+                    if (preview && acc2 is not null)
+                        Step("SetState_Preview(true)", () => { acc2.SetState_Preview(true, 0u, 1f, 0, 0, 1f, 1f, 1f); return null; });
                     if (sl is not null)
                     {
                         Step("SetState_UnionBoard", () => { sl.SetState_UnionBoard((RT_PCB.IPCB_Board)(object)context.Board); return null; });
@@ -121,12 +137,20 @@ internal static class TuneProbe
                         Step("UnionManager_RegisterUnion", () => ((PCBInterfaces.IPCB_Board2)(object)context.Board).UnionManager_RegisterUnion(smart));
                     if (rebuild)
                         Step("Rebuild", () => acc.Rebuild());
+                    Step("SeedTrack.afterRebuild", SeedState);
                     if (seed && acc2 is not null)
                     {
                         Step("UpdateAfterStateChanged", () => { acc2.UpdateAfterStateChanged(); return null; });
-                        if (smart is not null)
+                        if (refresh && smart is not null)
                             Step("SmartUnion.Refresh", () => { smart.Refresh(); return null; });
                         Step("PrimListCount", () => new { prims = acc2.PrimListCount(), central = (acc2.GetState_CentralLineData() ?? "").Length });
+                        Step("PrimList", () => Enumerable.Range(0, Math.Min(acc2.PrimListCount(), 8)).Select(i =>
+                        {
+                            var p = acc2.PrimListAt(i);
+                            return p is null ? (object)"null" : new { kind = p.GetState_ObjectIDString(), is_seed = ReferenceEquals(p, raw), net = p.GetState_Net()?.GetState_Name(), union = p.GetState_UnionIndex(), in_board = p.GetState_InBoard() };
+                        }).ToArray());
+                        Step("AccordionState", () => new { valid = acc2.GetState_Valid(), is_internal = acc2.GetState_IsInternal(), length = acc2.GetState_AccordionLength(), seed_is_track = ReferenceEquals(acc2.GetState_SeedPrimitive(), raw), serialized = (acc2.Serialize() ?? "").Length });
+                        Step("SeedTrack.afterRefresh", SeedState);
                     }
                     Step("EstimateLength", () => new { estimate = acc.GetState_EstimateLength(), connection = acc.GetState_ConnecitonLength() });
                     if (sl is not null)
