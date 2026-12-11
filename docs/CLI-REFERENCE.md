@@ -154,7 +154,7 @@ etch mcad export path/to/project.PrjPcb                # enclosure loop: <PcbDoc
 etch mcad import path/to/project.PrjPcb from-mcad.json [--only holes] [--dry-run]   # outline/cutouts/mounting holes/keepouts back in
 etch sheets plan|apply book.json --project boards/main/Main.PrjPcb --library L.SchLib --library-hashes H.json [--template T.SchDoc]
                                                        # sch-layout book -> sheets; a hand-edited sheet blocks (PLAN_STALE)
-etch sheets apply book.json ... --links board.links.json [--footprint-library F.PcbLib]   # + footprint links per page
+etch sheets apply book.json --project boards/main/Main.PrjPcb --library L.SchLib --library-hashes H.json --links board.links.json [--footprint-library F.PcbLib]   # + footprint links per page
                                                        # (designator match, page-hash bound; pages accepted as the baseline;
                                                        # runs also on an empty book plan; default PcbLib <pcblib>.PcbLib beside --library)
 etch project pull boards/main/Main.PrjPcb       # changed + newly generated documents back into the project folder

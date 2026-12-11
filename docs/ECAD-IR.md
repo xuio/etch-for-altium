@@ -367,12 +367,12 @@ The emitted files go through five etch commands, in this order, with no glue scr
 etch design compile boards/bench/board.py -o out/                       # 1. emit the files above (offline)
 etch apply lib/Bench.SchLib out/Bench.desired.json                      # 2. library apply (each emitted library;
 etch apply lib/BenchFootprints.PcbLib out/BenchFootprints.desired.json  #    then `etch pull` the SchLib to publish its hashes)
-etch sheets apply out/Bench.book.json --project <host PrjPcb> --target TOP.SchDoc \
+etch sheets apply out/Bench.book.json --project <PrjPcb> --target TOP.SchDoc \
   --library lib/Bench.SchLib --library-hashes lib/published/library-hashes.json \
   --links out/Bench.links.json [--footprint-library lib/BenchFootprints.PcbLib]   # 3. sheets + footprint links
-etch project complete out/Bench.board.json --prjpcb <host PrjPcb> \
+etch project complete out/Bench.board.json --prjpcb <PrjPcb> \
   [--footprint-library lib/BenchFootprints.PcbLib]                     # 4. PcbDoc, outline, PcbLib members
-etch eco <host PrjPcb> --apply                                          # 5. schematic -> PCB
+etch eco <PrjPcb> --apply                                          # 5. schematic -> PCB
 ```
 
 - Step 3, `--links <board>.links.json`: after the book is applied, each page's placed parts get their footprint
