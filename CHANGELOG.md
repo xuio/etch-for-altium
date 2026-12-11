@@ -97,6 +97,12 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- Offline DRC resolves a per-layer Width key (`MIDLAYER<n>_MAXWIDTH`, TOPLAYER, BOTTOMLAYER) by the native layer_id like
+  Altium (MIDLAYER<n> = layer_id n+1), not by stack position: `pcb.routing.context` layers now carry `layer_id`
+  (on a renamed MiniPC stack MIDLAYER4 is 12_int11, not 5_int4) (DRC-3M).
+- `pcb.initialize` from a template now also clears the polygon pour regions without a UniqueID (they survived and
+  gave Clearance rows far outside the new outline), and refuses with `PCB_INITIALIZE_CONTENT_OUTSIDE_OUTLINE`
+  (count per object type) when any template primitive still lies outside the new outline (DRC-3M).
 - The full MCP profile is now about 16.5k tokens (was documented as 14.7k; `etch_copper_preview` grew it). The
   figure in docs/CLIENTS-AND-MCP.md and the `etch mcp install --all-tools` help is updated (VIEW-1A3).
 - `schematic.apply` harness connectors now place their type label (the harness type text) instead of

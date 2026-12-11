@@ -116,7 +116,8 @@ internal static partial class PcbRoutingPathActions
             ["nets"] = new JsonArray(selected.Select(n => (JsonNode)n).ToArray()),
         };
         if (include.Contains("layers"))
-            result["layers"] = Table(["name", "kind"], layers.Select(l => new object?[] { l.Name, l.Plane ? "plane" : "signal" }));
+            // layer_id = native V6 id (Top 1, MidLayer n = n+1, Bottom 32): Width rule keys (MIDLAYERn_*) resolve by it, not by stack order.
+            result["layers"] = Table(["name", "kind", "layer_id"], layers.Select(l => new object?[] { l.Name, l.Plane ? "plane" : "signal", l.V6 }));
         if (include.Contains("connections"))
             result["connections"] = Table(["net", "from", "x1", "y1", "to", "x2", "y2", "length"], connections.Take(maxRows), connections.Count);
         if (include.Contains("pads"))
@@ -359,7 +360,7 @@ internal static partial class PcbRoutingPathActions
         return [own.Min(p => p.XNm) - pad, own.Min(p => p.YNm) - pad, own.Max(p => p.XNm) + pad, own.Max(p => p.YNm) + pad];
     }
 
-    sealed record LayerRow(string Name, PCB.IV7_Layer Id, bool Plane);
+    sealed record LayerRow(string Name, PCB.IV7_Layer Id, bool Plane, int V6 = 0);
 
     static LayerRow[] CopperLayers(PCB.IPCB_Board board)
     {
@@ -371,7 +372,7 @@ internal static partial class PcbRoutingPathActions
                 // Plane = V6 id in eV6_InternalPlane1..16 (as DesignPcbStateActions.IsPlane); type tests on Altium objects always succeed.
                 var v6 = (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
                 var plane = v6 >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && v6 <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
-                rows.Add(new(value.GetState_LayerName(), PCB.IPCB_LayerObjectHelper.V7_LayerID(value), plane));
+                rows.Add(new(value.GetState_LayerName(), PCB.IPCB_LayerObjectHelper.V7_LayerID(value), plane, v6));
             }
         return [.. rows];
     }
