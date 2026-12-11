@@ -224,6 +224,10 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `POUR_INVALID` | no | none: Pour(name, net=, layer=, outline=, order=) got a bad argument; fix the pours() source |
 | `POUR_LAYER_INVALID` | no | none: the pour layer is not a signal copper layer of the stackup; fix layer= |
 | `POUR_MARGIN_TOO_LARGE` | no | none: the board_margin inset collapses the outline; use a smaller margin |
+| `POUR_MOVED_CONFLICT` | no | none: the project state owns both the moved block's from and to addresses; drop the moved block or the stale row |
+| `POUR_MOVED_DECLARED` | no | none: the moved block's from pour is still declared in pours(); drop that pour or the moved entry |
+| `POUR_MOVED_INVALID` | no | none: moved() must return Moved(from_, to) with two different pour names, each from once |
+| `POUR_MOVED_UNKNOWN` | no | none: the moved block's to is not a declared pour, or the project state has no row at its from address |
 | `POUR_NET_UNKNOWN` | no | none: the pour net is not a net of the design or the pulled board; fix net= or add the net |
 | `POUR_ORDER_INVALID` | no | none: pour orders must be ints 1..N, each once; fix order= in pours() |
 | `POUR_OUTLINE_UNKNOWN` | no | none: board_margin() needs a header outline; declare the board outline first |

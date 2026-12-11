@@ -76,6 +76,10 @@ CODES: dict[str, Entry] = {
     "POUR_MARGIN_TOO_LARGE": (False, None, "the board_margin inset collapses the outline; use a smaller margin"),
     "POUR_OUTSIDE_OUTLINE": (False, None, "a pour vertex lies outside the board outline; move it inside"),
     "POUR_AMBIGUOUS": (False, None, "several pulled polygons carry the pour name; rename or remove the extra ones in Altium"),
+    "POUR_MOVED_CONFLICT": (False, None, "the project state owns both the moved block's from and to addresses; drop the moved block or the stale row"),
+    "POUR_MOVED_DECLARED": (False, None, "the moved block's from pour is still declared in pours(); drop that pour or the moved entry"),
+    "POUR_MOVED_INVALID": (False, None, "moved() must return Moved(from_, to) with two different pour names, each from once"),
+    "POUR_MOVED_UNKNOWN": (False, None, "the moved block's to is not a declared pour, or the project state has no row at its from address"),
     "POUR_PLAN_INVALID": (False, None, "--pours takes the compiled <board>.pours.json (org.etch.pcb-pour-plan); recompile"),
     "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "
