@@ -11,6 +11,8 @@ which always share one version number.
   mitre ratio and one height per turn. Checked against 10 native unions from two Altium example boards: the track
   geometry matches for 8 vertex for vertex; the 2 on 45-degree seeds differ by 1 internal unit (2.54 nm) at some
   vertices (rounding). How Altium chooses the heights and the ACCLIST order are not modelled yet.
+  TUNE-GEN2: `accordion_length` (sum of per-track lengths, each rounded half up; exact on all 10) and the one-turn
+  height solver on it (exact on the 4 axis-aligned one-turn samples); docs/ACCORDION-GENERATOR.md (experimental).
 
 ### Fixed
 - Route DSL (ROUTE-VERIFY1): `compile_routes` no longer emits copper that shorts or breaks clearance. With a
