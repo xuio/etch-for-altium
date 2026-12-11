@@ -6,6 +6,7 @@ import json
 import pytest
 
 from etch_for_altium import etch_board_place
+from etch_for_altium.managed_bridge import ManagedBridgeError
 from etch_for_altium.placement_moves import PLAN_SCHEMA, apply_placement_moves, bind_declared
 from etch_for_altium.room_edits import PLAN_SCHEMA as ROOM_SCHEMA, apply_room_plan, bind_rooms
 
@@ -526,7 +527,7 @@ def test_pour_moved2_failed_apply_moves_the_state_back(tmp_path):
     owned = set(host.owned_pours)
     def boom(*_args):
         host.calls.append(("apply", None))
-        raise RuntimeError("DESIGN_PLAN_STALE")
+        raise ManagedBridgeError(409, {"error": {"code": "DESIGN_PLAN_STALE", "message": "DESIGN_PLAN_STALE"}})
     host.apply = boom
     with pytest.raises(RuntimeError, match="DESIGN_PLAN_STALE"):
         etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved)
@@ -579,12 +580,12 @@ def test_auth1_rolled_back_place_through_place_restores_state_bytes(tmp_path):
 
         def apply(self, native_pcb, collections, planned):
             path.write_text(path.read_text().replace('"serial":0', '"serial":3'))
-            raise RuntimeError("DESIGN_APPLY_ROLLED_BACK")
+            raise ManagedBridgeError(500, {"error": {"code": "DESIGN_APPLY_ROLLED_BACK", "message": "rolled back"}})
 
     host = Rolled(RecordingBridge(), SimpleNamespace(mode="local", state_dir=str(tmp_path / "s")))
     placement = tmp_path / "B.placement.json"
     placement.write_text(json.dumps(declared(("U1", (2 * MM, 3 * MM), 0, "top"))))
-    with pytest.raises(RuntimeError, match="ROLLED_BACK"):
+    with pytest.raises(RuntimeError, match="rolled back"):
         etch_board_place.place(host, str(project / "B.PcbDoc"), placement=placement)
     assert path.read_bytes() == before
 
@@ -599,3 +600,122 @@ def test_auth1_restore_without_a_prior_state_removes_the_new_file(tmp_path):
     path.write_text("{}")
     host.restore_state(pcb, None)
     assert not path.exists()
+
+
+def _place_failing(tmp_path, error, *, plan_id="p1"):
+    """place() through a BridgeHost whose apply first changes the state bytes (the Worker's own state write), then
+    raises ``error``; returns (raised exception, state bytes before, state path, log lines)."""
+    from types import SimpleNamespace
+    project, path = _state_project(tmp_path)
+    before = path.read_bytes()
+
+    class Failing(etch_board_place.BridgeHost):
+        def pull(self, native_pcb):
+            return bundle()
+
+        def plan(self, native_pcb, collections):
+            return {"plan_id": plan_id}
+
+        def apply(self, native_pcb, collections, planned):
+            path.write_text(path.read_text().replace('"serial":0', '"serial":3'))
+            if not planned.get("plan_id"):
+                return super().apply(native_pcb, collections, planned)
+            raise error
+
+    host = Failing(RecordingBridge(), SimpleNamespace(mode="local", state_dir=str(tmp_path / "s")))
+    placement = tmp_path / "B.placement.json"
+    placement.write_text(json.dumps(declared(("U1", (2 * MM, 3 * MM), 0, "top"))))
+    lines = []
+    with pytest.raises(BaseException) as raised:
+        etch_board_place.place(host, str(project / "B.PcbDoc"), placement=placement, log=lines.append)
+    return raised.value, before, path, lines
+
+
+@pytest.mark.parametrize("error", [
+    ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR", "message": "connection reset"}}),
+    ManagedBridgeError(500, {"error": {"code": "JOB_NOT_SUCCEEDED", "message": "job ended as interrupted"}}),
+    TimeoutError("client wait"), KeyboardInterrupt()], ids=["connection", "job-interrupted", "timeout", "ctrl-c"])
+def test_auth1fix_s1_unknown_outcome_keeps_the_state_and_says_it_may_be_stale(tmp_path, error):
+    """AUTH1FIX S1: after the apply call, a failure that does not prove a rollback (lost reply, client timeout,
+    Ctrl-C) keeps the state the Worker may have written and says so; restoring it would drift from the board."""
+    raised, before, path, lines = _place_failing(tmp_path, error)
+    assert raised is error
+    assert path.read_bytes() != before and b'"serial":3' in path.read_bytes()
+    assert any("may have committed" in note for note in raised.__notes__)
+    assert any("may have committed" in line for line in lines)
+
+
+def test_auth1fix_s1_refusal_before_the_apply_call_restores_the_state(tmp_path):
+    """AUTH1FIX S1: no plan_id = ApplyNotStarted, nothing reached the Worker: the state is put back."""
+    raised, before, path, _lines = _place_failing(tmp_path, None, plan_id=None)
+    assert isinstance(raised, etch_board_place.ApplyNotStarted)
+    assert path.read_bytes() == before
+
+
+def test_auth1fix_s2_failing_restore_keeps_the_original_error(tmp_path):
+    """AUTH1FIX S2: a restore that raises is attached to the apply error, which is the one raised."""
+    host = Host(bundle())
+    def apply(*_args):
+        raise ManagedBridgeError(409, {"error": {"code": "DESIGN_PLAN_STALE", "message": "plan stale"}})
+    def restore(*_args):
+        raise OSError("upload refused: expected hash mismatch")
+    host.apply, host.restore_state = apply, restore
+    placement = tmp_path / "B.placement.json"
+    placement.write_text(json.dumps(declared(("U1", (2 * MM, 3 * MM), 0, "top"))))
+    with pytest.raises(ManagedBridgeError, match="plan stale") as raised:
+        etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement)
+    assert any("restore failed (OSError: upload refused" in note for note in raised.value.__notes__)
+
+
+class _ArtifactBridge(RecordingBridge):
+    """Remote-mode stub (AUTH1FIX N1): one host file, downloads copy it, uploads check the expected hash."""
+
+    def __init__(self, content):
+        super().__init__()
+        self.content, self.uploads = content, []
+
+    def digest(self):
+        import hashlib
+        return None if self.content is None else "sha256:" + hashlib.sha256(self.content).hexdigest()
+
+    def download_artifact(self, native, digest, target):
+        assert digest == self.digest()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(self.content)
+
+    def upload_artifact(self, local, native, *, overwrite, expected_current_sha256):
+        assert overwrite and expected_current_sha256 == self.digest()
+        self.uploads.append(native)
+        self.content = local.read_bytes()
+
+
+def _remote_host(tmp_path, monkeypatch, content):
+    from types import SimpleNamespace
+    from etch_for_altium import etch_daily
+    bridge = _ArtifactBridge(content)
+    monkeypatch.setattr(etch_daily, "_is_local", lambda _settings: False)
+    monkeypatch.setattr(etch_daily.Stager, "remote_sha256", lambda self, native: bridge.digest())
+    host = etch_board_place.BridgeHost(bridge, SimpleNamespace(mode="remote", state_dir=tmp_path / "s"),
+                                       native_project="C:\\E\\B.PrjPcb")
+    return host, bridge
+
+
+def test_auth1fix_n1_remote_snapshot_and_restore(tmp_path, monkeypatch):
+    """AUTH1FIX N1: remote snapshot downloads the bytes; restore uploads them with the expected hash only when the
+    host file changed; an unchanged file is a no-op."""
+    host, bridge = _remote_host(tmp_path, monkeypatch, b'{"serial":1}')
+    snapshot = host.state_snapshot("C:\\E\\B.PcbDoc")
+    assert snapshot == b'{"serial":1}'
+    assert host.restore_state("C:\\E\\B.PcbDoc", snapshot) is None and bridge.uploads == []
+    bridge.content = b'{"serial":2}'
+    assert host.restore_state("C:\\E\\B.PcbDoc", snapshot) is None
+    assert bridge.uploads == ["C:\\E\\.etch\\state.json"] and bridge.content == b'{"serial":1}'
+
+
+def test_auth1fix_n2_state_created_by_the_failed_write_is_reported(tmp_path, monkeypatch):
+    """AUTH1FIX N2: no state before, one after the failed write: restore returns the warning place() raises with."""
+    host, bridge = _remote_host(tmp_path, monkeypatch, None)
+    assert host.state_snapshot("C:\\E\\B.PcbDoc") is None
+    bridge.content = b"{}"
+    warning = host.restore_state("C:\\E\\B.PcbDoc", None)
+    assert "created by the failed write" in warning and bridge.uploads == []

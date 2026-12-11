@@ -13,7 +13,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import logging
 import ntpath
 import time
 from pathlib import Path
@@ -30,7 +29,7 @@ class Host(Protocol):
     def owned(self, native_pcb: str) -> dict[str, dict[str, Any]]: ...
     def move_state(self, native_pcb: str, moves: list[dict[str, str]]) -> str: ...
     def state_snapshot(self, native_pcb: str) -> bytes | None: ...
-    def restore_state(self, native_pcb: str, snapshot: bytes | None) -> None: ...
+    def restore_state(self, native_pcb: str, snapshot: bytes | None) -> str | None: ...
     def apply(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]], planned: dict[str, Any]) -> dict[str, Any]: ...
 
 
@@ -93,6 +92,7 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
     # AUTH1 (crash recovery, BENCH1R retro item 7): the project state file's exact bytes before any write; a write
     # that fails or rolls back puts them back, so .etch/state.json never drifts from the rolled-back PcbDoc.
     snapshot = host.state_snapshot(native_pcb)
+    applying = False
     try:
         if state_moves:
             # POUR-MOVED2 (Terraform parity): the plan above shows the move and writes nothing; apply writes the
@@ -100,12 +100,58 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
             # state (the plan binds the state serial).
             summary["state_moved"] = host.move_state(native_pcb, state_moves)
             summary["plan"] = host.plan(native_pcb, desired)
+        applying = True
         summary["receipt"] = host.apply(native_pcb, desired, summary["plan"])
-    except BaseException:
-        host.restore_state(native_pcb, snapshot)
+    except BaseException as error:
+        _after_failed_write(host, native_pcb, snapshot, error, applying, log)
         raise
     summary["applied"] = True
     return summary
+
+
+class ApplyNotStarted(ValueError):
+    """A Host refused the apply before it sent anything to the Worker (nothing on the board can have changed)."""
+
+
+#: ManagedBridgeError codes that say nothing about the Worker's write (the reply was lost, not a Worker answer).
+_UNKNOWN_OUTCOME_CODES = frozenset({"CONNECTION_ERROR", "HTTP_ERROR", "JOB_NOT_SUCCEEDED"})
+
+STALE_STATE_NOTE = ("project state kept: the write may have committed on the host (no Worker reply says it rolled "
+                    "back); re-read the board (`etch board place --dry-run`) before the next apply")
+
+
+def write_not_committed(error: BaseException) -> bool:
+    """AUTH1FIX S1: True only when the failure proves the apply did not commit: a refusal before the apply call, or a
+    Worker error reply (a refused or rolled-back job). Transport errors, client timeouts and Ctrl-C prove nothing."""
+    if isinstance(error, ApplyNotStarted):
+        return True
+    from .managed_bridge import ManagedBridgeError
+    if not isinstance(error, ManagedBridgeError):
+        return False
+    payload = error.payload if isinstance(error.payload, dict) else {}
+    detail = payload.get("error", payload)
+    code = detail.get("code") if isinstance(detail, dict) else None
+    return bool(code) and code not in _UNKNOWN_OUTCOME_CODES and error.status not in (0, 502, 503, 504)
+
+
+def _after_failed_write(host: Host, native_pcb: str, snapshot: bytes | None, error: BaseException, applying: bool,
+                        log: Callable[[str], None]) -> None:
+    """AUTH1FIX S1/S2/N2: put the state snapshot back when the write is known not to have committed, else keep the
+    state and say it may be stale; a failing restore is attached to ``error`` (the original error is what raises)."""
+    if applying and not write_not_committed(error):
+        error.add_note(STALE_STATE_NOTE)
+        log(STALE_STATE_NOTE)
+        return
+    try:
+        warning = host.restore_state(native_pcb, snapshot)
+    except Exception as restore_error:   # noqa: BLE001 - reported on the original error, which raises
+        note = f"project state restore failed ({type(restore_error).__name__}: {restore_error}); {STALE_STATE_NOTE}"
+        error.add_note(note)
+        log(note)
+        return
+    if warning:
+        error.add_note(warning)
+        log(warning)
 
 
 def _n(count: int, word: str) -> str:
@@ -221,7 +267,7 @@ class BridgeHost:
         self.bridge.download_artifact(native, digest, target)
         return target.read_bytes()
 
-    def restore_state(self, native_pcb: str, snapshot: bytes | None) -> None:
+    def restore_state(self, native_pcb: str, snapshot: bytes | None) -> str | None:
         """Puts the snapshot bytes back (AUTH1): byte-identical, nothing written when the file already holds them;
         a state file the failed write created where none was is removed (locally) or left with a warning (host)."""
         from . import etch_daily, project_state
@@ -240,14 +286,16 @@ class BridgeHost:
         digest = etch_daily.Stager(self.bridge, self.settings).remote_sha256(native)
         if snapshot is None or digest is None:
             if digest is not None:
-                logging.getLogger(__name__).warning("project state %s was created by a failed write and is left (no host "
-                                                    "delete route); check it before the next apply", native)
-            return
+                # N2: returned so place() puts it on the raised error and the log, not only the logging module.
+                return (f"project state {native} was created by the failed write and is left (no host delete route); "
+                        "check it before the next apply")
+            return None
         if digest.lower() == "sha256:" + hashlib.sha256(snapshot).hexdigest() or digest.lower() == hashlib.sha256(snapshot).hexdigest():
-            return
+            return None
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(snapshot)
         self.bridge.upload_artifact(target, native, overwrite=True, expected_current_sha256=digest)
+        return None
 
     def plan(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
         from . import design_sparse, etch_daily
@@ -285,7 +333,7 @@ class BridgeHost:
     def apply(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]], planned: dict[str, Any]) -> dict[str, Any]:
         from .etch_board import _result
         if not planned.get("plan_id"):
-            raise ValueError("design.pcb.plan returned no plan_id; apply it with `etch apply` from the plan reply")
+            raise ApplyNotStarted("design.pcb.plan returned no plan_id; apply it with `etch apply` from the plan reply")
         reply = _result(self.bridge.call("design.pcb.apply", {"plan_id": planned["plan_id"]}))
         return {key: reply.get(key) for key in ("receipt_path", "status", "plan_binding") if key in reply}
 

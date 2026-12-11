@@ -66,7 +66,6 @@ def test_bench_5h_declared_plane_connect_keeps_the_catch_all_default():
 
 
 @pytest.mark.parametrize("extra, message", [
-    ({"remove_rules": ["Nope"]}, "not on the board"),
     ({"remove_rules": ["Width"], "rules": [_rule("Width", "width")]}, "also declares"),
     ({"remove_rules": "Width"}, "list of rule names"),
 ])
@@ -96,3 +95,51 @@ def test_absent_classes_section_warns_nothing_and_empty_list_warns():
 
 def test_kept_native_code_is_registered():
     assert "BOARD_RULE_KEPT_NATIVE" in etch_errors.CODES
+
+
+def test_auth1fix_s3_remove_rules_name_already_gone_is_a_reported_no_op():
+    """AUTH1FIX S3: the second apply of a file with remove_rules plans nothing and says the name is already gone."""
+    desired = {"schema": etch_board.SCHEMA, "rules": [_rule("GndWidth", "width"), _rule("NetAntennae", "net-antennae")],
+               "remove_rules": ["Width"]}
+    first = etch_board.plan(CURRENT, desired)
+    assert first["rules"]["remove"] == ["Tight", "Width"]
+    after = {**CURRENT, "rules": [rule for rule in CURRENT["rules"] if rule["name"] not in ("Tight", "Width")]}
+    second = etch_board.plan(after, desired)
+    assert "rules" not in second
+    assert any(line.startswith("remove_rules: not on the board") and line.endswith(": Width")
+               for line in second["warnings"])
+
+
+def test_auth1fix_s4_named_last_rule_of_a_default_kind_is_refused():
+    """AUTH1FIX S4: naming the only rule of a kind Altium re-creates is refused, never dropped silently."""
+    current = {**CURRENT, "rules": [_rule("PlaneConnect", "plane-connect")]}
+    with pytest.raises(ValueError, match=r"last rule of a kind Altium re-creates.*PlaneConnect \(plane-connect"):
+        etch_board.plan(current, {"schema": etch_board.SCHEMA, "rules": [], "remove_rules": ["PlaneConnect"]})
+
+
+def test_auth1fix_s4_named_rule_is_honoured_when_another_of_its_kind_stays():
+    current = {**CURRENT, "rules": [_rule("Width", "width"), _rule("MyWidth", "width")]}
+    changes = etch_board.plan(current, {"schema": etch_board.SCHEMA, "rules": [], "remove_rules": ["Width"]})
+    assert changes["rules"]["remove"] == ["Width"]
+    [warning] = [line for line in changes["warnings"] if line.startswith("BOARD_RULE_KEPT_NATIVE")]
+    assert warning.endswith("remove_rules cannot remove it): MyWidth") and "name one under" not in warning
+
+
+def test_auth1fix_s4_warning_splits_removable_defaults_from_last_rules():
+    """AUTH1FIX S4: the remove_rules advice is given only for rules remove_rules can remove."""
+    desired = {"schema": etch_board.SCHEMA, "rules": [_rule("GndWidth", "width")]}
+    [warning] = [line for line in etch_board.plan(CURRENT, desired)["warnings"]
+                 if line.startswith("BOARD_RULE_KEPT_NATIVE")]
+    removable, last = warning.split("; the last rule")
+    assert "name one under remove_rules" in removable and removable.endswith(": Width")
+    assert "cannot remove" in last and last.endswith(": NetAntennae")
+
+
+def test_auth1fix_s5_board_outline_clearance_default_is_kept():
+    """AUTH1FIX S5: Altium's catch-all BoardOutlineClearance is a native default like PlaneConnect (BENCH1R 5H)."""
+    current = {**CURRENT, "rules": [_rule("BoardOutlineClearance", "board-outline-clearance"),
+                                    _rule("BoardOutlineClearance_x", "board-outline-clearance")]}
+    desired = {"schema": etch_board.SCHEMA, "rules": [_rule("BoardOutlineClearance_x", "board-outline-clearance")]}
+    changes = etch_board.plan(current, desired)
+    assert changes.get("rules", {}).get("remove", []) == []
+    assert "board-outline-clearance" in etch_board.NATIVE_DEFAULT_RULES
