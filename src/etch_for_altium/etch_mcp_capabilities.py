@@ -1588,7 +1588,7 @@ VERBS: dict[str, dict] = {
     'copper preview': _d('write-artifact', {
         "check": "input-path", "context": "input-path", "copper": "input-path", "focus_net": "value",
         "focus_violations": "value", "layer": "value", "margin": "value", "out": "output-path", "png": "value",
-        "region": "value",
+        "region": "value", "diff": "input-path", "html": "value", "max_move": "value",
     }),
     'copper freemap': _d('read', {
         "clearance_nm": "value", "context": "input-path", "copper": "input-path", "layer": "value",
@@ -1951,7 +1951,7 @@ TOOLS: dict[str, dict] = {
     'etch_copper_preview': _d('write-artifact', {
         "check": "input-path", "context": "input-path", "copper": "input-path", "focus_net": "value",
         "focus_violations": "value", "layer": "value", "margin": "value", "out": "output-path", "png": "value",
-        "region": "value",
+        "region": "value", "diff": "input-path", "html": "value", "max_move": "value",
     }),
     'etch_plan_copper': _d('read', {
         "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",
