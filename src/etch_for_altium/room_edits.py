@@ -83,7 +83,13 @@ def apply_room_plan(collections: dict[str, list[dict[str, Any]]], plan: dict[str
         })
         touched["classes"].append(address)
 
-    for edit in plan.get("rooms", []):
+    # The native writer deletes rooms first, then writes room resources in ordinal address order (DesignPcbStateActions
+    # ApplyRooms); each create lands at priority 1 and moves the others down, so several creates in one apply end in
+    # reverse address order. Model that order here (not the edit order) or the writer refuses ROOM_PRIORITY_UNACHIEVABLE.
+    room_plan = plan.get("rooms", [])
+    ordered = [edit for edit in room_plan if edit["action"] != "create"] + sorted(
+        (edit for edit in room_plan if edit["action"] == "create"), key=lambda edit: mint("pcb/room/", edit["name"]))
+    for edit in ordered:
         name = edit["name"]
         matches = _by_name(rooms, name)
         if edit["action"] == "remove":

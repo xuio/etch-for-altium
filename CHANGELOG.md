@@ -191,6 +191,10 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch board place --rooms` with several new rooms in one apply no longer fails with
+  ROOM_PRIORITY_UNACHIEVABLE: the room edit model now writes creates in the native writer's order (deletes first,
+  then rooms by ordinal address; each create lands at priority 1 and moves the others down) instead of the edit
+  order, so the predicted priorities match the board.
 - `etch board place` no longer fails at `design.pcb.plan` with FIELD_REQUIRED `observed_bundle_path`: the plan
   call now sends `observed_bundle_path` (the pull's host folder, the local pull root in local mode) and
   `migration_registry_fingerprint`. A test checks every bridge call the verb makes against the host's own

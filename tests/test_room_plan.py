@@ -2,13 +2,14 @@
 (room_edits.apply_room_plan) that hands the result to design.pcb.plan/apply."""
 from __future__ import annotations
 
+import copy
 import json
 import subprocess
 
 import pytest
 
 from providerdata_cli import LAZY_CLI as CLI
-from etch_for_altium.room_edits import apply_room_plan, mint
+from etch_for_altium.room_edits import apply_room_plan, bind_rooms, mint
 
 MM = 1_000_000
 
@@ -142,6 +143,40 @@ def test_create_shifts_untouched_existing_rooms():
     assert touched["rooms"] == ["pcb/room/r", mint("pcb/room/", "AUX")]
     assert [row["spec"]["priority"] for row in data["rooms"]] == [2, 1]
     assert data["rooms"][0]["ownership"] == "managed" and data["rooms"][0]["spec"]["rectangle_nm"] == [0, 0, 1, 1]
+
+
+def native_room_priorities(observed_rooms, created_addresses):
+    """The native room writer (DesignPcbStateActions.ApplyRooms): room resources in ordinal address order; each create
+    lands at priority 1 and moves every other confinement rule down one place (live, 2026-12-09)."""
+    priorities = {row["address"]: row["spec"]["priority"] for row in observed_rooms}
+    for address in sorted(created_addresses):
+        priorities = {key: value + 1 for key, value in priorities.items()}
+        priorities[address] = 1
+    return priorities
+
+
+@pytest.mark.parametrize("existing", [0, 1])
+def test_multi_room_create_priorities_follow_the_native_create_order(existing):
+    # BENCH1R-2C job 51367693: 4 rooms in one apply; the native writer created TOP first (lowest address), so TOP ended
+    # at 4 while the edit-order model predicted 1 (ROOM_PRIORITY_UNACHIEVABLE).
+    data = bundle()
+    if not existing:
+        data["rooms"] = []
+    observed = copy.deepcopy(data["rooms"])
+    names = ["MCU", "POWER", "R_U1", "TOP"]
+    data["components"] += [resource(f"pcb/component/{name.lower()}", "component", {"designator": f"X_{name}"}) for name in names]
+    declared = {"schema": "org.etch.pcb-room-plan", "status": "planned",
+                "rooms": [edit(name, "create", f"C_{name}", (index, 0, index + 1, 1)) for index, name in enumerate(names)],
+                "component_classes": [{"name": f"C_{name}", "action": "create", "members": [f"X_{name}"]} for name in names]}
+    plan = bind_rooms(data, declared)
+    assert [row["action"] for row in plan["rooms"]] == ["create"] * 4
+    apply_room_plan(data, plan)
+    expected = native_room_priorities(observed, [mint("pcb/room/", name) for name in names])
+    assert {row["address"]: row["spec"]["priority"] for row in data["rooms"]} == expected
+    assert expected[mint("pcb/room/", "TOP")] == 4 and expected[mint("pcb/room/", "R_U1")] == 1
+    if existing:
+        assert expected["pcb/room/r"] == 5
+    assert bind_rooms(data, declared)["status"] == "no-change"
 
 
 @pytest.mark.parametrize("plan,message", [
