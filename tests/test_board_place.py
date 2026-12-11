@@ -212,6 +212,14 @@ class Host:
             self.owned_pours = (self.owned_pours - {m["from"]}) | {m["to"]}
         return "sha256:moved"
 
+    def state_snapshot(self, native_pcb):
+        self.calls.append(("state_snapshot", native_pcb))
+        return frozenset(self.owned_pours)
+
+    def restore_state(self, native_pcb, snapshot):
+        self.calls.append(("restore_state", native_pcb))
+        self.owned_pours = set(snapshot)
+
     def pull(self, native_pcb):
         self.calls.append(("pull", native_pcb))
         return copy.deepcopy(self.data)
@@ -253,7 +261,7 @@ def test_board_place_apply_then_second_run_is_a_no_op(tmp_path):
     host = Host(bundle())
     placement, rooms = files(tmp_path)
     first = etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement, rooms=rooms)
-    assert first["applied"] is True and [c[0] for c in host.calls] == ["pull", "plan", "apply"]
+    assert first["applied"] is True and [c[0] for c in host.calls] == ["pull", "plan", "state_snapshot", "apply"]
     host.calls.clear()
     second = etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement, rooms=rooms)
     assert [c[0] for c in host.calls] == ["pull"] and second["moves"] == [] and second["plan"] is None
@@ -505,7 +513,7 @@ def test_pour_moved2_apply_writes_the_move_behind_the_plan_then_replans(tmp_path
     host = Host(_pour_bundle_and_file(tmp_path, observed_pour=True)[0])
     moved, pour_address = _renamed_with_moved(tmp_path, host)
     summary = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved)
-    assert [c[0] for c in host.calls] == ["pull", "owned", "plan", "move_state", "plan", "apply"]
+    assert [c[0] for c in host.calls] == ["pull", "owned", "plan", "state_snapshot", "move_state", "plan", "apply"]
     assert summary["state_moved"] == "sha256:moved" and summary["applied"] and summary["pours"]["move"] == ["GND_BOTTOM -> GND_MAIN"]
     # the stub's apply adds rows at the pulled (address-only) collection address, so only the moved row is checked
     # here; the Worker's fingerprinted rows are proven live (POUR-MOVED2 live table)
@@ -522,5 +530,72 @@ def test_pour_moved2_failed_apply_moves_the_state_back(tmp_path):
     host.apply = boom
     with pytest.raises(RuntimeError, match="DESIGN_PLAN_STALE"):
         etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=moved)
-    assert [c[0] for c in host.calls] == ["pull", "owned", "plan", "move_state", "plan", "apply", "move_state"]
+    assert [c[0] for c in host.calls] == ["pull", "owned", "plan", "state_snapshot", "move_state", "plan", "apply",
+                                          "restore_state"]
     assert host.owned_pours == owned
+
+
+def _state_project(tmp_path):
+    from etch_for_altium import project_state
+    state = project_state.empty_state()
+    state["resources"] = [{"address": "pcb/polygon/a", "resource_type": "polygon", "ownership": "managed",
+                           "native_id": None, "name": "A", "last_applied_hash": "sha256:" + "0" * 64}]
+    project = tmp_path / "proj"
+    (project / ".etch").mkdir(parents=True)
+    (project / "B.PrjPcb").write_text("")
+    project_state.write(project / ".etch" / "state.json", state)
+    return project, project / ".etch" / "state.json"
+
+
+@pytest.mark.parametrize("fail_in", ["move", "apply"])
+def test_auth1_rolled_back_place_leaves_state_json_byte_identical(tmp_path, fail_in):
+    """AUTH1 (BENCH1R retro item 7): a place whose write fails (the Worker rolled the PcbDoc back) restores
+    .etch/state.json to its exact pre-write bytes, also after the state move and a Worker-side state write."""
+    from types import SimpleNamespace
+    project, path = _state_project(tmp_path)
+    before = path.read_bytes()
+    host = etch_board_place.BridgeHost(RecordingBridge(), SimpleNamespace(mode="local", state_dir=str(tmp_path / "s")))
+    pcb = str(project / "B.PcbDoc")
+    snapshot = host.state_snapshot(pcb)
+    host.move_state(pcb, [{"from": "pcb/polygon/a", "to": "pcb/polygon/b"}])
+    if fail_in == "apply":
+        path.write_text(path.read_text().replace('"serial":1', '"serial":7'))   # the Worker's own state write
+    assert path.read_bytes() != before
+    host.restore_state(pcb, snapshot)
+    assert path.read_bytes() == before
+
+
+def test_auth1_rolled_back_place_through_place_restores_state_bytes(tmp_path):
+    from types import SimpleNamespace
+    project, path = _state_project(tmp_path)
+    before = path.read_bytes()
+
+    class Rolled(etch_board_place.BridgeHost):
+        def pull(self, native_pcb):
+            return bundle()
+
+        def plan(self, native_pcb, collections):
+            return {"plan_id": "p1"}
+
+        def apply(self, native_pcb, collections, planned):
+            path.write_text(path.read_text().replace('"serial":0', '"serial":3'))
+            raise RuntimeError("DESIGN_APPLY_ROLLED_BACK")
+
+    host = Rolled(RecordingBridge(), SimpleNamespace(mode="local", state_dir=str(tmp_path / "s")))
+    placement = tmp_path / "B.placement.json"
+    placement.write_text(json.dumps(declared(("U1", (2 * MM, 3 * MM), 0, "top"))))
+    with pytest.raises(RuntimeError, match="ROLLED_BACK"):
+        etch_board_place.place(host, str(project / "B.PcbDoc"), placement=placement)
+    assert path.read_bytes() == before
+
+
+def test_auth1_restore_without_a_prior_state_removes_the_new_file(tmp_path):
+    from types import SimpleNamespace
+    project, path = _state_project(tmp_path)
+    path.unlink()
+    host = etch_board_place.BridgeHost(RecordingBridge(), SimpleNamespace(mode="local", state_dir=str(tmp_path / "s")))
+    pcb = str(project / "B.PcbDoc")
+    assert host.state_snapshot(pcb) is None
+    path.write_text("{}")
+    host.restore_state(pcb, None)
+    assert not path.exists()
