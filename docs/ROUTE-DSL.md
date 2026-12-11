@@ -219,6 +219,31 @@ the connections the copper leaves open (per net, pad islands joined by an MST, a
   When no single net opens it, each pair of those nets is tried (a multi-net wall, e.g. two nets sharing one cut):
   `wall_nets` names the net or the pair (`wall_net` only for one net) and `wall` the pieces of both. When nothing
   opens it, `wall` = the objects both searches hit most often; `pocket` = the endpoints' own parts' pads.
+- ROUTE-FEAS3: `wall` lists EVERY piece of the wall net(s) the new path comes too close to (not only the first
+  object per grid step: removing only the first left the edge closed); `wall_opens` = true when removing exactly
+  those pieces lets the search through (checked, not assumed).
+- `shared_gap` (d, joint scoring, ROUTE-FEAS3): edges found possible alone are scored together. When the paths of
+  two edges of different nets pass one gate (a passage up to `gap_max`, as in (a)) that fits fewer tracks than cross
+  it, and one edge no longer routes once the other's path is laid as copper, each of the two rows gets a
+  `ROUTE_FEAS_SHARED_GAP` note: the narrowest such gate (`layer`, `between`, `gap_mm`, `capacity`, `gate_mm`) and
+  `with` = the other edges. Read "possible" there as "possible, but not together with". `summary.shared_gap` counts
+  the rows with a note.
+- Stable object keys (ROUTE-FEAS3): copper labels are member-list indices (`NET via K`), so removing one piece on a
+  copy renames the later ones. Every row also carries the content key of each named object (`wall_keys`,
+  `blocker_keys` on blocked escapes, `between_keys` on gaps and shared gaps): `NET kind LAYER geometry` in mm
+  (track `x1,y1>x2,y2` with sorted ends, via `x,y`, arc `cx,cy rR a0>a1` degrees); pads, keepouts and the outline
+  keep their label as key. Compare keys, not labels, across copies.
+- `via_sites` (e, ROUTE-FEAS4): per SMD pad of an open edge, every legal via site within `escape` of the pad:
+  grid points (`grid`, anchored at the pad centre) where the net's via (`via` rule `preferred_d` and
+  `preferred_hole`, default 0.6 / 0.3 mm) clears every other-net object on every signal layer by the clearance
+  rule, its hole lies outside every pad, and a track of the net's width reaches it from the pad on the pad layer
+  (or the annulus touches the pad). Pad sizes are the context's, already in board orientation: a 90-degree pad is
+  never swapped. Own-net pads and copper never block; the annulus may touch them (`contact` lists the own-net pads
+  the nearest site touches). Points whose hole falls in the pad itself are no candidates. Row: `via_d_mm`,
+  `hole_mm`, `reach_mm`, `count`, `nearest_mm` / `nearest_dist_mm` (null when none), `unreachable` (clear but not
+  reached), `refused_count`, `refused_by` (content key -> refused candidates, most first) and `refused` = the 8
+  nearest refused candidates (`at_mm`, `dist_mm`, `why` clearance / hole_in_pad, `blocker_keys`). Code
+  `ROUTE_FEAS_VIA_SITES` or `ROUTE_FEAS_NO_VIA_SITE`; `summary.no_via_site` counts the pads without one.
 - Explicit `edges` may end on a via (ROUTE-FEAS2): the via's copper label of the edge's net (`NET via K`, as in
   the copper IR) or a free via site `via@X,Y` (mm, the net's via rule); a via end reaches every signal layer and
   has no escape row.

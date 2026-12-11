@@ -50,21 +50,36 @@ def _copper_items(copper: Iterable[dict[str, Any]], replaced: Iterable[str] = ()
     return out
 
 
+def member_key(net: str, m: dict[str, Any]) -> str:
+    """The content key of a copper member (ROUTE-FEAS3): net, kind, layer and geometry in mm (3 decimals; a track's
+    ends in sorted order). Unlike the label ``NET kind K`` (the member-list index) it survives removals on a copy."""
+    f = lambda p: f"{p[0] / NM:.3f},{p[1] / NM:.3f}"  # noqa: E731
+    if m["kind"] == "track":
+        a, b = sorted((tuple(m["start_nm"]), tuple(m["end_nm"])))
+        return f"{net} track {m['layer']} {f(a)}>{f(b)}"
+    if m["kind"] == "arc":
+        return (f"{net} arc {m['layer']} {f(m['center_nm'])} r{m['radius_nm'] / NM:.3f} "
+                f"{m['start_angle_udeg'] / 1e6:.3f}>{m['end_angle_udeg'] / 1e6:.3f}")
+    if m["kind"] == "via":
+        return f"{net} via Multi-Layer {f(m['at_nm'])}"
+    return f"{net} {m['kind']}"
+
+
 def member_items(net: str, members: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     out = []
     for k, m in enumerate(members):
         label = f"{net} {m['kind']} {k}"
         if m["kind"] == "track":
             out.append({"net": net, "layer": m["layer"], "core": ("seg", tuple(m["start_nm"]), tuple(m["end_nm"])),
-                        "r": m["width_nm"] / 2, "label": label})
+                        "r": m["width_nm"] / 2, "label": label, "key": member_key(net, m)})
         elif m["kind"] == "arc":
-            pts = copper_check._arc_points(m)
-            out += [{"net": net, "layer": m["layer"], "core": ("seg", a, b), "r": m["width_nm"] / 2, "label": label}
-                    for a, b in zip(pts, pts[1:])]
+            pts, key = copper_check._arc_points(m), member_key(net, m)
+            out += [{"net": net, "layer": m["layer"], "core": ("seg", a, b), "r": m["width_nm"] / 2, "label": label,
+                     "key": key} for a, b in zip(pts, pts[1:])]
         elif m["kind"] == "via":
             p = tuple(m["at_nm"])
             out.append({"net": net, "layer": "Multi-Layer", "core": ("seg", p, p), "r": m["diameter_nm"] / 2,
-                        "label": label})
+                        "label": label, "key": member_key(net, m)})
     return out
 
 
@@ -124,12 +139,25 @@ class Field:
                 skip: Any = None) -> str | None:
         """The label of the first obstacle (index order) the segment a-b of ``net`` would come too close to. Movable
         items of the paths in ``skip`` (a shove head's view, ROUTE-DSL1D-A) do not count."""
+        return next(self._hits(a, b, net, layer, halfw, skip), None)
+
+    def blockers(self, a: tuple[int, int], b: tuple[int, int], net: str, layer: str, halfw: float) -> list[str]:
+        """Every obstacle label (index order, once each) the segment a-b of ``net`` comes too close to (ROUTE-FEAS3:
+        a wall names all of them, not only the first)."""
+        out: list[str] = []
+        for lab in self._hits(a, b, net, layer, halfw, None):
+            if lab not in out:
+                out.append(lab)
+        return out
+
+    def _hits(self, a, b, net, layer, halfw, skip):
         if self.bounds:
             l, bb, r, t = self.bounds
             m = halfw + self.gap(net, None)
             for p in (a, b):
                 if not (l + m <= p[0] <= r - m and bb + m <= p[1] <= t - m):
-                    return OUTLINE
+                    yield OUTLINE
+                    break
         reach = halfw + max(self.gaps.values(), default=self.default) + self.default + SAFETY_NM
         lo_x, hi_x = min(a[0], b[0]) - reach, max(a[0], b[0]) + reach
         lo_y, hi_y = min(a[1], b[1]) - reach, max(a[1], b[1]) + reach
@@ -148,8 +176,7 @@ class Field:
                 continue
             d = copper_check._core_dist(seg, it["core"])[0] - it["r"] - halfw
             if d < self.gap(net, it["net"]) + SAFETY_NM:
-                return it["label"]
-        return None
+                yield it["label"]
 
     def clash(self, it: dict[str, Any], ignore: Any = None) -> tuple[dict[str, Any], int, int] | None:
         """The worst clearance violation of the check item ``it`` (a ``member_items`` row) against the field
