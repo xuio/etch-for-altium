@@ -27,6 +27,10 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- Route compile (COMPILE-FILLET1/2): a fillet reduced to a sliver on a short leg (bench1r NRST: a 12.07 um arc
+  on 5 um legs, which Altium re-cut) is now a plain corner when its radius or a leg piece it leaves is below
+  0.1 mm (`DEFAULT_MIN_FEATURE_NM`, override `compile_routes(..., min_feature=)`); the reply lists such corners in
+  `plain_corners`. Fillets of 0.1 mm and more are unchanged.
 - Object records (BATCH-FIX8D): the polygon `name` lookup compared with `ePolygonObject`, which AD26's
   `PCB.TObjectId` does not have (`ePolyObject`); the surface probe then refused `pcb.query`, `design.show` and
   `altium.selection.get` (`enum-member-missing`). A guard test now scans every plugin source for the wrong name.

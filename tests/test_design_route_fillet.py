@@ -1,4 +1,4 @@
-"""COMPILE-FILLET1: an arc corner below the minimum feature is a plain corner (no sub-feature arc or track)."""
+"""COMPILE-FILLET1/2: an arc corner below the minimum feature is a plain corner (no sub-feature arc or track)."""
 from __future__ import annotations
 
 from etch_for_altium.design.route import DEFAULT_MIN_FEATURE_NM, Placement, Routes, compile_routes, pad
@@ -63,14 +63,19 @@ def test_normal_fillet_unchanged():
     assert ir["plain_corners"] == []
 
 
-def test_rule_minimum_wins_over_the_default():
-    rt = Routes(width="0.2mm")  # r 0.4 mm arc, but the net's width rule minimum is 0.5 mm
+def test_width_rule_minimum_does_not_change_the_threshold():
+    rt = Routes(width="0.2mm")  # r 0.4 mm arc; the net's width rule minimum 0.5 mm is NOT the fillet threshold
     rt.path("N1", pad("U1.1")).go("E", "2mm").go("N", "3mm")
     ir = compile_routes(rt, _placement(), rules=_rules("N1", 0.5))
+    assert _kinds(_members(ir)) == ["arc", "track", "track"] and ir["plain_corners"] == []
+
+
+def test_min_feature_override():
+    rt = Routes(width="0.2mm")
+    rt.path("N1", pad("U1.1")).go("E", "2mm").go("N", "3mm")
+    ir = compile_routes(rt, _placement(), min_feature="0.5mm")
     assert _kinds(_members(ir)) == ["track", "track"]
-    assert ir["plain_corners"][0]["min_feature_nm"] == 500_000
-    other = compile_routes(rt, _placement(), rules=_rules("N2", 0.5))  # another net's rule does not apply
-    assert _kinds(_members(other)) == ["arc", "track", "track"]
+    assert ir["plain_corners"][0]["min_feature_nm"] == 500_000 and ir["plain_corners"][0]["radius_nm"] == 400_000
 
 
 def test_segments_without_min_feature_keeps_old_behaviour():

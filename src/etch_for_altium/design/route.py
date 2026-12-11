@@ -48,7 +48,7 @@ PAIR_TOL_NM = 10_000
 # solve_leg's own blocker text inside a pair refusal ("; blocked by X (the straight leg hits Y)"), BATCH-FIX8
 _PAIR_OWN_BLOCKER = re.compile(r"; blocked by [^;]*")
 NM = 1_000_000
-DEFAULT_MIN_FEATURE_NM = 100_000  # COMPILE-FILLET1: min arc radius / corner leg piece when no width rule has a minimum
+DEFAULT_MIN_FEATURE_NM = 100_000  # COMPILE-FILLET1/2: smallest arc radius / corner leg piece a fillet may leave
 
 
 def length(value: Any, what: str = "length") -> int:
@@ -517,13 +517,6 @@ def _width_bounds(rules: dict[str, Any] | None) -> dict[str, tuple[Any, Any]]:
     return out
 
 
-def _min_feature(bounds: dict[str, tuple[Any, Any]], net: str) -> int:
-    """The smallest arc radius or track piece a corner may leave on ``net`` (COMPILE-FILLET1): the all-layer width rule
-    minimum of the net, else DEFAULT_MIN_FEATURE_NM."""
-    lo = bounds.get(net, (None, None))[0]
-    return lo if lo else DEFAULT_MIN_FEATURE_NM
-
-
 def _plain_corners(plain: dict[tuple[Any, ...], dict[str, Any]],
                    resources: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The plain corners (COMPILE-FILLET1) that are in the returned copper: a track end of the same net and layer within
@@ -663,7 +656,8 @@ def _verify(routes: Routes, path_out: list[list[dict[str, Any]]], field: Any,
 def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any] | None = None,
                    context: dict[str, Any] | None = None, copper: Iterable[dict[str, Any]] = (),
                    grid: Any = "0.05mm", margin: Any = "5mm", lock: Any = None, frozen: bool = False,
-                   relock: bool = False, keep_input_copper: bool = False) -> dict[str, Any]:
+                   relock: bool = False, keep_input_copper: bool = False,
+                   min_feature: Any = None) -> dict[str, Any]:
     """Resolve every path against ``placement`` and return ``{"resources": [...], "notes": [...], "nets": n}``.
 
     ``.auto()`` legs are solved against ``context`` (a ``pcb.routing.context`` reply: pads, keepout rows, clearance
@@ -689,8 +683,14 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
     clearance of the copper check (a via on all layers). A path that clashes is refused whole: its copper is left out
     and ``reply["refused"]`` lists ``{code, edge, net, path, member, object, gap_nm, required_nm}`` with code
     ``ROUTE_VERIFY_SHORT`` (copper touches) or ``ROUTE_VERIFY_CLEARANCE``, plus a note. The key is absent when
-    nothing is refused."""
+    nothing is refused.
+
+    Sub-feature fillets (COMPILE-FILLET1/2): an arc corner whose (reduced) radius, or a leg piece it would leave, is
+    below ``min_feature`` (default DEFAULT_MIN_FEATURE_NM, 0.1 mm; width rules do not change it) stays a plain
+    corner; ``reply["plain_corners"]`` lists ``{net, layer, at_nm, radius_nm, reason, min_feature_nm}`` (always
+    present, empty when none) and each corner adds a note."""
     ctx, notes = _Ctx(placement), []
+    min_feature_nm = DEFAULT_MIN_FEATURE_NM if min_feature is None else length(min_feature, "min_feature")
     locker = None
     modes = [p.mode or routes.modes.get(p.net) or routes.mode for p in routes.paths]
     if lock is not None:  # shove paths lock too (ROUTE-DSL1D-B): head and displaced legs carry their own keys
@@ -745,7 +745,7 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         where = f"{p.net} path {n}"
         style = p.style or routes.style
         width = widths.get(p.net, routes.width)
-        mf = _min_feature(bounds, p.net)
+        mf = min_feature_nm
         prior = [m["at_nm"] for q, o in zip(routes.paths[:n], path_out) if q.net == p.net for m in o
                  if m["kind"] == "via"]
         out: list[dict[str, Any]] = []

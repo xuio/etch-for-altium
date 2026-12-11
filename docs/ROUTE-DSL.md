@@ -188,6 +188,13 @@ Bench1r signal set (Mac): per-net compile 37 edges, 12 paths refused (8 short, 4
 edges, 10 refused (8 short, 2 clearance). Copper-check ShortCircuit and Clearance rows drop from 34 / 49 and
 36 / 46 to 0 / 0.
 
+Sub-feature fillets (COMPILE-FILLET1/2): an arc corner whose radius, reduced because a leg is short, falls below
+`min_feature` (default `DEFAULT_MIN_FEATURE_NM`, 0.1 mm; width rules do not change it), or that would leave a leg
+piece shorter than that, is emitted as a plain corner instead of a sliver arc that Altium would re-cut. Every such
+corner is listed in `reply["plain_corners"]` as `{net, layer, at_nm, radius_nm, reason, min_feature_nm}` (`reason`
+`radius` or `leg`; the key is always present, empty when none) and adds a note. Reduced fillets and leg pieces of
+at least 0.1 mm stay as before. `compile_routes(..., min_feature="0.2mm")` overrides the threshold.
+
 ## Routability report: `route_feasibility` / `etch copper feasibility` (ROUTE-FEAS1)
 
 An offline debug tool, advisory only: it measures and explains, it never draws copper and never blocks.
