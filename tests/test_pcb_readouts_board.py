@@ -79,3 +79,31 @@ def test_each_native_read_has_its_own_try_catch_and_no_write():
 def test_native_file_is_linked_into_the_worker():
     worker = (SRC / "Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
     assert r'<Compile Include="..\Etch.Plugin\PcbReadoutBoardNative.cs" Link="PcbReadoutBoardNative.cs" />' in worker
+
+
+# --- RO-BOARD3: the board group is wired into pcb.readouts.inspect ---------------------------------------------------
+ACTION = SRC / "Etch.Plugin/PcbReadoutActions.cs"
+
+
+def test_inspect_adds_the_board_group_after_the_connectivity_refresh():
+    source = ACTION.read_text(encoding="utf-8")
+    call = 'result["board"] = ReadoutsBoardCore.Build(PcbReadoutBoardNative.ReadRaw(board));'
+    assert call in source
+    # the unrouted connection count reads the ratsnest, so the refresh runs first and covers every net on the board
+    assert source.index("ConnectivityActions.RefreshConnectivity(") < source.index(call)
+    assert "RefreshConnectivity(document, board, all.Values.ToArray(), path)" in source
+    assert "ReadoutsBoardCore" in source.split('result["authority"] =', 1)[1].split("\n", 1)[0] or \
+        "Board Information" in source.split('result["authority"] =', 1)[1].split("\n", 1)[0]
+
+
+def test_board_group_is_registered_and_documented():
+    catalog = (SRC / "Etch.Plugin/CapabilityCatalog.cs").read_text(encoding="utf-8")
+    line = next(l for l in catalog.splitlines() if '"pcb.readouts.inspect"' in l)
+    assert "board group" in line and "units confirmed live" in line and "pending" not in line
+    api = (ROOT / "docs/MANAGED-API.md").read_text(encoding="utf-8")
+    assert "`org.etch.pcb-readouts-board`" in api
+    actions = json.loads((ROOT / "generated/actions.json").read_text(encoding="utf-8"))
+    rows = actions["actions"] if isinstance(actions, dict) else actions
+    entry = next(a for a in rows if a["action"] == "pcb.readouts.inspect")
+    assert "board group" in json.dumps(entry)
+    assert "RO-BOARD" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("### Added", 1)[1].split("###", 1)[0]

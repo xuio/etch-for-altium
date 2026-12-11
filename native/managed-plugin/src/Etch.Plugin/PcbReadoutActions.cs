@@ -13,6 +13,9 @@ namespace Etch.Plugin;
 /// length / routed / unrouted length and delay total. Differential pairs: native member values and their skew (H207).
 /// Delays are seconds in the SDK (confirmed live by READOUT-PROBE) and are reported as *_ps. Each native read runs in its own
 /// try/catch; a failed read is null with a reason in the reply, never a silent zero. Row building: <see cref="ReadoutsCore"/>.
+/// Board group (RO-BOARD): Board Information totals, holes / min drill and polygon areas from <see cref="PcbReadoutBoardNative"/>,
+/// built by <see cref="ReadoutsBoardCore"/>; board-wide, so the connectivity refresh covers every net (the unrouted
+/// connection count reads the ratsnest).
 /// </summary>
 internal static class PcbReadoutActions
 {
@@ -31,7 +34,7 @@ internal static class PcbReadoutActions
         var selected = wanted.Length == 0
             ? all.OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(entry => entry.Value).ToArray()
             : wanted.Distinct(StringComparer.OrdinalIgnoreCase).Select(name => all[name]).ToArray();
-        var connectivity = ConnectivityActions.RefreshConnectivity(document, board, selected, path);
+        var connectivity = ConnectivityActions.RefreshConnectivity(document, board, all.Values.ToArray(), path);
         guard.Note("connectivity_refresh", ConnectivityActions.RefreshEvidence(guard.InitiallyModified, connectivity));
         var objects = PcbTopologyActions.Objects(board);
         var copper = ConnectivityActions.NetCopperStats(objects);
@@ -101,7 +104,8 @@ internal static class PcbReadoutActions
         result["selected_net_count"] = selected.Length;
         result["xsignal_total"] = xsignalTotal;
         result["truncated"] = selected.Length > limit || xsignalTotal > limit;
-        result["authority"] = "Altium's native readouts after the in-memory connectivity refresh: IPCB_Net2 RoutedLength64/SignalLength/SignalDelay/DelayTotal, IPCB_Net.ViaCount, IPCB_PinPair Length/RoutedLength/UnroutedLength/DelayTotal, RT IPCB_DifferentialPair members; skew is etch arithmetic on those values (H207); read-only";
+        result["board"] = ReadoutsBoardCore.Build(PcbReadoutBoardNative.ReadRaw(board));
+        result["authority"] = "Altium's native readouts after the in-memory connectivity refresh: IPCB_Net2 RoutedLength64/SignalLength/SignalDelay/DelayTotal, IPCB_Net.ViaCount, IPCB_PinPair Length/RoutedLength/UnroutedLength/DelayTotal, RT IPCB_DifferentialPair members; skew is etch arithmetic on those values (H207); board group: Board Information totals (board iterator), IPCB_ManufacturingInfo_Holes, IPCB_Polygon AreaSize (board.sources); read-only";
         return InspectionArtifacts.Complete(parameters, guard.Seal(result));
     }
 

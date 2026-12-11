@@ -3040,7 +3040,12 @@ and `signal_delay_ps` (IPCB_Net2; Altium returns -1 when a net has no single pad
 and delays and `skew_nm`/`skew_ps` (etch arithmetic on the native values, H207). Delays are SDK seconds x 1e12
 (`delay_units.status` `confirmed`), `*_native` keeps the raw value. A failed read, a native 0 on a net with tracks or arcs
 and a -1 are null with a reason, counted in `unavailable_fields`; `nets` selects nets (404 `NET_NOT_FOUND` for unknown
-names), `limit` (default 2000) caps the net and xSignal rows (`truncated`).
+names), `limit` (default 2000) caps the net and xSignal rows (`truncated`). The `board` group (schema
+`org.etch.pcb-readouts-board`, RO-BOARD) is board-wide whatever `nets` selects: `totals` (pad, via, component, net and
+unrouted connection counts from the board iterator, unrouted = ratsnest after the refresh, which therefore covers every
+net), `holes` (plated / non-plated / mechanical / laser hole counts and minimum diameters from
+IPCB_ManufacturingInfo_Holes, `min_drill` = the smaller native drill minimum) and `polygons` (`area_mm2` from
+IPCB_Polygon.AreaSize); `board.sources` names each native source, unavailable values are null with a `*_reason`.
 
 `pcb.routing.quality` (`etch pcb route quality`) is a read-only report of the routed copper as raw metrics, without a
 single score: per net the track, arc and via counts, layers, routed length against the Manhattan length of a minimum
