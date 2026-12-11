@@ -42,7 +42,12 @@ def test_compile_fallback_uses_the_same_focused_project_rule():
 def test_schema_inspect_maps_non_json_input_to_a_validation_error():
     actions = (PLUGIN / "SchemaMigrationActions.cs").read_text()
     assert "SchemaMigrationCore.ReadDocument(" in actions
-    assert '"SCHEMA_INPUT_NOT_JSON" => 400' in actions or "SCHEMA_INPUT_NOT_JSON" in actions
+    assert "ProviderDocuments.Read(" not in actions
+    core = (ROOT / "native/managed-plugin/src/Etch.ProviderData/SchemaMigrationCore.cs").read_text()
+    read = core[core.index("public static JsonObject ReadDocument("):]
+    assert '"SCHEMA_INPUT_NOT_JSON"' in read.split("\n    }\n", 1)[0]
+    # Guard maps every SchemaMigrationException (except the 409 codes) to 400.
+    assert "catch (SchemaMigrationException error) { throw new ApiException(" in actions
 
 
 def test_schema_inspect_cli_refuses_project_file_with_named_code(tmp_path: Path):
@@ -58,6 +63,15 @@ def test_schema_inspect_cli_refuses_project_file_with_named_code(tmp_path: Path)
     empty = subprocess.run(["dotnet", str(CLI), "schema-inspect", "--input", str(tmp_path / "missing.json")],
                            capture_output=True, text=True, env={**__import__("os").environ, "DOTNET_ROLL_FORWARD": "Major"})
     assert empty.returncode != 0
+
+
+def test_scaffold_plan_refuses_desired_without_project_or_documents():
+    # READONLY-SWEEP4 S3 (job bf9b7f9d): desired {} reached desired.GetProperty("documents") -> KeyNotFound -> 500.
+    text = (PLUGIN / "ProjectScaffoldActions.cs").read_text()
+    desired = text[text.index("private static JsonElement Desired("):text.index("private static string? FirstString(")]
+    assert desired.count("RequireDesiredShape(") >= 3
+    assert '"SCAFFOLD_DESIRED_INVALID"' in desired and 'TryGetProperty("documents"' in desired
+    assert 'TryGetProperty("project"' in desired
 
 
 def _ctx_x14() -> dict:
@@ -101,7 +115,8 @@ def _track(x1, y1, x2, y2, width=400_000):
 
 def test_summary_hash_ignores_member_order():
     members, _ = normalize([_track(0, 0, 1 * NM, 0), _track(0, 2 * NM, 0, 3 * NM),
-                            {"kind": "via", "at_nm": [5 * NM, 5 * NM], "diameter_nm": 600_000, "hole_nm": 300_000}])
+                            {"kind": "via", "layer": "Multi Layer", "at_nm": [5 * NM, 5 * NM], "diameter_nm": 600_000,
+                             "hole_diameter_nm": 300_000, "start_layer": "Top Layer", "stop_layer": "Bottom Layer"}])
     assert summary(members)["hash"] == summary(list(reversed(members)))["hash"]
     assert summary(members[1:] + members[:1])["hash"] == summary(members)["hash"]
 

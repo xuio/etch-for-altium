@@ -37,6 +37,21 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- Project lookup (BATCH-FIX12 S1): the focused-project fallback of every project action and of project.compile
+  never returns Altium's "Free Documents" container (404 PROJECT_NOT_FOUND, message names params.project_path); a
+  string `params.project` without `project_path` is refused with 400 UNKNOWN_FIELD instead of silently using the
+  focused project.
+- schema.inspect / schema.migration.* and the `etch schema-*` CLI (BATCH-FIX12 S2): an input file that is not a JSON
+  object (for example a .PrjPcb) is a 400 SCHEMA_INPUT_NOT_JSON naming the path, not ALTIUM_OPERATION_FAILED.
+- project.scaffold.plan / .apply (BATCH-FIX12 S3): a desired document without project.name or a documents array
+  (`desired: {}`) is a 400 SCAFFOLD_DESIRED_INVALID, not a KeyNotFound internal failure.
+- design.route `pad()` (BATCH-FIX12): a bare pad name of a designator pin with several pads is refused with
+  ROUTE_ANCHOR_AMBIGUOUS listing `X1.4#i (x, y)` candidates in mm (it silently took #0); `#i` is 0-based in ctx row
+  order (pads rows, then obstacle rows) and a non-integer index is ROUTE_ANCHOR_SYNTAX. Note: copper_check and
+  copper_digest name copies 1-based.
+- copper_ir summary hash (BATCH-FIX12): the hash no longer depends on member order, so design.route output with kept
+  input copper first and a re-normalized merge give the same hash. normalize documents that pads do not block a
+  collinear join.
 - Route compile (COMPILE-FILLET1/2): a fillet reduced to a sliver on a short leg (bench1r NRST: a 12.07 um arc
   on 5 um legs, which Altium re-cut) is now a plain corner when its radius or a leg piece it leaves is below
   0.1 mm (`DEFAULT_MIN_FEATURE_NM`, override `compile_routes(..., min_feature=)`); the reply lists such corners in

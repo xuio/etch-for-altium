@@ -256,7 +256,7 @@ internal static class SchemaMigrationActions
         }
         catch (SchemaMigrationException error) { throw new ApiException(error.Code is "OUTDATED_SCHEMA_VERSION" or "MIGRATION_PLAN_STALE" or "MIGRATION_REGISTRY_STALE" ? 409 : 400, error.Code, error.Message); }
     }
-    private static JsonObject Read(string path) => ProviderDocuments.Read(path);
+    private static JsonObject Read(string path) => SchemaMigrationCore.ReadDocument(path);
     private static string Existing(JsonElement value, string key) => ExistingPath(Required(value, key));
     private static string ExistingPath(string path)
     {
