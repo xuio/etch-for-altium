@@ -203,8 +203,11 @@ def test_the_host_eco_compiles_with_every_sheet_loaded_and_closes_only_what_it_l
     assert "DM_LoadDocument()" in guard and "LeaseDocumentPaths" in guard
     assert "if (source.DM_DocumentIsLoaded())" in guard and "if (!openBefore)" in guard   # never the person's sheets
     assert "GetModified()" in guard                                                       # a modified sheet is not closed
+    dispose = guard[guard.index("public void Dispose()"):]
+    assert dispose.index("ClearLoadTransient();") < dispose.index("foreach (var path in _loaded)")   # load-only flag cleared first
     plan = cs[cs.index("internal static object Plan("):cs.index("internal static object Preview(")]
-    assert plan.index("new SchematicSourcesLoaded(client, project)") < plan.index("project.DM_Compile()")
+    assert plan.index("SchematicSourcesLoaded.OpenAtJobStart(client,") < plan.index("ResolveProject(")   # job-start state first
+    assert plan.index("new SchematicSourcesLoaded(client, project, openAtJobStart)") < plan.index("project.DM_Compile()")
     preview = cs[cs.index("private static object PreviewCore"):cs.index("internal static object Apply(")]
     assert preview.index("new SchematicSourcesLoaded(client, project)") < preview.index("project.DM_Compile()")
     apply = cs[cs.index("internal static object Apply("):cs.index("internal static object[] Describe(")]

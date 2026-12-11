@@ -164,6 +164,9 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `pcb.eco.plan` (and every job using the ECO sheet loader) clears a load-only modified flag on the sheets it loaded under the
+  same evidence rule as the apply job, then closes them, so a following `etch eco --apply` no longer finds them open before the job
+  and refuses `UNSAVED_DOCUMENT_CHANGES`. Sheets open before the job are never cleared.
 - `pcb.eco_from_schematic` (`etch eco --apply`) no longer refuses `UNSAVED_DOCUMENT_CHANGES` on a clean saved project whose sheets Altium marks modified on load alone: the job clears that flag without saving on sheets it loaded itself when disk hash and in-memory fingerprint are unchanged since the load, and reports each sheet in `sheet_load_transient`. A sheet that the job's own project open loaded (project not open at job start, sheet not open at job start) is recorded right after that open under the same rule; a refusal now carries `paths`, `project_open_at_job_start`, `sheet_load_routes` and `sheet_load_transient` in its details.
 - `Sheet.sheet_symbol` refuses a sheet entry whose side is not left/right or whose io_type is not input, output, bidirectional or unspecified (`SCH_SHEET_ENTRY`, with the fix in the message). Before, top/bottom failed only on a live apply (409 `SHEET_ENTRY_SIDE_NOT_PROMOTED`) and an unknown io_type silently became 0 in Altium.
 - Sheet books from `Board.sheets()`: compile refuses a generated object id (W/L/P/PT + number) that equals a part key or sheet-symbol id case-insensitively (`SHEET_ID_COLLISION`), instead of emitting a book that validate-sheet-plan rejects with `DUPLICATE_ID`.
