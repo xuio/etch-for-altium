@@ -33,6 +33,15 @@ internal static class DocumentCompareActions
     private const int DefaultMaxRows = 200;
     private const int MaxRowsCeiling = 5000;
 
+    // F25B probe (claude/compare-confirm, never merged): a timestamped job-activity phase before and after each native step.
+    private static T Step<T>(string name, Func<T> step)
+    {
+        JobProgress.Phase("f25b " + name + " start");
+        var value = step();
+        JobProgress.Phase("f25b " + name + " end");
+        return value;
+    }
+
     internal static object Compare(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "project.documents.compare params", "first_path", "second_path", "first_project_path", "second_project_path", "report_path", "detail", "max_rows", "mode");
@@ -66,10 +75,10 @@ internal static class DocumentCompareActions
         var guarded = new[] { firstPath, secondPath, firstProjectPath, secondProjectPath }.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var before = guarded.ToDictionary(path => path, PcbEcoActions.Hash, StringComparer.OrdinalIgnoreCase);
         AutomationModule.LeaseDocumentPaths([firstPath, secondPath]);
-        var projectA = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = firstProjectPath }, JsonOptions.Default));
+        var projectA = Step("resolve-project-a", () => WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = firstProjectPath }, JsonOptions.Default)));
         var projectB = string.Equals(firstProjectPath, secondProjectPath, StringComparison.OrdinalIgnoreCase)
             ? projectA
-            : WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = secondProjectPath }, JsonOptions.Default));
+            : Step("resolve-project-b", () => WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = secondProjectPath }, JsonOptions.Default)));
         // Live (Altium 26, par5): with both documents in ONE project, DoCompare raises a modal "Error"
         // message box on Altium's main thread and never returns (identical copies and two different
         // PcbDocs alike, size irrelevant); the job cannot be cancelled. Refuse before anything native.
@@ -78,14 +87,14 @@ internal static class DocumentCompareActions
                 "Altium's document comparator raises a modal error when both documents belong to one project. Put the second document in another project (copy the project folder) and pass that project as second_project_path.",
                 new { first_project_path = firstProjectPath, second_project_path = secondProjectPath, first_path = firstPath, second_path = secondPath });
         object result;
-        using (var loadedA = new PcbEcoActions.SchematicSourcesLoaded(client, projectA))
-        using (var loadedB = ReferenceEquals(projectA, projectB) ? null : new PcbEcoActions.SchematicSourcesLoaded(client, projectB))
+        using (var loadedA = Step("load-sources-a", () => new PcbEcoActions.SchematicSourcesLoaded(client, projectA)))
+        using (var loadedB = ReferenceEquals(projectA, projectB) ? null : Step("load-sources-b", () => new PcbEcoActions.SchematicSourcesLoaded(client, projectB)))
         {
-            Compile(projectA, "first_project_path");
+            Step("compile-a", () => { Compile(projectA, "first_project_path"); return 0; });
             if (!ReferenceEquals(projectA, projectB))
-                Compile(projectB, "second_project_path");
-            var documentA = Document(projectA, firstPath, "first_path");
-            var documentB = Document(projectB, secondPath, "second_path");
+                Step("compile-b", () => { Compile(projectB, "second_project_path"); return 0; });
+            var documentA = Step("document-a", () => Document(projectA, firstPath, "first_path"));
+            var documentB = Step("document-b", () => Document(projectB, secondPath, "second_path"));
             IDifferenceService service = DifferenceServiceFactory.DifferenceService;
             var differences = service.CreateDocumentDifferenceManager();
             Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
@@ -95,8 +104,8 @@ internal static class DocumentCompareActions
             // Physical: null projects select Prepare_DocumentToDocument (the documents themselves are
             // compared); with projects Altium replaces both documents by the flattened project netlists.
             var compareMode = physical ? AltiumEnum.Value<TCompareMode>("eCompareOnlyPhysical") : AltiumEnum.Value<TCompareMode>("eCompareOnly");
-            var returned = new ProjectHelper().DoCompare((RT_Workspace.IDocument)documentA, (RT_Workspace.IDocument)documentB,
-                physical ? null : (RT_Workspace.IProject)projectA, physical ? null : (RT_Workspace.IProject)projectB, compareMode, reportPath, string.Empty, differences);
+            var returned = Step("do-compare", () => new ProjectHelper().DoCompare((RT_Workspace.IDocument)documentA, (RT_Workspace.IDocument)documentB,
+                physical ? null : (RT_Workspace.IProject)projectA, physical ? null : (RT_Workspace.IProject)projectB, compareMode, reportPath, string.Empty, differences));
             var compareMs = timer.Elapsed.TotalMilliseconds;
             var items = PcbEcoActions.Describe(differences, service);
             var records = JsonSerializer.SerializeToElement(items, JsonOptions.Default).EnumerateArray().ToArray();
