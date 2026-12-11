@@ -9,7 +9,7 @@ namespace Etch.Plugin;
 /// -> impedance profiles and transmission line rows; plus IPCB_BoardEx.GetSignalDelayPerMeter on the first netted track of
 /// each non-plane copper layer. Never ApplyToPcb, SaveToFile, SaveToVault or ShowDialog: the board and its file are not
 /// touched (the action's read-only guard hashes them). SDK types only, no reflection. Each step and each value is read in
-/// its own try/catch; failures go to the raw spec as <c>error</c> / <c>*_error</c>. Rows: <see cref="ReadoutsStackCore"/>.
+/// its own try/catch; failures go to the raw spec as <c>error</c> / <c>*_error</c>. Rows: <see cref="Etch.ProviderData.ReadoutsStackCore"/>.
 /// The LSM document has no SDK close; it is left to the server (RO-STACK2 Flag 4).</summary>
 internal static class PcbReadoutStackNative
 {

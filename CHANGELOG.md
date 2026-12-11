@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `pcb.readouts.inspect` stack group (H243, RO-STACK): `stack` reports the Layer Stack Manager solve per impedance
+  profile and layer (solved width, gap, target and solver Z/Zdiff, error %, LSM delay) next to the board's
+  GetSignalDelayPerMeter per signal layer. Read-only (never ApplyToPcb/Save/ShowDialog); a failed LSM step makes
+  `stack.status` `unavailable` with the step and error. `impedance_at_routed_width_ohm` stays null (reason
+  `solver_solves_width`: the SDK exposes calc-mode getters only).
 - `pcb.readouts.inspect` (H242/H243, RO-NET): read-only Altium readouts per net (routed length from
   IPCB_Net2.RoutedLength64, signal length, signal delay, delay total, via count), per xSignal (IPCB_PinPair length,
   routed / unrouted length, delay total) and per differential pair (member lengths, skew from the native values, H207).

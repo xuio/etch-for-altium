@@ -3806,7 +3806,7 @@
     },
     {
       "action": "pcb.readouts.inspect",
-      "description": "Read-only Altium readouts per net, xSignal and differential pair: routed length (IPCB_Net2 RoutedLength64), signal length and signal delay (-1 = no single pad-to-pad path, null with a reason), delay total, via count; xSignal length, routed and unrouted length and delay; pair member lengths and skew (H207). Lengths in nm and mm, delays in ps (SDK seconds, units confirmed live); a failed or implausible read is null with a reason, never 0; nets selects nets, limit caps rows.",
+      "description": "Read-only Altium readouts per net, xSignal and differential pair: routed length (IPCB_Net2 RoutedLength64), signal length and signal delay (-1 = no single pad-to-pad path, null with a reason), delay total, via count; xSignal length, routed and unrouted length and delay; pair member lengths and skew (H207); stack: per impedance profile and layer the Layer Stack Manager solve (in-memory, never applied: solved width/gap, target and solver Z, Zo, delay ps/m as lsm_solved; impedance at the routed width null, the solver solves the width) next to the board GetSignalDelayPerMeter. Lengths in nm and mm, delays in ps (SDK seconds, units confirmed live); a failed or implausible read is null with a reason, never 0; nets selects nets, limit caps rows.",
       "effect": "read",
       "family": "routing",
       "maturity": "available",
