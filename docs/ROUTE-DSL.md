@@ -1,0 +1,80 @@
+# Route DSL: hand-drawn copper as Python
+
+`etch_for_altium.design` (module `design.route`) lets you write hand-drawn copper as short Python and compiles it
+to the copper IR that copper plan/apply and `etch copper check` read ([COPPER-WORKFLOW.md](COPPER-WORKFLOW.md)).
+There is no auto-router: the agent (or a person) still decides every leg, bend and via. The DSL only takes care of
+the coordinates. Paths are anchored to pads, so when a part moves, every route anchored to it moves too.
+
+```python
+from etch_for_altium.design import Placement, Routes, ViaStyle, at, compile_routes, mark, pad
+from etch_for_altium.design.route import BOTTOM
+
+r = Routes(width="0.2mm", style="45", vias={"v": ViaStyle("0.6mm", "0.3mm"),
+                                            "t": ViaStyle("0.6mm", "0.3mm", tent=True)})
+r.path("LED_R", pad("U1.19")).y("9.9mm").go("SW", "1.27279mm").to(pad("R11.1"))
+r.path("NRST", pad("U1.7")).x("24.85mm").via("v").y("16.14mm").x("18.2mm").mark("t1")
+r.path("NRST", mark("NRST.t1")).go("SW", "1.69706mm")
+ir = compile_routes(r, Placement.from_context(ctx), rules=ctx.get("rules"))   # {"resources": [...], ...}
+```
+
+## API
+
+| Name | What |
+|---|---|
+| `Routes(width=, style="45-arc", arc_radius="0.4mm", vias={}, bend=None)` | route source: defaults and paths in drawing order |
+| `ViaStyle(diameter, hole, tent=False, span=(TOP, BOTTOM))` | a named via style, used by `.via(name)` |
+| `Routes.path(net, start, layer=None, style=None)` | a new path; the layer defaults to the start mark's layer, else Top |
+| `pad("U1.12")`, `pad("S1.2#1")` | pad centre; `#i` picks the i-th pad of that name (placement order) |
+| `at(x, y)` | absolute board coordinates |
+| `mark("NET.name")` | a point named by `.mark(name)` on an earlier path of that net |
+| `anchor.off(dx, dy)` | offset any anchor |
+| `Placement(pads)`, `Placement.from_context(ctx)` | pad centres in nm by `REF.PAD`; `from_context` reads a `pcb.routing.context` reply (pad rows and pad obstacles); `.moved(ref, dx, dy)` shifts one part |
+| `compile_routes(routes, placement, rules=None)` | returns `{"resources": [copper IR net resources], "notes": [...], "nets": n}` |
+
+Path legs:
+
+- `.to(anchor, bend=None)`: to an anchor. The corner style inserts the bend.
+- `.go(dir, length)`: a leg in a direction word (`E`, `NE`, `N`, ... `SE`) or integer degrees (counter-clockwise).
+- `.x(v)` / `.y(v)`: runs horizontally or vertically to a coordinate (a length, or an anchor's x or y).
+- `.at(x, y)`: a straight leg to exact coordinates, with no bend inserted. Use it where the corner is given.
+- `.via(style)`: a via at the current point. The path continues on the other layer.
+- `.mark(name)`: names the current point for branches. The corner stays sharp there.
+
+Every length carries a unit (`"0.5mm"`, `"20mil"` or a `Length`). Bare numbers and floats are refused
+(`BARE_LENGTH` / `FLOAT_QUANTITY`); offsets may be negative (`"-1mm"`). Widths come from the context's width rule
+(the net row is preferred) or else the route default. Errors: `ROUTE_ANCHOR_SYNTAX`, `ROUTE_ANCHOR_UNKNOWN`,
+`ROUTE_MARK_UNKNOWN`, `ROUTE_DIRECTION`, `ROUTE_STYLE`, `VIA_STYLE_UNKNOWN`.
+
+## Corner styles
+
+`style` is one of `45`, `45-arc`, `90`, `90-arc` or `any`. You can set it per `Routes` or per path. `45` inserts a
+straight-first 45-degree bend. `45-arc` also rounds each corner with an arc of `arc_radius` (default 0.4 mm), and
+the radius shrinks where legs are short. `any` keeps the legs exactly as written. The corner geometry is the same as
+in `etch_routing_paths` (`legs`, `expand_corners`, `segments`).
+
+## Idioms
+
+- **Branches that start at a via.** Start the branch at the via's coordinates on the other layer and place the via
+  first: `r.path("USB_D_P", at("12.35mm", "12.75mm"), BOTTOM).via("v")...`. If you only call `.via()` on a
+  continuing path, a via that a branch starts from is never emitted, and the check shows it as `UnRoutedNet`.
+- **Exact diagonals.** Write diagonal `go()` lengths with 6 decimals (`"0.848528mm"`), or end the leg with
+  `.at(x, y)`. With 4 decimals, the following vias land 10-30 nm off the copper they should join.
+
+## Bench1 example and copper-check numbers
+
+Bench1 signal copper (18 nets, the same waypoints and vias as the hand-written route file) is 44 lines in the DSL,
+against 93 lines by hand (47 %). It was compiled against the Bench1 route1 placement and run through `etch copper
+check` with the desired copper, the routing context and the via sites:
+
+| Source | Clearance rows / pairs | ShortCircuit rows / pairs | UnRoutedNet |
+|---|---|---|---|
+| hand routes | 9 / 9 | 8 / 8 | 36 |
+| DSL, style `45` | 9 / 9 | 8 / 8 | 36 |
+| DSL, style `45-arc` | 47 / 11 | 35 / 8 | 36 |
+
+With style `45`, the DSL reproduces the hand row set exactly (symmetric difference 0). All remaining rows are in
+the hand baseline too: signal copper that crosses power tracks, a 0.5 mm mismatch between the context and the bench
+at one capacitor, and USB vias next to VBUS. `UnRoutedNet` 36 is there because the offline context has no power
+copper or pours. With `45-arc`, the rows are at the same sites. The extra rows come from the check, which reports
+one row per arc sample, while Altium reports one per object pair. Moving one part (`Placement.moved`) shifts every
+route anchored to it by the same amount in both styles.

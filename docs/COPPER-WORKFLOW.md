@@ -5,6 +5,8 @@ apply that adds DRC violations keeps the write by default and tells the agent ex
 agent fixes the IR and re-applies only the difference. A user can look at the board at any point and edit it by hand;
 the next pull + plan shows those edits.
 
+To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-DSL.md](ROUTE-DSL.md).
+
 ## The loop
 
 1. Pull the copper of the nets you manage, with members: `etch pull <board> --members --select 'pcb.copper.net["GND"]' ...`
