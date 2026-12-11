@@ -170,8 +170,14 @@ def channels(geometry: dict[str, Any], rules: dict[str, float]) -> list[dict[str
     rows: list[dict[str, Any]] = []
     for layer in _signal_layers(geometry):
         env: dict[str, tuple] = {}
+        free: list[tuple[str, tuple]] = []
         for p, item in _pad_items(geometry, layer):
-            ref = str(p.get("designator") or "?")
+            if not p.get("designator"):
+                # A free pad (no component) blocks a gap on its own; one envelope over all of them would span the
+                # board and hide every component channel (PLACE-AUDIT1B2 BENCH1).
+                free.append((f"free{len(free)}", item.bbox))
+                continue
+            ref = str(p["designator"])
             env[ref] = _union(env.get(ref), item.bbox)
         obstacles = sorted(env.items()) + _keepouts(geometry, layer) + _outline_frame(geometry)
         for i, (name_a, a) in enumerate(obstacles):
@@ -182,7 +188,7 @@ def channels(geometry: dict[str, Any], rules: dict[str, float]) -> list[dict[str
                 if gap is None:
                     continue
                 rect, width, axis = gap
-                if any(_overlaps(o, rect) for n, o in obstacles if n not in (name_a, name_b)):
+                if any(_overlaps(o, rect) for n, o in obstacles + free if n not in (name_a, name_b)):
                     continue
                 nets = sorted(net for net, es in edges.items() if any(_seg_hits_rect(p, q, rect) for p, q in es))
                 capacity = max(0, math.floor((width - c) / (w + c) + 1e-9))

@@ -131,3 +131,13 @@ def test_default_profile_carries_channel_and_escape_keys():
     thresholds = pa.profile_thresholds(drawing_profile.load(drawing_profile.DEFAULT))
     for name in ("track_width", "clearance", "max_channel_width", "via_diameter", "escape_length", "fine_pitch_max"):
         assert thresholds[name] == pa.DEFAULTS[name], name
+
+
+def test_free_pads_do_not_merge_into_one_board_wide_obstacle():
+    g = two_blocks(0.7, nets=1)
+    for x, y in ((-8.0, -9.0), (14.0, 14.0)):  # far apart, outside the gap: their union box would cover it
+        free = pad(None, "", "GND", x, y)
+        free["designator"] = None
+        g["pads"].append(free)
+    row = channel(pa.audit(g), "U1", "U2")
+    assert row["capacity"] == 1 and row["demand"] == 1
