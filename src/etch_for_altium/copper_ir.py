@@ -557,6 +557,15 @@ def derive_moved_pads(actual: Any, last_applied: Any) -> tuple[list[dict[str, st
     return rows, {"source": "derived", "moved_parts": moved}
 
 
+def accepted_hash(desired: Any) -> str | None:
+    """Hash of the desired bundle's ``accepted_drc`` waiver set (order-free), None when it has none. Part of the plan
+    inputs, so a waiver added, removed or edited after planning makes the plan stale (BATCHA R3)."""
+    rows = desired.get("accepted_drc") if isinstance(desired, dict) else None
+    if not rows:
+        return None
+    return qualified_hash({"accepted_drc": sorted(json.dumps(row, sort_keys=True) for row in rows)})
+
+
 def plan(desired: Any, actual: Any, last_applied: Any = None,
          resolutions: dict[str, str] | None = None, moved_pads: Any = None) -> dict[str, Any]:
     """Three-way copper plan. Output only; no write happens here.
@@ -625,6 +634,8 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
         raise CopperInputError("RESOLUTION_UNMATCHED", "resolutions name no drift op: " + ", ".join(sorted(resolutions)))
     inputs = {name: qualified_hash({k: _hash(v) for k, v in rows.items()})
               for name, rows in (("desired", d), ("actual", a), ("last_applied", last))}
+    if (waivers := accepted_hash(desired)) is not None:
+        inputs["accepted_drc"] = waivers      # only when present: plans without waivers keep their hash
     body = {"schema": PLAN_SCHEMA, "version": VERSION, "inputs": inputs, "ops": ops,
             "counts": dict(sorted(counts.items())), "applicable": counts["unresolved"] == 0,
             "writes": "none (preview: plan output only)",

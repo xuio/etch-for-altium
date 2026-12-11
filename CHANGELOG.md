@@ -102,6 +102,7 @@ which always share one version number.
 - Copper DRC reply (R5): `drc` carries the absolute `unrouted_total` / `unrouted` next to the delta and a `clean` flag
   (no new rows and nothing unrouted); `status` is `unrouted` when no rows were added but connections remain. A board
   write without a DRC report is no longer checkpointed as clean (`no_drc`).
+- `etch check --drc`, `etch eco` and `etch sync` on a local project use the PcbDoc(s) the project lists (nested folders included), never an unlisted sibling; no listed or a missing listed PcbDoc is an error, not an empty passing DRC. Copper `accepted_drc` waivers match exactly (R1 never matches R10, Python and native) and are part of the copper plan hash: a waiver added, removed or edited after planning makes apply refuse with PLAN_STALE (reason accepted_drc_changed); re-plan. Behaviour change: on a row whose objects are or belong to components, an `object` waiver now matches only an exact designator or the row's full descriptor; pad-level (`X1-4`), partial-descriptor (`Pad R1-1`) or net-name waivers on such rows no longer match (they block or show in accepted_unmatched): rewrite them as the designator (`R1`) or the full descriptor.
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
   successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
   as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /
