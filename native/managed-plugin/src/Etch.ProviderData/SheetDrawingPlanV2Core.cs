@@ -184,6 +184,8 @@ public static class SheetDrawingPlanV2Core
                 Add("HIERARCHY_CYCLE", "Sheet-symbol references form a cycle.");
         }
         ValidateNetlist(plan["expected_netlist"], pageKeys.ToHashSet(StringComparer.Ordinal), multi, busRanges, Add);
+        // Offline compile check: the naming errors Altium's compiler reports (BENCH1 B3, B5, B6).
+        SheetNetNamingCore.Check(plan, sheets.Select(x => (x.PageKey, x.DocName, x.Objects)).ToList(), Add);
         return Result(plan, violations, objectCount, provisionalCount);
     }
 

@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `validate-sheet-plan` runs an offline schematic compile check (SCH-CHECK1): `NET_MULTIPLE_NAMES` when net
+  labels, power ports, ports, sheet entries or harness members (carrier.entry) give one sheet net several names
+  (Altium's eError_MultipleNamesForNet, BENCH1 B5/B6), and `HARNESS_FILE_NOT_SHEET_NAMED` when a harness
+  definition file is not named after a sheet that holds its connector (B3). Findings name the sheet and object.
 - `pcb.rules.apply` writes Board Outline Clearance rules (B14): kind `board-outline-clearance`
   (`eRule_BoardOutlineClearance`) with `gap_nm`, read back after close/reopen and pulled in the apply shape, so a
   board-setup round trip keeps it; it was `RULE_KIND_UNSUPPORTED` before. The design header compiles the kind
@@ -71,7 +75,7 @@ which always share one version number.
 - `schematic.apply` harness connectors now place their type label (the harness type text) instead of
   leaving it at the sheet origin (0,0): an explicit `type_label_at_internal` wins; an `update` keeps the
   placed label's offset from the connector (and the connector location when it names none); otherwise the
-  label sits 10 mil above the connector's top-left corner with native autoposition on. A label stranded at
+  label sits 100 mil above the connector's top-left corner with native autoposition on. A label stranded at
   the origin by older applies is re-placed by the next update. The readback reports
   `type_label: {location, autoposition}`.
 - `pcb.routing.context` pad rows report slot and square holes again (PADHOLE-FIX2): `hole_shape` came from
@@ -705,6 +709,16 @@ which always share one version number.
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
 ### Changed
+- Drawing profile etch-default 1.4.0, pad shape by family (owner H196): rounded lands only on IC lead families
+  (SOIC/SOP/SSOP/TSSOP/MSOP/QSOP/SOJ, QFP, PLCC) and on QFN/DFN/SON/LCC signal pins; every other SMD package gets
+  rectangular lands (SOT incl. SOT-89/SOT-223, SC70/SC88/SC89, SOD incl. SOD-123, DPAK/D2PAK, CFP, chip and molded
+  passives). New keys `footprint.pad_shape.rounded_name_prefixes`, `rectangular_name_prefixes` (longest prefix wins),
+  `ungoverned_name_prefixes` (BGA and connectors: USB, CONN, HDR, JST, DF40, TRS; pads left as the vendor made them) and `aspect_ratio_fallback` (`min_length_to_width` 2.5: a footprint whose name
+  matches no list gets rounded lands when its median signal land length / width is >= 2.5, else rectangular); they
+  replace `leaded_name_prefixes`, `no_lead_name_prefixes` and the H194 `rectangular_small` class. `etch lint`
+  (`pad_shape`) flags wrong shapes both ways and `etch library ipc --pad-shape profile` rewrites both ways (summary
+  `pads_rectangular` next to `pads_rounded`); the exposed pad stays rectangular, BGAs and through-hole pads are not
+  governed, `exempt_footprints` still applies.
 - Replies state their units (H170 U7A): `pcb.query` and MCP `etch_spatial` replies add a top-level
   `board_unit` (`mm`/`mil`) and an integer `<base>_nm` next to every `<base>_mm` (`pcb.copper.inspect`: `board_unit`); `library.inspect` on a
   PcbLib adds `<base>_nm` next to every `<base>_internal` plus `internal_unit: "altium_coord"`. Existing fields

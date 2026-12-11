@@ -1738,8 +1738,9 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     ipc_p.add_argument("--no-3d", action="store_true", help="Skip native 3D body generation")
     ipc_p.add_argument("--probe", action="store_true", help="Only open and close Altium's batch dialog (no generation)")
     ipc_p.add_argument("--pad-shape", choices=("profile", "wizard"), default="profile",
-                       help="profile (default): rounded lands on leaded and QFN/DFN signal pins, exposed pad rectangular "
-                            "(drawing profile footprint.pad_shape); wizard: keep the generator's lands")
+                       help="profile (default): rounded lands on IC lead families and QFN/DFN signal pins, rectangular "
+                            "on SOT/SOD/DPAK/passives and the exposed pad (drawing profile footprint.pad_shape); wizard: "
+                            "keep the generator's lands")
     sheets_p = sub.add_parser("sheets", help="plan/apply an sch-layout sheet book; keep/restore hand-edited pages (PLAN_STALE)")
     sheets_p.add_argument("sheets_mode", choices=("plan", "apply", "keep", "restore"))
     sheets_p.add_argument("items", nargs="+", help="plan/apply: the book JSON; keep/restore: page keys, e.g. DIGITAL; "
