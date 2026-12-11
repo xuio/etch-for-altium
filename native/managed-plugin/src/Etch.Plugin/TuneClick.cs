@@ -52,8 +52,31 @@ internal static class TuneClick
         string? after = null;
         try
         {
-            ((RT_PCB.IPCB_Primitive)(object)acc).SetState_Selected(true);
+            // TUNE-RE18: the Properties panel follows the editor selection; select through the board's selection list (object API, no input).
+            var selectMode = JsonFields.String(parameters, "select", "union") ?? "union";
+            if (selectMode is not ("union" or "members" or "both"))
+                throw new ApiException(400, "TUNE_CLICK_SELECT_INVALID", selectMode);
+            var board = context.Board;
+            var members = PcbTopologyActions.Objects(board).Where(value => value.GetState_UnionIndex() == index).ToArray();
+            var selectErrors = new List<string>();
+            void Try(string what, Action act) { try { act(); } catch (Exception error) { selectErrors.Add(what + ": " + error.GetType().Name + ": " + error.Message); } }
+            Try("begin", () => board.SelectedObjects_BeginUpdate());
+            Try("clear", () => board.SelectedObjects_Clear());
+            if (selectMode != "members")
+            {
+                Try("union-state", () => ((RT_PCB.IPCB_Primitive)(object)acc).SetState_Selected(true));
+                Try("union-add", () => board.SelectedObjects_Add((PCB.IPCB_Primitive)(object)acc));
+            }
+            if (selectMode != "union")
+                foreach (var member in members)
+                {
+                    Try("member-state", () => member.SetState_Selected(true));
+                    Try("member-add", () => board.SelectedObjects_Add(member));
+                }
+            Try("end", () => board.SelectedObjects_EndUpdate());
+            Try("full-update", () => board.ViewManager_FullUpdate());
             Pump(1500);
+            var selection = new { mode = selectMode, members = members.Length, count = board.GetState_SelectecObjectCount(), errors = selectErrors.Take(6).ToArray() };
             var panel = FindPanel();
             object? panelShow = null;
             if (panel is null)
@@ -77,7 +100,7 @@ internal static class TuneClick
             var uia = panel is null || field is not null ? null : UiaFind(panel.Value, "Amplitude");
             if (field is null && uia?.Label is not null) field = new { via = "wpf", label = uia.Label, edit = uia.Edit, uia.EditName, uia.EditType };
             if (mode == "inspect")
-                return Done(new { status = "inspected", panel_show = panelShow, panel = panel is null ? null : Describe(panel.Value), field, uia_error = uia?.Error, uia_count = uia?.Count, uia_names = uia?.Names, near = panel is null ? null : Near(panel.Value, 60) });
+                return Done(new { status = "inspected", selection, panel_show = panelShow, panel = panel is null ? null : Describe(panel.Value), field, uia_error = uia?.Error, uia_count = uia?.Count, uia_names = uia?.Names, near = panel is null ? null : Near(panel.Value, 60) });
             if (panel is null) throw new ApiException(422, "TUNE_CLICK_PANEL_NOT_FOUND", "No visible Properties panel window.");
             Rc r;
             var target = FindEditBeside(panel.Value, "Amplitude");
@@ -113,7 +136,7 @@ internal static class TuneClick
                 FailClosedOnModal(modalsBefore, "settle");
             }
             after = acc2.Serialize();
-            return Done(new { status = "edited_not_saved", field, events, state_before = stateBefore, state_after = State(), changed = after != original, original_len = original?.Length, after_len = after?.Length, original = Cap(original), after = Cap(after) });
+            return Done(new { status = "edited_not_saved", selection, field, events, state_before = stateBefore, state_after = State(), changed = after != original, original_len = original?.Length, after_len = after?.Length, original = Cap(original), after = Cap(after) });
         }
         catch (ApiException) { Rollback(); throw; }
         catch (Exception error) { Rollback(); throw new ApiException(422, "TUNE_CLICK_FAILED", error.GetType().Name + ": " + error.Message, new { events }); }
@@ -121,6 +144,7 @@ internal static class TuneClick
         object Done(object result)
         {
             try { ((RT_PCB.IPCB_Primitive)(object)acc).SetState_Selected(false); } catch (Exception) { }
+            try { context.Board.SelectedObjects_Clear(); context.Board.ViewManager_FullUpdate(); } catch (Exception) { }
             try { PcbTopologyActions.Rollback(client, context.Path, backup, new Exception("click probe without save"), "TUNE_PROBE_NO_SAVE"); }
             catch (ApiException rolled) when (rolled.Code == "TUNE_PROBE_NO_SAVE") { return new { result, rollback = rolled.Details }; }
             throw new ApiException(500, "TUNE_PROBE_EDIT_NO_ROLLBACK", context.Path);
