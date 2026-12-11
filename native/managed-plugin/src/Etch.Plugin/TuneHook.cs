@@ -313,17 +313,18 @@ internal static class TuneHook
                 if (item == IntPtr.Zero || Ptr(item + 8) == IntPtr.Zero) break;
                 if ((((delegate* unmanaged<IntPtr, int>)Fn(0x2b3d290))(item) & 0xff) != 0) start = i;
                 if ((((delegate* unmanaged<IntPtr, int>)Fn(0x2b3d2e0))(item) & 0xff) != 0) end = i;
-                // TUNE-HOOK18: item+8 = IAbstractTunableSegmentImplementation intf of the adapter (ioff 0x40); adapter+0x28 = real
+                // TUNE-HOOK18: item+8 = IAbstractTunableSegmentImplementation intf of the adapter (ioff 0x40/0x50); adapter+0x28 = real
                 // TAbstractTunableSegmentImplementation; real+0x21 = ShouldTune (written by 0x4879df0), real+0x20 = start/end bits, real+0x28 = track.
                 if (rows.Count < 8)
                 {
                     var intf = Ptr(item + 8);
-                    var adapter = intf - 0x40;
-                    var adapterOk = Rva(Ptr(intf)) == "0x486a358";
-                    var real = adapterOk ? Ptr(adapter + 0x28) : IntPtr.Zero;
+                    // TUNE-HOOK19: the interface offset comes from the IMT thunk at slot 0 ("add rcx,-N"); live vt 0x48b83f0 has ioff 0x50.
+                    var ioff = ThunkOffset(Ptr(intf), 0, image);
+                    var adapterOk = ioff is 0x40 or 0x50;
+                    var real = adapterOk ? Ptr(intf - (nint)ioff!.Value + 0x28) : IntPtr.Zero;
                     rows.Add(real == IntPtr.Zero
-                        ? new { i, intf_vt = Rva(Ptr(intf)), adapter_ok = adapterOk } as object
-                        : new { i, intf_vt = Rva(Ptr(intf)), adapter_ok = adapterOk, real = H(real), real_cls = Chain(real, image).FirstOrDefault(),
+                        ? new { i, intf_vt = Rva(Ptr(intf)), ioff, adapter_ok = adapterOk } as object
+                        : new { i, intf_vt = Rva(Ptr(intf)), ioff, adapter_ok = adapterOk, real = H(real), real_cls = Chain(real, image).FirstOrDefault(),
                             should_tune_21 = Bytes(real + 0x21, 1)[0], flags_20 = Bytes(real + 0x20, 1)[0], track_28 = H(Ptr(real + 0x28)) });
                 }
                 scanned++;
@@ -340,7 +341,17 @@ internal static class TuneHook
                 ? new { index = BitConverter.ToInt32(Bytes(makers + 0x10, 4)), ptr = "0x0" } as object
                 : new { index = BitConverter.ToInt32(Bytes(makers + 0x10, 4)), ptr = H(m), cls = Chain(m, image).FirstOrDefault(), f20 = H(Ptr(m + 0x20)),
                     max_amp_a0 = MI(0xa0), gap_a8 = MI(0xa8), target_b8 = MI(0xb8), remaining_bc = MI(0xbc),
-                    f30 = H(Ptr(m + 0x30)), f30_i = MI(0x30), f88 = H(Ptr(m + 0x88)), f88_i = MI(0x88) };
+                    f30 = H(Ptr(m + 0x30)), f30_i = MI(0x30), f88 = H(Ptr(m + 0x88)), f88_i = MI(0x88),
+                    // TUNE-HOOK19: emit-loop inputs of slot 0x58 (0x2b36230): gap_a8 = max(gap, width) + width (vm 0x50 0x2b35b40),
+                    // half_width_a4 = amplitude floor of the fit search 0x2b360a0, side_b0, mitre c0/c8, obstacle list +0x28 count.
+                    half_width_a4 = MI(0xa4), side_b0 = MI(0xb0), mitre_c0 = BitConverter.ToDouble(Bytes(m + 0xc0, 8)), mitre_c8 = MI(0xc8),
+                    obstacles_28 = Ptr(m + 0x28) == IntPtr.Zero ? (int?)null : BitConverter.ToInt32(Bytes(Ptr(m + 0x28) + 0x10, 4)),
+                    // getters run only when the work track and its intf still carry ADVPCB vtables (FastMM overwrites a freed object's first qword).
+                    work = !(Ptr(m + 0x88) is var w && w != IntPtr.Zero && Inside(Ptr(w), image) && Ptr(w + 8) != IntPtr.Zero && Inside(Ptr(Ptr(w + 8)), image))
+                        ? null : (object)new { cls = Chain(Ptr(m + 0x88), image).FirstOrDefault(),
+                        x1 = ((delegate* unmanaged<IntPtr, int>)Fn(0xf6eb30))(Ptr(m + 0x88)), y1 = ((delegate* unmanaged<IntPtr, int>)Fn(0xf6eb80))(Ptr(m + 0x88)),
+                        x2 = ((delegate* unmanaged<IntPtr, int>)Fn(0xf6ebd0))(Ptr(m + 0x88)), y2 = ((delegate* unmanaged<IntPtr, int>)Fn(0xf6ec20))(Ptr(m + 0x88)),
+                        width = ((delegate* unmanaged<IntPtr, int>)Fn(0xf6ec70))(Ptr(m + 0x88)) } };
         }
         return new { sink_1a0 = H(sink), settings_intf = settingsPtr, same = settingsPtr == H(sink), sink = sinkRead, expect_len = expect,
             items_180 = items, makers_198 = H(makers), maker, f1f8 = H(Ptr(impl + 0x1f8)), f188 = H(Ptr(impl + 0x188)), f188_i = BitConverter.ToInt32(Bytes(impl + 0x188, 4)) };
