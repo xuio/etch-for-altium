@@ -830,6 +830,29 @@ Case("project_lookup_misnamed_project_field_named", () =>
     && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":false}").RootElement) is null
     && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{}").RootElement) is null);
 
+// --- project.documents.compare correspondence precheck (F25C): Altium's document comparator raises a
+// modal "Confirm" inside DoCompare when the two documents share no object unique id (live par7: TOP vs MCU,
+// and TOP vs a TOP.SchDoc holding MCU content); etch refuses that case before DoCompare, the modal never opens ---
+Case("compare_refuses_documents_without_shared_unique_ids", () =>
+    ApiCode(() => DocumentCompareCore.RequireCorresponding("SCH", ["A1", "A2"], ["B1", "B2"], "a.SchDoc", "b.SchDoc")) == "COMPARE_DOCUMENTS_NOT_CORRESPONDING"
+    && ApiCode(() => DocumentCompareCore.RequireCorresponding("PCB", ["A1"], ["B1"], "a.PcbDoc", "b.PcbDoc")) == "COMPARE_DOCUMENTS_NOT_CORRESPONDING");
+Case("compare_refuses_documents_without_unique_ids", () =>
+    ApiCode(() => DocumentCompareCore.RequireCorresponding("SCH", [], ["B1"], "a.SchDoc", "b.SchDoc")) == "COMPARE_DOCUMENTS_NOT_CORRESPONDING"
+    && ApiCode(() => DocumentCompareCore.RequireCorresponding("SCH", ["", " "], ["", " "], "a.SchDoc", "b.SchDoc")) == "COMPARE_DOCUMENTS_NOT_CORRESPONDING");
+Case("compare_refusal_is_409_with_counts", () =>
+{
+    try { DocumentCompareCore.RequireCorresponding("SCH", ["A1", "A2"], ["B1"], "a.SchDoc", "b.SchDoc"); return false; }
+    catch (ApiException error)
+    {
+        var details = JsonSerializer.Serialize(error.Details);
+        return error.HttpStatus == 409 && details.Contains("\"first_unique_ids\":2") && details.Contains("\"second_unique_ids\":1") && details.Contains("\"shared_unique_ids\":0");
+    }
+});
+Case("compare_accepts_documents_with_a_shared_unique_id", () =>
+    DocumentCompareCore.RequireCorresponding("SCH", ["A1", "S1"], ["S1", "B2"], "a.SchDoc", "b.SchDoc") == 1
+    && DocumentCompareCore.RequireCorresponding("SCH", ["A1", "A2"], ["a1", "A2"], "a.SchDoc", "b.SchDoc") == 1
+    && DocumentCompareCore.RequireCorresponding("PCB", ["X", "Y"], ["X", "Y", "X"], "a.PcbDoc", "b.PcbDoc") == 2);
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
 

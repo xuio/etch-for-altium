@@ -2749,6 +2749,11 @@ widen what a request may do.
   `COMPARE_SAME_PROJECT_UNSUPPORTED`, because Altium's comparator raises a modal
   error on its main thread there and never returns. To compare two versions of
   one board, copy the project folder and pass the copy as `second_project_path`.
+  In `physical` mode the two documents must also be versions of one document:
+  when they share no object unique id (two different sheets, or a same-named
+  sheet with other content) the call is refused before `DoCompare` with 409
+  `COMPARE_DOCUMENTS_NOT_CORRESPONDING` (details: id counts per side), because
+  Altium's comparator would open a modal Confirm there.
   Route: compile both projects, then `IWSM_ProjectHelper.DoCompare`. `mode`
   `physical` (default) passes null projects and `eCompareOnlyPhysical`, so
   Altium compares the two documents themselves (any object: net labels,

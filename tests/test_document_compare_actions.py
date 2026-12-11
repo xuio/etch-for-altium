@@ -104,3 +104,19 @@ def test_mode_documented_in_catalog():
     catalog = (PLUGIN / "CapabilityCatalog.cs").read_text()
     line = next(row for row in catalog.splitlines() if 'new("project.documents.compare"' in row)
     assert "eCompareOnlyPhysical" in line and "mode=logical" in line and "COMPARE_REPORT_MISSING" in line
+
+
+def test_non_corresponding_documents_refused_before_native_compare():
+    # Live (par7, F25B/F25C): DoCompare opens a modal Confirm when the documents share no unique id
+    # (TOP vs MCU; TOP.SchDoc holding MCU content); two copies of one sheet compare without it.
+    core = (PLUGIN / "DocumentCompareCore.cs").read_text()
+    assert '"COMPARE_DOCUMENTS_NOT_CORRESPONDING"' in core and "new ApiException(409, NotCorrespondingCode" in core
+    assert "Altium" not in core.split("namespace Etch.Plugin;")[0].replace("using", "")  # Altium-free core
+    check = SOURCE.index("DocumentCompareCore.RequireCorresponding(")
+    assert SOURCE.index('var documentB = Document(projectB, secondPath, "second_path");') < check < SOURCE.index("new ProjectHelper().DoCompare(")
+    assert "if (physical && UniqueIds(kind, firstPath)" in SOURCE[check - 200:check]
+    for project in ("src/Etch.Worker/Etch.Worker.csproj", "tools/PluginCoreTests/PluginCoreTests.csproj"):
+        assert "DocumentCompareCore.cs" in (ROOT / "native/managed-plugin" / project).read_text(), project
+    catalog = (PLUGIN / "CapabilityCatalog.cs").read_text()
+    line = next(row for row in catalog.splitlines() if 'new("project.documents.compare"' in row)
+    assert "COMPARE_DOCUMENTS_NOT_CORRESPONDING" in line

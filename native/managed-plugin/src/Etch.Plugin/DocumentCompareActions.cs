@@ -86,6 +86,11 @@ internal static class DocumentCompareActions
                 Compile(projectB, "second_project_path");
             var documentA = Document(projectA, firstPath, "first_path");
             var documentB = Document(projectB, secondPath, "second_path");
+            // Live (Altium 26, par7, F25B/F25C): in physical mode DoCompare opens a modal "Confirm" when the
+            // two documents share no object unique id (TOP vs MCU; a TOP.SchDoc holding MCU content), and two
+            // copies of one sheet compare without it. Refuse that case here so the modal never opens.
+            if (physical && UniqueIds(kind, firstPath) is { } firstIds && UniqueIds(kind, secondPath) is { } secondIds)
+                DocumentCompareCore.RequireCorresponding(kind, firstIds, secondIds, firstPath, secondPath);
             IDifferenceService service = DifferenceServiceFactory.DifferenceService;
             var differences = service.CreateDocumentDifferenceManager();
             Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
@@ -176,6 +181,43 @@ internal static class DocumentCompareActions
         project.DM_ClearViolations();
         if (!WorkspaceActions.CompileLeased(project))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", $"The {field} project did not compile before the comparison.", new { field, project_path = project.DM_ProjectFullPath(), violation_count = project.DM_ViolationCount() });
+    }
+
+    /// <summary>Top-level object unique ids of a loaded document; null when the native document is not
+    /// available (the precheck is then skipped, never guessed).</summary>
+    private static List<string>? UniqueIds(string kind, string path)
+    {
+        var ids = new List<string>();
+        if (kind == "SCH")
+        {
+            var document = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(SCH.GlobalVars.SchServer!, path);
+            if (document is null)
+                return null;
+            var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(document);
+            if (iterator is null)
+                return null;
+            try
+            {
+                for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                    ids.Add(value.GetState_UniqueId() ?? "");
+            }
+            finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(document, ref owned); }
+            return ids;
+        }
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path);
+        if (board is null)
+            return null;
+        var boardIterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board);
+        if (boardIterator is null)
+            return null;
+        try
+        {
+            boardIterator.SetState_FilterAll();
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(boardIterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(boardIterator))
+                ids.Add(value.GetState_UniqueId() ?? "");
+        }
+        finally { var owned = boardIterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        return ids;
     }
 
     private static IDocument Document(IProject project, string path, string field) =>

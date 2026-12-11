@@ -62,6 +62,9 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `project.documents.compare` (physical mode) refuses two documents that share no object unique id with 409
+  `COMPARE_DOCUMENTS_NOT_CORRESPONDING` before Altium's comparator runs; before, Altium opened a modal Confirm
+  inside `DoCompare` (for example TOP.SchDoc vs MCU.SchDoc) and the job failed on the blocking dialog.
 - Dialog incident `message_text` of a TMessageForm (F25A-FIX): UIA names unnamed VCL controls by their class
   (`XPPanels.TXPExtPanel`), and that name was reported as the message. VCL class names are now skipped, the
   windowed children's own texts (WM_GETTEXT) are a second source, and a form whose label UIA cannot see yields null.
