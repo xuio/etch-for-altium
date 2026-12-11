@@ -725,3 +725,71 @@ def test_auth1fix_n2_state_created_by_the_failed_write_is_reported(tmp_path, mon
     bridge.content = b"{}"
     warning = host.restore_state("C:\\E\\B.PcbDoc", None)
     assert "created by the failed write" in warning and bridge.uploads == []
+
+
+# BOARDFIX1 (AUTH1LIVE ruling): a move whose part ends off the board, and an apply to a read-only PcbDoc, are refused
+# before any plan/write call.
+def outlined(data, x2=30 * MM, y2=20 * MM):
+    data = copy.deepcopy(data)
+    data["resources"] = [resource("pcb/board-geometry/main", "board-geometry", {"name": "board-outline", "cutouts": [], "outline": [
+        {"kind": "line", "vertex_nm": [x, y], "center_nm": None, "radius_nm": None}
+        for x, y in ((-MM, -MM), (x2, -MM), (x2, y2), (-MM, y2))]})]
+    return data
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_place_refuses_a_part_moved_off_the_board_outline(tmp_path, dry_run):
+    placement = tmp_path / "p.json"
+    placement.write_text(json.dumps(declared(("C1", (5_000_000_000, 5_000_000_000), 0, "top"))), encoding="utf-8")
+    host = Host(outlined(bundle()))
+    with pytest.raises(ValueError, match="^BOARD_PLACE_OFF_BOARD: .*C1"):
+        etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement, dry_run=dry_run)
+    assert [c[0] for c in host.calls] == ["pull"]
+
+
+def test_place_keeps_a_move_inside_the_outline_and_on_its_edge(tmp_path):
+    placement = tmp_path / "p.json"
+    placement.write_text(json.dumps(declared(("C1", (10 * MM, 10 * MM), 0, "top"), ("C2", (30 * MM, 3 * MM), 0, "top"))),
+                         encoding="utf-8")
+    summary = etch_board_place.place(Host(outlined(bundle())), "C:\\E\\B.PcbDoc", placement=placement, dry_run=True)
+    assert sorted(summary["moves"]) == ["C1", "C2"]
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_place_without_an_outline_refuses_a_move_beyond_the_altium_workspace(tmp_path, dry_run):
+    placement = tmp_path / "p.json"
+    placement.write_text(json.dumps(declared(("C1", (5_000_000_000, 5_000_000_000), 0, "top"))), encoding="utf-8")
+    host = Host(bundle())
+    with pytest.raises(ValueError, match="^BOARD_PLACE_OUT_OF_RANGE: .*C1"):
+        etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement, dry_run=dry_run)
+    assert [c[0] for c in host.calls] == ["pull"]
+
+
+def test_place_apply_refuses_a_read_only_pcbdoc_before_any_write(tmp_path):
+    class ReadOnlyHost(Host):
+        def read_only(self, native_pcb):
+            self.calls.append(("read_only", native_pcb))
+            return True
+
+    placement = tmp_path / "p.json"
+    placement.write_text(json.dumps(declared(("C1", (10 * MM, 10 * MM), 0, "top"))), encoding="utf-8")
+    assert etch_board_place.place(ReadOnlyHost(bundle()), "C:\\E\\B.PcbDoc", placement=placement, dry_run=True)["plan"]
+    host = ReadOnlyHost(bundle())
+    with pytest.raises(ValueError, match="^PCBDOC_READ_ONLY: "):
+        etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement)
+    assert not {"apply", "move_state", "state_snapshot"} & {c[0] for c in host.calls}
+
+
+def test_bridge_host_read_only_checks_the_local_file(tmp_path):
+    doc = tmp_path / "B.PcbDoc"
+    doc.write_bytes(b"x")
+    host = etch_board_place.BridgeHost(None, None)
+    host._remote = lambda: False
+    assert host.read_only(str(doc)) is False
+    doc.chmod(0o444)
+    try:
+        assert host.read_only(str(doc)) is True
+    finally:
+        doc.chmod(0o644)
+    host._remote = lambda: True
+    assert host.read_only(str(doc)) is False

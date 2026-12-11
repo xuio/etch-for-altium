@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from .placement_moves import apply_placement_moves, bind_declared
+from .placement_moves import apply_placement_moves, bind_declared, check_on_board
 from .pour_edits import bind_pours
 from .room_edits import apply_room_plan, bind_rooms
 
@@ -52,6 +52,7 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
     state_moves: list[dict[str, str]] = []
     if declared_moves is not None:
         bound = bind_declared(collections, declared_moves)
+        check_on_board(collections, bound["moves"])
         if bound["moves"]:
             summary["moves"] = apply_placement_moves(desired, bound)
     if declared_rooms is not None:
@@ -89,6 +90,11 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
         log("moved (state only, written by apply): " + ", ".join(summary["pours"]["move"]))
     if dry_run:
         return summary
+    # BOARDFIX1 (AUTH1LIVE): a read-only PcbDoc is refused before any write (Altium raised a modal and hung the host).
+    # Hosts that cannot tell (remote mode) leave it to design.pcb.apply's own PCBDOC_READ_ONLY guard.
+    read_only = getattr(host, "read_only", None)
+    if read_only is not None and read_only(native_pcb):
+        raise ValueError(f"PCBDOC_READ_ONLY: {native_pcb} is read-only; clear the read-only attribute and apply again")
     # AUTH1 (crash recovery, BENCH1R retro item 7): the project state file's exact bytes before any write; a write
     # that fails or rolls back puts them back, so .etch/state.json never drifts from the rolled-back PcbDoc.
     snapshot = host.state_snapshot(native_pcb)
@@ -214,6 +220,14 @@ class BridgeHost:
         else:
             self.root = Path(self.host_root)
         return design_sparse._collections(self.root)
+
+    def read_only(self, native_pcb: str) -> bool:
+        """Local mode: the PcbDoc exists and this process cannot write it. Remote mode: False (the host's
+        design.pcb.apply refuses a read-only PcbDoc with PCBDOC_READ_ONLY before any Altium write)."""
+        if self._remote():
+            return False
+        import os
+        return os.path.isfile(native_pcb) and not os.access(native_pcb, os.W_OK)
 
     def owned(self, native_pcb: str) -> dict[str, dict[str, Any]]:
         """The pours the project state file owns (POUR-WRITE1D, H220): `<project dir>/.etch/state.json` beside the

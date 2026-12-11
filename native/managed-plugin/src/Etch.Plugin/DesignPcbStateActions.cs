@@ -167,6 +167,13 @@ internal static class DesignPcbStateActions
             {
                 path = input.Path
             });
+        // BOARDFIX1 (AUTH1LIVE): a read-only PcbDoc is refused before any Altium write call; writing it raised an
+        // Altium Information modal that blocked the host.
+        if (File.GetAttributes(input.Path).HasFlag(FileAttributes.ReadOnly))
+            throw new ApiException(409, "PCBDOC_READ_ONLY", "Apply refuses a read-only PcbDoc; clear the read-only attribute and apply again.", new
+            {
+                path = input.Path
+            });
 
         var desiredCollections = DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot);
         var desiredIndex = Index(desiredCollections);

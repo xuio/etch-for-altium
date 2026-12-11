@@ -17,6 +17,54 @@ from .design_plan import HALF_NATIVE_UNIT_NM
 PLAN_SCHEMA = "org.etch.pcb-placement-plan"
 SIDES = ("top", "bottom")
 TURN_UDEG = 360_000_000
+#: Altium's workspace is 100 in square: no part beyond it can be on a board (BOARDFIX1, the range check without an outline).
+MAX_EXTENT_NM = 2_540_000_000
+OUTLINE_ADDRESS = "pcb/board-geometry/main"
+
+
+def board_outline(collections: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]] | None:
+    """The pulled board outline (``vertex_nm`` segments of ``pcb/board-geometry/main``), or None when not known."""
+    for row in collections.get("resources") or []:
+        if row.get("address") == OUTLINE_ADDRESS:
+            outline = (row.get("spec") or {}).get("outline")
+            if isinstance(outline, list) and len(outline) >= 3 and all(isinstance(s, dict) and s.get("vertex_nm") for s in outline):
+                return outline
+    return None
+
+
+def _on_board(outline: list[dict[str, Any]], x: int, y: int) -> bool:
+    """Inside or on the outline. A straight-edged outline is tested as its polygon; one with arcs by its bounding box
+    with each arc's full circle (never refuses a part inside an arc bulge)."""
+    points = [(int(s["vertex_nm"][0]), int(s["vertex_nm"][1])) for s in outline]
+    if any(s.get("kind") != "line" for s in outline):
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        for s in outline:
+            if s.get("center_nm") and s.get("radius_nm") is not None:
+                cx, cy, r = int(s["center_nm"][0]), int(s["center_nm"][1]), int(s["radius_nm"])
+                xs += [cx - r, cx + r]
+                ys += [cy - r, cy + r]
+        return min(xs) <= x <= max(xs) and min(ys) <= y <= max(ys)
+    inside = False
+    for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
+        if (x2 - x1) * (y - y1) == (y2 - y1) * (x - x1) and min(x1, x2) <= x <= max(x1, x2) and min(y1, y2) <= y <= max(y1, y2):
+            return True
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            inside = not inside
+    return inside
+
+
+def check_on_board(collections: dict[str, list[dict[str, Any]]], moves: list[dict[str, Any]]) -> None:
+    """Refuse moves whose part origin ends outside the pulled board outline (BOARD_PLACE_OFF_BOARD), or, with no
+    outline known, beyond Altium's workspace (BOARD_PLACE_OUT_OF_RANGE). Runs before plan and apply (AUTH1LIVE)."""
+    outline = board_outline(collections)
+    for move in moves:
+        x, y = (int(v) for v in move["to"]["at_nm"])
+        if outline is None and max(abs(x), abs(y)) > MAX_EXTENT_NM:
+            raise ValueError(f"BOARD_PLACE_OUT_OF_RANGE: component {move['designator']!r} at_nm [{x}, {y}] is beyond "
+                             f"Altium's workspace (|x|, |y| <= {MAX_EXTENT_NM} nm); fix the placement")
+        if outline is not None and not _on_board(outline, x, y):
+            raise ValueError(f"BOARD_PLACE_OFF_BOARD: component {move['designator']!r} at_nm [{x}, {y}] is outside the "
+                             "board outline; fix the placement")
 
 
 def _components(collections: dict[str, list[dict[str, Any]]]) -> dict[str, list[dict[str, Any]]]:
