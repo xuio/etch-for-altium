@@ -318,3 +318,9 @@ def test_message_form_text_is_read_bounded_and_redacted(matcher_cases):
     assert {"message_form_text_is_the_label_without_title_and_buttons", "message_form_text_redacts_paths",
             "message_text_only_for_message_forms", "message_form_without_label_text_is_null",
             "message_form_text_is_bounded_to_512"} <= matcher_cases
+
+
+def test_message_form_text_is_never_a_vcl_class_name(matcher_cases):
+    # F25A-FIX: the live F25A-LIVE3 Confirm returned "XPPanels.TXPExtPanel" (a panel's UIA name).
+    assert {"message_form_text_is_never_a_vcl_class_name", "message_form_text_reads_a_windowed_label",
+            "message_form_text_skips_class_name_texts"} <= matcher_cases

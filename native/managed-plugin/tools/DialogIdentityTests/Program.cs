@@ -488,6 +488,23 @@ Check("winforms_settle_after_two_equal_captures", SettleKiCad([partial, full, fu
     var longText = DialogPrivacy.MessageText("TMessageForm", "Information", [("root/1", "ControlType.Text", "", [new string('x', 900)])]);
     Check("message_form_text_is_bounded_to_512", longText is not null && longText.Length == 513 && longText.EndsWith("…", StringComparison.Ordinal));
 }
+// F25A-FIX: the live Confirm (F25A-LIVE3, par8, compare d2) as captured: UIA names the VCL panel and buttons with their
+// qualified class names (registry skeleton "stable-name" rows) and does not expose the non-windowed message label, so
+// the old helper reported "XPPanels.TXPExtPanel". A class name is never message text; a windowed child's own text is.
+{
+    (string, string, string, string[])[] live =
+    [
+        ("root", "ControlType.Window", "TMessageForm", ["Confirm", "Confirm", ""]),
+        ("root/0", "ControlType.Pane", "TXPExtPanel", ["XPPanels.TXPExtPanel", "", "XPPanels.TXPExtPanel"]),
+        ("root/0/0", "ControlType.Button", "TXPBitBtn", ["&No", "WinXPButtons.TXPBitBtn"]),
+        ("root/0/1", "ControlType.Button", "TXPBitBtn", ["&Yes", "WinXPButtons.TXPBitBtn"]),
+    ];
+    var liveText = DialogPrivacy.MessageText("TMessageForm", "Confirm", live);
+    Check("message_form_text_is_never_a_vcl_class_name", liveText is null);
+    var windowed = live.Append(("win:root/1", "Win32.Window", "TXPLabel", ["Document has been modified. Compare anyway?"])).ToArray();
+    Check("message_form_text_reads_a_windowed_label", DialogPrivacy.MessageText("TMessageForm", "Confirm", windowed) == "Document has been modified. Compare anyway?");
+    Check("message_form_text_skips_class_name_texts", !DialogPrivacy.IsVclClassName("Save changes?") && DialogPrivacy.IsVclClassName("XPPanels.TXPExtPanel") && DialogPrivacy.IsVclClassName("TXPExtPanel"));
+}
 Console.WriteLine(JsonSerializer.Serialize(new { passed = passed.Count, failed = 0, cases = passed }));
 
 sealed record Box(JsonElement Content);

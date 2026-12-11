@@ -481,7 +481,14 @@ internal static class DialogPrivacy
     /// <summary>The message text of a VCL message box (TMessageForm) for its incident record: the texts of the form's
     /// own non-button elements read in process (UIA/MSAA), without the title and the button captions, redacted like the
     /// title (paths and file names replaced, whitespace folded) and bounded to <see cref="MaxMessageText"/> chars.
+    /// Texts that are VCL class names (<see cref="IsVclClassName"/>, UIA's name for an unnamed VCL control) are skipped;
+    /// a non-windowed VCL label is not visible to UIA or WM_GETTEXT, so such a form yields null, never a class name.
     /// Null for any other dialog class or when no label text was read.</summary>
+    /// <summary>A Delphi/VCL class name as UIA reports it for an unnamed control: <c>TXPExtPanel</c> or the unit-qualified
+    /// <c>XPPanels.TXPExtPanel</c> (identifier segments, the last one a <c>T</c>-prefixed class name, no spaces).</summary>
+    internal static bool IsVclClassName(string text) =>
+        System.Text.RegularExpressions.Regex.IsMatch(text, @"^(?:[A-Za-z_][A-Za-z0-9_]*\.)*T[A-Z][A-Za-z0-9_]*$");
+
     internal static string? MessageText(string className, string title, IEnumerable<(string Path, string ControlType, string ClassName, string[] Texts)> elements)
     {
         if (!string.Equals(className, "TMessageForm", StringComparison.Ordinal))
@@ -501,7 +508,9 @@ internal static class DialogPrivacy
             foreach (var value in row.Texts)
             {
                 var text = value?.Trim() ?? "";
-                if (text.Length != 0 && !excluded.Contains(text) && !parts.Contains(text))
+                // UIA names VCL controls by their (qualified) class name ("XPPanels.TXPExtPanel", F25A-LIVE3): never message text.
+                if (text.Length != 0 && !excluded.Contains(text) && !parts.Contains(text) && !IsVclClassName(text) &&
+                    !string.Equals(text, row.ClassName, StringComparison.Ordinal))
                     parts.Add(text);
             }
         if (parts.Count == 0)

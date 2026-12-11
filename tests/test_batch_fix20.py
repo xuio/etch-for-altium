@@ -64,6 +64,14 @@ def test_incident_record_carries_message_text_of_a_message_form() -> None:
     assert 'version = "2.1.0"' in body
 
 
+def test_incident_message_text_also_reads_windowed_child_texts() -> None:
+    # F25A-FIX: UIA names VCL panels by class; the windowed children's own WM_GETTEXT texts are a second source.
+    monitor = (PLUGIN / "DialogPolicyMonitor.cs").read_text(encoding="utf-8")
+    start = monitor.index("private static DialogIncidentSummary WriteIncident(")
+    body = monitor[start:monitor.index("private static void LoadCounters()", start)]
+    assert re.search(r"\.Concat\(fingerprint\.Controls\.Select\(", body)
+
+
 def test_message_text_helper_is_bounded_and_redacted() -> None:
     privacy = (PLUGIN / "DialogStructuralIdentity.cs").read_text(encoding="utf-8")
     assert "internal const int MaxMessageText = 512;" in privacy

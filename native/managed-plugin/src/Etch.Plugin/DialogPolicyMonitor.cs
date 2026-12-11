@@ -966,7 +966,9 @@ internal static class DialogPolicyMonitor
                     sha256 = "sha256:" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(nativeText, JsonOptions.Default))).ToLowerInvariant(),
                     // A TMessageForm's message (its label, read in process): redacted like the title, <= 512 chars.
                     message_text = DialogPrivacy.MessageText(fingerprint.ClassName, fingerprint.Title, nativeText.Elements.Select(element =>
-                        (element.Path, element.ControlType, element.ClassName, new[] { element.Name, element.Value, element.Text, element.LegacyName, element.LegacyValue, element.LegacyDescription, element.HelpText }))),
+                        (element.Path, element.ControlType, element.ClassName, new[] { element.Name, element.Value, element.Text, element.LegacyName, element.LegacyValue, element.LegacyDescription, element.HelpText }))
+                        // The windowed children's own texts (WM_GETTEXT): a windowed label's caption when UIA names it by class.
+                        .Concat(fingerprint.Controls.Select(control => ("win:" + control.Path, "Win32.Window", control.ClassName, new[] { control.Text })))),
                     withheld = "the text itself stays in the process; only a TMessageForm's message text is reported (message_text, redacted, <= 512 chars)"
                 }
             },

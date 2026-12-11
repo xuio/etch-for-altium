@@ -62,6 +62,9 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Dialog incident `message_text` of a TMessageForm (F25A-FIX): UIA names unnamed VCL controls by their class
+  (`XPPanels.TXPExtPanel`), and that name was reported as the message. VCL class names are now skipped, the
+  windowed children's own texts (WM_GETTEXT) are a second source, and a form whose label UIA cannot see yields null.
 - PCB-family documents shown in a job (BATCH-FIX23, F22/F28): `pcb.maintenance.run` no longer shows the PcbDoc
   for repour-all, reanalyze-nets or reset-error-markers (only gloss runs on the current view; the marker reset shows
   it itself). A PcbDoc, MbaDoc or PcbLib shown in a job is now followed by an idle pump, and every close of such a
