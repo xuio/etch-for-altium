@@ -12,7 +12,7 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show");
         if (JsonFields.String(parameters, "route", "union") == "scan")
             return Scan(client, parameters);
         if (JsonFields.String(parameters, "route", "union") == "edit")
@@ -22,7 +22,7 @@ internal static class TuneProbe
         string Dump(string? text) => text is null ? "null" : dumpChars <= 0 ? "" : text.Length <= dumpChars ? text : text[..dumpChars];
         var process = JsonFields.String(parameters, "process", "PCB:AutoTraceTuning") ?? "PCB:AutoTraceTuning";
         var processArgs = JsonFields.String(parameters, "process_args", "") ?? "";
-        if (process != "PCB:AutoTraceTuning" && process != "PCB:ContextLengthTuning")
+        if (process != "PCB:AutoTraceTuning" && process != "PCB:ContextLengthTuning" && process != "PCB:EqualizeNetLengths")
             throw new ApiException(400, "TUNE_PROBE_PROCESS_INVALID", process);
         var route = JsonFields.String(parameters, "route", "union") ?? "union";
         var save = !parameters.TryGetProperty("save", out var s) || s.GetBoolean();
@@ -45,6 +45,8 @@ internal static class TuneProbe
         var manualTarget = targetMode == AltiumEnum.Value<RT_PCB.TTargetLengthMode>("eTargetLength_Manual");
         var context = PcbTopologyActions.Open(client, parameters, true);
         PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
+        // TUNE-RE7 (A)/(B): optionally run with the document in a visible PCB editor view (earlier runs had none).
+        if (parameters.TryGetProperty("show", out var shw) && shw.GetBoolean()) ForegroundLease.ShowDocument(client, context.Document);
         var id = PcbTopologyActions.Required(parameters, "stable_id");
         var track = PcbTopologyActions.Objects(context.Board).SingleOrDefault(value => RoomActions.StableId(value) == id)
             ?? throw new ApiException(404, "TUNE_PROBE_TRACK_NOT_FOUND", id);
@@ -335,6 +337,7 @@ internal static class TuneProbe
         var context = PcbTopologyActions.Open(client, parameters);
         var expected = PcbTopologyActions.Required(parameters, "expected_sha256");
         PcbTopologyActions.GuardHash(context.Path, expected);
+        if (parameters.TryGetProperty("show", out var shw) && shw.GetBoolean()) ForegroundLease.ShowDocument(client, context.Document);
         var index = JsonFields.Int(parameters, "union_index");
         var cap = parameters.TryGetProperty("dump_chars", out var dc) ? dc.GetInt32() : 0;
         string Cap(string? text) => text is null ? "null" : cap <= 0 ? "" : text.Length <= cap ? text : text[..cap];
