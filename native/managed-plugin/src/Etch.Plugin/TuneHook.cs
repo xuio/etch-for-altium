@@ -17,10 +17,11 @@ internal sealed class TuneOptionalReAttribute(string surface) : Attribute
 /// Pointer route (static RE of Advpcb 26.12.2, TUNE-HOOK1/2): IPCB_Accordion COM pointer - N = TAccordionObjectAdapter
 /// (N from the interface's IMT thunk "add rcx,-N"; TUNE-HOOK3 showed the static 0xc0 was wrong for the live pointer);
 /// its field +0x20 = TAbstractAccordionObject; that object's field +8 = the internal interface
-/// c9dd54e4-7fb8-5c23-84c6-4ef7ef9c18e8 (TAbstractAccordionObjectImplementationAdapter + 0x70, whose field +0x28 is the
-/// TAbstractAccordionObjectImplementation). Every pointer is read with ReadProcessMemory (a bad pointer is an error, not
-/// a fault), every object is identified by its Delphi VMT class chain, every slot thunk must be "add rcx,-0x70" inside
-/// ADVPCB's image, and the Altium build must be 26.12.2.x; anything else fails closed. No memory writes: only the
+/// (live: the derived 54cd664a interface of TAccordionObjectImplementationAdapter at +0x78, whose base
+/// TAbstractAccordionObjectImplementationAdapter holds c9dd54e4 at +0x70; offset N decoded from the IMT thunks; field +0x28 is
+/// the TAbstractAccordionObjectImplementation). Every pointer is read with ReadProcessMemory (a bad pointer is an error, not
+/// a fault), every object is identified by its Delphi VMT class chain, every slot thunk must be "add rcx,-N" inside
+/// ADVPCB's image and jump to its mapped static RVA, and the Altium build must be 26.12.2.x; anything else fails closed. No memory writes: only the
 /// called methods change state.
 /// </summary>
 [TuneOptionalRe("advpcb.accordion.c9dd54e4", Fallback = "fail closed: TUNE_HOOK_* error, no call made")]
@@ -31,7 +32,15 @@ internal static class TuneHook
     static readonly int[] Slots = [SlotSetX, SlotSetY, SlotPrepareTracks, SlotCommitTracksChange, SlotOnStart, SlotCommitChanges, SlotUpdateObject];
     static readonly Guid AccordionIid = new("ca18f5e3-3da1-4608-9042-ec1ab243eea8");
 
-    internal sealed record Route(IntPtr Intf, IntPtr Vtable, object Evidence);
+    /// <summary>Static jmp target RVAs of the mapped slots in Advpcb 26.12.2 (same bodies in the c9dd54e4 IMT at +0x70 and the
+    /// derived 54cd664a IMT of TAccordionObjectImplementationAdapter at +0x78; TUNE-HOOK5, re/hook5/cmp.out).</summary>
+    static readonly Dictionary<int, long> SlotTargets = new()
+    {
+        [SlotSetX] = 0x486ea90, [SlotSetY] = 0x486eb30, [SlotPrepareTracks] = 0x486ff80, [SlotCommitTracksChange] = 0x4870020,
+        [SlotOnStart] = 0x48719e0, [SlotCommitChanges] = 0x4871a70, [SlotUpdateObject] = 0x4871bb0,
+    };
+
+    internal sealed record Route(IntPtr Intf, IntPtr Vtable, long Offset, object Evidence);
 
     [StructLayout(LayoutKind.Sequential)]
     struct ModuleInfo { public IntPtr Base; public uint Size; public IntPtr Entry; }
@@ -121,13 +130,20 @@ internal static class TuneHook
 
     /// <summary>Object offset N of a Delphi interface pointer, decoded from its IMT thunk "add rcx,-N"
     /// (48 83 c1 ib or 48 81 c1 id); null when the slot is not such a thunk inside ADVPCB.</summary>
-    static long? ThunkOffset(IntPtr vtable, int slot, (long Base, long End) image)
+    static long? ThunkOffset(IntPtr vtable, int slot, (long Base, long End) image) => Thunk(Ptr(vtable + slot * 8), image)?.Offset;
+
+    /// <summary>Decodes "add rcx,-N" at <paramref name="thunk"/>; Next = address after the add (null outside ADVPCB).</summary>
+    static (long Offset, IntPtr Next)? Thunk(IntPtr thunk, (long Base, long End) image)
     {
-        var thunk = Ptr(vtable + slot * 8);
         if (!Inside(thunk, image)) return null;
         var code = Bytes(thunk, 7);
         if (code[0] != 0x48 || code[2] != 0xc1) return null;
-        return code[1] switch { 0x83 => -(long)(sbyte)code[3], 0x81 => -(long)BitConverter.ToInt32(code, 3), _ => null };
+        return code[1] switch
+        {
+            0x83 => (-(long)(sbyte)code[3], thunk + 4),
+            0x81 => (-(long)BitConverter.ToInt32(code, 3), thunk + 7),
+            _ => null,
+        };
     }
 
     /// <summary>Walks from the SDK accordion to the internal interface with every identity check; throws before any call.
@@ -178,27 +194,41 @@ internal static class TuneHook
         Require(innerChain, "TAbstractAccordionObject", "adapter+0x20");
         var internalIntf = Ptr(inner + 8);
         Hop(hops, "object+8(c9dd54e4)", internalIntf);
-        var implAdapter = internalIntf - 0x70;
+        // TUNE-HOOK5: object+8 is the derived 54cd664a interface of TAccordionObjectImplementationAdapter (+0x78), not c9dd54e4
+        // (+0x70); decode the offset from its IMT thunks 0-2 like the adapter hop.
+        var vtable = Ptr(internalIntf);
+        Hop(hops, "object+8.vtable", vtable);
+        if (!Inside(vtable, image))
+            throw new ApiException(422, "TUNE_HOOK_IDENTITY", "object+8 vtable outside ADVPCB");
+        var innerOffsets = new long?[3];
+        for (var slot = 0; slot < 3; slot++)
+        {
+            Hop(hops, $"object+8.thunk{slot}", Ptr(vtable + slot * 8));
+            innerOffsets[slot] = ThunkOffset(vtable, slot, image);
+        }
+        if (innerOffsets[0] is not { } implOffset || innerOffsets[1] != implOffset || innerOffsets[2] != implOffset || implOffset <= 0)
+            throw new ApiException(422, "TUNE_HOOK_IDENTITY", "object+8 thunks disagree: " + string.Join(",", innerOffsets.Select(o => o is { } v ? "0x" + v.ToString("x") : "none")));
+        var implAdapter = internalIntf - (nint)implOffset;
         var implAdapterChain = Chain(implAdapter, image, hops, "implAdapter");
-        Require(implAdapterChain, "TAbstractAccordionObjectImplementationAdapter", "object+8 - 0x70");
+        Require(implAdapterChain, "TAbstractAccordionObjectImplementationAdapter", $"object+8 - 0x{implOffset:x}");
         var impl = Ptr(implAdapter + 0x28);
         var implChain = Chain(impl, image, hops, "impl");
         Require(implChain, "TAbstractAccordionObjectImplementation", "implementation adapter+0x28");
-        var vtable = Ptr(internalIntf);
-        Hop(hops, "c9dd54e4.vtable", vtable);
-        if (!Inside(vtable, image))
-            throw new ApiException(422, "TUNE_HOOK_IDENTITY", "c9dd54e4 vtable outside ADVPCB");
         foreach (var slot in Slots)
         {
             var thunk = Ptr(vtable + slot);
-            var code = Bytes(thunk, 4);
-            if (!Inside(thunk, image) || code[0] != 0x48 || code[1] != 0x83 || code[2] != 0xc1 || code[3] != 0x90)
-                throw new ApiException(422, "TUNE_HOOK_IDENTITY", $"slot 0x{slot:x} thunk is not add rcx,-0x70 inside ADVPCB");
+            Hop(hops, $"slot 0x{slot:x}", thunk);
+            if (Thunk(thunk, image) is not { } t || t.Offset != implOffset)
+                throw new ApiException(422, "TUNE_HOOK_IDENTITY", $"slot 0x{slot:x} thunk is not add rcx,-0x{implOffset:x} inside ADVPCB");
+            var jmp = Bytes(t.Next, 5);
+            var target = jmp[0] == 0xe9 ? (long)t.Next + 5 + BitConverter.ToInt32(jmp, 1) - image.Base : -1;
+            if (target != SlotTargets[slot])
+                throw new ApiException(422, "TUNE_HOOK_IDENTITY", $"slot 0x{slot:x} jumps to rva 0x{target:x}, mapped 0x{SlotTargets[slot]:x}");
         }
         var rva = (long)vtable - image.Base;
-        return new Route(internalIntf, vtable, new
+        return new Route(internalIntf, vtable, implOffset, new
         {
-            altium = version, accordion_offset = "0x" + offset.ToString("x"), adapter = adapterChain[0], inner = innerChain[0], impl_adapter = implAdapterChain[0], impl = implChain[0],
+            altium = version, accordion_offset = "0x" + offset.ToString("x"), impl_offset = "0x" + implOffset.ToString("x"), adapter = adapterChain[0], inner = innerChain[0], impl_adapter = implAdapterChain[0], impl = implChain[0],
             vtable_rva = "0x" + rva.ToString("x"), x = BitConverter.ToInt32(Bytes(impl + 0x1b0, 4)), y = BitConverter.ToInt32(Bytes(impl + 0x1b4, 4))
         });
     }
@@ -218,7 +248,7 @@ internal static class TuneHook
     /// <summary>Current X/Y in the implementation (fields +0x1b0/+0x1b4, written by SetX/SetY).</summary>
     internal static (int X, int Y) Point(Route route)
     {
-        var impl = Ptr(route.Intf - 0x70 + 0x28);
+        var impl = Ptr(route.Intf - (nint)route.Offset + 0x28);
         return (BitConverter.ToInt32(Bytes(impl + 0x1b0, 4)), BitConverter.ToInt32(Bytes(impl + 0x1b4, 4)));
     }
 }
