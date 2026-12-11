@@ -27,7 +27,9 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
    unshelved pour whose bounding box overlaps a removed or created track, arc or via on the pour's layer (a via
    counts on every layer); the reply and the receipt list them in `repoured` (`[{name, net, layer}]`, `[]` when
    none), so the DRC delta judges the repoured board, not stale pour copper.
-4. Read `drc` in the reply. `status: clean` ends the loop. `status: new_violations` lists the new rows per rule.
+4. Read `drc` in the reply. `clean: true` (no new rows and `unrouted` 0) ends the loop. `status: new_violations` lists
+   the new rows per rule; `status: unrouted` means no new rows but `unrouted_total` `[before, after]` is still above 0
+   (the absolute count, also when the delta is 52 -> 52).
 5. Fix the IR members the rows name (or accept the rows, below) and go back to 1. The next plan contains only the
    members you changed; an apply of an empty plan writes nothing.
 
@@ -145,8 +147,8 @@ difference, or restore the later receipt first. A receipt without a backup is `C
 
 ## Checkpoints and rollback (H182)
 
-With `--state`, every clean copper step (an apply or partial apply that lands with no blocking DRC row and a complete
-DRC delta) keeps a checkpoint beside the state file in `<state>.checkpoints/`: the board sha256, a byte copy of the
+With `--state`, every clean copper step (an apply or partial apply that lands with a DRC report, no blocking DRC row and
+a complete DRC delta; a board write without a DRC report is `no_drc`, never a checkpoint) keeps a checkpoint beside the state file in `<state>.checkpoints/`: the board sha256, a byte copy of the
 state file with its sha256, the step, the plan hash and the time. The last 10 are kept (`--checkpoint-keep N`, MCP
 `checkpoint_keep`; 0 keeps none). The apply reply carries `checkpoint`: `{status: "written", id, board_sha256,
 state_sha256, ...}` or `{status: "skipped", reason}` (`blocking_drc`, `no_state`, `disabled`). Nothing goes into

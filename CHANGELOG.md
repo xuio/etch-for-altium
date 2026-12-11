@@ -88,6 +88,13 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Copper plan (R2): a route that design/route.py refused (e.g. ROUTE_VERIFY_SHORT) no longer reads as "delete the
+  net's last good copper": `copper_ir.plan` emits a `blocked` op (reason route_refused, codes) and apply leaves that
+  net and its state alone. Two resources with the same address are refused (COPPER_ADDRESS_DUPLICATE) instead of the
+  later one silently replacing the earlier.
+- Copper DRC reply (R5): `drc` carries the absolute `unrouted_total` / `unrouted` next to the delta and a `clean` flag
+  (no new rows and nothing unrouted); `status` is `unrouted` when no rows were added but connections remain. A board
+  write without a DRC report is no longer checkpointed as clean (`no_drc`).
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
   successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
   as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /

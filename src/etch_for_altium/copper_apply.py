@@ -95,6 +95,8 @@ def write_ops(plan: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str
             delta = op["revert"]
         elif op["op"] == "drift" and op.get("resolution") == "adopt":
             adopted.append({"address": op["address"], "members_hash": op["desired_update"]["members_hash"]}); continue
+        elif op["op"] == "blocked":
+            continue  # R2: a refused route keeps the net's copper and its last-applied state
         else:
             raise CopperApplyError("PLAN_OP_UNSUPPORTED", f"{op.get('address')}: op {op.get('op')} cannot be applied")
         if delta["add_members"] or delta["remove_members"]:
@@ -363,13 +365,19 @@ def drc_report(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]], ac
                for rule, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
     added = int(native_drc.get("added_count", len(rows)))
     complete = not native_drc.get("capped") and len(rows) >= added
+    # R5: the absolute unrouted count survives a 52 -> 52 delta; `clean` = no new rows AND nothing unrouted (False
+    # when the native reply carries no unrouted_total). `status` stays the delta verdict unless unrouted > 0.
+    total = native_drc.get("unrouted_total")
+    total = [int(v) for v in total] if isinstance(total, (list, tuple)) and len(total) == 2 else None
+    unrouted = total[1] if total else None
     return {"mode": mode, "before": native_drc.get("before"), "after": native_drc.get("after"), "added_count": added,
             "by_rule": by_rule, "unaccepted_count": len(unaccepted) + (added - len(rows)),
             "blocking_count": sum(1 for r in unaccepted if r["blocks"]) + (added - len(rows)), "complete": complete,
             "capped": bool(native_drc.get("capped")),
             "accepted": [{**entry, "matched": n, "present": p} for entry, n, p in zip(accepted, matched, present)],
             "accepted_unmatched": [entry for entry, n, p in zip(accepted, matched, present) if n == 0 and not p],
-            "status": "clean" if added == 0 else "new_violations"}
+            "unrouted_total": total, "unrouted": unrouted, "clean": added == 0 and unrouted == 0,
+            "status": "new_violations" if added else "unrouted" if unrouted else "clean"}
 
 
 def drc_blame(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]],
