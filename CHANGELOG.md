@@ -6,9 +6,17 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- An apply that plans 0 changes writes no `.etch-backups` copy (no write, no backup): `pcb.planes.apply` takes its
+  backup only after it counted a change and its `unchanged` reply has `backup: null`; a disk change on that path is
+  `PLANES_NOOP_FILE_CHANGED` (no save, no rollback), during the save path `PLANES_INPUT_CHANGED_BEFORE_SAVE`; the ECO
+  apply's `no-op` reply has `backup: null` too, its backup is taken right before the native ECO write (BATCH-FIX4).
+- `workspace.close_project` accepts `path` like the other project actions; `project_path` stays as an alias, and the
+  two naming different projects is `PROJECT_PATH_ALIAS_CONFLICT` (BATCH-FIX4).
+- The rules export writes a Width rule's per-layer values (`properties.layers`, each signal layer that differs from
+  the first), not only the first layer's, and the board plan compares them, so export -> apply round-trips (BATCH-FIX4).
 - `pcb.planes.apply` with nothing to change (every layer already on its net, no region to repair) no longer saves:
   the PcbDoc keeps its hash, the reply is `status: unchanged`, `saved: false` (`saved: true` on a write); a disk
-  hash change on that path is `PLANES_NOOP_FILE_CHANGED` and rolls back (BATCH-FIX2, PLANE-NET1C).
+  hash change on that path is `PLANES_NOOP_FILE_CHANGED` (BATCH-FIX2, PLANE-NET1C).
 - `etch pull` and `etch job` take `--inline` after the verb too (`etch job <id> --inline`), as the global
   `etch --inline`: a scoped copper pull over 32 KiB is readable in full without opening the `result_file`. Before,
   argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.

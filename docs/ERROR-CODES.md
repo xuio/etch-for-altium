@@ -211,7 +211,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PLACE_CHANNEL_CONGESTION` | no | none: widen the gap between the two parts or move nets out of it; the capacity uses placement.channels.track_width and .clearance from the profile |
 | `PLACE_ESCAPE_BLOCKED` | no | none: move the named blocking pads away from the pin's escape side so a via (placement.escape.via_diameter plus two clearances) fits |
 | `PLACE_ESCAPE_VIA` | no | none: these pins escape only through a via next to the IC; keep the room free or move the blocker beyond placement.escape.length |
+| `PLANES_INPUT_CHANGED_BEFORE_SAVE` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
+| `PROJECT_PATH_ALIAS_CONFLICT` | no | none: path and project_path name different projects; pass one of them |
 | `QUANTITY_PRECISION` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |

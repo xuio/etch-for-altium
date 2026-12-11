@@ -43,6 +43,30 @@ def test_planes_failure_before_the_backup_discards_unsaved_memory():
     assert "inputSha256" in helper and "ROLLBACK_FAILED" in helper
 
 
+def test_planes_noop_file_changed_is_returned_not_rollback_failed():
+    # BATCH-FIX4B (main 11:27, flag 2): a no-op never saves; a disk hash that still differs after it is the
+    # existing PLANES_NOOP_FILE_CHANGED error, not a ROLLBACK_FAILED 500 from DiscardUnsaved.
+    body = _body("PcbTopologyActions.cs", "internal static object PlanesApply(")
+    passthrough = body.index('"PLANES_NOOP_FILE_CHANGED" or "PLANES_INPUT_CHANGED_BEFORE_SAVE"')
+    assert passthrough < body.index("when (backup is null) { DiscardUnsaved(")
+    clause = body[passthrough:body.index("}", body.index("throw;", passthrough)) + 1]
+    assert "Close(client, context.Path)" in clause and "throw;" in clause and "DiscardUnsaved" not in clause
+
+
+def test_eco_noop_apply_takes_no_backup():
+    # BATCH-FIX4B (main 11:27, flag 1): any apply that plans 0 changes takes no backup, ECO apply included.
+    text = (PLUGIN / "PcbEcoActions.cs").read_text(encoding="utf-8")
+    start = text.rindex("var beforeHash = Hash(pcbPath);", 0, text.index('status = "no-op"'))
+    body = text[start:text.index("internal static object[] Describe(")]
+    noop = body.index('status = "no-op"')
+    assert "var backup = Backup(pcbPath);" not in body
+    assert "string? backup = null;" in body
+    backup = body.index("backup = Backup(pcbPath);")
+    assert noop < backup < body.index("Action_PerformECOs(true)"), "backup after the no-op reply, before the write"
+    rollback = body[body.index("catch (Exception error)"):]
+    assert "if (backup is null)" in rollback and "beforeHash" in rollback
+
+
 # --- B -------------------------------------------------------------------------------------------------------------
 
 def test_close_project_accepts_path_alias():

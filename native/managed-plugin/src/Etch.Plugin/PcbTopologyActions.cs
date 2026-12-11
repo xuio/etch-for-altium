@@ -601,6 +601,13 @@ internal static class PcbTopologyActions
                 authority = "AD26 native internal/split plane models with exact idempotent save/reopen postconditions"
             };
         }
+        // BATCH-FIX4B: nothing was saved, but the disk no longer matches the input (an outside writer): close without
+        // saving and return the original error; DiscardUnsaved would misreport it as ROLLBACK_FAILED.
+        catch (ApiException error) when (backup is null && error.Code is "PLANES_NOOP_FILE_CHANGED" or "PLANES_INPUT_CHANGED_BEFORE_SAVE")
+        {
+            try { Close(client, context.Path); } catch { /* the original error is the answer */ }
+            throw;
+        }
         catch (Exception error) when (backup is null) { DiscardUnsaved(client, context.Path, inputSha, error, "PCB_PLANE_TOPOLOGY_ROLLED_BACK"); throw; }
         catch (Exception error) { Rollback(client, context.Path, backup!, error, "PCB_PLANE_TOPOLOGY_ROLLED_BACK"); throw; }
     }

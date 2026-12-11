@@ -369,11 +369,38 @@ def rule_view(current: dict | None, desired: dict) -> tuple[dict | None, dict]:
     kept = {key for trigger, keys in WRITER_KEEPS.get(kind, {}).items() if trigger not in stated for key in keys}
     board = {key: value for key, value in board.items() if key not in kept}
     filled = {**{key: value for key, value in WRITER_DEFAULTS.get(kind, {}).items() if key in board}, **stated}
+    if kind == "width":
+        board, filled = _width_layers(board), _width_layers(filled)
     if "properties" in current:
         current = {**current, "properties": board}
     if "properties" in desired or filled:
         desired = {**desired, "properties": filled}
     return current, desired
+
+
+def _width_layers(props: dict) -> dict:
+    """A Width rule's ``layers`` as {LAYER NAME: (min, preferred, max) nm} (BATCH-FIX4): an absent field takes this
+    side's top-level value, an entry equal to the top-level values is dropped (it changes nothing) and an empty map
+    drops the key, so the export's "<n>nm" entries and a book's mm entries compare equal. Unknown forms stay raw."""
+    layers = props.get("layers")
+    if not isinstance(layers, list):
+        return props
+    top = (props.get("min_nm"), props.get("preferred_nm"), props.get("max_nm"))
+    out: dict = {}
+    try:
+        for entry in layers:
+            if not isinstance(entry, dict) or not isinstance(entry.get("layer"), str):
+                return props
+            values = tuple(_length_in(entry[field], field) if entry.get(field) is not None else top[index]
+                           for index, field in enumerate(("min", "preferred", "max")))
+            if values != top:
+                out[entry["layer"].strip().upper()] = list(values)
+    except etch_lengths.LengthError:
+        return props
+    rest = {key: value for key, value in props.items() if key != "layers"}
+    if out:
+        rest["layers"] = out
+    return rest
 
 
 def same_rule(current: dict | None, desired: dict) -> bool:
