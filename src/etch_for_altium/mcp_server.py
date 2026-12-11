@@ -155,10 +155,11 @@ DAILY_TOOLS = [
         "from the file are removed; classes/profiles are only upserted), then pulls the PcbDoc back. dry_run lists the "
         "changes. A host .PrjPcb (C:\\...) is used in place: file defaults to the cwd, nothing is pulled back. "
         "mode=place (like `etch board place`) writes a compiled Board's placement (placement: <board>.placement.json) "
-        "and rooms (rooms: <board>.rooms.json): pull, bind (parts in place and equal rooms drop out), design.pcb.plan, "
+        "and rooms (rooms: <board>.rooms.json) and pours (pours: <board>.pours.json): pull, bind (parts in place, equal rooms "
+        "and equal pours drop out), design.pcb.plan, "
         "then design.pcb.apply unless dry_run." + _LOCAL_PATHS),
      "inputSchema": _schema({"mode": {"enum": ["pull", "apply", "place"]}, "project": {"description": "Local or host .PrjPcb"},
-                             "pcb": {}, "file": {}, "placement": {}, "rooms": {}, "dry_run": {}},
+                             "pcb": {}, "file": {}, "placement": {}, "rooms": {}, "pours": {}, "dry_run": {}},
                             ["mode", "project"])},
     {"name": "etch_mcad", "description": (
         "Like `etch mcad export|import`: the Altium side of the enclosure loop through a neutral exchange file "
@@ -1235,7 +1236,7 @@ def _daily_board(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, 
         def _path(key: str) -> Path | None:
             return Path(arguments[key]).expanduser() if arguments.get(key) else None
         summary = etch_board_place.run(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"),
-                                       placement=_path("placement"), rooms=_path("rooms"),
+                                       placement=_path("placement"), rooms=_path("rooms"), pours=_path("pours"),
                                        dry_run=bool(arguments.get("dry_run")), log=log)
         return {**summary, "lines": etch_board_place.format_place(summary), "exit_code": 0}
     if arguments["mode"] == "pull":
