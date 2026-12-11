@@ -1525,11 +1525,12 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
         spatial_p.add_argument("--json", action="store_true", help="Full JSON result")
         spatial_p.add_argument("--no-cache", action="store_true", help="Refetch the geometry even when cached")
         spatial[name] = spatial_p
-    audit_p = pcb_sub.add_parser("place-audit", help="Advisory placement audit: decoupling caps and passive sizes (exit 0 with findings)",
-                                 epilog="thresholds: drawing profile placement.decoupling.* / placement.passive_size.default")
+    audit_p = pcb_sub.add_parser("place-audit", help="Advisory placement audit: decoupling, passive sizes, channels, escape (exit 0 with findings)",
+                                 epilog="thresholds: drawing profile placement.decoupling.* / passive_size / channels.* / escape.*")
     audit_p.add_argument("source", help=spatial_help)
     audit_p.add_argument("--annotations", help="JSON {\"parts\": {\"C5\": {\"value\": \"100nF\", \"size_reason\": \"bulk\"}}}")
     audit_p.add_argument("--drawing-profile", metavar="NAME_OR_FILE", help="Drawing profile for the thresholds (default: the active profile)")
+    audit_p.add_argument("--plan-out", metavar="PATH", help="Also write placement-plan.json (channels, congestion, escape) to PATH")
     audit_p.add_argument("--json", action="store_true", help="Full JSON result")
     audit_p.add_argument("--no-cache", action="store_true", help="Refetch the geometry even when cached")
     spatial["under"].add_argument("--part", required=True, help="Designator(s), comma separated: the area is the union of their boxes")
@@ -1625,7 +1626,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     check_p.add_argument("--out", metavar="FILE", help="Also write every row here (JSON)")
     preview_p = copper_sub.add_parser("preview", help="Offline copper render: SVG (data-id/data-net) + 1024 px PNG "
                                       "crops in Altium colours, numbered check violations; no host")
-    preview_p.add_argument("copper", nargs="+", metavar="COPPER_JSON", help=cu_help + " or a copper IR bundle")
+    preview_p.add_argument("copper", nargs="*", metavar="COPPER_JSON", help=cu_help + " or a copper IR bundle "
+                           "(not with --diff)")
     preview_p.add_argument("--context", action="append", default=[], metavar="JSON",
                            help="Routing context (pads, layers); repeatable")
     preview_p.add_argument("--check", metavar="JSON", help="`etch copper check` reply or --out file: numbered markers")
@@ -1637,6 +1639,12 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                            help="Draw only these layers (+ Multi-Layer, spanning vias); repeatable")
     preview_p.add_argument("--margin", metavar="LENGTH", help="Margin around nets/violations (default 1mm)")
     preview_p.add_argument("--no-png", dest="png", action="store_false", help="Write SVG crops only")
+    preview_p.add_argument("--diff", nargs=2, metavar=("BEFORE", "AFTER"), help="Diff render per layer: BEFORE copper "
+                           "(or a routing context = none), AFTER copper or a copper plan; added green, removed red, "
+                           "moved/changed amber")
+    preview_p.add_argument("--html", action="store_true", help="With --diff: also write DIR/diff.html (owner page)")
+    preview_p.add_argument("--max-move", metavar="LENGTH", help="With --diff: largest shift still called moved "
+                           "(default 2mm)")
     cam_compare_p = cam_sub.add_parser(
         "compare", help="Netlist compare: copper (the fab package's Gerber + NC drill, or the board database) against the "
                         "board's pads or an IPC-D-356 file; lists opens, shorts and pads without copper. Read-only",

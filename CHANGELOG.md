@@ -15,6 +15,11 @@ which always share one version number.
   hand-drawn copper written as Python and compiled to copper IR for copper plan/apply and `etch copper check`.
   Paths are anchored to pads, every length has a unit, and the corner styles are 45/45-arc/90/90-arc/any. Bench1 signal copper
   takes 44 lines instead of 93, and style 45 reproduces the hand rows of the copper check. See docs/ROUTE-DSL.md.
+- `etch pcb place-audit` (PLACE-AUDIT1B): routing channels between facing obstacles (capacity vs nets crossing,
+  `PLACE_CHANNEL_CONGESTION`) and fine-pitch IC escape (top, via or blocked: `PLACE_ESCAPE_VIA`,
+  `PLACE_ESCAPE_BLOCKED` naming the blocking pads). Assumed rules come from the new profile keys
+  `placement.channels.*` and `placement.escape.*`; `--plan-out PATH` (MCP `plan_out`) writes
+  `org.etch.placement-plan` (schemas/placement-plan.schema.json).
 - `etch pcb place-audit` (PLACE-AUDIT1A3): a decoupling cap must serve a supply net (IC power pin, else
   `placement.decoupling.supply_net_patterns`); NRST and oscillator load caps are no longer decoupling caps.
 - `etch pcb place-audit` (PLACE-AUDIT1A4): its five finding codes (DECOUPLING_*, PASSIVE_SIZE) are in
@@ -22,6 +27,11 @@ which always share one version number.
 - `etch pcb place-audit SOURCE` (PLACE-AUDIT1A): advisory decoupling-cap audit (served IC pin, edge distance, side,
   ground-via distance, smallest value nearest) and passive-size audit (R/C/L above `placement.passive_size.default`
   without a `size_reason`); new drawing-profile section `placement` (docs/DRAWING-PROFILE.md); exit 0 with findings.
+- `etch copper preview --diff BEFORE AFTER` (VIEW-1B): per-layer diff render of two copper states (BEFORE copper or
+  a routing context, AFTER copper or a copper plan): unchanged dimmed, added green, removed red, moved/changed amber;
+  a pure move (same net/kind/layer/width within `--max-move`, default 2mm) is `moved` with its max displacement in
+  mm, not added + removed. `--html` writes one self-contained owner page (inline SVG per layer, table of changed
+  objects with length delta). MCP twin: `etch_copper_preview` `diff`/`html`/`max_move`.
 - `etch copper preview` / `etch_copper_preview` (VIEW-1A): offline SVG (`data-id`/`data-net` per primitive)
   and 1024 px PNG crops (`--region` with units, `--focus-net`, `--focus-violations`) of the copper JSON that
   `etch copper check` reads, in Altium colours with an mm grid, pad names and violation markers numbered as the

@@ -892,6 +892,16 @@
   },
   "passive_size": {
    "default": "0402"
+  },
+  "channels": {
+   "track_width": "0.2mm",
+   "clearance": "0.2mm",
+   "max_width": "2.0mm"
+  },
+  "escape": {
+   "via_diameter": "0.6mm",
+   "length": "1.5mm",
+   "fine_pitch_max": "0.8mm"
   }
  },
  "gates": {

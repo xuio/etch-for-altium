@@ -192,6 +192,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PCB_PAD_SWAP_PAD_NOT_FOUND` | no | none: the named pad does not exist on exactly one PCB component; nothing was written (details.designator, details.pad); check the footprint pad names |
 | `PCB_PAD_SWAP_READBACK_FAILED` | no | none: a pad did not keep its swap ids after save; inspect the candidate (details.pads) before retrying |
 | `PCB_QUERY_ALTIUM_ERROR` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `PLACE_CHANNEL_CONGESTION` | no | none: widen the gap between the two parts or move nets out of it; the capacity uses placement.channels.track_width and .clearance from the profile |
+| `PLACE_ESCAPE_BLOCKED` | no | none: move the named blocking pads away from the pin's escape side so a via (placement.escape.via_diameter plus two clearances) fits |
+| `PLACE_ESCAPE_VIA` | no | none: these pins escape only through a via next to the IC; keep the room free or move the blocker beyond placement.escape.length |
 | `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
 | `QUANTITY_PRECISION` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
