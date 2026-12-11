@@ -245,6 +245,11 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `ROUTER_NO_EFFECT` | no | none: the router command changed no copper (already glossed/retraced, or nothing routable); the board was rolled back unchanged, so do not repeat the same call |
 | `ROUTE_DIRECTION` | no | none: go() takes a direction word (see the route DSL DIRECTIONS) or integer degrees; fix the route source |
+| `ROUTE_FEAS_ESCAPE_BLOCKED` | no | none: advisory: the pad reaches no free via site; free the named blockers or escape on the pad layer by hand |
+| `ROUTE_FEAS_GAP_OVER` | no | none: advisory: more open edges cross this gap than tracks fit; route some round it, on another layer or move a bounding object |
+| `ROUTE_FEAS_INPUT` | no | none: pass a pcb.routing.context reply, copper IR docs and edges as NET:PAD:PAD with pads in the context |
+| `ROUTE_FEAS_LIMIT` | no | none: advisory: the search budget ran out; raise --budget or check a smaller --margin |
+| `ROUTE_FEAS_NO_PATH` | no | none: advisory: no path through free space on the signal layers; move or reroute a named wall object |
 | `ROUTE_LOCK_INVALID` | no | none: the route lock file is unreadable or not etch.routes.lock v1; delete it or relock |
 | `ROUTE_LOCK_MODE` | no | none: frozen and relock exclude each other and need a lock= path |
 | `ROUTE_LOCK_STALE` | no | none: frozen route lock: the named legs changed area or spec; compile without frozen to re-solve them |
