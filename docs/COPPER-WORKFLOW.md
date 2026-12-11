@@ -235,3 +235,23 @@ array U1.49, 1 C6.2) match only with `rule_enabled` off. Silk and room rows are 
 the board's rules (DRC-1B, `--rules` from `pcb.rules.export`, 45 rules) the same tables hold with 0 native-only rows;
 with `--drc-options` the ViasUnderSMD rule is batch-off (the rule is on, but its kind is not in the native batch list)
 and the 10 etch-only rows go away without `rule_enabled`.
+
+## Copper preview
+
+`etch copper preview COPPER_JSON... --context CTX_JSON --out DIR` (MCP twin `etch_copper_preview`, same function
+and reply; no Altium) renders the files `etch copper check` reads. `DIR/preview.svg` holds the whole copper; every
+primitive carries `data-id` (the check's object labels: `NET:track#K`, `NET:via@X,Y`, pad refs), `data-net` and
+`data-layer`. Crops are SVG + PNG with a 1024 px long edge:
+
+- `--region X1,Y1,X2,Y2`: four lengths with units (`0mm,0mm,5mm,5mm`; bare numbers are `BARE_LENGTH`);
+- `--focus-net NET` (repeatable): the net's copper and pads plus `--margin` (default `1mm`);
+- `--focus-violations` with `--check FILE` (a check reply or its `--out` file): one crop per located row, max 20.
+
+Without a crop flag one `overview` crop is written. Colours are Altium's defaults (black board, Top Layer red,
+Bottom Layer blue, Multi-Layer grey, DRC green over the offending primitives); `--layer` limits the layers drawn
+(Multi-Layer pads and spanning vias stay). An mm grid (step in `data-step-mm`) and pad names are drawn. Marker N
+is row N of the check reply (`rows` of an `--out` file, else `top`). Each crop reports `region_mm` and
+`mm_per_px`: `px = (x - region[0]) / mm_per_px`, `py = (region[3] - y) / mm_per_px`. `--no-png` writes SVGs only;
+a missing rasterizer leaves `png: null` and a note. Errors: `COPPER_PREVIEW_INPUT_INVALID`,
+`COPPER_PREVIEW_INPUT_NOT_FOUND`, `COPPER_PREVIEW_NET_UNKNOWN`, `COPPER_PREVIEW_LAYER_UNKNOWN`,
+`COPPER_PREVIEW_REGION_INVALID`.

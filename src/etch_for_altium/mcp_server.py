@@ -487,6 +487,13 @@ TOOLS = [
                              **{k: {"type": "array", "items": {"type": "string"}} for k in ("plane_net", "pair", "pair_end", "via_in_pad_ok", "net")},
                              **{k: {"type": "boolean"} for k in ("tented", "pair_total", "pad_pairs")},
                              "top": {"type": "integer"}, "out": {"type": "string"}}, ["copper"])},
+    {"name": "etch_copper_preview", "description": "Offline copper render (no Altium) of the files etch_copper_check reads: "
+     "preview.svg (data-id = check object labels, data-net) + 1024 px PNG crops (region: 4 lengths with units; "
+     "focus_net; focus_violations) in Altium colours, mm grid, pad names, markers numbered as the check rows (check).",
+     "inputSchema": _schema({"copper": {"type": "array", "items": {"type": "string"}}, "context": {"type": "array", "items": {"type": "string"}},
+                             "out": {"type": "string"}, "check": {"type": "string"}, "region": {"type": "string"},
+                             "margin": {"type": "string"}, "focus_violations": {"type": "boolean"}, "png": {"type": "boolean"},
+                             **{k: {"type": "array", "items": {"type": "string"}} for k in ("focus_net", "layer")}}, ["copper", "out"])},
     {"name": "etch_plan_copper", "description": "Three-way copper plan (preview, output only; no Altium): desired vs actual "
      "copper bundles vs last applied. Drift ops need resolve ADDRESS=adopt|revert; compact counts unless full.",
      "inputSchema": _schema({"desired": {"type": "string"}, "actual": {"type": "string"}, "prior_state": {"type": "string"},
@@ -805,6 +812,18 @@ def _etch_copper_check(arguments: dict[str, Any]) -> dict[str, Any]:
         return check_files(arguments["copper"], arguments.get("context") or (), top=arguments.get("top", 5),
                            out=arguments.get("out"), **{k: arguments.get(k) for k in CHECK_OPTIONS})
     except LengthError as exc:  # keep BARE_LENGTH/FLOAT_QUANTITY (H169-H171), not INVALID_REPORT
+        raise etch_daily.InputError(exc.code, str(exc)) from None
+
+
+def _etch_copper_preview(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Twin of `etch copper preview` (same function, same reply)."""
+    from .copper_preview import preview_files
+    from .etch_copper_digest_cli import PREVIEW_OPTIONS
+    from .etch_lengths import LengthError
+    try:
+        return preview_files(arguments["copper"], arguments.get("context") or (), out_dir=arguments["out"],
+                             rasterize=arguments.get("png", True), **{k: arguments.get(k) for k in PREVIEW_OPTIONS})
+    except LengthError as exc:  # keep BARE_LENGTH/FLOAT_QUANTITY (H169-H171)
         raise etch_daily.InputError(exc.code, str(exc)) from None
 
 
@@ -2402,6 +2421,7 @@ class McpServer:
             "etch_design_review_queue": lambda: _offline_report(lambda: _etch_design_review_queue(arguments)),
             "etch_plan_copper": lambda: _offline_report(lambda: _etch_plan_copper(arguments)),
             "etch_copper_check": lambda: _offline_report(lambda: _etch_copper_check(arguments)),
+            "etch_copper_preview": lambda: _offline_report(lambda: _etch_copper_preview(arguments)),
             "etch_apply_copper": lambda: _etch_apply_copper(self.bridge, arguments),
             "etch_restore_copper": lambda: _etch_restore_copper(self.bridge, arguments),
             "etch_rollback_copper": lambda: _etch_rollback_copper(self.bridge, arguments),

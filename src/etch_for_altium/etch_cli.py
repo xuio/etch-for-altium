@@ -1616,6 +1616,20 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                          "native batch DRC give no rows (needs --rules)")
     check_p.add_argument("--top", type=int, default=5, help="Rows in the reply (default 5, max 50); cut marked")
     check_p.add_argument("--out", metavar="FILE", help="Also write every row here (JSON)")
+    preview_p = copper_sub.add_parser("preview", help="Offline copper render: SVG (data-id/data-net) + 1024 px PNG "
+                                      "crops in Altium colours, numbered check violations; no host")
+    preview_p.add_argument("copper", nargs="+", metavar="COPPER_JSON", help=cu_help + " or a copper IR bundle")
+    preview_p.add_argument("--context", action="append", default=[], metavar="JSON",
+                           help="Routing context (pads, layers); repeatable")
+    preview_p.add_argument("--check", metavar="JSON", help="`etch copper check` reply or --out file: numbered markers")
+    preview_p.add_argument("--out", required=True, metavar="DIR", help="Directory for preview.svg and the crops")
+    preview_p.add_argument("--region", metavar="X1,Y1,X2,Y2", help="Crop box, lengths with units (0mm,0mm,5mm,5mm)")
+    preview_p.add_argument("--focus-net", action="append", default=[], metavar="NET", help="Crop around a net; repeatable")
+    preview_p.add_argument("--focus-violations", action="store_true", help="One crop per located check row (max 20)")
+    preview_p.add_argument("--layer", action="append", default=[], metavar="LAYER",
+                           help="Draw only these layers (+ Multi-Layer, spanning vias); repeatable")
+    preview_p.add_argument("--margin", metavar="LENGTH", help="Margin around nets/violations (default 1mm)")
+    preview_p.add_argument("--no-png", dest="png", action="store_false", help="Write SVG crops only")
     cam_compare_p = cam_sub.add_parser(
         "compare", help="Netlist compare: copper (the fab package's Gerber + NC drill, or the board database) against the "
                         "board's pads or an IPC-D-356 file; lists opens, shorts and pads without copper. Read-only",
@@ -2577,6 +2591,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if args.command == "copper check":
             from . import etch_copper_digest_cli
             return etch_copper_digest_cli.check_main(args)
+        if args.command == "copper preview":
+            from . import etch_copper_digest_cli
+            return etch_copper_digest_cli.preview_main(args)
         if args.command in ("copper digest", "copper freemap"):
             from . import etch_copper_digest_cli
             return etch_copper_digest_cli.main(args)
