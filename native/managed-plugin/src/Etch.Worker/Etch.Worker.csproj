@@ -177,6 +177,7 @@
     <Compile Include="..\Etch.Plugin\PcbMirrorActions.cs" Link="PcbMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbComponentLock.cs" Link="PcbComponentLock.cs" />
     <Compile Include="..\Etch.Plugin\PcbPolygonNative.cs" Link="PcbPolygonNative.cs" />
+    <Compile Include="..\Etch.Plugin\PcbReadoutBoardNative.cs" Link="PcbReadoutBoardNative.cs" />
     <Compile Include="..\Etch.Plugin\PcbKeepoutState.cs" Link="PcbKeepoutState.cs" />
     <Compile Include="..\Etch.Plugin\PcbFreePrimitiveState.cs" Link="PcbFreePrimitiveState.cs" />
     <Compile Include="..\Etch.Plugin\PcbDimensionState.cs" Link="PcbDimensionState.cs" />
