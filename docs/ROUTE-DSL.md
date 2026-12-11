@@ -176,6 +176,14 @@ Input copper: the copper of every net with an `.auto()` leg is dropped from the 
 solves those nets again), so apply the reply as a replacement of those nets. Other nets' copper stays an obstacle
 and is never returned.
 
+`keep_input_copper=True` (ROUTE-KEEP1, default off) keeps the input copper of the solved nets in place instead:
+it stays in the field (an obstacle for other nets, joinable by its own net's new legs, judged by the verify pass),
+and each solved net's resource lists it first, unchanged and not merged with the new legs, then the new copper;
+a note `keep_input_copper: <net> <n> kept, ...` says how much. Applying the reply as a replacement therefore
+keeps the old copper, and a caller that only adds edges needs no re-declared fixed paths. A new leg that clashes
+with kept copper is refused per edge (`refused`), never emitted as a short. With the option off the reply is
+byte-identical to before.
+
 Bench1r signal set (Mac): per-net compile 37 edges, 12 paths refused (8 short, 4 clearance); one compile 38
 edges, 10 refused (8 short, 2 clearance). Copper-check ShortCircuit and Clearance rows drop from 34 / 49 and
 36 / 46 to 0 / 0.

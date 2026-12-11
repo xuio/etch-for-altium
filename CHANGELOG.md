@@ -70,6 +70,10 @@ which always share one version number.
   leaves the project state unchanged; apply writes the move in the same run as its board ops (expected-hash guarded),
   re-plans against the moved state and moves the rows back when the re-plan or apply fails.
 
+- `compile_routes(..., keep_input_copper=True)` (ROUTE-KEEP1, default off): the input copper of the nets a run
+  solves stays in place: an obstacle for other nets, joinable by its own net, returned first and unchanged in the
+  net's resource; a new leg that clashes with it is refused per edge (ROUTE-VERIFY1), never a short. Callers that
+  only add edges no longer re-declare old copper as fixed hand paths. Off, the reply is byte-identical.
 - Pour rows bind by fingerprint everywhere (POUR-WRITE1G/1H): `project_state.bind_polygons` (C# `ProjectStateCore.BindPolygons`)
   binds each pulled pour to one state row, fingerprint first, then address; the overlay, `bind_pours(owned=<rows>)` and
   `after_apply(..., before=)` use it, so a rerun after apply plans nothing, a dropped pour removes only its own row, a
