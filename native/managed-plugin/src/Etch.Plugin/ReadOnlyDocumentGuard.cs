@@ -68,6 +68,7 @@ internal sealed class ReadOnlyDocumentGuard
             {
                 modifiedAfter = false;
                 evidence["modified_flag_restored"] = true;
+                ReadOnlyJobFlags.NoteGuardRestored(path);
             }
             else
                 evidence["modified_flag_restore_refused"] = restoreRefusal;
