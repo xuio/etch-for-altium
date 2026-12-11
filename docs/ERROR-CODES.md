@@ -127,7 +127,12 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `EXEC_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
 | `FANOUT_APPLY_NO_COPPER` | no | none: fanout apply is refused for now (live runs created no copper); place fanout copper with pcb.routing.topology.apply |
+| `FANOUT_PART_UNKNOWN` | no | none: pass a designator whose pads are in the context (pcb.routing.context) |
+| `FANOUT_PATTERN_INVALID` | no | none: pattern: auto, dogbone, alternate or via-array (via-array: exposed pad only) |
 | `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `FANOUT_SIDE_INVALID` | no | none: side: W, E, S, N or EP |
+| `FANOUT_TENT_INVALID` | no | none: tent: none, top, bottom, both or auto; ep_tent: none, top, bottom or both |
+| `FANOUT_VIA_SIZE_MISSING` | no | none: pass a context with a RoutingVias rule, or via_diameter and via_hole with units |
 | `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
 | `FLOAT_QUANTITY` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |

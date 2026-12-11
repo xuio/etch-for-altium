@@ -1,0 +1,304 @@
+"""SITE-1: fanout sites (copper_fanout) on synthetic SOIC-8, QFN with EP and a 0.5 mm pitch QFP side."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from etch_for_altium import copper_check, copper_fanout
+from etch_for_altium.etch_lengths import LengthError
+
+COLS = ["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape"]
+RULES = {"clearance": {"columns": ["net", "gap", "rule"], "rows": [["GND", 0.15, "Clearance"]]},
+         "via": {"columns": ["net", "min_d", "preferred_d", "max_d", "min_hole", "preferred_hole", "max_hole", "rule"],
+                 "rows": [["GND", 0.6, 0.6, 0.6, 0.3, 0.3, 0.3, "RoutingVias"]]}}
+LAYERS = {"columns": ["name", "kind"], "rows": [["Top Layer", "signal"], ["Bottom Layer", "signal"]]}
+
+
+def ctx(rows):
+    return {"units": "mm", "layers": LAYERS, "rules": RULES, "pads": {"columns": COLS, "rows": rows}}
+
+
+def soic8(extra=()):
+    rows = []
+    for i in range(4):
+        y = 1.905 - i * 1.27
+        rows.append([f"U1.{i + 1}", f"N{i + 1}", -2.7, y, "Top Layer", 1.55, 0.6, 0, "rect"])
+        rows.append([f"U1.{8 - i}", f"N{8 - i}", 2.7, y, "Top Layer", 1.55, 0.6, 0, "rect"])
+    return ctx(rows + list(extra))
+
+
+def qfn(n=6, pitch=0.5, ep=True):
+    rows, half = [], (n - 1) * pitch / 2
+    pin = 1
+    for side, (fx, fy) in (("W", (-1, 0)), ("S", (0, -1)), ("E", (1, 0)), ("N", (0, 1))):
+        for i in range(n):
+            t = -half + i * pitch
+            body = max(2.0, half + 0.75)  # corner pads of adjacent sides must not overlap
+            x, y = (fx * body, t) if fx else (t, fy * body)
+            sx, sy = (0.85, 0.25) if fx else (0.25, 0.85)
+            rows.append([f"U2.{pin}", f"S{pin}", x, y, "Top Layer", sx, sy, 0, "round"]); pin += 1
+    if ep:
+        rows.append([f"U2.{pin}", "GND", 0.0, 0.0, "Top Layer", 2.6, 2.6, 0, "rect"])
+    return ctx(rows)
+
+
+def recheck(reply, context):
+    rows = copper_check.check([{"resources": reply["resources"]}], [context], via_in_pad_ok=reply["ep"])["rows"]
+    # pad-pad rows of the context are the board's own; only rows touching a fanout primitive count
+    return [r for r in rows if r["class"] in copper_fanout.REFUSE_CLASSES and r.get("blocking", True)
+            and any(":" in o for o in r["objects"])]
+
+
+def test_soic8_dogbone_all_pins_clean():
+    c = soic8()
+    reply = copper_fanout.plan([c], "U1")
+    assert reply["patterns"] == {"E": "dogbone", "W": "dogbone"}
+    assert len(reply["sites"]) == 8 and reply["refused"] == [] and reply["ok"]
+    west = [s for s in reply["sites"] if s["side"] == "W"]
+    assert all(s["via_mm"][0] < -2.7 - 0.775 for s in west)  # outward of the pad edge
+    assert recheck(reply, c) == []
+
+
+def test_qfn_ep_via_array_and_alternate_escape():
+    c = qfn()
+    reply = copper_fanout.plan([c], "U2", tent="auto")
+    assert reply["ep"] == ["U2.25"]
+    assert reply["patterns"]["EP"] == "via-array" and reply["patterns"]["W"] == "alternate"
+    ep_sites = [s for s in reply["sites"] if s["side"] == "EP"]
+    assert len(ep_sites) == 4 and all(s.get("tent_bottom") for s in ep_sites)
+    rows = [s for s in reply["sites"] if s["side"] == "W"]
+    xs = sorted({round(s["via_mm"][0], 3) for s in rows})
+    assert len(xs) in (2, 3)  # staggered rows in line with the pins (SITE-1A6: 3 at 0.5 mm pitch, 0.6 mm vias)
+    assert recheck(reply, c) == []
+    arcs = [m for r in reply["resources"] for m in r["members"] if m["kind"] == "arc"]
+    assert arcs  # 45 degree legs joined by arcs where a leg turns (H197)
+    north = copper_fanout.plan([c], "U2", sides=["N"])
+    assert set(north["patterns"]) == {"N"} and north["ep"] == ["U2.25"]  # EP found, not planned unless asked
+    assert set(copper_fanout.plan([c], "U2", sides=["EP"])["patterns"]) == {"EP"}
+
+
+def test_qfp_side_half_mm_pitch_one_side_only():
+    c = qfn(n=10, ep=False)
+    reply = copper_fanout.plan([c], "U2", sides=["N"])
+    assert set(reply["patterns"]) == {"N"} and reply["patterns"]["N"] == "alternate"
+    assert {s["side"] for s in reply["sites"]} == {"N"}
+    assert len(reply["sites"]) + len(reply["refused"]) == 10
+    assert recheck(reply, c) == []
+
+
+def test_refused_site_names_pin_and_rule():
+    blocker = ["R9.1", "OTHER", -4.9532, 1.905, "Top Layer", 0.6, 0.6, 0, "rect"]  # 0.121 mm from U1.1's via
+    c = soic8([blocker])
+    reply = copper_fanout.plan([c], "U1")
+    assert not reply["ok"]
+    (ref,) = [r for r in reply["refused"] if r["pin"] == "U1.1"]
+    assert ref["code"] == "FANOUT_SITE_REFUSED" and ref["rule"].startswith("Clearance") and ref["against"] == "R9.1"
+    assert ref["measured_mm"] < ref["required_mm"]
+    assert "U1.1" not in {s["pin"] for s in reply["sites"]}
+    assert recheck(reply, c) == []
+
+
+def test_mask_sliver_refused_or_tented():
+    blocker = ["C9.1", "OTHER", -4.15, 2.755, "Top Layer", 0.5, 0.5, 0, "rect"]  # copper 0.3 mm, mask web < 0.254
+    c = soic8([blocker])
+    hard = copper_fanout.plan([c], "U1", nets=["N1"])
+    assert [r["rule"].split()[0] for r in hard["refused"]] == ["MinimumSolderMaskSliver"]
+    soft = copper_fanout.plan([c], "U1", nets=["N1"], tent="auto")
+    assert soft["refused"] == [] and soft["sites"][0].get("tent_top")
+
+
+def test_errors_and_units(tmp_path):
+    with pytest.raises(copper_fanout.FanoutError) as exc:
+        copper_fanout.plan([soic8()], "U9")
+    assert exc.value.code == "FANOUT_PART_UNKNOWN"
+    with pytest.raises(LengthError):
+        copper_fanout.parse_options({"width": 0.2})
+    p = tmp_path / "ctx.json"; p.write_text(json.dumps(soic8()))
+    out = tmp_path / "fan.json"
+    reply = copper_fanout.plan_files([str(p)], "U1", out=str(out), width="0.25mm")
+    members = json.loads(out.read_text())["resources"][0]["members"]
+    assert reply["ok"] and {m["width_nm"] for m in members if m["kind"] == "track"} == {250000}
+
+
+def test_cli_and_mcp_twin_share_reply_and_exit(tmp_path, capsys):
+    """`etch copper fanout` and etch_copper_fanout: same reply; exit 0 planned, 1 refused, 2 refused input."""
+    from test_mcp_server import call, daily_server
+    from etch_for_altium import etch_cli
+    server = daily_server(object())[0]
+
+    def first_json(text):
+        return json.JSONDecoder().raw_decode(text[text.index("{"):])[0]
+
+    ok = tmp_path / "ok.json"; ok.write_text(json.dumps(soic8()))
+    bad = tmp_path / "bad.json"; bad.write_text(json.dumps(soic8([["R9.1", "OTHER", -4.75, 1.905, "Top Layer", 0.6, 0.6, 0, "rect"]])))
+    for path, rc in ((ok, 0), (bad, 1)):
+        mcp = call(server, "etch_copper_fanout", {"context": [str(path)], "part": "U1"})
+        assert not mcp.get("isError") and mcp["value"]["ok"] is (rc == 0)
+        assert etch_cli.main(["copper", "fanout", str(path), "--part", "U1"]) == rc
+        assert first_json(capsys.readouterr().out) == mcp["value"]
+    refused = call(server, "etch_copper_fanout", {"context": [str(ok)], "part": "U1", "width": "0.2"})
+    assert refused.get("isError") and refused["value"]["error"]["code"] == "BARE_LENGTH"
+    assert etch_cli.main(["copper", "fanout", str(ok), "--part", "U1", "--width", "0.2"]) == 2
+    assert "BARE_LENGTH" in "".join(capsys.readouterr())
+    refused = call(server, "etch_copper_fanout", {"context": [str(ok)], "part": "U9"})
+    assert refused.get("isError") and refused["value"]["error"]["code"] == "FANOUT_PART_UNKNOWN"
+    assert etch_cli.main(["copper", "fanout", str(ok), "--part", "U9"]) == 2
+    assert "FANOUT_PART_UNKNOWN" in "".join(capsys.readouterr())
+
+
+def _edge_dist(pad_row, via_mm):
+    """Distance (mm) from a pad's rectangle edge to a via centre (0 inside)."""
+    _, _, x, y, _, sx, sy, _, _ = pad_row
+    dx = max(abs(via_mm[0] - x) - sx / 2, 0.0); dy = max(abs(via_mm[1] - y) - sy / 2, 0.0)
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def _assert_rows_near_pads(reply, c, side):
+    pads = {r[0]: r for r in c["pads"]["rows"]}
+    d = copper_check.DEFAULTS_NM
+    gap = max(reply["rules_mm"]["clearance"], (d["mask_sliver"] + 2 * d["mask_expansion"]) / copper_fanout.NM)
+    sites = [s for s in reply["sites"] if s["side"] == side]
+    assert sites and reply["patterns"][side] == "alternate"
+    for s in sites:  # via rows within two via pitches (via diameter + clearance or mask sliver) of the pad edge
+        assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2 * (s["via_size_mm"][0] + gap) + 1e-6, s
+    assert recheck(reply, c) == []
+
+
+def test_alternate_rows_hug_a_08mm_connector_row():
+    """X1-like: two columns of 9 pads at 0.8 mm pitch; vias must not spread over millimetres (SITE-1A3 flag 1)."""
+    rows = []
+    for i in range(9):
+        y = i * 0.8
+        rows.append([f"X1.{i + 1}", f"A{i}", -2.0, y, "Top Layer", 1.2, 0.45, 0, "rect"])
+        rows.append([f"X1.{i + 10}", f"B{i}", 2.0, y, "Top Layer", 1.2, 0.45, 0, "rect"])
+    c = ctx(rows)
+    reply = copper_fanout.plan([c], "X1", sides=["E"], pattern="alternate")
+    _assert_rows_near_pads(reply, c, "E")
+    assert len({round(s["via_mm"][0], 3) for s in reply["sites"]}) == 2  # two staggered rows
+
+
+def test_alternate_rows_hug_a_qfn_side():
+    c = qfn(n=10, ep=False)
+    mm = copper_fanout.NM
+    reply = copper_fanout.plan([c], "U2", sides=["N"], via_diameter=int(0.4 * mm), via_hole=int(0.2 * mm),
+                               clearance=int(0.1 * mm), width=int(0.15 * mm))
+    _assert_rows_near_pads(reply, c, "N")
+    assert len(reply["sites"]) == 10
+
+
+def test_check_via_in_pad_ok_keeps_ep_array_rows_non_blocking(tmp_path):
+    """`etch copper check --via-in-pad-ok <EP>`: the EP array's ViasUnderSMD rows stay in the reply as
+    non-blocking (`non_blocking`), never counted in `blocking`; without the key they block."""
+    c = qfn()
+    reply = copper_fanout.plan([c], "U2", sides=["EP"])
+    bundle, cpath = tmp_path / "fo.json", tmp_path / "ctx.json"
+    bundle.write_text(json.dumps({"resources": reply["resources"]})); cpath.write_text(json.dumps(c))
+    ok = copper_check.check_files([str(bundle)], [str(cpath)], via_in_pad_ok=reply["ep"])
+    assert ok["non_blocking"].get("ViasUnderSMD") == 4
+    assert all(not r.get("blocking", True) for r in ok["top"] if r["class"] == "ViasUnderSMD")
+    bad = copper_check.check_files([str(bundle)], [str(cpath)])
+    assert bad["counts"].get("ViasUnderSMD") == 4 and bad["blocking"] >= 4
+
+
+def _lateral_mm(pad_row, via_mm, side):
+    return abs(via_mm[1] - pad_row[3]) if side in ("E", "W") else abs(via_mm[0] - pad_row[2])
+
+
+def test_fine_pitch_qfn_side_staggered_rows_near_pads_no_lateral_spread():
+    """U1-like (SITE-1A6): 0.5 mm QFN side, 0.6 mm vias (pitch below via/2 + gap + width/2): 2-3 staggered via rows
+    near the pad edge, every via in line with its pin, no lateral spread, no blocking rows."""
+    c = qfn(n=8, ep=False)
+    reply = copper_fanout.plan([c], "U2", sides=["N"])
+    pads = {r[0]: r for r in c["pads"]["rows"]}
+    assert reply["patterns"]["N"] == "alternate" and len(reply["sites"]) == 8, reply["refused"]
+    assert not [n for n in reply["notes"] if "spread" in n], reply["notes"]
+    for s in reply["sites"]:
+        assert _lateral_mm(pads[s["pin"]], s["via_mm"], "N") <= 0.01, s
+        assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2.2, s  # row 0 + 2 x sqrt((via+sep)^2 - pitch^2)
+    assert len({round(s["via_mm"][1], 3) for s in reply["sites"]}) in (2, 3)
+    assert recheck(reply, c) == []
+
+
+def test_usb_c_row_pitch_from_distinct_smd_pads():
+    """X1-like (SITE-1A6): USB-C row with paired A/B pads (#1/#2 suffixes), a duplicate pad at one position, NP holes
+    and shield pads beside the row; the side pitch comes from distinct SMD positions (0.5 mm, not 0.31 mm)."""
+    rows = [["X1.1#1", "VBUS", 7.35, 10.1, "Top Layer", 1.14, 0.6, 90, "rect"],
+            ["X1.1#2", "VBUS", 7.35, 14.9, "Top Layer", 1.14, 0.6, 90, "rect"],
+            ["X1.4#1", "GND", 7.35, 9.3, "Top Layer", 1.14, 0.6, 90, "rect"],
+            ["X1.4#2", "GND", 7.35, 15.7, "Top Layer", 1.14, 0.6, 90, "rect"],
+            ["X1.4#3", "GND", 7.35, 15.7, "Top Layer", 1.14, 0.6, 90, "rect"],
+            ["X1.5#1", "GND", 2.6, 8.175, "Multi-Layer", 1.7, 0.9, 90, "round"],
+            ["X1.5#2", "GND", 2.6, 16.825, "Multi-Layer", 1.7, 0.9, 90, "round"],
+            ["X1.NP#1", "", 6.28, 15.39, "Multi-Layer", 1.0, 1.0, 0, "round"],
+            ["X1.NP#2", "", 6.28, 9.61, "Multi-Layer", 1.0, 1.0, 0, "round"]]
+    for i, (pin, net) in enumerate((("3", "SBU2"), ("A8", "SBU1"), ("6#1", "DP"), ("7#1", "DN"), ("6#2", "DP"),
+                                    ("7#2", "DN"), ("2", "CC2"), ("B8", "CC1"))):
+        rows.append([f"X1.{pin}", net, 7.35, 14.25 - i * 0.5, "Top Layer", 1.14, 0.3, 90, "rect"])
+    c = ctx(rows)
+    reply = copper_fanout.plan([c], "X1", sides=["E"])
+    pads = {r[0]: r for r in rows}
+    assert not [n for n in reply["notes"] if "0.31" in n or "spread" in n], reply["notes"]
+    assert reply["patterns"]["E"] == "alternate"
+    assert len(reply["sites"]) == 12 and "X1.4#3" not in {s["pin"] for s in reply["sites"]}, reply["refused"]
+    for s in reply["sites"]:
+        assert _lateral_mm(pads[s["pin"]], s["via_mm"], "E") <= 0.01, s
+        assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2.2, s  # row 0 + 2 x sqrt((via+sep)^2 - pitch^2)
+    assert recheck(reply, c) == []
+
+
+def _power_qfn(nets):
+    """12-pin 0.5 mm QFN N side with the given nets ('' = unconnected), 0.4 mm power stubs (min = preferred)."""
+    c = qfn(n=12, ep=False)
+    north = [r for r in c["pads"]["rows"] if r[3] > 3.0]  # N row (W/E reach 2.75)
+    for r, net in zip(sorted(north, key=lambda r: r[2]), nets):
+        r[1] = net
+    c["rules"] = {**RULES, "width": {"columns": ["net", "min", "preferred", "max", "rule"],
+                                     "rows": [["VCC", 0.4, 0.4, 0.4, "WidthPower"], ["GND", 0.4, 0.4, 0.4, "WidthPower"]]}}
+    return c
+
+
+def _assert_in_line_rows(reply, c):
+    pads = {r[0]: r for r in c["pads"]["rows"]}
+    assert reply["patterns"]["N"] == "alternate" and not reply["refused"], reply["refused"]
+    assert not [n for n in reply["notes"] if "spread" in n], reply["notes"]
+    assert [n for n in reply["notes"] if "staggered via rows" in n], reply["notes"]
+    for s in reply["sites"]:
+        assert _lateral_mm(pads[s["pin"]], s["via_mm"], "N") <= 0.01, s
+        assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2.2, s
+    assert recheck(reply, c) == []
+    return {s["pin"]: s for s in reply["sites"]}
+
+
+def test_stagger_power_pin_own_width_in_row_zero():
+    """U1-like (SITE-1A7): 0.4 mm power pins (first pin and mid-side) among 0.2 mm signals on a 0.5 mm side; each
+    stub keeps its own width, the power vias sit in the first row and their stubs run straight (never pass a via)."""
+    nets = ["VCC", "S2", "S3", "S4", "S5", "S6", "VCC", "S8", "S9", "S10", "S11", "S12"]
+    c = _power_qfn(nets)
+    reply = copper_fanout.plan([c], "U2", sides=["N"])
+    sites = _assert_in_line_rows(reply, c)
+    power = [s for s in sites.values() if s["net"] == "VCC"]
+    assert {p["via_mm"][1] for p in power} == {min(s["via_mm"][1] for s in sites.values())}, power
+    stub = [m for res in reply["resources"] if res["net"] == "VCC" for m in res["members"] if m["kind"] != "via"]
+    assert {m["width_nm"] for m in stub} == {400_000}
+    assert all(abs(m["start_nm"][0] - m["end_nm"][0]) < 1000 for m in stub if m["kind"] == "track"), stub
+
+
+def test_stagger_adjacent_power_pair_mid_side_gets_rows():
+    """U1 W-like (SITE-1A7): unconnected pins, an adjacent VCC/GND pair (0.4 mm min width) mid-side, signals and a
+    lone VCC at the end: a row count fits (no lateral spread). Two 0.4 mm stubs 0.5 mm apart leave 0.1 mm < 0.15 mm
+    at the pads whatever the rows, so exactly one pin of the pair is refused, naming the other's stub."""
+    nets = ["", "", "", "VCC", "GND", "S6", "S7", "S8", "", "", "", "VCC"]
+    c = _power_qfn(nets)
+    reply = copper_fanout.plan([c], "U2", sides=["N"])
+    pads = {r[0]: r for r in c["pads"]["rows"]}
+    assert reply["patterns"]["N"] == "alternate"
+    assert not [n for n in reply["notes"] if "spread" in n], reply["notes"]
+    assert [n for n in reply["notes"] if "staggered via rows" in n], reply["notes"]
+    assert len(reply["refused"]) == 1 and len(reply["sites"]) == 5, reply["refused"]
+    bad = reply["refused"][0]
+    assert {bad["net"], bad["against"].split(":")[0]} == {"VCC", "GND"} and bad["measured_mm"] == 0.1, bad
+    for s in reply["sites"]:
+        assert _lateral_mm(pads[s["pin"]], s["via_mm"], "N") <= 0.01, s
+        assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2.2, s
+    assert recheck(reply, c) == []

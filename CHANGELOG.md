@@ -11,6 +11,12 @@ which always share one version number.
   deterministic, uses 45-degree segments with arc corners, and adds no vias or layers. New errors
   ROUTE_UNSOLVABLE, ROUTE_SOLVE_BLOCKED, ROUTE_SOLVE_LIMIT, ROUTE_SOLVE_CONTEXT. Bench1: 17/18 nets, 0 new
   shorts/clearance rows. See docs/ROUTE-DSL.md.
+- `etch copper fanout` / `etch_copper_fanout` (SITE-1): offline fanout sites for one part and side(s) as copper IR:
+  dog-bone (leaded/SOIC/QFP), alternate escape (fine pitch: 2-4 staggered in-line via rows, each stub at its own
+  net-class width, wide pins in row 0, 45 degree legs joined by arcs, H197; side pitch from distinct SMD pad positions) and an exposed-pad via array (tented bottom by default). Every stub and via is judged by the copper check;
+  a site that would make a Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver or ShortCircuit row
+  is refused with `FANOUT_SITE_REFUSED` naming pin, rule, against, measured/required. `--tent auto` tents a via side
+  instead where its mask would make a sliver (TENT-1). Lengths with units (H169). Exit 0 planned, 1 refused, 2 input.
 - Route DSL (`etch_for_altium.design`: `Routes`, `ViaStyle`, `Placement`, `compile_routes`, `pad`, `mark`, `at`):
   hand-drawn copper written as Python and compiled to copper IR for copper plan/apply and `etch copper check`.
   Paths are anchored to pads, every length has a unit, and the corner styles are 45/45-arc/90/90-arc/any. Bench1 signal copper
