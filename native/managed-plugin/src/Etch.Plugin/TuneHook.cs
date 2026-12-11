@@ -337,6 +337,10 @@ internal static class TuneHook
         {
             var m = ((delegate* unmanaged<IntPtr, IntPtr>)Fn(0x2b37ef0))(makers);
             int MI(int o) => BitConverter.ToInt32(Bytes(m + o, 4));
+            // TUNE-HOOK21: the work track is a Delphi object, +8 is a field, not an interface: guard on the vtable and the class name only.
+            var wk = m == IntPtr.Zero ? IntPtr.Zero : Ptr(m + 0x88);
+            var workOk = wk != IntPtr.Zero && Inside(Ptr(wk), image) && Chain(wk, image).Any(n => n.Contains("Track"));
+            object? fit = workOk ? Fit(m, wk, image) : null;
             maker = m == IntPtr.Zero
                 ? new { index = BitConverter.ToInt32(Bytes(makers + 0x10, 4)), ptr = "0x0" } as object
                 : new { index = BitConverter.ToInt32(Bytes(makers + 0x10, 4)), ptr = H(m), cls = Chain(m, image).FirstOrDefault(), f20 = H(Ptr(m + 0x20)),
@@ -347,7 +351,8 @@ internal static class TuneHook
                     half_width_a4 = MI(0xa4), side_b0 = MI(0xb0), mitre_c0 = BitConverter.ToDouble(Bytes(m + 0xc0, 8)), mitre_c8 = MI(0xc8),
                     obstacles_28 = Ptr(m + 0x28) == IntPtr.Zero ? (int?)null : BitConverter.ToInt32(Bytes(Ptr(m + 0x28) + 0x10, 4)),
                     // getters run only when the work track and its intf still carry ADVPCB vtables (FastMM overwrites a freed object's first qword).
-                    work = !(Ptr(m + 0x88) is var w && w != IntPtr.Zero && Inside(Ptr(w), image) && Ptr(w + 8) != IntPtr.Zero && Inside(Ptr(Ptr(w + 8)), image))
+                    work_ok = workOk, fit,
+                    work = !workOk
                         ? null : (object)new { cls = Chain(Ptr(m + 0x88), image).FirstOrDefault(),
                         x1 = ((delegate* unmanaged<IntPtr, int>)Fn(0xf6eb30))(Ptr(m + 0x88)), y1 = ((delegate* unmanaged<IntPtr, int>)Fn(0xf6eb80))(Ptr(m + 0x88)),
                         x2 = ((delegate* unmanaged<IntPtr, int>)Fn(0xf6ebd0))(Ptr(m + 0x88)), y2 = ((delegate* unmanaged<IntPtr, int>)Fn(0xf6ec20))(Ptr(m + 0x88)),
@@ -355,6 +360,56 @@ internal static class TuneHook
         }
         return new { sink_1a0 = H(sink), settings_intf = settingsPtr, same = settingsPtr == H(sink), sink = sinkRead, expect_len = expect,
             items_180 = items, makers_198 = H(makers), maker, f1f8 = H(Ptr(impl + 0x1f8)), f188 = H(Ptr(impl + 0x188)), f188_i = BitConverter.ToInt32(Bytes(impl + 0x188, 4)) };
+    }
+
+    /// <summary>TUNE-HOOK21 readout: replays the emit-loop fit for the first bump slot on the live maker. Fit 0x2b360a0 tests
+    /// vm 0x40 (0x2b36e70) at side_b0 * amp first, then bisects [a4, amp]; vm 0x40 checks 5 segments through 0x2b356f0, which
+    /// builds a temporary track (maker vmt+0x10) and runs 0x2b355a0: callback +0x40, groups +0x78 (0x2b3a4a0), kind callbacks
+    /// +0x60/+0x50, board objects (0x2b353d0, only return 0 = hit of 0x504f3d0). +0x28 is a net list, not an obstacle list.</summary>
+    static unsafe object Fit(IntPtr m, IntPtr wk, (long Base, long End) image)
+    {
+        IntPtr Fn(long rva) => (IntPtr)(image.Base + rva);
+        int MI(int o) => BitConverter.ToInt32(Bytes(m + o, 4));
+        int Get(long rva) => ((delegate* unmanaged<IntPtr, int>)Fn(rva))(wk);
+        int x1 = Get(0xf6eb30), y1 = Get(0xf6eb80), x2 = Get(0xf6ebd0), y2 = Get(0xf6ec20), width = Get(0xf6ec70), layer = Get(0x51c6240);
+        int a0 = MI(0xa0), a4 = MI(0xa4), a8 = MI(0xa8), b0 = MI(0xb0), c8 = MI(0xc8);
+        var mitre = c8 < 0 ? (int)Math.Round(a8 * BitConverter.ToDouble(Bytes(m + 0xc0, 8))) : c8;
+        int x = x1 + a8 / 2, y = y1;
+        object Seg(string name, int sx1, int sy1, int sx2, int sy2)
+        {
+            int check = ((delegate* unmanaged<IntPtr, int, int, int, int, int, int, byte>)Fn(0x2b356f0))(m, sx1, sy1, sx2, sy2, width, layer);
+            if (sx1 == sx2 && sy1 == sy2) return new { name, check, note = "zero length" };
+            if (Ptr(m + 0x30) == IntPtr.Zero) return new { name, check, note = "f30 nil" };
+            var prim = ((delegate* unmanaged<IntPtr, int, int, int, int, int, int, IntPtr>)Ptr(Ptr(m) + 0x10))(m, sx1, sy1, sx2, sy2, width, layer);
+            if (prim == IntPtr.Zero) return new { name, check, note = "no prim" };
+            try
+            {
+                ((delegate* unmanaged<IntPtr, IntPtr, void>)Fn(0x51c7410))(prim, Ptr(m + 0x38));
+                ((delegate* unmanaged<IntPtr, IntPtr, void>)Fn(0x51c5340))(prim, ((delegate* unmanaged<IntPtr, IntPtr>)Fn(0x51c52a0))(Ptr(m + 0x88)));
+                int skip = ((delegate* unmanaged<IntPtr, byte>)Fn(0x51c7e10))(prim);
+                int kind = ((delegate* unmanaged<IntPtr, byte>)Fn(0x51c61b0))(prim);
+                int? Cb(int o) => Ptr(m + o) == IntPtr.Zero ? null : ((delegate* unmanaged<IntPtr, IntPtr, byte>)Ptr(m + o))(Ptr(m + o + 8), prim);
+                var cb40 = Cb(0x40);
+                var cbKind = kind == 4 ? Cb(0x60) : kind == 1 ? Cb(0x50) : null;
+                int groups78 = ((delegate* unmanaged<IntPtr, IntPtr, byte>)Fn(0x2b3a4a0))(m, prim);
+                int board3d0 = ((delegate* unmanaged<IntPtr, IntPtr, byte>)Fn(0x2b353d0))(m, prim);
+                int clr = ((delegate* unmanaged<IntPtr, IntPtr, byte>)Fn(0x2b355a0))(m, prim);
+                return new { name, check, skip, kind, cb40, cb_kind = cbKind, groups78, board3d0, clr };
+            }
+            finally { ((delegate* unmanaged<IntPtr, void>)Fn(0x11b30))(prim); }
+        }
+        var vm40 = (delegate* unmanaged<IntPtr, int, int, int, int, byte>)Ptr(Ptr(m) + 0x40);
+        var rows = new List<object>();
+        foreach (var amp in new[] { a0, a4 + (a0 - a4) / 2, a4 }.Distinct())
+        {
+            var s = b0 * amp;
+            var r13 = -Math.Sign(s) * Math.Min(mitre, Math.Abs(s));
+            var r = Math.Abs(r13);
+            rows.Add(new { amp, signed = s, vm40 = (int)vm40(m, x, y, s, a8), segs = new[] {
+                Seg("leg1", x, y, x, y + s + r13), Seg("leg2", x + a8, y, x + a8, y + s + r13), Seg("top", x + r, y + s, x + a8 - r, y + s) } });
+        }
+        var fitA0 = ((delegate* unmanaged<IntPtr, int, int, int, int>)Fn(0x2b360a0))(m, x, y, a0);
+        return new { x, y, x1, y1, x2, y2, width, layer, a8, mitre, f30 = Ptr(m + 0x30) != IntPtr.Zero, fit_a0 = fitA0, rows };
     }
 
     internal static bool HasSink(Route route) => Ptr(Ptr(route.Intf - (nint)route.Offset + 0x28) + 0x1a0) != IntPtr.Zero;
