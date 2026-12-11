@@ -310,8 +310,16 @@ internal static class TuneClick
         var transport = JsonFields.String(spec, "transport", "cursor") ?? "cursor";
         // TUNE-INPUT1 (H225): "post" = posted window messages only (no cursor move); "hook" = posted messages plus the
         // in-process cursor/button reads (TuneInputHook); "cursor" = SetCursorPos + posted; "system" = SendInput (foreground).
-        if (transport is not ("cursor" or "system" or "post" or "hook"))
+        // TUNE-INPUT4 (H225): "api" = the board cursor is set through the API (IPCB_Board.SetState_XCursor/YCursor
+        // and/or IPCBGraphicalViewInterface.SetState_Cursor, on the main thread) before each posted message;
+        // "hook": true adds the TuneInputHook synthetic screen point. Client points come from PCBLocationToClient.
+        if (transport is not ("cursor" or "system" or "post" or "hook" or "api"))
             throw new ApiException(400, "TUNE_TOOL_TRANSPORT_INVALID", transport);
+        var api = transport == "api";
+        var useHook = transport == "hook" || (api && spec.TryGetProperty("hook", out var hkv) && hkv.ValueKind == JsonValueKind.True);
+        var cursorApi = JsonFields.String(spec, "cursor_api", "board") ?? "board";
+        if (cursorApi is not ("board" or "view" or "both"))
+            throw new ApiException(400, "TUNE_TOOL_CURSOR_API_INVALID", cursorApi);
         var calibrateOnly = spec.TryGetProperty("calibrate_only", out var co) && co.ValueKind == JsonValueKind.True;
         var watchdogMs = spec.TryGetProperty("watchdog_ms", out var wdv) ? wdv.GetInt32() : 25000;
         var processArgs = JsonFields.String(spec, "process_args", "Action=DynamicallyTuneNet") ?? "";
@@ -361,7 +369,7 @@ internal static class TuneClick
             var sendMessages = spec.TryGetProperty("send", out var sv) && sv.ValueKind == JsonValueKind.True;
             using var input = new CanvasInput(main, canvas, transport == "system" ? CanvasTransport.SystemInput : sendMessages ? CanvasTransport.WindowMessagesSent : CanvasTransport.WindowMessages);
             (int X, int Y) Screen(int cx, int cy) { var sp = new Pt { X = cx, Y = cy }; _ = TcClientToScreen(canvas.Handle, ref sp); return (sp.X, sp.Y); }
-            using var hook = transport == "hook" ? new TuneInputHook(Screen(canvas.Width / 2, canvas.Height / 2).X, Screen(canvas.Width / 2, canvas.Height / 2).Y) : null;
+            using var hook = useHook ? new TuneInputHook(Screen(canvas.Width / 2, canvas.Height / 2).X, Screen(canvas.Width / 2, canvas.Height / 2).Y) : null;
             if (hook is not null)
                 TuneInputHook.Window(input.InputTarget(canvas.Width / 2, canvas.Height / 2).Handle);
             if (hook is not null)
@@ -369,7 +377,7 @@ internal static class TuneClick
             JobProgress.Phase("tune: calibrating (" + transport + ")");
             void Put(int cx, int cy, int buttons = 0)
             {
-                if (transport == "hook") { var sp = Screen(cx, cy); TuneInputHook.Set(sp.X, sp.Y, buttons); return; }
+                if (useHook) { var sp = Screen(cx, cy); TuneInputHook.Set(sp.X, sp.Y, buttons); return; }
                 if (transport != "cursor") return;
                 var p = new Pt { X = cx, Y = cy };
                 if (!TcClientToScreen(canvas.Handle, ref p) || !TcSetCursorPos(p.X, p.Y))
@@ -377,15 +385,46 @@ internal static class TuneClick
             }
             // Calibration: two canvas points -> the board cursor (snapped to the grid; points far apart keep the error small).
             (long X, long Y) Probe(int cx, int cy) { Put(cx, cy); input.Move(cx, cy); Pump(300); return (board.GetState_XCursor(), board.GetState_YCursor()); }
+            GraphicalInterface.IPCBGraphicalViewInterface? gview = null;
+            if (api)
+                gview = (GraphicalInterface.IPCBGraphicalViewInterface)(object)(PCB.IPCB_BoardHelper.GetState_MainGraphicalView(board) ?? throw new ApiException(422, "TUNE_TOOL_VIEW_UNAVAILABLE", net, report));
+            void ApiCursor(int bxv, int byv)
+            {
+                if (cursorApi != "view") { board.SetState_XCursor(bxv); board.SetState_YCursor(byv); }
+                if (cursorApi != "board") gview!.SetState_Cursor(bxv, byv);
+            }
+            (int X, int Y) ViewClient(double bxv, double byv) { gview!.PCBLocationToClient((int)Math.Round(bxv), (int)Math.Round(byv), out var vx, out var vy); return (vx, vy); }
+            if (api)
+            {
+                // API calibration: set the board cursor at both seed ends, read back (set), post a move to the mapped
+                // client point, read back again (kept = the posted move did not pull the cursor elsewhere).
+                var rows = new List<object>();
+                var setOk = 0;
+                var start = (board.GetState_XCursor(), board.GetState_YCursor());
+                foreach (var (qx, qy) in new[] { (x1, y1), (x2, y2), (x1 + (x2 - x1) / 2, y1 + (y2 - y1) / 2) })
+                {
+                    ApiCursor(qx, qy); Pump(50);
+                    var r1 = (board.GetState_XCursor(), board.GetState_YCursor());
+                    var (vx, vy) = ViewClient(qx, qy);
+                    Put(vx, vy); input.Move(vx, vy); Pump(300);
+                    var r2 = (board.GetState_XCursor(), board.GetState_YCursor());
+                    if (Math.Abs(r1.Item1 - qx) < 200000 && Math.Abs(r1.Item2 - qy) < 200000) setOk++;
+                    rows.Add(new { want = new[] { qx, qy }, client = new[] { vx, vy }, set = new[] { r1.Item1, r1.Item2 }, after_move = new[] { r2.Item1, r2.Item2 }, kept = r1 == r2 });
+                }
+                report["calibration"] = new { mode = "api", cursor_api = cursorApi, hook = useHook, start = new[] { start.Item1, start.Item2 }, rows, set_ok = setOk, view_client = new[] { gview!.GraphicalViewForm_ClientWidth(), gview.GraphicalViewForm_ClientHeight() }, canvas = new[] { canvas.Width, canvas.Height }, events = input.Events.Count, hook_reads = TuneInputHook.Reads() };
+                if (setOk == 0)
+                    throw new ApiException(422, "TUNE_TOOL_CALIBRATION_FAILED", "the API did not move the board cursor", report);
+            }
             int ax = canvas.Width / 4, ay = canvas.Height / 4, bx = canvas.Width * 3 / 4, by = canvas.Height * 3 / 4;
-            var c1 = Probe(ax, ay);
-            var c2 = Probe(bx, by);
+            var c1 = api ? (X: 0L, Y: 0L) : Probe(ax, ay);
+            var c2 = api ? (X: 1L, Y: 1L) : Probe(bx, by);
+            if (api) { ax = 0; ay = 0; bx = 1; by = 1; }
             var sx = (double)(c2.X - c1.X) / (bx - ax);
             var sy = (double)(c2.Y - c1.Y) / (by - ay);
-            report["calibration"] = new { p1 = new[] { ax, ay }, b1 = new[] { c1.X, c1.Y }, p2 = new[] { bx, by }, b2 = new[] { c2.X, c2.Y }, coord_per_px_x = sx, coord_per_px_y = sy, send = sendMessages, target = input.InputTarget(ax, ay).ClassName, events = input.Events.Count, hook_reads = TuneInputHook.Reads() };
+            if (!api) report["calibration"] = new { p1 = new[] { ax, ay }, b1 = new[] { c1.X, c1.Y }, p2 = new[] { bx, by }, b2 = new[] { c2.X, c2.Y }, coord_per_px_x = sx, coord_per_px_y = sy, send = sendMessages, target = input.InputTarget(ax, ay).ClassName, events = input.Events.Count, hook_reads = TuneInputHook.Reads() };
             if (Math.Abs(sx) < 1 || Math.Abs(sy) < 1)
                 throw new ApiException(422, "TUNE_TOOL_CALIBRATION_FAILED", "the board cursor did not follow the canvas cursor", report);
-            (int X, int Y) ToClient(double bxv, double byv) => ((int)Math.Round(ax + (bxv - c1.X) / sx), (int)Math.Round(ay + (byv - c1.Y) / sy));
+            (int X, int Y) ToClient(double bxv, double byv) => api ? ViewClient(bxv, byv) : ((int)Math.Round(ax + (bxv - c1.X) / sx), (int)Math.Round(ay + (byv - c1.Y) / sy));
             var seedLen = Math.Max(1, Len(seed));
             double nx = -(y2 - y1) / seedLen, ny = (x2 - x1) / seedLen;
             var steps = new List<(string Op, int X, int Y, int Ms, double Bx, double By)>();
@@ -404,6 +443,7 @@ internal static class TuneClick
                 steps.Add((op, cx, cy, s.TryGetProperty("ms", out var ms) ? ms.GetInt32() : 150, pbx, pby));
             }
             // Check: the first point read back through the board cursor.
+            if (api) ApiCursor((int)Math.Round(steps[0].Bx), (int)Math.Round(steps[0].By));
             var check = Probe(steps[0].X, steps[0].Y);
             report["first_point_check"] = new { want = new[] { Math.Round(steps[0].Bx), Math.Round(steps[0].By) }, got = new[] { check.X, check.Y } };
             report["steps"] = steps.Select(s => new { s.Op, client = new[] { s.X, s.Y }, board = new[] { Math.Round(s.Bx), Math.Round(s.By) }, s.Ms }).ToArray();
@@ -417,6 +457,17 @@ internal static class TuneClick
             }
             Exception? inputError = null;
             var done = new List<string>();
+            // TUNE-INPUT4: API cursor calls run on the main thread (the tool's modal loop pumps the marshal window).
+            using var marshal = api ? new System.Windows.Forms.Control() : null;
+            if (marshal is not null) _ = marshal.Handle;
+            var apiLog = new List<string>();
+            void ALog(string m) { lock (apiLog) if (apiLog.Count < 60) apiLog.Add(m); }
+            bool OnMain(Action a)
+            {
+                if (marshal is null) return false;
+                var r = marshal.BeginInvoke(new Action(() => { try { a(); } catch (Exception error) { ALog("main error " + error.GetType().Name + ": " + error.Message); } }));
+                return r.AsyncWaitHandle.WaitOne(2000);
+            }
             var startDelay = spec.TryGetProperty("start_delay_ms", out var sd) ? sd.GetInt32() : 1500;
             var thread = new Thread(() =>
             {
@@ -427,9 +478,13 @@ internal static class TuneClick
                     foreach (var s in steps)
                     {
                         JobProgress.Phase("tune: input " + ++n + "/" + steps.Count + " " + s.Op);
+                        var k = n;
+                        if (api && !OnMain(() => { ApiCursor((int)Math.Round(s.Bx), (int)Math.Round(s.By)); ALog(k + " " + s.Op + " set " + board.GetState_XCursor() + "," + board.GetState_YCursor()); }))
+                            ALog(k + " set timeout");
                         Put(s.X, s.Y, s.Op == "click" ? 1 : s.Op == "right" ? 2 : 0);
                         if (s.Op == "move") input.Move(s.X, s.Y);
                         else { input.Click(s.X, s.Y, s.Op == "right"); Thread.Sleep(60); Put(s.X, s.Y); }
+                        if (api) { Thread.Sleep(80); if (!OnMain(() => ALog(k + " after " + board.GetState_XCursor() + "," + board.GetState_YCursor()))) ALog(k + " after timeout"); }
                         lock (done) done.Add(s.Op + "@" + Environment.TickCount64 % 100000);
                         Thread.Sleep(s.Ms);
                     }
@@ -473,6 +528,7 @@ internal static class TuneClick
             Pump(800);
             var added = VisibleTopLevels().Where(h => !modalsBefore.Contains(h)).ToArray();
             report["input"] = new { dispatch_ms = dispatchMs, total_ms = watch.ElapsedMilliseconds, thread_alive = thread.IsAlive, error = inputError is null ? null : inputError.GetType().Name + ": " + inputError.Message, done, events = input.Events.Count, restoration = input.Restoration() };
+            lock (apiLog) report["api_log"] = apiLog.ToArray();
             report["new_windows"] = added.Take(5).Select(h => new { cls = Cls(h), text = Text(h) }).ToArray();
             report["fg_after_input"] = Fg();
             var after = Tracks();
