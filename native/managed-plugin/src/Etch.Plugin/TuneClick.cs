@@ -50,6 +50,44 @@ internal static class TuneClick
         var estimateBefore = acc.GetState_EstimateLength();
         object? settingsBefore = SettingsOf(acc);
         object? preApplied = null;
+        object? preRule = null;
+        object? preTarget = null;
+        // TUNE-RE21 (1): optional in-memory MaxMinLength rule on the union's net through the native rule factory (never saved;
+        // the document is rolled back): "pre_rule": {"min": coord, "max": coord, "bind": bool}. bind = also SetState_LengthRule + InitilizeTargetRange.
+        if (parameters.TryGetProperty("pre_rule", out var preRuleSpec) && preRuleSpec.ValueKind == JsonValueKind.Object)
+        {
+            var netName = acc.GetState_Settings()?.GetState_Net()?.GetState_Name() ?? throw new ApiException(422, "TUNE_PRE_RULE_NO_NET", "no net");
+            if (netName.Any(c => c is '\'' or '|' || char.IsControl(c)))
+                throw new ApiException(400, "TUNE_PRE_RULE_NET_INVALID", netName);
+            var minC = JsonFields.Int(preRuleSpec, "min");
+            var maxC = JsonFields.Int(preRuleSpec, "max");
+            var bind = preRuleSpec.TryGetProperty("bind", out var bv) && bv.ValueKind == JsonValueKind.True;
+            var errors = new List<string>();
+            void T(string what, Action act) { try { act(); } catch (Exception error) { errors.Add(what + ": " + error.GetType().Name + ": " + error.Message); } }
+            var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+            var made = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinLength"))
+                ?? throw new ApiException(422, "RULE_CREATE_FAILED", "max-min-length");
+            T("PreProcess", () => server.PreProcess());
+            T("rule", () =>
+            {
+                made.SetState_Name("TuneRe21_" + netName);
+                made.SetState_Scope1Expression("InNet('" + netName + "')");
+                made.SetState_Scope2Expression("All");
+                made.SetState_DRCEnabled(true);
+                var lr = (PCB.IPCB_MaxMinLengthConstraint)made;
+                lr.SetState_MinLimit(minC);
+                lr.SetState_MaxLimit(maxC);
+            });
+            T("AddPCBObject", () => context.Board.AddPCBObject(made));
+            T("PostProcess", () => server.PostProcess());
+            if (bind)
+            {
+                T("SetState_LengthRule", () => acc.GetState_Settings().SetState_LengthRule((RT_PCB.IPCB_MaxMinLengthConstraint)(object)made));
+                T("InitilizeTargetRange", () => acc.GetState_Settings().InitilizeTargetRange());
+            }
+            Pump(300);
+            preRule = new { net = netName, min = minC, max = maxC, bind, errors, scope = made.GetState_Scope1Expression(), settings_after = SettingsOf(acc), estimate_after = acc.GetState_EstimateLength() };
+        }
         // TUNE-RE20 (2): optional pre-edit settings on the open (never saved) union through the native Deserialize:
         // "pre_settings": {"KEY": "value" | "$estimate" | null}; null removes the key, "$estimate" = GetState_EstimateLength(), "$original" = Settings.GetState_OriginalNetLength().
         if (parameters.TryGetProperty("pre_settings", out var pre) && pre.ValueKind == JsonValueKind.Object)
@@ -77,6 +115,25 @@ internal static class TuneClick
             Pump(300);
             var got = acc2.Serialize();
             preApplied = new { applied, wanted_len = wanted.Length, got_len = got?.Length, equal = got == wanted, settings_after = SettingsOf(acc), estimate_after = acc.GetState_EstimateLength() };
+        }
+        // TUNE-RE21 (2): optional target through the settings object API (no Deserialize of target fields):
+        // "pre_target": {"mode": "eTargetLength_Manual|FromNet|FromRules", "length": coord, "clip": bool, "use_source": bool}.
+        if (parameters.TryGetProperty("pre_target", out var pt) && pt.ValueKind == JsonValueKind.Object)
+        {
+            var modeName = JsonFields.String(pt, "mode", "eTargetLength_Manual") ?? "eTargetLength_Manual";
+            if (modeName is not ("eTargetLength_Manual" or "eTargetLength_FromNet" or "eTargetLength_FromRules"))
+                throw new ApiException(400, "TUNE_PRE_TARGET_MODE_INVALID", modeName);
+            var errors = new List<string>();
+            void T(string what, Action act) { try { act(); } catch (Exception error) { errors.Add(what + ": " + error.GetType().Name + ": " + error.Message); } }
+            var st = acc.GetState_Settings() ?? throw new ApiException(422, "TUNE_PRE_TARGET_NO_SETTINGS", "no settings");
+            T("SetState_TargetLengthMode", () => st.SetState_TargetLengthMode(modeName switch { "eTargetLength_FromNet" => AltiumEnum.Value<RT_PCB.TTargetLengthMode>("eTargetLength_FromNet"), "eTargetLength_FromRules" => AltiumEnum.Value<RT_PCB.TTargetLengthMode>("eTargetLength_FromRules"), _ => AltiumEnum.Value<RT_PCB.TTargetLengthMode>("eTargetLength_Manual") }));
+            if (pt.TryGetProperty("length", out var lv)) T("SetState_TargetLength", () => st.SetState_TargetLength(lv.GetInt32()));
+            if (pt.TryGetProperty("clip", out var cv)) T("SetState_ClipToTargetLength", () => st.SetState_ClipToTargetLength(cv.ValueKind == JsonValueKind.True));
+            if (pt.TryGetProperty("use_source", out var uv)) T("SetState_UseTargetSource", () => st.SetState_UseTargetSource(uv.ValueKind == JsonValueKind.True));
+            Pump(300);
+            var ser = acc2.Serialize() ?? "";
+            var keys = ser.Split('|').Where(p => p.StartsWith("TARGETLENGTH", StringComparison.Ordinal) || p.StartsWith("CLIPTOTARGET", StringComparison.Ordinal) || p.StartsWith("USETARGETSOURCE", StringComparison.Ordinal)).ToArray();
+            preTarget = new { mode = modeName, errors, settings_after = SettingsOf(acc), clip_after = ClipOf(st), serialized = keys, estimate_after = acc.GetState_EstimateLength() };
         }
         var original = acc2.Serialize();
         object State() => new { length = acc2.GetState_AccordionLength(), amplitude = acc.GetState_MaxAmplitude(), gap = acc.GetState_Gap() };
@@ -174,7 +231,7 @@ internal static class TuneClick
                     Probe("binding-update", info);
                 }
                 after = acc2.Serialize();
-                return Done(new { status = Moved() ? "uia_committed_not_saved" : "uia_not_committed", estimate_before = estimateBefore, settings_before = settingsBefore, pre = preApplied, settings_after = SettingsOf(acc), source_len = source?.Length, source = Cap(source), fg_before = fgBefore, fg_after_show = fgAfter, selection, field, steps, state_before = stateBefore, state_after = State(), changed = after != original, original_len = original?.Length, after_len = after?.Length, original = Cap(original), after = Cap(after) });
+                return Done(new { status = Moved() ? "uia_committed_not_saved" : "uia_not_committed", estimate_before = estimateBefore, settings_before = settingsBefore, pre = preApplied, pre_rule = preRule, pre_target = preTarget, settings_after = SettingsOf(acc), source_len = source?.Length, source = Cap(source), fg_before = fgBefore, fg_after_show = fgAfter, selection, field, steps, state_before = stateBefore, state_after = State(), changed = after != original, original_len = original?.Length, after_len = after?.Length, original = Cap(original), after = Cap(after) });
             }
             Rc r;
             var target = FindEditBeside(panel.Value, "Max Amplitude");
@@ -257,6 +314,12 @@ internal static class TuneClick
     }
 
     static ushort Vk(char c) => c == '.' ? (ushort)0xBE : char.IsAsciiDigit(c) ? c : (ushort)char.ToUpperInvariant(c);
+
+    static object ClipOf(RT_PCB.IPCB_AccordionMakerSettings st)
+    {
+        try { return st.GetState_ClipToTargetLength(); }
+        catch (Exception error) { return error.GetType().Name + ": " + error.Message; }
+    }
 
     static object? SettingsOf(RT_PCB.IPCB_Accordion acc)
     {
