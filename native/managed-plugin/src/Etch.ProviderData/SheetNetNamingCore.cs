@@ -175,6 +175,19 @@ public static class SheetNetNamingCore
             var listing = string.Join("; ", distinct.Select(g => $"{g.Key} ({string.Join(", ", g.Select(x => x.Source).Distinct())})"));
             add("NET_MULTIPLE_NAMES", $"Net has {distinct.Count} names, Altium compile reports eError_MultipleNamesForNet: {listing}. Keep one naming object per net (drop labels where a harness, port or sheet entry names it).", page, explicitName.ObjectId);
         }
+        CheckPortLabelNames(page, names, Find, add);
+    }
+
+    // SHEET-PORT3 (BENCH1R-1H Flag 3): Altium does not join a port and a net label of the same name on one
+    // sheet (the live compile kept them apart), so a same-name label is joined to the port only by a wire.
+    private static void CheckPortLabelNames(string page, List<(string Node, Name Name)> names, Func<string, string> find, Action<string, string, string?, string?> add)
+    {
+        var portNets = names.Where(x => x.Name.Source.StartsWith("port ", StringComparison.Ordinal))
+            .GroupBy(x => x.Name.Value, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(x => find(x.Node)).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        foreach (var (node, name) in names.Where(x => x.Name.Source.StartsWith("net label", StringComparison.Ordinal)))
+            if (portNets.TryGetValue(name.Value, out var roots) && !roots.Contains(find(node)))
+                add("PORT_LABEL_SAME_NAME", $"{name.Source} and port {name.Value} share a name on one sheet but are not joined: Altium does not connect a port and a net label by name on the same sheet. Draw a wire from the label's net to the port, or use the one port and drop the label.", page, name.ObjectId);
     }
 
     private static string PointKey((long X, long Y) p) => $"p:{p.X},{p.Y}";

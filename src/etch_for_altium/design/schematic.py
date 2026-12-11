@@ -479,6 +479,14 @@ class Sheet:
         name = getattr(net, "name", net)
         if not isinstance(name, str) or not name:
             raise DesignError("SCH_ATTACH", f"attach {kind}: needs a net name (str or named Net), got {net!r}")
+        # SHEET-PORT3: Altium does not join a port and a same-name net label on one sheet, and attach always
+        # draws a fresh stub, so the pair would be two nets (validate-sheet-plan: PORT_LABEL_SAME_NAME)
+        clash = {"label": ("port", "name"), "port": ("net_label", "net")}.get(kind)
+        if clash and any(i.get("kind") == clash[0] and i.get(clash[1]) == name for i in self.items):
+            raise DesignError("SCH_PORT_LABEL_SAME_NAME", f"sheet {self.name}: {kind} {name} would share its name with a "
+                                                          f"{clash[0]} on this sheet; Altium does not join a port and a "
+                                                          f"net label by name on one sheet: wire to the existing port "
+                                                          f"or use the one port")
         # SHEET-PORT1: enums as the plan core accepts them (SheetDrawingPlanCore.ValidateObjectShape)
         if kind == "port" and io not in _PORT_IO:
             raise DesignError("SCH_ATTACH", f"port {name}: io {io!r} is not one of {', '.join(_PORT_IO)}")

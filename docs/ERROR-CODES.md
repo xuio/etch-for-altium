@@ -248,6 +248,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SCH_OFF_GRID` | no | none: a symbol origin, pin end or wire vertex is off the sheet grid; move it |
 | `SCH_PIN_UNKNOWN` | no | none: the symbol has no such pin (or a pin designator twice); check the SchLib |
 | `SCH_PLACE_TWICE` | no | none: the part is already placed on this sheet; place each part once |
+| `SCH_PORT_LABEL_SAME_NAME` | no | none: a port and a net label of one name on one sheet stay separate nets in Altium; wire to the existing port or use the one port |
 | `SCH_PRIMITIVE_UNKNOWN` | no | none: a symbol primitive has no exact geometry in the helper; report it |
 | `SCH_ROTATION` | no | none: rotation/orientation must be 0, 90, 180 or 270 and mirror a bool |
 | `SCH_SHEET_ENTRY` | no | none: a sheet entry needs side left or right and io_type input, output, bidirectional or unspecified; fix the entry |
