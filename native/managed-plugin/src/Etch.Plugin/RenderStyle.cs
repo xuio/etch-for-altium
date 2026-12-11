@@ -225,8 +225,8 @@ internal static partial class RenderActions
                 // (as in the component-state capture); keep a clean document clean, or the job lifecycle refuses it.
                 var document = IClientHelper.GetDocumentByPath(client, path);
                 var modifiedBefore = document?.GetModified() ?? true;
-                // Native reset only (REMOVE-RESET2): removing the violation objects before the reset faulted ADVPCB.
-                PcbActions.ResetViolations(client, path);
+                // Remove-only after this DRC (REMOVE-RESET2E): the native reset after a DRC pass faulted ADVPCB.DLL.
+                PcbActions.ClearTransientViolations(path);
                 if (!modifiedBefore)
                     document!.SetModified(false);
             }

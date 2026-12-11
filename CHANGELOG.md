@@ -207,10 +207,12 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
-- The DRC render cleanup and the component-state capture (before and after its DRC) reset DRC violations through the
-  native `PcbActions.ResetViolations` only; no caller removes violation objects with `RemovePCBObject` before
-  `ResetAllErrorMarkers` any more (REMOVE-RESET2). `pcb.drc` and its collision pass keep the remove-only clear: the
-  native reset there faulted ADVPCB.DLL on a fresh ~814-violation board (REMOVE-RESET2D). `design.pcb.copper.apply` takes the test-only rollback canary
+- No caller mixes `RemovePCBObject` on violation objects with the native `ResetAllErrorMarkers` any more
+  (REMOVE-RESET2). Every path that runs DRC clears its violations with the remove-only `ClearTransientViolations`:
+  `pcb.drc` and its collision pass, the `render.document` `drc` cleanup, the component-state capture and the guard DRC
+  rows of the guarded writes (modified flag kept). The native reset after a DRC pass faulted ADVPCB.DLL (REMOVE-RESET2D
+  on a ~814-violation board; REMOVE-RESET2E: `render.document drc` on Bench1, also on main). The native reset stays
+  for `pcb.maintenance reset-error-markers` and the pre-save clear, which run no DRC. `design.pcb.copper.apply` takes the test-only rollback canary
   `fault_after: "drc"` (`500 INJECTED_FAULT` after the after-pass guard DRC, byte-exact rollback; any other value, or
   `drc` false, is `400 COPPER_FAULT_AFTER_INVALID`).
 - Internal planes: `design.pcb.apply` (layer stack `plane_net_address`) and `pcb.planes.apply internal_planes` set

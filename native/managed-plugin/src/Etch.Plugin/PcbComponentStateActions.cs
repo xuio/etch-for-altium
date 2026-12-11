@@ -226,8 +226,8 @@ internal static class PcbComponentStateActions
         // Before-state for the guarded flag restore after DRC (file hash + in-memory fingerprint, markers excluded).
         var hashBefore = initiallyModified ? null : hashAtStart;
         var fingerprintBefore = initiallyModified ? null : ReadOnlyJobFlags.Fingerprint(nativePath);
-        // Native reset only (REMOVE-RESET2): removing the violation objects before the reset faulted ADVPCB.
-        var clearedBeforeCapture = PcbActions.ResetViolations(client, nativePath);
+        // Remove-only (REMOVE-RESET2E): this capture runs a DRC, and the native reset in a DRC session faulted ADVPCB.
+        var clearedBeforeCapture = PcbActions.ClearTransientViolations(nativePath);
         var views = parameters.TryGetProperty("views", out var viewValues) ? viewValues.EnumerateArray().Select(value => value.GetString()!).ToArray() : new[] { "2d", "top", "bottom", "isometric" };
         var render = RenderActions.RenderDocument(client, JsonSerializer.SerializeToElement(new
         {
@@ -250,7 +250,7 @@ internal static class PcbComponentStateActions
             report_path = report
         }, JsonOptions.Default));
         var drcData = JsonSerializer.SerializeToElement(drc, JsonOptions.Default);
-        var clearedAfterEvidence = PcbActions.ResetViolations(client, nativePath);
+        var clearedAfterEvidence = PcbActions.ClearTransientViolations(nativePath);
         // DRC sets the flag; clear it only when the file and the design fingerprint are unchanged (never unconditionally),
         // else close a document this action opened itself without saving.
         var modifiedFlag = SettleDrcReadFlag(client, nativePath, document, initiallyModified, openedByAction, hashBefore, fingerprintBefore);
@@ -308,7 +308,7 @@ internal static class PcbComponentStateActions
             {
                 cleared_before_capture = clearedBeforeCapture,
                 cleared_after_evidence = clearedAfterEvidence,
-                reset_command = "PCB:ResetAllErrorMarkers",
+                clear_method = "RemovePCBObject",
                 restored_clean_view = true
             },
             render,

@@ -3,8 +3,10 @@
 SAVEREOPEN1B found live that IPCB_Board.RemovePCBObject on the violation objects of a large DRC pass, followed by the
 native PCB:ResetAllErrorMarkers, faults in ADVPCB.DLL (access violation, or E_UNEXPECTED at the next CloseDocument);
 the native reset alone drops the violation objects. SAVEREOPEN1/1C moved the guard DRC, the pre-save clear and the
-maintenance reset to PcbActions.ResetViolations; this unit moves the render cleanup and the component-state capture.
-pcb.drc and its collision pass keep main's remove-only clear (REMOVE-RESET2D: the native reset there faulted live). design.pcb.copper.apply gets a
+maintenance reset to PcbActions.ResetViolations. REMOVE-RESET2D/2E then found the mix the other way round faulting too:
+a DRC pass followed by the native reset in the same document session (pcb.drc's collision pass; render.document drc,
+also on main). Ruled (main 11:06): every path that runs DRC clears with the remove-only ClearTransientViolations; the
+native reset stays only where no DRC runs (pcb.maintenance reset-error-markers, the pre-save clear). design.pcb.copper.apply gets a
 rollback canary (fault_after "drc") so the byte-exact rollback after the guard DRC can be proven live.
 """
 from __future__ import annotations
@@ -20,12 +22,40 @@ def _read(name: str) -> str:
     return (PLUGIN / name).read_text(encoding="utf-8")
 
 
-def test_explicit_violation_removal_only_in_pcb_drc_and_the_collision_pass():
-    # REMOVE-RESET2D: the native reset between the collision pass and the main pass faulted ADVPCB.DLL live (access
-    # violation on a fresh NODEMCU_ESP12 copy, ~814 violations; main's remove-only clear passed on the same copy), so
-    # pcb.drc and its collision pass keep the remove-only clear. Every other caller uses the native reset.
+def test_explicit_violation_removal_in_every_drc_running_caller():
+    # REMOVE-RESET2D/2E: the native reset after a DRC pass faulted ADVPCB.DLL live (pcb.drc collision pass on a fresh
+    # NODEMCU_ESP12 copy; render.document drc on Bench1, on main too), so every DRC-running caller removes only.
     users = sorted(path.name for path in PLUGIN.glob("*.cs") if "ClearTransientViolations(" in path.read_text(encoding="utf-8"))
-    assert users == ["PcbActions.cs", "PcbCollisionActions.cs"], users
+    assert users == ["PcbActions.cs", "PcbCollisionActions.cs", "PcbComponentStateActions.cs", "PcbTopologyActions.cs", "RenderStyle.cs"], users
+
+
+_METHOD = re.compile(r"^    (?:internal|private|public)(?: static)?(?: partial)? [^\n;=]*\(", re.M)
+_DRC = ("RunDrc(", "DrcRows(", "CollisionPass(")
+_RESET = ("ResetViolations(", "ResetErrorMarkers(", "ResetAllErrorMarkers")
+
+
+def _methods(text: str):
+    starts = [m.start() for m in _METHOD.finditer(text)] + [len(text)]
+    return [text[a:b] for a, b in zip(starts, starts[1:])]
+
+
+def test_no_drc_running_method_dispatches_the_native_reset():
+    # The offline form of the ruling: a method that runs a DRC pass never reaches PCB:ResetAllErrorMarkers itself.
+    offenders = []
+    for path in sorted(PLUGIN.glob("*.cs")):
+        for body in _methods(path.read_text(encoding="utf-8")):
+            header = body.split("\n", 1)[0].strip()
+            if any(d in body for d in _DRC) and any(r in body for r in _RESET):
+                offenders.append(f"{path.name}: {header[:90]}")
+    assert offenders == [], offenders
+
+
+def test_native_reset_callers_run_no_drc():
+    callers = sorted(path.name for path in PLUGIN.glob("*.cs") if "PcbActions.ResetViolations(" in path.read_text(encoding="utf-8"))
+    assert callers == ["PcbAdvancedActions.cs"], callers
+    text = _read("PcbAdvancedActions.cs")
+    body = next(b for b in _methods(text) if "PcbActions.ResetViolations(" in b)
+    assert '"reset-error-markers"' in body and not any(d in body for d in _DRC)
 
 
 def test_error_marker_reset_runs_only_through_the_native_reset_path():
@@ -58,19 +88,30 @@ def test_collision_pass_clears_its_own_markers_by_removal_only():
     assert "PcbCollisionActions.CollisionPass(server, board, path" in _read("PcbActions.cs")
 
 
-def test_render_cleanup_uses_the_native_reset():
+def test_render_cleanup_removes_only_after_its_drc():
     style = _read("RenderStyle.cs")
-    cleanup = style[style.index("PcbActions.ResetViolations(client, path);") - 600:]
+    cleanup = style[style.index("PcbActions.ClearTransientViolations(path);") - 600:]
     assert "var modifiedBefore = document?.GetModified() ?? true;" in cleanup
-    assert cleanup.index("PcbActions.ResetViolations(client, path);") < cleanup.index("document!.SetModified(false);")
+    assert cleanup.index("PcbActions.ClearTransientViolations(path);") < cleanup.index("document!.SetModified(false);")
+    assert "ResetViolations(" not in style and "ResetErrorMarkers(" not in style
 
 
-def test_component_state_capture_resets_natively_before_and_after_the_drc():
+def test_component_state_capture_removes_only_before_and_after_the_drc():
     text = _read("PcbComponentStateActions.cs")
-    before = text.index("var clearedBeforeCapture = PcbActions.ResetViolations(client, nativePath);")
+    before = text.index("var clearedBeforeCapture = PcbActions.ClearTransientViolations(nativePath);")
     drc = text.index("PcbActions.RunDrc(client", before)
-    after = text.index("var clearedAfterEvidence = PcbActions.ResetViolations(client, nativePath);", drc)
+    after = text.index("var clearedAfterEvidence = PcbActions.ClearTransientViolations(nativePath);", drc)
     assert before < drc < after
+    assert "ResetViolations(" not in text and "ResetErrorMarkers(" not in text
+
+
+def test_guard_drc_rows_remove_only_and_keep_the_modified_flag():
+    text = _read("PcbTopologyActions.cs")
+    body = text[text.index("internal static RouteApplyGuard.DrcRun DrcRows("):]
+    body = body[:body.index("return new(rows, max, capped);")]
+    assert "PcbActions.ClearTransientViolations(path);" in body
+    assert body.index("GetModified()") < body.index("PcbActions.ClearTransientViolations(path);") < body.index("SetModified(")
+    assert not any(r in body for r in _RESET)
 
 
 def test_copper_apply_rollback_canary_after_the_guard_drc():
