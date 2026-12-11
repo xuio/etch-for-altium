@@ -32,7 +32,10 @@ internal static class LibraryPackageActions
             throw new ApiException(422, "INTLIB_COMPILE_FAILED", projectPath);
         using var profVerify = Prof.Span("package.verify");
         if (!File.Exists(output))
-            throw new ApiException(422, "INTLIB_OUTPUT_MISSING", output);
+        {
+            var native = NativeIntLibWritten(project, projectPath, started);
+            throw new ApiException(422, "INTLIB_OUTPUT_MISSING", OutputMissingMessage(output, native), new { output_path = output, native_output_path = native });
+        }
         var after = Fingerprint(output);
         if (before == after)
             throw new ApiException(422, "INTLIB_OUTPUT_NOT_FRESH", output);
@@ -53,6 +56,32 @@ internal static class LibraryPackageActions
             authority = "AD26 IProject.DM_Compile plus fresh IntLib SHA-256 bound to byte-exact SchLib/PcbLib source documents"
         };
     }
+    // DM_Compile writes the IntLib to the LibPkg's own output folder, not to output_path: name the file Altium actually
+    // wrote (fresh since this compile started) so the caller can retry with that path.
+    private static string? NativeIntLibWritten(EDP.IProject project, string projectPath, DateTimeOffset started) =>
+        NativeIntLibCandidates(project, projectPath)
+            .FirstOrDefault(path => File.Exists(path) && File.GetLastWriteTimeUtc(path) >= started.UtcDateTime.AddSeconds(-2));
+
+    internal static string OutputMissingMessage(string output, string? native) => native is null
+        ? $"{output} was not written and no fresh IntLib was found in the LibPkg output folder"
+        : $"{output} was not written; Altium wrote {native} (the LibPkg output path); pass that path as output_path";
+
+    internal static string[] NativeIntLibCandidates(EDP.IProject project, string projectPath)
+    {
+        var directory = Path.GetDirectoryName(projectPath) ?? "";
+        var name = Path.GetFileNameWithoutExtension(projectPath);
+        var folders = new List<string>();
+        try
+        {
+            var configured = project is RT_Workspace.IProject native ? native.DM_GetOutputPath() : null;
+            if (!string.IsNullOrWhiteSpace(configured))
+                folders.Add(Path.IsPathRooted(configured) ? configured : Path.Combine(directory, configured));
+        }
+        catch (Exception) { /* fall back to Altium's default folder below */ }
+        folders.Add(Path.Combine(directory, $"Project Outputs for {name}"));
+        return folders.Select(folder => Path.GetFullPath(Path.Combine(folder, name + ".IntLib"))).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
     private static string Fingerprint(string path) => new FileInfo(path).Length + ":" + Hash(path);
     private static string Hash(string path)
     {

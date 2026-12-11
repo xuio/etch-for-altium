@@ -19,7 +19,7 @@ Total actions: **446**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
-| `pcb.eco.describe` | `available` | no | yes | Describe Altium native comparator changes with stable IDs, decoded descriptors and preserved native report evidence. |
+| `pcb.eco.describe` | `available` | no | yes | Describe Altium native comparator changes with stable IDs, decoded descriptors and preserved native report evidence. Side file: writes Altium's comparator report to report_path (default <work root>/_eco-reports/<pcb>-<id>.txt) and returns that path as report_path. |
 
 ## design-state
 
@@ -222,7 +222,7 @@ Total actions: **446**.
 | `pcb.dfm_fix.apply` | `available` | yes | yes | Apply reviewed DFM fixes only with allow_copper_changes=true, the file hash and the plan hash; typed via/track writers, native clearance ActualCheck on the new copper before save, save/reopen re-plan (fixed findings gone, nothing new) and rollback. |
 | `pcb.dfm_fix.plan` | `available` | no | yes | Plan opt-in DFM copper fixes from the board's own rules: annular ring (grow a simple via land) and acute angle (miter a two-track corner); every fix is checked against the clearance, angle, ring and via-style rules on the planned geometry and refused when it could create a new violation, short or open. Footprint pads are reported only. |
 | `pcb.eco.plan` | `available` | no | yes | Compile and persist the complete Altium-native schematic-to-PCB difference set as a provider-bound, ELEVATED plan addressed by synchronization IDs. |
-| `pcb.eco.preview` | `available` | no | yes | Run Altium's native comparator and return stable, individually selectable ECO differences without applying them. |
+| `pcb.eco.preview` | `available` | no | yes | Run Altium's native comparator and return stable, individually selectable ECO differences without applying them. Side file: writes Altium's comparator report to report_path (default <work root>/_eco-reports/<pcb>-<id>.txt) and returns that path as report_path. |
 | `pcb.eco_from_schematic` | `available` | yes | **release only** | Apply an exact approved native ECO plan; Altium's typed Difference.CreateECO and silent ChangeManager execution path with no UI automation, one project-pair journal, compile/reinspection, empty-second-plan proof and all-resource rollback. |
 | `pcb.footprints_update.apply` | `available` | yes | yes | Reload exactly the planned footprints from the PcbLib (placement and pad nets kept), save, reopen and re-plan to empty; unrelated objects checked identical; rollback on failure. |
 | `pcb.footprints_update.plan` | `available` | no | yes | Update From PCB Libraries plan: per placed footprint, the pad/primitive/3D-body differences against a PcbLib footprint of the same name. |

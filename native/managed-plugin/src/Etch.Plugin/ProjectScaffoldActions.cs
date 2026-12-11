@@ -824,10 +824,21 @@ internal static class ProjectScaffoldActions
         _ => throw new ApiException(400, "UNSUPPORTED_IO_TYPE", name)
     };
 
+    // vertices_mm / vertices are client-side keys: the client converts them to vertices_nm only when desired.schema is
+    // org.etch.project-scaffold. Say so instead of a bare id when mm keys arrive here unconverted.
+    internal static string OutlineRequiredMessage(JsonElement document)
+    {
+        var id = Required(document, "id");
+        var mmKey = new[] { "vertices_mm", "vertices" }.FirstOrDefault(key => document.TryGetProperty(key, out _));
+        return mmKey is null
+            ? id
+            : $"{id}: {mmKey} is not converted to vertices_nm; set desired.schema to \"org.etch.project-scaffold\" (the client converts mm keys then) or pass vertices_nm";
+    }
+
     private static JsonElement RequireBoardVertices(JsonElement document)
     {
         if (!document.TryGetProperty("vertices_nm", out var vertices) || vertices.ValueKind != JsonValueKind.Array || vertices.GetArrayLength() < 4)
-            throw new ApiException(400, "PCB_OUTLINE_REQUIRED", Required(document, "id"));
+            throw new ApiException(400, "PCB_OUTLINE_REQUIRED", OutlineRequiredMessage(document));
         foreach (var point in vertices.EnumerateArray())
             if (point.ValueKind != JsonValueKind.Array || point.GetArrayLength() != 2 || point.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out _)))
                 throw new ApiException(400, "PCB_OUTLINE_INVALID", Required(document, "id"));
