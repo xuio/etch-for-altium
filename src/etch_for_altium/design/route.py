@@ -20,6 +20,8 @@ moves every route anchored to it, and emits ``{"resources": [copper IR net resou
 and ``etch copper check``. Widths come from the width rule rows (net row, preferred) or the route default."""
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from typing import Any, Iterable
 
@@ -35,6 +37,10 @@ MODES = ("walkaround", "shove")  # resolver mode per path / net (ROUTE-DSL1D-A, 
 PUSH_LIMIT_NM = 1_000_000  # the farthest a shove moves a push=True via (ROUTE-DSL1D-A)
 # shove limits (ROUTE-DSL1D-B, owner H200 c): over any of them the head falls back to walkaround and says why
 SHOVE_LIMITS = {"max_routes": 4, "max_displacement": 5_000_000, "max_depth": 1}
+MAX_DEPTH = 8  # the deepest shove chain shove_limits may ask for (ROUTE-DSL1D-C)
+# springback (ROUTE-DSL1D-C): a displaced leg keeps its original points and re-solves only the span the head blocks,
+# padded by SPRING_PAD_NM on each side, sampled every SPRING_PIECE_NM
+SPRING_PIECE_NM, SPRING_PAD_NM = 250_000, 1_000_000
 NM = 1_000_000
 
 
@@ -274,12 +280,58 @@ def _shove_limits(given: dict[str, Any] | None) -> dict[str, int]:
             out[key] = value
         elif key == "max_displacement":
             out[key] = length(value, "max_displacement")
-        elif key == "max_depth" and value == 1:
-            out[key] = 1
+        elif key == "max_depth" and isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_DEPTH:
+            out[key] = value
         else:
             raise DesignError("ROUTE_SHOVE_LIMIT", f"shove_limits {key}={value!r}: max_routes (int >= 0), "
-                              f"max_displacement (a length) or max_depth (1: deeper propagation is not built)")
+                              f"max_displacement (a length) or max_depth (int 1..{MAX_DEPTH})")
     return out
+
+
+class _DrcFail(Exception):
+    """The offline DRC subset found violations in a shove's result (ROUTE-DSL1D-C)."""
+
+
+def _pieces(pts: list[tuple[int, int]], piece: int) -> list[tuple[int, int]]:
+    out = [tuple(pts[0])]
+    for a, b in zip(pts, pts[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        k = max(1, int(max(abs(dx), abs(dy)) // piece))
+        out += [(a[0] + round(dx * i / k), a[1] + round(dy * i / k)) for i in range(1, k)] + [tuple(b)]
+    return out
+
+
+def _simplify(pts: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Drop repeated points and points on the line of their neighbours (within 2 nm)."""
+    out: list[tuple[int, int]] = []
+    for q in pts:
+        q = tuple(q)
+        if out and out[-1] == q:
+            continue
+        if len(out) >= 2:
+            (ax, ay), (bx, by) = out[-2], out[-1]
+            cross = (bx - ax) * (q[1] - ay) - (by - ay) * (q[0] - ax)
+            dot = (bx - ax) * (q[0] - bx) + (by - ay) * (q[1] - by)
+            if dot >= 0 and abs(cross) <= 2 * math.dist((ax, ay), q):
+                out[-1] = q
+                continue
+        out.append(q)
+    return out
+
+
+def _spring(field: Any, orig: list[tuple[int, int]], solve: Any, *, net: str, layer: str, width: int,
+            skip: Any = None) -> list[tuple[int, int]] | None:
+    """Springback: ``orig`` where the field allows, a re-solve (``solve(a, b)``) only over the blocked span padded by
+    SPRING_PAD_NM; None when the whole leg is blocked (the caller re-solves it end to end)."""
+    pts = _pieces(orig, SPRING_PIECE_NM)
+    bad = [i for i in range(len(pts) - 1) if field.blocker(pts[i], pts[i + 1], net, layer, width / 2, skip)]
+    if not bad:
+        return [tuple(p) for p in orig]
+    k = max(1, SPRING_PAD_NM // SPRING_PIECE_NM)
+    i0, i1 = max(0, bad[0] - k), min(len(pts) - 1, bad[-1] + 1 + k)
+    if i0 == 0 and i1 == len(pts) - 1:
+        return None
+    return _simplify(pts[:i0] + [tuple(q) for q in solve(pts[i0], pts[i1])] + pts[i1 + 1:])
 
 
 class _OverLimit(Exception):
@@ -334,6 +386,19 @@ def _widths(rules: dict[str, Any] | None) -> dict[str, int]:
         r = dict(zip(cols, row))
         if r.get("layer", "*") == "*" and isinstance(r.get("preferred"), (int, float)):
             out[r["net"]] = round(r["preferred"] * NM)
+    return out
+
+
+def _width_bounds(rules: dict[str, Any] | None) -> dict[str, tuple[Any, Any]]:
+    """``{net: (min_nm | None, max_nm | None)}`` of the all-layer width rule rows (the offline DRC subset)."""
+    block = (rules or {}).get("width") or {}
+    cols = block.get("columns") or []
+    out = {}
+    for row in block.get("rows") or []:
+        r = dict(zip(cols, row))
+        if r.get("layer", "*") == "*":
+            out[r["net"]] = tuple(round(r[k] * NM) if isinstance(r.get(k), (int, float)) else None
+                                  for k in ("min", "max"))
     return out
 
 
@@ -436,13 +501,14 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         raise DesignError("ROUTE_LOCK_MODE", "frozen / relock need compile_routes(..., lock=<name>.routes.lock.json)")
     if rules is None and context is not None:
         rules = context.get("rules")
-    widths = _widths(rules)
+    widths, bounds = _widths(rules), _width_bounds(rules)
     field = None
     if any(op[0] == "auto" for p in routes.paths for op in p.ops):
         if context is None:
             raise DesignError("ROUTE_SOLVE_CONTEXT", "auto() legs need compile_routes(..., context=<pcb.routing.context "
                               "reply>) for the obstacles and clearances")
-        from .resolve import Field, member_items, solve_leg
+        from . import resolve
+        from .resolve import Field, member_items
         solved_nets = sorted({p.net for p in routes.paths if any(op[0] == "auto" for op in p.ops)})
         field = Field(context, copper, notes, replaced=solved_nets)
         step, reach = length(grid, "grid"), length(margin, "margin")
@@ -464,10 +530,14 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         nths.append(ordinal.get(p.net, 0)); ordinal[p.net] = nths[-1] + 1
     path_out: list[list[dict[str, Any]]] = []
     via_at: list[dict[int, tuple[int, int]]] = []  # path -> {via op index: point}
+    leg_at: list[dict[int, list[tuple[int, int]]]] = []  # path -> {leg no: solved points} (springback originals)
+    sprung: set[int] = set()  # paths whose last run kept part of an original leg (springback)
 
     def run(n: int, skip: Any = None, moves: dict[int, tuple[int, int]] | None = None, tag: str = "",
-            shoved_by: str | None = None) -> list[dict[str, Any]]:
+            shoved_by: str | None = None, spring: dict[int, list[tuple[int, int]]] | None = None) -> list[dict[str, Any]]:
         p = routes.paths[n]
+        legs_out: dict[int, list[tuple[int, int]]] = {}
+        sprung.discard(n)
         where = f"{p.net} path {n}"
         style = p.style or routes.style
         width = widths.get(p.net, routes.width)
@@ -499,15 +569,25 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                 for k, anchor in enumerate(op[1]):
                     last = k == len(op[1]) - 1
                     tgt = moves[i + 1] if last and moves and i + 1 in moves else anchor.resolve(ctx)
-                    solve = (lambda _a=cur, _b=tgt, _l=layer, _w=width, _n=p.net: solve_leg(
+                    solve = (lambda _a=cur, _b=tgt, _l=layer, _w=width, _n=p.net: resolve.solve_leg(
                         field, _a, _b, net=_n, layer=_l, width=_w, step=step, margin=reach, skip=skip))
+                    orig = (spring or {}).get(leg_no)
+                    if orig and tuple(orig[0]) == tuple(cur) and tuple(orig[-1]) == tuple(tgt):
+                        solve = (lambda _o=orig, _full=solve, _l=layer, _w=width, _n=p.net, _num=leg_no: _sprung(
+                            n, _num, _spring(field, _o, lambda a, b: resolve.solve_leg(
+                                field, a, b, net=_n, layer=_l, width=_w, step=step, margin=reach, skip=skip),
+                                net=_n, layer=_l, width=_w, skip=skip), _full))
                     if locker is None:
                         pts = solve()
                     else:
                         key = f"{p.net}#{nth}.{leg_no}>{anchor_desc(anchor)}{tag}"
                         fp = field.fingerprint(cur, tgt, net=p.net, layer=layer, width=width, step=step, margin=reach,
                                                skip=skip)
+                        if orig:  # a springback leg also depends on the original it keeps
+                            fp = "sha256:" + hashlib.sha256(f"{fp}|{json.dumps([list(q) for q in orig])}".encode()
+                                                            ).hexdigest()
                         pts = locker.leg(key, fp, solve, net=p.net, layer=layer, width=width, shoved_by=shoved_by)
+                    legs_out[leg_no] = [tuple(q) for q in pts]
                     leg_no += 1
                     run_ += pts[1:]; cur = tgt; solved = True
                     if not last:  # a pinned waypoint: the path passes through it, sharp
@@ -530,10 +610,16 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
                 layer = op[2] or (vs.span[1] if layer == vs.span[0] else vs.span[0])
         out += _flush(run_, layer, width, style, routes.arc_radius, where, notes, verify if solved else None)
         if len(via_at) > n:
-            via_at[n] = vias
+            via_at[n], leg_at[n] = vias, legs_out
         else:
-            via_at.append(vias)
+            via_at.append(vias); leg_at.append(legs_out)
         return out
+
+    def _sprung(n: int, num: int, pts: list[tuple[int, int]] | None, full: Any) -> list[tuple[int, int]]:
+        if pts is None:
+            return full()
+        sprung.add(n)
+        return pts
 
     def items_of(n: int, out: list[dict[str, Any]]) -> list[dict[str, Any]]:
         push_pts = {via_at[n][i] for i in pushable[n] if i in via_at[n]}
