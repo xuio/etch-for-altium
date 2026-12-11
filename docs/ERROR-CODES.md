@@ -210,7 +210,11 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `ROUTER_NO_EFFECT` | no | none: the router command changed no copper (already glossed/retraced, or nothing routable); the board was rolled back unchanged, so do not repeat the same call |
 | `ROUTE_DIRECTION` | no | none: go() takes a direction word (see the route DSL DIRECTIONS) or integer degrees; fix the route source |
+| `ROUTE_SOLVE_BLOCKED` | no | none: an auto() anchor or waypoint sits inside an obstacle plus clearance; move it |
+| `ROUTE_SOLVE_CONTEXT` | no | none: auto() legs need compile_routes(..., context=<pcb.routing.context reply>) |
+| `ROUTE_SOLVE_LIMIT` | no | none: the resolver search budget ran out; add a waypoint or a smaller margin |
 | `ROUTE_STYLE` | no | none: route style must be one of the route DSL STYLES; fix the route source |
+| `ROUTE_UNSOLVABLE` | no | none: no same-layer path around the named obstacle; the resolver adds no vias or layers: add a waypoint or a via, or move parts |
 | `RULES_EXPORT_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `RULES_FILE_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `RULE_SCOPE_BOARD_UNIT_UNKNOWN` | no | `etch_describe name={name}` / `etch describe {name}` |

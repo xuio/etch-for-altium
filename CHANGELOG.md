@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Route DSL resolver: `Path.auto(anchor, through=[...])` solves a leg by walking around obstacles and hugging
+  them (pads, keepouts, existing copper, earlier paths, declared vias, inflated by clearance + half width). It is
+  deterministic, uses 45-degree segments with arc corners, and adds no vias or layers. New errors
+  ROUTE_UNSOLVABLE, ROUTE_SOLVE_BLOCKED, ROUTE_SOLVE_LIMIT, ROUTE_SOLVE_CONTEXT. Bench1: 17/18 nets, 0 new
+  shorts/clearance rows. See docs/ROUTE-DSL.md.
 - `etch copper fanout` / `etch_copper_fanout` (SITE-1): offline fanout sites for one part and side(s) as copper IR:
   dog-bone (leaded/SOIC/QFP), alternate escape (fine pitch: 2-4 staggered in-line via rows, each stub at its own
   net-class width, wide pins in row 0, 45 degree legs joined by arcs, H197; side pitch from distinct SMD pad positions) and an exposed-pad via array (tented bottom by default). Every stub and via is judged by the copper check;
