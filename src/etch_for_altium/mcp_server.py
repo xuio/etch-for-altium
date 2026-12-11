@@ -17,7 +17,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
+from . import __version__, etch_actions, etch_board, etch_board_place, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
 from . import etch_async, etch_errors, etch_lengths, etch_mcp_catalog, etch_mcp_cli_schema, etch_naming, etch_paging, etch_platform, etch_schemas
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
@@ -153,9 +153,12 @@ DAILY_TOOLS = [
         "impedance profiles, drill pairs) as <PcbDoc stem>.board-setup.json beside the PcbDoc. mode=pull writes the file; "
         "mode=apply compares it with the board and writes only changed sections through the typed writers (rules missing "
         "from the file are removed; classes/profiles are only upserted), then pulls the PcbDoc back. dry_run lists the "
-        "changes. A host .PrjPcb (C:\\...) is used in place: file defaults to the cwd, nothing is pulled back." + _LOCAL_PATHS),
-     "inputSchema": _schema({"mode": {"enum": ["pull", "apply"]}, "project": {"description": "Local or host .PrjPcb"},
-                             "pcb": {}, "file": {}, "dry_run": {}},
+        "changes. A host .PrjPcb (C:\\...) is used in place: file defaults to the cwd, nothing is pulled back. "
+        "mode=place (like `etch board place`) writes a compiled Board's placement (placement: <board>.placement.json) "
+        "and rooms (rooms: <board>.rooms.json): pull, bind (parts in place and equal rooms drop out), design.pcb.plan, "
+        "then design.pcb.apply unless dry_run." + _LOCAL_PATHS),
+     "inputSchema": _schema({"mode": {"enum": ["pull", "apply", "place"]}, "project": {"description": "Local or host .PrjPcb"},
+                             "pcb": {}, "file": {}, "placement": {}, "rooms": {}, "dry_run": {}},
                             ["mode", "project"])},
     {"name": "etch_mcad", "description": (
         "Like `etch mcad export|import`: the Altium side of the enclosure loop through a neutral exchange file "
@@ -1226,6 +1229,13 @@ def _daily_board(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, 
     project = arguments["project"]
     etch_ops.require_resolvable(project)
     setup = Path(arguments["file"]).expanduser() if arguments.get("file") else None
+    if arguments["mode"] == "place":
+        def _path(key: str) -> Path | None:
+            return Path(arguments[key]).expanduser() if arguments.get(key) else None
+        summary = etch_board_place.run(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"),
+                                       placement=_path("placement"), rooms=_path("rooms"),
+                                       dry_run=bool(arguments.get("dry_run")), log=log)
+        return {**summary, "lines": etch_board_place.format_place(summary), "exit_code": 0}
     if arguments["mode"] == "pull":
         return {**etch_board.pull(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"), out=setup), "exit_code": 0}
     summary = etch_board.apply(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"), setup=setup,

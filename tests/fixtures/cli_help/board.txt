@@ -7,6 +7,7 @@ positional arguments:
     pull      Write <PcbDoc>.board-setup.json beside the PcbDoc
     apply     Apply the edited file: only changed sections are written, then the PcbDoc is pulled
               back
+    place     Write a compiled Board's placement/rooms: pull, bind, plan, apply
 
 options:
   -h, --help  show this help message and exit

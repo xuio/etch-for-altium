@@ -2,7 +2,11 @@
 
 The edited collections go through the normal design.pcb.plan / design.pcb.apply path (one room writer: approval,
 backup, rollback, receipt, close/reopen readback, second-plan no-op). This module only writes the computed room
-shapes, mints new room and component-class resources the way the native mirror names them, and marks them managed."""
+shapes, mints new room and component-class resources the way the native mirror names them, and marks them managed.
+
+A declared room file (``<board>.rooms.json`` from a compiled Board's ``rooms()``: creates only) is bound against the
+pulled bundle first (:func:`bind_rooms`): create when absent, update when the shape or members differ, nothing when
+equal, so a second run after apply has no edits."""
 from __future__ import annotations
 
 import copy
@@ -155,6 +159,65 @@ def apply_room_plan(collections: dict[str, list[dict[str, Any]]], plan: dict[str
     if plan.get("moves"):
         touched["components"] = _move_members(collections, plan["moves"])
     return touched
+
+
+# Room fields the room writer sets only at create; a declared value that differs from the pulled room is refused
+# (remove the room in the board first) rather than silently kept.
+CREATE_ONLY_FIELDS = ("constraint_layer_id", "constraint_layer_name", "confinement_style", "lock_components", "enabled")
+
+
+def bind_rooms(collections: dict[str, list[dict[str, Any]]], declared: dict[str, Any]) -> dict[str, Any]:
+    """A declared room file -> a planned pcb.room.plan result for :func:`apply_room_plan` (``collections`` is only
+    read). A component class is created when absent and updated by add/remove deltas when its members differ; a room
+    is created when absent and updated when its shape differs. Equal ones are dropped; nothing left is status
+    ``no-change``. Refuses a foreign or unplanned file, a member designator not in the pulled board, a room bound to
+    another class on the board and a create-only field (layer, confinement, lock, enabled) that differs."""
+    if declared.get("schema") != PLAN_SCHEMA:
+        raise ValueError("not a declared room file (schema org.etch.pcb-room-plan)")
+    if declared.get("status") != "planned":
+        raise ValueError(f"room file status is {declared.get('status')!r}; expected 'planned' (a compiled Board's rooms)")
+    rooms = collections.get("rooms", [])
+    classes = collections.get("classes", [])
+    components = {row["spec"].get("designator"): row for row in collections.get("components", [])}
+    designators = {row["address"]: designator for designator, row in components.items()}
+    class_edits: list[dict[str, Any]] = []
+    for edit in declared.get("component_classes", []):
+        if edit.get("action", "create") != "create":
+            raise ValueError(f"component class {edit['name']!r}: a declared room file only lists classes to create")
+        missing = [designator for designator in edit["members"] if designator not in components]
+        if missing:
+            raise ValueError(f"component class {edit['name']!r}: members not in the pulled board: {missing}")
+        existing = _by_name(classes, edit["name"], "component")
+        if not existing:
+            class_edits.append({"action": "create", "name": edit["name"], "members": list(edit["members"])})
+            continue
+        have = {designators[address] for address in _single_class(classes, edit["name"])["spec"].get("member_addresses", [])
+                if address in designators}     # stale members without a component resource are left as they are
+        add, remove = sorted(set(edit["members"]) - have), sorted(have - set(edit["members"]))
+        if add or remove:
+            class_edits.append({"action": "update", "name": edit["name"], "add": add, "remove": remove})
+    room_edits: list[dict[str, Any]] = []
+    for edit in declared.get("rooms", []):
+        if edit.get("action", "create") != "create":
+            raise ValueError(f"room {edit['name']!r}: a declared room file only lists rooms to create")
+        matches = _by_name(rooms, edit["name"])
+        if not matches:
+            room_edits.append(copy.deepcopy(edit))
+            continue
+        if len(matches) != 1:
+            raise ValueError(f"room {edit['name']!r} is ambiguous in the pulled board")
+        spec = matches[0]["spec"]
+        bound = next((row["spec"].get("name") for row in classes if row["address"] == spec.get("component_class_address")), None)
+        if str(bound or "").lower() != edit["component_class"].lower():
+            raise ValueError(f"room {edit['name']!r} is bound to class {bound!r} on the board, not {edit['component_class']!r}")
+        differ = [field for field in CREATE_ONLY_FIELDS if field in spec and spec[field] != edit[field]]
+        if differ:
+            raise ValueError(f"room {edit['name']!r}: {', '.join(differ)} differ from the board and are set only at create; "
+                             "remove the room on the board first")
+        if any(spec.get(field) != edit[field] for field in SHAPE_FIELDS):
+            room_edits.append({**copy.deepcopy(edit), "action": "update"})
+    return {"schema": PLAN_SCHEMA, "status": "planned" if class_edits or room_edits else "no-change",
+            "rooms": room_edits, "component_classes": class_edits}
 
 
 def _single_class(classes: list[dict[str, Any]], name: str) -> dict[str, Any]:

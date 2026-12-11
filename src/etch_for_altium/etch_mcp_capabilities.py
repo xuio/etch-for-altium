@@ -1475,6 +1475,10 @@ VERBS: dict[str, dict] = {
     'board apply': _d('write-design', {
         "dry_run": "value", "file": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "pcb": "value", "project": "input-path",
     }),
+    'board place': _d('write-design', {
+        "dry_run": "value", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "pcb": "value",
+        "placement": "input-path", "project": "input-path", "rooms": "input-path",
+    }),
     'mcad export': _d('write-design', {
         "no_step": "value", "out": "output-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "pcb": "value", "project": "input-path",
         "vias": "value",
@@ -1817,7 +1821,8 @@ TOOLS: dict[str, dict] = {
         "force": "restricted-flag", "older_than_days": "value", "yes": "value",
     }, restricted='clean-force'),
     'etch_board': _d('write-design', {
-        "dry_run": "value", "file": "output-path", "mode": "value", "pcb": "value", "project": "input-path",
+        "dry_run": "value", "file": "output-path", "mode": "value", "pcb": "value", "placement": "input-path",
+        "project": "input-path", "rooms": "input-path",
     }),
     'etch_mcad': _d('write-design', {
         "dry_run": "value", "exchange": "input-path", "mode": "value", "only": "value", "out": "output-path",

@@ -270,7 +270,7 @@ METAVARS: dict[str, str] = {
     "release apply desired_positional": "DESIRED", "evidence check path": "DOCUMENT", "ipc inputs": "CSV", "job id": "JOB_ID", "describe action": "ACTION",
     "call action": "ACTION", "actions filter": "FILTER", "model library": "LIBRARY", "model footprint": "FOOTPRINT",
     "project project": "PROJECT", "sheets items": "ITEM", "settings get keys": "KEY", "settings set assignments": "KEY=VALUE",
-    "board pull project": "PROJECT", "board apply project": "PROJECT", "mcad export project": "PROJECT",
+    "board pull project": "PROJECT", "board apply project": "PROJECT", "board place project": "PROJECT", "mcad export project": "PROJECT",
     "mcad import project": "PROJECT", "mcad import exchange": "EXCHANGE_JSON",
 }
 

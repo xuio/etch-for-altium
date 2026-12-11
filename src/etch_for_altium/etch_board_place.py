@@ -1,0 +1,165 @@
+"""``etch board place``: a compiled Board's declared placement and rooms written to a PcbDoc.
+
+Inputs are the files a compiled design emits beside the board (``<board>.placement.json``, status ``declared``;
+``<board>.rooms.json``, the pcb.room.plan form with creates only). The verb pulls the board (design.pcb.pull),
+binds the files against it offline (:func:`placement_moves.bind_declared`, :func:`room_edits.bind_rooms`: parts
+already in place, equal rooms and classes drop out), writes the edits into the pulled collections and plans them
+with design.pcb.plan. Without ``--dry-run`` it applies the plan by its ``plan_id`` (design.pcb.apply: approval
+policy, backup, rollback, receipt, convergence readback). A second run after apply binds to nothing and makes no
+plan call.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import ntpath
+import time
+from pathlib import Path
+from typing import Any, Callable, Protocol
+
+from .placement_moves import apply_placement_moves, bind_declared
+from .room_edits import apply_room_plan, bind_rooms
+
+
+class Host(Protocol):
+    def pull(self, native_pcb: str) -> dict[str, list[dict[str, Any]]]: ...
+    def plan(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]]) -> dict[str, Any]: ...
+    def apply(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]], planned: dict[str, Any]) -> dict[str, Any]: ...
+
+
+def _load(path: Path | None) -> dict[str, Any] | None:
+    return None if path is None else json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: Path | None = None,
+          dry_run: bool = False, log: Callable[[str], None] = lambda _line: None) -> dict[str, Any]:
+    """Pull, bind, plan and (unless ``dry_run``) apply. Returns the summary :func:`format_place` prints."""
+    if placement is None and rooms is None:
+        raise ValueError("etch board place needs --placement and/or --rooms (the files a compiled Board emits)")
+    declared_moves, declared_rooms = _load(placement), _load(rooms)
+    collections = host.pull(native_pcb)
+    summary: dict[str, Any] = {"pcb": native_pcb, "dry_run": dry_run, "moves": [],
+                               "rooms": {"create": [], "update": []}, "classes": {"create": [], "update": []},
+                               "plan": None, "applied": False}
+    desired = copy.deepcopy(collections)
+    if declared_moves is not None:
+        bound = bind_declared(collections, declared_moves)
+        if bound["moves"]:
+            summary["moves"] = apply_placement_moves(desired, bound)
+    if declared_rooms is not None:
+        bound = bind_rooms(collections, declared_rooms)
+        if bound["status"] == "planned":
+            apply_room_plan(desired, bound)
+            for key, edits in (("rooms", bound["rooms"]), ("classes", bound["component_classes"])):
+                for edit in edits:
+                    summary[key][edit["action"]].append(edit["name"])
+    if not (summary["moves"] or any(summary[key][action] for key in ("rooms", "classes") for action in ("create", "update"))):
+        log("placement and rooms already match")
+        return summary
+    summary["plan"] = host.plan(native_pcb, desired)
+    log(f"planned: {summary['plan'].get('plan_id', summary['plan'].get('plan_hash'))}")
+    if dry_run:
+        return summary
+    summary["receipt"] = host.apply(native_pcb, desired, summary["plan"])
+    summary["applied"] = True
+    return summary
+
+
+def _n(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def format_place(summary: dict[str, Any]) -> list[str]:
+    parts = [_n(len(summary["moves"]), "move")] if summary["moves"] else []
+    for key, word in (("rooms", "room"), ("classes", "class")):
+        for action, verb in (("create", "created"), ("update", "updated")):
+            names = summary[key][action]
+            if names:
+                parts.append(f"{_n(len(names), word).replace('classs', 'classes')} {verb}")
+    if not parts:
+        return ["placement and rooms already match"]
+    lines = [("would change: " if summary["dry_run"] else "changed: ") + ", ".join(parts)]
+    if summary["moves"]:
+        lines.append("moved: " + ", ".join(summary["moves"]))
+    plan = summary.get("plan") or {}
+    if plan.get("plan_id"):
+        lines.append(f"plan: {plan['plan_id']}" + ("" if summary["applied"] else " (apply with `etch board place` "
+                                                     "without --dry-run)"))
+    return lines
+
+
+class BridgeHost:
+    """The real host: a full design.pcb.pull into a fresh host folder (mirrored into the client state folder in
+    remote mode), the desired root built beside it with the pulled manifest's binding (uploaded in remote mode),
+    design.pcb.plan, then design.pcb.apply by plan_id."""
+
+    def __init__(self, bridge: Any, settings: Any):
+        self.bridge, self.settings = bridge, settings
+        self.root: Path | None = None
+        self.host_root: str | None = None
+
+    def _remote(self) -> bool:
+        from . import etch_daily
+        return not etch_daily._is_local(self.settings)
+
+    def pull(self, native_pcb: str) -> dict[str, list[dict[str, Any]]]:
+        from . import design_sparse, etch_daily
+        stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
+        stem = ntpath.splitext(ntpath.basename(native_pcb))[0]
+        self.host_root = ntpath.join(ntpath.dirname(native_pcb), "_etch-place", f"{stem}.{stamp}.pull")
+        self.bridge.call("design.pcb.pull", {"path": native_pcb, "output_directory": self.host_root})
+        if self._remote():
+            key = hashlib.sha1(self.host_root.encode("utf-8")).hexdigest()[:16]
+            self.root = Path(self.settings.state_dir) / "pcb-roots" / key
+            design_sparse.mirror(etch_daily.Stager(self.bridge, self.settings), self.host_root, self.root)
+        else:
+            self.root = Path(self.host_root)
+        return design_sparse._collections(self.root)
+
+    def plan(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+        from . import design_sparse, etch_daily
+        from .design_merkle import build_bundle, read_root_document
+        from .etch_board import _result
+        assert self.root is not None and self.host_root is not None, "pull first"
+        manifest_path = self.root / "manifest.json"
+        manifest = json.loads(manifest_path.read_bytes())
+        source = {key: manifest[key] for key in ("document_kind", "document_id", "native", "policy_hash")}
+        source["collections"] = collections
+        source["loss_report"] = read_root_document(manifest_path, self.root, "loss")
+        source["assets"] = read_root_document(manifest_path, self.root, "assets")
+        local = self.root.with_name(self.root.name + ".desired")
+        if local.exists():
+            import shutil
+            shutil.rmtree(local)
+        built = build_bundle(source, local)["manifest"]
+        desired = self.host_root.removesuffix(".pull") + ".desired"
+        if self._remote():
+            design_sparse.upload_root(etch_daily.Stager(self.bridge, self.settings), local, desired)
+        else:
+            desired = str(local)
+        reply = _result(self.bridge.call("design.pcb.plan", {"path": native_pcb, "desired_bundle_path": desired}))
+        summary = reply.get("plan_summary") or {}
+        return {"plan_id": reply.get("plan_id"), "plan_hash": summary.get("plan_hash") or reply.get("plan_hash"),
+                "operations": summary.get("operations"), "blockers": summary.get("blockers"),
+                "desired_bundle_path": desired, "content_hash": built.get("content_hash")}
+
+    def apply(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]], planned: dict[str, Any]) -> dict[str, Any]:
+        from .etch_board import _result
+        if not planned.get("plan_id"):
+            raise ValueError("design.pcb.plan returned no plan_id; apply it with `etch apply` from the plan reply")
+        reply = _result(self.bridge.call("design.pcb.apply", {"plan_id": planned["plan_id"]}))
+        return {key: reply.get(key) for key in ("receipt_path", "status", "plan_binding") if key in reply}
+
+
+def run(bridge: Any, stager: Any, project: str, *, pcb: str | None = None, placement: Path | None = None,
+        rooms: Path | None = None, dry_run: bool = False, log: Callable[[str], None] = lambda _line: None) -> dict[str, Any]:
+    """CLI/MCP entry: the same project resolver as ``etch board apply`` (local .PrjPcb staged and pulled back after
+    apply; a host .PrjPcb used in place)."""
+    from . import etch_board, etch_daily
+    local_pcb, _native_project, native_pcb = etch_board._resolve(bridge, stager, project, pcb)
+    summary = place(BridgeHost(bridge, stager.settings), native_pcb, placement=placement, rooms=rooms,
+                    dry_run=dry_run, log=log)
+    if summary["applied"] and local_pcb is not None:
+        summary["pulled"] = etch_daily.pull_project(stager, Path(project))
+    return summary

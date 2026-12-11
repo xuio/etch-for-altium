@@ -312,8 +312,9 @@ keeps these figures within 10 % of the measured size):
   etch's settings (`%ProgramData%\Etch`, the etch config folder, `~/.ssh`,
   `~/.config`, Windows); then set `ETCH_MCP_ROOTS`. Those protected folders are
   refused even inside `allowedRoots` or `ETCH_MCP_ROOTS`. Path parameters
-  include every verb option typed as a path, the islands `rules` file and
-  `etch_project_complete board`.
+  include every verb option typed as a path, the islands `rules` file,
+  `etch_project_complete board` and `etch_board` `placement`/`rooms`
+  (`mode=place`, the MCP twin of `etch board place`).
 - Only the listed tools can be called directly; in the hybrid profile every
   other name goes through `etch_exec`, with the same checks.
 

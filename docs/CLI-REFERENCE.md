@@ -150,6 +150,7 @@ etch diff path/to/project.PrjPcb [--from HEAD~3] [--to HEAD]   # semantic diff b
 etch diff path/to/project.PrjPcb --against copy/project.PrjPcb --review review/   # two projects, plus one review artifact (HTML + JSON + Altium renders)
 etch board pull path/to/project.PrjPcb                 # <PcbDoc>.board-setup.json: stackup, rules, classes, impedance, drill pairs
 etch board apply path/to/project.PrjPcb [--dry-run]    # write only the sections you changed, then pull the PcbDoc back
+etch board place path/to/project.PrjPcb --placement b.placement.json --rooms b.rooms.json [--dry-run]   # a compiled Board's placement + rooms
 etch mcad export path/to/project.PrjPcb                # enclosure loop: <PcbDoc>.mcad.json + board STEP (holes) for the mechanical tool
 etch mcad import path/to/project.PrjPcb from-mcad.json [--only holes] [--dry-run]   # outline/cutouts/mounting holes/keepouts back in
 etch sheets plan|apply book.json --project boards/main/Main.PrjPcb --library L.SchLib --library-hashes H.json [--template T.SchDoc]
@@ -824,6 +825,20 @@ native creation covers schematic harness connectivity and graphics.
   PcbDoc path (without it the one PcbDoc the project lists is used), and `--file` defaults to
   `<PcbDoc stem>.board-setup.json` in the current directory, e.g.
   `etch board apply 'C:\Etch\work\B1\B1.PrjPcb' --file ir/B1.board.json`.
+- **`etch board place`** writes the placement and rooms of a compiled Board (`Place(...)`, `Room(...)`,
+  see [docs/ECAD-IR.md](ECAD-IR.md)): `--placement <board>.placement.json` (status `declared`) and/or
+  `--rooms <board>.rooms.json`, as `etch design compile` emits them. etch pulls the PcbDoc (`design.pcb.pull`
+  into a fresh `<PcbDoc dir>\_etch-place\<stem>.<utc>.pull` folder), binds the declared files to the pulled
+  board, plans with `design.pcb.plan` and, without `--dry-run`, applies that plan by `plan_id`
+  (`design.pcb.apply`). Binding fills each move's `from` with the pulled position, rotation and side; a part
+  already at its target (rotation compared modulo a full turn) drops out. A designator the board lacks, one
+  that matches twice, one moved twice or a side other than `top`/`bottom` is refused. Rooms bind to create
+  or shape update, their component classes to create or add/remove members; an unknown member, a room bound
+  to another class or a create-only field that differs from the board (layer, confinement, lock, enabled) is refused.
+  When nothing differs the command prints `placement and rooms already match` and writes nothing. Project
+  handling is that of `etch board apply`: a local `.PrjPcb` is staged and pulled back after an apply, a host
+  `.PrjPcb` (`C:\...`) is used in place. MCP: `etch_board` `mode=place` with `placement` and `rooms`.
+  For example `etch board place B1.PrjPcb --placement ir/B1.placement.json --rooms ir/B1.rooms.json --dry-run`.
 - **`etch mcad export|import`** is the Altium side of the enclosure loop; the mechanical CAD side is a
   separate tool. The contract is [docs/MCAD-EXCHANGE.md](MCAD-EXCHANGE.md): mm from the
   board origin; outline with arcs, board cutouts, holes, component placement/height/footprint

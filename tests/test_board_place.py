@@ -1,0 +1,210 @@
+"""IR-4C: a declared placement / room file (compiled from a Board's placement() / rooms()) bound against a pulled
+PcbDoc bundle offline, and `etch board place` (pull -> bind -> design.pcb.plan, apply unless --dry-run)."""
+import copy
+import json
+
+import pytest
+
+from etch_for_altium import etch_board_place
+from etch_for_altium.placement_moves import PLAN_SCHEMA, apply_placement_moves, bind_declared
+from etch_for_altium.room_edits import PLAN_SCHEMA as ROOM_SCHEMA, apply_room_plan, bind_rooms
+
+MM = 1_000_000
+DEG = 1_000_000
+
+
+def resource(address, kind, spec):
+    return {"schema": "org.etch.pcb-resource", "version": 2, "address": address, "resource_type": kind,
+            "ownership": "observed", "spec": spec, "altium": {"properties": {}}}
+
+
+def component(designator, x, y, rotation=0, side="top"):
+    return resource(f"pcb/component/{designator.lower()}", "component",
+                    {"designator": designator, "at_nm": [x, y], "rotation_udeg": rotation, "side": side})
+
+
+def bundle():
+    cls = resource("pcb/class/a", "class", {"name": "PWR", "class_kind": "component",
+                                            "member_addresses": ["pcb/component/u1"], "generated": False})
+    cls["altium"]["properties"]["native_member_kind"] = 1
+    room = resource("pcb/room/r", "room", {"name": "PWR", "component_class_address": "pcb/class/a",
+                                           "boundary_nm": [[0, 0], [MM, 0], [MM, MM], [0, MM]], "shape_kind": "rectangle",
+                                           "rectangle_nm": [0, 0, MM, MM], "constraint_layer_id": 1,
+                                           "constraint_layer_name": "eV6_TopLayer", "confinement_style": 0,
+                                           "lock_components": False, "enabled": True, "priority": 1})
+    room["altium"]["properties"]["native_rule_kind"] = 7
+    return {"classes": [cls], "rooms": [room],
+            "components": [component("U1", 0, 0), component("C1", 5 * MM, 5 * MM, 90 * DEG), component("C2", MM, MM)]}
+
+
+def declared(*moves):
+    return {"schema": PLAN_SCHEMA, "status": "declared",
+            "moves": [{"designator": d, "to": {"at_nm": list(at), "rotation_udeg": rot}, "side": side}
+                      for d, at, rot, side in moves]}
+
+
+def rect_room(name, cls, x2, *, action="create"):
+    return {"action": action, "name": name, "component_class": cls, "boundary_nm": [[0, 0], [x2, 0], [x2, MM], [0, MM]],
+            "shape_kind": "rectangle", "rectangle_nm": [0, 0, x2, MM], "constraint_layer_id": 1,
+            "constraint_layer_name": "eV6_TopLayer", "confinement_style": 0, "lock_components": False, "enabled": True}
+
+
+def room_file(rooms, classes):
+    return {"schema": ROOM_SCHEMA, "status": "planned", "rooms": rooms,
+            "component_classes": [{"action": "create", "name": n, "members": m} for n, m in classes]}
+
+
+# ---- placement ----
+
+def test_bind_fills_from_and_drops_parts_already_in_place():
+    data = bundle()
+    plan = bind_declared(data, declared(("U1", (2 * MM, 3 * MM), 180 * DEG, "top"),
+                                        ("C1", (5 * MM, 5 * MM), 90 * DEG, "top")))
+    assert plan["schema"] == PLAN_SCHEMA and plan["status"] == "planned"
+    assert [m["designator"] for m in plan["moves"]] == ["U1"]
+    assert plan["moves"][0]["from"] == {"at_nm": [0, 0], "rotation_udeg": 0, "side": "top"}
+    assert plan["moves"][0]["to"] == {"at_nm": [2 * MM, 3 * MM], "rotation_udeg": 180 * DEG, "side": "top"}
+    assert apply_placement_moves(data, plan) == ["U1"]
+    assert data["components"][0]["spec"]["at_nm"] == [2 * MM, 3 * MM]
+
+
+def test_bind_rotation_is_compared_modulo_a_turn():
+    plan = bind_declared(bundle(), declared(("C1", (5 * MM, 5 * MM), 450 * DEG, "top")))
+    assert plan["status"] == "no-change" and plan["moves"] == []
+
+
+@pytest.mark.parametrize("document, message", [
+    (declared(("U9", (0, 0), 0, "top")), "U9"),
+    (declared(("U1", (0, 0), 0, "top"), ("U1", (MM, 0), 0, "top")), "twice"),
+    (declared(("U1", (0, 0), 0, "middle")), "side"),
+    ({"schema": "x", "status": "declared", "moves": []}, "not a declared placement"),
+    ({"schema": PLAN_SCHEMA, "status": "planned", "moves": []}, "declared"),
+])
+def test_bind_refusals(document, message):
+    with pytest.raises(ValueError, match=message):
+        bind_declared(bundle(), document)
+
+
+def test_side_flip_reaches_the_edited_collection():
+    data = bundle()
+    plan = bind_declared(data, declared(("C2", (MM, MM), 0, "bottom")))
+    assert plan["moves"][0]["to"]["side"] == "bottom"
+    apply_placement_moves(data, plan)
+    spec = data["components"][2]["spec"]
+    assert spec["side"] == "bottom" and data["components"][2]["ownership"] == "managed"
+
+
+def test_second_bind_after_apply_is_empty():
+    data = bundle()
+    document = declared(("U1", (2 * MM, 3 * MM), 90 * DEG, "bottom"), ("C2", (4 * MM, MM), 0, "top"))
+    apply_placement_moves(data, bind_declared(data, document))
+    again = bind_declared(data, document)
+    assert again["status"] == "no-change" and again["moves"] == []
+
+
+# ---- rooms ----
+
+def test_bind_rooms_create_when_absent():
+    data = bundle()
+    plan = bind_rooms(data, room_file([rect_room("DECAP", "DECAP", 2 * MM)], [("DECAP", ["C1", "C2"])]))
+    assert plan["status"] == "planned"
+    assert [(r["action"], r["name"]) for r in plan["rooms"]] == [("create", "DECAP")]
+    assert plan["component_classes"] == [{"action": "create", "name": "DECAP", "members": ["C1", "C2"]}]
+    apply_room_plan(data, plan)
+    assert {r["spec"]["name"] for r in data["rooms"]} == {"PWR", "DECAP"}
+
+
+def test_bind_rooms_update_shape_and_members():
+    data = bundle()
+    plan = bind_rooms(data, room_file([rect_room("PWR", "PWR", 3 * MM)], [("PWR", ["U1", "C1"])]))
+    assert [(r["action"], r["rectangle_nm"]) for r in plan["rooms"]] == [("update", [0, 0, 3 * MM, MM])]
+    assert plan["component_classes"] == [{"action": "update", "name": "PWR", "add": ["C1"], "remove": []}]
+    apply_room_plan(data, plan)
+    assert data["rooms"][0]["spec"]["rectangle_nm"] == [0, 0, 3 * MM, MM]
+    assert data["classes"][0]["spec"]["member_addresses"] == ["pcb/component/c1", "pcb/component/u1"]
+
+
+def test_bind_rooms_nothing_when_equal():
+    plan = bind_rooms(bundle(), room_file([rect_room("PWR", "PWR", MM)], [("PWR", ["U1"])]))
+    assert plan["status"] == "no-change" and plan["rooms"] == [] and plan["component_classes"] == []
+
+
+def test_second_room_bind_after_apply_is_empty():
+    data = bundle()
+    document = room_file([rect_room("DECAP", "DECAP", 2 * MM), rect_room("PWR", "PWR", 3 * MM)],
+                         [("DECAP", ["C1"]), ("PWR", ["U1", "C2"])])
+    apply_room_plan(data, bind_rooms(data, document))
+    again = bind_rooms(data, document)
+    assert again["status"] == "no-change" and again["rooms"] == [] and again["component_classes"] == []
+
+
+@pytest.mark.parametrize("mutate, message", [
+    (lambda d: d["component_classes"][0]["members"].append("U9"), "U9"),
+    (lambda d: d["rooms"][0].update(constraint_layer_id=32, constraint_layer_name="eV6_BottomLayer"), "constraint_layer"),
+    (lambda d: d["rooms"][0].update(component_class="OTHER"), "OTHER"),
+    (lambda d: d.update(status="no-change"), "planned"),
+])
+def test_bind_rooms_refusals(mutate, message):
+    document = room_file([rect_room("PWR", "PWR", MM)], [("PWR", ["U1"])])
+    mutate(document)
+    with pytest.raises(ValueError, match=message):
+        bind_rooms(bundle(), document)
+
+
+# ---- etch board place (stubbed host) ----
+
+class Host:
+    """A stubbed host: design.pcb.pull returns the bundle, plan/apply record the desired collections."""
+
+    def __init__(self, data):
+        self.data, self.calls = data, []
+
+    def pull(self, native_pcb):
+        self.calls.append(("pull", native_pcb))
+        return copy.deepcopy(self.data)
+
+    def plan(self, native_pcb, collections):
+        self.calls.append(("plan", native_pcb))
+        self.desired = collections
+        return {"plan_hash": "sha256:p", "operations": 2}
+
+    def apply(self, native_pcb, collections, planned):
+        self.calls.append(("apply", planned["plan_hash"]))
+        self.data = copy.deepcopy(collections)
+        return {"receipt_path": "r.json"}
+
+
+def files(tmp_path):
+    placement = tmp_path / "Bench.placement.json"
+    placement.write_text(json.dumps(declared(("U1", (2 * MM, 3 * MM), 0, "top"), ("C2", (MM, MM), 0, "bottom"))))
+    rooms = tmp_path / "Bench.rooms.json"
+    rooms.write_text(json.dumps(room_file([rect_room("DECAP", "DECAP", 2 * MM)], [("DECAP", ["C1"])])))
+    return placement, rooms
+
+
+def test_board_place_dry_run_returns_the_plan_and_writes_nothing(tmp_path):
+    host = Host(bundle())
+    placement, rooms = files(tmp_path)
+    summary = etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement, rooms=rooms, dry_run=True)
+    assert [c[0] for c in host.calls] == ["pull", "plan"]
+    assert summary["moves"] == ["U1", "C2"] and summary["rooms"] == {"create": ["DECAP"], "update": []}
+    assert summary["classes"] == {"create": ["DECAP"], "update": []}
+    assert summary["plan"] == {"plan_hash": "sha256:p", "operations": 2} and summary["applied"] is False
+    assert host.data == bundle()
+    assert etch_board_place.format_place(summary)[0].startswith("would change: 2 moves, 1 room created")
+
+
+def test_board_place_apply_then_second_run_is_a_no_op(tmp_path):
+    host = Host(bundle())
+    placement, rooms = files(tmp_path)
+    first = etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement, rooms=rooms)
+    assert first["applied"] is True and [c[0] for c in host.calls] == ["pull", "plan", "apply"]
+    host.calls.clear()
+    second = etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement, rooms=rooms)
+    assert [c[0] for c in host.calls] == ["pull"] and second["moves"] == [] and second["plan"] is None
+    assert etch_board_place.format_place(second) == ["placement and rooms already match"]
+
+
+def test_board_place_needs_a_file(tmp_path):
+    with pytest.raises(ValueError, match="--placement"):
+        etch_board_place.place(Host(bundle()), "C:\\E\\B.PcbDoc")

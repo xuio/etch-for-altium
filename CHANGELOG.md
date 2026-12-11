@@ -6,6 +6,12 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch board place <PrjPcb> --placement <board>.placement.json --rooms <board>.rooms.json [--dry-run]` writes a
+  compiled Board's placement and rooms: pull, bind (each move gets the pulled position, rotation and side as `from`;
+  parts already in place and equal rooms/classes drop out), `design.pcb.plan`, then `design.pcb.apply` by `plan_id`;
+  unknown, ambiguous or twice-moved designators, a bad side, unknown class members, a room bound to another class
+  and differing create-only room fields are refused. MCP twin: `etch_board` `mode=place` (`placement`, `rooms`)
+  (IR-4C).
 - `pcb.stackup.apply` (and `etch board apply`) changes the copper layer count: a request with more or fewer rows adds
   or removes mid signal and internal-plane layers through the native layer stack (new rows give `layer_kind`), then
   sets names, copper and dielectrics with save + reopen readback; a layer native primitives use is refused with
