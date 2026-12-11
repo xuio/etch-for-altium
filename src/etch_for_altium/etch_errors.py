@@ -113,6 +113,12 @@ CODES: dict[str, Entry] = {
     "COPPER_CHECK_INPUT_NOT_FOUND": (False, None, "no copper/context file at the path; pass the replies as written"),
     "COPPER_CHECK_INPUT_INVALID": (False, None, "pass a pull-copper --members reply (or copper IR) and mm contexts; "
                                    "pair ends as NET=PAD_A,PAD_B"),
+    # route feasibility report (ROUTE-FEAS1): ROUTE_FEAS_INPUT refuses bad input; the others are advisory row codes
+    "ROUTE_FEAS_INPUT": (False, None, "pass a pcb.routing.context reply, copper IR docs and edges as NET:PAD:PAD with pads in the context"),
+    "ROUTE_FEAS_GAP_OVER": (False, None, "advisory: more open edges cross this gap than tracks fit; route some round it, on another layer or move a bounding object"),
+    "ROUTE_FEAS_ESCAPE_BLOCKED": (False, None, "advisory: the pad reaches no free via site; free the named blockers or escape on the pad layer by hand"),
+    "ROUTE_FEAS_NO_PATH": (False, None, "advisory: no path through free space on the signal layers; move or reroute a named wall object"),
+    "ROUTE_FEAS_LIMIT": (False, None, "advisory: the search budget ran out; raise --budget or check a smaller --margin"),
     # etch copper fanout (SITE-1): refused before any planning
     "FANOUT_PART_UNKNOWN": (False, None, "pass a designator whose pads are in the context (pcb.routing.context)"),
     "FANOUT_CONTEXT_UNCOVERED": (False, None, "pull pcb.routing.context with a scope covering the named area (the part's nets or a region)"),

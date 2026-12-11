@@ -6,6 +6,12 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Routability report (ROUTE-FEAS1, advisory, offline): `design.feasibility.route_feasibility(context, copper)` and
+  `etch copper feasibility` report narrow gaps crossed by more open edges than tracks fit (`ROUTE_FEAS_GAP_OVER`,
+  both bounding objects and nets), pads with no via escape (`ROUTE_FEAS_ESCAPE_BLOCKED`) and per open edge whether a
+  path exists on the signal layers with vias (`ROUTE_FEAS_NO_PATH` names the wall: the routed copper of the one net whose removal opens the edge,
+  `wall_net`); it reuses the
+  `compile_routes` obstacle field and rules, never draws copper and never blocks.
 - `Room(..., margin=length)` in the design DSL: the room is the rectangle around every member's pads (Place +
   library Footprint) plus the margin, rounded outward to the coordinate lattice; a member without that geometry is
   refused (`ROOM_MEMBER_GEOMETRY_UNKNOWN`), and a hand `rect=`/`polygon=` tighter than its placed members' pads
@@ -16,6 +22,11 @@ which always share one version number.
   (`blocked by N3 track 0`); the resolver's own `blocked by` text (board outline, straight-leg hit) is dropped.
 - `pcb.query` records (BATCH-FIX8): polygons, regions and rooms carry Altium's own object name as `name`
   (`org.etch.object-record` 1.3.0); the name is not in the fingerprint, so 1.2.0 locators still resolve.
+- Build: the .NET SDK is pinned where byte identity matters, not repo-wide (no `global.json`; normal and gate builds
+  keep any .NET 8+ SDK): `scripts/check_deterministic_build.sh` and `windows/build-plugin.ps1 -Release` select SDK
+  8.0.424 explicitly (`ETCH_SDK_ROOT` / `-Dotnet`), print it and fail clearly without it; every build prints
+  `ETCH_BUILD_SDK:` and stamps the SDK (`worker.build.sdk`). A Mac and a VM build of the same commit on that SDK give
+  byte-identical Etch.Worker.dll and Etch.Plugin.dll (DET-BUILD6, DET-BUILD7).
 - Removing an internal plane layer is now refused with `LAYER_REMOVE_PLANE_UNSUPPORTED` (plan blocker in
   `design.pcb.plan`, 409 in `pcb.stackup.apply` / `design.pcb.apply`; fix: remove it in Altium's Layer Stack
   Manager): live, the removal never survived save + reopen. The `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` warning and

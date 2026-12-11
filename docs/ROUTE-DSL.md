@@ -188,6 +188,35 @@ Bench1r signal set (Mac): per-net compile 37 edges, 12 paths refused (8 short, 4
 edges, 10 refused (8 short, 2 clearance). Copper-check ShortCircuit and Clearance rows drop from 34 / 49 and
 36 / 46 to 0 / 0.
 
+## Routability report: `route_feasibility` / `etch copper feasibility` (ROUTE-FEAS1)
+
+An offline debug tool, advisory only: it measures and explains, it never draws copper and never blocks.
+`route_feasibility(context, copper, *, nets=None, skip_nets=(), edges=None, grid="0.1mm", margin="3mm",
+escape="1.5mm", gap_max="1.5mm", budget=60000)` (in `etch_for_altium.design.feasibility`) reads a
+`pcb.routing.context` reply and the copper IR on the board, builds the same obstacle field and rules as
+`compile_routes` (pads, keepouts, copper, outline, the clearance table, the Width and RoutingVias rules) and reports
+the connections the copper leaves open (per net, pad islands joined by an MST, as a ratsnest would; or `edges=`):
+
+- `gaps` (a): per signal layer, a passage between two obstacles (or one and the outline) no wider than `gap_max`
+  whose straight gate is crossed by more open ratsnest lines than tracks of the rule width + clearance fit:
+  `capacity`, `demand`, `over`, the two bounding objects (`between`) and their nets, the edges. Demand counts the
+  straight line, so an edge may still go round: read it as congestion, not as a wall. Code `ROUTE_FEAS_GAP_OVER`.
+- `escapes` (b): each SMD pad of an open edge reaches a via site (the net's via, clear on every signal layer and
+  outside the pad itself) within `escape`; a through-hole pad or a pad whose island already has a via passes. Else
+  `ROUTE_FEAS_ESCAPE_BLOCKED` with the objects that stopped the search.
+- `edges` (c): per open edge, a grid search on all signal layers with vias of the net's rule (no via inside an SMD
+  pad), one net at a time, within `margin` of the edge box: `possible` true (`layers`, `vias`, `how`), false
+  (`ROUTE_FEAS_NO_PATH`) or null (`ROUTE_FEAS_LIMIT`, budget ran out). On false, the search runs again with the
+  routed copper (tracks, arcs, vias) of each of the four most-hit other nets removed in turn; the first net whose
+  removal opens the edge is `wall_net` and `wall` lists the pieces of it the new path crosses (what to move).
+  When no single net opens it, `wall` = the objects both searches hit most often; `pocket` = the endpoints' own
+  parts' pads.
+
+The reply also carries `summary`, a short `text` table and `report_sha256` (same input, same report). The model
+decides what to move or route; the report only names where and why. CLI: `etch copper feasibility CONTEXT_JSON
+--copper board.ir.json [--net/--skip-net/--edge NET:PAD:PAD/--grid/--margin/--escape/--gap-max/--budget/--out]`;
+exit 0 with any findings, 2 on bad input (`ROUTE_FEAS_INPUT`).
+
 ## Bench1 example and copper-check numbers
 
 Bench1 signal copper (18 nets, the same waypoints and vias as the hand-written route file) is 44 lines in the DSL,
