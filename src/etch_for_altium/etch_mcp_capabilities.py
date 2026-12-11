@@ -1597,6 +1597,11 @@ VERBS: dict[str, dict] = {
         "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
         "rules": "input-path", "drc_options": "input-path",
     }),
+    'copper feasibility': _d('read', {
+        "budget": "value", "context": "input-path", "copper": "input-path", "edge": "value", "escape": "value",
+        "gap_max": "value", "grid": "value", "margin": "value", "nets": "value", "out": "output-path",
+        "skip_nets": "value",
+    }),
     'copper fanout': _d('read', {
         "arc_radius": "value", "clearance": "value", "context": "input-path", "copper": "input-path", "ep_pitch": "value",
         "ep_tent": "value", "hole_gap": "value", "mask_expansion": "value", "mask_sliver": "value", "nets": "value",

@@ -1,0 +1,530 @@
+"""Routability report (ROUTE-FEAS1, owner H223): advisory, offline; it measures and explains, it never draws.
+
+``route_feasibility(context, copper)`` reads a ``pcb.routing.context`` reply and the copper IR docs on the board,
+builds the resolver's obstacle field (``resolve.Field``: pads, keepouts, copper, board outline, the clearance
+table) and reports, for the connections the copper leaves open (per net: pad islands joined by an MST of pad
+distances, as a ratsnest would; or the ``edges`` given):
+
+(a) ``gaps``: per signal layer, each passage between two obstacles (or an obstacle and the board outline) whose
+    straight gate is crossed by more open edges than tracks of the rule width + clearance fit through it:
+    ``over`` = demand - capacity, the two bounding objects and their nets, and the edges that cross it.
+    Demand is the straight ratsnest line; an edge may still go round (advisory).
+(b) ``escapes``: each pad of an open edge reaches a free via site (the net's via rule, clear on every signal layer)
+    on its own layer within ``escape`` of the pad, or another layer through its own hole / island via; else the
+    objects that stopped the search.
+(c) ``edges``: per open edge, whether a path exists through free space on the signal layers (one net at a time,
+    with vias of the net's rule, within ``margin`` of the edge box): ``possible`` true / false (with the wall
+    objects that stopped the search most often) / null (search budget ran out). Never emitted as copper.
+
+Every row carries an advisory code (``ROUTE_FEAS_*``); nothing is refused or raised for a finding. Deterministic:
+integer grid anchored at each search start, fixed direction order, sorted output; the same input gives the same
+report (``report_sha256`` over the JSON without the text table)."""
+from __future__ import annotations
+
+import hashlib
+import heapq
+import json
+import math
+from typing import Any, Iterable
+
+from .. import copper_check
+from .core import DesignError
+from .resolve import DIRS, OUTLINE, Field, _copper_items, _octile, _rows
+
+NM = 1_000_000
+DEFAULT_WIDTH_NM = 200_000
+DEFAULT_VIA_NM = 600_000
+VIA_COST_NM = 1_000_000  # a via costs as much as 1 mm of track in the edge search
+SCHEMA = "org.etch.route-feasibility"
+
+
+def _mm(v: float) -> float:
+    return round(v / NM, 4)
+
+
+def _pt(p: Iterable[float]) -> list[float]:
+    return [_mm(c) for c in p]
+
+
+def _rule(rules: dict[str, Any] | None, block: str, key: str) -> dict[str, int]:
+    out = {}
+    for r in _rows((rules or {}).get(block)):
+        if r.get("layer", "*") == "*" and isinstance(r.get(key), (int, float)):
+            out[r["net"]] = round(r[key] * NM)
+    return out
+
+
+def _signal_layers(ctx: dict[str, Any]) -> list[str]:
+    rows = [r for r in _rows(ctx.get("layers")) if r.get("kind") == "signal"]
+    return [r["name"] for r in sorted(rows, key=lambda r: (r.get("layer_id") or 0, r["name"]))] or ["Top Layer"]
+
+
+# ---------------------------------------------------------------- geometry (closest points between cores)
+def _pseg(p, a, b):
+    ax, ay = a; dx, dy = b[0] - ax, b[1] - ay
+    L = dx * dx + dy * dy
+    t = 0.0 if L == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L))
+    q = (ax + t * dx, ay + t * dy)
+    return math.hypot(p[0] - q[0], p[1] - q[1]), q
+
+
+def _segs(core) -> list[tuple[Any, Any]]:
+    if core[0] == "seg":
+        return [(core[1], core[2])]
+    l, b, r, t = core[1]
+    return [((l, b), (r, b)), ((r, b), (r, t)), ((r, t), (l, t)), ((l, t), (l, b))]
+
+
+def _closest(ca, cb) -> tuple[float, tuple[float, float], tuple[float, float]]:
+    """Core-to-core distance and the two closest points (one on each core)."""
+    best = None
+    for a1, a2 in _segs(ca):
+        for b1, b2 in _segs(cb):
+            if copper_check._seg_seg(a1, a2, b1, b2)[0] == 0:
+                return 0.0, a1, a1
+            for p, (s, e), first in ((a1, (b1, b2), True), (a2, (b1, b2), True), (b1, (a1, a2), False),
+                                     (b2, (a1, a2), False)):
+                d, q = _pseg(p, s, e)
+                if best is None or d < best[0]:
+                    best = (d, p, q) if first else (d, q, p)
+    return best
+
+
+def _crosses(p1, p2, q1, q2) -> bool:
+    c = copper_check._cross
+    d1, d2, d3, d4 = c(q1, q2, p1), c(q1, q2, p2), c(p1, p2, q1), c(p1, p2, q2)
+    return ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and 0 not in (d1, d2, d3, d4)
+
+
+# ---------------------------------------------------------------- open edges
+def _open_edges(field: Field, by_net: dict[str, list[dict[str, Any]]], nets: set[str] | None) -> list[dict[str, Any]]:
+    """Per net: pad islands joined by that net's copper (as resolve.Field.open_nets), then an MST over the islands
+    with pad-centre distances; each MST link is one open edge (from / to pad labels, sorted)."""
+    pads_by_net: dict[str, list[str]] = {}
+    for lab, p in sorted(field.pads.items()):
+        if p["net"] and (nets is None or p["net"] in nets):
+            pads_by_net.setdefault(p["net"], []).append(lab)
+    out = []
+    for net, labs in sorted(pads_by_net.items()):
+        if len(labs) < 2:
+            continue
+        found = field.open_nets(by_net, [net])
+        islands = found[0]["islands"] if found else [labs]
+        if len(islands) < 2:
+            continue
+        cen = {lab: _centre(field.pads[lab]) for lab in labs}
+        links = []
+        for i in range(len(islands)):
+            for j in range(i + 1, len(islands)):
+                d, a, b = min((math.dist(cen[a], cen[b]), a, b) for a in islands[i] for b in islands[j])
+                links.append((d, i, j, a, b))
+        par = list(range(len(islands)))
+
+        def find(i):
+            while par[i] != i:
+                par[i] = par[par[i]]; i = par[i]
+            return i
+        for d, i, j, a, b in sorted(links):
+            if find(i) != find(j):
+                par[find(i)] = find(j)
+                a, b = sorted((a, b))
+                out.append({"net": net, "from": a, "to": b, "length_mm": _mm(d)})
+    return sorted(out, key=lambda e: (e["net"], e["from"], e["to"]))
+
+
+def _centre(item) -> tuple[int, int]:
+    c = item["core"]
+    if c[0] == "rect":
+        l, b, r, t = c[1]
+        return (round((l + r) / 2), round((b + t) / 2))
+    return (round((c[1][0] + c[2][0]) / 2), round((c[1][1] + c[2][1]) / 2))
+
+
+# ---------------------------------------------------------------- the report
+class _Feas:
+    def __init__(self, ctx, copper, grid, margin, escape, budget):
+        self.ctx = ctx
+        self.field = Field(ctx, copper)
+        rules = ctx.get("rules")
+        self.widths, self.vias = _rule(rules, "width", "preferred"), _rule(rules, "via", "preferred_d")
+        self.layers = _signal_layers(ctx)
+        self.step, self.margin, self.escape, self.budget = grid, margin, escape, budget
+        self.by_net: dict[str, list[dict[str, Any]]] = {}
+        for doc in copper:
+            for res in (doc.get("resources") if isinstance(doc, dict) and "resources" in doc else [doc]):
+                self.by_net.setdefault(res["net"], []).extend(res.get("members") or [])
+        self.free_cache: dict[Any, str | None] = {}
+
+    def width(self, net):
+        return self.widths.get(net, DEFAULT_WIDTH_NM)
+
+    def via_r(self, net):
+        return self.vias.get(net, DEFAULT_VIA_NM) / 2
+
+    def pad_layers(self, lab):
+        layer = self.field.pads[lab]["layer"]
+        return list(self.layers) if layer == "Multi-Layer" else [layer]
+
+    def blocked(self, p, q, net, layer, halfw):
+        key = (p, q, net, layer, halfw)
+        if key not in self.free_cache:
+            self.free_cache[key] = self.field.blocker(p, q, net, layer, halfw)
+        return self.free_cache[key]
+
+    def via_blocker(self, p, net):
+        r = self.via_r(net)
+        for layer in self.layers:
+            lab = self.blocked(p, p, net, layer, r)
+            if lab:
+                return lab
+        return None
+
+    def _search(self, a, net, starts, box, goal, via_ok, no_via=()):
+        """A* / flood over (layer, i, j) on a grid anchored at ``a``; ``goal(layer, point)`` -> extra cost or None.
+        ``no_via``: pad labels no via may overlap (no via in an SMD pad). Returns (state path or None, hits,
+        exhausted); ``self.path`` = the states from a start to the goal."""
+        step, halfw = self.step, self.width(net) / 2
+        pt = lambda i, j: (a[0] + i * step, a[1] + j * step)  # noqa: E731
+        lo_x, lo_y, hi_x, hi_y = box
+        if self.field.bounds:
+            lo_x, lo_y = max(lo_x, self.field.bounds[0]), max(lo_y, self.field.bounds[1])
+            hi_x, hi_y = min(hi_x, self.field.bounds[2]), min(hi_y, self.field.bounds[3])
+        imin, imax = math.ceil((lo_x - a[0]) / step), math.floor((hi_x - a[0]) / step)
+        jmin, jmax = math.ceil((lo_y - a[1]) / step), math.floor((hi_y - a[1]) / step)
+        hits: dict[str, int] = {}
+
+        def note(lab):
+            if lab:
+                hits[lab] = hits.get(lab, 0) + 1
+            return lab
+        heap = [(0.0, 0, L, 0, 0) for L in sorted(starts)]
+        best = {(L, 0, 0): 0.0 for L in starts}
+        prev: dict[tuple, tuple] = {}
+        self.path = []
+        done, n = set(), 0
+        while heap:
+            g, _, L, i, j = heapq.heappop(heap)
+            if (L, i, j) in done:
+                continue
+            done.add((L, i, j))
+            p = pt(i, j)
+            if goal(L, p) is not None:
+                s = (L, i, j)
+                self.path = [s]
+                while s in prev:
+                    s = prev[s]
+                    self.path.append(s)
+                self.path.reverse()
+                return (L, i, j), hits, False
+            n += 1
+            if n > self.budget:
+                return None, hits, True
+            for dx, dy in DIRS:
+                ni, nj = i + dx, j + dy
+                if not (imin <= ni <= imax and jmin <= nj <= jmax) or (L, ni, nj) in done:
+                    continue
+                if note(self.blocked(p, pt(ni, nj), net, L, halfw)):
+                    continue
+                ng = g + (math.sqrt(2) if dx and dy else 1.0)
+                if ng < best.get((L, ni, nj), math.inf):
+                    best[(L, ni, nj)] = ng
+                    prev[(L, ni, nj)] = (L, i, j)
+                    heapq.heappush(heap, (ng, len(best), L, ni, nj))
+            if via_ok and len(self.layers) > 1 and not self._in_pads(p, net, no_via) \
+                    and not note(self.via_blocker(p, net)):
+                for M in self.layers:
+                    ng = g + VIA_COST_NM / step
+                    if M != L and ng < best.get((M, i, j), math.inf):
+                        best[(M, i, j)] = ng
+                        prev[(M, i, j)] = (L, i, j)
+                        heapq.heappush(heap, (ng, len(best), M, i, j))
+        return None, hits, False
+
+    def _in_pads(self, p, net, labs):
+        r = self.via_r(net)
+        for lab in labs:
+            pad = self.field.pads[lab]
+            if copper_check._core_dist(("seg", p, p), pad["core"])[0] - pad.get("r", 0) < r:
+                return True
+        return False
+
+    def _split(self, hits, labs, k=3):
+        """(wall, pocket): ``pocket`` = hit pads of the endpoints' own parts (fixed neighbours), ``wall`` = the
+        other objects (what can move), most hits first."""
+        parts = {lab.rsplit(".", 1)[0] for lab in labs}
+        own = {lab: n for lab, n in hits.items() if lab in self.field.pads and lab.rsplit(".", 1)[0] in parts}
+        rest = {lab: n for lab, n in hits.items() if lab not in own}
+        return self._top(rest, k), self._top(own, k)
+
+    @staticmethod
+    def _top(hits, k=3):
+        return [lab for lab, _ in sorted(hits.items(), key=lambda kv: (-kv[1], kv[0]))[:k]]
+
+    # (b) pin escape
+    def escape_row(self, lab, island_has_via):
+        p = self.field.pads[lab]
+        net, c = p["net"], _centre(p)
+        row = {"pad": lab, "net": net, "layer": p["layer"]}
+        if p["layer"] == "Multi-Layer":
+            return dict(row, ok=True, by="hole")
+        if island_has_via:
+            return dict(row, ok=True, by="island via")
+        start = self.blocked(c, c, net, p["layer"], self.width(net) / 2)
+        if start:
+            return dict(row, ok=False, code="ROUTE_FEAS_ESCAPE_BLOCKED", blockers=[start],
+                        why=f"a {_mm(self.width(net))} mm track does not fit at the pad centre")
+        e = self.escape
+        box = (c[0] - e, c[1] - e, c[0] + e, c[1] + e)
+        def site(L, q):  # a via site is clear on every signal layer and lies outside the pad itself
+            if self._in_pads(q, net, [lab]):
+                return None
+            return 0 if self.via_blocker(q, net) is None else None
+        found, hits, _ = self._search(c, net, [p["layer"]], box, site, False)
+        if found:
+            q = (c[0] + found[1] * self.step, c[1] + found[2] * self.step)
+            return dict(row, ok=True, by="via site", via_site_mm=_pt(q))
+        blockers, pocket = self._split(hits, [lab])
+        return dict(row, ok=False, code="ROUTE_FEAS_ESCAPE_BLOCKED", blockers=blockers or pocket, pocket=pocket,
+                    why=f"no free via site within {_mm(e)} mm on {p['layer']}")
+
+    # (c) per edge
+    def edge_row(self, e):
+        net, A, B = e["net"], self.field.pads[e["from"]], self.field.pads[e["to"]]
+        a, b = _centre(A), _centre(B)
+        halfw = self.width(net) / 2
+        la, lb = self.pad_layers(e["from"]), self.pad_layers(e["to"])
+        row = dict(e)
+        from .resolve import _finish
+        for L in la:
+            if L in lb:
+                direct = _finish(a, b)
+                if all(self.blocked(p, q, net, L, halfw) is None for p, q in zip(direct, direct[1:])):
+                    return dict(row, possible=True, layers=[L], vias=0, how="straight")
+        m = self.margin
+        box = (min(a[0], b[0]) - m, min(a[1], b[1]) - m, max(a[0], b[0]) + m, max(a[1], b[1]) + m)
+        reach = self.step * 1.5
+
+        def goal(L, p):
+            if L not in lb or math.dist(p, b) > reach:
+                return None
+            tail = _finish(p, b)
+            return 0 if all(self.blocked(s, t, net, L, halfw) is None for s, t in zip(tail, tail[1:])) else None
+        smd = [lab for lab in (e["from"], e["to"]) if self.field.pads[lab]["layer"] != "Multi-Layer"]
+        found, hits, exhausted = self._search(a, net, la, box, goal, True, smd)
+        if found:
+            used = [s[0] for s in self.path]
+            vias = sum(1 for s, t in zip(used, used[1:]) if s != t)
+            return dict(row, possible=True, layers=sorted(set(used)), vias=vias, how="search")
+        if exhausted:
+            return dict(row, possible=None, code="ROUTE_FEAS_LIMIT", wall=self._top(hits),
+                        why=f"search budget {self.budget} ran out")
+        # the wall: objects the searches from both ends hit (the boundary between the two reachable regions)
+        back = self._search(b, net, lb, box, lambda L, p: 0 if L in la and math.dist(p, a) <= reach else None,
+                            True, smd)[1]
+        both = {lab: min(n, back[lab]) for lab, n in hits.items() if lab in back}
+        wall, pocket = self._split(both or hits, [e["from"], e["to"]])
+        if not wall:  # only fixed neighbours on both sides: name what the start's own search hit
+            wall = self._split(hits, [e["from"], e["to"]])[0]
+        out = dict(row, possible=False, code="ROUTE_FEAS_NO_PATH", wall=wall or pocket, pocket=pocket,
+                   why=f"no path on {', '.join(self.layers)} with vias within {_mm(m)} mm of the edge box")
+        cut = self._cut(a, b, net, la, box, goal, smd, hits, back)
+        if cut:  # the net whose existing copper closes the edge: name the pieces a path would cross instead
+            out.update(wall=cut[1], wall_net=cut[0])
+        return out
+
+    def _cut(self, a, b, net, starts, box, goal, smd, hits, back, k=4):
+        """(net, labels) of the first of the ``k`` most-hit nets whose routed copper (tracks, arcs, vias; never
+        pads or keepouts), once removed, lets the search reach the goal; ``labels`` = the pieces of that copper
+        the found path crosses (the wall that can move). None when no single net's copper opens the edge."""
+        f = self.field
+        movable = {k_: it for k_, it in enumerate(f.items)
+                   if it.get("net") and it["net"] != net and not it.get("keepout") and it["label"] not in f.pads
+                   and k_ not in f.dead}
+        net_of = {it["label"]: it["net"] for it in movable.values()}
+        score: dict[str, int] = {}
+        for src in (hits, back):
+            for lab, n in src.items():
+                if lab in net_of:
+                    score[net_of[lab]] = score.get(net_of[lab], 0) + n
+        for cn in [n for n, _ in sorted(score.items(), key=lambda kv: (-kv[1], kv[0]))[:k]]:
+            gone = {k_ for k_, it in movable.items() if it["net"] == cn}
+            cache, self.free_cache = self.free_cache, {}
+            f.dead.update(gone)
+            try:
+                found = self._search(a, net, starts, box, goal, True, smd)[0]
+                path = list(self.path)
+            finally:
+                f.dead.difference_update(gone)
+                self.free_cache = cache
+            if not found:
+                continue
+            step, halfw = self.step, self.width(net) / 2
+            pts = [(L, (a[0] + i * step, a[1] + j * step)) for L, i, j in path]
+            crossed: list[str] = []
+            for (L, p), (M, q) in zip(pts, pts[1:]):
+                lab = self.via_blocker(p, net) if L != M else self.blocked(p, q, net, L, halfw)
+                if lab and lab not in crossed:
+                    crossed.append(lab)
+            from .resolve import _finish
+            tail = _finish(pts[-1][1], b)
+            for s, t in zip(tail, tail[1:]):
+                lab = self.blocked(s, t, net, pts[-1][0], halfw)
+                if lab and lab not in crossed:
+                    crossed.append(lab)
+            if crossed:
+                return cn, crossed
+        return None
+
+    # (a) gaps
+    def gap_rows(self, edges, gap_max):
+        f = self.field
+        lines = [(e, _centre(f.pads[e["from"]]), _centre(f.pads[e["to"]])) for e in edges]
+        if not lines:
+            return []
+        gmax = max(f.gaps.values(), default=f.default)
+        best: dict[tuple[str, str, str], tuple] = {}
+        items = [(k, it) for k, it in enumerate(f.items)]
+        for L in self.layers:
+            on = [(k, it) for k, it in items if it["layer"] in (L, "Multi-Layer", "*", "Keep-Out Layer")]
+            idx = {k for k, _ in on}
+            for k, it in on:
+                l, b, r, t = f._box(it)
+                cand = set()
+                for cx in range(math.floor((l - gap_max) / NM), math.floor((r + gap_max) / NM) + 1):
+                    for cy in range(math.floor((b - gap_max) / NM), math.floor((t + gap_max) / NM) + 1):
+                        cand.update(c for c in f.buckets.get((cx, cy), ()) if c > k and c in idx)
+                for c in sorted(cand):
+                    ob = f.items[c]
+                    if ob["label"] == it["label"] or (it["net"] is not None and ob["net"] == it["net"]):
+                        continue  # same-net copper is one body: no passage between its pieces
+                    d, pa, pb = _closest(it["core"], ob["core"])
+                    gap = d - it["r"] - ob["r"]
+                    if 0 < gap <= gap_max:
+                        self._gate(best, L, it, ob, gap, pa, pb)
+                if f.bounds:  # gate to the board outline (perpendicular to the nearest side)
+                    bl, bb, br, bt = f.bounds
+                    for d, q, side in ((l - bl, (bl, None), "W"), (br - r, (br, None), "E"),
+                                       (b - bb, (None, bb), "S"), (bt - t, (None, bt), "N")):
+                        if 0 < d <= gap_max:
+                            c = _centre(it)
+                            pa = c
+                            pb = (q[0], c[1]) if q[1] is None else (c[0], q[1])
+                            self._gate(best, L, it, {"label": OUTLINE, "net": None, "layer": "*"}, d, pa, pb)
+        rows = []
+        for (L, la, lb), (gap, pa, pb, na, nb) in sorted(best.items()):
+            cross = [e for e, s, t in lines if e["net"] not in (na, nb) and la not in (e["from"], e["to"])
+                     and lb not in (e["from"], e["to"]) and _crosses(s, t, pa, pb)]
+            if not cross:
+                continue
+            w = max(self.width(e["net"]) for e in cross)
+            cap = max(0, math.floor((gap - gmax) / (w + gmax)))
+            if len(cross) <= cap:
+                continue
+            rows.append({"layer": L, "between": [la, lb], "nets": [na, nb], "gap_mm": _mm(gap), "capacity": cap,
+                         "demand": len(cross), "over": len(cross) - cap, "gate_mm": [_pt(pa), _pt(pb)],
+                         "edges": [f"{e['net']} {e['from']}-{e['to']}" for e in cross],
+                         "code": "ROUTE_FEAS_GAP_OVER"})
+        return sorted(rows, key=lambda r: (-r["over"], r["layer"], r["between"]))
+
+    @staticmethod
+    def _gate(best, L, it, ob, gap, pa, pb):
+        (la, na, pa), (lb, nb, pb) = sorted(((it["label"], it["net"], pa), (ob["label"], ob["net"], pb)),
+                                            key=lambda v: v[0])
+        key = (L, la, lb)
+        if key not in best or gap < best[key][0]:
+            best[key] = (gap, tuple(pa), tuple(pb), na, nb)
+
+
+def route_feasibility(context: dict[str, Any], copper: Iterable[dict[str, Any]] = (), *,
+                      nets: Iterable[str] | None = None, skip_nets: Iterable[str] = (),
+                      edges: Iterable[Any] | None = None, grid: Any = "0.1mm", margin: Any = "3mm",
+                      escape: Any = "1.5mm", gap_max: Any = "1.5mm", budget: int = 60_000) -> dict[str, Any]:
+    """The advisory routability report (module doc): ``{"schema", "advisory": true, "edges", "escapes", "gaps",
+    "summary", "report_sha256", "text"}``. ``context`` is a ``pcb.routing.context`` reply (``result`` unwrapped),
+    ``copper`` the IR docs on the board (all of them stay obstacles; nothing is replaced). ``edges`` = explicit
+    ``(net, from_pad, to_pad)`` triples instead of the open edges the copper leaves; ``nets`` / ``skip_nets``
+    filter them. Never raises for a finding; ``DesignError`` only for bad input (``ROUTE_FEAS_INPUT``)."""
+    from .route import length
+    ctx = context.get("result", context) if isinstance(context, dict) else None
+    if not isinstance(ctx, dict) or "pads" not in ctx:
+        raise DesignError("ROUTE_FEAS_INPUT", "route_feasibility needs a pcb.routing.context reply (pads, layers, "
+                          "rules, board_outline_mm or obstacle_area_mm)")
+    copper = list(copper)
+    fz = _Feas(ctx, copper, length(grid, "grid"), length(margin, "margin"), length(escape, "escape"), int(budget))
+    keep = None if nets is None else set(nets)
+    skip = set(skip_nets)
+    if edges is None:
+        todo = _open_edges(fz.field, fz.by_net, keep)
+    else:
+        todo = []
+        for e in edges:
+            net, a, b = e
+            for lab in (a, b):
+                if lab not in fz.field.pads:
+                    raise DesignError("ROUTE_FEAS_INPUT", f"edge {net} {a}-{b}: no pad {lab} in the context")
+            a, b = sorted((a, b))
+            todo.append({"net": net, "from": a, "to": b,
+                         "length_mm": _mm(math.dist(_centre(fz.field.pads[a]), _centre(fz.field.pads[b])))})
+        todo = sorted(todo, key=lambda e: (e["net"], e["from"], e["to"]))
+    todo = [e for e in todo if e["net"] not in skip and (keep is None or e["net"] in keep)]
+    island_via = {}
+    for e in todo:
+        for lab in (e["from"], e["to"]):
+            if lab not in island_via:
+                island_via[lab] = _pad_has_via(fz, lab)
+    edge_rows = [fz.edge_row(e) for e in todo]
+    escapes = [fz.escape_row(lab, island_via[lab]) for lab in sorted(island_via)]
+    gaps = fz.gap_rows(todo, length(gap_max, "gap_max"))
+    summary = {"open_edges": len(edge_rows), "possible": sum(r["possible"] is True for r in edge_rows),
+               "impossible": sum(r["possible"] is False for r in edge_rows),
+               "unknown": sum(r["possible"] is None for r in edge_rows),
+               "escapes_blocked": sum(not r["ok"] for r in escapes), "gaps_over": len(gaps),
+               "layers": fz.layers, "grid_mm": _mm(fz.step), "margin_mm": _mm(fz.margin)}
+    out = {"schema": SCHEMA, "advisory": True, "summary": summary, "edges": edge_rows, "escapes": escapes,
+           "gaps": gaps}
+    out["report_sha256"] = hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()
+    out["text"] = feasibility_text(out)
+    return out
+
+
+def _pad_has_via(fz: _Feas, lab: str) -> bool:
+    """True when the pad's copper island (pad + its net's copper) holds a via or a through-hole pad."""
+    p = fz.field.pads[lab]
+    net = p["net"]
+    members = fz.by_net.get(net, [])
+    if not any(m["kind"] == "via" for m in members):
+        return False
+    from .resolve import member_items
+    items = [dict(p, label=lab)] + member_items(net, members)
+    seen, todo = {0}, [0]
+    while todo:
+        i = todo.pop()
+        for j in range(len(items)):
+            if j in seen:
+                continue
+            li, lj = items[i]["layer"], items[j]["layer"]
+            if (li == lj or "Multi-Layer" in (li, lj)) and copper_check._gap(items[i], items[j])[0] <= 1000:
+                seen.add(j); todo.append(j)
+    return any(items[j]["layer"] == "Multi-Layer" for j in seen if j)
+
+
+def feasibility_text(rep: dict[str, Any]) -> str:
+    """Short fixed-order text table of a report (edges, then blocked escapes, then gaps over capacity)."""
+    s = rep["summary"]
+    out = [f"route feasibility (advisory): {s['open_edges']} open edges, {s['possible']} possible, "
+           f"{s['impossible']} no, {s['unknown']} unknown; {s['escapes_blocked']} escapes blocked; "
+           f"{s['gaps_over']} gaps over capacity"]
+    for r in rep["edges"]:
+        v = {True: "yes", False: "NO", None: "?"}[r["possible"]]
+        tail = f" wall: {', '.join(r['wall'])}" if r.get("wall") else ""
+        out.append(f"  edge {r['net']} {r['from']}-{r['to']} {r['length_mm']}mm: {v}{tail}")
+    for r in rep["escapes"]:
+        if not r["ok"]:
+            out.append(f"  escape {r['pad']} ({r['net']}, {r['layer']}): blocked by {', '.join(r['blockers'])}")
+    for r in rep["gaps"]:
+        out.append(f"  gap {r['layer']} {r['between'][0]} | {r['between'][1]} {r['gap_mm']}mm: "
+                   f"fits {r['capacity']}, needs {r['demand']} (over by {r['over']}): {', '.join(r['edges'])}")
+    return "\n".join(out)
+
+
+__all__ = ["route_feasibility", "feasibility_text"]

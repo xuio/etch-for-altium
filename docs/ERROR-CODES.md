@@ -162,6 +162,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `IPC_CSV_UNTERMINATED_QUOTE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `JOB_RESTART_ROLLBACK_NEEDS_ATTENTION` | no | none: the host restarted during a writing job and a file it wrote was changed since or lost its backup, so it was left as found; compare details.files (path, backup, hashes) and restore or keep each file by hand |
 | `JOB_WAIT_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
+| `LAYER_IN_USE` | no | none: native objects still sit on the layer the stack would lose (details.objects / the plan blocker's reason name them as kind:unique_id); delete or move them first, then plan again |
+| `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` | no | none: warning only: removing the internal plane deletes its split planes; the vias/pads named per net lose their plane connection, route those nets another way |
+| `LAYER_REMOVE_PLANE_UNSUPPORTED` | no | none: removing an internal plane layer through the API does not survive save + reopen; remove the layer in Altium's Layer Stack Manager |
 | `LAYER_STACK_UNAVAILABLE` | no | none: the board has no readable layer stack; reopen the PcbDoc and retry |
 | `LENGTH_OUT_OF_RANGE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `LENGTH_SYNTAX` | no | `etch_describe name={name}` / `etch describe {name}` |
@@ -221,6 +224,10 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `POUR_INVALID` | no | none: Pour(name, net=, layer=, outline=, order=) got a bad argument; fix the pours() source |
 | `POUR_LAYER_INVALID` | no | none: the pour layer is not a signal copper layer of the stackup; fix layer= |
 | `POUR_MARGIN_TOO_LARGE` | no | none: the board_margin inset collapses the outline; use a smaller margin |
+| `POUR_MOVED_CONFLICT` | no | none: the project state owns both the moved block's from and to addresses; drop the moved block or the stale row |
+| `POUR_MOVED_DECLARED` | no | none: the moved block's from pour is still declared in pours(); drop that pour or the moved entry |
+| `POUR_MOVED_INVALID` | no | none: moved() must return Moved(from_, to) with two different pour names, each from once |
+| `POUR_MOVED_UNKNOWN` | no | none: the moved block's to is not a declared pour, or the project state has no row at its from address |
 | `POUR_NET_UNKNOWN` | no | none: the pour net is not a net of the design or the pulled board; fix net= or add the net |
 | `POUR_ORDER_INVALID` | no | none: pour orders must be ints 1..N, each once; fix order= in pours() |
 | `POUR_OUTLINE_UNKNOWN` | no | none: board_margin() needs a header outline; declare the board outline first |
@@ -238,6 +245,11 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `ROUTER_NO_EFFECT` | no | none: the router command changed no copper (already glossed/retraced, or nothing routable); the board was rolled back unchanged, so do not repeat the same call |
 | `ROUTE_DIRECTION` | no | none: go() takes a direction word (see the route DSL DIRECTIONS) or integer degrees; fix the route source |
+| `ROUTE_FEAS_ESCAPE_BLOCKED` | no | none: advisory: the pad reaches no free via site; free the named blockers or escape on the pad layer by hand |
+| `ROUTE_FEAS_GAP_OVER` | no | none: advisory: more open edges cross this gap than tracks fit; route some round it, on another layer or move a bounding object |
+| `ROUTE_FEAS_INPUT` | no | none: pass a pcb.routing.context reply, copper IR docs and edges as NET:PAD:PAD with pads in the context |
+| `ROUTE_FEAS_LIMIT` | no | none: advisory: the search budget ran out; raise --budget or check a smaller --margin |
+| `ROUTE_FEAS_NO_PATH` | no | none: advisory: no path through free space on the signal layers; move or reroute a named wall object |
 | `ROUTE_LOCK_INVALID` | no | none: the route lock file is unreadable or not etch.routes.lock v1; delete it or relock |
 | `ROUTE_LOCK_MODE` | no | none: frozen and relock exclude each other and need a lock= path |
 | `ROUTE_LOCK_STALE` | no | none: frozen route lock: the named legs changed area or spec; compile without frozen to re-solve them |
