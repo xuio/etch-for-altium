@@ -145,6 +145,7 @@ class Copper:
         if not isinstance(name, str) or not name or (plane_net is not None and not isinstance(plane_net, str)):
             raise _bad(f"Copper needs a name and an optional plane_net name, got {name!r}, {plane_net!r}")
         self.name, self.thickness, self.plane_net = name, _nm(thickness, f"{name} thickness"), plane_net
+        self.site = _caller_site()
 
 
 #: Dielectric ``type`` names in the IR, in the order of Altium's PCB.TDielectricType (the board-setup emitter writes
@@ -175,8 +176,11 @@ class Stackup:
 
     def __init__(self, *items: Any):
         self.layers: list[dict[str, Any]] = []
+        self.plane_sites: dict[str, tuple[str, int]] = {}
         for it in items:
             if isinstance(it, Copper):
+                if it.plane_net:
+                    self.plane_sites[it.name] = it.site
                 self.layers.append({"name": it.name, "role": "internal-plane" if it.plane_net else "signal",
                                     "copper_thickness_nm": it.thickness, "plane_net": it.plane_net,
                                     "dielectric": None})
@@ -241,6 +245,7 @@ class NetClass:
         if not name or not nets or not all(isinstance(n, str) and n for n in nets):
             raise _bad(f"NetClass needs a name and net names, got {name!r}, {nets!r}")
         self.name, self.nets = name, sorted(set(nets))
+        self.site = _caller_site()
 
 
 class DiffPair:
@@ -248,6 +253,7 @@ class DiffPair:
         if not all(isinstance(x, str) and x for x in (name, positive, negative)) or positive == negative:
             raise _bad(f"DiffPair needs a name and two different net names, got {name!r}, {positive!r}, {negative!r}")
         self.name, self.positive, self.negative = name, positive, negative
+        self.site = _caller_site()
 
 
 def declared_items(board_cls: type) -> list[str]:
@@ -316,12 +322,33 @@ def compile_header(board: Any, net_names: set[str] | None = None) -> dict[str, A
     ir["diff_pairs"] = [{"name": p.name, "positive": p.positive, "negative": p.negative}
                         for p in sorted(pairs, key=lambda p: p.name)]
     if net_names is not None:
-        used = [n for c in classes for n in c.nets] + [n for p in pairs for n in (p.positive, p.negative)]
-        used += [L["plane_net"] for L in (ir.get("stackup") or {}).get("layers", []) if L["plane_net"]]
-        missing = sorted(set(used) - net_names)
-        if missing:
-            raise _bad(f"header names nets that the design does not have: {missing}")
+        _check_net_names(rules, classes, pairs, stackup, net_names)
     return ir
+
+
+_SCOPE_NET = re.compile(r"\bInNet\s*\(\s*'([^']*)'\s*\)")
+
+
+def _check_net_names(rules: list[Rule], classes: list[NetClass], pairs: list[DiffPair], stackup: Any,
+                     net_names: set[str]) -> None:
+    """HEADER_NET_UNKNOWN, one finding with the source line per header item that names a net the compiled netlist
+    does not have (rule scope ``InNet``, net class member, diff pair net, plane net)."""
+    used: list[tuple[str, list[str], tuple[str, int]]] = []
+    for r in rules:
+        used.append((f"rule {r.name}", [n for s in r.scopes for n in _SCOPE_NET.findall(str(s))], r.site))
+    used += [(f"net class {c.name}", list(c.nets), c.site) for c in classes]
+    used += [(f"diff pair {p.name}", [p.positive, p.negative], p.site) for p in pairs]
+    if stackup is not None:
+        used += [(f"stackup layer {L['name']}", [L["plane_net"]], stackup.plane_sites.get(L["name"], ("?", 0)))
+                 for L in stackup.layers if L["plane_net"]]
+    findings = []
+    for what, nets, site in used:
+        missing = sorted({n for n in nets if n not in net_names})
+        if missing:
+            findings.append({"code": "HEADER_NET_UNKNOWN", "source": f"{site[0]}:{site[1]}",
+                             "message": f"{what} names nets the design does not have: {missing}"})
+    if findings:
+        raise DesignError("HEADER_NET_UNKNOWN", "header names nets the design does not have", findings)
 
 
 def _check_priorities(rules: list[Rule]) -> None:

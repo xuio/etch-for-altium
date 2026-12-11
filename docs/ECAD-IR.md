@@ -341,6 +341,9 @@ ordinal: none 0, core 1, prepreg 2, surface-material 3, film 4) or null. The IR 
 (`Dielectric(height, er=, loss_tangent=, type=)`); a missing one is `HEADER_STACKUP_VALUE_MISSING` with the source
 line, never a default, and an internal plane as first or last layer is `HEADER_ITEM_INVALID`. Plane nets stay in
 `<board>.planes.json`.
+Every net the header names (a rule scope's `InNet('...')`, a net class member, a diff pair net, a stackup
+`plane_net`) must be a net of the compiled netlist: an unknown one is `HEADER_NET_UNKNOWN`, one finding with the
+source line per header item.
 
 Placement and rooms: a Board may define `def placement(self) -> list[Place]` with `Place(designator, x, y,
 rotation="0", side="top")` (reference point with units, rotation in degrees, normalized to 0..360) and

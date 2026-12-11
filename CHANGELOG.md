@@ -194,6 +194,9 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch design compile` checks the nets the header names again: the check read a key the IR does not have and
+  never ran. A rule scope `InNet('...')`, net class member, diff pair net or plane net missing from the netlist is
+  `HEADER_NET_UNKNOWN` with the source line of each header item (BATCH-FIX2).
 - Guarded PCB writes (copper, route, plane, teardrop apply), every PCB pre-save clear and `pcb.maintenance.run`
   `reset-error-markers` drop DRC violation objects
   through the native `PCB:ResetAllErrorMarkers` only. Removing them with `RemovePCBObject` before that reset faulted
