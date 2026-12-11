@@ -118,7 +118,7 @@ def _arc_points(m):
 def _load(path: str, what: str) -> tuple[Any, str]:
     p = Path(path)
     if not p.is_file():
-        raise CopperCheckError("COPPER_CHECK_INPUT_NOT_FOUND", f"{what}: no file at {p.resolve()}")
+        raise CopperCheckError("PATH_NOT_FOUND", f"{what}: file not found: {p.resolve()}")
     data = p.read_bytes()
     try:
         return json.loads(data), hashlib.sha256(data).hexdigest()
@@ -813,8 +813,50 @@ def _severity(row):
     return row["required_mm"] - row["measured_mm"]
 
 
+def _up(mm):
+    """A deficit in mm rounded UP to 0.1 um: moving or widening by the printed number is enough."""
+    return f"{math.ceil(round(mm * 1e4, 6)) / 1e4:g}"
+
+
+def _hint(row):
+    """HINTS-1 (H182): one short fix per violation row, naming the edit and its number (None for a passing row)."""
+    cls, objs, m, need = row["class"], row["objects"], row["measured_mm"], row["required_mm"]
+    a, b = (objs + [None, None])[:2]
+    if cls == "Clearance" and m is not None and need is not None:
+        return f"move {b} by >= {_up(need - m)} mm from {a} (gap {m:g} < {need:g} mm)"
+    if cls == "Width" and m is not None and need is not None:
+        if row.get("limit") == "max":
+            return f"narrow {a} to <= {need:g} mm (now {m:g} mm)"
+        return f"widen {a} to >= {need:g} mm (now {m:g} mm)"
+    if cls == "HoleToHoleClearance" and m is not None and need is not None:
+        return f"move {a} or {b} apart by >= {_up(need - m)} mm (hole gap {m:g} < {need:g} mm)"
+    if cls == "ViasUnderSMD":
+        return f"move via {a} off pad {b} by >= {_up(-(m or 0))} mm (or list the pad in --via-in-pad-ok)"
+    if cls == "ShortCircuit":
+        return f"separate {b} from {a} (other net): move by >= {_up(-(m or 0))} mm plus the clearance"
+    if cls == "MinimumSolderMaskSliver" and m is not None and need is not None:
+        return f"move {b} by >= {_up(need - m)} mm from {a} (mask web {m:g} < {need:g} mm), or tent the via"
+    if cls == "UnRoutedNet":
+        return f"route {row['nets'][0] if row['nets'] else ''}: join {b} to {a} ({row.get('island_objects', 1)} object island)"
+    if cls == "DanglingVia":
+        return f"connect via {a} to its net on >= 2 layers (touches {row.get('layers_touched', 0)}) or delete it"
+    if cls == "DiffPairsRouting" and row.get("violation"):
+        if m is None:
+            return "join each pair net pad to pad first (see its UnRoutedNet rows)"
+        return f"couple {a}/{b}: cut uncoupled length by >= {_up(m - need)} mm (now {m:g} > {need:g} mm)"
+    return None
+
+
+def _with_hints(rows):
+    out = []
+    for r in rows:
+        h = _hint(r) if _blocking(r) or r.get("blocking") is False else None
+        out.append(dict(r, hint=h) if h else r)
+    return out
+
+
 def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sources: dict[str, Any] | None = None) -> dict[str, Any]:
-    rows = result["rows"]
+    rows = _with_hints(result["rows"])
     counts = {c: sum(1 for r in rows if r["class"] == c and (c != "DiffPairsRouting" or r["violation"]))
               for c in CLASSES}
     blocking = sum(1 for r in rows if _blocking(r))
@@ -887,7 +929,7 @@ def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int 
     rule_set = None
     if rules_path:
         if not Path(rules_path).is_file():
-            raise CopperCheckError("COPPER_CHECK_INPUT_NOT_FOUND", f"rules: no file at {Path(rules_path).resolve()}")
+            raise CopperCheckError("PATH_NOT_FOUND", f"rules: file not found: {Path(rules_path).resolve()}")
         drc = _load(drc_path, "drc options") if drc_path else None
         try:
             rule_set = drc_rules.load(rules_path, drc[0] if drc else None)
