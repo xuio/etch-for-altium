@@ -110,6 +110,21 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "mirror-bundle-target":
+            {
+                // MirrorBundleTarget (PULL-SAFE1) over a JSON array of {output, source, kind}: {code, reason, found_document_kind} each.
+                var results = new JsonArray();
+                using var spec = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "spec")));
+                foreach (var item in spec.RootElement.EnumerateArray())
+                {
+                    var refusal = MirrorBundleTarget.Check(item.GetProperty("output").GetString()!, item.GetProperty("source").GetString()!, item.GetProperty("kind").GetString()!);
+                    results.Add(refusal is null ? new JsonObject { ["code"] = null } : new JsonObject
+                    {
+                        ["code"] = MirrorBundleTarget.Code, ["reason"] = refusal.Reason, ["found_document_kind"] = refusal.FoundKind
+                    });
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "length-vectors":
             {
                 // LengthCore (H170) over the shared vectors tests/data/length_vectors.json: {result} or {code} per case.
@@ -2244,6 +2259,18 @@ static int Run(string[] args)
                 if (options.ContainsKey("approval-request"))
                     DesignMerkle.WriteBomFree(Required(options, "approval-request"), request, true);
                 Console.WriteLine(new JsonObject { ["status"] = plan["blockers"]?.AsArray().Count == 0 ? "planned" : "blocked", ["plan_hash"] = plan["content_hash"]?.DeepClone(), ["summary"] = plan["summary"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
+            case "polygon-apply-target":
+            {
+                // PolygonApplyTarget (POUR-MOVED4) for a JSON list of {desired, observed}.
+                var specs = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray();
+                var output = new JsonArray(specs.Select(item =>
+                {
+                    var (uniqueId, name) = PolygonApplyTarget.Resolve(item!["desired"]!.AsObject(), item["observed"] as JsonObject);
+                    return (JsonNode?)new JsonObject { ["unique_id"] = uniqueId, ["name"] = name };
+                }).ToArray());
+                Console.WriteLine(output.ToJsonString());
                 return 0;
             }
             case "project-state-after-apply":

@@ -22,6 +22,8 @@ internal static class PcbMirrorActions
         var output = config.RequireAllowedPath(Required(parameters, "output_directory"));
         if (File.Exists(output))
             throw new ApiException(400, "BUNDLE_OUTPUT_NOT_DIRECTORY", output);
+        if (MirrorBundleTarget.Check(output, path, "pcbdoc") is { } unsafeTarget)
+            throw new ApiException(409, "BUNDLE_OUTPUT_UNSAFE", "Refused output_directory: " + unsafeTarget.Hint, MirrorBundleTarget.Details(unsafeTarget));
         var policyHash = JsonFields.String(parameters, "policy_hash") ?? PcbMirrorCodec.DefaultPolicyHash;
         RequireQualifiedHash(policyHash, "policy_hash");
         var copperSelect = CopperSelect(parameters);
@@ -847,6 +849,7 @@ internal static class PcbMirrorActions
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
         var rows = new JsonArray();
         var index = 0;
+        Dictionary<string, string[]>? census = null;
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
         {
             var legacy = layer as PCB.IPCB_LayerObject;
@@ -874,6 +877,19 @@ internal static class PcbMirrorActions
                 ["dielectric"] = dielectricSpec,
                 ["plane_net_name"] = isPlane && legacy is not null ? EffectivePlaneNet(board, legacy) : null
             });
+            // H215: the objects that keep a removable copper layer in use, so design.pcb.plan (offline) blocks its
+            // removal with LAYER_IN_USE like apply does. Only when there are any: boards without users keep their hashes.
+            if ((isPlane || electrical is not null) && (int)layerId != PcbStackTopology.Top && (int)layerId != PcbStackTopology.Bottom
+                && (census ??= PcbStackTopology.Users(board)).TryGetValue(legacy?.GetState_LayerName() ?? "", out var users) && users.Length > 0)
+                rows[^1]!["users"] = new JsonArray(users.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
+            // STACK-APPLY8 (ruling main 14:01): what removing this plane drops (its split planes, and the vias/pads that
+            // reach it by net only), so the offline plan lists the deletion and warns LAYER_REMOVE_DROPS_PLANE_CONNECTIONS.
+            if (isPlane && legacy is not null && PcbStackTopology.Removal(board, legacy.GetState_LayerName()) is { } removal)
+                rows[^1]!["removal"] = new JsonObject
+                {
+                    ["split_planes"] = new JsonArray(removal.SplitPlaneNets.Select(net => (JsonNode?)new JsonObject { ["net"] = net }).ToArray()),
+                    ["plane_connections"] = new JsonArray(removal.Connections.Select(row => (JsonNode?)new JsonObject { ["net"] = row.Net, ["vias"] = row.Vias, ["pads"] = row.Pads }).ToArray())
+                };
         }
         return rows;
     }

@@ -1066,6 +1066,12 @@ widen what a request may do.
   only to keep the inspected candidate visible; no result depends on focus or
   pixels.
 - `design.pcb.pull`: promoted read-only state projection for a saved PcbDoc.
+  `output_directory` is replaced on publish, so `design.pcb.pull`, `design.mba.pull`
+  and `design.variant.pull` check it first (shared `MirrorBundleTarget`) and refuse
+  with 409 `BUNDLE_OUTPUT_UNSAFE` (details `reason` = `output-holds-source`,
+  `output-not-a-bundle` or `output-other-bundle-kind`, plus `fix`) a folder that is
+  or contains the source document's folder, or a non-empty folder without a
+  manifest.json of the same `document_kind`; nothing is moved or deleted.
   It performs one serial native walk, emits a verified IR-v2 Merkle bundle,
   and records stable component/net correlation, connection topology, route
   geometry, layer/outline/rule/class/polygon resources, and addressed loss.
@@ -3773,8 +3779,25 @@ can preserve routing and placement independently of physical construction.
 `eV6_MidLayer1`, else 400 `STACKUP_LAYER_KIND_REQUIRED`; a non-copper kind is 400 `STACKUP_LAYER_NOT_COPPER`)
 or by the name of an existing layer. The rules are the ones `design.pcb.apply` uses (one shared helper,
 `StackupTopologyPlan` + `PcbStackTopology`): ids unique (`DUPLICATE_LAYER_ID`), Top first and Bottom last
-(`LAYER_STACK_BOUNDARIES_INVALID`), a layer native primitives use is never removed (409 `LAYER_IN_USE` with
-`layer_id` and `name`, refused before any change, file hash unchanged). The native stack is changed with
+(`LAYER_STACK_BOUNDARIES_INVALID`), a layer native objects use is never removed (409 `LAYER_IN_USE` with
+`layer_id`, `name`, `objects` as sorted `kind:unique_id` and `object_count`). "In use" means objects on the layer
+plus blind/buried vias that start or stop on it; Altium's derived split plane of an internal plane and polygon fill (InPolygon: its pullback border tracks and fill region) are not users,
+so an empty plane is removable (H215). The pull records the users per layer as
+`altium.properties.layer_users` (`{"<layer_id>": [...]}`, only when there are any; readback, never a change), and
+`design.pcb.plan` turns removing such a layer into a plan blocker with code `LAYER_IN_USE` and the same message.
+Removing an internal plane layer deletes its split planes first (STACK-APPLY8; RemovePCBObject, then
+RemoveFromStack). The pull records per plane layer `altium.properties.layer_removal` (split-plane nets with the vias
+whose span crosses the plane and the Multi-Layer pads on each net; readback, ignored in diffs). `design.pcb.plan`
+lists them in `operation.layer_removals` (`layer_id`, `name`, `split_plane_count`, `split_plane_nets`) and adds a
+plan warning `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` (`plan.warnings[]` with `nets[{net, vias, pads}]`,
+`summary.warning_codes`): a warning, not a blocker. All three are absent when no split plane is removed.
+Removing an internal plane layer is refused (STACK-REFUSE1): live, neither V7 RemoveFromStack nor a master-stack
+RemoveLayer survived save + reopen (Altium restored the plane). `design.pcb.plan` blocks it with code
+`LAYER_REMOVE_PLANE_UNSUPPORTED` (after `LAYER_IN_USE`; `layer_removals` and the warning stay), and
+`pcb.stackup.apply` / `design.pcb.apply` refuse with 409 `LAYER_REMOVE_PLANE_UNSUPPORTED` (`layer_id`, `name`,
+`fix`). Fix: remove the layer in Altium's Layer Stack Manager. Signal (mid) layers are still removable.
+Apply re-checks the live board: `pcb.stackup.apply` refuses before any change; `design.pcb.apply` refuses during
+the apply and rolls back (`DESIGN_PCB_APPLY_ROLLED_BACK`, rollback verified, file hash unchanged). The native stack is changed with
 `IPCB_LayerStack_V7Helper` RemoveFromStack / InsertLayer / InsertInStackBelow, then names, copper and
 dielectrics are set, saved, reopened and read back. The reply says `topology: "changed"` with
 `layers_added`/`layers_removed` (layer kinds); same-count applies keep `preserved-exactly` and still require

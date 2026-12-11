@@ -6,12 +6,43 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Routability report (ROUTE-FEAS1, advisory, offline): `design.feasibility.route_feasibility(context, copper)` and
+  `etch copper feasibility` report narrow gaps crossed by more open edges than tracks fit (`ROUTE_FEAS_GAP_OVER`,
+  both bounding objects and nets), pads with no via escape (`ROUTE_FEAS_ESCAPE_BLOCKED`) and per open edge whether a
+  path exists on the signal layers with vias (`ROUTE_FEAS_NO_PATH` names the wall: the routed copper of the one net whose removal opens the edge,
+  `wall_net`); it reuses the
+  `compile_routes` obstacle field and rules, never draws copper and never blocks.
 - `Room(..., margin=length)` in the design DSL: the room is the rectangle around every member's pads (Place +
   library Footprint) plus the margin, rounded outward to the coordinate lattice; a member without that geometry is
   refused (`ROOM_MEMBER_GEOMETRY_UNKNOWN`), and a hand `rect=`/`polygon=` tighter than its placed members' pads
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- Removing an internal plane layer is now refused with `LAYER_REMOVE_PLANE_UNSUPPORTED` (plan blocker in
+  `design.pcb.plan`, 409 in `pcb.stackup.apply` / `design.pcb.apply`; fix: remove it in Altium's Layer Stack
+  Manager): live, the removal never survived save + reopen. The `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` warning and
+  `operation.layer_removals` stay (STACK-REFUSE1).
+- Removing an internal plane layer that still had split planes failed natively: the apply now deletes the layer's
+  split planes before RemoveFromStack. The pull records them as `altium.properties.layer_removal` (nets, via/pad
+  counts), and `design.pcb.plan` lists them (`operation.layer_removals`) with the warning
+  `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` (nets whose vias/pads lose their plane connection; a warning, not a
+  blocker). A pour on a signal layer still blocks with `LAYER_IN_USE` (STACK-APPLY8).
+- Removing an internal plane layer (design.pcb.apply / pcb.stackup.apply) was always refused with `LAYER_IN_USE`,
+  even for an empty plane: the in-use check counted Altium's derived split plane and its fill (the "Polygon Track"
+  pullback border along the board outline and the "Polygon Region", both InPolygon). It now counts real objects
+  (objects on the layer that are not polygon fill, blind/buried vias ending on it) and names them (`objects`, `object_count`). The pull
+  records them as `layer_users` on the layer stack, so `design.pcb.plan` blocks the removal at plan time with the
+  same `LAYER_IN_USE` message instead of planning it with 0 blockers (H215).
+- `design.pcb.apply` renames a polygon pour in place: an `update` op now finds the native polygon by its observed
+  (pre-apply) name and only a `create` uses the declared name (`PolygonApplyTarget`). Before, a rename created a
+  second polygon with the same outline beside the old one, and the next plan showed a remove + adopt pair.
+- Mirror pulls no longer delete the folder they pull from (PULL-SAFE1): `design.pcb.pull`, `design.mba.pull` and
+  `design.variant.pull` replace `output_directory` (`--bundle`) on publish, and a pull whose bundle folder was the
+  board's own folder deleted the board and its project. A shared check (`MirrorBundleTarget`, ProviderDataCli
+  `mirror-bundle-target`) now refuses, before any read, a folder that is or contains the source document's folder,
+  or a non-empty folder that is not an earlier bundle of the same `document_kind`: 409 `BUNDLE_OUTPUT_UNSAFE` with
+  `reason` and `fix`, nothing moved or deleted. `design.mba.pull` also refuses a file as output
+  (`BUNDLE_OUTPUT_NOT_DIRECTORY`), like the other two.
 - The embedded build stamps (`Etch.NativeBuildStamp.txt`, `Etch.ReOverlay.Stamp.txt`) are written with LF on every
   OS (`EtchWriteLfFile`, `EtchLfFile.targets`): `WriteLinesToFile` wrote CRLF on Windows, so the same commit and
   toolchain gave a different plugin and worker hash on the VM than on a Mac (16 B in the resources; DET-BUILD4).
@@ -66,6 +97,13 @@ which always share one version number.
   `design compile -o` takes a file, not a directory (CLI-REFERENCE "Usage notes").
 
 ### Added
+- Pours: a source-side `moved` block (`Board.moved()` returning `Moved(from_, to)`, written as `"moved"` into
+  `<board>.pours.json`): `etch board place --pours` re-addresses the pour's project-state row (same fingerprint, state
+  only, no board write for the move) instead of create + remove; refusals `POUR_MOVED_DECLARED`, `POUR_MOVED_UNKNOWN`,
+  `POUR_MOVED_CONFLICT`, `POUR_MOVED_INVALID` (POUR-MOVED1).
+- Pours: a `moved` block is shown in the plan and written only by apply (POUR-MOVED2): `--dry-run` lists the move and
+  leaves the project state unchanged; apply writes the move in the same run as its board ops (expected-hash guarded),
+  re-plans against the moved state and moves the rows back when the re-plan or apply fails.
 
 - `compile_routes(..., keep_input_copper=True)` (ROUTE-KEEP1, default off): the input copper of the nets a run
   solves stays in place: an obstacle for other nets, joinable by its own net, returned first and unchanged in the
