@@ -82,6 +82,7 @@ class Field:
             if notes is not None and not self.gaps:
                 notes.append("resolver: the context has no clearance rule; 0.2 mm assumed")
         self.items: list[dict[str, Any]] = []
+        self.dead: set[int] = set()  # items replaced by a shove (ROUTE-DSL1D-A); never judged again
         self.buckets: dict[tuple[int, int], list[int]] = {}
         self.pad = 0.0
         self.add(dict(p, net=p["net"]) for _, p in sorted(parsed["pads"].items()))
@@ -119,8 +120,10 @@ class Field:
         return max(self.gaps.get(net, self.default) if net else self.default,
                    self.gaps.get(other, self.default) if other else self.default)
 
-    def blocker(self, a: tuple[int, int], b: tuple[int, int], net: str, layer: str, halfw: float) -> str | None:
-        """The label of the first obstacle (index order) the segment a-b of ``net`` would come too close to."""
+    def blocker(self, a: tuple[int, int], b: tuple[int, int], net: str, layer: str, halfw: float,
+                skip: Any = None) -> str | None:
+        """The label of the first obstacle (index order) the segment a-b of ``net`` would come too close to. Movable
+        items of the paths in ``skip`` (a shove head's view, ROUTE-DSL1D-A) do not count."""
         if self.bounds:
             l, bb, r, t = self.bounds
             m = halfw + self.gap(net, None)
@@ -137,6 +140,8 @@ class Field:
         seg = ("seg", a, b)
         for k in sorted(cand):
             it = self.items[k]
+            if k in self.dead or (skip and it.get("movable") and it.get("owner") in skip):
+                continue
             if not it.get("keepout") and it["net"] == net and net:
                 continue
             if it["layer"] not in (layer, "Multi-Layer", "*", "Keep-Out Layer"):
@@ -182,7 +187,9 @@ class Field:
         lo_x, hi_x = min(a[0], b[0]) - margin - reach, max(a[0], b[0]) + margin + reach
         lo_y, hi_y = min(a[1], b[1]) - margin - reach, max(a[1], b[1]) + margin + reach
         items = []
-        for it in self.items:
+        for k, it in enumerate(self.items):
+            if k in self.dead:
+                continue
             if not it.get("keepout") and it["net"] == net and net:
                 continue
             if it["layer"] not in (layer, "Multi-Layer", "*", "Keep-Out Layer"):
@@ -197,6 +204,54 @@ class Field:
                 "margin": margin, "limit": limit, "bounds": list(self.bounds) if self.bounds else None,
                 "outline_gap": self.gap(net, None), "safety": SAFETY_NM, "turn": list(TURN), "items": items}
         return "sha256:" + hashlib.sha256(json.dumps(spec, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+    # -- shove support (ROUTE-DSL1D-A, owner H200) --
+    def hits(self, items: Iterable[dict[str, Any]], net: str, owners: Any) -> dict[int, set[int]]:
+        """``{owner path: {item index}}`` of the movable items of ``owners`` that ``items`` (the head) come too close to."""
+        out: dict[int, set[int]] = {}
+        spread = max(self.gaps.values(), default=self.default) + self.default + SAFETY_NM
+        for it in items:
+            l, b, r, t = self._box(it)
+            cand: set[int] = set()
+            for cx in range(math.floor((l - spread) / CELL), math.floor((r + spread) / CELL) + 1):
+                for cy in range(math.floor((b - spread) / CELL), math.floor((t + spread) / CELL) + 1):
+                    cand.update(self.buckets.get((cx, cy), ()))
+            for k in sorted(cand):
+                o = self.items[k]
+                if k in self.dead or not o.get("movable") or o.get("owner") not in owners or o["net"] == net:
+                    continue
+                if it["layer"] != o["layer"] and "Multi-Layer" not in (it["layer"], o["layer"]):
+                    continue
+                d = copper_check._core_dist(it["core"], o["core"])[0] - it["r"] - o["r"]
+                if d < self.gap(net, o["net"]) + SAFETY_NM:
+                    out.setdefault(o["owner"], set()).add(k)
+        return out
+
+    def kill(self, owner: int) -> None:
+        self.dead.update(k for k, it in enumerate(self.items) if it.get("owner") == owner)
+
+    def state(self) -> tuple[int, frozenset[int]]:
+        return len(self.items), frozenset(self.dead)
+
+    def rollback(self, state: tuple[int, frozenset[int]]) -> None:
+        n, dead = state
+        del self.items[n:]
+        self.dead = set(dead)
+        for lst in self.buckets.values():
+            while lst and lst[-1] >= n:
+                lst.pop()
+
+    def push(self, at: tuple[int, int], *, net: str, r: float, layers: Iterable[str], step: int,
+             limit: int) -> tuple[int, int] | None:
+        """The nearest clear spot for a via of radius ``r`` at ``at``: rings of ``step`` up to ``limit``, the eight
+        45-degree directions in ``DIRS`` order per ring (deterministic); None when every spot is blocked."""
+        for k in range(1, limit // step + 1):
+            for dx, dy in DIRS:
+                s = k * step / (math.sqrt(2) if dx and dy else 1)
+                q = (at[0] + round(dx * s), at[1] + round(dy * s))
+                if all(self.blocker(q, q, net, lay, r) is None for lay in layers):
+                    return q
+        return None
 
 
 def _octile(dx: float, dy: float) -> float:
@@ -218,16 +273,16 @@ def _finish(a: tuple[int, int], b: tuple[int, int]) -> list[tuple[int, int]]:
 
 
 def solve_leg(field: Field, a: tuple[int, int], b: tuple[int, int], *, net: str, layer: str, width: int,
-              step: int, margin: int, limit: int = 400_000) -> list[tuple[int, int]]:
+              step: int, margin: int, limit: int = 400_000, skip: Any = None) -> list[tuple[int, int]]:
     """An octilinear path a -> b on ``layer`` that keeps clearance; points include a and b."""
     halfw = width / 2
     for p in (a, b):
-        lab = field.blocker(p, p, net, layer, halfw)
+        lab = field.blocker(p, p, net, layer, halfw, skip)
         if lab:
             raise DesignError("ROUTE_SOLVE_BLOCKED", f"{net} on {layer}: point {_mm(p)} is inside {lab} plus "
                               "clearance; move the waypoint or the anchor", net=net, layer=layer, obstacle=lab)
     direct = _finish(a, b)
-    if all(field.blocker(p, q, net, layer, halfw) is None for p, q in zip(direct, direct[1:])):
+    if all(field.blocker(p, q, net, layer, halfw, skip) is None for p, q in zip(direct, direct[1:])):
         return direct
     pt = lambda i, j: (a[0] + i * step, a[1] + j * step)  # noqa: E731
     lo_x, hi_x = min(a[0], b[0]) - margin, max(a[0], b[0]) + margin
@@ -245,7 +300,7 @@ def solve_leg(field: Field, a: tuple[int, int], b: tuple[int, int], *, net: str,
     def free(i, j, d):
         key = (i, j, d)
         if key not in edge:
-            lab = field.blocker(pt(i, j), pt(i + DIRS[d][0], j + DIRS[d][1]), net, layer, halfw)
+            lab = field.blocker(pt(i, j), pt(i + DIRS[d][0], j + DIRS[d][1]), net, layer, halfw, skip)
             edge[key] = lab is None
             if lab:
                 hits[lab] = hits.get(lab, 0) + 1
@@ -264,7 +319,7 @@ def solve_leg(field: Field, a: tuple[int, int], b: tuple[int, int], *, net: str,
         done.add(state)
         if (i, j) in goals:
             tail = _finish(pt(i, j), b)
-            if all(field.blocker(p, q, net, layer, halfw) is None for p, q in zip(tail, tail[1:])):
+            if all(field.blocker(p, q, net, layer, halfw, skip) is None for p, q in zip(tail, tail[1:])):
                 nodes = []
                 while state is not None:
                     nodes.append(state); state = parent[state]
@@ -294,7 +349,7 @@ def solve_leg(field: Field, a: tuple[int, int], b: tuple[int, int], *, net: str,
                 best[ns] = ng; parent[ns] = state
                 nh = _octile(b[0] - a[0] - ni * step, b[1] - a[1] - nj * step) / step
                 heapq.heappush(heap, (ng + nh, nh, ni, nj, nd))
-    straight = field.blocker(a, b, net, layer, halfw)
+    straight = field.blocker(a, b, net, layer, halfw, skip)
     worst = sorted(hits.items(), key=lambda kv: (-kv[1], kv[0]))[0][0] if hits else straight
     raise DesignError("ROUTE_UNSOLVABLE", f"{net} on {layer}: no path from {_mm(a)} to {_mm(b)}; blocked by {worst}"
                       + (f" (the straight leg hits {straight})" if straight and straight != worst else "")
