@@ -6,6 +6,19 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Routability report via sites (ROUTE-FEAS4, advisory): `via_sites` lists, per SMD pad of an open edge, the legal
+  via sites within `escape` (the net's via diameter and hole from the board rules; pad sizes in board orientation,
+  never swapped for a rotated pad; contact with own-net pads allowed; clearance to other nets per rule): count,
+  nearest site, and the blocker keys of each refused candidate (`ROUTE_FEAS_VIA_SITES` / `ROUTE_FEAS_NO_VIA_SITE`,
+  `summary.no_via_site`).
+- Routability report joint scoring (ROUTE-FEAS3, advisory): edges possible alone whose paths share one gate that fits
+  fewer tracks, and of which one no longer routes with the other's path laid, get a `shared_gap` note each
+  (`ROUTE_FEAS_SHARED_GAP`: the gate, its capacity and the other edges; `summary.shared_gap`). Every named object
+  also carries a content key (`wall_keys`, `blocker_keys`, `between_keys`: net, kind, layer, geometry) that
+  survives removals on a copy, unlike the member-index label.
+- Read-only success replies name a cleared refresh-only modified flag: top-level `read_only_restored` lists the
+  documents whose flag the read-only guard (or the job-level restore) cleared with file hash and design fingerprint
+  unchanged; absent when nothing was cleared (BATCH-FIX10).
 - Live action states (CAPS-LIVE1): `etch actions --live [--json]` reads the host's GET /v1/capabilities and prints
   the count per state plus every non-`available` action with its reasons; rc 1 on any `unavailable-altium-incompatible`
   action or a live state that differs from `generated/actions.json` (`test.host.*` reported, never a failure).
@@ -36,6 +49,10 @@ which always share one version number.
   refused (`ROOM_MEMBER_GEOMETRY_UNKNOWN`), and a hand `rect=`/`polygon=` tighter than its placed members' pads
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
+### Changed
+- Routability report walls (ROUTE-FEAS3): `wall` names every piece of the wall net(s) on the opening path, not only
+  the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
+
 ### Fixed
 - Read-only lifecycle (BATCH-FIX11): `schematic.pin.terminal.hunt`, `schematic.pin.terminal.svg.hunt` and
   `schematic.port_refs.inspect` record the sheets they open, so a sheet Altium flags modified during or after the open
@@ -43,6 +60,8 @@ which always share one version number.
   `design.state.inspect` may restore the modified flag its connectivity refresh sets (disk + design unchanged), like
   `pcb.connectivity.inspect`; `design.pcb.census` refuses a non-PcbDoc path (`INVALID_PCBDOC_EXTENSION`) instead of
   opening a PrjPcb as a board (that raised the physical-annotation Warning outside any dialog context).
+- `pcb.routing.quality` no longer fails READ_ONLY_INSPECTION_MUTATED_FILE on an unmodified board: its connectivity
+  refresh only sets Altium's modified flag, which the read-only guard now clears (file hash unchanged) (BATCH-FIX10).
 - Route compile (COMPILE-FILLET1/2): a fillet reduced to a sliver on a short leg (bench1r NRST: a 12.07 um arc
   on 5 um legs, which Altium re-cut) is now a plain corner when its radius or a leg piece it leaves is below
   0.1 mm (`DEFAULT_MIN_FEATURE_NM`, override `compile_routes(..., min_feature=)`); the reply lists such corners in
