@@ -16,6 +16,8 @@ internal static class TuneProbe
         if (JsonFields.String(parameters, "route", "union") == "scan")
             return Scan(client, parameters);
         var serialized = JsonFields.String(parameters, "serialized", "") ?? "";
+        var dumpChars = parameters.TryGetProperty("dump_chars", out var dch) ? dch.GetInt32() : 0;
+        string Dump(string? text) => text is null ? "null" : dumpChars <= 0 ? "" : text.Length <= dumpChars ? text : text[..dumpChars];
         var process = JsonFields.String(parameters, "process", "PCB:AutoTraceTuning") ?? "PCB:AutoTraceTuning";
         var processArgs = JsonFields.String(parameters, "process_args", "") ?? "";
         if (process != "PCB:AutoTraceTuning" && process != "PCB:ContextLengthTuning")
@@ -202,6 +204,8 @@ internal static class TuneProbe
                         Step("Valid.beforeRebuild", () => acc2.GetState_Valid());
                     if (setValid && acc2 is not null)
                         Step("SetState_Valid(true)", () => { acc2.SetState_Valid(true); return acc2.GetState_Valid(); });
+                    if (acc2 is not null)
+                        Step("Serialize.beforeRebuild", () => Dump(acc2.Serialize()));
                     if (serialized.Length > 0 && acc2 is not null)
                         Step("Deserialize", () => { acc2.Deserialize(serialized); return new { valid = acc2.GetState_Valid(), length = acc2.GetState_AccordionLength(), prims = acc2.PrimListCount() }; });
                     if (rebuild)
@@ -221,7 +225,7 @@ internal static class TuneProbe
                             var p = acc2.PrimListAt(i);
                             return p is null ? (object)"null" : new { kind = p.GetState_ObjectIDString(), is_seed = ReferenceEquals(p, raw), net = p.GetState_Net()?.GetState_Name(), union = p.GetState_UnionIndex(), in_board = p.GetState_InBoard() };
                         }).ToArray());
-                        Step("AccordionState", () => new { valid = acc2.GetState_Valid(), is_internal = acc2.GetState_IsInternal(), length = acc2.GetState_AccordionLength(), seed_is_track = ReferenceEquals(acc2.GetState_SeedPrimitive(), raw), serialized = (acc2.Serialize() ?? "").Length });
+                        Step("AccordionState", () => new { valid = acc2.GetState_Valid(), is_internal = acc2.GetState_IsInternal(), length = acc2.GetState_AccordionLength(), seed_is_track = ReferenceEquals(acc2.GetState_SeedPrimitive(), raw), serialized = (acc2.Serialize() ?? "").Length, text = Dump(acc2.Serialize()) });
                         Step("SeedTrack.afterRefresh", SeedState);
                     }
                     Step("EstimateLength", () => new { estimate = acc.GetState_EstimateLength(), connection = acc.GetState_ConnecitonLength() });
