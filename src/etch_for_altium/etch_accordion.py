@@ -16,7 +16,8 @@ Geometry model (fitted to native samples, see ``fixtures/tuning/accordion-native
   split at the leg position. Collinear pieces inside one run are merged.
 
 What is not modelled yet: how Altium picks the heights (target length, clip, amplitude limit, tuning area) and
-the order and direction of the ACCLIST entries. ``solve_single_height`` covers the one-turn case.
+the order and direction of the ACCLIST entries. ``solve_single_height`` covers the one-turn case against
+``accordion_length`` (sum of per-track lengths, each rounded half up).
 """
 
 from __future__ import annotations
@@ -130,22 +131,34 @@ def track_length(tracks: Sequence[Track]) -> float:
     return sum(math.hypot(t[2] - t[0], t[3] - t[1]) for t in tracks)
 
 
-def solve_single_height(spec: AccordionSpec, accordion_length: float, sign: int = 1) -> int:
-    """Height of a one-turn accordion whose tracks sum to ``accordion_length`` (bisection on the integer height)."""
-    pitch = spec.gap + spec.width
+def accordion_length(tracks: Sequence[Track]) -> int:
+    """Length Altium reports for a tuning union (``AccordionLength``): the sum of the per-track lengths, each rounded
+    half up to an integer unit. Matches all native samples exactly; the float sum is off by up to 4 units."""
+    return sum(_round(math.hypot(t[2] - t[0], t[3] - t[1])) for t in tracks)
+
+
+def solve_single_height(spec: AccordionSpec, accordion_length_target: int, sign: int = 1) -> int:
+    """Height of a one-turn accordion whose ``accordion_length`` equals the target (smallest such height).
+
+    Bisection on the integer height, then the closest height (ties -> smaller). Raises ``ValueError`` when the target
+    is out of reach.
+    """
+
+    def length(h: int) -> int:
+        return accordion_length(accordion_tracks(_with(spec, sign * h)))
+
     lo, hi = 0, 1
-    while track_length(accordion_tracks(_with(spec, sign * hi))) < accordion_length:
+    while length(hi) < accordion_length_target:
         hi *= 2
         if hi > 10**10:
             raise ValueError("accordion length out of reach")
     while hi - lo > 1:
         mid = (lo + hi) // 2
-        if track_length(accordion_tracks(_with(spec, sign * mid))) < accordion_length:
+        if length(mid) < accordion_length_target:
             lo = mid
         else:
             hi = mid
-    best = min((lo, hi), key=lambda h: abs(track_length(accordion_tracks(_with(spec, sign * h))) - accordion_length))
-    del pitch
+    best = min((lo, hi), key=lambda h: (abs(length(h) - accordion_length_target), h))
     return sign * best
 
 
