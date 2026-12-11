@@ -120,7 +120,7 @@ class _VersionBridge:
 
     def capabilities(self):
         self.capability_calls += 1
-        return {"actions": [{"action": name} for name in self.actions]}
+        return {"actions": [name if isinstance(name, dict) else {"action": name} for name in self.actions]}
 
 
 def _client_actions():
@@ -136,6 +136,17 @@ def test_version_check_names_both_versions_and_the_fix(tmp_path):
     older_client = etch_ops.version_check(_VersionBridge([*actions, "zz.new.action"]))
     assert older_client["status"] == "client-older" and "matches the host plugin" in older_client["hint"]
     assert etch_ops.version_check(_VersionBridge([*actions[1:], "zz.new"]))["status"] == "diverged"
+
+
+def test_version_check_reports_state_drift_not_just_names():
+    rows = json.loads((etch_ops.TOOL_ROOT / "generated/actions.json").read_text())["actions"]
+    host = [{"action": row["action"], "maturity": row["maturity"]} for row in rows]
+    assert etch_ops.version_check(_VersionBridge(host))["status"] == "match"
+    host[0] = {**host[0], "maturity": "unavailable-altium-incompatible"}
+    drift = etch_ops.version_check(_VersionBridge(host))
+    assert drift["status"] == "state-drift" and drift["state_drift"] == [
+        {"action": rows[0]["action"], "host": "unavailable-altium-incompatible", "client": rows[0]["maturity"]}]
+    assert rows[0]["action"] in drift["hint"] and "etch actions --live" in drift["hint"]
 
 
 def test_version_warning_is_one_line_and_cached_per_host_build(tmp_path):

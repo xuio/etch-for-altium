@@ -218,6 +218,7 @@ _SPELLING_R = "same value under another spelling (positional selector of the too
 _SUBVERB = "the CLI sub-verb selector; the MCP tool is that sub-verb itself"
 _TEST_ONLY = "fault injection for tests (hidden flag); refused on every MCP route"
 REVERSE_BASELINE: dict[str, dict[str, str]] = {
+    'etch_actions': {'live': _VERB_ROUTE},  # CAPS-LIVE1: host list; the direct tool stays offline
     'etch_apply_copper': {'no_drc': _NEGATED},
     'etch_board': {'overwrite_host': _VERB_ROUTE},
     'etch_clean': {'older_than': _VERB_ROUTE},

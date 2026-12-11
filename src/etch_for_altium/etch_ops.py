@@ -957,13 +957,21 @@ def version_check(bridge: ManagedBridge, health: dict | None = None) -> dict:
 
     ``status``: ``match``; ``host-older`` (the client knows actions the host lacks: `etch dev install`);
     ``client-older`` (the host serves actions this client lacks: install the matching etch package);
-    ``diverged`` (both). ``detail`` names both versions, ``hint`` the fix.
+    ``diverged`` (both); ``state-drift`` (same names, but the host serves some in another maturity state, e.g.
+    ``unavailable-altium-incompatible``: listed in ``state_drift``). ``detail`` names both versions, ``hint`` the fix.
     """
     health = health if health is not None else bridge.health()
     # Test-only diagnostics of monorepo host builds (maturity "available-test-only") are not part of the shipped catalogue.
-    host_names = {str(entry["action"]) for entry in bridge.capabilities().get("actions", [])
+    host_rows = {str(entry["action"]): entry for entry in bridge.capabilities().get("actions", [])
                  if isinstance(entry, dict) and entry.get("action") and entry.get("maturity") != "available-test-only"}
-    client_names = {str(entry["action"]) for entry in etch_resources.read_json("generated/actions.json")["actions"]}
+    host_names = set(host_rows)
+    client_rows = {str(entry["action"]): entry for entry in etch_resources.read_json("generated/actions.json")["actions"]}
+    client_names = set(client_rows)
+    # Same names can still hide a state change (an action the host serves as unavailable-altium-incompatible).
+    # Hosts that send no maturity (old plugins) are compared by name only.
+    state_drift = [{"action": name, "host": str(host_rows[name]["maturity"]), "client": client_rows[name].get("maturity")}
+                   for name in sorted(host_names & client_names)
+                   if host_rows[name].get("maturity") and host_rows[name]["maturity"] != client_rows[name].get("maturity")]
     client_only, host_only = sorted(client_names - host_names), sorted(host_names - client_names)
     worker = health.get("worker") if isinstance(health.get("worker"), dict) else {}
     try:
@@ -974,14 +982,19 @@ def version_check(bridge: ManagedBridge, health: dict | None = None) -> dict:
     client = f"client catalogue {_catalog_id(client_names)} ({len(client_names)} actions{', git ' + commit if commit else ''})"
     host = (f"host catalogue {_catalog_id(host_names)} ({len(host_names)} actions, worker {worker.get('version') or '?'} "
            f"{str(worker.get('sha256') or '?')[:12]})")
-    status = ("match" if not client_only and not host_only else "host-older" if not host_only
+    status = ("state-drift" if not client_only and not host_only and state_drift
+              else "match" if not client_only and not host_only else "host-older" if not host_only
               else "client-older" if not client_only else "diverged")
+    drift_names = ", ".join(f"{row['action']} host {row['host']}, client {row['client']}" for row in state_drift[:3])
     hints = {"match": "",
+             "state-drift": f"same actions, {len(state_drift)} in another state on the host ({drift_names}"
+                            f"{' ...' if len(state_drift) > 3 else ''}): run `etch actions --live` for the reasons",
              "host-older": f"the host plugin is older (lacks {', '.join(client_only[:3])}{' ...' if len(client_only) > 3 else ''}): re-run `etch setup` on the host (installs the matching plugin)",
              "client-older": f"this client is older (lacks {', '.join(host_only[:3])}{' ...' if len(host_only) > 3 else ''}): install the etch package that matches the host plugin (or update your source checkout)",
              "diverged": f"client and host differ both ways ({len(client_only)} client-only, {len(host_only)} host-only actions): "
                          "update the client (install the matching etch package), then re-run `etch setup` on the host if it is still behind"}
     return {"status": status, "client": client, "host": host, "client_only": client_only, "host_only": host_only,
+            "state_drift": state_drift,
             "detail": f"{client}; {host}" if status != "match" else f"{client} = host", "hint": hints[status]}
 
 

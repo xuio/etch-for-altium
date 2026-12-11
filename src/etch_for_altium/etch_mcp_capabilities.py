@@ -1710,7 +1710,7 @@ VERBS: dict[str, dict] = {
         "plan": {"role": "embedded-paths", "pointers": [["/*/receipt", "cwd", "skip-host"]]}, "preview_id": "handle", "receipt": "output-path", "seat": "value", "set": "value",
         "views": "value", "zoom": "value",
     }, restricted='model apply'),
-    'actions': _d('read', {"family": "value", "filter": "value", "read_only": "value"}),
+    'actions': _d('read', {"family": "value", "filter": "value", "live": "value", "read_only": "value"}),
     'search': _d('read', {"include_hidden": "value", "include_legacy": "value", "kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
     'describe': _d('read', {"name": "value", "schema": "value", "sections": "value", "stub": "value", "verbose": "value"}),
     'describe-warning': _d('read', {"code": "value"}),

@@ -598,6 +598,11 @@ session-0 launches are rejected.
 ## API and CLI
 
 `etch actions [filter] [--family F] [--read-only]` lists every managed action (read/mutating, maturity, one-line summary).
+`etch actions --live [--json]` asks the host instead (GET /v1/capabilities): the count per state, every action not
+plain `available` with its reasons, and exit code 1 when an action is `unavailable-altium-incompatible` or its live
+state differs from `generated/actions.json` (both named on the FAIL line). `available-test-only` rows (`test.host.*`)
+are listed, never a failure; names on one side only are listed (`etch doctor` judges those). `etch doctor`'s
+`versions` check compares states too: same names with another live state warn as `state-drift`.
 `etch search [words] [--kind verb|action|tool] [--limit N] [--read-only|--writes] [--include-legacy] [--include-hidden]`
 finds verbs,
 native actions and raw host tools: the same rows as MCP `etch_search`. Each row carries `sig`, the name with its
