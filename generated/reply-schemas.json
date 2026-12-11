@@ -17240,13 +17240,21 @@
          },
          "kind": {
           "type": "string"
+         },
+         "ref_packs": {
+          "type": "string"
+         },
+         "sdk": {
+          "type": "string"
          }
         },
         "required": [
          "built_at",
          "commit",
          "dirty",
-         "kind"
+         "kind",
+         "ref_packs",
+         "sdk"
         ],
         "type": "object"
        }
@@ -17267,7 +17275,7 @@
     ],
     "type": "object"
    },
-   "source": "e05534c25df78fbccb4f58f21505df1fc453462242ce8276c15226dc06981ff1"
+   "source": "110900ddaa8a268ae1193a26936d5938840cc34863cbe91734fd424403f40bae"
   },
   "system.upgrade_gate.status": {
    "result": {

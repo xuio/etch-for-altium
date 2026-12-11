@@ -18,4 +18,12 @@
     <AssemblyMetadata Include="EtchBuildKind" Value="$(EtchBuildKind)" />
     <AssemblyMetadata Include="EtchBuildTimeUtc" Value="$(EtchBuildTimeUtc)" />
   </ItemGroup>
+  <!-- DET-BUILD5: the toolchain that compiled the assembly. Two hosts with the same commit but a different SDK or
+       targeting pack produce different bytes; ping and /v1/health show both so a hash mismatch names its cause. -->
+  <Target Name="EtchBuildToolchainIdentity" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveTargetingPackAssets">
+    <ItemGroup>
+      <AssemblyMetadata Include="EtchBuildSdk" Value="$(NETCoreSdkVersion)" />
+      <AssemblyMetadata Include="EtchBuildRefPacks" Value="@(ResolvedTargetingPack->'%(NuGetPackageId) %(NuGetPackageVersion)', '; ')" />
+    </ItemGroup>
+  </Target>
 </Project>

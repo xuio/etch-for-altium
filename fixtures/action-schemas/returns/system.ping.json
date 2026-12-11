@@ -75,13 +75,21 @@
        },
        "kind": {
         "type": "string"
+       },
+       "ref_packs": {
+        "type": "string"
+       },
+       "sdk": {
+        "type": "string"
        }
       },
       "required": [
        "built_at",
        "commit",
        "dirty",
-       "kind"
+       "kind",
+       "ref_packs",
+       "sdk"
       ],
       "type": "object"
      }
@@ -111,11 +119,11 @@
    },
    {
     "path": "fixtures:system.ping/worker-build-contract.json",
-    "sha256": "cd96549fd8faeba5d6275558557592a678bf302696643b4a317213fdd6f8c4d8"
+    "sha256": "fc33c673c7870ce1592187fdddb52a12b9c1d44ca252da6d5e984924db491b40"
    }
   ],
   "replies": 2,
-  "sha256": "e05534c25df78fbccb4f58f21505df1fc453462242ce8276c15226dc06981ff1"
+  "sha256": "110900ddaa8a268ae1193a26936d5938840cc34863cbe91734fd424403f40bae"
  },
  "version": "1.0.0"
 }

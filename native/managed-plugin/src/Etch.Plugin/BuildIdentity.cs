@@ -6,7 +6,7 @@ namespace Etch.Plugin;
 /// not given one), <c>dirty</c> (uncommitted changes in the built tree; null when unknown), <c>kind</c>
 /// (<c>host-install</c>, <c>dev-reload</c>, <c>ci</c>, <c>release</c> or <c>unknown</c>) and <c>built_at</c> (UTC).
 /// Stamped at build time as AssemblyMetadata by BuildIdentity.targets; read here from metadata only, no version-control process at run time.</summary>
-internal sealed record BuildIdentity(string? commit, bool? dirty, string kind, string? built_at)
+internal sealed record BuildIdentity(string? commit, bool? dirty, string kind, string? built_at, string? sdk, string? ref_packs)
 {
     internal static readonly string[] Kinds = ["host-install", "dev-reload", "ci", "release"];
 
@@ -20,10 +20,14 @@ internal sealed record BuildIdentity(string? commit, bool? dirty, string kind, s
         var dirty = Value("EtchBuildDirty")?.Trim().ToLowerInvariant();
         var kind = Value("EtchBuildKind")?.Trim().ToLowerInvariant();
         var builtAt = Value("EtchBuildTimeUtc")?.Trim();
+        // DET-BUILD5: the SDK and targeting packs (e.g. "Microsoft.NETCore.App.Ref 8.0.30; Microsoft.WindowsDesktop.App.Ref 8.0.30").
+        string? Known(string key) => Value(key)?.Trim() is { Length: > 0 } v && v != "unknown" ? v : null;
         return new(
             commit is { Length: 40 } && commit.All(Uri.IsHexDigit) ? commit : null,
             dirty switch { "true" => true, "false" => false, _ => null },
             kind is not null && Array.IndexOf(Kinds, kind) >= 0 ? kind : "unknown",
-            string.IsNullOrEmpty(builtAt) || builtAt == "unknown" ? null : builtAt);
+            string.IsNullOrEmpty(builtAt) || builtAt == "unknown" ? null : builtAt,
+            Known("EtchBuildSdk"),
+            Known("EtchBuildRefPacks"));
     }
 }

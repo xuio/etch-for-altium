@@ -34,3 +34,13 @@ def test_compile_is_deterministic_and_path_independent() -> None:
 def test_check_script_compares_two_builds() -> None:
     script = (ROOT / "scripts" / "check_deterministic_build.sh").read_text("utf-8")
     assert "Etch.Plugin.dll" in script and "Etch.Worker.dll" in script and "DET_BUILD" in script
+
+
+def test_sdk_generated_sources_are_written_with_lf() -> None:
+    """DET-BUILD5: AssemblyInfo.cs / .AssemblyAttributes.cs carry the host newline; their PDB checksums fed the MVID.
+    Every Compile item under obj/ is rewritten with LF before CoreCompile."""
+    lf = (SRC / "EtchLfFile.targets").read_text("utf-8")
+    assert '<Target Name="EtchGeneratedSourcesLf" BeforeTargets="CoreCompile">' in lf
+    assert '<EtchNormalizeLf Files="@(Compile)"' in lf and "IntermediateOutputPath" in lf
+    for name in ("NativeBuildStamp.targets", "EtchReOverlay.targets"):
+        assert '<Import Project="EtchLfFile.targets"' in (SRC / name).read_text("utf-8")

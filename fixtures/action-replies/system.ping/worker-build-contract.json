@@ -37,7 +37,9 @@
      "commit": "0123456789abcdef0123456789abcdef01234567",
      "dirty": false,
      "kind": "dev-reload",
-     "built_at": "2026-12-10T00:00:00Z"
+     "built_at": "2026-12-10T00:00:00Z",
+     "sdk": "8.0.424",
+     "ref_packs": "Microsoft.NETCore.App.Ref 8.0.30; Microsoft.WindowsDesktop.App.Ref 8.0.30"
     }
    }
   },

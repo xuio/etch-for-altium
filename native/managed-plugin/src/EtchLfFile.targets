@@ -24,4 +24,34 @@
       ]]></Code>
     </Task>
   </UsingTask>
+  <!-- DET-BUILD5: the SDK writes its generated sources (AssemblyInfo.cs, .AssemblyAttributes.cs, GlobalUsings.g.cs)
+       with the host's newline. Their text goes into the PDB document checksums, which feed the PDB id and the MVID,
+       so the same source built on Windows and on the Mac gave different dll bytes. Every Compile item under the
+       intermediate directory is rewritten with LF just before CoreCompile (only when it holds a CR). -->
+  <UsingTask TaskName="EtchNormalizeLf" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <Root ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var root = Path.GetFullPath(Root).TrimEnd('/', '\\') + Path.DirectorySeparatorChar;
+        foreach (var item in Files ?? new Microsoft.Build.Framework.ITaskItem[0])
+        {
+            var path = item.GetMetadata("FullPath");
+            if (!path.StartsWith(root, System.StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(path)) continue;
+            var bytes = System.IO.File.ReadAllBytes(path);
+            if (System.Array.IndexOf(bytes, (byte)'\r') < 0) continue;
+            var lf = new System.Collections.Generic.List<byte>(bytes.Length);
+            for (var i = 0; i < bytes.Length; i++)
+                if (!(bytes[i] == (byte)'\r' && i + 1 < bytes.Length && bytes[i + 1] == (byte)'\n')) lf.Add(bytes[i]);
+            System.IO.File.WriteAllBytes(path, lf.ToArray());
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="EtchGeneratedSourcesLf" BeforeTargets="CoreCompile">
+    <EtchNormalizeLf Files="@(Compile)" Root="$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))" />
+  </Target>
 </Project>

@@ -15,6 +15,7 @@ which always share one version number.
 - The embedded build stamps (`Etch.NativeBuildStamp.txt`, `Etch.ReOverlay.Stamp.txt`) are written with LF on every
   OS (`EtchWriteLfFile`, `EtchLfFile.targets`): `WriteLinesToFile` wrote CRLF on Windows, so the same commit and
   toolchain gave a different plugin and worker hash on the VM than on a Mac (16 B in the resources; DET-BUILD4).
+- Build: the SDK-generated sources (AssemblyInfo.cs, .AssemblyAttributes.cs, GlobalUsings.g.cs) are rewritten with LF before CoreCompile, so their PDB checksums, the PDB id and the MVID no longer depend on the build host's newline (DET-BUILD5). The build identity (system.ping and /v1/health worker.build) adds `sdk` and `ref_packs` (the .NET SDK and the resolved targeting packs, e.g. Microsoft.WindowsDesktop.App.Ref).
 - `copper.check` judges a Width rule scoped `InRegion` (bare mil) offline by segment containment: a track or
   arc inside the region gets the region rule, one outside it the next matching rule, one crossing the edge both;
   such rules are no longer listed under `coverage.native_only`.
