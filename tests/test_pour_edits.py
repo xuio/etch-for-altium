@@ -102,3 +102,14 @@ def test_unbindable_pours_are_refused(twin: Twin, doc, code):
     with pytest.raises(PourBindError) as e:
         bind_pours(twin.collections(observed), doc)
     assert e.value.code == code
+
+
+def test_the_written_desired_bundle_converges_on_the_pull_after_apply(twin: Twin):
+    """The apply convergence check plans the desired bundle written at plan time against the re-export: a created
+    pour and manager must carry the mirror's descriptive properties, or the second plan is not empty (POUR-WRITE1B4)."""
+    doc = _doc()
+    observed = _pull(twin)
+    edit, _ = _bind(doc)
+    desired = twin.desired(observed, edit)
+    plan = twin.plan(desired, _pull(twin, _applied(doc)))
+    assert (plan["operations"], plan["blockers"]) == ([], [])

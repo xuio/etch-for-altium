@@ -13,6 +13,14 @@ from typing import Any
 
 from .design.pours import MANAGER_ADDRESS, POUR_PLAN_SCHEMA
 
+# The descriptive altium.properties the pull writes (pcb_mirror.py and its C# twin PcbMirrorCodec.cs): a created row
+# must carry them verbatim, or the apply convergence check finds a non-empty second plan (POUR-WRITE1B4).
+POLYGON_PROPERTIES = {"identity": "unique native name correlated from prior observation", "derived_result": None}
+MANAGER_PROPERTIES = {
+    "ordering_authority": "IPCB_Polygon.PourIndex ascending; numeric gaps are canonicalized away",
+    "shelving_authority": "PCBInterfaces.IPCB_Polygon2 Shelve/UnShelve and GetState_Shelved; poured copper remains derived",
+}
+
 DECLARED_FIELDS = ("name", "layer_id", "layer_name", "net_address", "boundary", "enabled", "locked")
 
 
@@ -59,7 +67,7 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
                    "resource_type": "polygon", "ownership": "managed",
                    "spec": {**want, "pour_settings": copy.deepcopy(spec["pour_settings"])},
                    "altium": {"object_kind": "IPCB_Polygon", "round_trip_required": True,
-                              "properties": {"identity": "etch pour address", "derived_result": None}},
+                              "properties": dict(POLYGON_PROPERTIES)},
                    "ignore_changes": ["/altium/properties/derived_result"]}
             polygons.append(new)
             created.append(item["address"])
@@ -88,7 +96,8 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
         polygons.append({"schema": "org.etch.pcb-resource", "version": _version(out), "address": MANAGER_ADDRESS,
                          "resource_type": "polygon-manager", "ownership": "managed",
                          "spec": {"order": new_order, "shelved_polygon_addresses": []},
-                         "altium": {"object_kind": "IPCB_Polygon collection", "round_trip_required": True, "properties": {}}})
+                         "altium": {"object_kind": "IPCB_Polygon collection", "round_trip_required": True,
+                                    "properties": dict(MANAGER_PROPERTIES)}})
         manager_changed = True
     status = "planned" if created or updated or manager_changed else "no-change"
     return out, {"status": status, "created": created, "updated": updated, "unchanged": unchanged,
