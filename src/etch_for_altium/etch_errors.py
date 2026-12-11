@@ -153,6 +153,8 @@ CODES: dict[str, Entry] = {
     "SCH_VERTEX_ON_WIRE": (False, None, "a wire corner touches another wire; end the wire there instead"),
     "SCH_X_JOIN": (False, None, "four or more wire arms would meet; draw two offset T joins"),
     "SCH_ATTACH": (False, None, "the attach request is invalid (kind, net, side, stub); fix the arguments"),
+    "SCH_PORT_LABEL_SAME_NAME": (False, None, "a port and a net label of one name on one sheet stay separate nets "
+                                 "in Altium; wire to the existing port or use the one port"),
     "SCH_SHEET_ENTRY": (False, None, "a sheet entry needs side left or right and io_type input, output, "
                         "bidirectional or unspecified; fix the entry"),
     # pcb.query (PCBQUERY-ERRBOX1): AD26 answered the expression with its modal Error box (closed with OK)

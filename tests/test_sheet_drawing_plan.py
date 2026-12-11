@@ -96,6 +96,9 @@ def test_same_sheet_named_connectivity_rejects_reused_ports() -> None:
     code, report = _validate(_base([port, second]))
     assert code == 3
     assert "SAME_SHEET_PORT_REUSE" in {row["code"] for row in report["violations"]}
+    # SHEET-PORT3: the hint names the fix Altium accepts (a wire), not a same-name net label
+    hints = [row["message"] for row in report["violations"] if row["code"] == "SAME_SHEET_PORT_REUSE"]
+    assert hints and all("wire to the existing port" in h and "net label" not in h for h in hints)
 
 
 def test_bind_candidate_accepts_exact_prior_state_hash() -> None:
