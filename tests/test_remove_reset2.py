@@ -3,8 +3,8 @@
 SAVEREOPEN1B found live that IPCB_Board.RemovePCBObject on the violation objects of a large DRC pass, followed by the
 native PCB:ResetAllErrorMarkers, faults in ADVPCB.DLL (access violation, or E_UNEXPECTED at the next CloseDocument);
 the native reset alone drops the violation objects. SAVEREOPEN1/1C moved the guard DRC, the pre-save clear and the
-maintenance reset to PcbActions.ResetViolations; this unit moves the rest (pcb.drc, the collision pass, the render
-cleanup, the component-state capture) and removes the explicit removal helper. design.pcb.copper.apply gets a
+maintenance reset to PcbActions.ResetViolations; this unit moves the render cleanup and the component-state capture.
+pcb.drc and its collision pass keep main's remove-only clear (REMOVE-RESET2D: the native reset there faulted live). design.pcb.copper.apply gets a
 rollback canary (fault_after "drc") so the byte-exact rollback after the guard DRC can be proven live.
 """
 from __future__ import annotations
@@ -20,9 +20,12 @@ def _read(name: str) -> str:
     return (PLUGIN / name).read_text(encoding="utf-8")
 
 
-def test_no_plugin_file_removes_violation_objects_explicitly():
-    offenders = [path.name for path in PLUGIN.glob("*.cs") if "ClearTransientViolations" in path.read_text(encoding="utf-8")]
-    assert offenders == [], f"explicit violation removal left in {offenders}"
+def test_explicit_violation_removal_only_in_pcb_drc_and_the_collision_pass():
+    # REMOVE-RESET2D: the native reset between the collision pass and the main pass faulted ADVPCB.DLL live (access
+    # violation on a fresh NODEMCU_ESP12 copy, ~814 violations; main's remove-only clear passed on the same copy), so
+    # pcb.drc and its collision pass keep the remove-only clear. Every other caller uses the native reset.
+    users = sorted(path.name for path in PLUGIN.glob("*.cs") if "ClearTransientViolations(" in path.read_text(encoding="utf-8"))
+    assert users == ["PcbActions.cs", "PcbCollisionActions.cs"], users
 
 
 def test_error_marker_reset_runs_only_through_the_native_reset_path():
@@ -32,22 +35,27 @@ def test_error_marker_reset_runs_only_through_the_native_reset_path():
     assert callers == ["PcbPreSave.cs"], callers
 
 
-def test_pcb_drc_resets_prior_violations_natively_before_both_passes():
+def _run_drc() -> str:
     text = _read("PcbActions.cs")
-    drc = text[text.index("internal static object RunDrc("):]
-    assert "clearedPriorViolationCount = ResetViolations(client, path);" in drc
+    return text[text.index("internal static object RunDrc("):text.index("private static object ViolationDetails(")]
+
+
+def test_pcb_drc_clears_prior_violations_by_removal_only_before_both_passes():
+    drc = _run_drc()
+    assert "clearedPriorViolationCount = ClearTransientViolations(path);" in drc
     fallback = drc[drc.index("if (mainPassMayCover)"):]
-    assert fallback.index("ResetViolations(client, path);") < fallback.index("RunCollisionPass();") < fallback.index("RunMainPass();")
+    assert fallback.index("ClearTransientViolations(path);") < fallback.index("RunCollisionPass();") < fallback.index("RunMainPass();")
+    # No native reset inside pcb.drc: mixing it with the collision pass's removal faulted ADVPCB.DLL.
+    assert "ResetViolations(" not in drc and "ResetErrorMarkers(" not in drc and "ResetAllErrorMarkers" not in drc.split("authority =")[0]
 
 
-def test_collision_pass_resets_its_own_markers_natively():
+def test_collision_pass_clears_its_own_markers_by_removal_only():
     text = _read("PcbCollisionActions.cs")
     body = text[text.index("internal static (object Result, bool? Passed) CollisionPass("):]
-    params = body[body.index("CollisionPass("):]
-    assert "IClient client" in params[:params.index(")")], "the collision pass needs the client for the native reset"
-    final = body[body.rindex("finally { PcbActions.ResetViolations(client, path); }") - 2000:]
+    final = body[body.rindex("finally { PcbActions.ClearTransientViolations(path); }") - 2000:]
     assert "DRC_OPTIONS_RESTORE_FAILED" in final
-    assert "PcbCollisionActions.CollisionPass(client, server, board, path" in _read("PcbActions.cs")
+    assert "ResetViolations(" not in text and "ResetErrorMarkers(" not in text
+    assert "PcbCollisionActions.CollisionPass(server, board, path" in _read("PcbActions.cs")
 
 
 def test_render_cleanup_uses_the_native_reset():

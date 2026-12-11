@@ -128,7 +128,7 @@ internal static class PcbCollisionActions
     /// <c>enforce-body</c>) → adoption readback → native batch DRC into a fresh text report →
     /// consume typed violations → restore rules by UID and options → re-read both (equality or
     /// DRC_OPTIONS_RESTORE_FAILED) → clear this pass's markers. Nothing is saved.</summary>
-    internal static (object Result, bool? Passed) CollisionPass(IClient client, PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, string path, string documentSha256, string report, int maxViolations, string rulePolicy, DrcOptionsCensus census)
+    internal static (object Result, bool? Passed) CollisionPass(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, string path, string documentSha256, string report, int maxViolations, string rulePolicy, DrcOptionsCensus census)
     {
         var nativeRules = ComponentClearanceRules(board);
         var rules = nativeRules.Select(Describe).ToArray();
@@ -266,7 +266,7 @@ internal static class PcbCollisionActions
                     throw new ApiException(500, "DRC_OPTIONS_RESTORE_FAILED", "Native DRC options or kind-24 rule states differ from the census after the collision pass.",
                         new { census, restored, rules_before = ruleStates, rules_after = restoredRules });
             }
-            finally { PcbActions.ResetViolations(client, path); }
+            finally { PcbActions.ClearTransientViolations(path); }
         }
     }
 
