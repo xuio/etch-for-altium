@@ -306,15 +306,29 @@ internal static class TuneHook
         {
             var count = ((delegate* unmanaged<IntPtr, int>)Fn(0x2b3da10))(list);
             int start = -1, end = -1, scanned = 0;
+            var rows = new List<object>();
             for (var i = 0; i < Math.Min(count, 256); i++)
             {
                 var item = ((delegate* unmanaged<IntPtr, int, IntPtr>)Fn(0x2b3d8f0))(list, i);
                 if (item == IntPtr.Zero || Ptr(item + 8) == IntPtr.Zero) break;
                 if ((((delegate* unmanaged<IntPtr, int>)Fn(0x2b3d290))(item) & 0xff) != 0) start = i;
                 if ((((delegate* unmanaged<IntPtr, int>)Fn(0x2b3d2e0))(item) & 0xff) != 0) end = i;
+                // TUNE-HOOK18: item+8 = IAbstractTunableSegmentImplementation intf of the adapter (ioff 0x40); adapter+0x28 = real
+                // TAbstractTunableSegmentImplementation; real+0x21 = ShouldTune (written by 0x4879df0), real+0x20 = start/end bits, real+0x28 = track.
+                if (rows.Count < 8)
+                {
+                    var intf = Ptr(item + 8);
+                    var adapter = intf - 0x40;
+                    var adapterOk = Rva(Ptr(intf)) == "0x486a358";
+                    var real = adapterOk ? Ptr(adapter + 0x28) : IntPtr.Zero;
+                    rows.Add(real == IntPtr.Zero
+                        ? new { i, intf_vt = Rva(Ptr(intf)), adapter_ok = adapterOk } as object
+                        : new { i, intf_vt = Rva(Ptr(intf)), adapter_ok = adapterOk, real = H(real), real_cls = Chain(real, image).FirstOrDefault(),
+                            should_tune_21 = Bytes(real + 0x21, 1)[0], flags_20 = Bytes(real + 0x20, 1)[0], track_28 = H(Ptr(real + 0x28)) });
+                }
                 scanned++;
             }
-            items = new { count, scanned, start_idx = start, end_idx = end };
+            items = new { count, scanned, start_idx = start, end_idx = end, rows };
         }
         object? maker = null;
         var makers = Ptr(impl + 0x198);
@@ -325,10 +339,11 @@ internal static class TuneHook
             maker = m == IntPtr.Zero
                 ? new { index = BitConverter.ToInt32(Bytes(makers + 0x10, 4)), ptr = "0x0" } as object
                 : new { index = BitConverter.ToInt32(Bytes(makers + 0x10, 4)), ptr = H(m), cls = Chain(m, image).FirstOrDefault(), f20 = H(Ptr(m + 0x20)),
-                    max_amp_a0 = MI(0xa0), gap_a8 = MI(0xa8), target_b8 = MI(0xb8), remaining_bc = MI(0xbc) };
+                    max_amp_a0 = MI(0xa0), gap_a8 = MI(0xa8), target_b8 = MI(0xb8), remaining_bc = MI(0xbc),
+                    f30 = H(Ptr(m + 0x30)), f30_i = MI(0x30), f88 = H(Ptr(m + 0x88)), f88_i = MI(0x88) };
         }
         return new { sink_1a0 = H(sink), settings_intf = settingsPtr, same = settingsPtr == H(sink), sink = sinkRead, expect_len = expect,
-            items_180 = items, makers_198 = H(makers), maker, f1f8 = H(Ptr(impl + 0x1f8)) };
+            items_180 = items, makers_198 = H(makers), maker, f1f8 = H(Ptr(impl + 0x1f8)), f188 = H(Ptr(impl + 0x188)), f188_i = BitConverter.ToInt32(Bytes(impl + 0x188, 4)) };
     }
 
     internal static bool HasSink(Route route) => Ptr(Ptr(route.Intf - (nint)route.Offset + 0x28) + 0x1a0) != IntPtr.Zero;

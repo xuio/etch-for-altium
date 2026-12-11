@@ -572,7 +572,7 @@ internal static class TuneProbe
             var p = acc2.PrimListAt(i);
             if (p is null) return (object)"null";
             var row = new Dictionary<string, object?> { ["kind"] = p.GetState_ObjectIDString(), ["in_board"] = p.GetState_InBoard(), ["union"] = p.GetState_UnionIndex() };
-            if ((object)p is PCB.IPCB_Track t) { row["x1"] = t.GetState_X1(); row["y1"] = t.GetState_Y1(); row["x2"] = t.GetState_X2(); row["y2"] = t.GetState_Y2(); row["len_nm"] = NativeUnits.CoordToNanometers((int)Math.Round(Math.Sqrt(Math.Pow(t.GetState_X2() - t.GetState_X1(), 2.0) + Math.Pow(t.GetState_Y2() - t.GetState_Y1(), 2.0)))); }
+            if ((object)p is PCB.IPCB_Track t) { row["x1"] = t.GetState_X1(); row["y1"] = t.GetState_Y1(); row["x2"] = t.GetState_X2(); row["y2"] = t.GetState_Y2(); row["len_nm"] = NativeUnits.CoordToNanometers((int)Math.Round(Math.Sqrt(Math.Pow(t.GetState_X2() - t.GetState_X1(), 2.0) + Math.Pow(t.GetState_Y2() - t.GetState_Y1(), 2.0)))); row["width_nm"] = NativeUnits.CoordToNanometers(t.GetState_Width()); }
             else if ((object)p is PCB.IPCB_Arc a) { row["r"] = a.GetState_Radius(); row["a0"] = a.GetState_StartAngle(); row["a1"] = a.GetState_EndAngle(); }
             return row;
         }).ToArray(),
