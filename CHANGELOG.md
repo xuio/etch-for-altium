@@ -12,6 +12,10 @@ which always share one version number.
   a site that would make a Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver or ShortCircuit row
   is refused with `FANOUT_SITE_REFUSED` naming pin, rule, against, measured/required. `--tent auto` tents a via side
   instead where its mask would make a sliver (TENT-1). Lengths with units (H169). Exit 0 planned, 1 refused, 2 input.
+- `etch copper preview` / `etch_copper_preview` (VIEW-1A): offline SVG (`data-id`/`data-net` per primitive)
+  and 1024 px PNG crops (`--region` with units, `--focus-net`, `--focus-violations`) of the copper JSON that
+  `etch copper check` reads, in Altium colours with an mm grid, pad names and violation markers numbered as the
+  check rows. See docs/COPPER-WORKFLOW.md "Copper preview".
 - `validate-sheet-plan` runs an offline schematic compile check (SCH-CHECK1): `NET_MULTIPLE_NAMES` when net
   labels, power ports, ports, sheet entries or harness members (carrier.entry) give one sheet net several names
   (Altium's eError_MultipleNamesForNet, BENCH1 B5/B6), and `HARNESS_FILE_NOT_SHEET_NAMED` when a harness
@@ -78,6 +82,8 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- The full MCP profile is now about 16.5k tokens (was documented as 14.7k; `etch_copper_preview` grew it). The
+  figure in docs/CLIENTS-AND-MCP.md and the `etch mcp install --all-tools` help is updated (VIEW-1A3).
 - `schematic.apply` harness connectors now place their type label (the harness type text) instead of
   leaving it at the sheet origin (0,0): an explicit `type_label_at_internal` wins; an `update` keeps the
   placed label's offset from the connector (and the connector location when it names none); otherwise the

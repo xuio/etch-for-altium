@@ -20,6 +20,7 @@ TWINS = {
     "etch_design_review_queue": "review-queue", "etch_call": "call", "etch_exec": "call", "etch_exec_read": "call",
     "etch_process_policy_inspect": "call", "etch_search": "search", "etch_code": "run",
     "etch_copper_check": "copper check", "etch_copper_fanout": "copper fanout",
+    "etch_copper_preview": "copper preview",
 }
 #: MCP param -> CLI flag where the spelling differs by design.
 NAME_MAP = {
