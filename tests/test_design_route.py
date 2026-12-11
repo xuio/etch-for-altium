@@ -138,3 +138,29 @@ def test_from_context_and_deterministic():
     assert a == compile_routes(rt, Placement.from_context(ctx))
     assert a["resources"][0]["schema"] and a["resources"][0]["address"]
     assert Placement.from_context(ctx).pad("S1.2#1") == (3_500_000, 2_500_000)
+
+
+def test_diagonal_go_lands_on_exact_45_grid_point():
+    # ROUTE-DSL1A2: Bench1 source written with 4-decimal diagonal lengths ("1.2728mm" ~ 0.9 mm * sqrt 2) put the
+    # vias after them 10-30 nm off the hand vias; 6 decimals land exactly on the 10 nm IR grid. Pins that contract.
+    r = Routes(width="0.2mm", style="45", vias={"v": ViaStyle("0.6mm", "0.3mm")})
+    r.path("N", pad("U1.1")).go("NE", "1.272792mm").go("SW", "0.141421mm").go(-45, "0.848528mm").via("v")
+    ms = _members(compile_routes(r, _placement()), "N")
+    assert set(_ends(ms)) == {(0, 0), (900_000, 900_000), (800_000, 800_000), (1_400_000, 200_000)}
+    assert [m["at_nm"] for m in ms if m["kind"] == "via"] == [[1_400_000, 200_000]]
+    assert all(c % 10 == 0 for m in ms if m["kind"] == "track" for c in m["start_nm"] + m["end_nm"])
+    r2 = Routes(width="0.2mm", style="45")
+    r2.path("N", pad("U1.1")).go("NE", "1.2728mm")
+    (x, y), = [tuple(m["end_nm"]) for m in _members(compile_routes(r2, _placement()), "N")]
+    assert x == y and x % 10 == 0 and abs(x - 900_000) <= 50
+
+
+def test_path_opening_with_via_places_it_and_continues_on_other_layer():
+    # ROUTE-DSL1A2: a branch that starts at an existing via is written path(at(...)).via(); the via is emitted
+    # once at the start and the path continues on the far layer (Bench1 lost 5 hand vias without it).
+    r = Routes(width="0.2mm", vias={"v": ViaStyle("0.6mm", "0.3mm")})
+    r.path("N", at("2mm", "2mm")).via("v").x("4mm")
+    r.path("N", at("2mm", "2mm"), BOTTOM).y("5mm")
+    ms = _members(compile_routes(r, _placement()), "N")
+    assert [m["at_nm"] for m in ms if m["kind"] == "via"] == [[2 * MM, 2 * MM]]
+    assert [m["layer"] for m in ms if m["kind"] == "track"] == [BOTTOM, BOTTOM]
