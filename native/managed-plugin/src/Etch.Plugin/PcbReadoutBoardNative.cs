@@ -24,11 +24,11 @@ internal static class PcbReadoutBoardNative
     internal static JsonObject Totals(PCB.IPCB_Board board)
     {
         var raw = new JsonObject();
-        Read(raw, "pad_count", () => Count(board, "ePadObject"));
-        Read(raw, "via_count", () => Count(board, "eViaObject"));
-        Read(raw, "component_count", () => Count(board, "eComponentObject"));
-        Read(raw, "net_count", () => Count(board, "eNetObject"));
-        Read(raw, "unrouted_connection_count", () => Count(board, "eConnectionObject"));
+        Read(raw, "pad_count", () => Count(board, AltiumEnum.Value<PCB.TObjectId>("ePadObject")));
+        Read(raw, "via_count", () => Count(board, AltiumEnum.Value<PCB.TObjectId>("eViaObject")));
+        Read(raw, "component_count", () => Count(board, AltiumEnum.Value<PCB.TObjectId>("eComponentObject")));
+        Read(raw, "net_count", () => Count(board, AltiumEnum.Value<PCB.TObjectId>("eNetObject")));
+        Read(raw, "unrouted_connection_count", () => Count(board, AltiumEnum.Value<PCB.TObjectId>("eConnectionObject")));
         return raw;
     }
 
@@ -103,8 +103,8 @@ internal static class PcbReadoutBoardNative
         return rows;
     }
 
-    static int Count(PCB.IPCB_Board board, string kind) =>
-        PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>(kind)).Length;
+    static int Count(PCB.IPCB_Board board, PCB.TObjectId kind) =>
+        PcbRuleActions.ObjectsOfKind(board, kind).Length;
 
     /// <summary>One native read in its own try/catch: the value under <paramref name="field"/>, or
     /// <c>&lt;errorField ?? field&gt;_error</c> with the exception type and message.</summary>
