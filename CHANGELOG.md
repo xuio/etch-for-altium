@@ -5,6 +5,19 @@ which always share one version number.
 
 ## Unreleased
 
+### Fixed
+- `etch pull` and `etch job` take `--inline` after the verb too (`etch job <id> --inline`), as the global
+  `etch --inline`: a scoped copper pull over 32 KiB is readable in full without opening the `result_file`. Before,
+  argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.
+
+### Docs
+- One reply size rule (CLI-REFERENCE "Large replies"): a reply spills when its compact UTF-8 JSON is over 32 KiB on
+  every path; the CLI prints indented JSON, so an inline print can be about 1.5x the cap.
+- `copper check --rules` refuses `--clearance`/`--hole-gap`/`--mask-sliver`; `pcb.routing.context` needs `area_mm`
+  (COPPER-WORKFLOW). `etch pull` of a host path needs a host `--bundle` (`PATH_NOT_ALLOWED`), `board pull` Width
+  keys (`min`/`preferred`/`max`, `layers`), `etch ipc` observed.json is taken before the pad-shape pass, and
+  `design compile -o` takes a file, not a directory (CLI-REFERENCE "Usage notes").
+
 ### Added
 - `RULE_WIDTH_CCC_DEFAULT` warning (H213) in `etch design compile` (summary `warnings`, with source lines) and
   `etch board apply`: a scoped Width rule left at the `check_connected_copper` default while a competing Width rule
