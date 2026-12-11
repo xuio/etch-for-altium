@@ -48,6 +48,12 @@ CODES: dict[str, Entry] = {
     # copper apply iterative (H172): drc_mode report/gate, accepted_drc in the IR, restore from a receipt
     "ROUTE_DIRECTION": (False, None, "go() takes a direction word (see the route DSL DIRECTIONS) or integer degrees; fix the route source"),
     "ROUTE_STYLE": (False, None, "route style must be one of the route DSL STYLES; fix the route source"),
+    # route DSL resolver (ROUTE-DSL1B, H198): Path.auto() walkaround legs
+    "ROUTE_SOLVE_CONTEXT": (False, None, "auto() legs need compile_routes(..., context=<pcb.routing.context reply>)"),
+    "ROUTE_SOLVE_BLOCKED": (False, None, "an auto() anchor or waypoint sits inside an obstacle plus clearance; move it"),
+    "ROUTE_UNSOLVABLE": (False, None, "no same-layer path around the named obstacle; the resolver adds no vias or "
+                         "layers: add a waypoint or a via, or move parts"),
+    "ROUTE_SOLVE_LIMIT": (False, None, "the resolver search budget ran out; add a waypoint or a smaller margin"),
     "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "
                                  "rows in the IR's accepted_drc"),
