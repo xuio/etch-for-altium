@@ -466,14 +466,51 @@ internal static class DialogPrivacy
 
     /// <summary>A caption or title with paths and file names replaced, control characters folded and the
     /// length capped. Plain UI labels ("Export", "Select Design Rules") pass unchanged.</summary>
-    internal static string PublicText(string? value)
+    internal static string PublicText(string? value) => PublicText(value, MaxText);
+
+    /// <summary><see cref="PublicText(string?)"/> with a caller bound (a message box text: <see cref="MaxMessageText"/>).</summary>
+    internal static string PublicText(string? value, int maxText)
     {
         if (string.IsNullOrEmpty(value)) return "";
         string text;
         try { text = FileToken.Replace(PathToken.Replace(value, Redacted), Redacted); }
         catch (RegexMatchTimeoutException) { return Redacted; }
         text = Regex.Replace(text, @"\s+", " ").Trim();
-        return text.Length <= MaxText ? text : text[..MaxText] + "…";
+        return text.Length <= maxText ? text : text[..maxText] + "…";
+    }
+
+    internal const int MaxMessageText = 512;
+
+    /// <summary>The message text of a VCL message box (TMessageForm) for its incident record: the texts of the form's
+    /// own non-button elements read in process (UIA/MSAA), without the title and the button captions, redacted like the
+    /// title (paths and file names replaced, whitespace folded) and bounded to <see cref="MaxMessageText"/> chars.
+    /// Null for any other dialog class or when no label text was read.</summary>
+    internal static string? MessageText(string className, string title, IEnumerable<(string Path, string ControlType, string ClassName, string[] Texts)> elements)
+    {
+        if (!string.Equals(className, "TMessageForm", StringComparison.Ordinal))
+            return null;
+        var rows = elements.ToArray();
+        static bool Button((string Path, string ControlType, string ClassName, string[] Texts) row) =>
+            row.ControlType == "ControlType.Button" || row.ClassName.Contains("Btn", StringComparison.Ordinal) || row.ClassName.Contains("Button", StringComparison.Ordinal);
+        var excluded = new HashSet<string>(StringComparer.Ordinal) { title.Trim() };
+        foreach (var row in rows.Where(Button))
+            foreach (var caption in row.Texts.Where(value => !string.IsNullOrWhiteSpace(value)))
+            {
+                excluded.Add(caption.Trim());
+                excluded.Add(caption.Replace("&", "", StringComparison.Ordinal).Trim());
+            }
+        var parts = new List<string>();
+        foreach (var row in rows.Where(row => !Button(row)))
+            foreach (var value in row.Texts)
+            {
+                var text = value?.Trim() ?? "";
+                if (text.Length != 0 && !excluded.Contains(text) && !parts.Contains(text))
+                    parts.Add(text);
+            }
+        if (parts.Count == 0)
+            return null;
+        var joined = string.Join(" | ", parts);
+        return PublicText(joined, MaxMessageText);
     }
 
     /// <summary>The structural identity of <paramref name="content"/> (a captured window fingerprint) without

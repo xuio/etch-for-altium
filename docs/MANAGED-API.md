@@ -2769,7 +2769,8 @@ widen what a request may do.
   this action; project vs its PCB -> `design.sync.check` / `pcb.eco.preview`;
   one project over time from etch snapshots -> `project.semantic_diff`.
 - `project.compile_incremental`: hashes logical documents against a prior
-  snapshot, invokes Altium `DM_CompileProjectOrDocument` for changed documents,
+  snapshot (`previous_snapshot_path`, required: write it with `project.snapshot`;
+  there is no baseline run without one), invokes Altium `DM_CompileProjectOrDocument` for changed documents,
   falls back to a full native compile for structural/project-only changes, and
   can require an incremental-versus-full semantic-hash equivalence proof.
   The `skipped` and `native-document-incremental` modes are live only on a

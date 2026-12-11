@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Dialog incident records (BATCH-FIX20 F25a, schema 2.1.0): a TMessageForm's message text, read in process from the
+  form's own non-button elements (title and button captions excluded), is reported as `dialog.native_text.message_text`,
+  redacted like the title (paths and file names replaced) and bounded to 512 characters; other dialogs keep only the hash.
 - Routability report via sites (ROUTE-FEAS4, advisory): `via_sites` lists, per SMD pad of an open edge, the legal
   via sites within `escape` (the net's via diameter and hole from the board rules; pad sizes in board orientation,
   never swapped for a rotated pad; contact with own-net pads allowed; clearance to other nets per rule): count,
@@ -65,6 +68,10 @@ which always share one version number.
 - `bom.validate` (BATCH-FIX21 F29): a `bom_path` that is a native Altium `.BomDoc`, a spreadsheet or any
   extension other than `.csv`, `.json`, `.txt` or none was parsed as CSV and produced misleading findings. It is
   now refused `422 BOM_FORMAT_UNSUPPORTED` before the project is opened, with a pointer to `bom.export`.
+- `project.compile_incremental` (BATCH-FIX20 F26): `previous_snapshot_path` is now marked required in the catalog,
+  the generated params and the action schema (the call always refused without it, FIELD_REQUIRED); the param
+  derivation counts a getter that reads its field with `?? throw` as required, which also marks
+  `project.semantic_diff` `before_path`/`after_path` required.
 - Compatibility summary (BATCH-FIX17 F21): `GET /v1/altium-compat` listed the family `test` of the overlay's
   test-only diagnostics, so `etch upgrade status` reported a phantom unqualified family. Families now come from
   `AltiumCompatCore.QualifiableFamilies`, which leaves out `available-test-only` capabilities.
