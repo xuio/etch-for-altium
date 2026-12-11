@@ -1697,8 +1697,11 @@ internal static class DesignPcbStateActions
                 var address = spec["plane_net_address"]?.GetValue<string>();
                 var netName = address is null ? "" : netNames[address];
                 var layerId = PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy);
+                var oldNet = board.GetState_InternalPlaneNetName(layerId);
                 board.SetState_InternalPlaneNetName(layerId, netName);
                 board.InvalidatePlane((int)layerId.GetID());
+                // The derived split-plane region(s) keep their own net: give them the plane net too (PLANE-NET1).
+                PcbTopologyActions.SyncPlaneRegionNets(board, legacy.GetState_LayerName(), oldNet, netName);
                 setter();
             }
         }

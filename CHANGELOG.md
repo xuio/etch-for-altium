@@ -191,6 +191,12 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- Internal planes: `design.pcb.apply` (layer stack `plane_net_address`) and `pcb.planes.apply internal_planes` set
+  only the layer's plane net; the split-plane region Altium derives on that layer kept its old net or none through
+  save/reopen, so vias of the plane net reported NetAntennae. Both writers now give the region(s) the plane net (a
+  layer without split lines: its one region; with split lines: regions on no net or the old plane net), a layer
+  already on its net still repairs its regions (`op: assign-regions`), the planes readback lists a region left off
+  the net as `plane-region`, and the layer-stack snapshot reports such a plane as on no net so a plan re-applies it.
 - Guarded PCB writes (copper, route, plane, teardrop apply), every PCB pre-save clear and `pcb.maintenance.run`
   `reset-error-markers` drop DRC violation objects
   through the native `PCB:ResetAllErrorMarkers` only. Removing them with `RemovePCBObject` before that reset faulted
