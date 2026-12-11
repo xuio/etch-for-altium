@@ -81,6 +81,8 @@ CODES: dict[str, Entry] = {
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "
                                  "rows in the IR's accepted_drc"),
     "COPPER_DRC_ALLOWED_INVALID": (False, None, "drc_allowed_new must be an integer >= 0"),
+    "COPPER_APPLY_STEP_FAILED": (False, None, "a native step of design.pcb.copper.apply failed (details.step names it); "
+                                 "the board was restored from the backup; report the step and the message"),
     "COPPER_FAULT_AFTER_INVALID": (False, None, "fault_after accepts only \"drc\" (rollback canary) and needs drc true"),
     "COPPER_PLAN_HASH_MISMATCH": (False, None, "409, design.pcb.copper.apply recomputed nets_hash (DesignMerkle "
                                 "canonical form of the received nets, host copper_apply.nets_hash) and it "

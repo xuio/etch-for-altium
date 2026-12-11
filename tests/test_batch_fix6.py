@@ -90,6 +90,33 @@ def test_native_apply_repours_overlapping_pours_after_the_write_and_before_save_
     assert "repoured," in body[body.index('status = "written"'):]
     helper = source[source.index("private static JsonArray RepourOverlapping("):]
     helper = helper[:helper.index("\n    }\n")]
-    # same layer (a via counts on every layer) and box overlap; shelved pours are left alone; native repour only
-    assert "c.AllLayers || c.Layer == layer" in helper and "IsShelved" in helper and "pour.Rebuild()" in helper
+    # same layer (a via counts on every layer) and box overlap; shelved pours are left alone; the overlapping pours are
+    # marked invalid (BeginModify/EndModify) and repoured through the board's RepourAllPolygons, never IPCB_Polygon.Rebuild
+    assert "c.AllLayers || c.Layer == layer" in helper and "IsShelved" in helper
+    assert "SetState_CopperPourInvalid()" in helper and "BeginModify()" in helper and "EndModify()" in helper
+    assert "RepourAllPolygons()" in helper and "Rebuild()" not in helper
     assert "RepourAllPolygons" not in body
+
+
+def test_native_apply_never_uses_primitives_walked_before_the_drc():
+    """BATCH-FIX6G: the before-DRC destroys objects of a walk taken before it ("Object accessed after being destroyed",
+    jobs 680526c1 + d959838c; the same apply with --no-drc passed, job d953f9ec). After the DRC the board is walked
+    again and the plan's remove primitives, the nets and the pours come from that walk."""
+    source = SOURCE.read_text(encoding="utf-8")
+    body = source[source.index("internal static object Apply("):source.index("private static object RestoreBackup(")]
+    drc = body.index('DrcRows(client, context.Path, "copper-before")')
+    rewalk = body.index('objects = Step("rewalk", () => PcbTopologyActions.Objects(context.Board));', drc)
+    assert drc < rewalk < body.index("plans = Resolve(", rewalk) < body.index("var pours = ") < body.index("context.Server.PreProcess();")
+    assert body.index("nets = NetsOf(objects);", drc) < body.index("context.Server.PreProcess();")
+
+
+def test_native_apply_names_the_failing_step():
+    """BATCH-FIX6G: a native failure after the before-DRC names its step (error details) instead of a bare Altium
+    message without a worker frame."""
+    source = SOURCE.read_text(encoding="utf-8")
+    body = source[source.index("internal static object Apply("):source.index("private static object RestoreBackup(")]
+    for step in ("rewalk", "pour_scan", "write", "repour", "save_reopen", "readback"):
+        assert f'Step("{step}", ' in body, step
+    helper = source[source.index("private static T Step<T>("):]
+    helper = helper[:helper.index("\n    }\n")]
+    assert "COPPER_APPLY_STEP_FAILED" in helper and "when (error is not ApiException)" in helper and "step" in helper

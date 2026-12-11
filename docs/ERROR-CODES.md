@@ -53,6 +53,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
 | `COORD_UNREPRESENTABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `COPPER_ACCEPTED_INVALID` | no | none: every accepted_drc entry in the IR needs rule, reason and address or object; fix the IR |
+| `COPPER_APPLY_STEP_FAILED` | no | none: a native step of design.pcb.copper.apply failed (details.step names it); the board was restored from the backup; report the step and the message |
 | `COPPER_CHECKPOINT_BOARD_DIRTY` | no | none: the board changed since the last etch copper step; pull + plan-copper to see the diff, or pass force to discard the change |
 | `COPPER_CHECKPOINT_BYTES_MISSING` | no | none: no native backup holds that checkpoint's board bytes (the board was edited outside etch after it); pull + plan-copper instead |
 | `COPPER_CHECKPOINT_NONE` | no | none: no checkpoint yet; checkpoints are kept after clean apply-copper steps run with --state |

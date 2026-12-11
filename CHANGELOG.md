@@ -17,6 +17,10 @@ which always share one version number.
   `COPPER_APPLY_VERIFY_FAILED`); `compile_routes` drops such inner tracks and notes them (BATCH-FIX6).
 - `apply-copper` repours every unshelved pour whose outline box overlaps the changed copper on its layer after
   the write and before the save and the after-DRC, and lists them in `repoured` (reply and receipt) (BATCH-FIX6).
+- `apply-copper` with its DRC no longer fails "Object accessed after being destroyed": the plan, nets and pours come
+  from a board walk taken after the before-DRC; the overlapping pours are marked invalid and repoured with
+  `RepourAllPolygons` (no `IPCB_Polygon.Rebuild`); a native failure after the DRC is `COPPER_APPLY_STEP_FAILED`
+  with `details.step` (rewalk, pour_scan, write, repour, save_reopen, readback) (BATCH-FIX6G).
 - `copper.check` judges a Width rule scoped `InRegion` (bare mil) offline by segment containment: a track or
   arc inside the region gets the region rule, one outside it the next matching rule, one crossing the edge both;
   such rules are no longer listed under `coverage.native_only`.
