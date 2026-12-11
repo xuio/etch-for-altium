@@ -137,6 +137,20 @@ def test_read_only_and_route_only_families_can_be_hand_proven(inputs):
         assert entry["hand_proven"]["pcb-state"]["routes"] == ["design.pcb.apply"]
 
 
+def test_the_26_12_hand_proven_families_join_with_their_routes(inputs):
+    tmp_path, _ = inputs
+    assert _run(tmp_path, "--proven", "variant-bom,multiboard,project-state,harness-multiboard",
+                "--out", str(tmp_path / "list.json")) == 0
+    doc = etch_compat.parse_list((tmp_path / "list.json").read_bytes())
+    for entry in doc["entries"]:
+        proven = entry["hand_proven"]
+        assert proven["harness-multiboard"]["routes"] == ["harness.document.inspect", "harness.document.create"]
+        assert "design.variant.apply" in proven["variant-bom"]["routes"]
+        assert proven["multiboard"]["routes"] == ["multiboard.native_types"]
+        assert proven["project-state"]["routes"] == ["project.options.pull"]
+        assert not any("proof_job" in proven[name] for name in proven)
+
+
 def test_proven_refuses_a_family_without_a_documented_hand_proof(inputs, capsys):
     tmp_path, _ = inputs
     assert _run(tmp_path, "--proven", "state", "--out", str(tmp_path / "list.json")) == 2

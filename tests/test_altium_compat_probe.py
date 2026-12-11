@@ -112,6 +112,7 @@ def probed():
     "canary grant: another instance's work dir does not count",
     "canary covers: only granted paths, never with a forged work dir",
     "canary split: the worker strips the reserved key; a client sending it is detectable",
+    "compat families: test-only capabilities never become a family",
 ])
 def test_compat_core_case_passed(core, case):
     assert case in core

@@ -231,6 +231,9 @@ if (loaded.Count > 0 && altiums.Count > 0)
         AltiumCompatCore.MaintainerFamilies(List(exact), "1.7.0", "s1", "26.12.2.9", running)!.Value.Families.Length == 0
         && AltiumCompatCore.MaintainerFamilies(List(exact), "1.8.0", "s2", "26.12.2.9", running)!.Value.Families.Length == 0
         && AltiumCompatCore.MaintainerFamilies(List(exact with { altium_modules_sha256 = new Dictionary<string, string> { ["Altium.SDK.dll"] = "aa" } }), "1.8.0", "s1", "26.12.2.9", running)!.Value.Families.Length == 0);
+    Case("compat families: test-only capabilities never become a family", AltiumCompatCore.QualifiableFamilies(new[] {
+        ("pcb", "available"), ("test", Etch.ProviderData.CapabilityMaturityCore.TestOnly), ("connectivity", "available-preview"),
+        ("pcb", "available"), ("seed", "seed-only") }).SequenceEqual(new[] { "connectivity", "pcb", "seed" }));
     Case("maintainer list: a document of another schema is refused", AltiumCompatCore.MaintainerFamilies("{\"schema\":\"x\"}"u8.ToArray(), "1.8.0", null, "26.12.2.9", running) is null);
 
     // RFC 8032 section 7.1 test vectors 1 and 2.

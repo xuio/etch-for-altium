@@ -54,6 +54,19 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Compatibility summary (BATCH-FIX17 F21): `GET /v1/altium-compat` listed the family `test` of the overlay's
+  test-only diagnostics, so `etch upgrade status` reported a phantom unqualified family. Families now come from
+  `AltiumCompatCore.QualifiableFamilies`, which leaves out `available-test-only` capabilities.
+- Paging (BATCH-FIX17 F19): reads without a native page (`pcb.routing.context`, `pcb.routing.quality` and the other
+  limit-only reads) answered a truncated result with `next_page: null` and no way on. `result.paging` now adds
+  `total` and `next_calls`, complete params sets that together cover every row: `area_mm` strips (ceil(total/limit),
+  at most 16, along the longer side; boundary objects come back in both strips) for the routing reads, else one call
+  with `limit` = total. The hint names both.
+- Maintainer list (BATCH-FIX17 F18): `MAINTAINER_PROVEN` matches what was proven live on Altium 26.12.2.9:
+  harness-multiboard covers `harness.document.inspect` + `harness.document.create` only (multiboard writes moved to
+  its limits); new entries variant-bom (`design.variant.pull`, `bom.activebom.apply`, `design.variant.apply`),
+  multiboard (`multiboard.native_types`, reads only) and project-state (`project.options.pull`). The signed
+  `config/etch-altium-compat.json` follows at the next release build.
 - Placement dry-run (PLACE-TOL1): `bind_declared` and `apply_placement_moves` (`etch board place`) compared poses in
   exact nanometres while design.pcb.plan tolerates half a native unit, so Altium's 1 nm readback rounding (declared
   24229999 nm, read 24230000) showed a phantom move. Both now use the planner's `design_plan.HALF_NATIVE_UNIT_NM` per

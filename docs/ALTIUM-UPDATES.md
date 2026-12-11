@@ -223,12 +223,17 @@ passed". Everything here runs on the Altium machine.
    expected-blocked route (draftsman) go on the list only through a `--manual` entry for the same build. Before you
    add one, prove each such route by hand on scratch copies (`design.pcb.apply` of an approved plan, via stitching
    apply, the Draftsman drawing routes). Never list a family by hand without that proof.
-   harness-multiboard, draftsman, connectivity, pcb-state and system are standing hand-proven families: after their hand check
+   harness-multiboard, variant-bom, multiboard, project-state, draftsman, connectivity, pcb-state and system are standing hand-proven families: after their hand check
    on the release build, pass `--proven` with the proven ones (for example `--proven harness-multiboard,draftsman`) to `make_altium_compat_list.py` (step 6). The entry then records the
    proven routes and the documented limits under `hand_proven` (`etch_upgrade_families.MAINTAINER_PROVEN`). Draftsman
    limits: a new fabrication view draws only the board outline; Altium prints the drill table's Plated column with
    fixed Russian yes/no words; an added sheet keeps Altium's Add Sheet size (A4 landscape) unless the page names a
-   `sheet_template`. harness-multiboard: the self test covers it only when multi-board writes are on.
+   `sheet_template`. harness-multiboard: proven on 26.12.2.9 for `harness.document.inspect` and
+   `harness.document.create` only; the multiboard writes (`harness.apply`, `multiboard.apply`,
+   `multiboard.assembly.apply`) are not covered, and the self test covers the family only when multi-board writes are on.
+   variant-bom: `design.variant.pull`, `bom.activebom.apply` and `design.variant.apply` (an approved plan), each with
+   read back and a byte-exact rollback on scratch copies. multiboard: reads only (`multiboard.native_types`).
+   project-state: `project.options.pull` only; `project.options.apply` is not exercised.
    connectivity has no write action (proof: a live `pcb.eco.describe` on a board copy); pcb-state has no self-test
    runner for `design.pcb.apply` (proof: a live pull, plan and apply on a scratch board copy).
    system: the self test covers its smoke write but never runs scripts. `system.script.apply` always needs a sealed

@@ -201,7 +201,7 @@ internal static class AltiumCompat
     internal static object Summary(ActionCapability[] catalogue)
     {
         var snapshot = Current();
-        var families = catalogue.Select(c => c.Family).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var families = AltiumCompatCore.QualifiableFamilies(catalogue.Select(c => (c.Family, c.Maturity)));
         var qualified = Qualification(snapshot, families);
         Records(out var recordsError);
         var actions = new SortedDictionary<string, object>(StringComparer.Ordinal);
