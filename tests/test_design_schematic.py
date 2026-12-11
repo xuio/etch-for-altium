@@ -308,8 +308,43 @@ def test_attach_power_stub_and_style():
 def test_attach_port_side_is_the_stub_direction():
     # ASSUMED from one book sample (BENCH1 port PT USB_D_N: the wire ends at the port 'at', side = run direction)
     s, p = _placed()
-    item = s.attach("port", p.pin(2), net="USB_D_N", stub="300mil")
-    assert (item["at"], item["side"], item["width"]) == (M(1000, 1500), "up", 800 * MIL)
+    item = s.attach("port", p.pin(1), net="USB_D_N", stub="300mil")
+    assert (item["at"], item["side"], item["width"]) == (M(1600, 1000), "right", 800 * MIL)
+
+
+@pytest.mark.parametrize("rot", [0, 180])  # pin 2 points up (0) or down (180)
+def test_attach_port_on_a_vertical_pin_needs_left_or_right(rot):
+    # SHEET-PORT1: the plan core accepts only left/right port sides (SheetDrawingPlanCore.cs); never emit up/down
+    s = Sheet("MCU")
+    p = s.place(_symbol(), T(1000, 1000), rot=rot)
+    for side in (None, "up", "down"):
+        if side == ("down" if rot == 0 else "up"):
+            continue  # back into the body: its own refusal
+        with pytest.raises(DesignError) as e:
+            s.attach("port", p.pin(2), net="USB_D_P", side=side)
+        msg = str(e.value)
+        assert e.value.code == "SCH_ATTACH", side
+        assert all(w in msg for w in ("MCU", "USB_D_P", "TST", "pin 2", "side='left'", "side='right'")), msg
+    assert s.items == [] and s.wires == []
+    item = s.attach("port", p.pin(2), net="USB_D_P", side="right")
+    assert item["side"] == "right" and item["kind"] == "port"
+    assert s.objects()[-1]["side"] == "right"
+
+
+def test_attach_enum_values_match_the_plan_core():
+    # SHEET-PORT1 audit: io_type and power style are refused at attach, not after compile
+    s, p = _placed()
+    for kind, kw in (("port", {"io": "inout"}), ("power", {"style": "triangle"})):
+        with pytest.raises(DesignError) as e:
+            s.attach(kind, p.pin(1), net="X", **kw)
+        assert e.value.code == "SCH_ATTACH" and repr(next(iter(kw.values()))) in str(e.value), kind
+    assert s.items == [] and s.wires == []
+    for io in ("input", "output", "bidirectional", "unspecified"):
+        s2, p2 = _placed()
+        assert s2.attach("port", p2.pin(1), net="X", io=io)["io_type"] == io
+    for st in ("bar", "arrow", "wave", "power_gnd", "signal_gnd", "earth", "circle"):
+        s2, p2 = _placed()
+        assert s2.attach("power", p2.pin(1), net="X", style=st)["style"] == st
 
 
 def test_attach_label_sits_on_an_inner_wire_vertex():

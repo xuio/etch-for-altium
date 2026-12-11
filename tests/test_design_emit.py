@@ -85,6 +85,45 @@ def test_board_with_sheets_emits_a_book_the_plan_validator_accepts(tmp_path):
     assert not [c for c in codes if c.startswith(("BOOK_", "JSON_", "PLAN_SCHEMA"))], codes
 
 
+def test_port_on_a_vertical_pin_is_refused_at_attach_and_side_right_passes_the_plan_validator(tmp_path):
+    # SHEET-PORT1 (BENCH1R-1F Flag 1): a port on an up/down pin needs side='left'|'right'; the book then validates
+    board = _board()
+    root, make = _sheets(board)
+    sheets = make()
+    i, name = next((i, x.name) for i, x in enumerate(sheets) if x.name != root)
+    part = _first_part(_module(board, _child_address(board, name)))
+    for rot in (0, 90):  # turn the part when its pins are all horizontal
+        s = Sheet(name, grid="10mil")
+        placed = s.place(part, ("2000mil", "3000mil"), rot=rot)
+        vertical = sorted((pe for pe in placed.pins.values() if pe.direction in (90, 270)), key=lambda pe: -pe.end[0])
+        if vertical:
+            break
+    sheets[i] = s
+    pe = vertical[0]
+    with pytest.raises(DesignError) as e:
+        s.attach("port", pe, net="USB_D_P")
+    assert e.value.code == "SCH_ATTACH" and "side='right'" in str(e.value)
+    assert s.attach("port", pe, net="USB_D_P", side="right")["side"] == "right"
+    board.sheets = lambda: sheets
+    docs = split_documents(compile_design(board, source_root=str(BENCH1)))
+    book = docs[f"{board.name or type(board).__name__}.book.json"]
+    ports = [o for c in book["children"] for o in c["objects"] if o["kind"] == "port"]
+    assert [o["side"] for o in ports] == ["right"]
+    if not CLI.exists():
+        pytest.skip("ProviderDataCli not built")
+    path = tmp_path / "book.json"
+    path.write_text(json.dumps(book), encoding="utf-8")
+    run = subprocess.run(["dotnet", str(CLI), "validate-sheet-plan", "--plan", str(path)],
+                         check=False, text=True, capture_output=True)
+    report = json.loads(run.stdout)
+    assert not [v for v in report.get("violations", []) if v["code"] == "SCHEMA"], report.get("violations")
+
+
+def _child_address(board, sheet):
+    ir = compile_design(board, source_root=str(BENCH1))
+    return next(h["address"] for h in ir["hierarchy"] if h["sheet"] == sheet)
+
+
 @pytest.mark.parametrize("case", ["unknown", "missing", "duplicate"])
 def test_sheet_set_must_match_the_hierarchy(case):
     board = _board()

@@ -158,6 +158,10 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `design.schematic` `Sheet.attach`: a port on an up/down pin is refused with `SCH_ATTACH` (names the sheet,
+  port and pin; hint `side='left'` or `side='right'`) instead of emitting `"side": "down"`, which
+  `validate-sheet-plan` refuses only after compile (ports face left/right only). A port `io` and a power `style`
+  outside the plan core's values are refused at attach too.
 - Offline mask sliver (SITE-1A14): with no mask facts in the context (default expansion assumed), a via whose
   default openings merge with a pad's is no longer taken as sliver-free: the web is also judged at zero expansion
   (par7 Bench1 USB_D_P via vs U3 pad: offline 0.1728 mm, native 0.173). The fanout sliver move no longer slides a
