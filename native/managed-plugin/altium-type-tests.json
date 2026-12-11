@@ -368,6 +368,10 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/PcbReadoutBoardNative.cs|is not|PCB.IPCB_ManufacturingInfoProvider": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/PcbRouteAuxActions.cs|is not|PCB.IPCB_LayerObject": {
       "count": 1,
       "category": "single-kind-source"

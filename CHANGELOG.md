@@ -8,8 +8,9 @@ which always share one version number.
 ### Added
 - `pcb.readouts.inspect` board group (H243, RO-BOARD): `board` (schema `org.etch.pcb-readouts-board`) with Altium's
   Board Information totals (pads, vias, components, nets, unrouted connections after a refresh over every net), hole
-  counts and minimum diameters (IPCB_ManufacturingInfo_Holes, `min_drill`) and polygon areas (`area_mm2`); an
-  unavailable value is null with a `*_reason`, never 0.
+  counts and minimum diameters (IPCB_ManufacturingInfo_Holes, `min_drill`) and polygon outline areas (`outline_area_mm2`: the OUTLINE area, not the poured copper,
+  which `copper.inspect` reports; polygon `unique_id` may be null); an unavailable value is null with a `*_reason`, never 0. Its connectivity refresh may set the
+  modified flag (board with open connections); the action is a read-only restore action (RO-BOARD4B).
 - `pcb.readouts.inspect` (H242/H243, RO-NET): read-only Altium readouts per net (routed length from
   IPCB_Net2.RoutedLength64, signal length, signal delay, delay total, via count), per xSignal (IPCB_PinPair length,
   routed / unrouted length, delay total) and per differential pair (member lengths, skew from the native values, H207).

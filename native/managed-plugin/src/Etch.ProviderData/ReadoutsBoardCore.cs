@@ -9,7 +9,7 @@ namespace Etch.ProviderData;
 /// Raw input: <c>totals</c> {&lt;field&gt; int | &lt;field&gt;_error}, <c>holes</c> {provider_error?, &lt;count field&gt; int,
 /// &lt;present field&gt; bool, &lt;diameter field&gt;_coord int | &lt;field&gt;_error}, <c>polygons</c> [{name, unique_id, layer,
 /// net, area_native (float64 internal^2) | area_error}]. A value that is not available is null with a &lt;field&gt;_reason,
-/// never a silent zero; a native count of 0 is a real reading. Units per H170: *_nm (int) + *_mm, area_mm2.</summary>
+/// never a silent zero; a native count of 0 is a real reading. Units per H170: *_nm (int) + *_mm, outline_area_mm2 (the polygon OUTLINE area, Altium AreaSize, not the poured copper; poured copper: copper.inspect). unique_id may be null (Altium returns none for polygons).</summary>
 public static class ReadoutsBoardCore
 {
     public const string Schema = "org.etch.pcb-readouts-board";
@@ -111,10 +111,10 @@ public static class ReadoutsBoardCore
             else if (native == 0)
                 reason = "altium-zero-area: AreaSize reports 0 (polygon shelved, not poured or empty outline)";
         }
-        row["area_mm2"] = reason is null ? Math.Round(native!.Value * NmPerCoord * NmPerCoord / 1e12, 6) : null;
+        row["outline_area_mm2"] = reason is null ? Math.Round(native!.Value * NmPerCoord * NmPerCoord / 1e12, 6) : null;
         row["area_native"] = native is { } v && double.IsFinite(v) ? v : null;
         if (reason is not null)
-            row["area_reason"] = reason;
+            row["outline_area_reason"] = reason;
         return row;
     }
 

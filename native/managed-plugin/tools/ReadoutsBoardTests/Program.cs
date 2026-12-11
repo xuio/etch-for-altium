@@ -103,14 +103,14 @@ bool Has(JsonObject row, string key) => row.ContainsKey(key);
         Polygon("P1", 155_000_310_000.62), Polygon("P0", 0.0), Polygon("PN", -5.0), Polygon("PI", "Infinity"),
         new JsonObject { ["name"] = "PE", ["area_error"] = "COMException" }, new JsonObject { ["name"] = "PM" });
     var rows = out_["polygons"]!.AsArray().Select(r => r!.AsObject()).ToDictionary(r => (string)r["name"]!);
-    Check("polygon_area_mm2", rows["P1"]["area_mm2"]!.GetValue<double>() == 1.0 && !Has(rows["P1"], "area_reason")
+    Check("polygon_area_mm2", rows["P1"]["outline_area_mm2"]!.GetValue<double>() == 1.0 && !Has(rows["P1"], "outline_area_reason")
         && (string)rows["P1"]["layer"]! == "Top Layer" && (string)rows["P1"]["net"]! == "GND" && (string)rows["P1"]["unique_id"]! == "UP1");
-    Check("polygon_zero_area_null", rows["P0"]["area_mm2"] is null && ((string)rows["P0"]["area_reason"]!).StartsWith("altium-zero-area"));
-    Check("polygon_negative_null", rows["PN"]["area_mm2"] is null && ((string)rows["PN"]["area_reason"]!).Contains("negative"));
-    Check("polygon_non_finite_null", rows["PI"]["area_mm2"] is null && rows["PI"]["area_native"] is null && (string)rows["PI"]["area_reason"]! == "native value not finite");
-    Check("polygon_failed_read", rows["PE"]["area_mm2"] is null && ((string)rows["PE"]["area_reason"]!).Contains("COMException"));
-    Check("polygon_missing_read", rows["PM"]["area_mm2"] is null && (string)rows["PM"]["area_reason"]! == "not read");
-    Check("polygon_count_and_histogram", out_["polygon_count"]!.GetValue<int>() == 6 && out_["unavailable_fields"]!["area"]!.GetValue<int>() == 5);
+    Check("polygon_zero_area_null", rows["P0"]["outline_area_mm2"] is null && ((string)rows["P0"]["outline_area_reason"]!).StartsWith("altium-zero-area"));
+    Check("polygon_negative_null", rows["PN"]["outline_area_mm2"] is null && ((string)rows["PN"]["outline_area_reason"]!).Contains("negative"));
+    Check("polygon_non_finite_null", rows["PI"]["outline_area_mm2"] is null && rows["PI"]["area_native"] is null && (string)rows["PI"]["outline_area_reason"]! == "native value not finite");
+    Check("polygon_failed_read", rows["PE"]["outline_area_mm2"] is null && ((string)rows["PE"]["outline_area_reason"]!).Contains("COMException"));
+    Check("polygon_missing_read", rows["PM"]["outline_area_mm2"] is null && (string)rows["PM"]["outline_area_reason"]! == "not read");
+    Check("polygon_count_and_histogram", out_["polygon_count"]!.GetValue<int>() == 6 && out_["unavailable_fields"]!["outline_area"]!.GetValue<int>() == 5);
 }
 // 8. Reply envelope: schema, version and a native source for every value group.
 {

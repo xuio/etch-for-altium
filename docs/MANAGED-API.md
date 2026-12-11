@@ -3044,8 +3044,9 @@ names), `limit` (default 2000) caps the net and xSignal rows (`truncated`). The 
 `org.etch.pcb-readouts-board`, RO-BOARD) is board-wide whatever `nets` selects: `totals` (pad, via, component, net and
 unrouted connection counts from the board iterator, unrouted = ratsnest after the refresh, which therefore covers every
 net), `holes` (plated / non-plated / mechanical / laser hole counts and minimum diameters from
-IPCB_ManufacturingInfo_Holes, `min_drill` = the smaller native drill minimum) and `polygons` (`area_mm2` from
-IPCB_Polygon.AreaSize); `board.sources` names each native source, unavailable values are null with a `*_reason`.
+IPCB_ManufacturingInfo_Holes, `min_drill` = the smaller native drill minimum) and `polygons` (`outline_area_mm2` from
+IPCB_Polygon.AreaSize: the polygon OUTLINE area, not the poured copper; poured copper: `copper.inspect`; a polygon's
+`unique_id` may be null, Altium returns none for polygons); `board.sources` names each native source, unavailable values are null with a `*_reason`.
 
 `pcb.routing.quality` (`etch pcb route quality`) is a read-only report of the routed copper as raw metrics, without a
 single score: per net the track, arc and via counts, layers, routed length against the Manhattan length of a minimum
@@ -6508,6 +6509,8 @@ hash and the in-memory design fingerprint are both unchanged; the success reply
 then lists the document under top-level `read_only_restored` (an array of paths,
 also covering the job-level `resource_actuals.read_only_modified_flags.restored`
 documents; absent when nothing was cleared), so a restore is visible, not inferred.
+`pcb.readouts.inspect` is a restore action: its board group refreshes connectivity for the unrouted count,
+which sets the flag on a board with open connections (RO-BOARD4B).
 If the guard cannot hash the file it fails typed before or after the read:
 `404 FILE_NOT_FOUND` (file gone) or `409 DOCUMENT_LOCKED` (another process holds
 it open or read access is denied; `details.reason`). The flag is not touched.

@@ -87,7 +87,7 @@ internal static class PcbReadoutBoardNative
         foreach (var primitive in polygons)
         {
             var raw = new JsonObject();
-            if (primitive is not PCB.IPCB_Polygon polygon)
+            if (AltiumCast.Pcb<PCB.IPCB_Polygon>(primitive, "ePolyObject") is not { } polygon)
             {
                 raw["area_error"] = "ePolyObject is not an IPCB_Polygon";
                 rows.Add(raw);
