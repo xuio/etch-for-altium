@@ -9,6 +9,12 @@ which always share one version number.
 - Copper check fix hints (HINTS-1, H182): every violation row of `etch copper check` / `etch_copper_check` (top
   rows and `--out` rows) carries `hint`, one short fix naming the edit and its number (`widen X to >= 0.2 mm`,
   `move B by >= 0.0766 mm from A`; deficits rounded up to 0.1 um). Passing pair rows carry none.
+- Placement what-if (ROUTE-FEAS2, advisory, offline): `design.feasibility.placement_whatif` and `etch copper whatif`
+  score model-proposed part moves / rotations by ratsnest length and crossings (`ROUTE_WHATIF_GAIN` / `_LOSS` /
+  `_NEUTRAL`, pad overlaps `ROUTE_WHATIF_OVERLAP`), give a best-of-4 rotation hint (never applied) and a congestion
+  map of ratsnest lines per cell; nothing is moved or chosen. The routability report now names multi-net walls
+  (`wall_nets`, a pair of nets whose copper together closes an edge) and takes via ends in `--edge`
+  (`NET via K` or `via@X,Y`).
 - Routability report (ROUTE-FEAS1, advisory, offline): `design.feasibility.route_feasibility(context, copper)` and
   `etch copper feasibility` report narrow gaps crossed by more open edges than tracks fit (`ROUTE_FEAS_GAP_OVER`,
   both bounding objects and nets), pads with no via escape (`ROUTE_FEAS_ESCAPE_BLOCKED`) and per open edge whether a
@@ -26,6 +32,10 @@ which always share one version number.
 - `schematic.apply` / `schematic.plan` (and `harness.apply`, same parser) accept `if_hash` like the other apply actions (HINTS-1): `if_hash` or
   `expected_sha256` (one is required; both must name the same hash, else `INVALID_PARAMS`); the IR route
   (`ETCH_SCHEMATIC_IR=1`) checks either name against the observed sheet (`SCHDOC_HASH_STALE`).
+- `copper.check` judges each track/arc by the highest-priority Width rule whose scope matches it, like native
+  DRC: a segment crossing an `InRegion` rule's edge is judged by that rule alone, no longer also by the next
+  matching rule (a 0.25 mm supply leg legal under a priority-1 region rule was reported against a broader
+  priority-2 net rule; BATCH-FIX7).
 - Build: the .NET SDK is pinned where byte identity matters, not repo-wide (no `global.json`; normal and gate builds
   keep any .NET 8+ SDK): `scripts/check_deterministic_build.sh` and `windows/build-plugin.ps1 -Release` select SDK
   8.0.424 explicitly (`ETCH_SDK_ROOT` / `-Dotnet`), print it and fail clearly without it; every build prints

@@ -96,7 +96,7 @@ def feasibility_main(args: argparse.Namespace) -> int:
             for text in args.edge:
                 parts = text.split(":")
                 if len(parts) != 3 or not all(parts):
-                    raise DesignError("ROUTE_FEAS_INPUT", f"--edge {text!r}: expected NET:PAD:PAD, e.g. GND:U1.3:C4.1")
+                    raise DesignError("ROUTE_FEAS_INPUT", f"--edge {text!r}: expected NET:END:END, e.g. GND:U1.3:C4.1")
                 edges.append(tuple(parts))
         rep = route_feasibility(ctx, copper, nets=args.nets or None, skip_nets=args.skip_nets, edges=edges,
                                 **{k: getattr(args, k) for k in FEAS_OPTIONS if getattr(args, k) is not None})
@@ -105,6 +105,41 @@ def feasibility_main(args: argparse.Namespace) -> int:
         return 2
     except OSError as exc:
         ux.emit_error({"error": {"code": "ROUTE_FEAS_INPUT", "message": str(exc)}})
+        return 2
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(rep, fh, indent=1, sort_keys=True)
+        print(rep["text"])
+    else:
+        print(json.dumps(rep, indent=1, sort_keys=True))
+    return 0
+
+
+def whatif_main(args: argparse.Namespace) -> int:
+    """`etch copper whatif`: advisory placement what-if (ROUTE-FEAS2); exit 0 with a report, 2 refused input."""
+    import json
+    from . import copper_check
+    from .design import DesignError
+    from .design.feasibility import placement_whatif
+    from .etch_lengths import LengthError
+    try:
+        ctx = copper_check._load(args.context, "context")[0]
+        copper = [copper_check._load(p, "copper")[0] for p in args.copper]
+        moves = []
+        for text in args.move:
+            ref, _, vals = text.partition(":")
+            nums = vals.split(",") if vals else []
+            if not ref or len(nums) not in (2, 3):
+                raise DesignError("ROUTE_WHATIF_INPUT", f"--move {text!r}: expected REF:DX,DY[,ROT], e.g. U1:1.5,0,90")
+            moves.append(dict(zip(("dx_mm", "dy_mm", "rotate"), nums), ref=ref))
+        opts = {k: getattr(args, k) for k in ("cell", "crossing", "top") if getattr(args, k) is not None}
+        rep = placement_whatif(ctx, copper, moves=moves, nets=args.nets or None, skip_nets=args.skip_nets,
+                               hint=args.hint, **opts)
+    except (DesignError, copper_check.CopperCheckError, LengthError) as exc:
+        ux.emit_error({"error": {"code": exc.code, "message": str(exc)}})
+        return 2
+    except OSError as exc:
+        ux.emit_error({"error": {"code": "ROUTE_WHATIF_INPUT", "message": str(exc)}})
         return 2
     if args.out:
         with open(args.out, "w", encoding="utf-8") as fh:

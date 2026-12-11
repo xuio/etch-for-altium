@@ -114,10 +114,15 @@ CODES: dict[str, Entry] = {
     "COPPER_CHECK_INPUT_INVALID": (False, None, "pass a pull-copper --members reply (or copper IR) and mm contexts; "
                                    "pair ends as NET=PAD_A,PAD_B"),
     # route feasibility report (ROUTE-FEAS1): ROUTE_FEAS_INPUT refuses bad input; the others are advisory row codes
-    "ROUTE_FEAS_INPUT": (False, None, "pass a pcb.routing.context reply, copper IR docs and edges as NET:PAD:PAD with pads in the context"),
+    "ROUTE_FEAS_INPUT": (False, None, "pass a pcb.routing.context reply, copper IR docs and edges as NET:END:END (a pad in the context, NET via K from the copper or via@X,Y in mm)"),
     "ROUTE_FEAS_GAP_OVER": (False, None, "advisory: more open edges cross this gap than tracks fit; route some round it, on another layer or move a bounding object"),
     "ROUTE_FEAS_ESCAPE_BLOCKED": (False, None, "advisory: the pad reaches no free via site; free the named blockers or escape on the pad layer by hand"),
     "ROUTE_FEAS_NO_PATH": (False, None, "advisory: no path through free space on the signal layers; move or reroute a named wall object"),
+    "ROUTE_WHATIF_INPUT": (False, None, "pass a pcb.routing.context reply and moves as REF:DX,DY[,ROT] for parts with pads in the context"),
+    "ROUTE_WHATIF_GAIN": (False, None, "advisory: the proposed move lowers the ratsnest score (length + crossings); the model decides whether to place it"),
+    "ROUTE_WHATIF_LOSS": (False, None, "advisory: the proposed move raises the ratsnest score; try the rotation hint or another spot"),
+    "ROUTE_WHATIF_NEUTRAL": (False, None, "advisory: the proposed move leaves the ratsnest score unchanged"),
+    "ROUTE_WHATIF_OVERLAP": (False, None, "advisory: a moved pad lands on another part's pad or off the board; shift the move"),
     "ROUTE_FEAS_LIMIT": (False, None, "advisory: the search budget ran out; raise --budget or check a smaller --margin"),
     # etch copper fanout (SITE-1): refused before any planning
     "FANOUT_PART_UNKNOWN": (False, None, "pass a designator whose pads are in the context (pcb.routing.context)"),

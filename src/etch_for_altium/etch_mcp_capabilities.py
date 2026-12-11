@@ -1605,6 +1605,10 @@ VERBS: dict[str, dict] = {
         "gap_max": "value", "grid": "value", "margin": "value", "nets": "value", "out": "output-path",
         "skip_nets": "value",
     }),
+    'copper whatif': _d('read', {
+        "cell": "value", "context": "input-path", "copper": "input-path", "crossing": "value", "hint": "value",
+        "move": "value", "nets": "value", "out": "output-path", "skip_nets": "value", "top": "value",
+    }),
     'copper fanout': _d('read', {
         "arc_radius": "value", "clearance": "value", "context": "input-path", "copper": "input-path", "ep_pitch": "value",
         "ep_tent": "value", "hole_gap": "value", "mask_expansion": "value", "mask_sliver": "value", "nets": "value",
