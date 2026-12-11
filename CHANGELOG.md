@@ -11,10 +11,9 @@ which always share one version number.
   (`ROUTE_FEAS_SHARED_GAP`: the gate, its capacity and the other edges; `summary.shared_gap`). Every named object
   also carries a content key (`wall_keys`, `blocker_keys`, `between_keys`: net, kind, layer, geometry) that
   survives removals on a copy, unlike the member-index label.
-
-### Changed
-- Routability report walls (ROUTE-FEAS3): `wall` names every piece of the wall net(s) on the opening path, not only
-  the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
+- Copper check fix hints (HINTS-1, H182): every violation row of `etch copper check` / `etch_copper_check` (top
+  rows and `--out` rows) carries `hint`, one short fix naming the edit and its number (`widen X to >= 0.2 mm`,
+  `move B by >= 0.0766 mm from A`; deficits rounded up to 0.1 um). Passing pair rows carry none.
 - Placement what-if (ROUTE-FEAS2, advisory, offline): `design.feasibility.placement_whatif` and `etch copper whatif`
   score model-proposed part moves / rotations by ratsnest length and crossings (`ROUTE_WHATIF_GAIN` / `_LOSS` /
   `_NEUTRAL`, pad overlaps `ROUTE_WHATIF_OVERLAP`), give a best-of-4 rotation hint (never applied) and a congestion
@@ -32,7 +31,16 @@ which always share one version number.
   refused (`ROOM_MEMBER_GEOMETRY_UNKNOWN`), and a hand `rect=`/`polygon=` tighter than its placed members' pads
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
+### Changed
+- Routability report walls (ROUTE-FEAS3): `wall` names every piece of the wall net(s) on the opening path, not only
+  the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
+
 ### Fixed
+- One not-found code for the copper check (HINTS-1): a missing copper, context or rules file is `PATH_NOT_FOUND` on
+  MCP too (was `COPPER_CHECK_INPUT_NOT_FOUND`, now removed), the same code the CLI input pre-check gives.
+- `schematic.apply` / `schematic.plan` (and `harness.apply`, same parser) accept `if_hash` like the other apply actions (HINTS-1): `if_hash` or
+  `expected_sha256` (one is required; both must name the same hash, else `INVALID_PARAMS`); the IR route
+  (`ETCH_SCHEMATIC_IR=1`) checks either name against the observed sheet (`SCHDOC_HASH_STALE`).
 - `copper.check` judges each track/arc by the highest-priority Width rule whose scope matches it, like native
   DRC: a segment crossing an `InRegion` rule's edge is judged by that rule alone, no longer also by the next
   matching rule (a 0.25 mm supply leg legal under a priority-1 region rule was reported against a broader
