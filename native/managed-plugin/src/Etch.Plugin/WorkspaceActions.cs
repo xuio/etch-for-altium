@@ -567,7 +567,7 @@ internal static class WorkspaceActions
             }
         }
         if (loaded is null)
-            throw new ApiException(404, "PROJECT_HANDLE_NOT_FOUND", "No loaded project outside the work roots has this handle (closed already, or the worker restarted: run workspace.inspect again).", new { project_handle = handle });
+            throw new ApiException(404, "PROJECT_HANDLE_NOT_FOUND", "No loaded project outside the work roots has this handle (closed already, or the worker restarted: run workspace.inspect again). A project inside the work root has no handle: close it with project (its path).", new { project_handle = handle });
         var target = loaded.DM_ProjectFullPath();
         var members = new List<string>();
         var memberStates = new List<(string Path, bool Modified)>();

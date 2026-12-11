@@ -34,6 +34,10 @@ which always share one version number.
   (`blocked by N3 track 0`); the resolver's own `blocked by` text (board outline, straight-leg hit) is dropped.
 - `pcb.query` records (BATCH-FIX8): polygons, regions and rooms carry Altium's own object name as `name`
   (`org.etch.object-record` 1.3.0); the name is not in the fingerprint, so 1.2.0 locators still resolve.
+- `pcb.routing.context` no longer fails `READ_ONLY_INSPECTION_MUTATED_FILE` on a freshly opened PcbDoc: its in-memory
+  connectivity refresh (`ConnectivelyValidateNets`) sets Altium's modified flag, and the action now joins the read
+  actions whose flag is cleared when the file hash and design fingerprint are unchanged. When the guard cannot clear
+  a flag, its error evidence names why (`modified_flag_restore_refused`).
 - One not-found code for the copper check (HINTS-1): a missing copper, context or rules file is `PATH_NOT_FOUND` on
   MCP too (was `COPPER_CHECK_INPUT_NOT_FOUND`, now removed), the same code the CLI input pre-check gives.
 - `schematic.apply` / `schematic.plan` (and `harness.apply`, same parser) accept `if_hash` like the other apply actions (HINTS-1): `if_hash` or
@@ -119,6 +123,8 @@ which always share one version number.
   argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.
 
 ### Docs
+- `workspace.close_project`: `project_handle` applies only for a project outside the work root; a project inside it
+  has no handle and is closed by `project` (its path). The `PROJECT_HANDLE_NOT_FOUND` hint says so.
 - One reply size rule (CLI-REFERENCE "Large replies"): a reply spills when its compact UTF-8 JSON is over 32 KiB on
   every path; the CLI prints indented JSON, so an inline print can be about 1.5x the cap.
 - `copper check --rules` refuses `--clearance`/`--hole-gap`/`--mask-sliver`; `pcb.routing.context` needs `area_mm`
