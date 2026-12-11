@@ -3441,7 +3441,7 @@
     },
     {
       "action": "pcb.inspect",
-      "description": "Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for pcb.board_shape.apply, with board_outline_warnings naming a self-touching vertex), physical bounds, layer stack, rules and controlled-impedance state.",
+      "description": "Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for pcb.board_shape.apply, with board_outline_warnings naming a self-touching vertex), physical bounds, layer stack, rules (Differential Pairs Routing width/gap per signal layer and max uncoupled length) and controlled-impedance state.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",
@@ -4086,7 +4086,7 @@
     },
     {
       "action": "pcb.routing.quality",
-      "description": "Read-only routing quality report as raw metrics per net, net class and region (no single score): routed length against the Manhattan pad tree, vias, corners (90-degree, acute), stubs, neck-downs, widths outside the width rule, unrouted connections, and per differential pair length skew, coupled length and gaps; returns the rule values used.",
+      "description": "Read-only routing quality report as raw metrics per net, net class and region (no single score): routed length against the Manhattan pad tree, vias, corners (90-degree, acute), stubs, neck-downs, widths outside the width rule, unrouted connections, and per differential pair Altium's native routed lengths and skew (plus track-sum lengths and skew), coupled length and gaps; returns the rule values used (Differential Pairs Routing width/gap per signal layer).",
       "effect": "read",
       "family": "routing",
       "maturity": "available",
