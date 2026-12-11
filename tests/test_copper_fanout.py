@@ -302,3 +302,52 @@ def test_stagger_adjacent_power_pair_mid_side_gets_rows():
         assert _lateral_mm(pads[s["pin"]], s["via_mm"], "N") <= 0.01, s
         assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2.2, s
     assert recheck(reply, c) == []
+
+
+def _neck_qfn(nets, w_min, w_pref):
+    c = _power_qfn(nets)
+    c["rules"]["width"]["rows"] = [[n, w_min, w_pref, 0.4, "WidthPower"] for n in ("VCC", "GND")]
+    return c
+
+
+def _stub_widths(reply, net):
+    return [m["width_nm"] for res in reply["resources"] if res["net"] == net for m in res["members"] if m["kind"] != "via"]
+
+
+def test_neck_adjacent_power_pair_both_get_sites():
+    """SITE-1A8 (owner H206): min 0.2 / preferred 0.4 mm; the adjacent VCC/GND pair at 0.5 mm pitch gets two sites,
+    the stub that does not fit at 0.4 mm necks (never below min) from the pad for as short as needed, then 0.4 mm."""
+    nets = ["", "", "", "VCC", "GND", "S6", "S7", "S8", "", "", "", "VCC"]
+    c = _neck_qfn(nets, 0.2, 0.4)
+    reply = copper_fanout.plan([c], "U2", sides=["N"])
+    assert not reply["refused"] and len(reply["sites"]) == 6, reply["refused"]
+    necks = reply["necks"]
+    assert necks and {n["pin"] for n in necks} <= {s["pin"] for s in reply["sites"] if s["net"] in ("VCC", "GND")}
+    for n in necks:
+        assert n["net"] in ("VCC", "GND") and n["count"] == 1, n
+        assert 0.2 <= n["width_mm"] < 0.4 and 0 <= n["length_mm"] < 1.0, n
+    sites = {s["pin"]: s for s in reply["sites"]}
+    assert all(sites[n["pin"]]["neck"] == {k: n[k] for k in ("count", "width_mm", "length_mm")} for n in necks)
+    for net in ("VCC", "GND"):
+        widths = _stub_widths(reply, net)
+        assert min(widths) >= 200_000 and 400_000 in widths, (net, widths)
+    assert recheck(reply, c) == []
+
+
+def test_neck_not_used_when_min_equals_preferred():
+    """min = preferred: no neck, the old refusal naming the partner stays."""
+    nets = ["", "", "", "VCC", "GND", "S6", "S7", "S8", "", "", "", "VCC"]
+    reply = copper_fanout.plan([_neck_qfn(nets, 0.4, 0.4)], "U2", sides=["N"])
+    assert reply["necks"] == [] and not [s for s in reply["sites"] if "neck" in s]
+    assert len(reply["refused"]) == 1 and reply["refused"][0]["measured_mm"] == 0.1, reply["refused"]
+
+
+def test_neck_never_below_min():
+    """min 0.38 / preferred 0.4: a neck to 0.38 does not clear 0.15 mm at 0.5 mm pitch (needs 0.35 or less), so one
+    pin of the pair is still refused naming its partner and no stub is narrower than 0.38 mm."""
+    nets = ["", "", "", "VCC", "GND", "S6", "S7", "S8", "", "", "", "VCC"]
+    reply = copper_fanout.plan([_neck_qfn(nets, 0.38, 0.4)], "U2", sides=["N"])
+    assert len(reply["refused"]) == 1, reply["refused"]
+    bad = reply["refused"][0]
+    assert {bad["net"], bad["against"].split(":")[0]} == {"VCC", "GND"}, bad
+    assert reply["necks"] == [] and min(_stub_widths(reply, "VCC") + _stub_widths(reply, "GND")) >= 380_000

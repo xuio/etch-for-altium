@@ -113,11 +113,20 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Changed
+- `etch copper fanout` (SITE-1A8, owner H206): neck-down. A stub that does not fit at its net's preferred Width
+  necks to the widest width that clears (never below the Width rule's min) for as short as needed from the pad, then
+  runs at preferred width; sites report `neck` (count, width_mm, length_mm) and the reply lists `necks`. Adjacent
+  0.5 mm-pitch power pins with min 0.2 / preferred 0.4 mm both get sites; min = preferred keeps the old refusal.
 - `etch copper check` (COPPER-ARCROWS): one row per (class, rule, object pair) instead of one per arc chord sample.
   A merged row keeps the worst gap and its location and adds `samples`; counts and `blocking` count merged rows
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- The example generators no longer leave examples/ changed on a clean checkout: `generate_mixsig_board.py` keeps
+  the `routing` block that `route_mixsig_board.py` adds to MixSig4L.board.json, `generate_bga6_book.py` writes no
+  EtchBga6.book.json under examples/ without an output path, and the mixsig-4l and bga6 footprint STEP assets are
+  regenerated from the IPC sources. tests/test_example_generators_drift.py runs the generators on a copy and fails
+  on any drift (EXAMPLES-REGEN).
 - The full MCP profile is now about 16.5k tokens (was documented as 14.7k; `etch_copper_preview` grew it). The
   figure in docs/CLIENTS-AND-MCP.md and the `etch mcp install --all-tools` help is updated (VIEW-1A3).
 - `schematic.apply` harness connectors now place their type label (the harness type text) instead of

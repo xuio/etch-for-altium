@@ -253,7 +253,12 @@ fanout of one part offline: a stub and a via per signal pin, in copper IR (`--ou
   are in their own pad by design (via_in_pad_ok).
 
 `--side W|E|S|N|EP` (repeatable) and `--net` restrict the pins. Via size comes from the net's RoutingVias rule in the
-context (else `--via-diameter` + `--via-hole`), stub width from the Width rule (else `--width`, default 0.2mm).
+context (else `--via-diameter` + `--via-hole`), stub width from the Width rule's preferred width (else `--width`,
+default 0.2mm). Neck-down (SITE-1A8, H206): a stub that makes a blocking row at its preferred width and whose Width
+rule has min < preferred necks to the widest width that clears (25 um steps, never below min) from the pad for as
+short as needed (pad edge + 25 um steps), then runs at its preferred width; the Width rule judges min, so DRC accepts
+the neck. Each necked site carries `neck` (`count`, `width_mm`, `length_mm` from the pad edge) and the reply lists
+them under `necks` (plus `preferred_mm`, `min_mm`). min = preferred (or `--width`) means no neck.
 Reserved sites: all sites are judged together by the copper check against the context's pads, `--copper` and each
 other. A site whose stub or via makes a Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver or
 ShortCircuit row is dropped and listed under `refused` (`FANOUT_SITE_REFUSED`, pin, rule, against, measured_mm,
