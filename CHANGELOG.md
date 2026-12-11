@@ -12,6 +12,10 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- Route DSL pair shove (BATCH-FIX8): a blocked pair refusal names exactly one blocker, the push-side one
+  (`blocked by N3 track 0`); the resolver's own `blocked by` text (board outline, straight-leg hit) is dropped.
+- `pcb.query` records (BATCH-FIX8): polygons, regions and rooms carry Altium's own object name as `name`
+  (`org.etch.object-record` 1.3.0); the name is not in the fingerprint, so 1.2.0 locators still resolve.
 - Mirror pulls no longer delete the folder they pull from (PULL-SAFE1): `design.pcb.pull`, `design.mba.pull` and
   `design.variant.pull` replace `output_directory` (`--bundle`) on publish, and a pull whose bundle folder was the
   board's own folder deleted the board and its project. A shared check (`MirrorBundleTarget`, ProviderDataCli
