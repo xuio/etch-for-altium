@@ -42,7 +42,97 @@ internal static class BoardSetupActions
             classes = ConnectivityActions.ClassSpecs(board),
             impedance_profiles = ImpedanceSpecs(board),
             drill_pairs = PcbDrillActions.Specs(board),
+            readout_probe = ReadoutProbe(board),
             authority = "typed native readers projected onto the pcb.*.apply writer input shapes"
+        };
+    }
+
+    /// <summary>READOUT-PROBE only (never merged): raw native readout values, each read in its own try.</summary>
+    private static object ReadoutProbe(PCB.IPCB_Board board)
+    {
+        static object Try(Func<object?> read) { try { return read() ?? "null"; } catch (Exception e) { return "ERR " + e.GetType().Name + ": " + e.Message; } }
+        var id_eArcObject = (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject");
+        var id_eConnectionObject = (int)AltiumEnum.Value<PCB.TObjectId>("eConnectionObject");
+        var id_eDifferentialPairObject = (int)AltiumEnum.Value<PCB.TObjectId>("eDifferentialPairObject");
+        var id_eNetObject = (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject");
+        var id_eTrackObject = (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject");
+        var id_eViaObject = (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject");
+        var objects = PcbTopologyActions.Objects(board);
+        var counts = objects.GroupBy(v => v.Internal_GetState_ObjectID()).ToDictionary(g => g.Key.ToString(), g => g.Count());
+        PCB.IPCB_BoardEx? boardEx = null;
+        var boardExCast = Try(() => { boardEx = (PCB.IPCB_BoardEx)(object)board; return "ok"; });
+        var routable = new HashSet<int> { id_eTrackObject, id_eArcObject, id_eViaObject };
+        var byNet = objects.Where(v => routable.Contains(v.Internal_GetState_ObjectID())).GroupBy(v => ConnectivityActions.NetName(v) ?? "").ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
+        var nets = new List<object>();
+        foreach (var net in objects.Where(v => v.Internal_GetState_ObjectID() == id_eNetObject).Cast<PCB.IPCB_Net>().OrderBy(n => n.GetState_Name(), StringComparer.Ordinal))
+        {
+            var name = net.GetState_Name();
+            var prims = byNet.TryGetValue(name, out var list) ? list : [];
+            nets.Add(new object[]
+            {
+                name,
+                Try(() => net.GetState_RoutedLength()),
+                Try(() => ((PCB.IPCB_Net2)(object)net).GetState_RoutedLength64()),
+                Try(() => ((PCB.IPCB_Net2)(object)net).GetState_SignalLength()),
+                Try(() => ((PCB.IPCB_Net2)(object)net).GetState_SignalDelay()),
+                Try(() => ((PCB.IPCB_Net2)(object)net).GetState_DelayTotal()),
+                Try(() => net.GetState_ViaCount()),
+                prims.Length,
+                Try(() => boardEx is null ? null : prims.Sum(v => boardEx.GetSignalDelayForPrim(v))),
+                Try(() => boardEx is null ? null : prims.Where(v => v.Internal_GetState_ObjectID() != id_eViaObject).Sum(v => boardEx.GetSignalDelayForPrim(v)))
+            });
+        }
+        var perLayer = new List<object>();
+        foreach (var group in objects.Where(v => v.Internal_GetState_ObjectID() == id_eTrackObject && ConnectivityActions.NetName(v) is not null).GroupBy(v => PCB.IPCB_PrimitiveHelper.GetState_Layer(v).ToString()))
+        {
+            var track = group.First();
+            perLayer.Add(new object[] { group.Key, ConnectivityActions.NetName(track) ?? "", track.GetState_UniqueId(), Try(() => boardEx?.GetSignalDelayPerMeter(track)), Try(() => boardEx?.GetSignalDelayForPrim(track)) });
+        }
+        var pinPairs = new List<object>();
+        var manager = PCB.IPCB_BoardHelper.GetState_PinPairsManager(board);
+        var pairCount = manager?.GetState_PinPairsCount() ?? -1;
+        for (var i = 0; manager is not null && i < pairCount && pinPairs.Count < 40; i++)
+        {
+            if (PCB.IPCB_PinPairsManagerHelper.GetState_PinPairs(manager, i) is not { } pair)
+                continue;
+            pinPairs.Add(new object[] { Try(() => pair.GetState_Name()), Try(() => pair.GetState_Length()), Try(() => pair.GetState_RoutedLength()), Try(() => pair.GetState_UnroutedLength()), Try(() => pair.GetState_DelayTotal()), Try(() => pair.GetState_NodeCount()) });
+        }
+        var diffPairs = objects.Where(v => v.Internal_GetState_ObjectID() == id_eDifferentialPairObject).Take(40).Select(v =>
+        {
+            var raw = (RT_PCB.IPCB_DifferentialPair)(object)v;
+            return (object)new object[] { ((PCB.IPCB_DifferentialPair)v).GetState_Name(), Try(() => raw.GetState_PositiveNet()?.GetState_Name()), Try(() => raw.GetState_NegativeNet()?.GetState_Name()) };
+        }).ToList();
+        var profiles = new List<object>();
+        Try(() =>
+        {
+            if (PCB.IPCB_BoardHelper.GetState_MasterStack(board) is not PCB.IPCB_MasterLayerStack2 stack)
+                return "no stack2";
+            for (var index = 0; index < stack.GetImpedanceProfileCount(); index++)
+            {
+                var profile = PCB.IPCB_MasterLayerStack2Helper.GetImpedanceProfileByIndex(stack, index);
+                for (var t = 0; profile is not null && t < profile.GetTraceImpedanceCount(); t++)
+                {
+                    var trace = PCB.IPCB_ImpedanceProfileHelper.GetTraceImpedanceByIndex(profile, t);
+                    if (trace is null)
+                        continue;
+                    profiles.Add(new object[] { index, Try(() => PCB.IPCB_TraceImpedanceHelper.GetState_Layer(trace).GetID()), Try(() => trace.GetState_PropagationSpeed()), Try(() => trace.GetState_CalculatedImpedance()), Try(() => trace.GetState_ImpedanceError()) });
+                }
+            }
+            return "ok";
+        });
+        return new
+        {
+            note = "READOUT-PROBE raw values; nets rows = [name, Net.RoutedLength, Net2.RoutedLength64, Net2.SignalLength, Net2.SignalDelay, Net2.DelayTotal, ViaCount, prim_count, sum BoardEx.GetSignalDelayForPrim(track+arc+via), same without vias]",
+            board_ex_cast = boardExCast,
+            object_counts = counts,
+            connection_count = objects.Count(v => v.Internal_GetState_ObjectID() == id_eConnectionObject),
+            pin_pair_count = pairCount,
+            pin_pairs = pinPairs,
+            diff_pair_count = objects.Count(v => v.Internal_GetState_ObjectID() == id_eDifferentialPairObject),
+            diff_pairs = diffPairs,
+            per_layer_track = perLayer,
+            profiles,
+            nets
         };
     }
 
