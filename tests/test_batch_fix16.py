@@ -105,7 +105,9 @@ def _unlocked_calls(path: Path) -> list[int]:
     for index, line in enumerate(lines):
         if not DOTNET_TOOL.search(line) or line.lstrip().startswith(("#", "assert")):
             continue
-        start = next(j for j in range(index, -1, -1) if "subprocess." in lines[j])
+        start = next((j for j in range(index, -1, -1) if "subprocess." in lines[j]), None)
+        if start is None:  # a command list built for a later call (providerdata_cli.build_command): checked below
+            continue
         indent = len(lines[start]) - len(lines[start].lstrip())
         parent = next((lines[j] for j in range(start - 1, -1, -1)
                        if lines[j].strip() and len(lines[j]) - len(lines[j].lstrip()) < indent), "")

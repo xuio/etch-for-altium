@@ -10,6 +10,7 @@ import shutil
 import subprocess
 
 import pytest
+from dotnet_build_lock import tool_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "native/managed-plugin/src"
@@ -20,10 +21,11 @@ TOOL = ROOT / "native/managed-plugin/tools/AltiumSurface/AltiumSurface.csproj"
 def selftest():
     if not shutil.which("dotnet"):
         pytest.skip("the Altium surface fixture table requires dotnet")
-    result = subprocess.run(
-        ["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet", "--", "selftest"],
-        capture_output=True, text=True, timeout=300, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
-    )
+    with tool_lock(TOOL):
+        result = subprocess.run(
+            ["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet", "--", "selftest"],
+            capture_output=True, text=True, timeout=300, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
+        )
     lines = result.stdout.splitlines()
     assert any(line.endswith(" 0 failed") for line in lines), result.stdout + result.stderr
     assert result.returncode == 0, result.stdout + result.stderr

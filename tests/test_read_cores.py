@@ -10,6 +10,7 @@ import shutil
 import subprocess
 
 import pytest
+from dotnet_build_lock import tool_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
@@ -79,8 +80,9 @@ CASES = [
 def cases() -> set[str]:
     if not shutil.which("dotnet"):
         pytest.skip("the read-core cases require dotnet")
-    result = subprocess.run(["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet"],
-                            capture_output=True, text=True, timeout=900, env=ENV)
+    with tool_lock(TOOL):
+        result = subprocess.run(["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet"],
+                                capture_output=True, text=True, timeout=900, env=ENV)
     lines = result.stdout.splitlines()
     assert any(line.endswith(" 0 failed") for line in lines), result.stdout[-4000:] + result.stderr[-2000:]
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-2000:]

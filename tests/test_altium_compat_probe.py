@@ -28,8 +28,9 @@ def _desktop_ref() -> list[str]:
 
 
 def _run_tool(*args: str) -> set[str]:
-    result = subprocess.run(["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet", "--", *args],
-                            capture_output=True, text=True, timeout=600, env=ENV)
+    with tool_lock(TOOL):
+        result = subprocess.run(["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet", "--", *args],
+                                capture_output=True, text=True, timeout=600, env=ENV)
     lines = result.stdout.splitlines()
     assert any(line.endswith(" 0 failed") for line in lines), result.stdout[-4000:] + result.stderr[-2000:]
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-2000:]
@@ -47,9 +48,10 @@ def core():
 def probed():
     if not shutil.which("dotnet") or not all(path.is_dir() for path in ALTIUMS):
         pytest.skip("probing the real manifests requires dotnet and ~/altium-static/26.10.1.5 + 26.12.2.9")
-    build = subprocess.run(["dotnet", "build", str(PLUGIN / "src/Etch.Plugin/Etch.Plugin.csproj"), "-c", "Release",
-                            f"-p:AltiumSystem={ALTIUMS[0]}", "-p:EnableWindowsTargeting=true", "-p:NuGetAudit=false",
-                            "--ignore-failed-sources", "-v", "q", "-nologo"], capture_output=True, text=True, timeout=900, env=ENV)
+    with tool_lock(PLUGIN / "src/Etch.Plugin/Etch.Plugin.csproj"):
+        build = subprocess.run(["dotnet", "build", str(PLUGIN / "src/Etch.Plugin/Etch.Plugin.csproj"), "-c", "Release",
+                                f"-p:AltiumSystem={ALTIUMS[0]}", "-p:EnableWindowsTargeting=true", "-p:NuGetAudit=false",
+                                "--ignore-failed-sources", "-v", "q", "-nologo"], capture_output=True, text=True, timeout=900, env=ENV)
     assert build.returncode == 0, build.stdout[-3000:]
     manifests = [PLUGIN / f"src/{project}/bin/Release/net8.0-windows/Etch.AltiumSurface.json" for project in ("Etch.Plugin", "Etch.Worker")]
     args = [arg for path in manifests for arg in ("--manifest", str(path))] + [arg for path in ALTIUMS for arg in ("--altium", str(path))]
@@ -205,6 +207,7 @@ from types import SimpleNamespace
 
 from etch_for_altium import etch_compat, etch_upgrade
 from etch_for_altium.managed_bridge import ManagedBridgeError
+from dotnet_build_lock import tool_lock
 
 
 class _Bridge:

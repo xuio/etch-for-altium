@@ -54,6 +54,16 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Project group switch (BATCH-FIX16, F17): `workspace.project_group.import`/`export` report the documents their
+  `Import_FromFile` switch closed (`resource_actuals.workspace_switch_released_paths`: in-root documents open before
+  and closed after, plus an unsaved previous "Project Group N.DsnWrk"), and the job lifecycle accepts exactly those as
+  released instead of failing 422 DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED. Export now refuses 409
+  PROJECT_GROUP_UNSAVED_CHANGES when an open document is modified, before writing the file.
+- `harness.inspect` (BATCH-FIX16, F20): harness design documents whose adapter does not implement
+  `DM_HarnessConnectorCount`/`DM_HarnessNetCount` read those counts as null instead of failing 500.
+- Tests (BATCH-FIX16): every test that builds or runs a .NET tool project holds its project lock, and the shared
+  Etch.ProviderData lock first when the project references it (`tests/dotnet_build_lock.py`); the ProviderDataCli
+  build in `providerdata_cli.ensure_cli` is locked and rechecked, so pytest-xdist workers no longer build one obj/ twice.
 - Compile guard (BATCH-FIX14, F7): `project.documents.compare` and every `CompileLeased` caller no longer refuse
   409 UNSAVED_DOCUMENT_CHANGES on a candidate sheet that the call's own project open or source load registered and
   Altium flagged modified on load; only a sheet open at invocation counts as user-open. The load-time flag is still

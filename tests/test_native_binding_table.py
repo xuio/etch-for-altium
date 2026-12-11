@@ -6,6 +6,7 @@ import shutil
 import subprocess
 
 import pytest
+from dotnet_build_lock import tool_lock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,8 +91,9 @@ def test_overlay_is_discovered_above_the_tree_by_both_assemblies() -> None:
                     reason="set ETCH_BUILD_TESTS=1 with dotnet and the AD26 static copies to compile the public build")
 def test_public_build_without_the_overlay_compiles() -> None:
     for project in ("Etch.Plugin", "Etch.Worker"):
-        result = subprocess.run(["dotnet", "build", str(ROOT / f"native/managed-plugin/src/{project}/{project}.csproj"), "-c", "Release",
-                                 "-p:EtchReOverlayDiscovery=false", f"-p:AltiumSystem={Path.home() / 'altium-static/26.10.1.5/System'}",
-                                 "-p:EnableWindowsTargeting=true", "-p:NuGetAudit=false", "--ignore-failed-sources", "-v", "q"],
-                                capture_output=True, text=True, timeout=900)
+        with tool_lock(ROOT / f"native/managed-plugin/src/{project}/{project}.csproj"):
+            result = subprocess.run(["dotnet", "build", str(ROOT / f"native/managed-plugin/src/{project}/{project}.csproj"), "-c", "Release",
+                                     "-p:EtchReOverlayDiscovery=false", f"-p:AltiumSystem={Path.home() / 'altium-static/26.10.1.5/System'}",
+                                     "-p:EnableWindowsTargeting=true", "-p:NuGetAudit=false", "--ignore-failed-sources", "-v", "q"],
+                                    capture_output=True, text=True, timeout=900)
         assert result.returncode == 0, result.stdout[-3000:]

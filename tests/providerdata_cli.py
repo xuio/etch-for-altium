@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from dotnet_build_lock import tool_lock
+
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "native/managed-plugin"
 PROJECT = NATIVE / "tools/ProviderDataCli/ProviderDataCli.csproj"
@@ -37,12 +39,20 @@ def build_command() -> list[str]:
     return command
 
 
+def _fresh() -> bool:
+    return CLI.exists() and CLI.stat().st_mtime >= _newest_source()
+
+
 def ensure_cli() -> Path:
-    if CLI.exists() and CLI.stat().st_mtime >= _newest_source():
+    if _fresh():
         return CLI
     if shutil.which("dotnet") is None:
         pytest.skip("ProviderDataCli is missing or stale and the .NET 8 SDK (dotnet) is not on PATH")
-    build = subprocess.run(build_command(), capture_output=True, text=True)
+    with tool_lock(PROJECT):
+        # Another xdist worker may have built it while this one waited for the lock.
+        if _fresh():
+            return CLI
+        build = subprocess.run(build_command(), capture_output=True, text=True)
     if build.returncode != 0 or not CLI.exists():
         pytest.fail("ProviderDataCli build failed:\n" + build.stdout[-3000:] + build.stderr[-2000:])
     return CLI

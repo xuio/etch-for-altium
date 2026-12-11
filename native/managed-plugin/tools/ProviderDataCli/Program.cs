@@ -1340,6 +1340,13 @@ static int Run(string[] args)
                 var reported=(raw["document_paths"] as JsonArray ?? []).Select(value=>value?.GetValue<string>()).OfType<string>().ToArray();
                 Console.WriteLine(new JsonObject{{"expected",DocumentLifecycleCore.WorkspaceSwitchExpected(raw["action"]?.GetValue<string>(),raw["path"]?.GetValue<string>(),reported)}}.ToJsonString());return 0;
             }
+            case "lifecycle-workspace-released":
+            {
+                // F17: is a closed document one the import/export switch reported as released?
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var released=(raw["released_paths"] as JsonArray ?? []).Select(value=>value?.GetValue<string>()).OfType<string>().ToArray();
+                Console.WriteLine(new JsonObject{{"released",DocumentLifecycleCore.WorkspaceSwitchReleased(raw["action"]?.GetValue<string>(),raw["path"]?.GetValue<string>(),released)}}.ToJsonString());return 0;
+            }
             case "lifecycle-job-end":
             {
                 // The job-end route of one open document: queued-job handoff candidate, opened-modified rule (with its verdict) or neither.

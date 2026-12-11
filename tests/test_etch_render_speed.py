@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from etch_for_altium import etch_daily, etch_model
+from dotnet_build_lock import tool_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "native/managed-plugin"
@@ -39,8 +40,9 @@ def _body(text: str, signature: str, lines: int = 80) -> str:
 def cases() -> set[str]:
     if not shutil.which("dotnet"):
         pytest.skip("the render speed cases require dotnet")
-    result = subprocess.run(["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet"],
-                            capture_output=True, text=True, timeout=600, env=ENV)
+    with tool_lock(TOOL):
+        result = subprocess.run(["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet"],
+                                capture_output=True, text=True, timeout=600, env=ENV)
     lines = result.stdout.splitlines()
     assert any(line.endswith(" 0 failed") for line in lines), result.stdout[-4000:] + result.stderr[-2000:]
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-2000:]

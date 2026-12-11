@@ -9,6 +9,8 @@ import subprocess
 
 import pytest
 
+from dotnet_lock import project_lock
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -17,11 +19,12 @@ def plan_cases():
     if not shutil.which("dotnet"):
         pytest.skip("the schematic directive table requires dotnet")
     project = ROOT / "native/managed-plugin/tools/SchematicDirectivePlanTests/SchematicDirectivePlanTests.csproj"
-    result = subprocess.run(
-        ["dotnet", "run", "--project", str(project), "--configuration", "Release", "--verbosity", "quiet",
-         "-p:RestoreSources=" + str(ROOT / "vendor/nuget")],
-        capture_output=True, text=True, timeout=180, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
-    )
+    with project_lock(project):  # xdist workers each run this module fixture; one dotnet build at a time (F12)
+        result = subprocess.run(
+            ["dotnet", "run", "--project", str(project), "--configuration", "Release", "--verbosity", "quiet",
+             "-p:RestoreSources=" + str(ROOT / "vendor/nuget")],
+            capture_output=True, text=True, timeout=180, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
+        )
     assert result.returncode == 0, result.stdout + result.stderr
     return set(json.loads(result.stdout.strip().splitlines()[-1])["passed"])
 

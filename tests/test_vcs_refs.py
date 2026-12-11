@@ -11,6 +11,7 @@ import shutil
 import subprocess
 
 import pytest
+from dotnet_build_lock import tool_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "native/managed-plugin/src/Etch.Plugin"
@@ -22,8 +23,9 @@ ENV = {**os.environ, "DOTNET_ROLL_FORWARD": "Major"}
 def cases() -> set[str]:
     if not shutil.which("dotnet") or not shutil.which("git"):
         pytest.skip("the Git ref cases require dotnet and git")
-    result = subprocess.run(["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet"],
-                            capture_output=True, text=True, timeout=900, env=ENV)
+    with tool_lock(TOOL):
+        result = subprocess.run(["dotnet", "run", "--project", str(TOOL), "--configuration", "Release", "--verbosity", "quiet"],
+                                capture_output=True, text=True, timeout=900, env=ENV)
     lines = result.stdout.splitlines()
     assert any(line.endswith(" 0 failed") for line in lines), result.stdout[-4000:] + result.stderr[-2000:]
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-2000:]

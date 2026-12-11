@@ -23,6 +23,7 @@ internal static class WorkspaceProjectGroupActions
         if (unsaved.Count != 0)
             throw new ApiException(409, "PROJECT_GROUP_UNSAVED_CHANGES", "The current workspace or an open document has unsaved changes; save or close them before workspace.project_group.import.", new { current_path = pathBefore, unsaved });
         var hashBefore = DocumentLifecycleCore.TryFileSha256(path);
+        var openBefore = OpenDocumentPaths(client);
         workspace.Import_FromFile(path, true);
         var pathAfter = workspace.DM_WorkspaceFullPath();
         if (!SamePath(pathAfter, path))
@@ -37,7 +38,7 @@ internal static class WorkspaceProjectGroupActions
             sha256 = hashBefore,
             members = Members(workspace),
             native_flow = "IWSM_Workspace.Import_FromFile(path, true) -> DM_WorkspaceFullPath readback",
-            resource_actuals = new { document_paths = ReportedPaths(pathBefore, path) }
+            resource_actuals = new { document_paths = ReportedPaths(pathBefore, path), workspace_switch_released_paths = SwitchReleased(openBefore, client, pathBefore) }
         };
     }
 
@@ -54,8 +55,14 @@ internal static class WorkspaceProjectGroupActions
         var inPlace = SamePath(current, outPath);
         if (File.Exists(outPath) && !(inPlace && ifHash is not null))
             throw new ApiException(409, "PROJECT_GROUP_OUT_EXISTS", "out_path exists; saving over a file needs it to be the current workspace and an if_hash.", new { out_path = outPath });
+        // The reopen below closes every open document: a modified one would raise Altium's save prompt (and lose the
+        // edit), so refuse first, like import (F17).
+        var modified = ModifiedDocuments(client);
+        if (modified.Count != 0)
+            throw new ApiException(409, "PROJECT_GROUP_UNSAVED_CHANGES", "An open document has unsaved changes; save or close it before workspace.project_group.export.", new { current_path = current, unsaved = modified });
         var membersBefore = Members(workspace);
         workspace.Export_ToFile(outPath);
+        var openBefore = OpenDocumentPaths(client);
         workspace.Import_FromFile(outPath, true);
         var pathAfter = workspace.DM_WorkspaceFullPath();
         var membersAfter = Members(workspace);
@@ -70,7 +77,7 @@ internal static class WorkspaceProjectGroupActions
             sha256 = DocumentLifecycleCore.TryFileSha256(outPath),
             members = membersAfter,
             native_flow = "IWSM_Workspace.Export_ToFile(out_path) -> Import_FromFile(out_path, true) -> path + member readback",
-            resource_actuals = new { document_paths = ReportedPaths(current, outPath) }
+            resource_actuals = new { document_paths = ReportedPaths(current, outPath), workspace_switch_released_paths = SwitchReleased(openBefore, client, current) }
         };
     }
 
@@ -85,25 +92,57 @@ internal static class WorkspaceProjectGroupActions
 
     private static List<string> UnsavedChanges(IClient client, IWSM_Workspace workspace)
     {
-        var result = new List<string>();
-        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
-        {
-            var module = client.GetServerModule(moduleIndex);
-            if (module is null)
-                continue;
-            for (var documentIndex = 0; documentIndex < module.GetDocumentCount(); documentIndex++)
-            {
-                var document = module.GetDocuments(documentIndex);
-                if (document is not null && document.GetModified())
-                    result.Add(document.GetFileName() ?? "(unnamed)");
-            }
-        }
+        var result = ModifiedDocuments(client);
         var current = workspace.DM_WorkspaceFullPath();
         if (string.IsNullOrWhiteSpace(current) || !Path.IsPathRooted(current) || !File.Exists(current))
             result.Add("(workspace has no saved file)");
         else if (!DiskMembers(current).SequenceEqual(Members(workspace), StringComparer.OrdinalIgnoreCase))
             result.Add(current);
         return result;
+    }
+
+    private static IEnumerable<IServerDocument> Documents(IClient client)
+    {
+        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+        {
+            var module = client.GetServerModule(moduleIndex);
+            if (module is null)
+                continue;
+            for (var documentIndex = 0; documentIndex < module.GetDocumentCount(); documentIndex++)
+                if (module.GetDocuments(documentIndex) is { } document)
+                    yield return document;
+        }
+    }
+
+    private static List<string> ModifiedDocuments(IClient client) =>
+        Documents(client).Where(document => document.GetModified()).Select(document => document.GetFileName() ?? "(unnamed)").ToList();
+
+    /// <summary>The open documents inside the granted work roots (full paths); outside paths never enter a result.</summary>
+    private static HashSet<string> OpenDocumentPaths(IClient client)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var config = ServerConfig.Load();
+        foreach (var document in Documents(client))
+        {
+            var name = document.GetFileName();
+            if (string.IsNullOrWhiteSpace(name) || !Path.IsPathRooted(name))
+                continue;
+            try { result.Add(Path.GetFullPath(config.RequireAllowedPath(name))); }
+            catch (ApiException) { }
+        }
+        return result;
+    }
+
+    /// <summary>F17: what the Import_FromFile switch closed. The in-root documents open before it and no longer open,
+    /// plus the previous project group when it was never saved (an unrooted "Project Group N.DsnWrk" name), which the
+    /// lifecycle tracks by that name.</summary>
+    private static string[] SwitchReleased(HashSet<string> openBefore, IClient client, string? previousPath)
+    {
+        var openAfter = OpenDocumentPaths(client);
+        var released = openBefore.Where(path => !openAfter.Contains(path)).OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToList();
+        if (!string.IsNullOrWhiteSpace(previousPath) && !Path.IsPathRooted(previousPath) && previousPath.EndsWith(".DsnWrk", StringComparison.OrdinalIgnoreCase))
+            released.Add(previousPath);
+        return released.ToArray();
     }
 
     private static List<string> Members(IWSM_Workspace workspace)
