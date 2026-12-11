@@ -79,22 +79,28 @@ def _seg(p, a, b):
     return math.dist(p, (ax + t * dx, ay + t * dy))
 
 
-@pytest.mark.xfail(strict=True, reason="ROUTE-DSL1D-C2: pair unit not built yet (Routes(pairs=...), "
-                   "ROUTE_SHOVE_PAIR); see BENCH1R HANDOFF (ROUTE-DSL1D-C2)")
+# KP under the pair: N2 cannot dive under N2N, so N2 alone has no room (max 2 mm: no detour over KA either)
+PAIR_KO = [("KA", 7, 5.55, 13, 8), ("KP", 0.5, 0, 19.5, 3.9)]
+PAIR_LIM = {"max_displacement": "2mm"}
+
+
 def test_pair_shoved_as_one_unit_keeps_gap():
-    ctx = _ctx(PAIR_PADS)
-    alone = _run(_pair, ctx, style="45")
+    ctx = _ctx(PAIR_PADS, PAIR_KO)
+    alone = _run(_pair, ctx, style="45", shove_limits=PAIR_LIM)
     assert alone["shove"][0]["status"] == "walkaround"  # N2 alone cannot leave room: the pair partner is in the way
-    ir = _run(_pair, ctx, style="45", pairs=[DiffPair("P", "N2", "N2N")])
+    ir = _run(_pair, ctx, style="45", shove_limits=PAIR_LIM, pairs=[DiffPair("P", "N2", "N2N")])
     rec = ir["shove"][0]
     assert rec["status"] == "shoved", rec
     assert sorted(d["net"] for d in rec["displaced"]) == ["N2", "N2N"]
     assert {d.get("pair") for d in rec["displaced"]} == {"P"}
     p, n = _net(ir, "N2"), _net(ir, "N2N")
     assert n != _net(alone, "N2N")
-    for m in n:  # every vertex of the shoved N2N keeps the 0.5 mm centre gap to N2 (+-0.01 mm)
+    for m in n:  # every N2N segment runs at the 0.5 mm centre gap to N2 (+-0.01 mm, at its midpoint); a vertex at a
+        # 45 degree bend lies on the miter: 0.5 mm on the inside, 0.5 / cos(22.5 deg) mm on the outside of the bend
+        mid = [(a + b) / 2 for a, b in zip(m["start_nm"], m["end_nm"])]
+        assert abs(_seg_min(mid, p) - 0.5 * NM) <= 10_000, (mid, _seg_min(mid, p))
         for q in (m["start_nm"], m["end_nm"]):
-            assert abs(_seg_min(q, p) - 0.5 * NM) <= 10_000, (q, _seg_min(q, p))
+            assert 0.5 * NM - 10_000 <= _seg_min(q, p) <= 0.5 * NM / math.cos(math.pi / 8) + 10_000, (q, _seg_min(q, p))
     assert _blocking(ir, ctx) == []
     with pytest.raises(DesignError) as e:
         Routes(width="0.2mm", pairs=[("N2",)])
