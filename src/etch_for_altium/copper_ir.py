@@ -267,19 +267,38 @@ def drop_contained(members: list[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM
     return [m for m in members if id(m) not in inner], len(inner)
 
 
-def refuse_contained(index: dict[str, dict[str, Any]], side: str = "desired") -> None:
-    """COPPER_TRACK_CONTAINED on the first net of ``index`` that holds a track inside a longer same-net, same-layer,
-    same-width track; the message names both member ids (fix: delete the inner track)."""
+def refuse_contained(index: dict[str, dict[str, Any]], side: str = "desired",
+                     actual: dict[str, dict[str, Any]] | None = None) -> None:
+    """COPPER_TRACK_CONTAINED on the first net of ``index`` that holds a track inside a longer same-net,
+    same-layer, same-width track; the message names both member ids (fix: delete the inner track). With
+    ``actual`` (the board index), contained tracks that are already on the board are named with their board
+    coordinates; the fix stays the same whichever track is on the board: keep only the longer one in the desired
+    file (AUTH1B, BENCH1R-6F, AUTH1FIX2 N3)."""
     for addr in sorted(index):
         resource = index[addr]
         pairs = contained_tracks(resource["members"], resource.get("grid_nm", DEFAULT_GRID_NM))
         if pairs:
             outer, inner = pairs[0]
-            raise CopperInputError("COPPER_TRACK_CONTAINED",
-                                   f"--{side} {addr}: track {member_id(addr, inner)} lies inside the longer track "
-                                   f"{member_id(addr, outer)} (same layer {inner['layer']}, width {inner['width_nm']} nm); "
-                                   f"Altium keeps only one of them. Fix: delete track {member_id(addr, inner)} "
-                                   f"({len(pairs)} contained track(s) in this net)")
+            message = (f"--{side} {addr}: track {member_id(addr, inner)} lies inside the longer track "
+                       f"{member_id(addr, outer)} (same layer {inner['layer']}, width {inner['width_nm']} nm); "
+                       f"Altium keeps only one of them. Fix: delete track {member_id(addr, inner)} "
+                       f"({len(pairs)} contained track(s) in this net)")
+            board = {member_id(addr, m) for m in ((actual or {}).get(addr) or {}).get("members", [])}
+            on_board = _unique([m for pair in pairs for m in pair if member_id(addr, m) in board])
+            if on_board:
+                pointers = "; ".join(f"{member_id(addr, m)} {m['layer']} {tuple(m['start_nm'])}->{tuple(m['end_nm'])} nm"
+                                     for m in on_board)
+                message += (f". {len(on_board)} of these track(s) already exist on the board ({pointers}); "
+                            f"keep only the longer track {member_id(addr, outer)} in the desired file")
+            raise CopperInputError("COPPER_TRACK_CONTAINED", message)
+
+
+def _unique(members: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[int] = set(); out = []
+    for member in members:
+        if id(member) not in seen:
+            seen.add(id(member)); out.append(member)
+    return out
 
 
 def normalize(segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM) -> tuple[list[dict[str, Any]], int]:
@@ -409,6 +428,11 @@ def _index(resources: Any, side: str = "input") -> dict[str, dict[str, Any]]:
     for resource in resources:
         if resource.get("schema") != SCHEMA:
             raise CopperInputError("COPPER_RESOURCE_INVALID", f"not an {SCHEMA} resource: {resource.get('address')}")
+        if resource["address"] in out:  # R2: never collapse two fragments silently (the later one used to win)
+            raise CopperInputError("COPPER_ADDRESS_DUPLICATE",
+                                   f"--{side}: two resources share address {resource['address']} "
+                                   f"({len(out[resource['address']]['members'])} and {len(resource.get('members') or [])} "
+                                   "members); merge them into one resource")
         out[resource["address"]] = _renormalize(resource)
     return out
 
@@ -461,6 +485,27 @@ def _refuse_summary_only(actual: Any) -> None:
                                "pull again with --members")
 
 
+def _refused(desired: Any) -> dict[str, list[str]]:
+    """R2: address -> refusal codes of a design compile's ``refused`` rows (route.py ROUTE_VERIFY_*). A refused
+    route left no copper in ``resources``; that absence is not a request to delete the net's copper."""
+    value = stored_form(desired, "desired")
+    rows = value.get("refused") if isinstance(value, dict) else None
+    out: dict[str, list[str]] = {}
+    for row in rows if isinstance(rows, list) else []:
+        if isinstance(row, dict) and row.get("net"):
+            out.setdefault(address(str(row["net"])), []).append(str(row.get("code") or "ROUTE_REFUSED"))
+    return {k: sorted(set(v)) for k, v in out.items()}
+
+
+def accepted_hash(desired: Any) -> str | None:
+    """Hash of the desired bundle's ``accepted_drc`` waiver set (order-free), None when it has none. Part of the plan
+    inputs, so a waiver added, removed or edited after planning makes the plan stale (BATCHA R3)."""
+    rows = desired.get("accepted_drc") if isinstance(desired, dict) else None
+    if not rows:
+        return None
+    return qualified_hash({"accepted_drc": sorted(json.dumps(row, sort_keys=True) for row in rows)})
+
+
 def plan(desired: Any, actual: Any, last_applied: Any = None,
          resolutions: dict[str, str] | None = None) -> dict[str, Any]:
     """Three-way copper plan. Output only; no write happens here.
@@ -471,13 +516,17 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
     a drift op has no resolution."""
     _refuse_summary_only(actual)
     d, a, last = _index(desired, "desired"), _index(actual, "actual"), _index(last_applied, "prior-state")
-    refuse_contained(d)
+    refuse_contained(d, actual=a)
     resolutions = dict(resolutions or {})
     for key, value in resolutions.items():
         if value not in RESOLUTIONS:
             raise CopperInputError("RESOLUTION_INVALID", f"{key}: resolution must be adopt or revert")
     ops: list[dict[str, Any]] = []; counts: Counter[str] = Counter()
-    for addr in sorted(set(d) | set(last) | set(a)):
+    refused = _refused(desired)
+    for addr in sorted(set(d) | set(last) | set(a) | set(refused)):
+        if addr in refused:  # R2: blocked by name; the actual copper stays, no add/update/remove for this net
+            ops.append({"op": "blocked", "address": addr, "reason": "route_refused", "codes": refused[addr]})
+            counts["blocked"] += 1; resolutions.pop(addr, None); continue
         want, have, was = d.get(addr), a.get(addr), last.get(addr)
         hw, hh, hl = _hash(want), _hash(have), _hash(was)
         if want is None and was is None:
@@ -503,6 +552,8 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
         raise CopperInputError("RESOLUTION_UNMATCHED", "resolutions name no drift op: " + ", ".join(sorted(resolutions)))
     inputs = {name: qualified_hash({k: _hash(v) for k, v in rows.items()})
               for name, rows in (("desired", d), ("actual", a), ("last_applied", last))}
+    if (waivers := accepted_hash(desired)) is not None:
+        inputs["accepted_drc"] = waivers      # only when present: plans without waivers keep their hash
     body = {"schema": PLAN_SCHEMA, "version": VERSION, "inputs": inputs, "ops": ops,
             "counts": dict(sorted(counts.items())), "applicable": counts["unresolved"] == 0,
             "writes": "none (preview: plan output only)",

@@ -104,6 +104,29 @@ which always share one version number.
   `EXPANSION=0` no longer gets false MinimumSolderMaskSliver rows; `coverage.mask_expansion` names the source.
 - `copper check` (OFFCHK1): through-hole pads known only as obstacle bounding boxes (box incl. relief ring) give no
   ShortCircuit rows (as for Clearance; the note names them), and a truncated context adds a note.
+- `etch board apply` keeps Altium's default-named rules (catch-all `PlaneConnect`, `PolygonConnect`, ...) when the file
+  declares other rules of their kind; a new top-level `remove_rules` list names a default rule to remove explicitly.
+  A `remove_rules` name that is no longer on the board is a reported no-op (a second apply of the same file changes
+  nothing); naming every rule of a kind Altium re-creates on save/reopen is refused instead of silently kept; the
+  catch-all `BoardOutlineClearance` is kept like the other defaults. The `BOARD_RULE_KEPT_NATIVE` warning names
+  removable defaults and last-of-kind rules in separate clauses.
+- `etch board place` restores the exact bytes of `.etch/state.json` (local or host) when the move or re-plan fails or
+  the apply is refused before it starts, or the Worker reports it rolled back. When the apply outcome is unknown (lost
+  connection, timeout, interrupted job, plugin restart mid-job, undecodable Worker reply, Ctrl-C) the state is kept and
+  the error says it may be stale; a failing restore is attached to the original error instead of replacing it.
+- `COPPER_TRACK_CONTAINED` names the contained tracks that already exist on the board (id, layer, coordinates) and
+  says to keep only the longer track in the desired file, whichever of the two is on the board.
+- Copper plan (R2): a route that design/route.py refused (e.g. ROUTE_VERIFY_SHORT) no longer reads as "delete the
+  net's last good copper": `copper_ir.plan` emits a `blocked` op (reason route_refused, codes) and apply leaves that
+  net and its state alone. Two resources with the same address are refused (COPPER_ADDRESS_DUPLICATE) instead of the
+  later one silently replacing the earlier.
+- Copper DRC reply (R5): `drc` carries the absolute `unrouted_total` / `unrouted` next to the delta and a `clean` flag
+  (no new rows and nothing unrouted); `status` is `unrouted` when no rows were added but connections remain. A board
+  write without a DRC report is no longer checkpointed as clean (`no_drc`).
+- Copper DRC reply: `clean` now always equals `status == "clean"`; a native reply without `unrouted_total` (older
+  worker) no longer reports `clean: false` forever. `unrouted_total` is board-wide. COPPER-WORKFLOW.md documents the
+  `blocked` plan op (one refused path blocks the whole net).
+- `etch check --drc`, `etch eco` and `etch sync` on a local project use the PcbDoc(s) the project lists (nested folders included), never an unlisted sibling; no listed or a missing listed PcbDoc is an error, not an empty passing DRC. Copper `accepted_drc` waivers match exactly (R1 never matches R10, Python and native) and are part of the copper plan hash: a waiver added, removed or edited after planning makes apply refuse with PLAN_STALE (reason accepted_drc_changed); re-plan. Behaviour change: on a row whose objects are or belong to components, an `object` waiver now matches only an exact designator or the row's full descriptor; pad-level (`X1-4`), partial-descriptor (`Pad R1-1`) or net-name waivers on such rows no longer match (they block or show in accepted_unmatched): rewrite them as the designator (`R1`) or the full descriptor.
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
   successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
   as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /
