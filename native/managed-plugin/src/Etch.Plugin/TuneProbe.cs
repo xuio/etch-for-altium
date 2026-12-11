@@ -140,8 +140,10 @@ internal static class TuneProbe
             var after = NetState(context.Board, netName);
             if (!save)
             {
-                PcbTopologyActions.Rollback(client, context.Path, backup, new Exception("probe without save"), "TUNE_PROBE_NO_SAVE");
-                return new { status = "probed_not_saved", before, after, trace, target_nm = NativeUnits.CoordToNanometers(target) };
+                // Rollback always throws; the restored no-save state is the probe's result, not a failure.
+                try { PcbTopologyActions.Rollback(client, context.Path, backup, new Exception("probe without save"), "TUNE_PROBE_NO_SAVE"); }
+                catch (ApiException rolled) when (rolled.Code == "TUNE_PROBE_NO_SAVE")
+                { return new { status = "probed_not_saved", before, after, trace, target_nm = NativeUnits.CoordToNanometers(target), rollback = rolled.Details }; }
             }
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
@@ -159,7 +161,7 @@ internal static class TuneProbe
                 trace
             };
         }
-        catch (ApiException) { PcbTopologyActions.Rollback(client, context.Path, backup, new Exception("probe failed"), "TUNE_PROBE_ROLLED_BACK"); throw; }
+        catch (ApiException error) { PcbTopologyActions.Rollback(client, context.Path, backup, new Exception(error.Code + ": " + error.Message + " trace=" + JsonSerializer.Serialize(trace)), "TUNE_PROBE_ROLLED_BACK"); throw; }
         catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "TUNE_PROBE_ROLLED_BACK"); throw new ApiException(422, "TUNE_PROBE_FAILED", error.GetType().Name + ": " + error.Message, new { trace }); }
     }
 
