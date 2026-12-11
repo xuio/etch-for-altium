@@ -187,6 +187,10 @@ the via-sites reply for vias). A context saved as an `etch job` envelope (`insta
 | `DanglingVia` | via touching no copper of its net | yes |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
 
+Rows are one per (class, rule, object pair). An arc is measured as chords of at most 100 nm sagitta under one label
+(`NET:arc#k`); the chord rows of one pair merge into one row that keeps the worst (smallest) `measured_mm` and its
+`at_mm` and carries `samples` (how many chord rows merged; absent when only one). Counts and `blocking` count merged rows.
+
 `--pad-pairs` adds pad-to-pad clearance (placement, off by default); pad/pad mask slivers are always checked. Context
 obstacle rows are bounding boxes: an obstacle pad takes the row's `shape`, else the shape of a same-size pad of the same
 footprint, else round for a square no-net drilled pad (an NPTH hole); two obstacle rows with one name (`X1.NP`) become

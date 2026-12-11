@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 
 import pytest
 
@@ -67,6 +68,24 @@ def test_clearance_track_to_track(tmp_path):
     row = v["top"][0]
     assert row["class"] == "Clearance" and row["nets"] == ["A", "B"]
     assert row["measured_mm"] == pytest.approx(0.1) and row["required_mm"] == 0.15 and row["at_mm"] is not None
+
+
+def test_arc_samples_merge_into_one_clearance_row(tmp_path):
+    """An arc is checked as many chords with one label: one row per (rule, object pair), worst gap kept."""
+    arc = {"kind": "arc", "layer": TOP, "width_nm": round(0.2 * MM), "center_nm": _p(0, 0), "radius_nm": MM,
+           "start_angle_udeg": 0, "end_angle_udeg": 90_000_000}
+    nets = {"A": [arc]}
+    pads = [pad("A1", "A", 1, 0, 0.2), pad("A2", "A", 0, 1, 0.2), pad("B1", "B", 1.025, 1.025, 0.3)]
+    cp, xp = write(tmp_path, nets, pads)
+    v = copper_check.check_files([cp], [xp], top=50)
+    rows = [r for r in v["top"] if r["class"] == "Clearance"]
+    assert v["counts"]["Clearance"] == 1 and len(rows) == 1
+    row = rows[0]
+    assert "A:arc#0" in row["objects"] and row["nets"] == ["A", "B"]
+    assert row["samples"] > 1
+    # the worst sample: outer arc edge r=1.1 mm to the pad corner (0.875, 0.875) mm
+    assert row["measured_mm"] == pytest.approx(math.hypot(0.875, 0.875) - 1.1, abs=2e-4)
+    assert row["at_mm"] is not None
 
 
 def test_via_under_smd_and_via_in_pad_ok(tmp_path):

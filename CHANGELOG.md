@@ -75,6 +75,11 @@ which always share one version number.
   edits and ambiguous designators are refused with named codes (`PATCH_COMPONENT_LOCKED`,
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
+### Changed
+- `etch copper check` (COPPER-ARCROWS): one row per (class, rule, object pair) instead of one per arc chord sample.
+  A merged row keeps the worst gap and its location and adds `samples`; counts and `blocking` count merged rows
+  (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
+
 ### Fixed
 - The full MCP profile is now about 16.5k tokens (was documented as 14.7k; `etch_copper_preview` grew it). The
   figure in docs/CLIENTS-AND-MCP.md and the `etch mcp install --all-tools` help is updated (VIEW-1A3).
