@@ -139,6 +139,27 @@ internal static class PcbRuleActions
         // RULES-LAYERWIDTH: per-layer Width entries are parsed and their layers resolved before the backup.
         var layerWidths = specs.Select(spec => PrepareLayerWidths(board, spec)).ToArray();
         var expectedLayers = new Dictionary<string, Dictionary<int, (long Min, long Preferred, long Max)>>(StringComparer.OrdinalIgnoreCase);
+        // ROUTE-DSL1C-B3 (ruling 02:38): a re-apply whose every rule already exists with the same kind and already
+        // matches the spec by the readback criterion (Matches) writes nothing: no update, no save, status noop.
+        // Removals, batch_check and per-layer widths always take the write path.
+        if (replace && specs.Length > 0 && remove.Length == 0 && batchCheck.Length == 0 && layerWidths.All(value => value.Length == 0)
+            && Enumerable.Range(0, specs.Length).All(index =>
+                existing.TryGetValue(names[index], out var current)
+                && Kinds.TryGetValue(RequiredString(specs[index], "kind"), out var wanted)
+                && PCB.IPCB_RuleHelper.GetState_RuleKind(current) == wanted
+                && Matches(prepared[index].Spec, current, board)))
+            return new
+            {
+                status = "noop",
+                path,
+                input_sha256 = input,
+                output_sha256 = input,
+                applied = names.Select(name => new { name, kind = RequiredString(specs[Array.IndexOf(names, name)], "kind"), mode = "noop" }).ToArray(),
+                removed = remove,
+                batch_added = Array.Empty<string>(),
+                readback = names.Select(name => Detail(existing[name], board)).ToArray(),
+                authority = "Rules already match the spec (readback criterion); nothing written or saved"
+            };
         var backup = Backup(path);
         var applied = new List<object>();
         int[] batchAdded = [];

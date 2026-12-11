@@ -93,3 +93,14 @@ def test_recorded_replies_show_the_new_fields():
     assert '"layers"' in plan and "layer_id" in plan
     inspect = "".join(p.read_text(encoding="utf-8") for p in (replies / "pcb.inspect").glob("*.json"))
     assert "layer_id" in inspect
+
+
+def test_apply_skips_update_and_save_when_readback_already_matches():
+    """ROUTE-DSL1C-B3 (ruling 02:38, Flag 3): a re-apply whose rules already read back as desired writes nothing."""
+    text = _text()
+    start = text.index("var prepared = specs.Select(")
+    backup = text.index("var backup = Backup(path);", start)
+    gate = text[start:backup]
+    assert "Matches(prepared[" in gate and 'status = "noop"' in gate
+    assert "DoSafeFileSave" not in gate and "BeginModify" not in gate
+    assert "remove.Length == 0" in gate and "batchCheck.Length == 0" in gate

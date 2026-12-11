@@ -75,6 +75,9 @@
        "ePolyObject": {
         "type": "integer"
        },
+       "eRegionObject": {
+        "type": "integer"
+       },
        "eTextObject": {
         "type": "integer"
        },
@@ -377,6 +380,111 @@
    "impedance_rule_constraints": {
     "items": {
      "properties": {
+      "differential_pair": {
+       "properties": {
+        "impedance_driven": {
+         "type": "boolean"
+        },
+        "layer": {
+         "type": "string"
+        },
+        "layer_id": {
+         "type": "integer"
+        },
+        "layers": {
+         "items": {
+          "properties": {
+           "layer": {
+            "type": "string"
+           },
+           "layer_id": {
+            "type": "integer"
+           },
+           "max_gap_nm": {
+            "type": "integer"
+           },
+           "max_width_nm": {
+            "type": "integer"
+           },
+           "min_gap_nm": {
+            "type": "integer"
+           },
+           "min_width_nm": {
+            "type": "integer"
+           },
+           "preferred_gap_nm": {
+            "type": "integer"
+           },
+           "preferred_width_nm": {
+            "type": "integer"
+           }
+          },
+          "required": [
+           "layer",
+           "layer_id",
+           "max_gap_nm",
+           "max_width_nm",
+           "min_gap_nm",
+           "min_width_nm",
+           "preferred_gap_nm",
+           "preferred_width_nm"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "max_gap_nm": {
+         "type": "integer"
+        },
+        "max_ohm": {
+         "type": "integer"
+        },
+        "max_uncoupled_nm": {
+         "type": "integer"
+        },
+        "max_width_nm": {
+         "type": "integer"
+        },
+        "min_gap_nm": {
+         "type": "integer"
+        },
+        "min_ohm": {
+         "type": "integer"
+        },
+        "min_width_nm": {
+         "type": "integer"
+        },
+        "preferred_gap_nm": {
+         "type": "integer"
+        },
+        "preferred_ohm": {
+         "type": "integer"
+        },
+        "preferred_width_nm": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "impedance_driven",
+        "layer",
+        "layer_id",
+        "layers",
+        "max_gap_nm",
+        "max_ohm",
+        "max_uncoupled_nm",
+        "max_width_nm",
+        "min_gap_nm",
+        "min_ohm",
+        "min_width_nm",
+        "preferred_gap_nm",
+        "preferred_ohm",
+        "preferred_width_nm"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
       "enabled": {
        "type": "boolean"
       },
@@ -538,6 +646,9 @@
    "rules": {
     "items": {
      "properties": {
+      "differential_pair": {
+       "type": "null"
+      },
       "enabled": {
        "type": "boolean"
       },
@@ -652,11 +763,11 @@
    },
    {
     "path": "fixtures:pcb.inspect/nodemcu-devkit.json",
-    "sha256": "9418f7cb05ddefb20569801204440a5936de9610fd552b59e0eb0862eabed5ad"
+    "sha256": "2c76ab32093c4ac5e4887e1660405cfeab4edd36d79655e7b5fc7c3c1e944ee4"
    }
   ],
   "replies": 7,
-  "sha256": "ededd9b55372dfb1cadf04937e5d36bf2893e4b95efceb1cbf36914f162788dc"
+  "sha256": "e0f034c6c7e48812e77c0156a99917cfe9782f5d61272ef007770a0ecbda80e6"
  },
  "version": "1.0.0"
 }

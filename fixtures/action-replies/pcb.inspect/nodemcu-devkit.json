@@ -6,8 +6,8 @@
   },
   "fixture": "open-source/nodemcu-devkit",
   "etch_version": "etch 1.8.10",
-  "instance": "par4",
-  "date": "2026-12-09",
+  "instance": "par5",
+  "date": "2026-12-11",
   "status": "succeeded",
   "truncated": {
    "max_items": 5,
@@ -15,19 +15,20 @@
     "reply.result.board_content_bounds.object_samples": 16,
     "reply.result.board_outline.arcs": 22,
     "reply.result.board_outline.tracks": 17,
+    "reply.result.board_outline_segments_nm": 39,
     "reply.result.rules": 38
    },
-   "array_count": 4
+   "array_count": 5
   }
  },
  "reply": {
-  "instance_id": "par4",
-  "process_id": 9860,
-  "id": "6c681cadb7764285a4c94710a33239c8",
+  "instance_id": "par5",
+  "process_id": 14604,
+  "id": "c2f88bc422574508a7c6ab2c53d9243c",
   "action": "pcb.inspect",
   "status": "succeeded",
-  "startedUtc": "2026-12-09T16:23:15.7527902+00:00",
-  "completedUtc": "2026-12-09T16:23:23.9210075+00:00",
+  "startedUtc": "2026-12-11T01:40:00.0933451+00:00",
+  "completedUtc": "2026-12-11T01:40:09.6640916+00:00",
   "result": {
    "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
    "board_file_name": "nodemcu\\NODEMCU_ESP12.PcbDoc",
@@ -71,7 +72,8 @@
      "scope2": "All",
      "enabled": true,
      "priority": 1,
-     "impedance": null
+     "impedance": null,
+     "differential_pair": null
     },
     {
      "name": "AssemblyTestPointUsage",
@@ -80,7 +82,8 @@
      "scope2": "All",
      "enabled": true,
      "priority": 1,
-     "impedance": null
+     "impedance": null,
+     "differential_pair": null
     },
     {
      "name": "Clearance",
@@ -89,7 +92,8 @@
      "scope2": "All",
      "enabled": true,
      "priority": 2,
-     "impedance": null
+     "impedance": null,
+     "differential_pair": null
     },
     {
      "name": "Clearance_Polygon",
@@ -98,7 +102,8 @@
      "scope2": "IsPad",
      "enabled": true,
      "priority": 1,
-     "impedance": null
+     "impedance": null,
+     "differential_pair": null
     },
     {
      "name": "ComponentClearance",
@@ -107,7 +112,8 @@
      "scope2": "All",
      "enabled": true,
      "priority": 1,
-     "impedance": null
+     "impedance": null,
+     "differential_pair": null
     }
    ],
    "board_outline": {
@@ -246,7 +252,7 @@
     "height_mm": 46.9970612
    },
    "board_content_bounds": {
-    "object_count": 9738,
+    "object_count": 9759,
     "object_type_counts": {
      "eArcObject": 258,
      "ePadObject": 148,
@@ -256,6 +262,7 @@
      "eFillObject": 28,
      "eComponentObject": 38,
      "ePolyObject": 2,
+     "eRegionObject": 21,
      "eComponentBodyObject": 66,
      "eViolationObject": 372
     },
@@ -334,6 +341,43 @@
       "min_ohms": 50,
       "favored_ohms": 50,
       "max_ohms": 50
+     },
+     "differential_pair": {
+      "layer": "Top Layer",
+      "layer_id": 1,
+      "min_width_nm": 177800,
+      "preferred_width_nm": 177800,
+      "max_width_nm": 2540000,
+      "min_gap_nm": 177800,
+      "preferred_gap_nm": 177800,
+      "max_gap_nm": 254000,
+      "max_uncoupled_nm": 12700000,
+      "impedance_driven": false,
+      "min_ohm": 50,
+      "preferred_ohm": 50,
+      "max_ohm": 50,
+      "layers": [
+       {
+        "layer": "Top Layer",
+        "layer_id": 1,
+        "min_width_nm": 177800,
+        "preferred_width_nm": 177800,
+        "max_width_nm": 2540000,
+        "min_gap_nm": 177800,
+        "preferred_gap_nm": 177800,
+        "max_gap_nm": 254000
+       },
+       {
+        "layer": "Bottom Layer",
+        "layer_id": 32,
+        "min_width_nm": 177800,
+        "preferred_width_nm": 177800,
+        "max_width_nm": 2540000,
+        "min_gap_nm": 177800,
+        "preferred_gap_nm": 177800,
+        "max_gap_nm": 254000
+       }
+      ]
      }
     },
     {
@@ -349,7 +393,8 @@
       "min_ohms": 50,
       "favored_ohms": 50,
       "max_ohms": 50
-     }
+     },
+     "differential_pair": null
     }
    ],
    "physical_plausibility": {
@@ -358,28 +403,100 @@
      "BOARD_CONTENT_OUTSIDE_OUTLINE"
     ]
    },
-   "native_state_hash": "b18dabbaccaf4193d506dc3b0d2b41d2edf85fcac9e8eb90a08bf32f5641eb06",
+   "native_state_hash": "ed3571f63f96b7fa34a5836d65225bc75d7f443288e06796fc254d5aea627dd7",
    "authority": "AD26 IPCB_Board/IPCB_LayerStack_V7/IPCB_Rule typed readback",
    "rule_system": "classic",
+   "board_outline_segments_nm": [
+    {
+     "kind": "arc",
+     "vertex_nm": [
+      62889018,
+      97112501
+     ],
+     "center_nm": [
+      62990999,
+      97112501
+     ],
+     "radius_nm": 101981,
+     "start_angle_udeg": 164440951,
+     "end_angle_udeg": 180000000
+    },
+    {
+     "kind": "line",
+     "vertex_nm": [
+      62892755,
+      97139854
+     ]
+    },
+    {
+     "kind": "arc",
+     "vertex_nm": [
+      62892755,
+      97139857
+     ],
+     "center_nm": [
+      62993712,
+      97154276
+     ],
+     "radius_nm": 101981,
+     "start_angle_udeg": 180000000,
+     "end_angle_udeg": 188128381
+    },
+    {
+     "kind": "arc",
+     "vertex_nm": [
+      62891731,
+      97154276
+     ],
+     "center_nm": [
+      64263712,
+      97154276
+     ],
+     "radius_nm": 1371981,
+     "start_angle_udeg": 135000000,
+     "end_angle_udeg": 180000000
+    },
+    {
+     "kind": "line",
+     "vertex_nm": [
+      63293574,
+      98124414
+     ]
+    }
+   ],
+   "board_outline_warnings": [
+    {
+     "code": "BOARD_OUTLINE_SELF_TOUCHING",
+     "vertex_nm": [
+      93572980,
+      97163301
+     ],
+     "segment_indexes": [
+      30,
+      32
+     ],
+     "message": "The outline visits this vertex more than once (zero-area spike); a write of this outline is refused as not simple."
+    }
+   ],
    "read_only_unchanged": true
   },
-  "resultBytes": 20146,
+  "resultBytes": 26888,
   "error": null,
   "warnings": null,
   "cancellationRequested": false,
   "timingsMs": {
-   "lifecycle_finish_reconcile_and_final_census": 428.443,
-   "lifecycle_initial_census": 2.289,
-   "queue_wait": 29.179,
-   "dispatch_preflight": 19.2,
-   "native_action": 7709.202,
-   "main_thread_total": 8166.363,
-   "messages_after_and_diff": 0.434,
-   "lifecycle_finish_receipt": 3.34,
-   "lifecycle_finish": 436.788,
-   "lifecycle_finish_census_before_close": 4.903,
-   "messages_before": 0.235,
-   "action_total": 8166.363
+   "lifecycle_finish_reconcile_and_final_census": 514.052,
+   "lifecycle_initial_census": 0.944,
+   "queue_wait": 60.252,
+   "dispatch_preflight": 9.9,
+   "native_action": 9030.546,
+   "main_thread_total": 9568.727,
+   "messages_after_and_diff": 0.14,
+   "lifecycle_finish_receipt": 7.108,
+   "lifecycle_finish": 527.494,
+   "lifecycle_finish_census_before_close": 6.239,
+   "messages_before": 0.07,
+   "action_total": 9568.727
   },
   "progress": null,
   "coalesced_with": null,

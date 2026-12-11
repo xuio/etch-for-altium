@@ -3042,6 +3042,11 @@ and `rule`.
 style NAME (never the raw enum int), so export -> apply is a noop; a style that does not survive save/reopen fails
 `RULE_READBACK_MISMATCH` with rollback. A Differential Pairs Routing readback on a board without signal layers fails
 `DIFF_PAIR_NO_SIGNAL_LAYERS` (422).
+A re-apply whose rules all exist with the same kind and already match the spec by the readback criterion
+(and with no `remove`, `batch_check` or per-layer widths) writes nothing: status `noop`, mode `noop` per rule,
+`output_sha256` = `input_sha256`, no backup and no save.
+Known limits: on AD26 a non-default lengthener `style` (e.g. `round`) does not survive save/reopen; it reads back as
+`90`, so such an apply fails `RULE_READBACK_MISMATCH` and is rolled back byte-exact. No workaround; use `90` or omit `style`.
 The Differential Pairs Routing rule readers (the rule readbacks and `pcb.diff_pairs.plan`) read width and gap per copper layer
 through Altium's per-layer getters: the top-level values are those of the first signal layer (`layer`, `layer_id`), and
 `layers[]` lists `layer`, `layer_id`, `min/preferred/max_width_nm` and `min/preferred/max_gap_nm` for every signal

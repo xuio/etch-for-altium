@@ -48,6 +48,15 @@
             "impedance_driven": {
              "type": "boolean"
             },
+            "layer": {
+             "type": "string"
+            },
+            "layer_id": {
+             "type": "integer"
+            },
+            "layers": {
+             "type": "array"
+            },
             "max_gap_nm": {
              "type": "integer"
             },
@@ -81,6 +90,9 @@
            },
            "required": [
             "impedance_driven",
+            "layer",
+            "layer_id",
+            "layers",
             "max_gap_nm",
             "max_ohm",
             "max_uncoupled_nm",
@@ -237,11 +249,11 @@
   "listed": [
    {
     "path": "fixtures:pcb.diff_pairs.plan/nodemcu-devkit.json",
-    "sha256": "87d6d39bcdce83a5a38777c5065cdfba1b868f6248df4a108bb16332f3c7cf5d"
+    "sha256": "b9421661eae7bff8b074eea7f34f6fd639a45be4fbdac2f56e57ffdc4fbcb3be"
    }
   ],
   "replies": 1,
-  "sha256": "e51d0ff70b681fa05eb8ee0e0412cc946e4a573f694d7a87cf4e7b03951352a8"
+  "sha256": "c5ead1de3ae70f9ad340969b9b4487d2a8697238208bc82c573d68e652ec9162"
  },
  "version": "1.0.0"
 }
