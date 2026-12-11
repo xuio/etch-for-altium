@@ -88,6 +88,9 @@ which always share one version number.
   and closed after, plus an unsaved previous "Project Group N.DsnWrk"), and the job lifecycle accepts exactly those as
   released instead of failing 422 DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED. Export now refuses 409
   PROJECT_GROUP_UNSAVED_CHANGES when an open document is modified, before writing the file.
+- Project group export (BATCH-FIX19, F17b): the unsaved-document check ignores the current workspace .DsnWrk itself
+  (workspace.open_project dirties it; the export writes it), so export after open_project, to a new path or in place
+  with `if_hash`, no longer refuses 409; any other modified document still refuses PROJECT_GROUP_UNSAVED_CHANGES.
 - `harness.inspect` (BATCH-FIX16, F20): harness design documents whose adapter does not implement
   `DM_HarnessConnectorCount`/`DM_HarnessNetCount` read those counts as null instead of failing 500.
 - Tests (BATCH-FIX16): every test that builds or runs a .NET tool project holds its project lock, and the shared

@@ -1340,6 +1340,12 @@ static int Run(string[] args)
                 var reported=(raw["document_paths"] as JsonArray ?? []).Select(value=>value?.GetValue<string>()).OfType<string>().ToArray();
                 Console.WriteLine(new JsonObject{{"expected",DocumentLifecycleCore.WorkspaceSwitchExpected(raw["action"]?.GetValue<string>(),raw["path"]?.GetValue<string>(),reported)}}.ToJsonString());return 0;
             }
+            case "export-workspace-subject":
+            {
+                // F17b: is a modified document the export's own current workspace file (ignored by its unsaved check)?
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                Console.WriteLine(new JsonObject{{"subject",DocumentLifecycleCore.ExportWorkspaceSubject(raw["document"]?.GetValue<string>(),raw["workspace"]?.GetValue<string>())}}.ToJsonString());return 0;
+            }
             case "lifecycle-workspace-released":
             {
                 // F17: is a closed document one the import/export switch reported as released?
