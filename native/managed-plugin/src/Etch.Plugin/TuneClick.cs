@@ -437,7 +437,7 @@ internal static class TuneClick
         catch (ApiException error)
         {
             try { PcbTopologyActions.Rollback(client, context.Path, backup, error, "TUNE_TOOL_ROLLED_BACK"); }
-            catch (ApiException rolled) { throw new ApiException(error.Status, error.Code, error.Message, new { report, details = error.Details, rollback = rolled.Details }); }
+            catch (ApiException rolled) { throw new ApiException(error.HttpStatus, error.Code, error.Message, new { report, details = error.Details, rollback = rolled.Details }); }
             throw;
         }
         catch (Exception error)
