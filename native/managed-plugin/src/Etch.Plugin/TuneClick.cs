@@ -53,9 +53,26 @@ internal static class TuneClick
             ((RT_PCB.IPCB_Primitive)(object)acc).SetState_Selected(true);
             Pump(1500);
             var panel = FindPanel();
+            object? panelShow = null;
+            if (panel is null)
+            {
+                // TUNE-RE15: the Properties panel was hidden on par7; show it through the native GUI manager (no input).
+                var gui = IClientHelper.GetGUIManager(client);
+                bool? valid = null, visible = null; string? showError = null;
+                try
+                {
+                    valid = gui?.IsPanelValidInCurrentForm(PanelCaption);
+                    visible = gui?.IsPanelVisibleInCurrentForm(PanelCaption);
+                    if (valid == true && visible != true) gui!.SetPanelVisibleInCurrentForm(PanelCaption, true);
+                }
+                catch (Exception error) { showError = error.GetType().Name + ": " + error.Message; }
+                Pump(1500);
+                panel = FindPanel();
+                panelShow = new { valid, visible_before = visible, error = showError, found_after = panel is not null };
+            }
             field = panel is null ? null : FindField(panel.Value, "Amplitude");
             if (mode == "inspect")
-                return Done(new { status = "inspected", panel = panel is null ? null : Describe(panel.Value), field, near = panel is null ? null : Near(panel.Value, 60) });
+                return Done(new { status = "inspected", panel_show = panelShow, panel = panel is null ? null : Describe(panel.Value), field, near = panel is null ? null : Near(panel.Value, 60) });
             if (panel is null) throw new ApiException(422, "TUNE_CLICK_PANEL_NOT_FOUND", "No visible Properties panel window.");
             var target = FindEditBeside(panel.Value, "Amplitude") ?? throw new ApiException(422, "TUNE_CLICK_FIELD_NOT_FOUND", "No edit control beside 'Amplitude'.", new { field });
             if (!IsInside(target, panel.Value))
