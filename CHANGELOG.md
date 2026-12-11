@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Route DSL (`etch_for_altium.design`: `Routes`, `ViaStyle`, `Placement`, `compile_routes`, `pad`, `mark`, `at`):
+  hand-drawn copper written as Python and compiled to copper IR for copper plan/apply and `etch copper check`.
+  Paths are anchored to pads, every length has a unit, and the corner styles are 45/45-arc/90/90-arc/any. Bench1 signal copper
+  takes 44 lines instead of 93, and style 45 reproduces the hand rows of the copper check. See docs/ROUTE-DSL.md.
 - `validate-sheet-plan` runs an offline schematic compile check (SCH-CHECK1): `NET_MULTIPLE_NAMES` when net
   labels, power ports, ports, sheet entries or harness members (carrier.entry) give one sheet net several names
   (Altium's eError_MultipleNamesForNet, BENCH1 B5/B6), and `HARNESS_FILE_NOT_SHEET_NAMED` when a harness
