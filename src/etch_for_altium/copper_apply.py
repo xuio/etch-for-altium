@@ -365,19 +365,20 @@ def drc_report(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]], ac
                for rule, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
     added = int(native_drc.get("added_count", len(rows)))
     complete = not native_drc.get("capped") and len(rows) >= added
-    # R5: the absolute unrouted count survives a 52 -> 52 delta; `clean` = no new rows AND nothing unrouted (False
-    # when the native reply carries no unrouted_total). `status` stays the delta verdict unless unrouted > 0.
+    # R5: the absolute unrouted count survives a 52 -> 52 delta; `status` stays the delta verdict unless unrouted > 0.
+    # `clean` follows `status`: a native reply without unrouted_total (an older worker) reports unrouted None and
+    # status/clean from the delta alone, so a caller looping until clean always stops.
     total = native_drc.get("unrouted_total")
     total = [int(v) for v in total] if isinstance(total, (list, tuple)) and len(total) == 2 else None
     unrouted = total[1] if total else None
+    status = "new_violations" if added else "unrouted" if unrouted else "clean"
     return {"mode": mode, "before": native_drc.get("before"), "after": native_drc.get("after"), "added_count": added,
             "by_rule": by_rule, "unaccepted_count": len(unaccepted) + (added - len(rows)),
             "blocking_count": sum(1 for r in unaccepted if r["blocks"]) + (added - len(rows)), "complete": complete,
             "capped": bool(native_drc.get("capped")),
             "accepted": [{**entry, "matched": n, "present": p} for entry, n, p in zip(accepted, matched, present)],
             "accepted_unmatched": [entry for entry, n, p in zip(accepted, matched, present) if n == 0 and not p],
-            "unrouted_total": total, "unrouted": unrouted, "clean": added == 0 and unrouted == 0,
-            "status": "new_violations" if added else "unrouted" if unrouted else "clean"}
+            "unrouted_total": total, "unrouted": unrouted, "clean": status == "clean", "status": status}
 
 
 def drc_blame(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]],

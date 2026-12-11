@@ -95,6 +95,9 @@ which always share one version number.
 - Copper DRC reply (R5): `drc` carries the absolute `unrouted_total` / `unrouted` next to the delta and a `clean` flag
   (no new rows and nothing unrouted); `status` is `unrouted` when no rows were added but connections remain. A board
   write without a DRC report is no longer checkpointed as clean (`no_drc`).
+- Copper DRC reply: `clean` now always equals `status == "clean"`; a native reply without `unrouted_total` (older
+  worker) no longer reports `clean: false` forever. `unrouted_total` is board-wide. COPPER-WORKFLOW.md documents the
+  `blocked` plan op (one refused path blocks the whole net).
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
   successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
   as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /

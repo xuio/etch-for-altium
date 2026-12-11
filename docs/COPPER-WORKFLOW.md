@@ -16,8 +16,13 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
    resolve against the working directory; a missing or malformed input is `COPPER_INPUT_NOT_FOUND` /
    `COPPER_INPUT_INVALID`.
 2. Plan: `etch plan-copper --desired D.json --actual A.json --prior-state L.json --output P.json` (MCP
-   `etch_plan_copper`). The plan lists per net `add`, `update`, `remove` or `drift`; it is applicable only when every
-   drift has a resolution (`adopt` or `revert`). A desired file with a track lying inside a longer track of the
+   `etch_plan_copper`). The plan lists per net `add`, `update`, `remove`, `drift` or `blocked`; it is applicable only
+   when every drift has a resolution (`adopt` or `revert`). `blocked` (`reason: route_refused`, `codes`, counted under
+   `blocked`) marks a net whose route the desired route compile refused (its `refused` rows, e.g.
+   `ROUTE_VERIFY_SHORT`): apply writes nothing for that net and its state keeps the last applied copper. Refusal is
+   per path, but one refused path blocks the whole net, so the net's other (kept) paths are not written either; fix
+   the refused path and compile again. A `--resolve` for a blocked address is ignored. Pass the compile reply as
+   written (with its `refused` key). A desired file with a track lying inside a longer track of the
    same net, layer and width is refused with `COPPER_TRACK_CONTAINED` (Altium keeps only one of the two, so the
    readback could never match); the message names both member ids: delete the inner one and plan again.
 3. Apply: `etch apply-copper <board> --plan P.json --plan-hash <hash> --desired D.json --state L.json` (MCP
@@ -29,7 +34,9 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
    none), so the DRC delta judges the repoured board, not stale pour copper.
 4. Read `drc` in the reply. `clean: true` (no new rows and `unrouted` 0) ends the loop. `status: new_violations` lists
    the new rows per rule; `status: unrouted` means no new rows but `unrouted_total` `[before, after]` is still above 0
-   (the absolute count, also when the delta is 52 -> 52).
+   (the absolute count, also when the delta is 52 -> 52). `unrouted_total` is board-wide, so while you route net by
+   net `status: unrouted` is expected until the board is complete. `clean` always equals `status == "clean"`; an older
+   worker without `unrouted_total` reports `unrouted: null` and the delta alone decides.
 5. Fix the IR members the rows name (or accept the rows, below) and go back to 1. The next plan contains only the
    members you changed; an apply of an empty plan writes nothing.
 
