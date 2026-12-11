@@ -35,6 +35,10 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- `pcb.routing.context` no longer fails `READ_ONLY_INSPECTION_MUTATED_FILE` on a freshly opened PcbDoc: its in-memory
+  connectivity refresh (`ConnectivelyValidateNets`) sets Altium's modified flag, and the action now joins the read
+  actions whose flag is cleared when the file hash and design fingerprint are unchanged. When the guard cannot clear
+  a flag, its error evidence names why (`modified_flag_restore_refused`).
 - One not-found code for the copper check (HINTS-1): a missing copper, context or rules file is `PATH_NOT_FOUND` on
   MCP too (was `COPPER_CHECK_INPUT_NOT_FOUND`, now removed), the same code the CLI input pre-check gives.
 - `schematic.apply` / `schematic.plan` (and `harness.apply`, same parser) accept `if_hash` like the other apply actions (HINTS-1): `if_hash` or
@@ -120,6 +124,8 @@ which always share one version number.
   argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.
 
 ### Docs
+- `workspace.close_project`: `project_handle` applies only for a project outside the work root; a project inside it
+  has no handle and is closed by `project` (its path). The `PROJECT_HANDLE_NOT_FOUND` hint says so.
 - One reply size rule (CLI-REFERENCE "Large replies"): a reply spills when its compact UTF-8 JSON is over 32 KiB on
   every path; the CLI prints indented JSON, so an inline print can be about 1.5x the cap.
 - `copper check --rules` refuses `--clearance`/`--hole-gap`/`--mask-sliver`; `pcb.routing.context` needs `area_mm`
