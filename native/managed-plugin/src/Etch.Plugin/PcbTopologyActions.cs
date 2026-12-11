@@ -377,25 +377,31 @@ internal static class PcbTopologyActions
                     var net = Required(spec, "net_name");
                     if (!nets.ContainsKey(net))
                         throw new ApiException(404, "PLANE_NET_NOT_FOUND", net);
-                    if (string.Equals(context.Board.GetState_InternalPlaneNetName(layer), net, StringComparison.OrdinalIgnoreCase))
+                    var oldNet = context.Board.GetState_InternalPlaneNetName(layer);
+                    if (string.Equals(oldNet, net, StringComparison.OrdinalIgnoreCase))
                     {
+                        // The layer is on the net already; a region left off it (older writers) is still repaired.
+                        var repaired = SyncPlaneRegionNets(context.Board, name, oldNet, net);
                         applied.Add(new
                         {
                             kind = "internal-plane",
-                            op = "noop",
+                            op = repaired == 0 ? "noop" : "assign-regions",
                             layer = name,
-                            net_name = net
+                            net_name = net,
+                            regions = repaired
                         });
                         continue;
                     }
                     context.Board.SetState_InternalPlaneNetName(layer, net);
                     context.Board.InvalidatePlane((int)layer.GetID());
+                    var regions = SyncPlaneRegionNets(context.Board, name, oldNet, net);
                     applied.Add(new
                     {
                         kind = "internal-plane",
                         op = "assign",
                         layer = name,
-                        net_name = net
+                        net_name = net,
+                        regions
                     });
                 }
                 foreach (var spec in requestedSplit)
@@ -496,6 +502,15 @@ internal static class PcbTopologyActions
                         layer = name,
                         expected,
                         actual
+                    });
+                var persistedRegions = PlaneRegions(persistedBoard, name);
+                foreach (var region in persistedRegions.Where(value => RegionFollowsLayer(RoomActions.NetName(value), persistedRegions.Length, expected, expected)))
+                    differences.Add(new
+                    {
+                        kind = "plane-region",
+                        layer = name,
+                        expected,
+                        actual = RoomActions.NetName(region)
                     });
             }
             foreach (var spec in requestedSplit)
@@ -1283,6 +1298,42 @@ internal static class PcbTopologyActions
     }
     private static object SplitDetail(PCB.IPCB_Board board, PCB.IPCB_SplitPlane value) => new { unique_id = value.GetState_UniqueId(), ownership_index = value.GetState_UnionIndex(), layer = RoomActions.LayerName(board, value), net_name = RoomActions.NetName(value), poured = value.GetState_AreaSize() > 0, points_nm = Enumerable.Range(0, value.GetState_PointCount()).Select(index => { var segment = PCB.IPCB_SplitPlaneHelper.GetState_Segments(value, index); return new[] { NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy) }; }).ToArray() };
     /// <summary>The smallest derived split region on the spec's plane layer whose outline contains at_nm.</summary>
+    // An internal plane carries its net twice: on the layer (InternalPlaneNetName) and on every split-plane region
+    // Altium derives on that layer (IPCB_SplitPlane.Net). Setting only the layer leaves the regions on their old net or
+    // on none, Altium keeps that through save/reopen, and vias of the plane net find no plane (NetAntennae). A layer
+    // without split lines has one region, which always takes the layer net; with split lines, a region on no net or on
+    // the old layer net follows the layer and a region on another net keeps it (split_region_nets owns those).
+    internal static PCB.IPCB_SplitPlane[] PlaneRegions(PCB.IPCB_Board board, string layerName) =>
+        Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject"))
+            .Select(value => AltiumCast.Pcb<PCB.IPCB_SplitPlane>(value, "eSplitPlaneObject"))
+            .OfType<PCB.IPCB_SplitPlane>()
+            .Where(value => RenderLayerResolver.SameLayerName(layerName, RoomActions.LayerName(board, value)))
+            .ToArray();
+
+    internal static bool RegionFollowsLayer(string? regionNet, int regionCount, string? oldNet, string? newNet) =>
+        !string.IsNullOrEmpty(newNet)
+        && !string.Equals(regionNet ?? "", newNet, StringComparison.OrdinalIgnoreCase)
+        && (regionCount == 1 || string.IsNullOrEmpty(regionNet) || string.Equals(regionNet, oldNet ?? "", StringComparison.OrdinalIgnoreCase));
+
+    internal static int SyncPlaneRegionNets(PCB.IPCB_Board board, string layerName, string? oldNet, string? newNet)
+    {
+        if (string.IsNullOrEmpty(newNet))
+            return 0;
+        var regions = PlaneRegions(board, layerName);
+        var follow = regions.Where(value => RegionFollowsLayer(RoomActions.NetName(value), regions.Length, oldNet, newNet)).ToArray();
+        if (follow.Length == 0)
+            return 0;
+        if (!Nets(board).TryGetValue(newNet, out var net))
+            throw new ApiException(404, "PLANE_NET_NOT_FOUND", newNet);
+        foreach (var region in follow)
+        {
+            region.BeginModify();
+            region.SetState_Net(net);
+            region.EndModify();
+        }
+        return follow.Length;
+    }
+
     private static PCB.IPCB_SplitPlane SplitRegionAt(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, JsonElement spec)
     {
         var layer = Required(spec, "layer");

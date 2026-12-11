@@ -179,6 +179,11 @@ copper offline, without Altium, before an apply. Inputs are replies as written: 
 --members` (or a copper IR bundle) and one or more contexts (`pcb.routing.context` for pads, layers, rules and mask;
 the via-sites reply for vias). A context saved as an `etch job` envelope (`instance_id`/`status`/`result`) is read from its `result` and the reply says so under `notes`; a failed envelope or a context with none of the known blocks (`layers`, `pads`, `obstacles`, `connections`, `rules`, `mask`, ...) is refused (`COPPER_CHECK_INPUT_INVALID`), never read as an empty context. Rows carry native DRC kind names so they compare 1:1 with a native DRC export:
 
+With `--rules <RUL>` the limits come from the board rules export: `--clearance`, `--hole-gap` and `--mask-sliver`
+are refused next to it (`COPPER_CHECK_INPUT_INVALID`, "--rules sets the limits; drop --clearance"); pass one or the
+other. A `pcb.routing.context` context needs `area_mm` (the routing area, or a component/net scope that gives it);
+without it the read is refused with `SELECTION_REQUIRED`.
+
 | Class | What | Blocking |
 |---|---|---|
 | `Clearance` | track/arc/via/pad of different nets closer than the rule (per-net context rule, else 0.254 mm) | yes |
