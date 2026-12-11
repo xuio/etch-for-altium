@@ -694,7 +694,7 @@ bool StCopper(int id) => id is >= 1 and <= 32 or >= 39 and <= 54;
 string? StKind(int id) => id switch { 1 => "eV6_TopLayer", 32 => "eV6_BottomLayer", 33 => "eV6_TopOverlay", >= 2 and <= 31 => $"eV6_MidLayer{id - 1}", >= 39 and <= 54 => $"eV6_InternalPlane{id - 38}", _ => null };
 StackupTopologyPlan.NativeLayer[] TwoLayer() => [new(StTop, "Top Layer"), new(StBottom, "Bottom Layer")];
 StackupTopologyPlan.Result StPlan(StackupTopologyPlan.NativeLayer[] native, int[] desired, params int[] used)
-    => StackupTopologyPlan.Plan(native, desired, StTop, StBottom, used.Contains);
+    => StackupTopologyPlan.Plan(native, desired, StTop, StBottom, id => used.Contains(id) ? ["track:t1"] : []);
 int[] StResolve(StackupTopologyPlan.NativeLayer[] native, params StackupTopologyPlan.DesiredLayer[] rows)
     => StackupTopologyPlan.Resolve(rows, native, StCopper, StKind);
 Case("stackup_topology_two_to_four_on_copper_free_inner", () =>
@@ -715,6 +715,28 @@ Case("stackup_topology_refuses_removing_used_layer", () =>
     {
         var details = JsonSerializer.SerializeToElement(error.Details);
         return error.Code == "LAYER_IN_USE" && error.HttpStatus == 409 && details.GetProperty("name").GetString() == "Mid1" && details.GetProperty("layer_id").GetInt32() == StMid1;
+    }
+});
+// STACK-APPLY3 (H215): an internal plane is in use only through real objects; Altium's derived split plane is not one.
+Case("stackup_topology_unused_plane_with_only_its_derived_split_plane_is_removable", () =>
+{
+    var users = StackupTopologyPlan.Users([new("split-plane", "sp1")]);
+    var plan = StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(StPlane1, "GND"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom,
+        id => id == StPlane1 ? users : []);
+    return users.Length == 0 && plan.Remove.SequenceEqual(new[] { StPlane1 });
+});
+Case("stackup_topology_plane_in_use_names_its_objects", () =>
+{
+    var users = StackupTopologyPlan.Users([new("split-plane", "sp1"), new("via", "v2"), new("track", "t1")]);
+    try { StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(StPlane2, "GND2"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom, id => id == StPlane2 ? users : []); return false; }
+    catch (ApiException error)
+    {
+        var details = JsonSerializer.SerializeToElement(error.Details);
+        return error.Code == "LAYER_IN_USE" && error.HttpStatus == 409 && users.SequenceEqual(new[] { "track:t1", "via:v2" })
+            && details.GetProperty("objects").EnumerateArray().Select(value => value.GetString()).SequenceEqual(users)
+            && details.GetProperty("object_count").GetInt32() == 2
+            && error.Message == StackupTopologyPlan.InUseMessage("GND2", StPlane2, users)
+            && error.Message == "Layer GND2 (layer_id 40) is used by 2 native object(s): track:t1, via:v2; delete or move them first.";
     }
 });
 Case("stackup_topology_new_layer_needs_kind", () =>

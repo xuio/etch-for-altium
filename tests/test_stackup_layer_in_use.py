@@ -1,0 +1,120 @@
+"""STACK-APPLY3 (H215): removing a copper layer that native objects still use is a plan-time blocker (LAYER_IN_USE,
+naming the objects), so plan and apply agree; an internal plane whose only object is Altium's derived split plane is
+free and plans as a writable removal. The snapshot carries each removable layer's users; both planner twins (Python
+design_plan and the C# DesignPlanCore through ProviderDataCli) give the same blockers."""
+from __future__ import annotations
+
+import json
+import subprocess
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+from etch_for_altium.design_merkle import build_bundle, qualified_hash
+from etch_for_altium.design_plan import approval_request, build_pcb_plan, layer_in_use_reason
+from etch_for_altium.pcb_mirror import SNAPSHOT_SCHEMA, VERSION, project
+from providerdata_cli import LAZY_CLI
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATION = qualified_hash({"registry": "stack-remove"})
+STACK = "pcb/layer-stack/physical"
+
+
+def _layer(index: int, layer_id: int, name: str, role: str, users: list[str] | None = None) -> dict:
+    row = {"index": index, "layer_id": layer_id, "name": name, "role": role, "copper_thickness_nm": 35_001,
+           "dielectric": {"material": "FR-4", "height_nm": 200_000, "dielectric_constant_ppm": 4_400_000,
+                          "loss_tangent_ppb": 0, "type": 0, "is_stiffener": False} if layer_id != 32 else None,
+           "plane_net_name": "" if role == "internal-plane" else None}
+    if users is not None:
+        row["users"] = users
+    return row
+
+
+def _snapshot(users: list[str] | None) -> dict:
+    layers = [_layer(0, 1, "Top Layer", "signal"), _layer(1, 39, "GND", "internal-plane", users), _layer(2, 32, "Bottom Layer", "signal")]
+    return {"schema": SNAPSHOT_SCHEMA, "version": VERSION, "path": "C:/lab/board.PcbDoc", "document_id": "lab-board",
+            "native_sha256": qualified_hash({"layers": layers}), "provider_fingerprint": qualified_hash({"provider": 1}),
+            "layers": layers}
+
+
+def _plan(tmp_path: Path, users: list[str] | None) -> tuple[dict, dict, Path]:
+    source = project(_snapshot(users))["bundle_input"]
+    build_bundle(source, tmp_path / "observed")
+    desired = deepcopy(source)
+    stack = next(row for rows in desired["collections"].values() for row in rows if row.get("address") == STACK)
+    stack["ownership"] = "managed"
+    stack["spec"]["layers"] = [row for row in stack["spec"]["layers"] if row["layer_id"] != 39]
+    for index, row in enumerate(stack["spec"]["layers"]):
+        row["index"] = index
+    build_bundle(desired, tmp_path / "desired")
+    request = approval_request(build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION))
+    plan = build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION, request["approvals"])
+    return source, plan, tmp_path
+
+
+def _csharp(tmp_path: Path) -> dict | None:
+    result = subprocess.run(["dotnet", str(LAZY_CLI), "plan-design-pcb",
+                             "--desired-manifest", str(tmp_path / "desired/manifest.json"), "--desired-objects", str(tmp_path / "desired"),
+                             "--observed-manifest", str(tmp_path / "observed/manifest.json"), "--observed-objects", str(tmp_path / "observed"),
+                             "--migration-fingerprint", MIGRATION, "--output", str(tmp_path / "cs-plan.json")],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return json.loads((tmp_path / "cs-plan.json").read_text())
+
+
+def _stack_blockers(plan: dict) -> list[dict]:
+    return [row for row in plan["blockers"] if row["address"] == STACK]
+
+
+@pytest.mark.parametrize("users", [None, []], ids=["no-census", "empty-census"])
+def test_an_unused_plane_plans_as_a_writable_removal(tmp_path: Path, users):
+    source, plan, _ = _plan(tmp_path, users)
+    stack = next(row for rows in source["collections"].values() for row in rows if row.get("address") == STACK)
+    assert "layer_users" not in stack["altium"]["properties"]  # no users -> no evidence key, unchanged hashes
+    assert [row["address"] for row in plan["operations"]] == [STACK]
+    assert _stack_blockers(plan) == []
+    assert "blocker_codes" not in plan["summary"]
+    csharp = _csharp(tmp_path)
+    if csharp is not None:
+        assert _stack_blockers(csharp) == [] and "blocker_codes" not in csharp["summary"]
+
+
+def test_a_plane_with_objects_is_blocked_at_plan_time_naming_them(tmp_path: Path):
+    source, plan, _ = _plan(tmp_path, ["via:v2", "track:t1"])
+    stack = next(row for rows in source["collections"].values() for row in rows if row.get("address") == STACK)
+    assert stack["altium"]["properties"]["layer_users"] == {"39": ["track:t1", "via:v2"]}
+    assert all("users" not in row for row in stack["spec"]["layers"])
+    blockers = _stack_blockers(plan)
+    assert [row["code"] for row in blockers] == ["LAYER_IN_USE"]
+    assert blockers[0]["reason"] == "Layer GND (layer_id 39) is used by 2 native object(s): track:t1, via:v2; delete or move them first."
+    assert blockers[0]["reason"] == layer_in_use_reason("GND", 39, ["track:t1", "via:v2"])
+    assert plan["summary"]["blocker_codes"] == ["LAYER_IN_USE"]
+    csharp = _csharp(tmp_path)
+    if csharp is not None:
+        assert _stack_blockers(csharp) == blockers
+        assert csharp["summary"]["blocker_codes"] == ["LAYER_IN_USE"]
+
+
+def test_layer_users_are_evidence_not_a_change(tmp_path: Path):
+    """The census is readback: a desired stack whose layer_users differ from the board's (objects deleted since the
+    pull) plans no change for it."""
+    source = project(_snapshot(["track:t1"]))["bundle_input"]
+    build_bundle(source, tmp_path / "observed")
+    desired = deepcopy(source)
+    stack = next(row for rows in desired["collections"].values() for row in rows if row.get("address") == STACK)
+    stack["ownership"] = "managed"
+    stack["altium"]["properties"].pop("layer_users")
+    build_bundle(desired, tmp_path / "desired")
+    plan = build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION)
+    assert plan["operations"] == []
+
+
+def test_plan_and_apply_share_the_in_use_message():
+    """The apply-time refusal (StackupTopologyPlan, live board) and both plan-time twins word LAYER_IN_USE the same."""
+    template = "is used by {count} native object(s): {objects}; delete or move them first."
+    plan_cs = (ROOT / "native/managed-plugin/src/Etch.ProviderData/DesignPlanCore.cs").read_text()
+    apply_cs = (ROOT / "native/managed-plugin/src/Etch.Plugin/StackupTopologyPlan.cs").read_text()
+    needle = '$"Layer {name} (layer_id {id}) is used by {users.Length} native object(s): {string.Join(", ", users)}; delete or move them first."'
+    assert needle in plan_cs and needle in apply_cs
+    assert layer_in_use_reason("X", 2, ["a:1"]) == "Layer X (layer_id 2) " + template.format(count=1, objects="a:1")
