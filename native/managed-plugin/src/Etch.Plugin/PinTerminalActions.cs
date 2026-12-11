@@ -143,7 +143,8 @@ internal static partial class PinTerminalActions
 
     private static HuntSheetResult HuntSheet(IClient client, string path)
     {
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path)
+        // Recorded open (BATCH-FIX11 F2): Altium may set the flag during or after the open; the lifecycle then closes it unsaved.
+        var document = OpenedModifiedDocuments.Open(client, "SCH", path)
             ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
         // Read-only guard (ReadOnlyDocumentGuard): a detected change (bytes or modified flag) fails the hunt; the flag is never reset.
         var guard = ReadOnlyDocumentGuard.Begin(document, path, "schematic.pin.terminal.hunt", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));

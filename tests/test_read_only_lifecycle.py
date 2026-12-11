@@ -32,7 +32,7 @@ def _catalogue() -> list[tuple[str, bool]]:
 
 
 RESTORE_ACTIONS = {"pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement", "pcb.routing.context",
-                   "pcb.routing.quality"}
+                   "pcb.routing.quality", "design.state.inspect"}
 
 
 def test_restore_is_limited_to_the_allowlisted_read_actions():
