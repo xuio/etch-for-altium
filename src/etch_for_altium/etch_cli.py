@@ -1525,11 +1525,12 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
         spatial_p.add_argument("--json", action="store_true", help="Full JSON result")
         spatial_p.add_argument("--no-cache", action="store_true", help="Refetch the geometry even when cached")
         spatial[name] = spatial_p
-    audit_p = pcb_sub.add_parser("place-audit", help="Advisory placement audit: decoupling caps and passive sizes (exit 0 with findings)",
-                                 epilog="thresholds: drawing profile placement.decoupling.* / placement.passive_size.default")
+    audit_p = pcb_sub.add_parser("place-audit", help="Advisory placement audit: decoupling, passive sizes, channels, escape (exit 0 with findings)",
+                                 epilog="thresholds: drawing profile placement.decoupling.* / passive_size / channels.* / escape.*")
     audit_p.add_argument("source", help=spatial_help)
     audit_p.add_argument("--annotations", help="JSON {\"parts\": {\"C5\": {\"value\": \"100nF\", \"size_reason\": \"bulk\"}}}")
     audit_p.add_argument("--drawing-profile", metavar="NAME_OR_FILE", help="Drawing profile for the thresholds (default: the active profile)")
+    audit_p.add_argument("--plan-out", metavar="PATH", help="Also write placement-plan.json (channels, congestion, escape) to PATH")
     audit_p.add_argument("--json", action="store_true", help="Full JSON result")
     audit_p.add_argument("--no-cache", action="store_true", help="Refetch the geometry even when cached")
     spatial["under"].add_argument("--part", required=True, help="Designator(s), comma separated: the area is the union of their boxes")

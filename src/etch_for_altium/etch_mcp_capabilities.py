@@ -1612,7 +1612,8 @@ VERBS: dict[str, dict] = {
         "source": "input-path",
     }),
     'pcb place-audit': _d('read', {
-        "annotations": "input-path", "drawing_profile": "input-path", "no_cache": "value", "source": "input-path",
+        "annotations": "input-path", "drawing_profile": "input-path", "no_cache": "value", "plan_out": "output-path",
+        "source": "input-path",
     }),
     'pcb reference': _d('read', {
         "net": "value", "no_cache": "value", "reference_nets": "value", "source": "input-path",
