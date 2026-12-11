@@ -157,6 +157,10 @@ def _context(values: list[Any]) -> dict[str, Any]:
             keys = ", ".join(sorted(CONTEXT_KEYS))
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"context {n}: no context block ({keys}); pass a "
                                    "pcb.routing.context or via-sites reply")
+        paging = value.get("paging")
+        if isinstance(paging, dict) and paging.get("truncated"):  # OFFCHK1-M1: a cut reply lacks pads (C1: 0 of 41)
+            out["notes"].append(f"context {n}: truncated reply (paging.truncated): rows are missing and pads may be "
+                                "known only as obstacle boxes; narrow it (nets, components) or read every page")
         unit = value.get("units", "mm")
         if unit != "mm":
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"context units {unit!r}: only mm contexts are read")
@@ -186,7 +190,7 @@ def _context(values: list[Any]) -> dict[str, Any]:
             out["pads"][ref] = _pad(ref, row.get("net"), row["layer"], (l + r) // 2, (b + t) // 2, r - l, t - b,
                                     _obstacle_shape(row, ref, r - l, t - b, sizes))
             if not _box_is_copper(row, ref, r - l, t - b, sizes):
-                out["pads"][ref]["boxed"] = True  # only a bounding box: no Clearance rows from it (coverage note)
+                out["pads"][ref]["boxed"] = True  # only a bounding box: no Clearance or ShortCircuit rows from it (note)
         for row in _rows(value.get("connections")):
             out["connections"].append((row["net"], row["from"], row["to"], (_mm(row["x1"]), _mm(row["y1"]))))
         enabled = value.get("rule_enabled")
@@ -422,7 +426,12 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             gap, at = _gap(a, b); n_pairs += 1
         elif shared and a["net"] and b["net"]:  # pad/pad of two nets: measured for shorts only
             gap, at = _gap(a, b)
-        if gap is not None and gap <= TOUCH_NM and a["net"] and b["net"] and a["net"] != b["net"]:
+        short = gap is not None and gap <= TOUCH_NM and a["net"] and b["net"] and a["net"] != b["net"]
+        if short and (a.get("boxed") or b.get("boxed")):
+            # OFFCHK1-M1: an obstacle box is not the copper (a Multi-Layer box spans every layer's pad and can be far
+            # larger: X1.5 shield pad 0.9x2.0 mm, box 2.1x3.2 mm): no ShortCircuit from it, like Clearance (note)
+            boxed.update(x["label"] for x in (a, b) if x.get("boxed")); short = False
+        if short:
             r = pick("ShortCircuit", a, b) if pick else None
             if pick is None or (r and r.values.get("ALLOWED", "FALSE").upper() != "TRUE"):
                 rows.append(_row("ShortCircuit", [a["net"], b["net"]], [a["label"], b["label"]], at, gap, 0,
@@ -490,7 +499,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                      + (f" (+{len(holeless) - 12} more)" if len(holeless) > 12 else ""))
     if boxed:
         names = sorted(boxed)
-        notes.append(f"Clearance: {len(names)} pads known only as obstacle bounding boxes (not in the pads block; "
+        notes.append(f"Clearance/ShortCircuit: {len(names)} pads known only as obstacle bounding boxes (not in the pads block; "
                      f"through-hole/NPTH or unknown shape) not judged: {', '.join(names[:12])}"
                      + (f" (+{len(names) - 12} more)" if len(names) > 12 else ""))
     coverage = rule_set.coverage() if rule_set is not None else \

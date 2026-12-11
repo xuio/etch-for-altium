@@ -307,7 +307,7 @@ def test_obstacle_box_pads_give_no_clearance_rows(tmp_path):
     v = _box_board(tmp_path)
     boxed = {o for r in v["top"] if r["class"] == "Clearance" for o in r["objects"]} & {"X3.7", "X3.NP", "R9.1"}
     assert boxed == set()  # bounding boxes are not copper: no rows from them
-    note = [n for n in v.get("notes", []) if n.startswith("Clearance:")]
+    note = [n for n in v.get("notes", []) if n.startswith("Clearance/ShortCircuit:")]
     assert len(note) == 1 and all(ref in note[0] for ref in ("X3.7", "X3.NP", "R9.1")) and "U1.2" not in note[0]
 
 
