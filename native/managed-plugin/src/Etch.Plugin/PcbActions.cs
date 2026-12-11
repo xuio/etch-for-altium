@@ -445,23 +445,30 @@ internal static class PcbActions
                 inheritedOutline.SetState_PointCount(0);
             }
             finally { server.PostProcess(); }
-            var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", path);
+            // Pass 1 removes free content and the polygons (with their pour regions); pass 2 removes what a parent's
+            // removal left behind (polygon-owned regions are skipped in pass 1 so no child is removed twice).
             var inherited = new List<PCB.IPCB_Primitive>();
-            try
+            for (var pass = 1; pass <= 2; pass++)
             {
-                iterator.SetState_FilterAll();
-                for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-                    if (IsInheritedDesignContent(primitive, outlineUniqueId))
-                        inherited.Add(primitive);
+                var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", path);
+                var batch = new List<PCB.IPCB_Primitive>();
+                try
+                {
+                    iterator.SetState_FilterAll();
+                    for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                        if (IsInheritedDesignContent(primitive, outlineUniqueId) && (pass == 2 || !primitive.GetState_InPolygon()))
+                            batch.Add(primitive);
+                }
+                finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+                server.PreProcess();
+                try
+                {
+                    foreach (var primitive in batch)
+                        board.RemovePCBObject(primitive);
+                }
+                finally { server.PostProcess(); }
+                inherited.AddRange(batch);
             }
-            finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
-            server.PreProcess();
-            try
-            {
-                foreach (var primitive in inherited)
-                    board.RemovePCBObject(primitive);
-            }
-            finally { server.PostProcess(); }
             document.SetModified(true);
             PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
@@ -479,6 +486,14 @@ internal static class PcbActions
             })).RootElement);
             var finalBoard = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_READBACK_FAILED", path);
             var final = BuildSnapshot(path, finalBoard);
+            if (template is not null && !JsonFields.Bool(parameters, "allow_content_outside_board", false))
+            {
+                // Plausibility: after a template clear no primitive of any kind may remain outside the new outline.
+                var outside = ContentOutsideOutline(finalBoard, OutlineExtents(final.board_outline));
+                if (outside.Count != 0)
+                    throw new ApiException(422, "PCB_INITIALIZE_CONTENT_OUTSIDE_OUTLINE", $"{outside.Values.Sum()} template primitive(s) remain outside the new outline after the clear: " +
+                        string.Join(", ", outside.Select(kv => $"{kv.Key} {kv.Value}")), new { outside_count = outside.Values.Sum(), by_type = outside, readback = final });
+            }
             var allowedWarnings = JsonFields.Bool(parameters, "allow_content_outside_board", false)
                 ? final.physical_plausibility.warnings.Where(value => !value.Equals("BOARD_CONTENT_OUTSIDE_OUTLINE", StringComparison.Ordinal)).ToArray()
                 : final.physical_plausibility.warnings;
@@ -534,14 +549,54 @@ internal static class PcbActions
         // AD26 exposes an internal board-shape region through the board
         // iterator with no UniqueID and default editor extents (1..7 inch).
         // Persisted copper/keepout regions have native UniqueIDs and remain
-        // physical content for bounds and initialization.
+        // physical content for bounds and initialization. A polygon's pour
+        // regions (DRC "PolyRegion") carry no UniqueID either, but sit on a
+        // copper layer or belong to a polygon: they are content (DRC-3M: 8
+        // template PolyRegions at ~(330,300) mm survived the initialize clear).
         if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && string.IsNullOrEmpty(primitive.GetState_UniqueId()))
-            return false;
+            return IsCopperOrPolygonRegion(primitive);
         if (id == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && !string.IsNullOrEmpty(outlineUniqueId) && primitive.GetState_UniqueId().Equals(outlineUniqueId, StringComparison.Ordinal))
             return false;
         return id != (int)AltiumEnum.Value<PCB.TObjectId>("eRuleObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject") &&
             id != (int)AltiumEnum.Value<PCB.TObjectId>("eDifferentialPairObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eFromToObject") &&
             id != (int)AltiumEnum.Value<PCB.TObjectId>("eBoardObject") && id != (int)AltiumEnum.Value<PCB.TObjectId>("eBoardOutlineObject");
+    }
+
+    private static bool IsCopperOrPolygonRegion(PCB.IPCB_Primitive primitive)
+    {
+        if (primitive.GetState_InPolygon() || (AltiumCast.Pcb<PCB.IPCB_Region>(primitive, "eRegionObject") is { } region && region.Internal_GetState_Polygon() is not null))
+            return true;
+        var layer = (int)primitive.Internal_GetState_Layer();
+        return (layer >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer") && layer <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer")) ||
+            (layer >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && layer <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16"));
+    }
+
+    /// <summary>Content primitives (IsInheritedDesignContent) not fully inside the outline extents, counted per object type.</summary>
+    private static SortedDictionary<string, int> ContentOutsideOutline(PCB.IPCB_Board board, OutlineExtentsReadback extents)
+    {
+        var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var outline = PCB.IPCB_BoardHelper.GetState_BoardOutline(board);
+        var outlineUniqueId = outline is null ? null : ((PCB.IPCB_Primitive)outline).GetState_UniqueId();
+        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_CONTENT_ITERATOR_UNAVAILABLE", "Could not create the board-content iterator.");
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+            {
+                if (!IsInheritedDesignContent(primitive, outlineUniqueId))
+                    continue;
+                var r = PCB.IPCB_PrimitiveHelper.BoundingRectangle(primitive);
+                if (r.X1 > r.X2 || r.Y1 > r.Y2)
+                    continue;
+                if (!extents.HasValue || r.X1 < extents.MinX || r.Y1 < extents.MinY || r.X2 > extents.MaxX || r.Y2 > extents.MaxY)
+                {
+                    var type = ((PCB.TObjectId)primitive.Internal_GetState_ObjectID()).ToString();
+                    counts[type] = counts.GetValueOrDefault(type) + 1;
+                }
+            }
+        }
+        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        return counts;
     }
 
     internal static object Inspect(IClient client, JsonElement parameters)
@@ -1664,6 +1719,7 @@ internal static class PcbActions
                     continue;
                 var rule = (PCB.IPCB_Rule)primitive;
                 var impedance = TryInspectImpedance(rule);
+                var differentialPair = TryInspectDifferentialPair(rule, board);
                 rules.Add(new RuleReadback(
                     rule.GetState_Name(),
                     (int)PCB.IPCB_RuleHelper.GetState_RuleKind(rule),
@@ -1671,7 +1727,8 @@ internal static class PcbActions
                     rule.GetState_Scope2Expression(),
                     rule.GetState_DRCEnabled(),
                     rule.Priority(),
-                    impedance));
+                    impedance,
+                    differentialPair));
             }
         }
         finally
@@ -1686,6 +1743,17 @@ internal static class PcbActions
     // pattern match for rule families that do not expose that interface in the
     // underlying native object. Guard each family read and treat E_NOINTERFACE
     // as "not this rule kind" rather than aborting the complete inspection.
+    /// <summary>ROUTE-DSL1C-A: a DifferentialPairsRouting rule's width/gap (min/preferred/max) per signal layer and its max
+    /// uncoupled length (PcbRuleActions.DifferentialProperties); null for every other rule kind.</summary>
+    private static object? TryInspectDifferentialPair(PCB.IPCB_Rule rule, PCB.IPCB_Board board)
+    {
+        if (PCB.IPCB_RuleHelper.GetState_RuleKind(rule) != AltiumEnum.Value<PCB.TRuleKind>("eRule_DifferentialPairsRouting"))
+            return null;
+        try { return PcbRuleActions.DifferentialProperties((PCB.IPCB_DifferentialPairsRoutingRule)rule, PcbRuleActions.SignalLayerRows(board)); }
+        catch (COMException) { return null; }
+        catch (InvalidCastException) { return null; }
+    }
+
     private static object? TryInspectImpedance(PCB.IPCB_Rule rule)
     {
         try
@@ -1718,7 +1786,7 @@ internal static class PcbActions
         catch (InvalidCastException) { return null; }
     }
 
-    private sealed record RuleReadback(string name, int rule_kind, string scope1, string scope2, bool enabled, int priority, object? impedance);
+    private sealed record RuleReadback(string name, int rule_kind, string scope1, string scope2, bool enabled, int priority, object? impedance, object? differential_pair = null);
     private sealed record BoardOutlineReadback(object[] tracks, object[] arcs, int track_count, int arc_count, string outline_hash);
     private sealed record OutlineExtentsReadback(bool HasValue, long MinX, long MinY, long MaxX, long MaxY, long Width, long Height);
     private sealed record OutlineDimensionsReadback(long width_internal, long height_internal, double width_mm, double height_mm);

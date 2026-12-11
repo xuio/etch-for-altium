@@ -6,6 +6,18 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Native differential-pair reads: Differential Pairs Routing rules are read per signal layer (min/preferred/max width
+  and gap through Altium's per-layer getters, `layers[]` with `layer`/`layer_id`) in the rule readbacks,
+  `pcb.diff_pairs.plan` and `pcb.inspect` (new `differential_pair` next to the impedance, with
+  `max_uncoupled_nm`). `pcb.routing.quality` net rows add `routed_length` (Altium's native routed length, the value
+  its rules and DRC use); pair rows give `routed_length_p/n` and `skew` from it (`skew_basis`), and keep the track
+  sums as `track_length_p/n` and `track_skew`. The `diff_pair` rule table of `pcb.routing.quality` and
+  `pcb.routing.context` has one row per net and layer with max width and gap (`layer: "*"` when all layers agree).
+- Route DSL lock file: `compile_routes(..., lock=<name>.routes.lock.json)` stores each solved `auto()` leg with an
+  input fingerprint (leg spec + obstacles in its area + clearances) and reuses it while the fingerprint holds,
+  re-solving only changed legs (byte-identical to a fresh solve). `frozen=True` refuses a stale lock with
+  ROUTE_LOCK_STALE naming the legs, `relock=True` re-solves all; new errors ROUTE_LOCK_INVALID, ROUTE_LOCK_MODE.
+  The reply lists resolved/reused/stale legs and old vs new points for the preview diff.
 - Route DSL resolver: `Path.auto(anchor, through=[...])` solves a leg by walking around obstacles and hugging
   them (pads, keepouts, existing copper, earlier paths, declared vias, inflated by clearance + half width). It is
   deterministic, uses 45-degree segments with arc corners, and adds no vias or layers. New errors
@@ -123,6 +135,12 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- Offline DRC resolves a per-layer Width key (`MIDLAYER<n>_MAXWIDTH`, TOPLAYER, BOTTOMLAYER) by the native layer_id like
+  Altium (MIDLAYER<n> = layer_id n+1), not by stack position: `pcb.routing.context` layers now carry `layer_id`
+  (on a renamed MiniPC stack MIDLAYER4 is 12_int11, not 5_int4) (DRC-3M).
+- `pcb.initialize` from a template now also clears the polygon pour regions without a UniqueID (they survived and
+  gave Clearance rows far outside the new outline), and refuses with `PCB_INITIALIZE_CONTENT_OUTSIDE_OUTLINE`
+  (count per object type) when any template primitive still lies outside the new outline (DRC-3M).
 - The example generators no longer leave examples/ changed on a clean checkout: `generate_mixsig_board.py` keeps
   the `routing` block that `route_mixsig_board.py` adds to MixSig4L.board.json, `generate_bga6_book.py` writes no
   EtchBga6.book.json under examples/ without an output path, and the mixsig-4l and bga6 footprint STEP assets are

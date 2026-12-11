@@ -54,6 +54,9 @@ CODES: dict[str, Entry] = {
     "ROUTE_UNSOLVABLE": (False, None, "no same-layer path around the named obstacle; the resolver adds no vias or "
                          "layers: add a waypoint or a via, or move parts"),
     "ROUTE_SOLVE_LIMIT": (False, None, "the resolver search budget ran out; add a waypoint or a smaller margin"),
+    "ROUTE_LOCK_STALE": (False, None, "frozen route lock: the named legs changed area or spec; compile without frozen to re-solve them"),
+    "ROUTE_LOCK_INVALID": (False, None, "the route lock file is unreadable or not etch.routes.lock v1; delete it or relock"),
+    "ROUTE_LOCK_MODE": (False, None, "frozen and relock exclude each other and need a lock= path"),
     "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "
                                  "rows in the IR's accepted_drc"),

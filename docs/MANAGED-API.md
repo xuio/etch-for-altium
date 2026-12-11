@@ -3022,9 +3022,21 @@ spanning tree over the net's pad centres, corners (all, 90-degree, acute), stub 
 other copper of the net on its layer, no via and no pad), neck-downs (joins between different widths), segments outside
 the dominant width rule's min..max and unrouted connections; the same sums per net class and for the selection or
 `area_mm`; per differential pair (the board's pair objects plus `pairs`) both lengths, the skew, the coupled length and
-the edge-to-edge gaps of parallel segments (concentric arcs included). Pour pieces and internal planes are not counted.
-Return-path or plane-gap crossings are not computed (listed in `not_computed`). The width, clearance, via and
-differential-pair rule values used come back in `rules` (`include_rules: false` skips them).
+the edge-to-edge gaps of parallel segments (concentric arcs included). Each net row carries `length` (the sum of its
+tracks and arcs) and `routed_length`, Altium's native routed length of the net (the value its length rules and DRC use);
+`routed_length` is null when Altium reports 0 while tracks exist (copper only in a pour). Pair rows
+give `routed_length_p`/`routed_length_n` and `skew` from the native lengths (`skew_basis: "routed_length"`), and
+`track_length_p`/`track_length_n`/`track_skew` from the track sums; all lengths are in `units` (mm). Pour pieces and
+internal planes are not counted. Return-path or plane-gap crossings are not computed (listed in `not_computed`). The
+width, clearance, via and differential-pair rule values used come back in `rules` (`include_rules: false` skips them);
+the `diff_pair` rule table (also in `pcb.routing.context`) has one row per net and signal layer: `net`, `layer`, min,
+preferred and max width and gap, `rule` (the dominant Differential Pairs Routing rule on that layer); a net whose
+values are equal on every layer collapses to one row with `layer: "*"`.
+The Differential Pairs Routing rule readers (the rule readbacks and `pcb.diff_pairs.plan`) read width and gap per copper layer
+through Altium's per-layer getters: the top-level values are those of the first signal layer (`layer`, `layer_id`), and
+`layers[]` lists `layer`, `layer_id`, `min/preferred/max_width_nm` and `min/preferred/max_gap_nm` for every signal
+layer, plus `max_uncoupled_nm` and the impedance fields. `pcb.inspect` returns the same object as `differential_pair`
+in each Differential Pairs Routing rule readback, next to the impedance.
 `pcb.routing.context` obstacles leave out only the nets the caller routes (`nets`, `net_class`, components); copper of
 nets that merely have a connection inside `area_mm` is listed. Poured copper (polygon pieces) is left out of the
 context obstacles and of `pcb.routing.paths.check` unless `include_pours` is true, because a repour after the write

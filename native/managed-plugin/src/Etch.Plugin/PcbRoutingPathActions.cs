@@ -116,7 +116,8 @@ internal static partial class PcbRoutingPathActions
             ["nets"] = new JsonArray(selected.Select(n => (JsonNode)n).ToArray()),
         };
         if (include.Contains("layers"))
-            result["layers"] = Table(["name", "kind"], layers.Select(l => new object?[] { l.Name, l.Plane ? "plane" : "signal" }));
+            // layer_id = native V6 id (Top 1, MidLayer n = n+1, Bottom 32): Width rule keys (MIDLAYERn_*) resolve by it, not by stack order.
+            result["layers"] = Table(["name", "kind", "layer_id"], layers.Select(l => new object?[] { l.Name, l.Plane ? "plane" : "signal", l.V6 }));
         if (include.Contains("connections"))
             result["connections"] = Table(["net", "from", "x1", "y1", "to", "x2", "y2", "length"], connections.Take(maxRows), connections.Count);
         if (include.Contains("pads"))
@@ -359,7 +360,7 @@ internal static partial class PcbRoutingPathActions
         return [own.Min(p => p.XNm) - pad, own.Min(p => p.YNm) - pad, own.Max(p => p.XNm) + pad, own.Max(p => p.YNm) + pad];
     }
 
-    sealed record LayerRow(string Name, PCB.IV7_Layer Id, bool Plane);
+    sealed record LayerRow(string Name, PCB.IV7_Layer Id, bool Plane, int V6 = 0);
 
     static LayerRow[] CopperLayers(PCB.IPCB_Board board)
     {
@@ -371,7 +372,7 @@ internal static partial class PcbRoutingPathActions
                 // Plane = V6 id in eV6_InternalPlane1..16 (as DesignPcbStateActions.IsPlane); type tests on Altium objects always succeed.
                 var v6 = (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
                 var plane = v6 >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && v6 <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
-                rows.Add(new(value.GetState_LayerName(), PCB.IPCB_LayerObjectHelper.V7_LayerID(value), plane));
+                rows.Add(new(value.GetState_LayerName(), PCB.IPCB_LayerObjectHelper.V7_LayerID(value), plane, v6));
             }
         return [.. rows];
     }
@@ -394,23 +395,31 @@ internal static partial class PcbRoutingPathActions
         foreach (var net in selected)
         {
             var perLayer = new List<(string Layer, long Min, long Pref, long Max, string Rule)>();
+            var pairLayer = new List<object?[]>();
             foreach (var layer in signal)
             {
                 var probe = Detached(server, board, "track", "PRB", probeProps(net, layer.Name), nets);
+                // ROUTE-DSL1C-A: the dominant pair rule and its width/gap on THIS layer (native GetState_*(layer)).
+                if (board.Internal_FindDominantRuleForObject(probe, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_DifferentialPairsRouting")) is { } foundPair && (PCB.IPCB_DifferentialPairsRoutingRule)foundPair is var pair)
+                    pairLayer.Add([net, layer.Name, R(Nm(pair.GetState_MinWidth(layer.Id))), R(Nm(pair.GetState_PreferedWidth(layer.Id))), R(Nm(pair.GetState_MaxWidth(layer.Id))),
+                        R(Nm(pair.GetState_MinGap(layer.Id))), R(Nm(pair.GetState_PreferedGap(layer.Id))), R(Nm(pair.GetState_MaxGap(layer.Id))), ((PCB.IPCB_Rule)pair).GetState_Name()]);
                 if (board.Internal_FindDominantRuleForObject(probe, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinWidth")) is { } foundWidth && (PCB.IPCB_MaxMinWidthConstraint)foundWidth is var width)
                     perLayer.Add((layer.Name, Nm(width.GetState_MinWidth(layer.Id)), Nm(width.GetState_FavoredWidth(layer.Id)), Nm(width.GetState_MaxWidth(layer.Id)), ((PCB.IPCB_Rule)width).GetState_Name()));
                 if (layer == signal[0])
                 {
                     if (board.Internal_FindDominantRuleForObjectPair(probe, other, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance")) is { } foundGap && (PCB.IPCB_ClearanceConstraint)foundGap is var gap)
                         clearanceRows.Add([net, R(Nm(gap.GetState_Gap())), ((PCB.IPCB_Rule)gap).GetState_Name()]);
-                    if (board.Internal_FindDominantRuleForObject(probe, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_DifferentialPairsRouting")) is { } foundPair && (PCB.IPCB_DifferentialPairsRoutingRule)foundPair is var pair)
-                        pairRows.Add([net, R(Nm(pair.GetState_MinWidth(layer.Id))), R(Nm(pair.GetState_PreferedWidth(layer.Id))), R(Nm(pair.GetState_MinGap(layer.Id))), R(Nm(pair.GetState_PreferedGap(layer.Id))), ((PCB.IPCB_Rule)pair).GetState_Name()]);
                 }
             }
             if (perLayer.Count > 0 && perLayer.All(w => w.Min == perLayer[0].Min && w.Pref == perLayer[0].Pref && w.Max == perLayer[0].Max && w.Rule == perLayer[0].Rule))
                 widthRows.Add([net, "*", R(perLayer[0].Min), R(perLayer[0].Pref), R(perLayer[0].Max), perLayer[0].Rule]);
             else
                 widthRows.AddRange(perLayer.Select(w => new object?[] { net, w.Layer, R(w.Min), R(w.Pref), R(w.Max), w.Rule }));
+            // Collapsed to layer "*" when every signal layer has the same pair rule and values (as the width table).
+            if (pairLayer.Count == signal.Length && pairLayer.All(row => row.Skip(2).SequenceEqual(pairLayer[0].Skip(2))))
+                pairRows.Add([net, "*", .. pairLayer[0].Skip(2)]);
+            else
+                pairRows.AddRange(pairLayer);
             var via = Detached(server, board, "via", "PRBVIA", JsonSerializer.SerializeToElement(new { net_name = net, at_nm = new long[] { 0, 0 }, diameter_nm = 400_000, hole_diameter_nm = 200_000 }, JsonOptions.Default), nets);
             if (board.Internal_FindDominantRuleForObject(via, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_RoutingViaStyle")) is { } foundStyle && (PCB.IPCB_RoutingViaStyleRule)foundStyle is var style)
                 viaRows.Add([net, R(Nm(style.GetState_MinWidth())), R(Nm(style.GetState_PreferedWidth())), R(Nm(style.GetState_MaxWidth())), R(Nm(style.GetState_MinHoleWidth())), R(Nm(style.GetState_PreferedHoleWidth())), R(Nm(style.GetState_MaxHoleWidth())), ((PCB.IPCB_Rule)style).GetState_Name()]);
@@ -420,7 +429,7 @@ internal static partial class PcbRoutingPathActions
             ["width"] = Table(["net", "layer", "min", "preferred", "max", "rule"], widthRows),
             ["clearance"] = Table(["net", "gap", "rule"], clearanceRows),
             ["via"] = Table(["net", "min_d", "preferred_d", "max_d", "min_hole", "preferred_hole", "max_hole", "rule"], viaRows),
-            ["diff_pair"] = Table(["net", "min_width", "preferred_width", "min_gap", "preferred_gap", "rule"], pairRows),
+            ["diff_pair"] = Table(["net", "layer", "min_width", "preferred_width", "max_width", "min_gap", "preferred_gap", "max_gap", "rule"], pairRows),
         };
     }
 

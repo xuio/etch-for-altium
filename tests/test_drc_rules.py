@@ -143,8 +143,30 @@ def test_width_layer_class_follows_stack_position_not_layer_names(tmp_path):
     default = stack_width_rows(tmp_path, ["Top Layer", "Mid-Layer 1", "Mid-Layer 2", "Bottom Layer"], "default")
     assert default == [(0, "min", 0.3), (1, "max", 0.11), (2, "max", 0.12), (3, "max", 0.13)]
     assert stack_width_rows(tmp_path, ["1_Top", "2_int1_(sign)", "3_int2_(sign)", "4_Bottom"], "user") == default
-    assert stack_width_rows(tmp_path, ["1_Top", "Mid-Layer 2", "Mid-Layer 1", "16_Bottom"], "swapped") == default
     assert stack_width_rows(tmp_path, ["Bottom Layer", "Mid-Layer 1", "Mid-Layer 2", "Top Layer"], "flipped") == default
+
+def test_width_layer_key_follows_native_layer_id_not_stack_order(tmp_path):
+    # DRC-3L case a/f (Inst, MiniPC stack): 5_int4 is native layer_id 2 (MidLayer1), 12_int11 is layer_id 5; Altium
+    # resolves MIDLAYER4_MAXWIDTH to layer_id 5 (MIDLAYER<n> = layer_id n+1), never to the 4th or the n-th named layer
+    stack = [("1_Top", 1), ("5_int4", 2), ("12_int11", 5), ("16_Bottom", 32)]
+    rule = rec("Width", "DRC3E_W", MINLIMIT="0.01mm", MAXLIMIT="10mm", MIDLAYER4_MINWIDTH="0.01mm",
+               MIDLAYER4_MAXWIDTH="0.2mm")
+    nets = {f"N{i}": [tr((0, 2 * i), (5, 2 * i), w=0.3, layer=name)] for i, (name, _) in enumerate(stack)}
+    cp, xp = write(tmp_path, nets, CLEAN_PADS, name="ids")
+    ctx = json.loads(open(xp).read())
+    ctx["layers"] = {"columns": ["name", "kind", "layer_id"], "rows": [[n, "signal", i] for n, i in stack]}
+    open(xp, "w").write(json.dumps(ctx))
+    out = tmp_path / "ids.json"
+    copper_check.check_files([cp], [xp], rules=rul(tmp_path, *BASE, rule, name="ids.rul"), out=str(out))
+    rows = [r for r in json.loads(out.read_text())["rows"] if r["class"] == "Width"]
+    assert [(r["layer"], r["limit"], r["required_mm"]) for r in rows] == [("12_int11", "max", 0.2)]
+
+
+def test_width_layer_key_without_ids_uses_default_mid_layer_numbers(tmp_path):
+    # an older context without layer_id: a default "Mid-Layer n" name is its native MidLayer n, whatever its position
+    assert stack_width_rows(tmp_path, ["1_Top", "Mid-Layer 2", "Mid-Layer 1", "16_Bottom"], "swapped") == [
+        (0, "min", 0.3), (1, "max", 0.12), (2, "max", 0.11), (3, "max", 0.13)]
+
 
 def test_width_object_under_unsupported_higher_priority_rule_is_left_to_native(tmp_path):
     region = rec("Width", "WR", "InNet('A') And InRegion(0, 0, 400, 400)", priority=1, MINLIMIT="0.05mm",
