@@ -100,20 +100,12 @@ internal static class DocumentCompareActions
         using (var loadedA = new PcbEcoActions.SchematicSourcesLoaded(client, projectA))
         using (var loadedB = StepThen("sources_b", () => ReferenceEquals(projectA, projectB) ? null : new PcbEcoActions.SchematicSourcesLoaded(client, projectB)))
         {
-            // RECOVER1E (par8 cxt3): the save Confirm (TMessageForm "Confirm", No/Yes, content sha256:9c89d78d...85ea5)
-            // appears 0.28 s into DoCompare, after both compiles: the compile leaves project documents modified and
-            // DoCompare asks to save them. The compare is read-only, so only the flags the compile itself set are
-            // cleared before DoCompare (documents modified before the action keep their flag).
-            var modifiedBefore = ModifiedOpen(client, projectA, projectB);
             Step("compile_a");
             Compile(projectA, "first_project_path");
             Step("compile_b");
             if (!ReferenceEquals(projectA, projectB))
                 Compile(projectB, "second_project_path");
-            var compileDirty = ModifiedOpen(client, projectA, projectB).Where(path => !modifiedBefore.Contains(path)).ToArray();
-            foreach (var path in compileDirty)
-                IClientHelper.GetDocumentByPath(client, path)?.SetModified(false);
-            Step("compile_done cleared=" + compileDirty.Length);
+            Step("compile_done");
             var documentA = Document(projectA, firstPath, "first_path");
             var documentB = Document(projectB, secondPath, "second_path");
             IDifferenceService service = DifferenceServiceFactory.DifferenceService;
@@ -245,11 +237,6 @@ internal static class DocumentCompareActions
         Step(name);
         return value();
     }
-
-    private static HashSet<string> ModifiedOpen(IClient client, IProject projectA, IProject projectB) =>
-        new[] { projectA, projectB }.Distinct().SelectMany(project => LogicalPaths(project).Append(project.DM_ProjectFullPath()))
-            .Where(path => IClientHelper.GetDocumentByPath(client, path) is { } open && open.GetModified())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private static IEnumerable<string> RegisteredProjects()
     {
