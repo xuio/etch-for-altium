@@ -6,6 +6,8 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- `plan_hash` is no longer an alias of `if_hash`: `design.pcb.copper.apply` and `release.run` declare it as their own
+  param (the host's echo of the plan), so passing it no longer warns `PARAM_DEPRECATED`; `expected_plan_hash` keeps its alias.
 - `design.pcb.copper.apply` checks the nets it received: the host sends `nets_hash` (canonical hash of the wire nets,
   `copper_apply.nets_hash`); the native write recomputes it and refuses a mismatch with `COPPER_PLAN_HASH_MISMATCH`
   (409) before the board is opened (`plan_hash` covers inputs+ops and stays a host-checked echo). The rollback block
