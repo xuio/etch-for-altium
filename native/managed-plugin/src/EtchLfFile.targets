@@ -26,7 +26,7 @@
   </UsingTask>
   <!-- DET-BUILD5: the SDK writes its generated sources (AssemblyInfo.cs, .AssemblyAttributes.cs, GlobalUsings.g.cs)
        with the host's newline. Their text goes into the PDB document checksums, which feed the PDB id and the MVID,
-       so the same source built on Windows and on the Mac gave different dll bytes. Every Compile item under the
+       so the same source built on hosts with different newlines gave different dll bytes. Every Compile item under the
        intermediate directory is rewritten with LF just before CoreCompile (only when it holds a CR). -->
   <UsingTask TaskName="EtchNormalizeLf" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
