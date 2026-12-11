@@ -49,6 +49,35 @@ internal static class PcbStackTopology
         return found.ToDictionary(pair => pair.Key, pair => StackupTopologyPlan.Users(pair.Value), StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>What removing internal plane <paramref name="layerName"/> drops (StackupTopologyPlan.Removal): its split
+    /// planes' nets, and the vias whose span crosses the plane and the through-hole (Multi-Layer) pads on those nets.
+    /// Pull evidence for the plan warning LAYER_REMOVE_DROPS_PLANE_CONNECTIONS; null when the layer has no split plane.</summary>
+    internal static StackupTopologyPlan.PlaneRemoval? Removal(PCB.IPCB_Board board, string layerName)
+    {
+        var planes = PcbTopologyActions.PlaneRegions(board, layerName);
+        if (planes.Length == 0)
+            return null;
+        var order = NativeLayers(Stack(board)).Select(Name).ToList();
+        int Index(string? name) => name is null ? -1 : order.FindIndex(value => value.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var at = Index(layerName);
+        var via = (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject");
+        var pad = (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject");
+        var ties = new List<StackupTopologyPlan.PlaneTie>();
+        foreach (var value in PcbTopologyActions.Objects(board))
+        {
+            var objectId = value.Internal_GetState_ObjectID();
+            if (objectId == via && value is PCB.IPCB_Via v)
+            {
+                int low = Index(RoomActions.ViaLayerName(board, PCB.IPCB_ViaHelper.GetState_LowLayer(v))), high = Index(RoomActions.ViaLayerName(board, PCB.IPCB_ViaHelper.GetState_HighLayer(v)));
+                if (at >= 0 && low >= 0 && high >= 0 && Math.Min(low, high) <= at && at <= Math.Max(low, high))
+                    ties.Add(new("via", RoomActions.NetName(value) ?? ""));
+            }
+            else if (objectId == pad && (RoomActions.LayerName(board, value) ?? "").Replace("-", "").Replace(" ", "").Equals("MultiLayer", StringComparison.OrdinalIgnoreCase))
+                ties.Add(new("pad", RoomActions.NetName(value) ?? ""));
+        }
+        return StackupTopologyPlan.Removal(planes.Select(plane => RoomActions.NetName(plane) ?? ""), ties);
+    }
+
     /// <summary>eTrackObject -> track, eSplitPlaneObject -> split-plane.</summary>
     internal static string UserKind(string objectId)
     {
@@ -64,6 +93,13 @@ internal static class PcbStackTopology
         var stack = Stack(board);
         foreach (var layer in NativeLayers(stack).Where(layer => plan.Remove.Contains(LayerId(layer))).ToArray())
         {
+            // Ruling main 14:01 (STACK-APPLY7: a split plane left on the layer makes Altium restore it on reload): a
+            // removed plane takes its own split planes (and their fill) with it, in the same transaction.
+            foreach (var splitPlane in PcbTopologyActions.PlaneRegions(board, Name(layer)))
+            {
+                board.RemovePCBObject(splitPlane);
+                setter();
+            }
             PCB.IPCB_LayerStack_V7Helper.RemoveFromStack(stack, layer);
             setter();
         }

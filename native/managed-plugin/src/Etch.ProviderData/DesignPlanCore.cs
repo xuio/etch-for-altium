@@ -57,6 +57,7 @@ public static class DesignPlanCore
         var granted = ApprovalKeys(grantedApprovals ?? []);
         var operations = new JsonArray();
         var blockers = new JsonArray();
+        var warnings = new JsonArray();
         var approvals = new JsonArray();
         foreach (var (address, after) in desired.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
@@ -96,6 +97,7 @@ public static class DesignPlanCore
             operations.Add(operation);
             if (approved)
                 approvals.Add(tuple.DeepClone());
+            LayerRemovals(address, before, after, operation, warnings);
             var unwritable = UnwritableChange(resourceType, changes);
             if (adopt && !CanAdopt(resourceType))
                 unwritable = $"ADOPT_NOT_STORABLE: ownership of resource_type={resourceType} cannot be stored by the writer: the family has no native per-object field for the etch ownership key (only text, fill, region, keepout and dimension do); change the resource or leave it observe";
@@ -170,6 +172,10 @@ public static class DesignPlanCore
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray();
         if (blockerCodes.Length > 0)
             summary["blocker_codes"] = new JsonArray(blockerCodes);
+        // STACK-APPLY8: warning codes (LAYER_REMOVE_DROPS_PLANE_CONNECTIONS); absent without warnings, so plans keep their hashes.
+        if (warnings.Count > 0)
+            summary["warning_codes"] = new JsonArray(warnings.Select(row => row?["code"]?.GetValue<string>() ?? "")
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
         var plan = new JsonObject
         {
             ["schema"] = PlanSchema,
@@ -186,6 +192,8 @@ public static class DesignPlanCore
             ["approvals"] = approvals,
             ["summary"] = summary
         };
+        if (warnings.Count > 0)
+            plan["warnings"] = warnings;
         if (state is not null)
             plan["state"] = ProjectStateCore.PlanSection(state, imported, importState);
         plan["content_hash"] = DesignMerkle.QualifiedHash(plan);
@@ -404,6 +412,55 @@ public static class DesignPlanCore
         return null;
     }
 
+    /// <summary>STACK-APPLY8 (ruling main 14:01, twin of design_plan._layer_removals): a layer-stack operation that
+    /// removes a plane the pull saw split planes on (altium.properties.layer_removal) lists them on the operation
+    /// (layer_removals: count + nets; apply deletes them with the layer), and nets whose vias/pads lose their plane
+    /// connection become a LAYER_REMOVE_DROPS_PLANE_CONNECTIONS warning (not a blocker: the caller decides).</summary>
+    internal static void LayerRemovals(string address, JsonObject? before, JsonObject after, JsonObject operation, JsonArray warnings)
+    {
+        if (before is null || after["resource_type"]?.GetValue<string>() != "layer-stack"
+            || before["altium"]?["properties"]?["layer_removal"] is not JsonObject evidence)
+            return;
+        var kept = (after["spec"]?["layers"] as JsonArray ?? []).Select(row => row?["layer_id"]?.GetValue<int>()).ToHashSet();
+        var removals = new JsonArray();
+        foreach (var row in before["spec"]?["layers"] as JsonArray ?? [])
+        {
+            var id = row?["layer_id"]?.GetValue<int>() ?? 0;
+            if (kept.Contains(id) || evidence[id.ToString(System.Globalization.CultureInfo.InvariantCulture)] is not JsonObject removal)
+                continue;
+            var name = row?["name"]?.GetValue<string>() ?? "";
+            var nets = (removal["split_planes"] as JsonArray ?? []).Select(plane => plane?["net"]?.GetValue<string>() ?? "").Order(StringComparer.Ordinal).ToArray();
+            removals.Add(new JsonObject
+            {
+                ["layer_id"] = id,
+                ["name"] = name,
+                ["split_plane_count"] = nets.Length,
+                ["split_plane_nets"] = new JsonArray(nets.Select(net => (JsonNode?)net).ToArray())
+            });
+            var connections = (removal["plane_connections"] as JsonArray ?? [])
+                .Select(value => (Net: value?["net"]?.GetValue<string>() ?? "", Vias: value?["vias"]?.GetValue<int>() ?? 0, Pads: value?["pads"]?.GetValue<int>() ?? 0))
+                .Where(value => value.Vias + value.Pads > 0).OrderBy(value => value.Net, StringComparer.Ordinal).ToArray();
+            if (connections.Length > 0)
+                warnings.Add(new JsonObject
+                {
+                    ["code"] = "LAYER_REMOVE_DROPS_PLANE_CONNECTIONS",
+                    ["address"] = address,
+                    ["layer_id"] = id,
+                    ["name"] = name,
+                    ["nets"] = new JsonArray(connections.Select(value => (JsonNode?)new JsonObject { ["net"] = value.Net, ["vias"] = value.Vias, ["pads"] = value.Pads }).ToArray()),
+                    ["message"] = DropsConnectionsMessage(name, id, connections)
+                });
+        }
+        if (removals.Count > 0)
+            operation["layer_removals"] = removals;
+    }
+
+    private static string DropsConnectionsMessage(string name, int id, IEnumerable<(string Net, int Vias, int Pads)> nets)
+    {
+        var rows = nets.ToArray();
+        return $"Removing layer {name} (layer_id {id}) drops the plane connection of {rows.Length} net(s): {string.Join(", ", rows.Select(row => $"{row.Net} ({row.Vias} via(s), {row.Pads} pad(s))"))}.";
+    }
+
     private static string InUseMessage(string name, int id, string[] users)
         => $"Layer {name} (layer_id {id}) is used by {users.Length} native object(s): {string.Join(", ", users)}; delete or move them first.";
 
@@ -469,7 +526,10 @@ public static class DesignPlanCore
             ignored.Add("/altium/properties");
         // A layer stack's layer_users (H215) is the pull's census of objects on each layer: readback, never written.
         if (after["resource_type"]?.GetValue<string>() == "layer-stack")
+        {
             ignored.Add("/altium/properties/layer_users");
+            ignored.Add("/altium/properties/layer_removal");
+        }
         // A component IR written before primitive_lock existed omits it: the writer keeps the board's primitive lock, so the
         // omitted field is no change (the Python twin design_plan agrees). /spec/locked is the position lock.
         if (after["resource_type"]?.GetValue<string>() == "component" && after["spec"]?["primitive_lock"] is null)

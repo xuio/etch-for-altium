@@ -880,6 +880,14 @@ internal static class PcbMirrorActions
             if ((isPlane || electrical is not null) && (int)layerId != PcbStackTopology.Top && (int)layerId != PcbStackTopology.Bottom
                 && (census ??= PcbStackTopology.Users(board)).TryGetValue(legacy?.GetState_LayerName() ?? "", out var users) && users.Length > 0)
                 rows[^1]!["users"] = new JsonArray(users.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
+            // STACK-APPLY8 (ruling main 14:01): what removing this plane drops (its split planes, and the vias/pads that
+            // reach it by net only), so the offline plan lists the deletion and warns LAYER_REMOVE_DROPS_PLANE_CONNECTIONS.
+            if (isPlane && legacy is not null && PcbStackTopology.Removal(board, legacy.GetState_LayerName()) is { } removal)
+                rows[^1]!["removal"] = new JsonObject
+                {
+                    ["split_planes"] = new JsonArray(removal.SplitPlaneNets.Select(net => (JsonNode?)new JsonObject { ["net"] = net }).ToArray()),
+                    ["plane_connections"] = new JsonArray(removal.Connections.Select(row => (JsonNode?)new JsonObject { ["net"] = row.Net, ["vias"] = row.Vias, ["pads"] = row.Pads }).ToArray())
+                };
         }
         return rows;
     }

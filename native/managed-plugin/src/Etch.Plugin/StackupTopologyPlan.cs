@@ -57,6 +57,33 @@ internal static class StackupTopologyPlan
         => objects.Where(user => user.Kind != "split-plane" && !user.InPolygon).Select(user => $"{user.Kind}:{user.Id}")
             .Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal).ToArray();
 
+    /// <summary>One object that ties a net to a plane by net only (a via whose span crosses the plane, a through-hole
+    /// pad): kind "via" or "pad". It has no object on the plane layer, so it never blocks the removal (ruling 14:01).</summary>
+    internal sealed record PlaneTie(string Kind, string Net);
+
+    /// <summary>What a plane removal drops (ruling main 14:01): the plane's own split planes (deleted with it, as net
+    /// names, one per split plane, sorted) and per net of those split planes the vias/pads that lose their plane
+    /// connection (only nets with any; sorted by net). Evidence for the plan warning LAYER_REMOVE_DROPS_PLANE_CONNECTIONS.</summary>
+    internal sealed record PlaneRemoval(string[] SplitPlaneNets, (string Net, int Vias, int Pads)[] Connections);
+
+    internal static PlaneRemoval Removal(IEnumerable<string> splitPlaneNets, IEnumerable<PlaneTie> ties)
+    {
+        var nets = splitPlaneNets.Select(net => net ?? "").Order(StringComparer.Ordinal).ToArray();
+        var named = nets.Where(net => net.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var connections = ties.Where(tie => named.Contains(tie.Net ?? ""))
+            .GroupBy(tie => named.First(net => net.Equals(tie.Net, StringComparison.OrdinalIgnoreCase)), StringComparer.Ordinal)
+            .Select(group => (group.Key, group.Count(tie => tie.Kind == "via"), group.Count(tie => tie.Kind == "pad")))
+            .Where(row => row.Item2 + row.Item3 > 0).OrderBy(row => row.Key, StringComparer.Ordinal).ToArray();
+        return new(nets, connections);
+    }
+
+    /// <summary>The LAYER_REMOVE_DROPS_PLANE_CONNECTIONS message; DesignPlanCore and design_plan.py word it the same.</summary>
+    internal static string DropsConnectionsMessage(string name, int id, IEnumerable<(string Net, int Vias, int Pads)> nets)
+    {
+        var rows = nets.ToArray();
+        return $"Removing layer {name} (layer_id {id}) drops the plane connection of {rows.Length} net(s): {string.Join(", ", rows.Select(row => $"{row.Net} ({row.Vias} via(s), {row.Pads} pad(s))"))}.";
+    }
+
     /// <summary>The LAYER_IN_USE message; DesignPlanCore (plan blocker) and design_plan.py word it the same.</summary>
     internal static string InUseMessage(string name, int id, string[] users)
         => $"Layer {name} (layer_id {id}) is used by {users.Length} native object(s): {string.Join(", ", users)}; delete or move them first.";

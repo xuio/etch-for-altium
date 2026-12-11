@@ -736,6 +736,27 @@ Case("stackup_topology_split_plane_fill_is_not_a_user", () =>
 });
 Case("stackup_topology_real_object_beside_plane_fill_is_a_user", () =>
     StackupTopologyPlan.Users([new("region", "", true), new("track", "t1"), new("track", "", true)]).SequenceEqual(new[] { "track:t1" }));
+// STACK-APPLY8 (ruling main 14:01): a plane removal deletes its own split planes and warns about the nets whose
+// vias/pads lose their plane connection (by net only, no object on the layer, so not a blocker).
+Case("stackup_plane_removal_counts_plane_connections_per_split_plane_net", () =>
+{
+    var removal = StackupTopologyPlan.Removal(["VCC", "GND"], [new("via", "GND"), new("via", "gnd"), new("pad", "GND"), new("via", "SIG"), new("pad", "VCC")]);
+    return removal.SplitPlaneNets.SequenceEqual(new[] { "GND", "VCC" })
+        && removal.Connections.SequenceEqual(new[] { ("GND", 2, 1), ("VCC", 0, 1) })
+        && StackupTopologyPlan.DropsConnectionsMessage("GND", 39, removal.Connections)
+            == "Removing layer GND (layer_id 39) drops the plane connection of 2 net(s): GND (2 via(s), 1 pad(s)), VCC (0 via(s), 1 pad(s)).";
+});
+Case("stackup_plane_removal_without_ties_has_no_connections", () =>
+{
+    var removal = StackupTopologyPlan.Removal(["", "GND"], [new("via", "SIG")]);
+    return removal.SplitPlaneNets.SequenceEqual(new[] { "", "GND" }) && removal.Connections.Length == 0;
+});
+Case("stackup_topology_signal_pour_still_blocks", () =>
+{
+    var users = StackupTopologyPlan.Users([new("polygon", "p1"), new("region", "", true), new("track", "", true)]);
+    try { StackupTopologyPlan.Plan([new(StTop, "Top Layer"), new(2, "Mid-Layer 1"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StTop, StBottom, id => id == 2 ? users : []); return false; }
+    catch (ApiException error) { return error.Code == "LAYER_IN_USE" && users.SequenceEqual(new[] { "polygon:p1" }); }
+});
 Case("stackup_topology_plane_in_use_names_its_objects", () =>
 {
     var users = StackupTopologyPlan.Users([new("split-plane", "sp1"), new("via", "v2"), new("track", "t1")]);

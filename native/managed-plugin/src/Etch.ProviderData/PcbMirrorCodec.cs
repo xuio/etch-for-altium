@@ -301,6 +301,7 @@ public static class PcbMirrorCodec
 
         var layerRows = new JsonArray();
         var layerUsers = new JsonObject();
+        var layerRemoval = new JsonObject();
         foreach (var sourceLayer in Items(snapshot, "layers").OrderBy(item => item["index"]?.GetValue<int>() ?? int.MaxValue))
         {
             var layer = sourceLayer.DeepClone().AsObject();
@@ -311,6 +312,10 @@ public static class PcbMirrorCodec
                 layerUsers[(layer["layer_id"]?.GetValue<int>() ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)] = new JsonArray(users
                     .Select(value => value?.GetValue<string>() ?? "").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
             layer.Remove("users");
+            // STACK-APPLY8: what removing this plane drops (split planes, plane connections) is evidence too.
+            if (layer["removal"] is JsonObject removal)
+                layerRemoval[(layer["layer_id"]?.GetValue<int>() ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)] = removal.DeepClone();
+            layer.Remove("removal");
             // Deterministic migration for evidence snapshots produced before
             // M7 normalized the native census. Such snapshots remain useful
             // for cross-checks but their defaulted dielectric data is not
@@ -359,7 +364,7 @@ public static class PcbMirrorCodec
             ["stack_region_count"] = 1,
             ["mechanical_roles"] = "explicit-layer-profile-required",
             ["plane_binding"] = "stable net address; native name is correlation-only"
-        }.WithLayerUsers(layerUsers)));
+        }.WithLayerUsers(layerUsers).WithLayerRemoval(layerRemoval)));
 
         foreach (var profile in Items(snapshot, "via_profiles").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
         {
@@ -1061,6 +1066,14 @@ internal static class LayerUsersExtensions
     {
         if (layerUsers.Count > 0)
             properties["layer_users"] = layerUsers;
+        return properties;
+    }
+
+    /// <summary>Adds layer_removal (STACK-APPLY8) only when some plane has split planes, so other boards keep their hashes.</summary>
+    internal static JsonObject WithLayerRemoval(this JsonObject properties, JsonObject layerRemoval)
+    {
+        if (layerRemoval.Count > 0)
+            properties["layer_removal"] = layerRemoval;
         return properties;
     }
 }
