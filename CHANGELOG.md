@@ -5,7 +5,16 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+- `Room(..., margin=length)` in the design DSL: the room is the rectangle around every member's pads (Place +
+  library Footprint) plus the margin, rounded outward to the coordinate lattice; a member without that geometry is
+  refused (`ROOM_MEMBER_GEOMETRY_UNKNOWN`), and a hand `rect=`/`polygon=` tighter than its placed members' pads
+  compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
+
 ### Fixed
+- A component class created from a room plan takes the member kind the pull resolved by name from the pulled
+  component classes (they must agree, else the edit is refused); the SDK constant `COMPONENT_MEMBER_KIND` is only a
+  logged fallback when no pulled class carries one (BATCH-FIX5B).
 - An apply that plans 0 changes writes no `.etch-backups` copy (no write, no backup): `pcb.planes.apply` takes its
   backup only after it counted a change and its `unchanged` reply has `backup: null`; a disk change on that path is
   `PLANES_NOOP_FILE_CHANGED` (no save, no rollback), during the save path `PLANES_INPUT_CHANGED_BEFORE_SAVE`; the ECO

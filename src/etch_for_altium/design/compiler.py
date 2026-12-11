@@ -352,7 +352,8 @@ def compile_design(board: Board, *, source_root: str | None = None,
             warnings.extend(width_ccc_warnings(
                 header.get("rules", []), net_classes={c["name"]: c["nets"] for c in header.get("net_classes", [])},
                 sites={r.name: where(r.site) for r in getattr(board, "rules", None) or []}))
-    layout, layout_map = compile_layout(board, ir, where, _natural)
+    footprints = {designator[id(p)]: p.footprint.spec for p, _ in parts if isinstance(p.footprint, Footprint)}
+    layout, layout_map = compile_layout(board, ir, where, _natural, footprints, warnings)
     ir.update(layout)
     source_map.update(layout_map)
     pours, pours_map = compile_pours(board, ir, where)

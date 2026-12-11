@@ -353,9 +353,13 @@ source line per header item.
 
 Placement and rooms: a Board may define `def placement(self) -> list[Place]` with `Place(designator, x, y,
 rotation="0", side="top")` (reference point with units, rotation in degrees, normalized to 0..360) and
-`def rooms(self) -> list[Room]` with `Room(name, rect=(x1, y1, x2, y2) | polygon=[(x, y), ...], members=[...],
-sheets=[...], side="top", component_class=None)` (members by designator and/or every part of a hierarchy sheet
-page key; the component class defaults to the room name). Every length is snapped to Altium's coordinate lattice
+`def rooms(self) -> list[Room]` with `Room(name, rect=(x1, y1, x2, y2) | polygon=[(x, y), ...] | margin=length,
+members=[...], sheets=[...], side="top", component_class=None)` (members by designator and/or every part of a
+hierarchy sheet page key; the component class defaults to the room name). `margin=` makes the room the rectangle
+around every member's pads (from its `Place` and library `Footprint`: bottom mirrors x, then rotation) plus the
+margin, rounded outward to the lattice, so a source cannot cut a room tighter than its parts; a member without a
+`Place` or a Footprint with pads is refused (`ROOM_MEMBER_GEOMETRY_UNKNOWN`). A hand `rect=`/`polygon=` whose placed
+members' pads reach outside it compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (`warnings[]`, not in the IR). Every length is snapped to Altium's coordinate lattice
 (1 coord = 2.54 nm), the value a pull reads back (20 mm is 20000001 nm). Compile refuses, with the source line:
 `PLACE_UNKNOWN_DESIGNATOR`, `PLACE_DUPLICATE`, `PLACE_OUTSIDE_OUTLINE` (reference point outside the header
 outline; on the edge is inside; no check without an outline), `ROOM_MEMBER_UNKNOWN`, `ROOM_SHEET_UNKNOWN`,
