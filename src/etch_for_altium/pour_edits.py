@@ -51,9 +51,12 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
     pulled = [row for row in polygons if row.get("resource_type") == "polygon"]
     by_address = {row["address"]: row for row in pulled}
     rows = dict(owned) if isinstance(owned, Mapping) else {a: {"address": a, "resource_type": "polygon"} for a in owned}
-    held = project_state.bind_polygons({row["address"]: row for row in polygons}, rows)  # pulled -> row address
-    holder = {row_address: address for address, row_address in held.items()}
     declared_addresses = {item["address"] for item in declared.get("polygons", [])}
+    _, moved = moved_rows(rows, declared.get("moved") or [], declared_addresses)
+    renamed = {m["from"]: m["to"] for m in moved}  # bind to the rows as stored, then follow the moves
+    held = {address: renamed.get(row_address, row_address)  # pulled -> row address
+            for address, row_address in project_state.bind_polygons({row["address"]: row for row in polygons}, rows).items()}
+    holder = {row_address: address for address, row_address in held.items()}
 
     def mine(address: str, item_address: str) -> bool:
         """Free, held by this item's row, or held by a row at its own pulled address that no declared item
@@ -127,10 +130,36 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
                          "altium": {"object_kind": "IPCB_Polygon collection", "round_trip_required": True,
                                     "properties": dict(MANAGER_PROPERTIES)}})
         manager_changed = True
-    status = "planned" if created or updated or adopted or removed or manager_changed else "no-change"
+    status = "planned" if created or updated or adopted or removed or manager_changed or moved else "no-change"
     return out, {"status": status, "created": created, "updated": updated, "unchanged": unchanged, "adopted": adopted,
-                 "removed": removed,
+                 "removed": removed, "moved": moved,
                  "order": new_order, "manager_changed": manager_changed}
+
+
+def moved_rows(rows: dict[str, dict[str, Any]], moves: list[dict[str, Any]],
+               declared_addresses: set[str]) -> tuple[dict[str, dict[str, Any]], list[dict[str, str]]]:
+    """Apply a declared ``moved`` block to the state rows (POUR-MOVED1): each row at ``from`` is re-addressed to ``to``
+    with its fingerprint, so the pour binds to its row and the plan has a "move" (state only) instead of create +
+    remove. A move whose row is already at ``to`` (the run after the move) is a no-op. Refused: ``from`` still declared
+    (POUR_MOVED_DECLARED), ``to`` not declared or no row at ``from`` or ``to`` (POUR_MOVED_UNKNOWN), a row at both
+    (POUR_MOVED_CONFLICT). Returns (re-addressed copy of ``rows``, the moves that apply)."""
+    out, applied = dict(rows), []
+    for move in moves:
+        old, new = move.get("from"), move.get("to")
+        label = f"moved {move.get('from_name', old)!r} -> {move.get('to_name', new)!r}"
+        if old in declared_addresses:
+            raise PourBindError("POUR_MOVED_DECLARED", f"{label}: the from address is still declared; drop it or the moved block")
+        if new not in declared_addresses:
+            raise PourBindError("POUR_MOVED_UNKNOWN", f"{label}: the to address is not a declared pour")
+        if old in out and new in out:
+            raise PourBindError("POUR_MOVED_CONFLICT", f"{label}: the state owns both addresses")
+        if old not in out:
+            if new in out:
+                continue  # already moved
+            raise PourBindError("POUR_MOVED_UNKNOWN", f"{label}: the project state has no row at the from address")
+        out[new] = {**out.pop(old), "address": new}
+        applied.append({"from": old, "to": new})
+    return out, applied
 
 
 def _version(collections: dict[str, list[dict[str, Any]]]) -> Any:
