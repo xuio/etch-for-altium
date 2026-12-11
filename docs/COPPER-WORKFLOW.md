@@ -16,8 +16,13 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
    resolve against the working directory; a missing or malformed input is `COPPER_INPUT_NOT_FOUND` /
    `COPPER_INPUT_INVALID`.
 2. Plan: `etch plan-copper --desired D.json --actual A.json --prior-state L.json --output P.json` (MCP
-   `etch_plan_copper`). The plan lists per net `add`, `update`, `remove` or `drift`; it is applicable only when every
-   drift has a resolution (`adopt` or `revert`). A desired file with a track lying inside a longer track of the
+   `etch_plan_copper`). The plan lists per net `add`, `update`, `remove`, `drift` or `blocked`; it is applicable only
+   when every drift has a resolution (`adopt` or `revert`). `blocked` (`reason: route_refused`, `codes`, counted under
+   `blocked`) marks a net whose route the desired route compile refused (its `refused` rows, e.g.
+   `ROUTE_VERIFY_SHORT`): apply writes nothing for that net and its state keeps the last applied copper. Refusal is
+   per path, but one refused path blocks the whole net, so the net's other (kept) paths are not written either; fix
+   the refused path and compile again. A `--resolve` for a blocked address is ignored. Pass the compile reply as
+   written (with its `refused` key). A desired file with a track lying inside a longer track of the
    same net, layer and width is refused with `COPPER_TRACK_CONTAINED` (Altium keeps only one of the two, so the
    readback could never match); the message names both member ids: delete the inner one and plan again.
 3. Apply: `etch apply-copper <board> --plan P.json --plan-hash <hash> --desired D.json --state L.json` (MCP
@@ -27,7 +32,11 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
    unshelved pour whose bounding box overlaps a removed or created track, arc or via on the pour's layer (a via
    counts on every layer); the reply and the receipt list them in `repoured` (`[{name, net, layer}]`, `[]` when
    none), so the DRC delta judges the repoured board, not stale pour copper.
-4. Read `drc` in the reply. `status: clean` ends the loop. `status: new_violations` lists the new rows per rule.
+4. Read `drc` in the reply. `clean: true` (no new rows and `unrouted` 0) ends the loop. `status: new_violations` lists
+   the new rows per rule; `status: unrouted` means no new rows but `unrouted_total` `[before, after]` is still above 0
+   (the absolute count, also when the delta is 52 -> 52). `unrouted_total` is board-wide, so while you route net by
+   net `status: unrouted` is expected until the board is complete. `clean` always equals `status == "clean"`; an older
+   worker without `unrouted_total` reports `unrouted: null` and the delta alone decides.
 5. Fix the IR members the rows name (or accept the rows, below) and go back to 1. The next plan contains only the
    members you changed; an apply of an empty plan writes nothing.
 
@@ -149,8 +158,8 @@ difference, or restore the later receipt first. A receipt without a backup is `C
 
 ## Checkpoints and rollback (H182)
 
-With `--state`, every clean copper step (an apply or partial apply that lands with no blocking DRC row and a complete
-DRC delta) keeps a checkpoint beside the state file in `<state>.checkpoints/`: the board sha256, a byte copy of the
+With `--state`, every clean copper step (an apply or partial apply that lands with a DRC report, no blocking DRC row and
+a complete DRC delta; a board write without a DRC report is `no_drc`, never a checkpoint) keeps a checkpoint beside the state file in `<state>.checkpoints/`: the board sha256, a byte copy of the
 state file with its sha256, the step, the plan hash and the time. The last 10 are kept (`--checkpoint-keep N`, MCP
 `checkpoint_keep`; 0 keeps none). The apply reply carries `checkpoint`: `{status: "written", id, board_sha256,
 state_sha256, ...}` or `{status: "skipped", reason}` (`blocking_drc`, `no_state`, `disabled`). Nothing goes into

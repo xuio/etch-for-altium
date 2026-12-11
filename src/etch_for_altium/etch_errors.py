@@ -100,6 +100,8 @@ CODES: dict[str, Entry] = {
                                 "object; fix the IR"),
     # COPPER-MAP (B26/B27): accepted object entries counted natively on the after-write DRC; member pulls only
     "COPPER_DRC_ACCEPTED_INVALID": (False, None, "drc_accepted is a list of {rule, object} strings; fix the entries"),
+    "COPPER_ADDRESS_DUPLICATE": (False, None, "two copper resources share one address; merge their members into one "
+                                 "resource and plan again"),
     "COPPER_PULL_SUMMARY_ONLY": (False, None, "the actual copper is a summaries-only pull; pull again with --members "
                                  "and re-run plan-copper"),
     # TENT-1: copper IR via tenting
