@@ -608,3 +608,92 @@ def test_routing_context_lists_area_pads_with_shape_columns():
     assert '"hole_shape", "corner_radius_mm", "layers"]' in src
     assert "Overlaps(Box(p.Native), absArea, 0)" in src and "PcbCopperActions.Pad(board, p.Native, stack)" in src
     assert "internal static JsonObject Pad(" in (root / "PcbCopperActions.cs").read_text()
+
+
+CALIB_C1_RUL = str(__import__("pathlib").Path(__file__).parent / "fixtures" / "copper_check" / "calib-c1-rules.RUL")
+
+
+def test_real_exported_rules_file_sets_mask_and_plane_connect(tmp_path):
+    """OFFCHK2B M2 + M3: records copied from a real pcb.rules.export (bench calib C1, AD26 terminator byte): the
+    SolderMaskExpansion record without ISTENTINGBOTTOM is read (0 mil, not tented), and each GND via takes its
+    PlaneConnect rule: the U1_EP rule (IsVia And InNet('GND') And InRegion, bare mil) inside its region, the board
+    rule elsewhere; both styles join the plane, so the net is routed."""
+    nets = {"GND": [via(29, 14), via(5, 5)]}
+    cp, xp = write(tmp_path, nets, [], mask={"sliver": 0.2})
+    v = copper_check.check_files([cp], [xp], top=50, rules=CALIB_C1_RUL, plane_net=["GND"])
+    assert v["counts"] == {} and v["ok"] is True
+    cov = v["coverage"]
+    assert cov["mask_expansion"]["source"] == "rule" and cov["mask_expansion"]["objects_rule"] == 2
+    pc = cov["plane_connect"]
+    assert pc["source"] == "rule" and pc["styles"] == {"Direct": 1, "Relief": 1} and pc["no_connect"] == 0
+    assert pc["rules"]["PlaneConnect"] == {"style": "Relief", "conductor_width_mm": 0.254, "air_gap_mm": 0.254,
+                                           "expansion_mm": 0.508, "entries": 4}
+    assert pc["rules"]["PlaneConnect_U1_EP"]["style"] == "Direct"
+    assert "PlaneConnect" not in {r["kind"] for r in cov["native_only"]}
+
+
+def test_plane_connect_no_connect_leaves_the_via_off_the_plane(tmp_path):
+    nets = {"GND": [via(29, 14), via(5, 5)]}
+    cp, xp = write(tmp_path, nets, [], mask={"sliver": 0.2})
+    rul = tmp_path / "nc.rul"
+    rul.write_bytes(open(CALIB_C1_RUL, "rb").read() + (
+        "|RULEKIND=PlaneConnect|SCOPE1EXPRESSION=IsVia And InNet('GND')|SCOPE2EXPRESSION=All|NAME=NoGnd|ENABLED=TRUE"
+        "|PRIORITY=0|PLANECONNECTSTYLE=NoConnect|RELIEFEXPANSION=20mil|RELIEFENTRIES=4|RELIEFCONDUCTORWIDTH=10mil"
+        "|RELIEFAIRGAP=10mil\r\n").encode("latin-1"))
+    v = copper_check.check_files([cp], [xp], top=50, rules=str(rul), plane_net=["GND"])
+    assert v["counts"] == {"UnRoutedNet": 1} and v["coverage"]["plane_connect"]["no_connect"] == 2
+    d = copper_check.check_files([cp], [xp], top=50, plane_net=["GND"])  # no rules: joined, coverage says so
+    assert d["counts"] == {} and d["coverage"]["plane_connect"]["source"] == "assumed"
+
+
+def _truncated_ctx(tmp_path, **block):
+    cp, xp = write(tmp_path, clean_nets(), CLEAN_PADS)
+    ctx = json.loads(open(xp).read())
+    for key, value in block.items():
+        if key == "paging":
+            ctx["paging"] = value
+        else:
+            ctx[key]["total"] = value
+    open(xp, "w").write(json.dumps(ctx))
+    return cp, xp
+
+
+@pytest.mark.parametrize("block,key,shape", [({"pads": 9}, "context 1 pads", [4, 9]),
+                                             ({"paging": {"truncated": True}}, "context 1 paging", [None, None])])
+def test_truncated_context_is_never_clean(tmp_path, block, key, shape):
+    """OFFCHK2B T1: a context table cut short (total > rows) or a paging.truncated reply: coverage.truncated names it,
+    the summary says so, and the reply is not ok even with no rows (exit 1, never clean)."""
+    cp, xp = _truncated_ctx(tmp_path, **block)
+    v = copper_check.check_files([cp], [xp], top=50)
+    assert v["counts"] == {} and v["blocking"] == 0 and v["ok"] is False
+    assert v["coverage"]["truncated"] == {key: shape} and "context truncated" in v["coverage"]["summary"]
+    full = copper_check.check_files([cp], [write(tmp_path, clean_nets(), CLEAN_PADS, name="ok")[1]], top=50)
+    assert full["ok"] is True and "truncated" not in full["coverage"]
+
+
+def test_mask_coverage_labels_each_kind_and_says_mode_is_not_read(tmp_path):
+    """OFFCHK2B M1 + L1: a via value from --via-mask-expansion is a flag, not an assumed default; flag-set objects are
+    counted apart; per-object manual mask modes are not read (coverage says so)."""
+    cp, xp = _mask_board(tmp_path)
+    v = copper_check.check_files([cp], [xp], top=50, rules=_mask_rul(tmp_path, _mask_rec("SME", "0mil")),
+                                 via_mask_expansion="0.1016mm")
+    me = v["coverage"]["mask_expansion"]
+    assert "assumed default 0.1016 mm (vias)" not in me["summary"] and "flag 0.1016 mm (vias)" in me["summary"]
+    assert me["objects_flag"] == 1 and me["objects_fallback"] == 0 and me["objects_rule"] == 4
+    assert me["per_object_mode"] == "not read"
+    d = copper_check.check_files([cp], [xp], top=50)
+    assert "assumed default 0.1016 mm (pads)" in d["coverage"]["mask_expansion"]["summary"]
+
+
+def test_mask_rule_bottom_tent_one_flag_and_negative_expansion(tmp_path):
+    """OFFCHK2B L4: ISTENTINGBOTTOM alone keeps the top row; one flag alone acts for its kind only; a negative
+    EXPANSION shrinks the opening (no crash, no row)."""
+    cp, xp = _mask_board(tmp_path)
+    sl = lambda v: [r for r in v["top"] if r["class"] == "MinimumSolderMaskSliver"]
+    (row,) = sl(copper_check.check_files([cp], [xp], top=50, rules=_mask_rul(
+        tmp_path, _mask_rec("SME", "4mil", ISTENTINGBOTTOM="TRUE"))))
+    assert row["measured_mm"] == pytest.approx(0.3 - 2 * 0.1016, abs=1e-4)
+    (row,) = sl(copper_check.check_files([cp], [xp], top=50, rules=_mask_rul(tmp_path, _mask_rec("SME", "0mil")),
+                                         mask_expansion="0.1016mm"))
+    assert row["measured_mm"] == pytest.approx(0.3 - 0.1016, abs=1e-4)
+    assert sl(copper_check.check_files([cp], [xp], top=50, rules=_mask_rul(tmp_path, _mask_rec("SME", "-1mil")))) == []

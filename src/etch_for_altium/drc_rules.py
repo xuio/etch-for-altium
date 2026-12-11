@@ -23,14 +23,15 @@ CHECKED_KINDS = {"Clearance": "Clearance", "HoleToHoleClearance": "HoleToHoleCle
                  "MinimumSolderMaskSliver": "MinimumSolderMaskSliver", "ViasUnderSMD": "ViasUnderSMD",
                  "UnRoutedNet": "UnRoutedNet", "Width": "Width", "ShortCircuit": "ShortCircuit"}
 #: kinds that give the check a per-object value, not rows of their own (OFFCHK1B M2: the board's mask expansion)
-VALUE_KINDS = {"SolderMaskExpansion"}
+VALUE_KINDS = {"SolderMaskExpansion", "PlaneConnect"}  # PlaneConnect: OFFCHK2B M3 (plane joins by style)
 BINARY_KINDS = {"Clearance", "HoleToHoleClearance", "MinimumSolderMaskSliver", "ShortCircuit"}
-POUR_KINDS = {"UnpouredPolygon", "PolygonConnect", "PlaneConnect", "PlaneClearance"}
+POUR_KINDS = {"UnpouredPolygon", "PolygonConnect", "PlaneClearance"}
 #: kinds a later unit checks offline: native only "class not implemented" until then (Width, ShortCircuit: DRC-1C)
 PLANNED_KINDS: set[str] = set()
 #: Altium TRuleKind numbers (pcb.drc options_census.batch_rule_kinds) of .RUL kinds. 17 (ViasUnderSMD) follows the
 #: enum order between BrokenNets (16) and PolygonConnectStyle (20); not read back from Altium by name.
 REGION_KINDS = ("Width",)  # kinds whose scopes may use InRegion (bare mil), judged per segment box
+POINT_REGION_KINDS = ("PlaneConnect",)  # InRegion (bare mil) judged at the object's point ``at`` (a via/pad centre)
 KIND_NUMBERS = {"Clearance": 0, "ParallelSegment": 1, "Width": 2, "Length": 3, "MatchedLengths": 4,
                 "DaisyChainStubLength": 5, "PlaneConnect": 6, "RoutingTopology": 7, "RoutingPriority": 8,
                 "RoutingLayers": 9, "RoutingCorners": 10, "RoutingVias": 11, "PlaneClearance": 12,
@@ -330,7 +331,7 @@ class RuleSet:
                        else "class not implemented" if r.kind in PLANNED_KINDS
                        else f"rule kind {r.kind} not checked offline")
                 self._native(r, why); continue
-            region = r.kind in REGION_KINDS  # InRegion judged by box containment (pick_width)
+            region = r.kind in REGION_KINDS or r.kind in POINT_REGION_KINDS  # box (pick_width) or point ``at``
             try:
                 r.scope1, r.scope2 = parse_scope(r.scope1_text, region=region), parse_scope(r.scope2_text, region=region)
             except Unsupported as exc:

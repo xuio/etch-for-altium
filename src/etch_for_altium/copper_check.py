@@ -142,7 +142,7 @@ CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "r
 
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
-                           "pairs": [], "connections": [], "enabled": {}, "notes": []}
+                           "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
@@ -159,8 +159,13 @@ def _context(values: list[Any]) -> dict[str, Any]:
                                    "pcb.routing.context or via-sites reply")
         paging = value.get("paging")
         if isinstance(paging, dict) and paging.get("truncated"):  # OFFCHK1-M1: a cut reply lacks pads (C1: 0 of 41)
+            out["truncated"][f"context {n} paging"] = [paging.get("returned"), paging.get("total")]
             out["notes"].append(f"context {n}: truncated reply (paging.truncated): rows are missing and pads may be "
                                 "known only as obstacle boxes; narrow it (nets, components) or read every page")
+        for key in sorted(CONTEXT_KEYS):  # OFFCHK2B T1: a table cut at its row cap (total > rows) is incomplete
+            block = value.get(key)
+            if isinstance(block, dict) and "columns" in block and int(block.get("total") or 0) > len(block.get("rows") or []):
+                out["truncated"][f"context {n} {key}"] = [len(block.get("rows") or []), int(block["total"])]
         unit = value.get("units", "mm")
         if unit != "mm":
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"context units {unit!r}: only mm contexts are read")
@@ -431,6 +436,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         it["L"] = _layers_of(it, layers)
         it["o"] = {"net": it["net"], "kind": it["kind"], "layers": it["L"], "in_polygon": it.get("in_polygon", False),
                    "component": it["label"].split(".")[0] if it["kind"] == "pad" else None}
+        if it["kind"] in ("via", "pad"):  # InRegion of a point-region kind (PlaneConnect) judges the centre
+            it["o"]["at"] = tuple(round(c) for c in _centre(it))
     pick = (lambda kind, a, b=None: rule_set.pick(kind, a["o"], None if b is None else b["o"])) if rule_set else None
     allx = items + pads
     mask_src = _mask_rules(allx, rule_set, pad_flag=mask_expansion is not None,
@@ -508,6 +515,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                 rows += [dict(x, **_named(r)) for x in
                          _sliver(a, b, layers, dict(rules, mask_sliver_nm=r.nm("MINSOLDERMASKWIDTH")), tented)]
     rows = _merge_samples(rows)  # arcs are checked as chords that share one label: one row per (rule, pair)
+    plane_cov = _plane_connect(allx, rule_set, planes)
     unrouted = _connectivity(by_net, allx, edges, planes, layers) + _bare_nets(bare, allx, ctx["connections"])
     if rule_set is not None:  # UnRoutedNet rows only for nets a rule judges (DanglingVia has no native rule)
         named = {}
@@ -538,9 +546,17 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                      + (f" (+{len(names) - 12} more)" if len(names) > 12 else ""))
     coverage = rule_set.coverage() if rule_set is not None else \
         drc_rules.defaults_coverage(c for c in CLASSES if c not in RULE_ONLY)
-    coverage["mask_expansion"] = _mask_coverage(mask_src, rules, rule_set is not None)
+    coverage["mask_expansion"] = _mask_coverage(mask_src, rules, rule_set is not None,
+                                                (mask_expansion is not None, via_mask_expansion is not None))
     coverage["summary"] += "; " + coverage["mask_expansion"]["summary"]
     coverage["boxed"] = {"pads": len(boxed), "sliver_pairs_skipped": sliver_boxed}
+    if plane_cov:
+        coverage["plane_connect"] = plane_cov
+        coverage["summary"] += "; " + plane_cov["summary"]
+    if ctx["truncated"]:  # OFFCHK2B T1: rows are missing, so no row count can say clean (report: ok False)
+        coverage["truncated"] = ctx["truncated"]
+        coverage["summary"] += ("; context truncated (" + ", ".join(sorted(ctx["truncated"])) + "): result incomplete, "
+                                "never clean; read every page or narrow the context")
     return {"rules": rules, "tented": tented, "planes": sorted(planes), "layers": layers, "stats": stats, "rows": rows,
             "disabled": disabled, "coverage": coverage, "notes": notes}
 
@@ -604,11 +620,13 @@ def _mask_rules(allx, rule_set, pad_flag, via_flag):
     """OFFCHK1B M2: each pad/via takes its mask expansion (and via tenting, ISTENTINGTOP/BOTTOM) from the
     highest-priority SolderMaskExpansion rule matching it, like native DRC; a --mask-expansion / --via-mask-expansion
     flag wins for its kind. Objects no rule judges keep the flag/context/default value. -> counts by source."""
-    src = {"rule": 0, "fallback": 0}
+    src = {"rule": 0, "flag": 0, "fallback": 0}
     for it in allx:
         if it["kind"] not in ("pad", "via"):
             continue
-        if rule_set is not None and not (via_flag if it["kind"] == "via" else pad_flag):
+        if via_flag if it["kind"] == "via" else pad_flag:
+            src["flag"] += 1; continue
+        if rule_set is not None:
             r = rule_set.pick("SolderMaskExpansion", it["o"])
             if r is not None and "EXPANSION" in r.values:
                 tent = tuple(r.values.get(k, "FALSE").upper() == "TRUE" for k in ("ISTENTINGTOP", "ISTENTINGBOTTOM"))
@@ -618,19 +636,56 @@ def _mask_rules(allx, rule_set, pad_flag, via_flag):
     return src
 
 
-def _mask_coverage(src, rules, with_rules):
-    fb = ("assumed default" if rules["mask_expansion_assumed"] else "flag/context") + \
-        f" {rules['mask_expansion_nm'] / NM:g} mm (pads), {rules['via_mask_expansion_nm'] / NM:g} mm (vias)"
-    if not with_rules:
-        why = "no rules file"
-    elif src["fallback"]:
-        why = f"{src['fallback']} pads/vias without a judging SolderMaskExpansion rule (or set by flag)"
-    else:
-        return {"source": "rule", "objects_rule": src["rule"], "objects_fallback": 0,
-                "summary": f"mask expansion from SolderMaskExpansion rules ({src['rule']} pads/vias)"}
-    return {"source": "mixed" if src["rule"] else "fallback", "objects_rule": src["rule"],
-            "objects_fallback": src["fallback"], "summary": f"mask expansion {fb} ({why})"
-            + (f"; {src['rule']} pads/vias from SolderMaskExpansion rules" if src["rule"] else "")}
+def _mask_coverage(src, rules, with_rules, flags=(False, False)):
+    """OFFCHK2B L1: each kind is labelled by where its value came from (flag, context, assumed default); flag-set
+    objects are counted apart from objects no rule judges. M1: a pad/via's own mask mode (manual, none, from hole
+    edge) is not in the copper/context rows: such objects are judged by the rule (per_object_mode: not read)."""
+    def label(flag, assumed):
+        return "flag" if flag else "assumed default" if assumed else "context"
+    fb = (f"{label(flags[0], rules['mask_expansion_assumed'])} {rules['mask_expansion_nm'] / NM:g} mm (pads), "
+          f"{label(flags[1], rules['via_mask_expansion_assumed'])} {rules['via_mask_expansion_nm'] / NM:g} mm (vias)")
+    base = {"objects_rule": src["rule"], "objects_flag": src["flag"], "objects_fallback": src["fallback"],
+            "per_object_mode": "not read"}
+    if with_rules and not src["fallback"] and not src["flag"]:
+        return dict(base, source="rule",
+                    summary=f"mask expansion from SolderMaskExpansion rules ({src['rule']} pads/vias)")
+    why = [] if with_rules else ["no rules file"]
+    if with_rules and src["fallback"]:
+        why.append(f"{src['fallback']} pads/vias without a judging SolderMaskExpansion rule")
+    if src["flag"]:
+        why.append(f"{src['flag']} pads/vias set by flag")
+    return dict(base, source="mixed" if src["rule"] else "fallback", summary=f"mask expansion {fb} ({'; '.join(why)})"
+                + (f"; {src['rule']} pads/vias from SolderMaskExpansion rules" if src["rule"] else ""))
+
+
+def _plane_connect(allx, rule_set, planes):
+    """OFFCHK2B M3: each via/through-hole pad of a plane net takes its PlaneConnect rule (highest priority, scope
+    subset + InRegion at its centre) from the board's exported rules: style Direct/Relief joins the plane, NoConnect
+    does not (it["plane_style"]). Relief values (conductor width, air gap, expansion, entries) are read and reported,
+    not judged. No rules file: every drilled item joins (assumed); no judging rule: joined, left to native."""
+    drilled = [it for it in allx if it["net"] in planes and (it["kind"] == "via" or it.get("layer") == "Multi-Layer")
+               and not it.get("part_of")]
+    if not drilled:
+        return None
+    if rule_set is None:
+        return {"source": "assumed", "objects": len(drilled), "summary": f"plane connect assumed for {len(drilled)} "
+                "drilled objects of plane nets (no rules file)"}
+    styles: dict[str, int] = {}; used: dict[str, dict[str, Any]] = {}; native = 0
+    for it in drilled:
+        r = rule_set.pick("PlaneConnect", it["o"])
+        if r is None:
+            native += 1; continue
+        style = r.values.get("PLANECONNECTSTYLE", "Relief")
+        it["plane_style"] = style; styles[style] = styles.get(style, 0) + 1
+        mm = lambda k: round(r.nm(k) / NM, 4) if k in r.values else None
+        used[r.name] = {"style": style, "conductor_width_mm": mm("RELIEFCONDUCTORWIDTH"),
+                        "air_gap_mm": mm("RELIEFAIRGAP"), "expansion_mm": mm("RELIEFEXPANSION"),
+                        "entries": int(r.values["RELIEFENTRIES"]) if r.values.get("RELIEFENTRIES") else None}
+    nc = styles.get("NoConnect", 0)
+    return {"source": "rule" if not native else "mixed" if styles else "native", "objects_rule": len(drilled) - native,
+            "objects_native": native, "no_connect": nc, "styles": styles, "rules": used,
+            "summary": f"plane connect from PlaneConnect rules ({len(drilled) - native} drilled objects"
+            + (f", {nc} NoConnect" if nc else "") + (f"; {native} left to native, joined" if native else "") + ")"}
 
 
 def _sliver(a, b, layers, rules, tented):
@@ -680,7 +735,8 @@ def _connectivity(by_net, allx, edges, planes, layers):
         for i, j in edges.get(net, ()):
             parent[find(i)] = find(j)
         if net in planes:
-            drilled = [k for k in idx if allx[k]["kind"] == "via" or allx[k].get("layer") == "Multi-Layer"]
+            drilled = [k for k in idx if (allx[k]["kind"] == "via" or allx[k].get("layer") == "Multi-Layer")
+                       and allx[k].get("plane_style") != "NoConnect"]  # OFFCHK2B M3: NoConnect stays off the plane
             for k in drilled[1:]:
                 parent[find(k)] = find(drilled[0])
         groups: dict[int, list[int]] = {}
@@ -945,7 +1001,8 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
     blocking = sum(1 for r in rows if _blocking(r))
     ranked = sorted((r for r in rows if _blocking(r)), key=lambda r: (CLASSES.index(r["class"]), -_severity(r)))
     top = max(0, min(int(top), TOP_MAX))
-    value = {"schema": SCHEMA, "version": VERSION, "units": "mm", "ok": blocking == 0, "blocking": blocking,
+    cut = bool((result.get("coverage") or {}).get("truncated"))  # OFFCHK2B T1: an incomplete context is never clean
+    value = {"schema": SCHEMA, "version": VERSION, "units": "mm", "ok": blocking == 0 and not cut, "blocking": blocking,
              "counts": {k: v for k, v in counts.items() if v}, "checked": result["stats"],
              "rules_mm": {k.removesuffix("_nm"): round(v / NM, 4) for k, v in result["rules"].items() if k.endswith("_nm")},
              "tented": result["tented"], "top": ranked[:top], "truncated": len(ranked) > top}
