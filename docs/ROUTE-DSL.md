@@ -80,6 +80,33 @@ ShortCircuit/Clearance rows that the hand routes do not have. The one net it did
 sits inside the C14.2 clearance on Top and the +3V3 clearance on Bottom (the hand rows flag it too), and there
 is no legal via spot within 1.5 mm that U1.7 can reach.
 
+## Resolver lock file: `lock=` (solve once, reuse)
+
+`compile_routes(routes, placement, context=ctx, lock="Board.routes.lock.json")` stores every solved `auto()` leg
+in a lock file next to the source (owner H199). The file is canonical JSON (sorted keys, indent 1), schema
+`etch.routes.lock` version 1, lengths with units (`"12.35mm"`). Each leg has a stable key
+(`<net>#<path ordinal in the net>.<leg ordinal>><target anchor>`, e.g. `I2C.SDA#2.0>pad U1.19`), its net, layer,
+width, points and an input fingerprint: `sha256` over the leg spec (ends, width, layer, grid, margin, search
+limit), the board bounds, and every obstacle that can judge the leg (same layer, other net or keepout) whose box
+meets the leg's search window (leg box + margin) inflated by the clearance reach, each with the clearance that
+applies to it.
+
+- Fingerprint equal: the stored points are reused. The resolver is deterministic and the fingerprint covers all it
+  reads, so reuse is byte-identical to a fresh solve (tested; Bench1: 61/61 legs reused, identical resources).
+- Fingerprint changed or leg new: that leg is re-solved; earlier re-solved legs are obstacles of later legs, so a
+  change ripples only as far as the copper it moves.
+- `frozen=True` (CI, bench): any leg that would be re-solved, or a lock leg the source no longer has, raises
+  `ROUTE_LOCK_STALE` naming the legs; the lock file is not written. `relock=True` re-solves every leg. Both
+  together: `ROUTE_LOCK_MODE`. A malformed lock or another schema/version: `ROUTE_LOCK_INVALID`.
+- The reply carries `lock`: `resolved`, `reused`, `stale` (had an entry with another fingerprint), `dropped` leg
+  ids, `counts`, `written` (False when the bytes did not change) and `changes` (old vs new points per re-solved
+  leg). `route_lock.lock_change_copper(reply["lock"])` turns `changes` into (before, after) copper for
+  `copper_preview.diff` (VIEW-1B), so the preview lists exactly the re-solved legs.
+
+Bench1 (54 legs + 7 waypoints = 61 lock legs, 17 nets, Mac): first solve 15.0 s; second run 0.12 s, 61 reused,
+lock bytes unchanged; C9 moved 0.3 mm: 18 legs re-solved, 43 reused, 6.4 s, result byte-identical to a full
+relock of the moved board (23.7 s).
+
 ## Bench1 example and copper-check numbers
 
 Bench1 signal copper (18 nets, the same waypoints and vias as the hand-written route file) is 44 lines in the DSL,

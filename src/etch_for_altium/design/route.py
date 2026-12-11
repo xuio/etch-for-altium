@@ -314,13 +314,26 @@ def _mm_pt(p: tuple[int, int]) -> str:
 
 def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any] | None = None,
                    context: dict[str, Any] | None = None, copper: Iterable[dict[str, Any]] = (),
-                   grid: Any = "0.05mm", margin: Any = "5mm") -> dict[str, Any]:
+                   grid: Any = "0.05mm", margin: Any = "5mm", lock: Any = None, frozen: bool = False,
+                   relock: bool = False) -> dict[str, Any]:
     """Resolve every path against ``placement`` and return ``{"resources": [...], "notes": [...], "nets": n}``.
 
     ``.auto()`` legs are solved against ``context`` (a ``pcb.routing.context`` reply: pads, keepout rows, clearance
     rules, ``board_outline_mm`` or else ``obstacle_area_mm``), the existing ``copper`` IR docs and every earlier
-    path, on a ``grid`` anchored at each leg's start, within ``margin`` of the leg's box."""
+    path, on a ``grid`` anchored at each leg's start, within ``margin`` of the leg's box.
+
+    ``lock`` (a ``<name>.routes.lock.json`` path, ROUTE-DSL1B3) reuses each solved leg whose input fingerprint is
+    unchanged and re-solves only the others; the reply then carries ``lock`` (resolved / reused / stale / dropped leg
+    ids, counts, and old vs new points of every re-solved leg). ``frozen`` refuses a stale lock with
+    ``ROUTE_LOCK_STALE`` instead of re-solving; ``relock`` re-solves every leg."""
     ctx, notes = _Ctx(placement), []
+    locker = None
+    if lock is not None:
+        from .route_lock import Locker, anchor_desc
+        locker = Locker(lock, frozen=frozen, relock=relock)
+    elif frozen or relock:
+        raise DesignError("ROUTE_LOCK_MODE", "frozen / relock need compile_routes(..., lock=<name>.routes.lock.json)")
+    ordinal: dict[str, int] = {}
     if rules is None and context is not None:
         rules = context.get("rules")
     widths = _widths(rules)
@@ -339,6 +352,8 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         style = p.style or routes.style
         width = widths.get(p.net, routes.width)
         out = members.setdefault(p.net, [])
+        nth, leg_no = ordinal.get(p.net, 0), 0
+        ordinal[p.net] = nth + 1
         cur = p.start.resolve(ctx)
         solved, drawn = False, len(out)
         verify = (lambda ms, _n=p.net, _w=width: next((lab for it in member_items(_n, ms) for lab in
@@ -361,7 +376,15 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
             elif kind == "auto":
                 for k, anchor in enumerate(op[1]):
                     tgt = anchor.resolve(ctx)
-                    pts = solve_leg(field, cur, tgt, net=p.net, layer=layer, width=width, step=step, margin=reach)
+                    solve = (lambda _a=cur, _b=tgt, _l=layer, _w=width, _n=p.net: solve_leg(
+                        field, _a, _b, net=_n, layer=_l, width=_w, step=step, margin=reach))
+                    if locker is None:
+                        pts = solve()
+                    else:
+                        key = f"{p.net}#{nth}.{leg_no}>{anchor_desc(anchor)}"
+                        fp = field.fingerprint(cur, tgt, net=p.net, layer=layer, width=width, step=step, margin=reach)
+                        pts = locker.leg(key, fp, solve, net=p.net, layer=layer, width=width)
+                    leg_no += 1
                     run += pts[1:]; cur = tgt; solved = True
                     if k < len(op[1]) - 1:  # a pinned waypoint: the path passes through it, sharp
                         out += _flush(run, layer, width, style, routes.arc_radius, where, notes, verify); run = [cur]
@@ -382,7 +405,10 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         if field is not None:
             field.add(member_items(p.net, out[drawn:]))
     resources = [net_resource(net, ms) for net, ms in sorted(members.items())]
-    return {"resources": resources, "notes": notes, "nets": len(resources)}
+    reply = {"resources": resources, "notes": notes, "nets": len(resources)}
+    if locker is not None:
+        reply["lock"] = locker.finish()
+    return reply
 
 
 __all__ = ["BOTTOM", "TOP", "Anchor", "Path", "Placement", "Routes", "ViaStyle", "at", "compile_routes", "length",
