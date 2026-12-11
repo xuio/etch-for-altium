@@ -39,7 +39,8 @@ write, see ``gaps``), ``ignored`` (applied placeholder, see Stackup).
 
 Refusals (DesignError codes): HEADER_UNIT_MISSING (header items without ``unit``), HEADER_UNIT_LATE (``unit``
 declared after another header item), HEADER_UNIT_INVALID (not mm|mil), HEADER_ITEM_INVALID (wrong type or
-shape), HEADER_RULE_KIND_UNKNOWN (kind not in ``RULE_KINDS``). Kinds in ``RULE_KINDS_NO_WRITE`` compile and
+shape), HEADER_RULE_KIND_UNKNOWN (kind not in ``RULE_KINDS``), RULE_PRIORITY_INVALID (a written kind's priorities
+are not 1..n, each once; n = its declared rules; with the source line). Kinds in ``RULE_KINDS_NO_WRITE`` compile and
 are listed in ``header.gaps`` up front (register gaps; none since B14), so a plan cannot silently skip them.
 """
 from __future__ import annotations
@@ -290,6 +291,7 @@ def compile_header(board: Any, net_names: set[str] | None = None) -> dict[str, A
     rules = getattr(board, "rules", None) or []
     if not all(isinstance(r, Rule) for r in rules) or len({r.name for r in rules}) != len(rules):
         raise _bad("rules must be a list of Rule with unique names")
+    _check_priorities(rules)
     out = []
     for r in sorted(rules, key=lambda r: r.name):
         row = {"name": r.name, "kind": r.kind, "priority": r.priority, "enabled": r.enabled,
@@ -320,6 +322,29 @@ def compile_header(board: Any, net_names: set[str] | None = None) -> dict[str, A
         if missing:
             raise _bad(f"header names nets that the design does not have: {missing}")
     return ir
+
+
+def _check_priorities(rules: list[Rule]) -> None:
+    """RULE_PRIORITY_INVALID with the source line: per written kind the priorities run 1..n (n = the rules of that
+    kind this source declares; ``etch board apply`` removes the board's other rules of a declared kind), each once."""
+    counts: dict[str, int] = {}
+    for r in rules:
+        if r.kind not in RULE_KINDS_NO_WRITE:
+            counts[r.kind] = counts.get(r.kind, 0) + 1
+    taken: dict[tuple[str, int], str] = {}
+    for r in rules:
+        if r.kind in RULE_KINDS_NO_WRITE:
+            continue
+        n = counts[r.kind]
+        message = None
+        if not 1 <= r.priority <= n:
+            message = f"rule {r.name}: priority {r.priority} is outside 1..{n} (the source declares {n} {r.kind} rules)"
+        elif (r.kind, r.priority) in taken:
+            message = f"rule {r.name}: priority {r.priority} is already given to {taken[(r.kind, r.priority)]} ({r.kind})"
+        if message:
+            raise DesignError("RULE_PRIORITY_INVALID", message,
+                              [{"code": "RULE_PRIORITY_INVALID", "message": message, "source": f"{r.site[0]}:{r.site[1]}"}])
+        taken[(r.kind, r.priority)] = r.name
 
 
 def _same_len(a: Any, b: Any) -> bool:

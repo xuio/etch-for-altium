@@ -86,7 +86,7 @@ def test_canonical_form_is_stable_and_sorted():
 def test_bench1_header_matches_applied_board_header():
     ir = compile_file(str(BENCH1 / "bench1.py"))
     assert ir["header"]["unit"] == "mm" and ir["header"]["gaps"] == []
-    applied = json.loads((BENCH1 / "applied-header.json").read_text())
+    applied = _renumbered(json.loads((BENCH1 / "applied-header.json").read_text()))
     table = compare_applied(ir["header"], applied)
     status = {item: s for item, s, _ in table["rows"]}
     assert table["counts"] == {"equal": 15, "differs (B21)": 2, "ignored": 1}
@@ -97,7 +97,7 @@ def test_bench1_header_matches_applied_board_header():
 
 def test_compare_reports_real_differences():
     ir = compile_file(str(BENCH1 / "bench1.py"))
-    applied = json.loads((BENCH1 / "applied-header.json").read_text())
+    applied = _renumbered(json.loads((BENCH1 / "applied-header.json").read_text()))
     for r in applied["rules"]:
         if r["name"] == "Clearance":
             r["constraints"]["gap_nm"] = 152400
@@ -108,3 +108,12 @@ def test_compare_reports_real_differences():
     assert status["rules.Clearance"] == ("differs", "gap_nm")
     assert status["rules.Width_U1_GND"] == ("differs", "scope1")
     assert status["stackup.GND1"] == ("differs", "copper_thickness_nm")
+
+
+def _renumbered(applied: dict) -> dict:
+    """The BENCH1 readback numbered Width 4/3/2 next to other board width rules (LIVEB26_W); the source now numbers
+    its 3 Width rules 3/2/1 (BOARD-PLAN-CHECK1: etch board apply removes the other rules of the kind)."""
+    for r in applied["rules"]:
+        if r["name"] in ("Width", "WidthPower", "Width_U1_GND"):
+            r["priority"] -= 1
+    return applied

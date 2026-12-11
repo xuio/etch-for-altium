@@ -151,7 +151,7 @@ def test_board_json_loads_in_board_apply_and_round_trips_the_bench1_header():
     setup = split_documents(ir)[f"{name}.board.json"]
     assert setup["schema"] == etch_board.SCHEMA and setup["pcb"] == f"{name}.PcbDoc"
     etch_board.expand(setup)  # the `etch board apply` reader accepts it offline
-    applied = json.loads((BENCH1 / "applied-header.json").read_text(encoding="utf-8"))
+    applied = _renumbered(json.loads((BENCH1 / "applied-header.json").read_text(encoding="utf-8")))
     mine = {L["name"]: L for L in setup.get("stackup", [])}  # role/plane_net/V7 placeholder stay Altium's
     def ir_form(row: dict) -> dict:  # writer form (float constant) -> the IR form compare_applied reads
         d = row.get("dielectric")
@@ -292,3 +292,12 @@ def test_compile_refuses_a_generated_id_that_equals_a_part_key_case_insensitivel
     with pytest.raises(DesignError) as e:
         _sheet_book(ir, sheets, "")
     assert e.value.code == "SHEET_ID_COLLISION" and "p1" in str(e.value) and "P1" in str(e.value), str(e.value)
+
+
+def _renumbered(applied: dict) -> dict:
+    """The BENCH1 readback numbered Width 4/3/2 next to other board width rules (LIVEB26_W); the source now numbers
+    its 3 Width rules 3/2/1 (BOARD-PLAN-CHECK1: etch board apply removes the other rules of the kind)."""
+    for r in applied["rules"]:
+        if r["name"] in ("Width", "WidthPower", "Width_U1_GND"):
+            r["priority"] -= 1
+    return applied

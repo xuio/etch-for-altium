@@ -267,6 +267,54 @@ def same(a, b, key: str = "") -> bool:
     return a == b
 
 
+def _dielectric_view(dielectric: Any) -> Any:
+    """A dielectric as the file states it: a read-back ``type`` 0 (Altium's eNoDielectric) is no dielectric (the
+    null a source gives below the last copper layer), and ``is_stiffener`` false is the default a file leaves out."""
+    if not isinstance(dielectric, dict):
+        return dielectric
+    if dielectric.get("type") == 0:
+        return None
+    return {key: value for key, value in dielectric.items() if not (key == "is_stiffener" and value is False)}
+
+
+def _stackup_view(rows: Any) -> Any:
+    if not isinstance(rows, list):
+        return rows
+    return [{**row, "dielectric": _dielectric_view(row.get("dielectric"))} if isinstance(row, dict) else row
+            for row in rows]
+
+
+def same_stackup(a: Any, b: Any) -> bool:
+    """Two stackups (writers' shape) equal up to what the file does not state (BOARD-PLAN-CHECK1): absent
+    ``is_stiffener`` = false, dielectric type 0 read back = null dielectric, plus everything :func:`same` allows.
+    The plan and any pull-vs-source stackup compare use this one normalizer."""
+    return same(_stackup_view(a), _stackup_view(b))
+
+
+def check_priorities(old_rules: dict[str, dict], new_rules: dict[str, dict], remove: list[str]) -> None:
+    """Refuse offline what ``pcb.rules.apply`` refuses only after its write started (RULE_PRIORITY_INVALID): a stated
+    priority outside 1..n, n = the rules of that kind on the board after the apply (rules that stay included), or a
+    priority stated twice within a kind."""
+    kinds: dict[str, int] = {}
+    for name in (set(old_rules) - set(remove)) | set(new_rules):
+        kind = rule_kind((new_rules.get(name) or old_rules[name]).get("kind"))
+        kinds[kind] = kinds.get(kind, 0) + 1
+    taken: dict[tuple[str, int], str] = {}
+    for name, rule in new_rules.items():
+        priority = rule.get("priority")
+        if priority is None:
+            continue
+        kind = rule_kind(rule.get("kind"))
+        count = kinds[kind]
+        if isinstance(priority, bool) or not isinstance(priority, int) or not 1 <= priority <= count:
+            raise FormError("RULE_PRIORITY_INVALID", f"{name}: priority {priority} is outside 1..{count} (the {kind} "
+                            f"rules on the board after the apply: {count})")
+        if (kind, priority) in taken:
+            raise FormError("RULE_PRIORITY_INVALID", f"{name}: priority {priority} is already given to "
+                            f"{taken[(kind, priority)]} ({kind})")
+        taken[(kind, priority)] = name
+
+
 def _unranked(current: dict | None, desired: dict) -> dict | None:
     """The board row compared with a desired rule: without ``priority`` when the file gives none (the rule keeps
     its board priority), so only a stated priority plans a change."""
@@ -326,10 +374,11 @@ def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings:
 def plan(current: dict, desired: dict) -> dict:
     """Per-section writer calls that turn ``current`` into ``desired`` (any accepted file form; compared and
     sent in the writers' shape). A section absent from the file is left alone; an empty list removes what etch
-    may remove (rules only; classes and impedance profiles are upserted)."""
+    may remove (rules only; classes and impedance profiles are upserted). A stated rule priority the writer would
+    refuse raises RULE_PRIORITY_INVALID here, before any write (:func:`check_priorities`)."""
     desired = expand(desired, current)
     changes: dict = {"warnings": []}
-    if desired.get("stackup") and not same(desired["stackup"], current.get("stackup")):
+    if desired.get("stackup") and not same_stackup(desired["stackup"], current.get("stackup")):
         same_count = len(desired["stackup"]) == len(current.get("stackup") or [])
         if same_count and [layer.get("name") for layer in desired["stackup"]] != [layer.get("name") for layer in current["stackup"]]:
             raise ValueError("stackup layer names differ from the board at the same layer count: the typed writer edits "
@@ -337,8 +386,9 @@ def plan(current: dict, desired: dict) -> dict:
                              "give their layer_kind, eV6_MidLayerN or eV6_InternalPlaneN)")
         changes["stackup"] = desired["stackup"]
     old_rules, new_rules = _by(current.get("rules") or []), _by(desired.get("rules") or [])
-    write = [rule for name, rule in new_rules.items() if not same(_unranked(old_rules.get(name), rule), rule)]
     remove = _removable(old_rules, new_rules, changes["warnings"]) if "rules" in desired else []
+    check_priorities(old_rules, new_rules, remove)
+    write = [rule for name, rule in new_rules.items() if not same(_unranked(old_rules.get(name), rule), rule)]
     if write or remove:
         changes["rules"] = {"write": write, "remove": remove}
     old_classes = _by(current.get("classes") or [])

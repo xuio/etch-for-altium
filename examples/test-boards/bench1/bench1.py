@@ -111,10 +111,10 @@ class Bench1(Board):
     )
     rules = [
         Rule("Clearance", "clearance", gap="0.15mm"),
-        Rule("Width", "width", priority=4, min="0.2mm", preferred="0.2mm", max="1mm"),
-        Rule("WidthPower", "width", priority=3, scope1="InNet('VBUS') Or InNet('+3V3') Or InNet('GND')",
+        Rule("Width", "width", priority=3, min="0.2mm", preferred="0.2mm", max="1mm"),
+        Rule("WidthPower", "width", priority=2, scope1="InNet('VBUS') Or InNet('+3V3') Or InNet('GND')",
              min="0.4mm", preferred="0.4mm", max="1mm"),
-        Rule("Width_U1_GND", "width", priority=2,
+        Rule("Width_U1_GND", "width", priority=1,
              scope1="InNet('GND') And InRegion(25.4mm, 10.4mm, 33.6mm, 18.6mm)",
              min="0.2mm", preferred="0.25mm", max="0.4mm"),
         Rule("PlaneConnect_U1_EP", "plane-connect", scope1="IsVia And InNet('GND') And InRegion(26.7mm, 11.7mm, "
