@@ -810,6 +810,13 @@ native creation covers schematic harness connectivity and graphics.
   the file leaves out counts as the writer's default (`impedance_driven` false, `check_connected_copper` true,
   `relief_entries` 4, `via_style` through-hole, ...), so a board read back at that default plans no write and any
   other value does; width `min/preferred/max_ohm` without `preferred_ohm` are kept by the writer and not compared.
+  A scoped Width rule (scope other than `All`) that leaves `check_connected_copper` at that default while a
+  competing enabled Width rule that also matches its objects sets it false gives a `RULE_WIDTH_CCC_DEFAULT`
+  warning (never an error; exit code, plan and emitted files unchanged) in `etch board apply` and in
+  `etch design compile` (`warnings` in its summary, with both rules' source lines): with the check on, DRC judges
+  connected-copper groups and a region or component term may never take the pads it was written for. Overlap is
+  judged from the `InNet`/`InNetClass` terms of `scope1` (`All`, no net term or `Not` = may match anything). Fix:
+  state `check_connected_copper` explicitly on the scoped rule; the default stays true.
   Board classes the file does not list (the ECO's per-sheet component classes) are reported `board-only`, not as
   a change. A section absent from the file
   (no `rules` key, say) leaves that part of the board untouched; an explicit empty list `[]` means
