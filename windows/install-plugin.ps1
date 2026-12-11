@@ -117,6 +117,14 @@ function Test-EtchVanished($ErrorRecord){
     }
     $false
 }
+# A per-instance install never reads another instance's worker shadow folder (BATCH-FIX24 F35): that instance's
+# worker reload creates and deletes shadow copies while this runs (F25A-LIVE: Get-Acl on a vanished
+# instances\par4\worker\shadow\<gen> folder failed a par8 install). A shared install runs with every secondary closed.
+function Test-EtchForeignShadow([string]$Path){
+    if(-not $InstanceId){return $false}
+    $m=[regex]::Match($Path,'\\instances\\([^\\]+)\\worker\\shadow$','IgnoreCase')
+    $m.Success -and $m.Groups[1].Value -ne $InstanceId
+}
 function Get-EtchTreeEntries([string]$Root){
     $top=Get-Item -LiteralPath $Root -Force
     if($top.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Refusing ${Root}: it is a junction or symbolic link."}
@@ -127,6 +135,7 @@ function Get-EtchTreeEntries([string]$Root){
         $folder=$pending.Pop()
         try{$items=@(Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop)}catch{if(Test-EtchVanished $_){continue};throw}
         foreach($item in $items){
+            if($item.PSIsContainer -and (Test-EtchForeignShadow $item.FullName)){continue}
             if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Refusing ${Root}: $($item.FullName) is a junction, symbolic link or other reparse point. Remove it, then re-run."}
             $entries.Add($item)
             if($item.PSIsContainer){$pending.Push($item.FullName)}
@@ -232,7 +241,8 @@ function Assert-EtchTreeOwners([string]$Root,$Entries,[string]$UserSid,[string]$
     $bad=@(foreach($item in $Entries){
         $top=$item.FullName.Substring($rootFull.Length).TrimStart('\').Split('\')[0]
         $owners=if($Keep -contains $top -or $Writable -contains $top){$admins+@($UserSid)}else{$admins}
-        $owner=(Get-Acl -LiteralPath $item.FullName).GetOwner([Security.Principal.SecurityIdentifier]).Value
+        try{$acl=Get-Acl -LiteralPath $item.FullName -ErrorAction Stop}catch{if(Test-EtchVanished $_){continue};throw}
+        $owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
         if($owners -notcontains $owner){"$($item.FullName) (owner $owner)"}
     })
     if($bad.Count -gt 0){throw "Refusing ${Root}: files below it are not owned by Administrators or SYSTEM, so someone else may have planted them: $(($bad|Select-Object -First 10) -join '; '). Inspect the folder, move it away, then re-run."}

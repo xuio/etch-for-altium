@@ -14,4 +14,4 @@ def pcb_eco_describe(
     project_path: str,
     report_path: str = ...,
 ) -> dict[str, Any]:
-    """Describe Altium native comparator changes with stable IDs, decoded descriptors and preserved native report evidence."""
+    """Describe Altium native comparator changes with stable IDs, decoded descriptors and preserved native report evidence"""
