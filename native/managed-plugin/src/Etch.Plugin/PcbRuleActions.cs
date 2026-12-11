@@ -543,7 +543,7 @@ internal static class PcbRuleActions
     internal static object Properties(PCB.IPCB_Rule value, PCB.IPCB_Board board) => AltiumEnum.NameOf(PCB.IPCB_RuleHelper.GetState_RuleKind(value)) switch
     {
         "eRule_MaxMinWidth" => (object)WidthProperties((PCB.IPCB_MaxMinWidthConstraint)value, SignalLayers(board)[0]),
-        "eRule_DifferentialPairsRouting" => (object)DifferentialProperties((PCB.IPCB_DifferentialPairsRoutingRule)value, SignalLayers(board)[0]),
+        "eRule_DifferentialPairsRouting" => (object)DifferentialProperties((PCB.IPCB_DifferentialPairsRoutingRule)value, SignalLayerRows(board)),
         "eRule_Clearance" => (object)new { gap_nm = Nm(((PCB.IPCB_ClearanceConstraint)value).GetState_Gap()) },
         "eRule_ParallelSegment" => (object)new { gap_nm = Nm(((PCB.IPCB_ParallelSegmentConstraint)value).GetState_Gap()), limit_nm = Nm(((PCB.IPCB_ParallelSegmentConstraint)value).GetState_Limit()) },
         "eRule_MaxMinLength" => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinLengthConstraint)value).GetState_MinLimit()), max_nm = Nm(((PCB.IPCB_MaxMinLengthConstraint)value).GetState_MaxLimit()) },
@@ -575,7 +575,22 @@ internal static class PcbRuleActions
         _ => (object)new { }
     };
     private static object WidthProperties(PCB.IPCB_MaxMinWidthConstraint value, PCB.IV7_Layer layer) => new { min_nm = Nm(value.GetState_MinWidth(layer)), preferred_nm = Nm(value.GetState_FavoredWidth(layer)), max_nm = Nm(value.GetState_MaxWidth(layer)), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance(), check_connected_copper = value.GetState_CheckConnectedCopper() };
-    internal static object DifferentialProperties(PCB.IPCB_DifferentialPairsRoutingRule value, PCB.IV7_Layer layer) => new { min_width_nm = Nm(value.GetState_MinWidth(layer)), preferred_width_nm = Nm(value.GetState_PreferedWidth(layer)), max_width_nm = Nm(value.GetState_MaxWidth(layer)), min_gap_nm = Nm(value.GetState_MinGap(layer)), preferred_gap_nm = Nm(value.GetState_PreferedGap(layer)), max_gap_nm = Nm(value.GetState_MaxGap(layer)), max_uncoupled_nm = Nm(value.GetState_MaxUncoupledLength()), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance() };
+    /// <summary>ROUTE-DSL1C-A: the DifferentialPairsRouting values per signal layer (native GetState_*(layer) getters), top to
+    /// bottom in <c>layers</c>; the top-level width/gap fields are the first signal layer's (named in <c>layer</c>/<c>layer_id</c>).</summary>
+    internal static object DifferentialProperties(PCB.IPCB_DifferentialPairsRoutingRule value, SignalLayerRow[] layers)
+    {
+        var rows = layers.Select(row => new
+        {
+            layer = row.Name, layer_id = row.LayerId,
+            min_width_nm = Nm(value.GetState_MinWidth(row.Layer)), preferred_width_nm = Nm(value.GetState_PreferedWidth(row.Layer)), max_width_nm = Nm(value.GetState_MaxWidth(row.Layer)),
+            min_gap_nm = Nm(value.GetState_MinGap(row.Layer)), preferred_gap_nm = Nm(value.GetState_PreferedGap(row.Layer)), max_gap_nm = Nm(value.GetState_MaxGap(row.Layer))
+        }).ToArray();
+        var first = rows[0];
+        return new { layer = first.layer, layer_id = first.layer_id, min_width_nm = first.min_width_nm, preferred_width_nm = first.preferred_width_nm, max_width_nm = first.max_width_nm,
+            min_gap_nm = first.min_gap_nm, preferred_gap_nm = first.preferred_gap_nm, max_gap_nm = first.max_gap_nm, max_uncoupled_nm = Nm(value.GetState_MaxUncoupledLength()),
+            impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance(),
+            layers = rows };
+    }
     private static object BackDrillProperties(RT_PCB.IPCB_BackDrillingRule value) => new { from_top = value.GetState_UseTopLayer(), from_bottom = value.GetState_UseBottomLayer(), max_stub_nm = Nm(value.GetState_MaxStubLength()), oversize_nm = Nm(value.GetState_BackDrillOverSize()), oversize_plus_nm = Nm(value.GetState_BackDrillOverSizePositiveTolerance()), oversize_minus_nm = Nm(value.GetState_BackDrillOverSizeNegativeTolerance()) };
     private static object TestPointProperties(PCB.IPCB_TestPointStyleRule value) => new { under_components = value.GetState_TestpointUnderComponent(), min_size_nm = Nm(value.GetState_MinSize()), max_size_nm = Nm(value.GetState_MaxSize()), preferred_size_nm = Nm(value.GetState_PreferedSize()), min_hole_nm = Nm(value.GetState_MinHoleSize()), max_hole_nm = Nm(value.GetState_MaxHoleSize()), preferred_hole_nm = Nm(value.GetState_PreferedHoleSize()), use_grid = value.GetState_UseGrid(), grid_nm = Nm(value.GetState_TestpointGrid()), grid_tolerance_nm = Nm(value.GetState_GridTolerance()), min_spacing_nm = Nm(value.GetState_MinSpacing()), component_clearance_nm = Nm(value.GetState_CompBodyClearance()), board_edge_clearance_nm = Nm(value.GetState_BoardEdgeClearance()) };
     private static object ComponentClearanceProperties(PCB.IPCB_Rule value)

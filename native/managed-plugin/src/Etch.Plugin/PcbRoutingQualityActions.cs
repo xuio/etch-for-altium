@@ -294,7 +294,7 @@ internal static partial class PcbRoutingPathActions
         var classOf = selected.ToDictionary(n => n, n => classes.Where(c => c.Value.Contains(n)).Select(c => c.Key).FirstOrDefault(), StringComparer.OrdinalIgnoreCase);
         var netRows = perNet.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new object?[]
         {
-            p.Key, classOf[p.Key], p.Value.Q.Tracks, p.Value.Q.Arcs, p.Value.Q.Vias, string.Join(";", p.Value.Q.Layers), R(p.Value.Q.Length), p.Value.Q.Manhattan is { } m ? R(m) : null,
+            p.Key, classOf[p.Key], p.Value.Q.Tracks, p.Value.Q.Arcs, p.Value.Q.Vias, string.Join(";", p.Value.Q.Layers), R(p.Value.Q.Length), Routed(p.Key, p.Value.Q.Length) is { } routedNm ? R(routedNm) : null, p.Value.Q.Manhattan is { } m ? R(m) : null,
             Ratio(p.Value.Q.Length, p.Value.Q.Manhattan), p.Value.Q.Corners, p.Value.Q.Corners90, p.Value.Q.Acute, p.Value.Q.Stubs, p.Value.Q.Neckdowns,
             p.Value.Q.WidthMin is { } wmin ? R(wmin) : null, p.Value.Q.WidthMax is { } wmax ? R(wmax) : null, p.Value.OutOfRule, p.Value.Unrouted
         }).ToArray();
@@ -331,10 +331,21 @@ internal static partial class PcbRoutingPathActions
                 if (!pairs.Any(p => string.Equals(p.P, two[0], StringComparison.OrdinalIgnoreCase)))
                     pairs.Add((two[0] + "/" + two[1], nets[two[0]].GetState_Name(), nets[two[1]].GetState_Name()));
             }
+        double? Routed(string net, double trackNm)
+        {
+            if (!nets.TryGetValue(net, out var native) || native is null)
+                return null;
+            var routed = (double)NativeUnits.CoordToNanometers(native.GetState_RoutedLength());
+            return routed > 0 || trackNm <= 0 ? routed : null;
+        }
         var pairRows = pairs.Select(p =>
         {
             var q = Couple(segs.GetValueOrDefault(p.P) ?? [], segs.GetValueOrDefault(p.N) ?? []);
-            return new object?[] { p.Name, p.P, p.N, R(q.LengthP), R(q.LengthN), R(Math.Abs(q.LengthP - q.LengthN)), R(q.Coupled),
+            // H207: skew from Altium's native routed length (IPCB_Net.GetState_RoutedLength, what the length rules and DRC
+            // use); the track sum stays as track_length/track_skew. Null routed length: the net is unrouted or touches a pour (N4).
+            var (rp, rn) = (Routed(p.P, q.LengthP), Routed(p.N, q.LengthN));
+            return new object?[] { p.Name, p.P, p.N, rp is { } a ? R(a) : null, rn is { } b ? R(b) : null, rp is { } a2 && rn is { } b2 ? R(Math.Abs(a2 - b2)) : null,
+                R(q.LengthP), R(q.LengthN), R(Math.Abs(q.LengthP - q.LengthN)), R(q.Coupled),
                 q.LengthP > 0 ? Math.Round(q.Coupled / q.LengthP, 3) : null, q.GapMin is { } g0 ? R(g0) : null, q.GapMax is { } g1 ? R(g1) : null };
         }).ToArray();
 
@@ -347,9 +358,10 @@ internal static partial class PcbRoutingPathActions
             ["frame"] = "board",
             ["units"] = "mm",
             ["area_mm"] = area is null ? null : new JsonArray(area.Select(v => (JsonNode)v).ToArray()),
-            ["nets"] = Table(["net", "class", "tracks", "arcs", "vias", "layers", "length", "manhattan", "ratio", "corners", "corners_90", "acute", "stubs", "neckdowns", "width_min", "width_max", "width_out_of_rule", "unrouted"], netRows.Take(maxRows), netRows.Length),
+            ["nets"] = Table(["net", "class", "tracks", "arcs", "vias", "layers", "length", "routed_length", "manhattan", "ratio", "corners", "corners_90", "acute", "stubs", "neckdowns", "width_min", "width_max", "width_out_of_rule", "unrouted"], netRows.Take(maxRows), netRows.Length),
             ["classes"] = Table(["class", "nets", "routed_nets", "length", "manhattan", "ratio", "vias", "corners", "acute", "stubs", "neckdowns", "width_out_of_rule", "unrouted"], classRows),
-            ["pairs"] = Table(["pair", "positive", "negative", "length_p", "length_n", "skew", "coupled", "coupled_fraction", "gap_min", "gap_max"], pairRows),
+            ["pairs"] = Table(["pair", "positive", "negative", "routed_length_p", "routed_length_n", "skew", "track_length_p", "track_length_n", "track_skew", "coupled", "coupled_fraction", "gap_min", "gap_max"], pairRows),
+            ["skew_basis"] = "routed_length",
             ["not_computed"] = new JsonArray("return_path_plane_gap_crossings"),
             ["definitions"] = "length = tracks + arcs of the net (pours, planes excluded); manhattan = L1 minimum spanning tree over the net's pad centres; ratio = length / manhattan; corner = a join of two segment ends on one layer whose direction turns by more than 0.5 degrees (acute: inside angle below 89.5); stub = a track or arc end whose copper overlaps no other track, arc, via or pad of the net on its layer; neckdown = a join between different widths; width_out_of_rule = segments outside the dominant width rule's min..max; unrouted = ratsnest connections after a connectivity refresh; gaps are edge to edge; with area_mm only copper whose midpoint lies inside is measured, manhattan/ratio are null and a segment cut at the area edge can count as a stub.",
         };

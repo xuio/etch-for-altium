@@ -209,8 +209,11 @@ class Rules:
             self.width[(net.upper(), layer.upper())] = pref
         for net, _mn, pref_d, _mx, _mh, pref_h, _xh, _rule in (rules.get("via") or {}).get("rows") or []:
             self.via[net.upper()] = (pref_d, pref_h)
-        for net, _mw, pref_w, _mg, pref_g, _rule in (rules.get("diff_pair") or {}).get("rows") or []:
-            self.pair[net.upper()] = (pref_w, pref_g)
+        for row in (rules.get("diff_pair") or {}).get("rows") or []:
+            # ROUTE-DSL1C-A rows: net, layer, min/pref/max width, min/pref/max gap, rule (first layer row or "*" wins);
+            # older replies: net, min_w, pref_w, min_g, pref_g, rule.
+            pref = (row[3], row[6]) if len(row) >= 9 else (row[2], row[4])
+            self.pair.setdefault(row[0].upper(), pref)
         self.pads = {row[0].upper(): (row[2], row[3], row[1], row[4]) for row in (context.get("pads") or {}).get("rows") or []}
         self.layers = [row[0] for row in (context.get("layers") or {}).get("rows") or [] if row[1] == "signal"]
 

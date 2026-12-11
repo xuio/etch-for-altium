@@ -6,6 +6,13 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Native differential-pair reads: Differential Pairs Routing rules are read per signal layer (min/preferred/max width
+  and gap through Altium's per-layer getters, `layers[]` with `layer`/`layer_id`) in the rule readbacks,
+  `pcb.diff_pairs.plan` and `pcb.inspect` (new `differential_pair` next to the impedance, with
+  `max_uncoupled_nm`). `pcb.routing.quality` net rows add `routed_length` (Altium's native routed length, the value
+  its rules and DRC use); pair rows give `routed_length_p/n` and `skew` from it (`skew_basis`), and keep the track
+  sums as `track_length_p/n` and `track_skew`. The `diff_pair` rule table of `pcb.routing.quality` and
+  `pcb.routing.context` has one row per net and layer with max width and gap (`layer: "*"` when all layers agree).
 - Route DSL lock file: `compile_routes(..., lock=<name>.routes.lock.json)` stores each solved `auto()` leg with an
   input fingerprint (leg spec + obstacles in its area + clearances) and reuses it while the fingerprint holds,
   re-solving only changed legs (byte-identical to a fresh solve). `frozen=True` refuses a stale lock with

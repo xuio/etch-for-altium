@@ -1719,6 +1719,7 @@ internal static class PcbActions
                     continue;
                 var rule = (PCB.IPCB_Rule)primitive;
                 var impedance = TryInspectImpedance(rule);
+                var differentialPair = TryInspectDifferentialPair(rule, board);
                 rules.Add(new RuleReadback(
                     rule.GetState_Name(),
                     (int)PCB.IPCB_RuleHelper.GetState_RuleKind(rule),
@@ -1726,7 +1727,8 @@ internal static class PcbActions
                     rule.GetState_Scope2Expression(),
                     rule.GetState_DRCEnabled(),
                     rule.Priority(),
-                    impedance));
+                    impedance,
+                    differentialPair));
             }
         }
         finally
@@ -1741,6 +1743,17 @@ internal static class PcbActions
     // pattern match for rule families that do not expose that interface in the
     // underlying native object. Guard each family read and treat E_NOINTERFACE
     // as "not this rule kind" rather than aborting the complete inspection.
+    /// <summary>ROUTE-DSL1C-A: a DifferentialPairsRouting rule's width/gap (min/preferred/max) per signal layer and its max
+    /// uncoupled length (PcbRuleActions.DifferentialProperties); null for every other rule kind.</summary>
+    private static object? TryInspectDifferentialPair(PCB.IPCB_Rule rule, PCB.IPCB_Board board)
+    {
+        if (PCB.IPCB_RuleHelper.GetState_RuleKind(rule) != AltiumEnum.Value<PCB.TRuleKind>("eRule_DifferentialPairsRouting"))
+            return null;
+        try { return PcbRuleActions.DifferentialProperties((PCB.IPCB_DifferentialPairsRoutingRule)rule, PcbRuleActions.SignalLayerRows(board)); }
+        catch (COMException) { return null; }
+        catch (InvalidCastException) { return null; }
+    }
+
     private static object? TryInspectImpedance(PCB.IPCB_Rule rule)
     {
         try
@@ -1773,7 +1786,7 @@ internal static class PcbActions
         catch (InvalidCastException) { return null; }
     }
 
-    private sealed record RuleReadback(string name, int rule_kind, string scope1, string scope2, bool enabled, int priority, object? impedance);
+    private sealed record RuleReadback(string name, int rule_kind, string scope1, string scope2, bool enabled, int priority, object? impedance, object? differential_pair = null);
     private sealed record BoardOutlineReadback(object[] tracks, object[] arcs, int track_count, int arc_count, string outline_hash);
     private sealed record OutlineExtentsReadback(bool HasValue, long MinX, long MinY, long MaxX, long MaxY, long Width, long Height);
     private sealed record OutlineDimensionsReadback(long width_internal, long height_internal, double width_mm, double height_mm);
