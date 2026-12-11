@@ -1776,7 +1776,8 @@ def ipc(bridge: ManagedBridge, stager: etch_daily.Stager, inputs: list[str], *, 
     """Run Altium's IPC footprint batch generator on the host and download the new PcbLibs.
 
     ``pad_shape="profile"`` (the default) then gives the generated footprints the drawing profile's pad shape
-    (``footprint.pad_shape``: rounded lands on leaded and QFN/DFN signal pins, the exposed pad rectangular).
+    (``footprint.pad_shape``, owner H196: rounded lands on IC lead families and QFN/DFN signal pins, rectangular on every
+    other SMD package and the exposed pad; unknown names by land aspect ratio).
     Altium's batch generator has no pad-shape input, so etch pulls each library, rewrites the governed pads and
     applies the result natively; ``pad_shape="wizard"`` keeps the generator's lands.
     """
@@ -1845,7 +1846,8 @@ def round_library_pads(bridge: ManagedBridge, stager: etch_daily.Stager, library
                                         log=log)
     if code != 0:
         raise RuntimeError(f"pad-shape apply on {library.name} ended with exit {code}: {json.dumps(value)[:400]}")
-    log(f"etch: {library.name}: {result['pads_rounded']} pad(s) rounded per the drawing profile")
+    log(f"etch: {library.name}: {result['pads_rounded']} pad(s) rounded, {result['pads_rectangular']} made rectangular "
+        "per the drawing profile")
     return {**result, "pad_shape_bundle": str(target)}
 
 
