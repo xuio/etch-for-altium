@@ -12,6 +12,11 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- `plan-copper` refuses a desired file with a track lying inside a longer same-net, same-layer, same-width
+  track (`COPPER_TRACK_CONTAINED`, both member ids in the message; Altium kept only one and the apply failed
+  `COPPER_APPLY_VERIFY_FAILED`); `compile_routes` drops such inner tracks and notes them (BATCH-FIX6).
+- `apply-copper` repours every unshelved pour whose outline box overlaps the changed copper on its layer after
+  the write and before the save and the after-DRC, and lists them in `repoured` (reply and receipt) (BATCH-FIX6).
 - `copper.check` judges a Width rule scoped `InRegion` (bare mil) offline by segment containment: a track or
   arc inside the region gets the region rule, one outside it the next matching rule, one crossing the edge both;
   such rules are no longer listed under `coverage.native_only`.

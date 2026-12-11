@@ -24,23 +24,21 @@ def _ir(board):
 def test_plan_refuses_a_contained_track_with_both_ids():
     # The BENCH1R-4H repro shape (USB_D_N, r4g): same start, the short track lies inside the long one.
     outer, inner = track(33_750_000, 21_657_670, 33_750_000, 22_400_000), track(33_750_000, 21_710_680, 33_750_000, 22_400_000)
-    desired = _ir({"USB_D_N": [outer, inner]})
-    with pytest.raises(CopperInputError) as error:
-        plan(desired, _ir({}), None)
-    assert error.value.code == "COPPER_TRACK_CONTAINED"
-    members = desired["resources"][0]["members"]
-    ids = {copper_ir.member_id(address("USB_D_N"), m) for m in members}
-    assert len(ids) == 2 and all(i in str(error.value) for i in ids)
-    assert "COPPER_TRACK_CONTAINED" in etch_errors.CODES
-
-
-def test_plan_accepts_touching_and_other_width_or_layer_tracks():
+    # Guard net (sorts first, so a false positive there would be the refused net): touching, other-width and
+    # other-layer tracks over the same span are not "contained".
     base = track(0, 0, 10 * NM, 0)
     wider = {**track(2 * NM, 0, 5 * NM, 0), "width_nm": base["width_nm"] + 100_000}
     bottom = {**track(2 * NM, 0, 5 * NM, 0), "layer": "Bottom Layer"}
     side = track(10 * NM, 0, 10 * NM, 5 * NM)
-    p = plan(_ir({"N": [base, wider, bottom, side]}), _ir({}), None)
-    assert [op["op"] for op in p["ops"]] == ["add"]
+    desired = _ir({"A_GUARD": [base, wider, bottom, side], "USB_D_N": [outer, inner]})
+    with pytest.raises(CopperInputError) as error:
+        plan(desired, _ir({}), None)
+    assert error.value.code == "COPPER_TRACK_CONTAINED"
+    assert "A_GUARD" not in str(error.value)
+    members = desired["resources"][1]["members"]
+    ids = {copper_ir.member_id(address("USB_D_N"), m) for m in members}
+    assert len(ids) == 2 and all(i in str(error.value) for i in ids)
+    assert "COPPER_TRACK_CONTAINED" in etch_errors.CODES
     assert copper_ir.contained_tracks([base, track(0, 0, 10 * NM, 0)]) == []   # equal length: not "inside a longer"
 
 
@@ -56,9 +54,9 @@ def test_compile_routes_never_emits_a_contained_track():
     r.path("N1", pad("A.1")).go("E", "2mm")      # lies inside the first leg
     ir = compile_routes(r, Placement.from_context(ctx), context=ctx)
     (res,) = ir["resources"]
-    assert copper_ir.contained_tracks(res["members"]) == []
     assert [m["kind"] for m in res["members"]] == ["track"]
     assert any("inside a longer" in note for note in ir["notes"])
+    assert copper_ir.contained_tracks(res["members"]) == []
     plan(_ir({}) | {"resources": ir["resources"]}, _ir({}), None)           # plan-copper accepts the compiled IR
 
 

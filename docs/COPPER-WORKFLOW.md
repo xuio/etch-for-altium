@@ -17,10 +17,16 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
    `COPPER_INPUT_INVALID`.
 2. Plan: `etch plan-copper --desired D.json --actual A.json --prior-state L.json --output P.json` (MCP
    `etch_plan_copper`). The plan lists per net `add`, `update`, `remove` or `drift`; it is applicable only when every
-   drift has a resolution (`adopt` or `revert`).
+   drift has a resolution (`adopt` or `revert`). A desired file with a track lying inside a longer track of the
+   same net, layer and width is refused with `COPPER_TRACK_CONTAINED` (Altium keeps only one of the two, so the
+   readback could never match); the message names both member ids: delete the inner one and plan again.
 3. Apply: `etch apply-copper <board> --plan P.json --plan-hash <hash> --desired D.json --state L.json` (MCP
    `etch_apply_copper`). The host checks the plan hash and a fresh scoped re-pull (`PLAN_STALE` otherwise), the
    native action writes, saves, reopens and reads back, and the host compares the normalized readback with desired.
+   After the write and before the save and the after-DRC the native action repours (native `Rebuild`) every
+   unshelved pour whose bounding box overlaps a removed or created track, arc or via on the pour's layer (a via
+   counts on every layer); the reply and the receipt list them in `repoured` (`[{name, net, layer}]`, `[]` when
+   none), so the DRC delta judges the repoured board, not stale pour copper.
 4. Read `drc` in the reply. `status: clean` ends the loop. `status: new_violations` lists the new rows per rule.
 5. Fix the IR members the rows name (or accept the rows, below) and go back to 1. The next plan contains only the
    members you changed; an apply of an empty plan writes nothing.

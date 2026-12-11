@@ -72,6 +72,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `COPPER_PULL_SUMMARY_ONLY` | no | none: the actual copper is a summaries-only pull; pull again with --members and re-run plan-copper |
 | `COPPER_RESTORE_BOARD_CHANGED` | no | none: the board changed since that apply (hand edit or later apply); pull + plan-copper to see the diff, or restore the later receipt first |
 | `COPPER_RESTORE_RECEIPT_INVALID` | no | none: the receipt is unreadable or names no backup; pass receipt_path of an apply that wrote the board |
+| `COPPER_TRACK_CONTAINED` | no | none: the desired copper has a track lying inside a longer track of the same net, layer and width (Altium keeps only one); delete the inner track named in the message, then plan again |
 | `COPPER_VIA_TENT_INVALID` | no | none: tent_top/tent_bottom are booleans on via members only; fix the IR |
 | `COPPER_VIA_TENT_NOT_PERSISTED` | no | none: a requested via tent did not read back after save/reopen; the write was rolled back, see details.vias[].trace |
 | `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |

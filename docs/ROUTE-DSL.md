@@ -184,6 +184,11 @@ keeps the old copper, and a caller that only adds edges needs no re-declared fix
 with kept copper is refused per edge (`refused`), never emitted as a short. With the option off the reply is
 byte-identical to before.
 
+compile_routes never emits a track lying inside a longer track of the same net, layer and width (BATCH-FIX6;
+`plan-copper` refuses such a file with `COPPER_TRACK_CONTAINED`): after the keep merge the inner track is
+dropped (kept input copper included) and a note `<net>: <n> track(s) inside a longer same-layer, same-width
+track dropped` says so. The copper covered is unchanged.
+
 Bench1r signal set (Mac): per-net compile 37 edges, 12 paths refused (8 short, 4 clearance); one compile 38
 edges, 10 refused (8 short, 2 clearance). Copper-check ShortCircuit and Clearance rows drop from 34 / 49 and
 36 / 46 to 0 / 0.
