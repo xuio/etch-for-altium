@@ -31,6 +31,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `BARE_LENGTH` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `BOARD_RULE_KEPT_NATIVE` | no | none: warning only: the last rule of a kind Altium re-creates on save/reopen is kept, not removed; edit it instead |
 | `BOOK_ID_IS_DESIGNATOR` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `BUNDLE_OUTPUT_UNSAFE` | no | none: output_directory is the source document's folder (or a parent of it), or a non-empty folder that is not an earlier bundle of this kind; pass a new or empty folder |
 | `CAVITY_CREATE_FAILED` | no | none: an internal or integrity fault; report it with the job id |
 | `CAVITY_HEIGHT_INVALID` | no | none: height_mm must be > 0 and at most the thickest dielectric next to the layer (details.max_height_nm) |
 | `CAVITY_OUTLINE_INVALID` | no | none: points_mm needs at least 3 [x, y] points with non-zero area and no self-crossing |

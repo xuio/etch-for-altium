@@ -1,4 +1,5 @@
 <Project>
+  <Import Project="EtchLfFile.targets" Condition="'$(_EtchLfFileImported)' != 'true'" />
   <!-- Optional private overlay. A file named etch-overlay.props ABOVE the etch tree (the etch
        checkout's parent directories) is imported when present; it adds the overlay sources and its
        embedded native-bindings table. A plain clone finds nothing and builds the public plugin, no
@@ -38,7 +39,7 @@
        active worker's copy), system.native_bindings.status and etch doctor. -->
   <Target Name="EmbedReOverlayStamp" BeforeTargets="BeforeBuild" Condition="'$(EtchOverlaySources)' != 'false'">
     <Message Importance="high" Condition="'$(_EtchOverlayCandidate)' != '' and '$(_EtchOverlayUsable)' != 'true'" Text="etch: overlay props $(_EtchOverlayCandidate) found but its etch-re-overlay sources/bindings are missing; building the public plugin." />
-    <WriteLinesToFile File="$(IntermediateOutputPath)re-overlay-stamp.txt" Lines="present $(EtchReOverlayPresent);version $(EtchReOverlayVersion);contract $(EtchReOverlayContract)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <EtchWriteLfFile File="$(IntermediateOutputPath)re-overlay-stamp.txt" Lines="present $(EtchReOverlayPresent);version $(EtchReOverlayVersion);contract $(EtchReOverlayContract)" />
     <ItemGroup>
       <EmbeddedResource Include="$(IntermediateOutputPath)re-overlay-stamp.txt" LogicalName="Etch.ReOverlay.Stamp.txt" />
     </ItemGroup>

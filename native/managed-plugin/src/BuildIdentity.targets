@@ -8,7 +8,9 @@
     <EtchBuildDirty Condition="'$(EtchBuildDirty)' == ''">unknown</EtchBuildDirty>
     <EtchBuildKind Condition="'$(EtchBuildKind)' == '' and '$(GITHUB_ACTIONS)' == 'true'">ci</EtchBuildKind>
     <EtchBuildKind Condition="'$(EtchBuildKind)' == ''">unknown</EtchBuildKind>
-    <EtchBuildTimeUtc Condition="'$(EtchBuildTimeUtc)' == ''">$([System.DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))</EtchBuildTimeUtc>
+    <!-- DET-BUILD1: no wall-clock default. A clock time in the assembly made every build of the same source a
+         different dll; built_at is now null unless the builder passes -p:EtchBuildTimeUtc explicitly. -->
+    <EtchBuildTimeUtc Condition="'$(EtchBuildTimeUtc)' == ''">unknown</EtchBuildTimeUtc>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="EtchBuildCommit" Value="$(EtchBuildCommit)" />
@@ -16,4 +18,14 @@
     <AssemblyMetadata Include="EtchBuildKind" Value="$(EtchBuildKind)" />
     <AssemblyMetadata Include="EtchBuildTimeUtc" Value="$(EtchBuildTimeUtc)" />
   </ItemGroup>
+  <!-- DET-BUILD5: the toolchain that compiled the assembly. Two hosts with the same commit but a different SDK or
+       targeting pack produce different bytes; ping and /v1/health show both so a hash mismatch names its cause. -->
+  <Target Name="EtchBuildToolchainIdentity" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveTargetingPackAssets">
+    <ItemGroup>
+      <AssemblyMetadata Include="EtchBuildSdk" Value="$(NETCoreSdkVersion)" />
+      <_EtchRefPack Include="@(ResolvedTargetingPack->'%(NuGetPackageId) %(NuGetPackageVersion)')" />
+      <!-- WindowsDesktop resolves once per profile (WindowsForms, WPF, ...): list each pack once. -->
+      <AssemblyMetadata Include="EtchBuildRefPacks" Value="@(_EtchRefPack->Distinct(), '; ')" />
+    </ItemGroup>
+  </Target>
 </Project>

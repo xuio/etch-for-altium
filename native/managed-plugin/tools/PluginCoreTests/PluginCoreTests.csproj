@@ -11,6 +11,8 @@
     <EtchBuildCommit>0123456789abcdef0123456789abcdef01234567</EtchBuildCommit>
     <EtchBuildDirty>true</EtchBuildDirty>
     <EtchBuildKind>dev-reload</EtchBuildKind>
+    <!-- DET-BUILD1 dropped the wall-clock default (built_at is null unless passed): stamp a fixed time. -->
+    <EtchBuildTimeUtc>2026-01-01T00:00:00Z</EtchBuildTimeUtc>
   </PropertyGroup>
   <ItemGroup>
     <!-- Altium-free plugin cores the Worker compiles: IPC failed-run output cleanup, BOM table reader, BOM file hash. -->
