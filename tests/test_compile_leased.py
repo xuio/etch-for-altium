@@ -82,6 +82,6 @@ def test_write_compile_keeps_journal_order():
 
 def test_already_leased_write_sites_are_left_alone():
     # Plan/Apply hold SchematicSourcesLoaded (leased, loaded); SystemApply leases project, MbsDoc and children.
-    assert "new SchematicSourcesLoaded(client, project)" in method("PcbEcoActions.cs", "Plan")
+    assert "new SchematicSourcesLoaded(client, project, openAtJobStart)" in method("PcbEcoActions.cs", "Plan")
     assert "new SchematicSourcesLoaded(client, WorkspaceActions.ResolveProject(parameters))" in method("PcbEcoActions.cs", "Apply")
     assert "AutomationModule.LeaseDocumentPaths(children)" in method("MultiBoardSystemActions.cs", "SystemState")
