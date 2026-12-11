@@ -3572,6 +3572,10 @@ at_nm, net_name}]` then sets the net of the smallest derived region that
 contains `at_nm` (`SPLIT_REGION_NOT_FOUND` if none does); the net survives
 save/reopen and a second apply is a noop. `pcb.planes.inspect` lists the derived
 regions (`unique_id` null, `ownership_index` 0) with their nets and outlines.
+An internal-plane assignment (here or through `design.pcb.apply`) also gives the
+plane net to the derived region(s) of that layer: the one region of a layer without
+split lines, else the regions on no net or on the old plane net; a layer already on
+its net still repairs its regions (`op: assign-regions`).
 `pcb.teardrops.inspect/apply` manages reviewed explicit contours as native,
 net-bound copper `IPCB_Region` objects. Altium's registered teardrop command and
 primitive TearDrop bit did not expose durable typed save/reopen state, so they

@@ -1418,6 +1418,7 @@ VERBS: dict[str, dict] = {
         "background": "value", "bundle": "output-path", "no_recycle": "value", "options": "options",
         "options_file": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
         "scope": "value", "select": "value", "only": "output-path", "members": "value", "grid_nm": "value", "full": "value",
+        "reply_inline": "value",
     }),
     'fetch': _d('write-design', {"overwrite_local": "value", "path": "input-path"}),
     'new': _d('write-design', {"overwrite": "replace-flag", "path": "output-path", "template": "design-doc"},
@@ -1546,7 +1547,8 @@ VERBS: dict[str, dict] = {
     'upgrade status': _d('read', dict(_UPGRADE_FLAGS)),
     # a manual qualification approves writes on a new Altium build on someone's word: the user's step
     'upgrade qualify': _d('write-host', dict(_UPGRADE_FLAGS), restricted='qualify-manual'),
-    'job': _d('write-host', {"cancel": "value", "id": "handle", "job_timeout": "value", "wait": "value"}),
+    'job': _d('write-host', {"cancel": "value", "id": "handle", "job_timeout": "value", "reply_inline": "value",
+                             "wait": "value"}),
     'settings get': _d('read', {"engine": "value", "keys": "value"}),
     'settings set': _d('write-host', {"assignments": "value", "dry_run": "value"},
                        reaches=[["altium.settings.apply", "unless:dry_run"]]),
