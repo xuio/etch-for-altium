@@ -56,6 +56,7 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
     board_unit = units if isinstance(units, str) else None
     operations: list[dict[str, Any]] = []
     blockers: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
     approvals: list[dict[str, Any]] = []
     for address in sorted(desired):
         after = desired[address]
@@ -92,6 +93,7 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         operations.append(operation)
         if approved:
             approvals.append(deepcopy(approval))
+        _layer_removals(address, before, after, operation, warnings)
         promoted = _is_promoted(after, resource_type)
         unwritable = (f"ADOPT_NOT_STORABLE: ownership of resource_type={resource_type} cannot be stored by the writer: "
                       "the family has no native per-object field for the etch ownership key (only text, fill, region, "
@@ -100,6 +102,10 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         code = None
         if unwritable is None and _sets_unreadable_active_layer(after):
             code, unwritable = "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ACTIVE_LAYER_UNREADABLE
+        if unwritable is None and (in_use := _removed_layer_in_use(before, after)) is not None:
+            code, unwritable = "LAYER_IN_USE", in_use
+        if unwritable is None and (plane := _removed_plane(before, after)) is not None:
+            code, unwritable = "LAYER_REMOVE_PLANE_UNSUPPORTED", plane
         if not promoted or not approved or unwritable is not None:
             blocker = deepcopy(operation)
             blocker["action"] = "blocked"
@@ -157,6 +163,10 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
     codes = sorted({row["code"] for row in blockers if "code" in row})
     if codes:
         plan["summary"]["blocker_codes"] = codes
+    # STACK-APPLY8: warnings (LAYER_REMOVE_DROPS_PLANE_CONNECTIONS) only when there are any, so plans keep their hashes.
+    if warnings:
+        plan["warnings"] = warnings
+        plan["summary"]["warning_codes"] = sorted({row["code"] for row in warnings})
     if state is not None:
         plan["state"] = {"serial": state["serial"], "hash": project_state.state_hash(state),
                          "state_backed": sorted(project_state.STATE_BACKED), "imported_in_memory": imported_addresses,
@@ -291,6 +301,84 @@ def _sets_unreadable_active_layer(resource: dict[str, Any]) -> bool:
     return resource.get("resource_type") == "layer-set" and "active_layer_id" in (resource.get("spec") or {})
 
 
+def layer_in_use_reason(name: str, layer_id: int, users: list[str]) -> str:
+    """The LAYER_IN_USE wording, shared with the apply-time refusal (StackupTopologyPlan.InUseMessage) and the C# twin."""
+    return f"Layer {name} (layer_id {layer_id}) is used by {len(users)} native object(s): {', '.join(users)}; delete or move them first."
+
+
+def _removed_layer_in_use(before: dict[str, Any] | None, after: dict[str, Any]) -> str | None:
+    """A layer-stack plan that removes a layer the pull saw native objects on (altium.properties.layer_users, H215)
+    is blocked at plan time (twin of DesignPlanCore.RemovedLayerInUse); apply re-checks the live board and refuses the
+    same way."""
+    if before is None or after.get("resource_type") != "layer-stack":
+        return None
+    users = ((before.get("altium") or {}).get("properties") or {}).get("layer_users") or {}
+    kept = {row.get("layer_id") for row in (after.get("spec") or {}).get("layers") or []}
+    for row in (before.get("spec") or {}).get("layers") or []:
+        found = users.get(str(row.get("layer_id"))) or []
+        if row.get("layer_id") not in kept and found:
+            return layer_in_use_reason(row.get("name", ""), row["layer_id"], sorted(found))
+    return None
+
+
+def plane_removal_unsupported_message(name: str, layer_id: int) -> str:
+    """The LAYER_REMOVE_PLANE_UNSUPPORTED wording, shared with the apply-time refusal
+    (StackupTopologyPlan.PlaneUnsupportedMessage) and the C# twin (DesignPlanCore)."""
+    return (f"Removing internal plane layer {name} (layer_id {layer_id}) is not supported through the API: Altium "
+            "restores the plane on save + reopen; remove the layer in Altium's Layer Stack Manager.")
+
+
+def _removed_plane(before: dict[str, Any] | None, after: dict[str, Any]) -> str | None:
+    """STACK-REFUSE1 (ruling main 14:46): a layer-stack plan that removes an internal-plane layer is blocked (twin of
+    DesignPlanCore.RemovedPlane); neither V7 RemoveFromStack nor a master-stack RemoveLayer survived save + reopen
+    live (apC9, apC10), so apply refuses the same way (StackupTopologyPlan.Plan)."""
+    if before is None or after.get("resource_type") != "layer-stack":
+        return None
+    kept = {row.get("layer_id") for row in (after.get("spec") or {}).get("layers") or []}
+    for row in (before.get("spec") or {}).get("layers") or []:
+        if row.get("layer_id") not in kept and row.get("role") == "internal-plane":
+            return plane_removal_unsupported_message(row.get("name", ""), row["layer_id"])
+    return None
+
+
+def drops_plane_connections_message(name: str, layer_id: int, nets: list[dict[str, Any]]) -> str:
+    """The LAYER_REMOVE_DROPS_PLANE_CONNECTIONS wording, shared with the C# twin (DesignPlanCore, StackupTopologyPlan)."""
+    rows = ", ".join(f"{row['net']} ({row['vias']} via(s), {row['pads']} pad(s))" for row in nets)
+    return f"Removing layer {name} (layer_id {layer_id}) drops the plane connection of {len(nets)} net(s): {rows}."
+
+
+def _layer_removals(address: str, before: dict[str, Any] | None, after: dict[str, Any], operation: dict[str, Any],
+                    warnings: list[dict[str, Any]]) -> None:
+    """STACK-APPLY8 (ruling main 14:01, twin of DesignPlanCore.LayerRemovals): a layer-stack operation that removes a
+    plane the pull saw split planes on (altium.properties.layer_removal) lists them (layer_removals: count + nets; apply
+    deletes them with the layer); nets whose vias/pads lose their plane connection become a
+    LAYER_REMOVE_DROPS_PLANE_CONNECTIONS warning, not a blocker."""
+    if before is None or after.get("resource_type") != "layer-stack":
+        return
+    evidence = ((before.get("altium") or {}).get("properties") or {}).get("layer_removal")
+    if not isinstance(evidence, dict):
+        return
+    kept = {row.get("layer_id") for row in (after.get("spec") or {}).get("layers") or []}
+    removals = []
+    for row in (before.get("spec") or {}).get("layers") or []:
+        layer_id = row.get("layer_id") or 0
+        removal = evidence.get(str(layer_id))
+        if layer_id in kept or not isinstance(removal, dict):
+            continue
+        name = row.get("name", "")
+        nets = sorted(plane.get("net") or "" for plane in removal.get("split_planes") or [])
+        removals.append({"layer_id": layer_id, "name": name, "split_plane_count": len(nets), "split_plane_nets": nets})
+        connections = sorted(({"net": value.get("net") or "", "vias": value.get("vias") or 0, "pads": value.get("pads") or 0}
+                              for value in removal.get("plane_connections") or []), key=lambda value: value["net"])
+        connections = [value for value in connections if value["vias"] + value["pads"] > 0]
+        if connections:
+            warnings.append({"code": "LAYER_REMOVE_DROPS_PLANE_CONNECTIONS", "address": address, "layer_id": layer_id,
+                             "name": name, "nets": connections,
+                             "message": drops_plane_connections_message(name, layer_id, connections)})
+    if removals:
+        operation["layer_removals"] = removals
+
+
 def _unwritable_change(resource_type: str, changes: list[dict[str, Any]]) -> str | None:
     """A change no native setter can make (twin of DesignPlanCore.UnwritableChange): Altium 26.12 keeps a dielectric's
     loss tangent after IPCB_DielectricLayer.SetState_DielectricLossTangent, so a desired loss_tangent_ppb that differs
@@ -328,6 +416,10 @@ def _changes(before: dict[str, Any] | None, after: dict[str, Any], board_unit: s
     # Free text/fill/region (C04) too; their net is readback only (altium.properties.net_name, never written).
     if after.get("resource_type") in {"dimension", "text", "fill", "region"}:
         ignored.add("/altium/properties")
+    # A layer stack's layer_users (H215) is the pull's census of objects on each layer: readback, never written.
+    if after.get("resource_type") == "layer-stack":
+        ignored.add("/altium/properties/layer_users")
+        ignored.add("/altium/properties/layer_removal")
     # A component IR written before primitive_lock existed omits it: the writer keeps the board's primitive lock, so the
     # omitted field is no change (the C# twin DesignPlanCore agrees). /spec/locked is the position lock.
     if after.get("resource_type") == "component" and "primitive_lock" not in (after.get("spec") or {}):
