@@ -20,6 +20,11 @@ which always share one version number.
   its rules and DRC use); pair rows give `routed_length_p/n` and `skew` from it (`skew_basis`), and keep the track
   sums as `track_length_p/n` and `track_skew`. The `diff_pair` rule table of `pcb.routing.quality` and
   `pcb.routing.context` has one row per net and layer with max width and gap (`layer: "*"` when all layers agree).
+- Route DSL shove mode (opt-in): `Routes(mode="shove")`, `Routes(modes={net: mode})` or `path(..., mode="shove")`
+  lets `.auto()` legs push earlier resolver-owned routes of other nets aside, one level, and move vias declared
+  `.via(style, push=True)`; pads, keepouts, fixed paths, waypoints and other vias never move. A failed shove
+  falls back to walkaround with a reason; the reply's `shove` records list displaced nets with length deltas and
+  moved vias. Walkaround stays the default and byte-identical. New error ROUTE_MODE.
 - Route DSL lock file: `compile_routes(..., lock=<name>.routes.lock.json)` stores each solved `auto()` leg with an
   input fingerprint (leg spec + obstacles in its area + clearances) and reuses it while the fingerprint holds,
   re-solving only changed legs (byte-identical to a fresh solve). `frozen=True` refuses a stale lock with
