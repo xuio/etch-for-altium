@@ -67,6 +67,16 @@ CODES: dict[str, Entry] = {
                                "(reply refused); add a waypoint or move parts"),
     "ROUTE_SHOVE_PAIR": (False, None, "pairs takes DiffPair objects or 2-tuples of two different net names, each net "
                          "in one pair; fix the pairs= value"),
+    "POUR_INVALID": (False, None, "Pour(name, net=, layer=, outline=, order=) got a bad argument; fix the pours() source"),
+    "POUR_DUPLICATE": (False, None, "two pours share a name (case-insensitive); rename one in pours()"),
+    "POUR_ORDER_INVALID": (False, None, "pour orders must be ints 1..N, each once; fix order= in pours()"),
+    "POUR_NET_UNKNOWN": (False, None, "the pour net is not a net of the design or the pulled board; fix net= or add the net"),
+    "POUR_LAYER_INVALID": (False, None, "the pour layer is not a signal copper layer of the stackup; fix layer="),
+    "POUR_OUTLINE_UNKNOWN": (False, None, "board_margin() needs a header outline; declare the board outline first"),
+    "POUR_MARGIN_TOO_LARGE": (False, None, "the board_margin inset collapses the outline; use a smaller margin"),
+    "POUR_OUTSIDE_OUTLINE": (False, None, "a pour vertex lies outside the board outline; move it inside"),
+    "POUR_AMBIGUOUS": (False, None, "several pulled polygons carry the pour name; rename or remove the extra ones in Altium"),
+    "POUR_PLAN_INVALID": (False, None, "--pours takes the compiled <board>.pours.json (org.etch.pcb-pour-plan); recompile"),
     "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "
                                  "rows in the IR's accepted_drc"),
