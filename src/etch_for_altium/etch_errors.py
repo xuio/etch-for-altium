@@ -412,6 +412,15 @@ CODES: dict[str, Entry] = {
                                        "with '&') from the layer stack; edit the layer stack or a user layer set"),
     "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE": (False, None, "Altium reads no per-set active layer back, so it cannot be "
                                               "a desired value; drop active_layer_id from the layer-set spec"),
+    "LAYER_IN_USE": (False, None, "native objects still sit on the layer the stack would lose (details.objects / the "
+                     "plan blocker's reason name them as kind:unique_id); delete or move them first, then plan again"),
+    # STACK-REFUSE1: plan blocker (design.pcb.plan) and 409 at apply (design.pcb.apply / pcb.stackup.apply)
+    "LAYER_REMOVE_PLANE_UNSUPPORTED": (False, None, "removing an internal plane layer through the API does not survive "
+                                       "save + reopen; remove the layer in Altium's Layer Stack Manager"),
+    # STACK-APPLY8: a warning in design.pcb.plan (plan.warnings[]), never raised as an error
+    "LAYER_REMOVE_DROPS_PLANE_CONNECTIONS": (False, None, "warning only: removing the internal plane deletes its split "
+                                             "planes; the vias/pads named per net lose their plane connection, route "
+                                             "those nets another way"),
     "PCB_LAYER_SET_DELETE_UNAVAILABLE": (False, None, "the desired root drops a named layer set and the native API "
                                          "cannot delete one; keep every set in the desired root (an observe set "
                                          "is kept as is), delete it in Altium by hand"),
