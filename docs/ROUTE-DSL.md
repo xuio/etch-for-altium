@@ -87,7 +87,9 @@ is no legal via spot within 1.5 mm that U1.7 can reach.
 ## Resolver mode: `shove` (opt-in, one level)
 
 The default mode is `walkaround` and its output is byte-identical to a compile without a mode. `mode="shove"`
-on `Routes(...)` (every path), `Routes(modes={net: mode})` (per net; list a net class's nets with one mode) or
+on `Routes(...)` (every path), `Routes(modes={key: mode})` with a net name or the header's `NetClass` object as
+key (`modes={NetClass("USB", "USB_DP", "USB_DM"): "shove", "USB_DM": "walkaround"}`: every net of the class, a
+net key wins over a class key, two classes giving one net different modes raise `ROUTE_MODE`) or
 `path(..., mode=...)` (one path, wins) lets a path's `.auto()` legs push earlier resolver-owned routes of other
 nets aside instead of walking around them. One level only: a displaced route is re-solved around the head and
 must not need to push a third route. What can move: `.auto()` legs of earlier paths and vias declared
@@ -96,8 +98,21 @@ moves: pads, keepouts, existing copper, paths with `fixed=True`, `through=` wayp
 `push=True` (those are the author's). When the head finds nothing movable in its way, or a displaced route cannot
 be re-solved, the path falls back to walkaround, the other routes stay byte-identical and a note gives the reason.
 The reply then carries `shove`: one record per shove path with `status` (`shoved` / `walkaround`), `reason` and
-`displaced` (net, path, length before/after and `delta_nm`, `vias_moved` from/to). A bad mode raises
-`ROUTE_MODE`; shove with `lock=` raises `ROUTE_LOCK_MODE` (lock dependencies come with 1D-b).
+`displaced` (net, path, length before/after and `delta_nm`, `displacement_nm` = the farthest point of the new
+route from the old copper or the longest via move, `vias_moved` from/to). A bad mode raises `ROUTE_MODE`.
+
+Limits (`Routes(shove_limits={...})`, defaults `max_routes=4`, `max_displacement="5mm"`, `max_depth=1`): a head
+that would displace more routes than `max_routes`, or move a route or via farther than `max_displacement`, falls
+back to walkaround; its record then has `status: walkaround`, `reason` (`over limit <name>: ...`) and
+`limit: {name, value, max}`. `max_depth` accepts only 1 (deeper propagation is not built); a bad limit raises
+`ROUTE_SHOVE_LIMIT`.
+
+Shove with `lock=`: the head's legs are locked under `<leg key>^head` (their fingerprint also says which routes
+the head sees through), each displaced leg under `<leg key>^by<head net>#<n>` with `shoved_by: "<head net>#<n>"`
+in the lock file. A displaced leg's fingerprint holds the head's copper, so a changed head or a change in the
+head's area re-solves it; a second unchanged run reuses every leg, and the reply's `lock.shoved` maps each
+displaced leg to its head. Legs solved for a shove attempt that fell back stay in the lock too, so the fallback
+replays without solving.
 
 ## Resolver lock file: `lock=` (solve once, reuse)
 
@@ -116,7 +131,7 @@ applies to it.
   change ripples only as far as the copper it moves.
 - `frozen=True` (CI, bench): any leg that would be re-solved, or a lock leg the source no longer has, raises
   `ROUTE_LOCK_STALE` naming the legs; the lock file is not written. `relock=True` re-solves every leg. Both
-  together: `ROUTE_LOCK_MODE`. A malformed lock or another schema/version: `ROUTE_LOCK_INVALID`.
+  together, or either without `lock=`: `ROUTE_LOCK_MODE`. A malformed lock or another schema/version: `ROUTE_LOCK_INVALID`.
 - The reply carries `lock`: `resolved`, `reused`, `stale` (had an entry with another fingerprint), `dropped` leg
   ids, `counts`, `written` (False when the bytes did not change) and `changes` (old vs new points per re-solved
   leg). `route_lock.lock_change_copper(reply["lock"])` turns `changes` into (before, after) copper for

@@ -214,6 +214,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTE_LOCK_MODE` | no | none: frozen and relock exclude each other and need a lock= path |
 | `ROUTE_LOCK_STALE` | no | none: frozen route lock: the named legs changed area or spec; compile without frozen to re-solve them |
 | `ROUTE_MODE` | no | none: the resolver mode is walkaround (default) or shove; fix the mode= / modes= value |
+| `ROUTE_SHOVE_LIMIT` | no | none: shove_limits takes max_routes (int >= 0), max_displacement (a length) and max_depth (1); fix the value |
 | `ROUTE_SOLVE_BLOCKED` | no | none: an auto() anchor or waypoint sits inside an obstacle plus clearance; move it |
 | `ROUTE_SOLVE_CONTEXT` | no | none: auto() legs need compile_routes(..., context=<pcb.routing.context reply>) |
 | `ROUTE_SOLVE_LIMIT` | no | none: the resolver search budget ran out; add a waypoint or a smaller margin |
