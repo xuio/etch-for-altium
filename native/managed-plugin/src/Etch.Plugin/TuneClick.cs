@@ -46,6 +46,38 @@ internal static class TuneClick
         var su = manager.GetSmartUnionByIndex(index) ?? throw new ApiException(422, "TUNE_PROBE_UNION_MISSING", index.ToString());
         var acc = su as RT_PCB.IPCB_Accordion ?? throw new ApiException(422, "TUNE_PROBE_NOT_ACCORDION", index.ToString());
         var acc2 = su as PCBInterfaces.IPCB_Accordion2 ?? throw new ApiException(422, "TUNE_PROBE_NOT_ACCORDION2", index.ToString());
+        var source = acc2.Serialize();
+        var estimateBefore = acc.GetState_EstimateLength();
+        object? settingsBefore = SettingsOf(acc);
+        object? preApplied = null;
+        // TUNE-RE20 (2): optional pre-edit settings on the open (never saved) union through the native Deserialize:
+        // "pre_settings": {"KEY": "value" | "$estimate" | null}; null removes the key, "$estimate" = GetState_EstimateLength(), "$original" = Settings.GetState_OriginalNetLength().
+        if (parameters.TryGetProperty("pre_settings", out var pre) && pre.ValueKind == JsonValueKind.Object)
+        {
+            var parts = source.Split('|').ToList();
+            var applied = new List<object>();
+            foreach (var item in pre.EnumerateObject())
+            {
+                if (item.Name.Length is 0 or > 40 || !item.Name.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c)))
+                    throw new ApiException(400, "TUNE_PRE_SETTINGS_KEY_INVALID", item.Name);
+                string? value = item.Value.ValueKind == JsonValueKind.Null ? null : item.Value.GetString();
+                if (value == "$estimate") value = estimateBefore.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (value == "$original") value = (acc.GetState_Settings()?.GetState_OriginalNetLength() ?? throw new ApiException(422, "TUNE_PRE_SETTINGS_NO_SETTINGS", "no settings")).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (value is not null && value.Any(c => c is '|' or '=' || char.IsControl(c)))
+                    throw new ApiException(400, "TUNE_PRE_SETTINGS_VALUE_INVALID", item.Name);
+                var hits = parts.Select((p, i) => (p, i)).Where(x => x.p.StartsWith(item.Name + "=", StringComparison.Ordinal)).Select(x => x.i).ToList();
+                var old = hits.Count > 0 ? parts[hits[0]][(item.Name.Length + 1)..] : null;
+                if (value is null) foreach (var i in hits.OrderByDescending(i => i)) parts.RemoveAt(i);
+                else if (hits.Count > 0) foreach (var i in hits) parts[i] = item.Name + "=" + value;
+                else parts.Add(item.Name + "=" + value);
+                applied.Add(new { key = item.Name, old, value, hits = hits.Count });
+            }
+            var wanted = string.Join("|", parts);
+            acc2.Deserialize(wanted);
+            Pump(300);
+            var got = acc2.Serialize();
+            preApplied = new { applied, wanted_len = wanted.Length, got_len = got?.Length, equal = got == wanted, settings_after = SettingsOf(acc), estimate_after = acc.GetState_EstimateLength() };
+        }
         var original = acc2.Serialize();
         object State() => new { length = acc2.GetState_AccordionLength(), amplitude = acc.GetState_MaxAmplitude(), gap = acc.GetState_Gap() };
         var stateBefore = State();
@@ -142,7 +174,7 @@ internal static class TuneClick
                     Probe("binding-update", info);
                 }
                 after = acc2.Serialize();
-                return Done(new { status = Moved() ? "uia_committed_not_saved" : "uia_not_committed", fg_before = fgBefore, fg_after_show = fgAfter, selection, field, steps, state_before = stateBefore, state_after = State(), changed = after != original, original_len = original?.Length, after_len = after?.Length, original = Cap(original), after = Cap(after) });
+                return Done(new { status = Moved() ? "uia_committed_not_saved" : "uia_not_committed", estimate_before = estimateBefore, settings_before = settingsBefore, pre = preApplied, settings_after = SettingsOf(acc), source_len = source?.Length, source = Cap(source), fg_before = fgBefore, fg_after_show = fgAfter, selection, field, steps, state_before = stateBefore, state_after = State(), changed = after != original, original_len = original?.Length, after_len = after?.Length, original = Cap(original), after = Cap(after) });
             }
             Rc r;
             var target = FindEditBeside(panel.Value, "Max Amplitude");
@@ -225,6 +257,17 @@ internal static class TuneClick
     }
 
     static ushort Vk(char c) => c == '.' ? (ushort)0xBE : char.IsAsciiDigit(c) ? c : (ushort)char.ToUpperInvariant(c);
+
+    static object? SettingsOf(RT_PCB.IPCB_Accordion acc)
+    {
+        try
+        {
+            var st = acc.GetState_Settings();
+            if (st is null) return null;
+            return new { mode = st.GetState_TargetLengthMode().ToString(), target = st.GetState_TargetLength(), original = st.GetState_OriginalNetLength(), use_source = st.GetState_UseTargetSource(), rule = st.GetState_LengthRule() is not null, range_valid = st.GetState_RangeIsValid(), min = st.GetState_MinLength(), max = st.GetState_MaxLength(), net = st.GetState_Net()?.GetState_Name() };
+        }
+        catch (Exception error) { return error.GetType().Name + ": " + error.Message; }
+    }
 
     static void Pump(int ms)
     {
