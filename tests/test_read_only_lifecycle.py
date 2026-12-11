@@ -31,7 +31,7 @@ def _catalogue() -> list[tuple[str, bool]]:
     return [(name, flag == "true") for name, flag in rows]
 
 
-RESTORE_ACTIONS = {"pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement"}
+RESTORE_ACTIONS = {"pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement", "pcb.routing.context"}
 
 
 def test_restore_is_limited_to_the_allowlisted_read_actions():
@@ -46,6 +46,16 @@ def test_restore_is_limited_to_the_allowlisted_read_actions():
     # The guard's restore follows the same allowlist (the outermost action), not the guard's free-text label.
     assert "ReadOnlyFlagsCore.RestoreAllowed(CurrentAction)" in _body(text, "internal static bool TryRestore(")
 
+
+
+def test_routing_context_refresh_flag_is_restored_and_a_refusal_is_reported():
+    """BATCH-FIX9: pcb.routing.context on a fresh copy failed READ_ONLY_INSPECTION_MUTATED_FILE (job 5a7707a9): its
+    ConnectivelyValidateNets set the flag, disk unchanged, and the guard's restore refused (action not allowlisted)."""
+    context = _body(_text("PcbRoutingPathActions.cs"), "internal static object Context(")
+    assert "ConnectivityActions.RefreshConnectivity(" in context and '"pcb.routing.context"' in context
+    verify = _body(_text("ReadOnlyDocumentGuard.cs"), "internal JsonNode Verify()")
+    assert "out var restoreRefusal" in verify
+    assert 'evidence["modified_flag_restore_refused"] = restoreRefusal' in verify
 
 def test_execute_wraps_the_outermost_dispatch_and_attaches_the_report():
     execute = _body(_text("ManagedActions.cs"), "internal static object Execute(")
@@ -84,7 +94,7 @@ def test_flag_is_cleared_only_with_unchanged_file_and_fingerprint_and_never_save
 
 def test_guarded_inspections_restore_a_flag_only_change():
     verify = _body(_text("ReadOnlyDocumentGuard.cs"), "internal JsonNode Verify()")
-    restore = verify.index("ReadOnlyJobFlags.TryRestore(document, path, HashBefore, after, fingerprintBefore)")
+    restore = verify.index("ReadOnlyJobFlags.TryRestore(document, path, HashBefore, after, fingerprintBefore, out var restoreRefusal)")
     assert verify.index("!InitiallyModified && modifiedAfter") < restore < verify.index("ReadOnlyGuardCore.Evaluate(")
 
 

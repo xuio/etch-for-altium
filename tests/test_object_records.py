@@ -7,10 +7,10 @@ POC = ROOT / "native/managed-plugin/src/Etch.Plugin"
 
 def test_record_and_locator_fields_are_the_documented_contract():
     source = (POC / "ObjectRecords.cs").read_text()
-    assert 'Schema = "org.etch.object-record"' in source and 'Version = "1.2.0"' in source
+    assert 'Schema = "org.etch.object-record"' in source and 'Version = "1.3.0"' in source
     assert "record Locator(string document_path, string document_sha256, string identity, string? unique_id, string? guid, string? dimension_guid, string fingerprint_sha256)" in source
     assert ("record Record(string document, string kind, int object_id, string? unique_id, string? designator, string? physical_designator, Owner? owner, string? pad,\n"
-            "        string? net, string? layer, double[]? bounds_mm, Locator locator, object? mapping, string[] unavailable_fields)") in source
+            "        string? net, string? layer, double[]? bounds_mm, Locator locator, object? mapping, string[] unavailable_fields, string? name = null)") in source
 
 
 def test_locator_identity_follows_the_s4_save_reopen_results():
@@ -62,3 +62,18 @@ def test_pcb_child_records_carry_the_owner_physical_designator():
     assert "PCB.IPCB_ComponentHelper.GetState_Name(ownerComponent)?.GetState_Text()" in pcb
     fingerprint = pcb[pcb.index("var fingerprint = "):]
     assert "owner = owner?.designator," in fingerprint[:fingerprint.index(";")]
+
+
+def test_pcb_records_carry_the_native_name_outside_the_fingerprint():
+    """BATCH-FIX8 (B): polygons, regions and rooms carry Altium's own name (GetState_Name) as `name` (1.3.0); the name
+    is not in the fingerprint, so 1.2.0 locators still resolve."""
+    source = (POC / "ObjectRecords.cs").read_text()
+    pcb = source[source.index("internal static Record Pcb("):source.index("private static object Geometry(")]
+    for native in ("((PCB.IPCB_Polygon)primitive).GetState_Name()", "((PCB.IPCB_Region)primitive).GetState_Name()",
+                   "((PCB.IPCB_ConfinementConstraint)primitive).GetState_Name()"):
+        assert native in pcb, native
+    fingerprint = pcb[pcb.index("var fingerprint = "):]
+    assert "name" not in fingerprint[:fingerprint.index(";")].replace("kind", "")
+    assert "Millimetres(bounds),\n" in pcb and "fingerprint), null, [.. unavailable], name);" in pcb
+    doc = (ROOT / "docs/MANAGED-API.md").read_text()
+    assert "`org.etch.object-record` 1.3.0" in doc and "`name` (1.3.0" in doc
