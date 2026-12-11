@@ -295,7 +295,9 @@ internal static class TuneProbe
                         var hookAt = parameters.TryGetProperty("hook_at", out var ha) ? ha.GetDouble() : 0.75;
                         var hookCommit = !parameters.TryGetProperty("hook_commit", out var hc) || hc.GetBoolean();
                         TuneHook.Route? hr = null;
-                        Step("Hook.Walk", () => (hr = TuneHook.Walk(acc)).Evidence);
+                        var hookHops = new List<object>();
+                        Step("Hook.Walk", () => (hr = TuneHook.Walk(acc, hookHops)).Evidence);
+                        Step("Hook.WalkTrace", () => hookHops);
                         if (hr is { } hookRoute)
                         {
                             var t = (RT_PCB.IPCB_Track)(object)track;
