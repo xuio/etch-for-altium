@@ -6,6 +6,13 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Pours from source: `Board.pours()` returns `Pour("GND_BOTTOM", net="GND", layer="Bottom Layer",
+  outline=board_margin("0.5mm"), order=1)` rows; `etch design compile` checks them against the stackup (signal
+  layers) and the netlist and writes `<board>.pours.json` (`org.etch.pcb-pour-plan`). `etch board place --pours`
+  (MCP `etch_board` `mode=place` `pours`) binds it to the pulled board by address, then name: create, update or
+  no change, plus the `polygon-manager` order. New codes POUR_INVALID, POUR_DUPLICATE, POUR_ORDER_INVALID,
+  POUR_NET_UNKNOWN, POUR_LAYER_INVALID, POUR_OUTLINE_UNKNOWN, POUR_MARGIN_TOO_LARGE, POUR_OUTSIDE_OUTLINE,
+  POUR_AMBIGUOUS, POUR_PLAN_INVALID (docs/ERROR-CODES.md).
 - `etch board place <PrjPcb> --placement <board>.placement.json --rooms <board>.rooms.json [--dry-run]` writes a
   compiled Board's placement and rooms: pull, bind (each move gets the pulled position, rotation and side as `from`;
   parts already in place and equal rooms/classes drop out), `design.pcb.plan`, then `design.pcb.apply` by `plan_id`;

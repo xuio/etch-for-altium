@@ -827,7 +827,7 @@ native creation covers schematic harness connectivity and graphics.
   `etch board apply 'C:\Etch\work\B1\B1.PrjPcb' --file ir/B1.board.json`.
 - **`etch board place`** writes the placement and rooms of a compiled Board (`Place(...)`, `Room(...)`,
   see [docs/ECAD-IR.md](ECAD-IR.md)): `--placement <board>.placement.json` (status `declared`) and/or
-  `--rooms <board>.rooms.json`, as `etch design compile` emits them. etch pulls the PcbDoc (`design.pcb.pull`
+  `--rooms <board>.rooms.json` and/or `--pours <board>.pours.json`, as `etch design compile` emits them. etch pulls the PcbDoc (`design.pcb.pull`
   into a fresh `<PcbDoc dir>\_etch-place\<stem>.<utc>.pull` folder), binds the declared files to the pulled
   board, plans with `design.pcb.plan` and, without `--dry-run`, applies that plan by `plan_id`
   (`design.pcb.apply`). Binding fills each move's `from` with the pulled position, rotation and side; a part
@@ -835,9 +835,14 @@ native creation covers schematic harness connectivity and graphics.
   that matches twice, one moved twice or a side other than `top`/`bottom` is refused. Rooms bind to create
   or shape update, their component classes to create or add/remove members; an unknown member, a room bound
   to another class or a create-only field that differs from the board (layer, confinement, lock, enabled) is refused.
+  Pours (`Pour(...)` in `Board.pours()`) bind by polygon address, then by name: a missing pour is a create
+  (polygon plus `polygon-manager` order), a pour whose net, layer, boundary or settings differ is an update and an
+  equal pour drops out. A net or signal layer the pulled board lacks (`POUR_NET_UNKNOWN`, `POUR_LAYER_INVALID`), a
+  name held by several polygons (`POUR_AMBIGUOUS`) or a file that is not `org.etch.pcb-pour-plan`
+  (`POUR_PLAN_INVALID`) is refused.
   When nothing differs the command prints `placement, rooms and pours already match` and writes nothing. Project
   handling is that of `etch board apply`: a local `.PrjPcb` is staged and pulled back after an apply, a host
-  `.PrjPcb` (`C:\...`) is used in place. MCP: `etch_board` `mode=place` with `placement` and `rooms`.
+  `.PrjPcb` (`C:\...`) is used in place. MCP: `etch_board` `mode=place` with `placement`, `rooms` and `pours`.
   For example `etch board place B1.PrjPcb --placement ir/B1.placement.json --rooms ir/B1.rooms.json --dry-run`.
 - **`etch mcad export|import`** is the Altium side of the enclosure loop; the mechanical CAD side is a
   separate tool. The contract is [docs/MCAD-EXCHANGE.md](MCAD-EXCHANGE.md): mm from the
