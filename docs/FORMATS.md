@@ -6,7 +6,7 @@ ledgers, registries, release gates) and may change without notice.
 | Format | Written by | You | Reference |
 |---|---|---|---|
 | Library bundle `org.etch.library-bundle` 1.0.0 | `etch pull L.PcbLib` / `L.SchLib` | edit, `etch apply` | [LIBRARY-IR.md](LIBRARY-IR.md) |
-| Board setup `org.etch.board-setup` (`<PcbDoc>.board-setup.json`) | `etch board pull` | edit, `etch board apply` (an absent section is left alone, `[]` removes what etch may remove; `BOARD_RULE_KEPT_NATIVE`) | [CLI-REFERENCE.md](CLI-REFERENCE.md) (`etch board`) |
+| Board setup `org.etch.board-setup` (`<PcbDoc>.board-setup.json`) | `etch board pull` | edit, `etch board apply` (an absent section is left alone, `[]` removes what etch may remove; Altium default rules go only when named under `remove_rules`; `BOARD_RULE_KEPT_NATIVE`) | [CLI-REFERENCE.md](CLI-REFERENCE.md) (`etch board`) |
 | Board project file `board.json` | you | write, `etch project complete` | [CLI-REFERENCE.md](CLI-REFERENCE.md) (`etch project`) |
 | Project scaffold `org.etch.project-scaffold` 1.0.0 | you | write, `project.scaffold.plan` | `schemas/project-scaffold.schema.json` |
 | Design export `org.etch.design-export` 1.4.0, diff `org.etch.design-diff` 1.5.0 | `etch export`, `etch view`, `etch diff` | read | [CLI-REFERENCE.md](CLI-REFERENCE.md) (`etch export`) |

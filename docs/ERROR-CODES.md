@@ -29,7 +29,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `BARE_LENGTH` | no | `etch_describe name={name}` / `etch describe {name}` |
-| `BOARD_RULE_KEPT_NATIVE` | no | none: warning only: the last rule of a kind Altium re-creates on save/reopen is kept, not removed; edit it instead |
+| `BOARD_RULE_KEPT_NATIVE` | no | none: warning only: Altium's default-named rules are not removed by leaving them out of the file (name one under remove_rules to remove it), and the last rule of a kind Altium re-creates on save/reopen is kept; edit it instead |
 | `BOM_FORMAT_UNSUPPORTED` | no | none: write the table with bom.export (format json with grouped=false, or csv) and pass that file as bom_path |
 | `BOOK_ID_IS_DESIGNATOR` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `BUNDLE_OUTPUT_UNSAFE` | no | none: output_directory is the source document's folder (or a parent of it), or a non-empty folder that is not an earlier bundle of this kind; pass a new or empty folder |
@@ -74,7 +74,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `COPPER_PULL_SUMMARY_ONLY` | no | none: the actual copper is a summaries-only pull; pull again with --members and re-run plan-copper |
 | `COPPER_RESTORE_BOARD_CHANGED` | no | none: the board changed since that apply (hand edit or later apply); pull + plan-copper to see the diff, or restore the later receipt first |
 | `COPPER_RESTORE_RECEIPT_INVALID` | no | none: the receipt is unreadable or names no backup; pass receipt_path of an apply that wrote the board |
-| `COPPER_TRACK_CONTAINED` | no | none: the desired copper has a track lying inside a longer track of the same net, layer and width (Altium keeps only one); delete the inner track named in the message, then plan again |
+| `COPPER_TRACK_CONTAINED` | no | none: the desired copper has a track lying inside a longer track of the same net, layer and width (Altium keeps only one); delete the inner track named in the message (when the message says the tracks already exist on the board, drop them from the desired file), then plan again |
 | `COPPER_VIA_TENT_INVALID` | no | none: tent_top/tent_bottom are booleans on via members only; fix the IR |
 | `COPPER_VIA_TENT_NOT_PERSISTED` | no | none: a requested via tent did not read back after save/reopen; the write was rolled back, see details.vias[].trace |
 | `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |

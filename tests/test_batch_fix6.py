@@ -120,3 +120,23 @@ def test_native_apply_names_the_failing_step():
     helper = source[source.index("private static T Step<T>("):]
     helper = helper[:helper.index("\n    }\n")]
     assert "COPPER_APPLY_STEP_FAILED" in helper and "when (error is not ApiException)" in helper and "step" in helper
+
+
+def test_contained_tracks_already_on_the_board_are_named_with_pointers():
+    # AUTH1B (BENCH1R-6F): the desired file repeats tracks the board already holds; the refusal says which ones are
+    # on the board (id, layer, coordinates) and suggests dropping them from the desired file.
+    outer, inner = track(33_750_000, 21_657_670, 33_750_000, 22_400_000), track(33_750_000, 21_710_680, 33_750_000, 22_400_000)
+    desired = _ir({"USB_D_N": [outer, inner]})
+    on_board = _ir({"USB_D_N": [inner]})
+    with pytest.raises(CopperInputError) as error:
+        plan(desired, on_board, None)
+    text = str(error.value)
+    inner_id = next(copper_ir.member_id(address("USB_D_N"), m) for m in desired["resources"][0]["members"]
+                    if m["start_nm"] != outer["start_nm"] and m["kind"] == "track")
+    assert error.value.code == "COPPER_TRACK_CONTAINED"
+    assert "1 of these track(s) already exist on the board" in text and "drop them from the desired file" in text
+    assert f"{inner_id} {inner['layer']} (33750000, 21710680)->(33750000, 22400000) nm" in text
+    # Not on the board: the plain refusal, no board pointer.
+    with pytest.raises(CopperInputError) as plain:
+        plan(desired, _ir({}), None)
+    assert "already exist on the board" not in str(plain.value)

@@ -88,6 +88,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `etch board apply` keeps Altium's default-named rules (catch-all `PlaneConnect`, `PolygonConnect`, ...) when the file
+  declares other rules of their kind; a new top-level `remove_rules` list names a default rule to remove explicitly.
+- `etch board place` restores the exact bytes of `.etch/state.json` (local or host) when the move, re-plan or apply fails.
+- `COPPER_TRACK_CONTAINED` names the contained tracks that already exist on the board (id, layer, coordinates) and
+  suggests dropping them from the desired file.
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
   successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
   as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /
