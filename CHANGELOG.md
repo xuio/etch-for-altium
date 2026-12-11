@@ -53,16 +53,14 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Changed
-- Sign-in windows (BATCH-FIX21B F27, owner rule H238): an Altium 365 / account sign-in window (seen as
-  `TConnectToEnterpriseForm` "Sign in" during `multiboard.erc.check`) is now clicked away (exact Cancel or WM_CLOSE,
-  never typing, never Sign in/OK/Yes) and the job continues; the lifecycle report records the advisory finding
-  `ALTIUM_SIGN_IN_DISMISSED` (count) instead of latching the host. The client clears a latched sign-in window like any
-  latched dialog, resubmits once and adds the finding to `client_findings`. Only a sign-in window that stays open still
-  stops the job with `ALTIUM_SIGN_IN_REQUIRED`. Licence/account windows are unchanged.
 - Routability report walls (ROUTE-FEAS3): `wall` names every piece of the wall net(s) on the opening path, not only
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Sign-in windows (BATCH-FIX21 F27, OWNER H240): a sign-in window is closed by WM_CLOSE with no input (at most the
+  exact Cancel), the incident is recorded and the job fails with `ALTIUM_SIGN_IN_REQUIRED` and the hint to sign in
+  to Altium yourself, then retry; no advisory pass, no resubmit. A parent dialog of an after-child chain that turns
+  into a sign-in window now records the incident (`denied-closed`) before the action fails the same way.
 - Upgrade families (BATCH-FIX21 F18): the `operations` limits said `plan.review` was not live-proven; it is
   (LIVE-SWEEP2, job 72eae6dc, reviewable, 0 blockers). The limits text now says so; the routes are unchanged.
 - `bom.validate` (BATCH-FIX21 F29): a `bom_path` that is a native Altium `.BomDoc`, a spreadsheet or any

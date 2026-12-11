@@ -713,6 +713,10 @@ internal static class ActionDialogPolicy
                     content = CaptureFingerprint(window);
                     if (Denied(content.ClassName + "\n" + content.Title))
                     {
+                        // OWNER H240: a parent that turned into a sign-in (or licence/account) window is closed by WM_CLOSE
+                        // only (Abandon presses nothing), the incident is recorded and the action fails with the denied code.
+                        Enqueue(new("denied-closed", "sha256:" + HashFingerprint(content), content.ClassName, content.Title, null, null, null,
+                            "WM_CLOSE", observed, DateTimeOffset.UtcNow), content, null, window);
                         Abandon(window, new ApiException(403, DialogStructuralIdentity.DeniedCode(content.ClassName, content.Title), DialogStructuralIdentity.DeniedMessage(content.ClassName, content.Title, DialogPrivacy.PublicText(content.Title)), new { dialog_class = content.ClassName, dialog_title = DialogPrivacy.PublicText(content.Title) }));
                         return null;
                     }
@@ -744,9 +748,9 @@ internal static class ActionDialogPolicy
             return activation.Route;
         }
 
-        /// <summary>Denied (license/sign-in/account/365) dialog: press only its exact Cancel and close. A licence/account
-        /// window fails the action; a sign-in window that closes is a recorded finding and the action continues (OWNER H238).</summary>
-        private async Task CancelDenied(nint window, ActionWindowFingerprint fingerprint, string hash, DateTimeOffset observed)
+        /// <summary>Denied (license/sign-in/account/365) dialog: press only its exact Cancel, close, record the incident and
+        /// fail; a sign-in window fails with ALTIUM_SIGN_IN_REQUIRED, never an advisory pass (OWNER H240).</summary>
+        private Task CancelDenied(nint window, ActionWindowFingerprint fingerprint, string hash, DateTimeOffset observed)
         {
             var cancel = fingerprint.Controls.Where(value => value.ClassName.Contains("Btn", StringComparison.OrdinalIgnoreCase) && value.Text.Equals("Cancel", StringComparison.OrdinalIgnoreCase)).ToArray();
             var action = "WM_CLOSE";
@@ -755,20 +759,9 @@ internal static class ActionDialogPolicy
                 action = "EXACT_CANCEL";
             if (IsWindow(window)) _ = PostMessage(window, WmClose, 0, 0);
             var control = cancel.Length == 1 ? cancel[0] : null;
-            if (DialogStructuralIdentity.SignIn(fingerprint.ClassName, fingerprint.Title))
-            {
-                var deadline = DateTimeOffset.UtcNow + DialogPolicyMonitor.SignInCloseWait;
-                while (IsWindow(window) && IsWindowVisible(window) && DateTimeOffset.UtcNow < deadline)
-                    await System.Threading.Tasks.Task.Delay(50, Stop.Token).ConfigureAwait(false);
-                if (!(IsWindow(window) && IsWindowVisible(window)))
-                {
-                    DialogPolicyMonitor.NoteSignInDismissed();
-                    Enqueue(new("sign-in-dismissed", hash, fingerprint.ClassName, fingerprint.Title, control?.Path, control?.ClassName, control?.Text, action, observed, DateTimeOffset.UtcNow), fingerprint, null, window);
-                    return;
-                }
-            }
             Enqueue(new("denied-cancelled", hash, fingerprint.ClassName, fingerprint.Title, control?.Path, control?.ClassName, control?.Text, action, observed, DateTimeOffset.UtcNow), fingerprint, null, window);
             Failure ??= new ApiException(403, DialogStructuralIdentity.DeniedCode(fingerprint.ClassName, fingerprint.Title), DialogStructuralIdentity.DeniedMessage(fingerprint.ClassName, fingerprint.Title, DialogPrivacy.PublicText(fingerprint.Title)), new { dialog_class = fingerprint.ClassName, dialog_title = DialogPrivacy.PublicText(fingerprint.Title) });
+            return Task.CompletedTask;
         }
 
         /// <summary>Press <paramref name="target"/> once through the declared route.</summary>

@@ -431,12 +431,11 @@ works the same in local and remote mode and needs no ssh. `ETCH_AUTO_DISMISS_DIA
 verb dismiss automatically, as before 1.8.3; `ETCH_AUTO_DISMISS_DIALOGS=0` turns the watch off.
 
 **Sign-in windows.** etch never triggers, uses or completes an Altium 365 / account sign-in. A window whose
-title or class looks like a sign-in (sign in, log in, Altium 365, account, Workspace login) is cancelled or
-closed without typing anything (only an exact Cancel or a window close; never Sign in, OK or Yes), and the job
-continues (owner rule H238). The incident is recorded as the finding `ALTIUM_SIGN_IN_DISMISSED` in the job's
-lifecycle report (and in `client_findings` when the client cleared a latched sign-in window before submitting).
-A sign-in window that does not close stops the job with `ALTIUM_SIGN_IN_REQUIRED` and a plain message; etch then
-does not retry again. Sign in yourself in Altium only if you want to.
+title or class looks like a sign-in (sign in, log in, Altium 365, account, Workspace login) is closed by
+WM_CLOSE without typing anything (the only button etch may ever press on it is the exact Cancel), the incident
+is recorded, and the job fails at once with `ALTIUM_SIGN_IN_REQUIRED` and the hint to sign in to Altium yourself,
+then retry (OWNER H240). This also holds when a dialog etch is driving turns into a sign-in window. etch never
+continues the job as an advisory pass and does not dismiss-and-retry or resubmit around it.
 Licence windows keep `ACTION_DIALOG_SIGNIN_LICENSE_DENIED`.
 
 **Progress windows.** A native progress window that has nothing to press (Draftsman's "Updating Board
