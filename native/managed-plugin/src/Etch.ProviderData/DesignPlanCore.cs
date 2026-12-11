@@ -57,6 +57,7 @@ public static class DesignPlanCore
         var granted = ApprovalKeys(grantedApprovals ?? []);
         var operations = new JsonArray();
         var blockers = new JsonArray();
+        var warnings = new JsonArray();
         var approvals = new JsonArray();
         foreach (var (address, after) in desired.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
@@ -96,12 +97,17 @@ public static class DesignPlanCore
             operations.Add(operation);
             if (approved)
                 approvals.Add(tuple.DeepClone());
+            LayerRemovals(address, before, after, operation, warnings);
             var unwritable = UnwritableChange(resourceType, changes);
             if (adopt && !CanAdopt(resourceType))
                 unwritable = $"ADOPT_NOT_STORABLE: ownership of resource_type={resourceType} cannot be stored by the writer: the family has no native per-object field for the etch ownership key (only text, fill, region, keepout and dimension do); change the resource or leave it observe";
             string? code = null;
             if (unwritable is null && SetsUnreadableActiveLayer(after))
                 (code, unwritable) = ("PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ActiveLayerUnreadable);
+            if (unwritable is null && RemovedLayerInUse(before, after) is string inUse)
+                (code, unwritable) = ("LAYER_IN_USE", inUse);
+            if (unwritable is null && RemovedPlane(before, after) is string plane)
+                (code, unwritable) = ("LAYER_REMOVE_PLANE_UNSUPPORTED", plane);
             if (!promoted || !approved || unwritable is not null)
             {
                 var blocker = operation.DeepClone().AsObject();
@@ -168,6 +174,10 @@ public static class DesignPlanCore
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray();
         if (blockerCodes.Length > 0)
             summary["blocker_codes"] = new JsonArray(blockerCodes);
+        // STACK-APPLY8: warning codes (LAYER_REMOVE_DROPS_PLANE_CONNECTIONS); absent without warnings, so plans keep their hashes.
+        if (warnings.Count > 0)
+            summary["warning_codes"] = new JsonArray(warnings.Select(row => row?["code"]?.GetValue<string>() ?? "")
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
         var plan = new JsonObject
         {
             ["schema"] = PlanSchema,
@@ -184,6 +194,8 @@ public static class DesignPlanCore
             ["approvals"] = approvals,
             ["summary"] = summary
         };
+        if (warnings.Count > 0)
+            plan["warnings"] = warnings;
         if (state is not null)
             plan["state"] = ProjectStateCore.PlanSection(state, imported, importState);
         plan["content_hash"] = DesignMerkle.QualifiedHash(plan);
@@ -383,6 +395,99 @@ public static class DesignPlanCore
         after["resource_type"]?.GetValue<string>() == "layer-set"
         && after["spec"] is JsonObject spec && spec.ContainsKey("active_layer_id");
 
+    /// <summary>A layer-stack plan that removes a layer the pull saw native objects on (altium.properties.layer_users,
+    /// H215) is blocked at plan time (twin of design_plan._removed_layer_in_use); apply re-checks the live board and
+    /// refuses with the same message (StackupTopologyPlan.InUseMessage).</summary>
+    internal static string? RemovedLayerInUse(JsonObject? before, JsonObject after)
+    {
+        if (before is null || after["resource_type"]?.GetValue<string>() != "layer-stack")
+            return null;
+        var kept = (after["spec"]?["layers"] as JsonArray ?? []).Select(row => row?["layer_id"]?.GetValue<int>()).ToHashSet();
+        foreach (var row in before["spec"]?["layers"] as JsonArray ?? [])
+        {
+            var id = row?["layer_id"]?.GetValue<int>() ?? 0;
+            var found = (before["altium"]?["properties"]?["layer_users"]?[id.ToString(System.Globalization.CultureInfo.InvariantCulture)] as JsonArray ?? [])
+                .Select(value => value?.GetValue<string>() ?? "").Order(StringComparer.Ordinal).ToArray();
+            if (!kept.Contains(id) && found.Length > 0)
+                return InUseMessage(row?["name"]?.GetValue<string>() ?? "", id, found);
+        }
+        return null;
+    }
+
+    /// <summary>STACK-REFUSE1 (ruling main 14:46, twin of design_plan._removed_plane): a layer-stack plan that removes an
+    /// internal-plane layer is blocked; the removal did not survive save + reopen live, so apply refuses the same way
+    /// (StackupTopologyPlan.Plan, same message).</summary>
+    internal static string? RemovedPlane(JsonObject? before, JsonObject after)
+    {
+        if (before is null || after["resource_type"]?.GetValue<string>() != "layer-stack")
+            return null;
+        var kept = (after["spec"]?["layers"] as JsonArray ?? []).Select(row => row?["layer_id"]?.GetValue<int>()).ToHashSet();
+        foreach (var row in before["spec"]?["layers"] as JsonArray ?? [])
+        {
+            var id = row?["layer_id"]?.GetValue<int>() ?? 0;
+            if (!kept.Contains(id) && row?["role"] is JsonValue role && role.GetValueKind() == System.Text.Json.JsonValueKind.String
+                && role.GetValue<string>() == "internal-plane")
+                return PlaneUnsupportedMessage(row?["name"]?.GetValue<string>() ?? "", id);
+        }
+        return null;
+    }
+
+    /// <summary>The LAYER_REMOVE_PLANE_UNSUPPORTED message; StackupTopologyPlan and design_plan.py word it the same.</summary>
+    private static string PlaneUnsupportedMessage(string name, int id)
+        => $"Removing internal plane layer {name} (layer_id {id}) is not supported through the API: Altium restores the plane on save + reopen; remove the layer in Altium's Layer Stack Manager.";
+
+    /// <summary>STACK-APPLY8 (ruling main 14:01, twin of design_plan._layer_removals): a layer-stack operation that
+    /// removes a plane the pull saw split planes on (altium.properties.layer_removal) lists them on the operation
+    /// (layer_removals: count + nets; apply deletes them with the layer), and nets whose vias/pads lose their plane
+    /// connection become a LAYER_REMOVE_DROPS_PLANE_CONNECTIONS warning (not a blocker: the caller decides).</summary>
+    internal static void LayerRemovals(string address, JsonObject? before, JsonObject after, JsonObject operation, JsonArray warnings)
+    {
+        if (before is null || after["resource_type"]?.GetValue<string>() != "layer-stack"
+            || before["altium"]?["properties"]?["layer_removal"] is not JsonObject evidence)
+            return;
+        var kept = (after["spec"]?["layers"] as JsonArray ?? []).Select(row => row?["layer_id"]?.GetValue<int>()).ToHashSet();
+        var removals = new JsonArray();
+        foreach (var row in before["spec"]?["layers"] as JsonArray ?? [])
+        {
+            var id = row?["layer_id"]?.GetValue<int>() ?? 0;
+            if (kept.Contains(id) || evidence[id.ToString(System.Globalization.CultureInfo.InvariantCulture)] is not JsonObject removal)
+                continue;
+            var name = row?["name"]?.GetValue<string>() ?? "";
+            var nets = (removal["split_planes"] as JsonArray ?? []).Select(plane => plane?["net"]?.GetValue<string>() ?? "").Order(StringComparer.Ordinal).ToArray();
+            removals.Add(new JsonObject
+            {
+                ["layer_id"] = id,
+                ["name"] = name,
+                ["split_plane_count"] = nets.Length,
+                ["split_plane_nets"] = new JsonArray(nets.Select(net => (JsonNode?)net).ToArray())
+            });
+            var connections = (removal["plane_connections"] as JsonArray ?? [])
+                .Select(value => (Net: value?["net"]?.GetValue<string>() ?? "", Vias: value?["vias"]?.GetValue<int>() ?? 0, Pads: value?["pads"]?.GetValue<int>() ?? 0))
+                .Where(value => value.Vias + value.Pads > 0).OrderBy(value => value.Net, StringComparer.Ordinal).ToArray();
+            if (connections.Length > 0)
+                warnings.Add(new JsonObject
+                {
+                    ["code"] = "LAYER_REMOVE_DROPS_PLANE_CONNECTIONS",
+                    ["address"] = address,
+                    ["layer_id"] = id,
+                    ["name"] = name,
+                    ["nets"] = new JsonArray(connections.Select(value => (JsonNode?)new JsonObject { ["net"] = value.Net, ["vias"] = value.Vias, ["pads"] = value.Pads }).ToArray()),
+                    ["message"] = DropsConnectionsMessage(name, id, connections)
+                });
+        }
+        if (removals.Count > 0)
+            operation["layer_removals"] = removals;
+    }
+
+    private static string DropsConnectionsMessage(string name, int id, IEnumerable<(string Net, int Vias, int Pads)> nets)
+    {
+        var rows = nets.ToArray();
+        return $"Removing layer {name} (layer_id {id}) drops the plane connection of {rows.Length} net(s): {string.Join(", ", rows.Select(row => $"{row.Net} ({row.Vias} via(s), {row.Pads} pad(s))"))}.";
+    }
+
+    private static string InUseMessage(string name, int id, string[] users)
+        => $"Layer {name} (layer_id {id}) is used by {users.Length} native object(s): {string.Join(", ", users)}; delete or move them first.";
+
     /// <summary>A change no native setter can make, refused at plan time. Altium 26.12 keeps a dielectric's loss tangent
     /// at its old value after IPCB_DielectricLayer.SetState_DielectricLossTangent (read back in memory before the save),
     /// so a desired loss_tangent_ppb that differs from the observed one can never converge.</summary>
@@ -443,6 +548,12 @@ public static class DesignPlanCore
         // Free text/fill/region (C04) too; their net is readback only (altium.properties.net_name, never written).
         if (after["resource_type"]?.GetValue<string>() is "dimension" or "text" or "fill" or "region")
             ignored.Add("/altium/properties");
+        // A layer stack's layer_users (H215) is the pull's census of objects on each layer: readback, never written.
+        if (after["resource_type"]?.GetValue<string>() == "layer-stack")
+        {
+            ignored.Add("/altium/properties/layer_users");
+            ignored.Add("/altium/properties/layer_removal");
+        }
         // A component IR written before primitive_lock existed omits it: the writer keeps the board's primitive lock, so the
         // omitted field is no change (the Python twin design_plan agrees). /spec/locked is the position lock.
         if (after["resource_type"]?.GetValue<string>() == "component" && after["spec"]?["primitive_lock"] is null)

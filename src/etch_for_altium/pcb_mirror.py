@@ -473,9 +473,19 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         }))
 
     layer_rows = []
+    layer_users: dict[str, list[str]] = {}
+    layer_removal: dict[str, dict[str, Any]] = {}
     for source in sorted(snapshot.get("layers", []), key=lambda row: row.get("index", 2**31 - 1)):
         layer = deepcopy(source)
         plane_net_name = layer.pop("plane_net_name", "") or ""
+        # H215: the objects that keep this layer in use are evidence on the stack resource, not a layer field.
+        users = layer.pop("users", None) or []
+        if users:
+            layer_users[str(layer["layer_id"])] = sorted(set(users))
+        # STACK-APPLY8: what removing this plane drops (split planes, plane connections) is evidence too.
+        removal = layer.pop("removal", None)
+        if isinstance(removal, dict):
+            layer_removal[str(layer["layer_id"])] = deepcopy(removal)
         # Compatibility for pre-M7 evidence snapshots. New native snapshots
         # already carry integer nm/ppm/ppb fields and take this branch only as
         # a deterministic migration input, never as apply-capable evidence.
@@ -505,6 +515,8 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         "stack_region_count": 1,
         "mechanical_roles": "explicit-layer-profile-required",
         "plane_binding": "stable net address; native name is correlation-only",
+        **({"layer_users": layer_users} if layer_users else {}),
+        **({"layer_removal": layer_removal} if layer_removal else {}),
     }))
 
     for profile in sorted(snapshot.get("via_profiles", []), key=lambda row: row.get("name", "").lower()):
