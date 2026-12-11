@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch design compile` emits apply-ready board files next to the library bundles: `<board>.book.json` (sheet
+  book from `Board.sheets()`, `Sheet.sheet_symbol`), `<board>.board.json` (board setup; rule scopes in Altium's
+  stored mil form), `<board>.mcad.json` (outline + holes for `etch mcad import`), `<board>.pairs.json`
+  (`pcb.diff_pairs` params) and `<board>.planes.json` (`pcb.planes.apply` internal planes). New codes
+  `SHEETS_INVALID`, `SHEET_DUPLICATE`, `SHEET_UNKNOWN`, `SHEET_MISSING`, `MCAD_OUTLINE_KIND`.
 - Matched Lengths rules: `pcb.rules.apply` accepts `tolerance` with units (or `tolerance_nm`) and the lengthener
   `style` by name (`90`, `45`, `mitered-90`, `round`); readback/export return the style name, re-appliable as a noop.
   `pcb.routing.quality` rules add a `matched_length` table from Altium's native routed length. New codes

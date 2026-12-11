@@ -171,6 +171,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `MATCHED_LENGTH_STYLE_UNKNOWN` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `MATCHED_LENGTH_TOLERANCE_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `MBA_EXPORT_FORMAT_DIALOG_BOUND` | no | none: Altium writes this format only through its save dialog; use format step or parasolid |
+| `MCAD_OUTLINE_KIND` | no | none: only a polygon board outline is emitted to <board>.mcad.json; declare the outline as a polygon |
 | `MEMORY_BUDGET_EXCEEDED_DURING_APPLY` | no | none: Altium's private memory passed the lifecycle hard cap during the apply and every candidate file was restored (details.journal_path); restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `MEMORY_RESTART_REQUIRED` | no | none: Altium's private memory stayed over the lifecycle hard cap after the previous job; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `MODULE_BUILT_TWICE` | no | none: an internal or integrity fault; report it with the job id |
@@ -261,6 +262,10 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SCH_X_JOIN` | no | none: four or more wire arms would meet; draw two offset T joins |
 | `SCRIPT_RUNTIME_ERROR` | no | none: the script raised a run-time error after it started (Altium's Error message was acknowledged with OK); read details.receipt_path (documents = partial side effects), fix the script, then re-plan and re-approve |
 | `SELECT_DESIGNATOR_AMBIGUOUS` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `SHEETS_INVALID` | no | none: Board.sheets() must return a list of Sheet objects; fix the design source |
+| `SHEET_DUPLICATE` | no | none: a hierarchy sheet is drawn by two Sheet objects; keep one Sheet per module |
+| `SHEET_MISSING` | no | none: hierarchy sheets have no Sheet in Board.sheets(); add one Sheet per module listed |
+| `SHEET_UNKNOWN` | no | none: a Sheet or sheet symbol names a module that is not a hierarchy sheet; use the names in the message |
 | `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `SWAP_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `SWAP_OPTIMIZER_CONFIGURATION_DIALOG` | no | none: Altium opened its pin-swap configuration dialog; etch cancelled it and rolled the run back; configure swap information first |

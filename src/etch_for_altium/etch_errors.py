@@ -126,6 +126,14 @@ CODES: dict[str, Entry] = {
     "HEADER_ITEM_INVALID": (False, None, "a header item has the wrong type or shape; see the message for the expected form"),
     "HEADER_RULE_KIND_UNKNOWN": (False, None, "the rule kind is not an etch rule kind; use one named in the message"),
     "DESIGN_IR_STALE": (False, None, "the IR file differs from the compiled source; rerun etch design compile without --check"),
+    # etch design compile emit (DESIGN-EMIT1): <board>.book.json from Board.sheets(), <board>.mcad.json
+    "SHEETS_INVALID": (False, None, "Board.sheets() must return a list of Sheet objects; fix the design source"),
+    "SHEET_DUPLICATE": (False, None, "a hierarchy sheet is drawn by two Sheet objects; keep one Sheet per module"),
+    "SHEET_UNKNOWN": (False, None, "a Sheet or sheet symbol names a module that is not a hierarchy sheet; use the "
+                      "names in the message"),
+    "SHEET_MISSING": (False, None, "hierarchy sheets have no Sheet in Board.sheets(); add one Sheet per module listed"),
+    "MCAD_OUTLINE_KIND": (False, None, "only a polygon board outline is emitted to <board>.mcad.json; declare the "
+                          "outline as a polygon"),
     # etch_for_altium.design.schematic (SCH-TOOLS2: Q1 pins, G2 wire, G3 attach), offline helpers
     "SCH_UNIT_UNREPRESENTABLE": (False, None, "the length is not a whole number of schematic tcoord; use mil steps"),
     "SCH_ROTATION": (False, None, "rotation/orientation must be 0, 90, 180 or 270 and mirror a bool"),
