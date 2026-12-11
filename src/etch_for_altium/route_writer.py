@@ -98,11 +98,53 @@ def dependent_copper(before_routes: Iterable[dict[str, Any]], after_routes: Iter
     return carried
 
 
+def declared_copper(observed_routes: Iterable[dict[str, Any]], declared_routes: Iterable[dict[str, Any]],
+                    moved_nets: Iterable[str]) -> list[dict[str, Any]]:
+    """Desired managed route resources from the copper a placement file declares with its moves (H256/H258: one
+    change set, one apply; no churn pull between move and apply).
+
+    Only declared addresses are considered: undeclared copper is left as observed (a place without declared copper
+    keeps today's behaviour, any re-cut is reported by churn). A declared row is ``{address: pcb/route/<net>,
+    segments: [...]}``; it replaces the observed segments of that route (a net without observed copper gets a new
+    route). A declared route that equals the observed one is not carried. A changed route on a net no moved pad
+    touches raises ROUTE_CHANGE_UNRELATED; a malformed row raises ROUTE_DECLARED_INVALID."""
+    nets = set(moved_nets)
+    observed = _by_address(observed_routes)
+    carried, unrelated, seen = [], [], set()
+    for declared in declared_routes:
+        address = declared.get("address") if isinstance(declared, dict) else None
+        segments = declared.get("segments") if isinstance(declared, dict) else None
+        if not isinstance(address, str) or not address.startswith("pcb/route/") or not isinstance(segments, list) \
+                or address in seen:
+            raise RouteWriteError("ROUTE_DECLARED_INVALID",
+                                  f"declared route needs a unique pcb/route/* address and a segments list: {address!r}")
+        seen.add(address)
+        for segment in segments:
+            if not isinstance(segment, dict):
+                raise RouteWriteError("ROUTE_DECLARED_INVALID", f"{address}: segments must be objects")
+            segment_key(segment)
+        was = observed.get(address)
+        target = {**deepcopy(was or {"schema": ROUTE_SCHEMA, "address": address}), "segments": deepcopy(segments)}
+        if not changes(was, target):
+            continue
+        if "pcb/net/" + address.removeprefix("pcb/route/") not in nets:
+            unrelated.append(address)
+            continue
+        target["ownership"] = "managed"
+        carried.append(target)
+    if unrelated:
+        raise RouteWriteError("ROUTE_CHANGE_UNRELATED", "route changed on a net no moved pad touches: " + ", ".join(sorted(unrelated)))
+    return sorted(carried, key=lambda row: row["address"])
+
+
 def carry(desired: dict[str, Any], routes: Iterable[dict[str, Any]]) -> dict[str, Any]:
-    """Put carried route resources into a desired bundle input (collections.routes), replacing same addresses."""
+    """Put carried route resources into a desired input, replacing same addresses. Accepts a bundle input
+    (``{"collections": {"routes": [...]}}``) or board place's flat collections map (``{"routes": [...], ...}``) and
+    returns the same form."""
     out = deepcopy(desired)
-    rows = {r["address"]: r for r in out.setdefault("collections", {}).get("routes", [])}
+    target = out.setdefault("collections", {}) if "collections" in out or not out else out
+    rows = {r["address"]: r for r in target.get("routes", [])}
     for route in routes:
         rows[route["address"]] = deepcopy(route)
-    out["collections"]["routes"] = [rows[a] for a in sorted(rows)]
+    target["routes"] = [rows[a] for a in sorted(rows)]
     return out

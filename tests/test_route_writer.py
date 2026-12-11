@@ -107,3 +107,46 @@ def test_the_csharp_planner_gives_the_same_route_operation_and_member_order(tmp_
     assert len(op["route_delta"]["add_members"]) == 3 and len(op["route_delta"]["remove_members"]) == 2
     assert pick(csharp) == pick(python)
     assert json.dumps(pick(csharp)) == json.dumps(pick(python))  # member order, not only set equality
+
+
+# ROUTEW1D (ruling Flag 3): board place takes the dependent copper from the placement file (declared), not a pull.
+def test_declared_copper_replaces_only_declared_moved_net_routes():
+    observed = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0])), route("n-vcc", seg("v1", [0, 5], [9, 5], "n-vcc"))]
+    declared = [{"address": ROUTE, "segments": [seg("s1", [0, 0], [1_200_000, 0])]},
+                {"address": "pcb/route/n-sig", "segments": [seg("x1", [0, 9], [5, 9], "n-sig")]}]
+    carried = route_writer.declared_copper(observed, declared, {"pcb/net/n-gnd", "pcb/net/n-sig"})
+    assert [r["address"] for r in carried] == [ROUTE, "pcb/route/n-sig"]
+    assert all(r["ownership"] == "managed" for r in carried)
+    assert carried[0]["connection_address"] == "pcb/connection/n-gnd"  # observed fields kept, segments replaced
+    assert carried[1]["schema"] == route_writer.ROUTE_SCHEMA  # a net without observed copper gets a new route
+    assert route_writer.declared_copper(observed, [{"address": ROUTE, "segments": observed[0]["segments"]}],
+                                        {"pcb/net/n-gnd"}) == []  # unchanged copper is not carried
+
+
+@pytest.mark.parametrize("declared, code", [
+    ([{"address": "pcb/route/n-vcc", "segments": [seg("v1", [0, 5], [19, 5], "n-vcc")]}], "ROUTE_CHANGE_UNRELATED"),
+    ([{"address": "pcb/net/n-gnd", "segments": []}], "ROUTE_DECLARED_INVALID"),
+    ([{"address": ROUTE}], "ROUTE_DECLARED_INVALID"),
+    ([{"address": ROUTE, "segments": []}, {"address": ROUTE, "segments": []}], "ROUTE_DECLARED_INVALID"),
+    ([{"address": ROUTE, "segments": [{"kind": "pad"}]}], "ROUTE_SEGMENT_KIND_INVALID"),
+])
+def test_declared_copper_refusals(declared, code):
+    observed = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0])), route("n-vcc", seg("v1", [0, 5], [9, 5], "n-vcc"))]
+    with pytest.raises(route_writer.RouteWriteError) as refused:
+        route_writer.declared_copper(observed, declared, {"pcb/net/n-gnd"})
+    assert refused.value.code == code
+
+
+def test_carry_accepts_board_place_flat_collections(tmp_path: Path):
+    before = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0])), route("n-vcc", seg("v1", [0, 5], [9, 5], "n-vcc"))]
+    source = project(_snapshot(None))["bundle_input"]
+    source["collections"]["routes"] = before
+    flat = route_writer.carry(source["collections"], route_writer.declared_copper(
+        before, [{"address": ROUTE, "segments": [seg("s1", [0, 0], [1_200_000, 0])]}], {"pcb/net/n-gnd"}))
+    assert "collections" not in flat and [r["ownership"] for r in flat["routes"]] == ["managed", "observe"]
+    assert route_writer.carry({"collections": {"routes": before}}, [])["collections"]["routes"] == before
+    build_bundle(source, tmp_path / "observed")
+    build_bundle({**source, "collections": flat}, tmp_path / "desired")
+    request = approval_request(build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION))
+    result = build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION, request["approvals"])
+    assert [op["address"] for op in result["operations"]] == [ROUTE] and result["blockers"] == []
