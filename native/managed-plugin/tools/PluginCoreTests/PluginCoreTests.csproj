@@ -25,6 +25,7 @@
     <Compile Include="..\..\src\Etch.Plugin\ProjectReopenSet.cs" Link="ProjectReopenSet.cs" />
     <Compile Include="..\..\src\Etch.Plugin\SchematicConstraintPlan.cs" Link="SchematicConstraintPlan.cs" />
     <Compile Include="..\..\src\Etch.Plugin\RuleLayerWidthPlan.cs" Link="RuleLayerWidthPlan.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\StackupTopologyPlan.cs" Link="StackupTopologyPlan.cs" />
     <Compile Include="..\..\src\Etch.Plugin\HarnessTypeLabelPlan.cs" Link="HarnessTypeLabelPlan.cs" />
   </ItemGroup>
   <Import Project="..\..\src\BuildIdentity.targets" />
