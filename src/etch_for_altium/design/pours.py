@@ -160,10 +160,9 @@ def compile_pours(board: Any, ir: dict[str, Any], where: Callable[[Any], str]) -
     header = ir.get("header") or {}
     outline = (header.get("outline") or {}).get("vertices_nm")
     outline = [[_snap(x), _snap(y)] for x, y in outline] if outline else None
-    nets = {n.get("name") for n in ir.get("nets", []) if isinstance(n, dict)}
+    nets = {r["net"] for r in ir.get("netlist", []) if isinstance(r, dict) and r.get("net")}
     layers = (header.get("stackup") or {}).get("layers")
-    signal = {L["name"] for L in layers or [] if L.get("kind", "copper") == "copper" and "thickness_nm" in L
-              and not L.get("plane_net")} if layers else None
+    signal = {L["name"] for L in layers if L.get("role") == "signal"} if layers else None
     findings: list[dict[str, Any]] = []
 
     def find(code: str, msg: str, site: Any) -> None:
