@@ -180,6 +180,10 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `pcb.rules.apply` (and `etch board apply`) accepts and writes rule `priority` instead of refusing it with
+  `UNKNOWN_FIELD`: the rules of a kind are re-added in the requested order, the stored order is read back after
+  save/reopen (`RULE_PRIORITY_READBACK_MISMATCH`), bad priorities are `RULE_PRIORITY_INVALID`; a priority change alone
+  is a planned rule change, a file without `priority` keeps the board order (RULE-PRIORITY1).
 - `etch mcad import` (and MCP `etch_mcad` mode=import) takes a host `.PrjPcb` (`C:\...`) like `etch board`
   instead of failing with FileNotFoundError: the project is used in place (no staging, no pull back),
   `--pcb` is project-relative or a host path, else the one PcbDoc the project lists (MCAD-HOSTPATH1).

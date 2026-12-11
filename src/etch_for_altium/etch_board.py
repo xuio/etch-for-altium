@@ -263,6 +263,14 @@ def same(a, b, key: str = "") -> bool:
     return a == b
 
 
+def _unranked(current: dict | None, desired: dict) -> dict | None:
+    """The board row compared with a desired rule: without ``priority`` when the file gives none (the rule keeps
+    its board priority), so only a stated priority plans a change."""
+    if current is None or "priority" in desired:
+        return current
+    return {key: value for key, value in current.items() if key != "priority"}
+
+
 def _profile(row: dict) -> dict:
     return {key: value for key, value in row.items() if key != "uniform" and value is not None}
 
@@ -280,7 +288,7 @@ def plan(current: dict, desired: dict) -> dict:
                              "give their layer_kind, eV6_MidLayerN or eV6_InternalPlaneN)")
         changes["stackup"] = desired["stackup"]
     old_rules, new_rules = _by(current.get("rules") or []), _by(desired.get("rules") or [])
-    write = [rule for name, rule in new_rules.items() if not same(old_rules.get(name), rule)]
+    write = [rule for name, rule in new_rules.items() if not same(_unranked(old_rules.get(name), rule), rule)]
     remove = sorted(set(old_rules) - set(new_rules))
     if write or remove:
         changes["rules"] = {"write": write, "remove": remove}

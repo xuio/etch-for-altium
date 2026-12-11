@@ -797,9 +797,11 @@ native creation covers schematic harness connectivity and graphics.
   ```
 
   Apply compares section by section (allowing the native 2.54 nm grid)
-  and calls only the writers whose section changed. Edited rules are updated in place and keep
-  their priority; a new rule lands at the top priority of its kind (Altium exposes no rule priority
-  setter), so check overlapping scopes after adding one. Rules missing from the file are removed,
+  and calls only the writers whose section changed. A rule's `priority` (1 = highest within its
+  kind) is written and read back: the writer re-adds the rules of that kind in the requested order
+  (Altium exposes no priority setter) and compares the stored order after save/reopen. A rule
+  without `priority` keeps its place (a new one lands at the top of its kind), so give priorities
+  when scopes overlap (an InRegion rule must outrank the board-wide one). Rules missing from the file are removed,
   classes and impedance profiles are only upserted; at the board's layer count the stackup names
   must match, a different row count adds/removes unused mid and plane layers (new rows give
   `layer_kind`; a used layer is refused with `LAYER_IN_USE`). Rule kinds the writer cannot author are

@@ -227,6 +227,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTE_UNSOLVABLE` | no | none: no same-layer path around the named obstacle; the resolver adds no vias or layers: add a waypoint or a via, or move parts |
 | `RULES_EXPORT_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `RULES_FILE_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `RULE_PRIORITY_INVALID` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `RULE_PRIORITY_READBACK_MISMATCH` | no | none: After save/reopen the stored priority order of a rule kind differs from the request; details give expected, actual and stored_order |
 | `RULE_SCOPE_BOARD_UNIT_UNKNOWN` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `RULE_SCOPE_INVALID` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `RULE_SCOPE_LENGTH_SYNTAX` | no | `etch_describe name={name}` / `etch describe {name}` |

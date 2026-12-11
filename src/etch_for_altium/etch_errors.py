@@ -175,6 +175,11 @@ CODES: dict[str, Entry] = {
     # B22-GUARD: a warning in pcb.rules.apply replies (warnings[]), never raised as an error
     "RULE_SCOPE_NOT_DRC_PROVEN": (False, None, "warning only: the scope is multi-term or uses InRegion; prove it with "
                                   "a DRC count on a copy (SCOPE-DRC)"),
+    # RULE-PRIORITY1: pcb.rules.apply priorities (1 = highest, per kind; AD26 has no priority setter, the writer re-adds)
+    "RULE_PRIORITY_INVALID": (False, "describe", "A rule priority is outside 1..rules of its kind, repeated, or names "
+                              "an unknown rule; give distinct priorities within the kind"),
+    "RULE_PRIORITY_READBACK_MISMATCH": (False, None, "After save/reopen the stored priority order of a rule kind differs "
+                                        "from the request; details give expected, actual and stored_order"),
     # B19: a .RUL rule kind missing from the one kind table; details.kinds lists the kinds
     "RULES_FILE_KIND_UNQUALIFIED": (False, None, _INSPECT),
     "RULES_EXPORT_KIND_UNQUALIFIED": (False, None, _INSPECT),
