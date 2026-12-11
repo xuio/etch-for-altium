@@ -379,8 +379,8 @@ def test_pour_write1d_bridge_host_reads_the_project_state_file(tmp_path, monkeyp
     project_state.write(project / ".etch" / "state.json", state)
     if mode == "local":
         host = etch_board_place.BridgeHost(RecordingBridge(), SimpleNamespace(mode=mode, state_dir=str(tmp_path / "s")))
-        assert host.owned(str(project / "B.PcbDoc")) == {"pcb/polygon/a"}
-        assert host.owned(str(tmp_path / "none" / "B.PcbDoc")) == set()
+        assert set(host.owned(str(project / "B.PcbDoc"))) == {"pcb/polygon/a"}
+        assert set(host.owned(str(tmp_path / "none" / "B.PcbDoc"))) == set()
         return
     asked = []
     class Stager:
@@ -396,6 +396,6 @@ def test_pour_write1d_bridge_host_reads_the_project_state_file(tmp_path, monkeyp
     monkeypatch.setattr(etch_daily, "_is_local", lambda settings: False)
     host = etch_board_place.BridgeHost(Bridge(), SimpleNamespace(mode=mode, state_dir=str(tmp_path / "s")),
                                        native_project="C:\\P\\B.PrjPcb")
-    assert host.owned("C:\\P\\sub\\B.PcbDoc") == {"pcb/polygon/a"} and asked == ["C:\\P\\.etch\\state.json"]
+    assert set(host.owned("C:\\P\\sub\\B.PcbDoc")) == {"pcb/polygon/a"} and asked == ["C:\\P\\.etch\\state.json"]
     missing = etch_board_place.BridgeHost(Bridge(), SimpleNamespace(mode=mode, state_dir=str(tmp_path / "s")))
-    assert missing.owned("D:\\X\\B.PcbDoc") == set()
+    assert missing.owned("D:\\X\\B.PcbDoc") == {}

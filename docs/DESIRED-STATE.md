@@ -59,6 +59,14 @@ overrides the location.
   file untouched, and the writer no longer stamps them on new pours. The CLI
   host reads `<project dir>/.etch/state.json` on the host (downloaded by hash in
   remote mode) to know which pours it owns.
+  A pulled pour binds its state row through one step (`bind_polygons`,
+  POUR-WRITE1G/1H): by fingerprint (net + layer + outline; equal ones pair up
+  in pour order) first, then by address, and no pour is bound twice. Plan,
+  ownership, removal and the post-apply row update all use that binding, so a
+  rerun after an apply plans nothing, dropping one pour from the source
+  removes only that pour and its row, a pour renamed on the board stays owned,
+  and an outline change refreshes the row's fingerprint in place. A pour
+  renamed in the source is a new address: create + remove (no `moved` yet).
 - Other kinds (classes, differential pairs, via-profile templates) keep their
   markers for now.
 

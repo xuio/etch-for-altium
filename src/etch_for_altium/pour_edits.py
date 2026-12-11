@@ -53,6 +53,14 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
     rows = dict(owned) if isinstance(owned, Mapping) else {a: {"address": a, "resource_type": "polygon"} for a in owned}
     held = project_state.bind_polygons({row["address"]: row for row in polygons}, rows)  # pulled -> row address
     holder = {row_address: address for address, row_address in held.items()}
+    declared_addresses = {item["address"] for item in declared.get("polygons", [])}
+
+    def mine(address: str, item_address: str) -> bool:
+        """Free, held by this item's row, or held by a row at its own pulled address that no declared item
+        names (an owned-address set or a pre-1G row): never another declared item's pour."""
+        row_address = held.get(address)
+        return row_address is None or row_address == item_address or (row_address == address and row_address not in declared_addresses)
+
     created, updated, unchanged, adopted, order = [], [], [], [], []
     for item in declared.get("polygons", []):
         spec = item["spec"]
@@ -65,11 +73,11 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
         want = {"name": spec["name"], "layer_id": layer["layer_id"], "layer_name": layer["name"], "net_address": net,
                 "boundary": copy.deepcopy(spec["boundary"]), "enabled": spec["enabled"], "locked": spec["locked"]}
         row = by_address.get(holder.get(item["address"], item["address"]))
-        if row is not None and held.get(row["address"], item["address"]) != item["address"]:
+        if row is not None and not mine(row["address"], item["address"]):
             row = None  # that pulled polygon is another row's pour
         if row is None:
             named = [r for r in pulled if str(r["spec"].get("name", "")).lower() == spec["name"].lower()
-                     and held.get(r["address"], item["address"]) == item["address"]]
+                     and mine(r["address"], item["address"])]
             if len(named) > 1:
                 raise PourBindError("POUR_AMBIGUOUS", f"pour {spec['name']!r} names {len(named)} polygons on the pulled board")
             row = named[0] if named else None

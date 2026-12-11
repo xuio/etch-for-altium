@@ -211,6 +211,12 @@ def _doc2(margin_a: int = MM) -> dict:
     return pours_document({"board": "B", "pours": [pour("GND_TA", 0, 20 * MM, 1, margin_a), pour("GND_TB", 20 * MM, 40 * MM, 2)]})
 
 
+def _hand_after(name: str, key: str) -> dict:
+    """A hand pour as the board holds it after an apply: behind the declared pours (pour index 3), not sharing
+    GND_TB's index 2 (two pours at one index is no board an apply leaves)."""
+    return {**_hand(name, key), "pour_settings": {"pour_index": 3}}
+
+
 def _only(doc: dict, name: str) -> dict:
     return {**doc, "polygons": [p for p in doc["polygons"] if p["spec"]["name"] == name],
             "polygon_manager": {**doc["polygon_manager"], "order": [pour_address(name)]}}
@@ -255,7 +261,7 @@ def _plan_both(tmp: Path, desired, observed, state: dict) -> dict:
 def test_pour_write1g_rerun_after_apply_binds_rows_by_fingerprint_and_plans_nothing(twin: Twin, tmp_path: Path):
     from etch_for_altium import project_state
     doc = _doc2()
-    observed = _pull(twin, _no_stamp(doc) + [_hand("HAND", "hand")])
+    observed = _pull(twin, _no_stamp(doc) + [_hand_after("HAND", "hand")])
     state = _state_after_create(twin, observed)
     _, summary = bind_pours(twin.collections(observed), doc, owned=project_state.rows(state, "polygon"))
     assert summary["status"] == "no-change" and summary["adopted"] == summary["removed"] == summary["created"] == []
@@ -275,7 +281,7 @@ def StateTwin_index(root) -> dict:
 def test_pour_write1g_drop_one_removes_only_that_pour_and_its_row(twin: Twin, tmp_path: Path):
     from etch_for_altium import project_state
     doc = _doc2()
-    observed = _pull(twin, _no_stamp(doc) + [_hand("HAND", "hand")])
+    observed = _pull(twin, _no_stamp(doc) + [_hand_after("HAND", "hand")])
     state = _state_after_create(twin, observed)
     tb, hand = _pulled_address(twin, observed, "GND_TB"), _pulled_address(twin, observed, "HAND")
     owned = project_state.rows(state, "polygon")
@@ -286,7 +292,7 @@ def test_pour_write1g_drop_one_removes_only_that_pour_and_its_row(twin: Twin, tm
     desired = twin.desired(observed, edit)
     plan = _plan_both(tmp_path, desired, observed, state)
     assert [(o["address"], o["action"]) for o in plan["operations"] if o["action"] == "delete"] == [(tb, "delete")]
-    after = _pull(twin, [r for r in _no_stamp(doc) if r["name"] != "GND_TB"] + [_hand("HAND", "hand")])
+    after = _pull(twin, [r for r in _no_stamp(doc) if r["name"] != "GND_TB"] + [_hand_after("HAND", "hand")])
     written = _after_apply_both(tmp_path, state, plan, after, desired, observed)
     assert [r["address"] for r in written["resources"]] == [pour_address("GND_TA")]
     assert written["resources"][0]["fingerprint"] == next(r for r in state["resources"] if r["name"] == "GND_TA")["fingerprint"]
