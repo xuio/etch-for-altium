@@ -581,6 +581,27 @@ def _native_project(stager: etch_daily.Stager, project: str, *,
     return project, project.rsplit("\\", 1)[0], None
 
 
+def _listed_pcbdocs(project_file: Path) -> tuple[list[Path], list[Path]]:
+    """(listed, missing): the PcbDocs a local .PrjPcb lists (``DocumentPath=``, nested folders included), never a
+    sibling it does not list (BATCHA R1)."""
+    folder = project_file.parent
+    listed = [folder / rel for rel in etch_daily._project_documents(project_file) if rel.lower().endswith(".pcbdoc")]
+    return listed, [path for path in listed if not path.is_file()]
+
+
+def _require_listed_pcbdocs(project_file: Path, verb: str) -> list[Path]:
+    """The listed PcbDocs of a local project; none listed or a listed one missing is an error, never an empty pass."""
+    listed, missing = _listed_pcbdocs(project_file)
+    if not listed:
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", f"{verb}: {project_file.name} lists no PcbDoc "
+                                    "(add the board to the project or pass --pcb / pcb=[...])")
+    if missing:
+        raise etch_daily.InputError("FILE_NOT_FOUND", f"{verb}: {project_file.name} lists "
+                                    + ", ".join(path.relative_to(project_file.parent).as_posix() for path in missing)
+                                    + ", which does not exist")
+    return listed
+
+
 def check(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc: bool,
           pcbs: list[str] | None = None) -> dict:
     """Compile (ERC messages) and optionally run native batch DRC; returns a summary dict."""
@@ -618,7 +639,10 @@ def check(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc
             if local_dir is None:
                 pcbs = inferred = _project_pcbdocs(bridge, native)
             else:
-                pcbs = [etch_daily.slot_path(stager.settings, path) for path in sorted(local_dir.glob("*.PcbDoc"))]
+                listed = _require_listed_pcbdocs(Path(project).expanduser().resolve(), "etch check --drc")
+                pcbs = [etch_daily.slot_path(stager.settings, path) for path in listed]
+        if not pcbs:
+            raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch check --drc: no PcbDoc to check")
         for pcb in pcbs:
             stem = pcb.rsplit("\\", 1)[-1].rsplit(".", 1)[0]
             try:
@@ -758,10 +782,10 @@ def eco(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: 
     if pcb is None:
         if local_dir is None:
             raise ValueError("etch eco on a host project needs --pcb <host PcbDoc path>")
-        found = sorted(local_dir.glob("*.PcbDoc"))
+        found = _require_listed_pcbdocs(Path(project).expanduser().resolve(), "etch eco")
         if len(found) != 1:
-            raise ValueError(f"{local_dir} has {len(found)} PcbDoc files; pick one with --pcb NAME.PcbDoc")
-        pcb = found[0].name
+            raise ValueError(f"the project lists {len(found)} PcbDoc files; pick one with --pcb NAME.PcbDoc")
+        pcb = directory + "\\" + found[0].relative_to(local_dir).as_posix().replace("/", "\\")
     native_pcb = pcb if "\\" in pcb else f"{directory}\\{pcb}"
     stem = native.rsplit("\\", 1)[-1].rsplit(".", 1)[0]
     parent, slot = directory.rsplit("\\", 1)
@@ -1440,8 +1464,8 @@ def sync(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc:
                 + ", ".join(pulled["conflicts"]))
     # ECO before the check, so DRC sees the updated PCB. The ECO plan compiles by itself; a
     # compile failure is recorded and the check below shows the ERC messages.
-    pcbs = sorted(local.parent.glob("*.PcbDoc"))
-    if len(pcbs) == 1:
+    pcbs, missing = _listed_pcbdocs(local)
+    if len(pcbs) == 1 and not missing:
         try:
             planned = eco(bridge, stager, str(local), apply=apply_eco, log=log)
             summary["eco"] = {"differences": len(planned["operations"]), "selected": planned["selected"],
@@ -1451,7 +1475,8 @@ def sync(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc:
             summary["eco"] = {"differences": 0, "selected": 0, "blockers": 1, "applied": False,
                               "error": (error or {}).get("code") or str(exc.status)}
     else:
-        log(f"sync: ECO skipped ({len(pcbs)} PcbDoc files; run etch eco --pcb NAME)")
+        log(f"sync: ECO skipped (the project lists {len(pcbs)} PcbDoc files, {len(missing)} missing; "
+            "run etch eco --pcb NAME)")
     checked = check(bridge, stager, str(local), drc=drc)
     summary["check"] = {"passed": checked["passed"], "errors": checked["errors"], "warnings": checked["warnings"],
                         "drc": [{key: item[key] for key in ("pcb", "passed", "violations")} for item in checked["drc"]]}
@@ -1745,7 +1770,8 @@ def _copper_check(bridge: ManagedBridge, stager: etch_daily.Stager, project: Pat
                   log: Callable[[str], None]) -> dict | None:
     """Every copper layer of the board must have a Gerber (the stock template plots only four)."""
     if isinstance(project, Path):
-        pcbs = [etch_daily.slot_path(stager.settings, path) for path in sorted(project.parent.glob("*.PcbDoc"))]
+        listed, missing = _listed_pcbdocs(project)
+        pcbs = [etch_daily.slot_path(stager.settings, path) for path in listed if path not in missing]
     else:
         guess = f"{ntpath.dirname(project)}\\{_stem(project)}.PcbDoc"
         pcbs = [guess] if stager.remote_sha256(guess) else []

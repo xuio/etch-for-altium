@@ -88,6 +88,7 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `etch check --drc`, `etch eco` and `etch sync` on a local project use the PcbDoc(s) the project lists (nested folders included), never an unlisted sibling; no listed or a missing listed PcbDoc is an error, not an empty passing DRC. Copper `accepted_drc` waivers match exactly (R1 never matches R10, Python and native) and are part of the copper plan hash: a waiver added after planning makes apply refuse with PLAN_STALE (reason accepted_drc_changed).
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
   successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
   as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /

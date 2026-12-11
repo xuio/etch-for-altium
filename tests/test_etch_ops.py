@@ -411,7 +411,7 @@ def test_eco_resolves_id_prefixes_applies_that_plan_and_pulls_the_pcb_back(tmp_p
 
     project_dir = tmp_path / "board"
     project_dir.mkdir()
-    (project_dir / "Board.PrjPcb").write_text("[Design]")
+    (project_dir / "Board.PrjPcb").write_text("[Design]\n[Document1]\nDocumentPath=Board.PcbDoc\n")
     (project_dir / "Board.PcbDoc").write_bytes(b"pcb")
     ids = ["ab" * 32, "cd" * 32]
     plans = []
@@ -610,7 +610,7 @@ def test_fab_package_fails_when_copper_layers_have_no_gerber(tmp_path, monkeypat
 
     project = tmp_path / "board" / "Main.PrjPcb"
     project.parent.mkdir()
-    project.write_text("[Design]")
+    project.write_text("[Design]\n[Document1]\nDocumentPath=Main.PcbDoc\n")
     (project.parent / "Main.PcbDoc").write_bytes(b"pcb")
     (project.parent / "Main-Fabrication.OutJob").write_text("[OutputJobFile]")
     stock = [".GTL", ".G1", ".G2", ".GBL", ".GTO", ".DRR"]       # the stock template's four copper layers
@@ -667,7 +667,7 @@ def test_sync_runs_eco_before_the_check_and_reports_what_needs_attention(tmp_pat
 
     project = tmp_path / "board" / "Main.PrjPcb"
     project.parent.mkdir()
-    project.write_text("[Design]")
+    project.write_text("[Design]\n[Document1]\nDocumentPath=Main.PcbDoc\n")
     (project.parent / "Main.PcbDoc").write_bytes(b"pcb")
     order = []
     monkeypatch.setattr(etch_ops, "eco", lambda *a, apply, log, **k: order.append(("eco", apply)) or {
@@ -689,7 +689,7 @@ def test_eco_apply_is_one_job_that_plans_from_its_own_comparison(tmp_path, monke
 
     project_dir = tmp_path / "board"
     project_dir.mkdir()
-    (project_dir / "Board.PrjPcb").write_text("[Design]")
+    (project_dir / "Board.PrjPcb").write_text("[Design]\n[Document1]\nDocumentPath=Board.PcbDoc\n")
     (project_dir / "Board.PcbDoc").write_bytes(b"pcb")
     written = {"content_hash": "sha256:now", "blockers": [], "operations": [
         {"difference_id": "ab" * 32, "kind": "eDifference_ComponentComment", "decision": "update-target",
