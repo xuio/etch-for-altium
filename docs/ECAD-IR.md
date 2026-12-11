@@ -325,3 +325,31 @@ Rule scopes in `<board>.board.json` are Altium's stored form: lengths inside `In
 `PcbRuleScopeCore.Normalize`). The IR itself keeps the suffixed text. Files appear only when the design declares
 their content (a Board without `sheets()` emits no book). Emit refusals: `SHEETS_INVALID`, `SHEET_DUPLICATE`,
 `SHEET_UNKNOWN`, `SHEET_MISSING`, `MCAD_OUTLINE_KIND`, `RULE_SCOPE_INVALID`.
+
+Inputs `etch sheets plan|apply` needs beside the book:
+
+- `--library <L.SchLib>`: the local working-copy SchLib the book's symbols come from (staged to the host).
+- `--library-hashes <libs/published/library-hashes.json>`: written by `etch pull <local L.SchLib>` (a complete
+  export only) as `{host library path: {bundle_content_hash, native_sha256, published_utc}}`, the publication
+  record of docs/SHEET-DRAWING-PLAN-SPEC.md. The key is the host path the pull staged the SchLib to, which is
+  the `library_path` `etch sheets --library <same local SchLib>` sends. The book's
+  `bindings.schlib_content_hash` must equal that `bundle_content_hash` (`<L>.observed.json` content hash), or
+  the plan refuses with `PLAN_STALE`.
+- `--template <blank .SchDoc>`: a full host path, or a plain name resolved under etch's template root
+  `C:\Etch\templates`. No etch command writes a blank sheet template yet: the template is an input the operator
+  provides (an Altium-created blank SchDoc), not an emitted file.
+- Local paths may be relative to the current folder; a relative path that does not exist here is refused
+  before upload (`file not found ... needs its absolute path`), never sent for the host to resolve.
+
+Offline book check (no Altium): the ProviderDataCli `validate-sheet-plan` verb runs the same plan core the host
+uses at plan time:
+
+```
+dotnet native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll validate-sheet-plan \
+  --plan <board>.book.json [--library-hashes libs/published/library-hashes.json --library-key <host SchLib path>] \
+  [--schlib-bundle <L>.observed.json] [--output report.json]
+```
+
+It prints `org.etch.sheet-drawing-plan-validation` (`status`, `violations[]` with `code`); 0 violations means the
+book passes the schema, geometry and (with `--library-hashes`) binding checks. It is a ProviderDataCli verb, not
+an `etch sheets` action.

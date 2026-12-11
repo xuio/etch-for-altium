@@ -160,6 +160,16 @@ which always share one version number.
 ### Fixed
 - `Sheet.sheet_symbol` refuses a sheet entry whose side is not left/right or whose io_type is not input, output, bidirectional or unspecified (`SCH_SHEET_ENTRY`, with the fix in the message). Before, top/bottom failed only on a live apply (409 `SHEET_ENTRY_SIDE_NOT_PROMOTED`) and an unknown io_type silently became 0 in Altium.
 - Sheet books from `Board.sheets()`: compile refuses a generated object id (W/L/P/PT + number) that equals a part key or sheet-symbol id case-insensitively (`SHEET_ID_COLLISION`), instead of emitting a book that validate-sheet-plan rejects with `DUPLICATE_ID`.
+- `etch pull <local .SchLib>` now writes the library publication record the spec promises:
+  `<library folder>/published/library-hashes.json` (`{host library path: {bundle_content_hash, native_sha256,
+  published_utc}}`, other entries kept; complete exports only). Pass it to `etch sheets --library-hashes` with the
+  same local SchLib as `--library`; no hand-written record needed. The background (`--background`) pull path does
+  not write it.
+- `etch sheets` (and `etch reuse apply`, `etch project complete` templates) refuse a relative local path that does
+  not exist on this machine before anything is sent (`PATH_NOT_FOUND`, hint: use an absolute path), instead of
+  letting the host resolve it against `C:\WINDOWS` and fail with `PATH_NOT_ALLOWED`. A plain template name
+  (`blank.SchDoc`) still goes to the host template root. ECAD-IR.md lists the inputs and the offline
+  `validate-sheet-plan` book check.
 - Sheet books from `Board.sheets()`: object ids (P/W/L/PT counters) are now unique across the whole book, not per page. Altium keeps object UniqueIds unique across a project, so a second page reusing `P1`/`W1` got fresh ids on save and every power port and stub wire on it failed apply readback (SCHEMATIC_READBACK_MISMATCH, BENCH1R-1G POWER page). `validate-sheet-plan` now reports DUPLICATE_ID for an id another page already uses (case-insensitive), so the offline book check catches it before apply (SHEET-PWR1).
 - `design.schematic` `Sheet.attach`: a port on an up/down pin is refused with `SCH_ATTACH` (names the sheet,
   port and pin; hint `side='left'` or `side='right'`) instead of emitting `"side": "down"`, which

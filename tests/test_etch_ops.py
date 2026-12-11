@@ -856,3 +856,102 @@ def test_sheets_allow_warning_goes_to_apply_only_never_to_plan():
     (plan_action, plan_params), (apply_action, apply_params) = bridge.calls
     assert plan_action == "schematic.sheet_book.plan" and "allowed_compile_warnings" not in plan_params
     assert apply_action == "schematic.sheet_book.apply" and apply_params["allowed_compile_warnings"] == ["eError_MultipleNamesForNet"]
+
+
+def _pull_schlib(tmp_path, monkeypatch, refreshed):
+    library = tmp_path / "lib" / "x.SchLib"
+    library.parent.mkdir(exist_ok=True)
+    library.write_bytes(b"lib")
+    etch_daily, stager, bridge = _project_stager(tmp_path, monkeypatch, {"x.SchLib": None, "x.observed.json": "b" * 64})
+    stager.bridge.refresh_library_state = lambda path, bundle_path, **options: refreshed
+    monkeypatch.setattr(stager, "_upload", lambda local, native, remote: None)
+    bridge.download_artifact = lambda native_path, sha, destination: destination.write_text(json.dumps({"assets": []})) and {}
+    result = etch_daily.pull_library(stager, library, tmp_path / "lib" / "x.observed.json")
+    return etch_daily, stager, library, result
+
+
+def test_schlib_pull_publishes_library_hashes_for_sheets_apply(tmp_path, monkeypatch):
+    # SHEET-FLOW1: the spec says library pull writes published/library-hashes.json; `etch sheets --library-hashes` reads it.
+    content = "sha256:" + "a" * 64
+    published = tmp_path / "lib" / "published" / "library-hashes.json"
+    published.parent.mkdir(parents=True)
+    published.write_text(json.dumps({"C:/other/y.SchLib": {"bundle_content_hash": "sha256:" + "c" * 64,
+                                                           "native_sha256": "d" * 64, "published_utc": "2026-01-01T00:00:00Z"}}))
+    etch_daily, stager, library, result = _pull_schlib(tmp_path, monkeypatch, {
+        "complete": True, "bundle_hash": content, "native_sha256": "E" * 64, "resource_count": 3})
+    native = etch_daily.slot_path(stager.settings, library)
+    record = json.loads(published.read_text(encoding="utf-8"))
+    assert result["library_hashes"] == str(published)
+    assert set(record) == {"C:/other/y.SchLib", native}           # other libraries' entries stay
+    entry = record[native]
+    assert entry["bundle_content_hash"] == content and entry["native_sha256"] == "e" * 64
+    assert re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", entry["published_utc"])
+    # `etch sheets --library <same local SchLib>` stages to the same host path, so the key matches the book's library_path.
+    assert etch_ops._stage_input(type("S", (), {"settings": stager.settings, "push_input": lambda self, l, n: None})(),
+                                 str(library)) == native
+
+
+def test_incomplete_pull_publishes_nothing(tmp_path, monkeypatch):
+    _etch_daily, _stager, _library, result = _pull_schlib(tmp_path, monkeypatch, {
+        "complete": False, "bundle_hash": "sha256:" + "a" * 64, "native_sha256": "e" * 64})
+    assert "library_hashes" not in result and not (tmp_path / "lib" / "published").exists()
+
+
+def test_published_record_binds_the_bench1_book_offline(tmp_path, monkeypatch):
+    root = Path(__file__).resolve().parents[1]
+    cli = root / "native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll"
+    book = root / "fixtures/sheet-book-bench1-final.json"
+    content = json.loads(book.read_text(encoding="utf-8"))["bindings"]["schlib_content_hash"]
+    etch_daily, stager, library, result = _pull_schlib(tmp_path, monkeypatch, {
+        "complete": True, "bundle_hash": content, "native_sha256": "e" * 64})
+    if not cli.exists():
+        pytest.skip("ProviderDataCli not built")
+    native = etch_daily.slot_path(stager.settings, library)
+    codes = {}
+    for name, hashes in (("bound", result["library_hashes"]), ("unpublished", None)):
+        args = ["dotnet", str(cli), "validate-sheet-plan", "--plan", str(book), "--library-key", native]
+        if hashes:
+            args += ["--library-hashes", hashes]
+        else:
+            empty = tmp_path / "empty.json"
+            empty.write_text("{}")
+            args += ["--library-hashes", str(empty)]
+        run = subprocess.run(args, check=False, text=True, capture_output=True)
+        codes[name] = sorted({v["code"] for v in json.loads(run.stdout).get("violations", [])})
+    assert "PLAN_STALE" not in codes["bound"] and "PLAN_STALE" in codes["unpublished"], codes
+
+
+@pytest.mark.parametrize("value", ["../ir2/Bench1R.book.json", "ir2/missing.json"])
+def test_sheets_refuses_a_relative_local_path_that_does_not_exist_here(tmp_path, monkeypatch, value):
+    # SHEET-FLOW1 Flag 4: a relative path sent as-is resolved on the host against C:\WINDOWS (PATH_NOT_ALLOWED).
+    from etch_for_altium import etch_daily
+
+    monkeypatch.chdir(tmp_path)
+    bridge = RecordingBridge({})
+    with pytest.raises(etch_daily.InputPathError, match="absolute path"):
+        etch_ops.sheets(bridge, NoStage(), value, project="C:\\w\\p\\Book.PrjPcb", target="Top.SchDoc",
+                        library="C:\\l\\x.SchLib", library_hashes="C:\\l\\h.json", template="C:\\l\\t.SchDoc",
+                        apply=False, log=lambda line: None)
+    assert bridge.calls == []
+
+
+def test_sheets_resolves_an_existing_relative_local_path_on_the_client(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+
+    (tmp_path / "ir2").mkdir()
+    (tmp_path / "ir2" / "book.json").write_text("{}")
+    monkeypatch.chdir(tmp_path / "ir2")
+    pushed = []
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    stager = type("S", (), {"settings": settings, "push_input": lambda self, local, native: pushed.append(local)})()
+    native = etch_ops._stage_input(stager, "../ir2/book.json")
+    assert pushed == [(tmp_path / "ir2" / "book.json").resolve()] and etch_daily.is_native_path(native)
+
+
+def test_sheets_still_sends_a_plain_template_name_to_the_host_template_root(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    bridge = RecordingBridge({"schematic.sheet_book.plan": {"plan_hash": "sha256:p", "empty": True, "plan": {"operations": [], "blockers": []}}})
+    etch_ops.sheets(bridge, NoStage(), "C:\\w\\in\\book.json", project="C:\\w\\p\\Book.PrjPcb", target="Top.SchDoc",
+                    library="C:\\l\\x.SchLib", library_hashes="C:\\l\\h.json", template="blank.SchDoc",
+                    apply=False, log=lambda line: None)
+    assert bridge.calls[0][1]["template_path"] == "blank.SchDoc"

@@ -867,10 +867,38 @@ def pull_library(stager: "Stager", local: Path, bundle_local: Path) -> dict:
     fetched = len(pending)
     for native_asset, raw, target in synced:
         stager.manifest.set(native_asset, raw, target)
-    return {"library": str(local), "host_path": native, "uploaded": staged.uploaded,
-            "bundle": str(bundle_local), "resources": result.get("resource_count"),
-            "complete": result.get("complete"), "assets": len(bundle.get("assets") or []),
-            "assets_downloaded": fetched, "asset_directory": str(asset_root)}
+    value = {"library": str(local), "host_path": native, "uploaded": staged.uploaded,
+             "bundle": str(bundle_local), "resources": result.get("resource_count"),
+             "complete": result.get("complete"), "assets": len(bundle.get("assets") or []),
+             "assets_downloaded": fetched, "asset_directory": str(asset_root)}
+    published = publish_library_hashes(local, native, result)
+    if published is not None:
+        value["library_hashes"] = str(published)
+    return value
+
+
+def publish_library_hashes(local: Path, native: str, refreshed: dict) -> Path | None:
+    """Record a complete SchLib pull in ``<library folder>/published/library-hashes.json``.
+
+    The record is the library publication a sheet book binds to (docs/SHEET-DRAWING-PLAN-SPEC.md, binding-hash
+    definition): ``{host library path: {bundle_content_hash, native_sha256, published_utc}}``. The key is the host path
+    the pull staged the library to, which is the ``library_path`` ``etch sheets --library <same local SchLib>`` sends,
+    so ``etch sheets --library-hashes <this file>`` binds without a hand-written record. Other libraries' entries stay.
+    An incomplete export (loss blockers) or a reply without both hashes publishes nothing.
+    """
+    if local.suffix.lower() != ".schlib" or refreshed.get("complete") is not True:
+        return None
+    content, native_sha = str(refreshed.get("bundle_hash") or ""), str(refreshed.get("native_sha256") or "")
+    native_sha = native_sha.removeprefix("sha256:").lower()
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", content) or not re.fullmatch(r"[0-9a-f]{64}", native_sha):
+        return None
+    target = local.parent / "published" / "library-hashes.json"
+    record = json.loads(target.read_text(encoding="utf-8-sig")) if target.is_file() else {}
+    record[native] = {"bundle_content_hash": content, "native_sha256": native_sha,
+                      "published_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return target
 
 
 def pull_sheet(stager: "Stager", local: Path, bundle_local: Path) -> dict:
