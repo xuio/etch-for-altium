@@ -286,10 +286,44 @@ def from_collections(collections: dict[str, list[dict[str, Any]]], select: Itera
 INPUT_SHAPES = "{resources: [...]}, the pull-copper reply as written ({copper: {resources}}) or a resource list"
 
 
+def stored_form(value: Any, side: str = "input") -> Any:
+    """G3: accept a design.pcb.pull reply as stored, not only the normalized one. Unwraps the spill shape of a reply
+    over 32 KiB (``result_file.local_path``, no inline ``result``), a job envelope (``result``; its ``params.select``
+    picks the nets) and a raw reply with ``copper_routes`` (normalized with :func:`pull_reply`, members kept).
+    Anything else is returned unchanged."""
+    from pathlib import Path
+    select: Any = None
+    for _ in range(4):
+        if not isinstance(value, dict):
+            return value
+        stored = value.get("result_file")
+        if "result" not in value and isinstance(stored, dict) and stored.get("local_path"):
+            path = Path(str(stored["local_path"])).expanduser()
+            try:
+                value = json.loads(path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                raise CopperInputError("COPPER_INPUT_NOT_FOUND", f"--{side}: the stored reply's result_file.local_path "
+                                       f"{path} is gone; pull again") from None
+            except ValueError as error:
+                raise CopperInputError("COPPER_INPUT_INVALID", f"--{side}: stored reply {path}: not JSON ({error})") from None
+            continue
+        if isinstance(value.get("result"), dict) and not {"resources", "copper", "copper_routes"} & set(value):
+            params = value.get("params")
+            select = params.get("select") if isinstance(params, dict) and params.get("select") else select
+            value = value["result"]
+            continue
+        if "copper_routes" in value:
+            return pull_reply(value, select, members=True)
+        return value
+    return value
+
+
 def _rows(value: Any, side: str = "input") -> list[dict[str, Any]]:
     """The resource rows of a copper input (COPPER-MAP2 B28): a bundle ``{resources}``, the ``etch pull --scope
     pcb.copper --members`` reply as written (``copper.resources``), a list or an address map. Anything else is
-    COPPER_INPUT_INVALID naming the option, never a traceback."""
+    COPPER_INPUT_INVALID naming the option, never a traceback. A stored pull reply is normalized first
+    (:func:`stored_form`)."""
+    value = stored_form(value, side)
     if isinstance(value, dict) and isinstance(value.get("copper"), dict) and "resources" in value["copper"]:
         value = value["copper"]
     elif isinstance(value, dict) and "resources" not in value and ("copper" in value or "status" in value):
@@ -489,7 +523,7 @@ MISSING_HINT = ("the nets in missing have no copper on this board (or no such ne
                 "is planned by plan-copper as an add (all its copper new); check the net name if you expected copper")
 
 
-def pull_reply(value: dict[str, Any], select: list[str], members: bool = False,
+def pull_reply(value: dict[str, Any], select: list[str] | None, members: bool = False,
                grid_nm: int = DEFAULT_GRID_NM, full: bool = False) -> dict[str, Any]:
     """Turn design.pcb.pull's raw ``copper_routes`` into normalized copper resources (summary only unless members).
 

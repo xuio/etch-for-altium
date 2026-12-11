@@ -128,6 +128,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `EXEC_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
 | `FANOUT_APPLY_NO_COPPER` | no | none: fanout apply is refused for now (live runs created no copper); place fanout copper with pcb.routing.topology.apply |
+| `FANOUT_CONTEXT_UNCOVERED` | no | none: pull pcb.routing.context with a scope covering the named area (the part's nets or a region) |
 | `FANOUT_PART_UNKNOWN` | no | none: pass a designator whose pads are in the context (pcb.routing.context) |
 | `FANOUT_PATTERN_INVALID` | no | none: pattern: auto, dogbone, alternate or via-array (via-array: exposed pad only) |
 | `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
