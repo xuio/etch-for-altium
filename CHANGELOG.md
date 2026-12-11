@@ -6,6 +6,12 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch sheets apply BOOK --links <board>.links.json [--footprint-library PCBLIB]` writes the compiled footprint
+  library links per page (schematic.component_links plan + apply, hash-bound) in the same run, also when the book has
+  no changes, and accepts the linked pages as the book baseline; `etch project complete <board>.board.json --prjpcb
+  PRJPCB [--footprint-library PCBLIB]` takes the emitted board setup, initializes the PcbDoc from `<board>.mcad.json`
+  (etch closes the outline) and adds the PcbDoc plus the links' PcbLibs as project members (DESIGN-EMIT2). docs/ECAD-IR.md "Flow from a compiled design to a PCB" lists
+  the five commands from `etch design compile` to `etch eco` (DESIGN-EMIT2C).
 - `etch sheets plan|apply`: `--template` is optional. Without it, new pages are created through Altium's
   new-document route (as `project.scaffold` does); live on AD26 both pages get the 100 mil snap grid. The
   single-sheet plan and the library actions still require a template.
@@ -164,6 +170,10 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch new <relative path>` resolves the path against the caller's folder (`ETCH_CALLER_CWD`, else the cwd), as
+  `etch pull --only` does, so a wrapper that changes directory no longer writes the library into its own tree; a
+  host path stays as given. `etch pull --background` refuses a local `--bundle` path before the submit
+  (`ARGUMENT_INVALID`) instead of failing on the host with `PATH_NOT_ALLOWED` (CLI-PATH1).
 - `validate-sheet-plan` refuses a net label that shares its name with a port on the same sheet but is not on the
   port's net (`PORT_LABEL_SAME_NAME`, SHEET-PORT3): Altium keeps the two apart (BENCH1R-1H: ERC DuplicateNets), while
   the offline naming model had joined them. `Sheet.attach` refuses the same pair (`SCH_PORT_LABEL_SAME_NAME`). The
@@ -1599,11 +1609,6 @@ which always share one version number.
 
 ### Added
 
-- `etch sheets apply BOOK --links <board>.links.json [--footprint-library PCBLIB]` writes the compiled footprint
-  library links per page (schematic.component_links plan + apply, hash-bound) in the same run, also when the book has
-  no changes, and accepts the linked pages as the book baseline; `etch project complete <board>.board.json --prjpcb
-  PRJPCB [--footprint-library PCBLIB]` takes the emitted board setup, initializes the PcbDoc from `<board>.mcad.json`
-  (etch closes the outline) and adds the PcbDoc plus the links' PcbLibs as project members (DESIGN-EMIT2).
 - Copper apply (phase 2 of the copper desired state): `etch apply-copper` / MCP `etch_apply_copper`
   write an applicable copper plan to a candidate (canary or daily work root) PcbDoc through the new native
   action `design.pcb.copper.apply`. The plan hash must match the plan, the desired and last-applied bundles

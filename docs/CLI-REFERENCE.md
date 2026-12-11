@@ -119,6 +119,7 @@ etch pull libs/work/mylib.PcbLib         # host-observed bundle + models -> myli
                                          # a SchLib of the same name in that folder needs --bundle mylib.SchLib.observed.json
 etch fetch libs/work/mylib.PcbLib        # host working copy -> local (after --detach / Ctrl-C)
 etch new libs/work/mylib.SchLib          # empty SchLib made by Altium (native API), downloaded; --overwrite replaces
+                                         # a relative path resolves against the caller's folder (ETCH_CALLER_CWD, else cwd)
                                          # (Altium 26 keeps one default symbol, Component_1; the first etch apply that adds a symbol removes it)
 etch new libs/work/mylib.PcbLib --template C:\Etch\templates\seed.PcbLib   # a PcbLib is copied from a native template and cleared
 etch check path/to/project.PrjPcb [--drc]              # compile/ERC (+ native DRC) table; exit 3 on errors/violations
@@ -153,8 +154,14 @@ etch mcad export path/to/project.PrjPcb                # enclosure loop: <PcbDoc
 etch mcad import path/to/project.PrjPcb from-mcad.json [--only holes] [--dry-run]   # outline/cutouts/mounting holes/keepouts back in
 etch sheets plan|apply book.json --project boards/main/Main.PrjPcb --library L.SchLib --library-hashes H.json [--template T.SchDoc]
                                                        # sch-layout book -> sheets; a hand-edited sheet blocks (PLAN_STALE)
+etch sheets apply book.json ... --links board.links.json [--footprint-library F.PcbLib]   # + footprint links per page
+                                                       # (designator match, page-hash bound; pages accepted as the baseline;
+                                                       # runs also on an empty book plan; default PcbLib <pcblib>.PcbLib beside --library)
 etch project pull boards/main/Main.PrjPcb       # changed + newly generated documents back into the project folder
 etch project complete boards/main/board.json     # after the first book: add PcbDoc, OutJob, parameters (board.json)
+etch project complete out/B.board.json --prjpcb <PrjPcb> [--footprint-library F.PcbLib]   # emitted board-setup file:
+                                                       # outline from out/B.mcad.json, PcbDoc + the PcbLibs of out/B.links.json
+                                                       # added as members; an existing PcbDoc is not re-initialized (docs/ECAD-IR.md)
 etch reuse capture 'C:\...\Src.PcbDoc' --book Src.book.json --page SENSOR --anchor U2 --out sensor.block.json   # block: page + parts + own copper
 etch reuse plan 'C:\...\Dst.PcbDoc' --block sensor.block.json --book Dst.book.json --placements place.json --out reuse.plan.json
 etch reuse apply reuse.plan.json --pcb 'C:\...\Dst.PcbDoc' --project 'C:\...\Dst.PrjPcb' --book Dst.book.json --target Top.SchDoc --library L.SchLib --library-hashes H.json --template T.SchDoc

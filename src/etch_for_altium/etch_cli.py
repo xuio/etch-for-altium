@@ -2407,6 +2407,15 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         args = parser.parse_args(effective_argv)
         if getattr(args, "command", None) == "pull" and isinstance(getattr(args, "only", None), Path):
             args.only = _caller_path(args.only)
+        # CLI-PATH1: a relative local `etch new` path resolves against the caller too (a host path stays as given).
+        if getattr(args, "command", None) == "new" and not etch_daily.is_host_path(args.path):
+            args.path = str(_caller_path(Path(args.path)))
+        # CLI-PATH1: the library.refresh job of `pull --background` reads the bundle on the host; a local path would
+        # only fail there (PATH_NOT_ALLOWED) after the submit, so it is refused here, before any host call.
+        if (getattr(args, "command", None) == "pull" and getattr(args, "background", False) and args.bundle
+                and not etch_daily.is_native_path(args.bundle)):
+            raise etch_daily.InputError("ARGUMENT_INVALID", f"etch pull --background needs a host --bundle path "
+                                        f"(C:\\...), not a local one: {args.bundle}")
     finally:
         parser.command_block = previous_block
     ux.Colour.configure(getattr(args, "color", None))
