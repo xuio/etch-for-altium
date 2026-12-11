@@ -60,6 +60,26 @@ in `etch_routing_paths` (`legs`, `expand_corners`, `segments`).
 - **Exact diagonals.** Write diagonal `go()` lengths with 6 decimals (`"0.848528mm"`), or end the leg with
   `.at(x, y)`. With 4 decimals, the following vias land 10-30 nm off the copper they should join.
 
+## Resolver: `.auto()` (walkaround)
+
+`.auto(anchor, through=[...])` solves the legs to `anchor` instead of drawing them. It walks around the obstacles
+and hugs them. The legs are 0/45/90-degree segments on a 0.05 mm grid, the corners follow the path style, and
+the same input always gives byte-identical output. The obstacles are pads, keepout rows, the existing copper
+(`compile_routes(..., copper=[ir, ...])`), earlier paths and every via the source declares. Each is inflated by the
+net-class clearance plus half the track width, inside `board_outline_mm` (else `obstacle_area_mm`).
+`compile_routes` needs `context=` (a `pcb.routing.context` reply). `through=` waypoints are pinned: the path
+passes through them in order. It is still not an auto-router (H71). The resolver stays on the path's layer. It
+never adds vias, picks layers or orders nets. A leg it cannot solve raises a typed error that names the blocker:
+`ROUTE_UNSOLVABLE`, `ROUTE_SOLVE_BLOCKED` (an anchor or waypoint inside an obstacle), `ROUTE_SOLVE_LIMIT`
+(search budget, add a waypoint) or `ROUTE_SOLVE_CONTEXT` (no context). Where arc corners would cut the clearance,
+that run falls back to sharp 45-degree corners and a note says so.
+
+Bench1 (56 legs over the hand vias and layers, shortest leg first, 7 waypoints on 3 long edge-hugging legs):
+17 of 18 signal nets were solved in 17.5 s, with 370 mm of copper against 438 mm by hand. The resolver added 0
+ShortCircuit/Clearance rows that the hand routes do not have. The one net it did not solve is NRST: the hand via
+sits inside the C14.2 clearance on Top and the +3V3 clearance on Bottom (the hand rows flag it too), and there
+is no legal via spot within 1.5 mm that U1.7 can reach.
+
 ## Bench1 example and copper-check numbers
 
 Bench1 signal copper (18 nets, the same waypoints and vias as the hand-written route file) is 44 lines in the DSL,

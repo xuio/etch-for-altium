@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Route DSL resolver: `Path.auto(anchor, through=[...])` solves a leg by walking around obstacles and hugging
+  them (pads, keepouts, existing copper, earlier paths, declared vias, inflated by clearance + half width). It is
+  deterministic, uses 45-degree segments with arc corners, and adds no vias or layers. New errors
+  ROUTE_UNSOLVABLE, ROUTE_SOLVE_BLOCKED, ROUTE_SOLVE_LIMIT, ROUTE_SOLVE_CONTEXT. Bench1: 17/18 nets, 0 new
+  shorts/clearance rows. See docs/ROUTE-DSL.md.
 - Route DSL (`etch_for_altium.design`: `Routes`, `ViaStyle`, `Placement`, `compile_routes`, `pad`, `mark`, `at`):
   hand-drawn copper written as Python and compiled to copper IR for copper plan/apply and `etch copper check`.
   Paths are anchored to pads, every length has a unit, and the corner styles are 45/45-arc/90/90-arc/any. Bench1 signal copper
