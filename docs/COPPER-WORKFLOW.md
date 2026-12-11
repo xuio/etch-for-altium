@@ -129,8 +129,12 @@ row classes above; a cross-net mask sliver row does until accepted):
 ```
 
 Each entry needs `rule`, `reason` and either `address` (a net address or a member id) or `object` (`"*"` for every row of the rule;
-else a component designator the row's objects are or belong to, so `X1` matches the room row "Room Definition Between
-Component on TopLayer ..."; else a substring of the row's descriptor; native count and host match share this rule); otherwise `COPPER_ACCEPTED_INVALID`. Accepted rows
+else the row's full descriptor; else, on a row whose objects are or belong to components, an exact designator of one
+of them, so `X1` matches the room row "Room Definition Between Component on TopLayer ..." and `R1` never matches a row
+of `R10`; on a row without component objects, a whole token of the descriptor (`R1` in "Pad R1-1", not in
+"Pad R10-1"); a partial descriptor such as `Pad R1-1` or a net name no longer matches a component row; native count
+and host match share this rule); otherwise `COPPER_ACCEPTED_INVALID`. The waiver set is part of the plan hash: adding,
+removing or editing `accepted_drc` means re-plan (apply refuses with `PLAN_STALE`, reason `accepted_drc_changed`). Accepted rows
 are counted per rule in both modes. Each entry in `drc.accepted` reports `matched` (new rows it accepts) and
 `present` (rows of the after-write DRC it matches, including rows the board already had; `null` for address entries,
 which match new rows only). `drc.accepted_unmatched` lists entries with no new and no present row: those are stale
