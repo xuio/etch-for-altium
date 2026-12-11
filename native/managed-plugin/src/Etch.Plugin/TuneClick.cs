@@ -356,6 +356,7 @@ internal static class TuneClick
             report["seed"] = new[] { x1, y1, x2, y2, seed.GetState_Width() };
             report["canvas"] = new { cls = canvas.ClassName, w = canvas.Width, h = canvas.Height };
             report["fg_before_input"] = Fg();
+            report["real_cursor_before"] = TuneInputHook.RealCursor();
             var modalsBefore = VisibleTopLevels();
             var sendMessages = spec.TryGetProperty("send", out var sv) && sv.ValueKind == JsonValueKind.True;
             using var input = new CanvasInput(main, canvas, transport == "system" ? CanvasTransport.SystemInput : sendMessages ? CanvasTransport.WindowMessagesSent : CanvasTransport.WindowMessages);
@@ -483,12 +484,15 @@ internal static class TuneClick
             var index = after.Select(t => ((PCB.IPCB_Primitive)t).GetState_UnionIndex()).Where(i => i > 0).Distinct()
                 .FirstOrDefault(i => manager?.GetSmartUnionByIndex(i) is RT_PCB.IPCB_Accordion, -1);
             report["new_union_index"] = index;
+            report["real_cursor_after"] = TuneInputHook.RealCursor();
             if (index < 0)
                 throw new ApiException(422, "TUNE_TOOL_NO_UNION", "No accordion union on the net after the tool input.", report);
             return (index, report);
         }
         catch (ApiException error)
         {
+            report["real_cursor_after"] = TuneInputHook.RealCursor();
+            report["hook_reads_final"] = TuneInputHook.Reads();
             try { PcbTopologyActions.Rollback(client, context.Path, backup, error, "TUNE_TOOL_ROLLED_BACK"); }
             catch (ApiException rolled) { throw new ApiException(error.HttpStatus, error.Code, error.Message, new { report, details = error.Details, rollback = rolled.Details }); }
             throw;
