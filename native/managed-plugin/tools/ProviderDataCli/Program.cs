@@ -1449,6 +1449,27 @@ static int Run(string[] args)
                 var outcome=ProjectFolderSnapshot.Compare(before.ToDictionary(pair=>pair.Key,pair=>pair.Value!.GetValue<string>()),project,ignore);
                 Console.WriteLine(new JsonObject{["clean"]=outcome.Clean,["declared"]=outcome.DeclaredJson(),["changed"]=new JsonArray(outcome.Changed.Select(value=>(JsonNode?)value).ToArray()),["created"]=new JsonArray(outcome.Created.Select(value=>(JsonNode?)value).ToArray()),["removed"]=new JsonArray(outcome.Removed.Select(value=>(JsonNode?)value).ToArray())}.ToJsonString());return 0;
             }
+            case "input-folder-guard":
+            {
+                // BATCH-FIX17 F23. Input: {root, steps:[{op:"write",path,text}|{op:"delete",path}]}: capture, replay the
+                // steps (the faulted transaction), restore and print the restore report and whether the folder is unchanged.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var guard=InputFolderGuard.Capture(raw["root"]!.GetValue<string>());
+                foreach(var step in (raw["steps"] as JsonArray??[]).OfType<JsonObject>())
+                {
+                    var target=step["path"]!.GetValue<string>();
+                    if(step["op"]!.GetValue<string>()=="delete") File.Delete(target); else { Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.WriteAllText(target,step["text"]!.GetValue<string>()); }
+                }
+                var changedBefore=!guard.Unchanged();
+                var restore=guard.Restore();
+                Console.WriteLine(new JsonObject{["unchanged_before_restore"]=!changedBefore,["restore"]=restore.ToJson(),["unchanged"]=guard.Unchanged()}.ToJsonString());return 0;
+            }
+            case "sheet-parent-check":
+            {
+                // BATCH-FIX17 F24. Input: {project, target}: print the advisory sheet_plan.plan warning (or null).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                Console.WriteLine(new JsonObject{["warning"]=SheetParentCheck.Warning(raw["project"]!.GetValue<string>(),raw["target"]!.GetValue<string>())}.ToJsonString());return 0;
+            }
             case "restart-rollback-summary":
                 Console.WriteLine(RestartRollbackCore.Summary(ProviderDocuments.Read(Required(options,"input"))).ToJsonString());return 0;
             case "restart-rollback-track":

@@ -1207,7 +1207,7 @@ def describe(name: str, tools: list[dict[str, Any]], *, verbose: bool = False) -
         shared = etch_paging.shared_keys(name)
         if shared:
             value["paging"] = {"params": {key: f"alias of {native}" for key, native in shared.items()},
-                               "reply": "result.paging: limit, page (0-based), truncated, next_page, hint"}
+                               "reply": "result.paging: limit, page (0-based), truncated, next_page, hint; a read without a native page adds total and next_calls (complete params sets covering all rows)"}
         if name in LEGACY_ACTIONS:
             value["deprecated"] = deprecation(name)
         elif etch_naming.deprecation(name):

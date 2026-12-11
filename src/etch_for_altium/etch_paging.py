@@ -88,7 +88,7 @@ def to_native(action: str, params: dict[str, Any] | None) -> tuple[dict[str, Any
     elif offset_key and offset_key in out and limit:
         page = int(out[offset_key]) // int(limit)
     return out, {"action": action, "limit": limit, "page": page or 0, "aliases": aliases,
-                 "pageable": bool(page_key or offset_key)}
+                 "pageable": bool(page_key or offset_key), "params": dict(params)}
 
 
 def _truncated(result: dict[str, Any]) -> bool:
@@ -109,6 +109,60 @@ def _truncated(result: dict[str, Any]) -> bool:
     return False
 
 
+#: Reads without a native offset whose rows sit in a board area: their next calls split ``area_mm`` into strips.
+_AREA_SPLIT = {"pcb.routing.context", "pcb.routing.quality"}
+#: The native default row cap when the caller gave no limit (PcbRoutingPathActions / PcbRoutingQualityActions).
+_DEFAULT_LIMIT = {"pcb.routing.context": 400, "pcb.routing.quality": 400}
+_MAX_STRIPS = 16
+
+
+def _total(result: dict[str, Any]) -> int | None:
+    """The largest ``total`` of a truncated {rows, total} table in the result (top level or one level down)."""
+    totals = []
+    for item in (result, *(value for value in result.values() if isinstance(value, dict))):
+        for table in (item, *(value for value in item.values() if isinstance(value, dict))):
+            if isinstance(table.get("rows"), list) and isinstance(table.get("total"), int) \
+                    and not isinstance(table["total"], bool) and table["total"] > len(table["rows"]):
+                totals.append(table["total"])
+    return max(totals) if totals else None
+
+
+def _area(value: Any) -> list[float] | None:
+    if isinstance(value, list) and len(value) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                                           for v in value) and value[0] < value[2] and value[1] < value[3]:
+        return list(value)
+    return None
+
+
+def _num(value: float) -> float | int:
+    value = round(value, 4)
+    return int(value) if value == int(value) else value
+
+
+def next_calls(spec: dict[str, Any], result: dict[str, Any], total: int) -> list[dict[str, Any]]:
+    """Complete parameter sets that together return every row of a truncated read without a native page: area strips
+    (ceil(total / limit), at most 16, along the longer side; objects on a strip boundary come back in both) for the
+    area reads, else one call with ``limit`` = total."""
+    params = dict(spec.get("params") or {})
+    action = spec["action"]
+    limit = spec.get("limit") or _DEFAULT_LIMIT.get(action)
+    area = _area(params.get("area_mm")) or _area(result.get("obstacle_area_mm")) or _area(result.get("area_mm"))
+    if action in _AREA_SPLIT and area and limit:
+        count = min(_MAX_STRIPS, max(2, -(-total // int(limit))))
+        left, bottom, right, top = area
+        along_x = right - left >= top - bottom
+        low, high = (left, right) if along_x else (bottom, top)
+        step = (high - low) / count
+        calls = []
+        for i in range(count):
+            a, b = low + i * step, (high if i == count - 1 else low + (i + 1) * step)
+            strip = [a, bottom, b, top] if along_x else [left, a, right, b]
+            calls.append({**params, "area_mm": [_num(v) for v in strip]})
+        return calls
+    native_limit = NATIVE[action][0]
+    return [{**{k: v for k, v in params.items() if k not in ("limit", native_limit)}, "limit": total}]
+
+
 def annotate(job: Any, spec: dict[str, Any] | None) -> Any:
     """Add ``paging`` to the job's result (a dict): the shared shape for every paged read."""
     if spec is None or not isinstance(job, dict) or not isinstance(job.get("result"), dict):
@@ -122,6 +176,15 @@ def annotate(job: Any, spec: dict[str, Any] | None) -> Any:
         paging["hint"] = (f"more rows: call again with page={page + 1}" if spec.get("pageable") else
                           f"more rows than limit: narrow the read with {_REFINE.get(spec['action'], 'its filters')} "
                           "or raise limit")
+        total = None if spec.get("pageable") else _total(result)
+        if total is not None:
+            paging["total"] = total
+            paging["next_calls"] = next_calls(spec, result, total)
+            strips = len(paging["next_calls"]) > 1
+            paging["hint"] = ("more rows: run every params set in next_calls ("
+                              + (f"area_mm strips; a strip boundary object comes back twice), or one call with limit={total}"
+                                 if strips else f"limit={total})")
+                              + f", or narrow the read with {_REFINE.get(spec['action'], 'its filters')}")
     if spec.get("aliases"):
         paging["aliases"] = {old: f"{new} (the old name works for one release)" for old, new in spec["aliases"].items()}
     return {**job, "result": {**result, "paging": paging}}
