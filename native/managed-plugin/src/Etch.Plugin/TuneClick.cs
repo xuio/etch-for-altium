@@ -73,17 +73,32 @@ internal static class TuneClick
                 panelShow = new { valid, visible_before = visible, error = showError, found_after = panel is not null };
             }
             field = panel is null ? null : FindField(panel.Value, "Amplitude");
+            // TUNE-RE16: the panel body is WPF (HwndWrapper); Win32 children do not carry its labels, so fall back to UI Automation.
+            var uia = panel is null || field is not null ? null : UiaFind(panel.Value, "Amplitude");
+            if (field is null && uia?.Label is not null) field = new { via = "uia", label = uia.Label, edit = uia.Edit, uia.EditName, uia.EditType };
             if (mode == "inspect")
-                return Done(new { status = "inspected", panel_show = panelShow, panel = panel is null ? null : Describe(panel.Value), field, near = panel is null ? null : Near(panel.Value, 60) });
+                return Done(new { status = "inspected", panel_show = panelShow, panel = panel is null ? null : Describe(panel.Value), field, uia_error = uia?.Error, uia_count = uia?.Count, uia_names = uia?.Names, near = panel is null ? null : Near(panel.Value, 60) });
             if (panel is null) throw new ApiException(422, "TUNE_CLICK_PANEL_NOT_FOUND", "No visible Properties panel window.");
-            var target = FindEditBeside(panel.Value, "Amplitude") ?? throw new ApiException(422, "TUNE_CLICK_FIELD_NOT_FOUND", "No edit control beside 'Amplitude'.", new { field });
-            if (!IsInside(target, panel.Value))
-                throw new ApiException(422, "TUNE_CLICK_TARGET_NOT_ALLOWED", "The input target is outside the Properties panel.");
+            Rc r;
+            var target = FindEditBeside(panel.Value, "Amplitude");
+            if (target is not null)
+            {
+                if (!IsInside(target.Value, panel.Value))
+                    throw new ApiException(422, "TUNE_CLICK_TARGET_NOT_ALLOWED", "The input target is outside the Properties panel.");
+                _ = GetWindowRect(target.Value, out r);
+            }
+            else
+            {
+                var e = uia?.Edit ?? throw new ApiException(422, "TUNE_CLICK_FIELD_NOT_FOUND", "No edit control beside 'Amplitude'.", new { field, uia_error = uia?.Error, uia_names = uia?.Names });
+                _ = GetWindowRect(panel.Value, out var pr);
+                r = new Rc { Left = e[0], Top = e[1], Right = e[0] + e[2], Bottom = e[1] + e[3] };
+                if (r.Left < pr.Left || r.Right > pr.Right || r.Top < pr.Top || r.Bottom > pr.Bottom || e[2] <= 0 || e[3] <= 0)
+                    throw new ApiException(422, "TUNE_CLICK_TARGET_NOT_ALLOWED", "The input target is outside the Properties panel.", new { edit = e });
+            }
             var modalsBefore = VisibleTopLevels();
             var main = AutomationModule.MainWindowHandle;
             using (var input = new CanvasInput(main, CanvasInput.ResolveCanvas(main), CanvasTransport.SystemInput))
             {
-                _ = GetWindowRect(target, out var r);
                 var p = new Pt { X = (r.Left + r.Right) / 2, Y = (r.Top + r.Bottom) / 2 };
                 var canvas = CanvasInput.ResolveCanvas(main).Handle;
                 _ = ScreenToClient(canvas, ref p);
@@ -185,6 +200,44 @@ internal static class TuneClick
         var list = new List<IntPtr>();
         _ = EnumChildWindows(panel, (child, unused) => { if (IsWindowVisible(child)) list.Add(child); return true; }, IntPtr.Zero);
         return list;
+    }
+
+    sealed class UiaHit { public int[]? Label; public int[]? Edit; public string? EditName; public string? EditType; public string? Error; public int Count; public string[] Names = []; }
+
+    /// <summary>UI Automation lookup of a label and the edit right of it on the same row (run off the UI thread while this thread pumps).</summary>
+    static UiaHit UiaFind(IntPtr panel, string label)
+    {
+        var hit = new UiaHit();
+        static int[] R(System.Windows.Rect b) => new[] { (int)b.Left, (int)b.Top, (int)b.Width, (int)b.Height };
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                var root = System.Windows.Automation.AutomationElement.FromHandle(panel);
+                var all = root.FindAll(System.Windows.Automation.TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition);
+                hit.Count = all.Count;
+                var els = new List<(string name, string type, System.Windows.Rect rect, bool off)>();
+                foreach (System.Windows.Automation.AutomationElement el in all)
+                {
+                    try { var c = el.Current; els.Add(((c.Name ?? "").Trim(), c.ControlType?.ProgrammaticName ?? "", c.BoundingRectangle, c.IsOffscreen)); } catch (Exception) { }
+                }
+                hit.Names = els.Where(x => x.name.Length > 0 && !x.off).Select(x => x.name.Length > 24 ? x.name[..24] : x.name).Distinct().Take(80).ToArray();
+                var lab = els.FirstOrDefault(x => !x.off && x.name == label && !x.rect.IsEmpty);
+                if (lab.name is null) return;
+                hit.Label = R(lab.rect);
+                var row = lab.rect.Top + lab.rect.Height / 2;
+                var ed = els.Where(x => !x.off && !x.rect.IsEmpty && (x.type.EndsWith(".Edit") || x.type.EndsWith(".ComboBox")) && x.rect.Left >= lab.rect.Right - 4 && x.rect.Top <= row && x.rect.Bottom >= row)
+                    .OrderBy(x => x.rect.Left).ToArray();
+                if (ed.Length > 0) { hit.Edit = R(ed[0].rect); hit.EditName = ed[0].name; hit.EditType = ed[0].type; }
+            }
+            catch (Exception error) { hit.Error = error.GetType().Name + ": " + error.Message; }
+        }) { IsBackground = true };
+        worker.SetApartmentState(ApartmentState.MTA);
+        worker.Start();
+        var end = Environment.TickCount64 + 15000;
+        while (worker.IsAlive && Environment.TickCount64 < end) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(20); }
+        if (worker.IsAlive) hit.Error = "UIA_TIMEOUT";
+        return hit;
     }
 
     static object? FindField(IntPtr panel, string label)
