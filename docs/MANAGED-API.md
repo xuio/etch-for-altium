@@ -5353,7 +5353,16 @@ Nothing here writes Altium yet; apply comes later.
   correlation key) under `component_follow_ops`, one `follows-component` row
   each with the old and new component position. Apply moves the part through
   the component writer (`design.pcb.apply`) and fails on any other change
-  (`UNRELATED_BOARD_CHURN`).
+  (`UNRELATED_BOARD_CHURN`). Copper on a moved part's pad nets is expected
+  rework: segments Altium drags with the pads, and segments away from the
+  moved pads that it re-segments with a small drift, when every changed
+  segment matches one old segment of the same kind, layer and width within
+  0.05 mm (track ends, arc centre, radius and ends, via centre) and the total
+  length agrees within 0.05 mm. A larger drift, a length change or a change
+  on any other net stays churn. The apply receipt and reply list each
+  accepted pad-net change under `dependent_changes` (`address`, `net_name`,
+  `change_kind` `dragged`/`pad_drag`/`re_id`, `max_deviation_nm`, `dragged`,
+  `added`, `removed`); `pad_net_changes` is kept unchanged.
   In local mode `DIR` must be readable on the client (`PATCH_BASE_UNREADABLE`,
   checked before the host pull). In remote mode the client mirrors the host
   root over the artifact route into `<patch stem>.base/` beside the patch
