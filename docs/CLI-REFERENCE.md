@@ -856,7 +856,8 @@ native creation covers schematic harness connectivity and graphics.
   into a fresh `<PcbDoc dir>\_etch-place\<stem>.<utc>.pull` folder), binds the declared files to the pulled
   board, plans with `design.pcb.plan` and, without `--dry-run`, applies that plan by `plan_id`
   (`design.pcb.apply`). Binding fills each move's `from` with the pulled position, rotation and side; a part
-  already at its target (rotation compared modulo a full turn) drops out. A designator the board lacks, one
+  already at its target (position within 1 nm per axis, the planner's `HALF_NATIVE_UNIT_NM`, so Altium's readback
+  rounding is no move; rotation compared modulo a full turn) drops out. A designator the board lacks, one
   that matches twice, one moved twice or a side other than `top`/`bottom` is refused. Rooms bind to create
   or shape update, their component classes to create or add/remove members; an unknown member, a room bound
   to another class or a create-only field that differs from the board (layer, confinement, lock, enabled) is refused.

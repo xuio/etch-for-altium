@@ -1210,7 +1210,7 @@ widen what a request may do.
   `decoupling`, `locked_not_moved`, `courtyards` (layer or fallback per part), the board's component clearance rules
   and `score` (`ratsnest_before_mm`, `ratsnest_after_mm`, `overlaps_before/after`, `outside_region_after`, `swaps`).
   Apply: write the moves into a `design.pcb.pull` bundle (`etch_for_altium.placement_moves.apply_placement_moves`,
-  which refuses stale `from` poses) and run `design.pcb.plan`/`design.pcb.apply`. `mode: "native"` copies the board
+  which refuses stale `from` poses; positions within the planner's 1 nm `HALF_NATIVE_UNIT_NM`) and run `design.pcb.plan`/`design.pcb.apply`. `mode: "native"` copies the board
   to a scratch PcbDoc beside it, runs `IPCB_ConfinementConstraint.ArrangeComponents` there, closes and deletes the
   copy, and scores Altium's result the same way (`native_arranged`); the target is never written.
   It returns integer-nanometre XY, normalized microdegree rotation, side,

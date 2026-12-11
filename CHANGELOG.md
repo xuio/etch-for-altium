@@ -64,6 +64,10 @@ which always share one version number.
 - Tests (BATCH-FIX16): every test that builds or runs a .NET tool project holds its project lock, and the shared
   Etch.ProviderData lock first when the project references it (`tests/dotnet_build_lock.py`); the ProviderDataCli
   build in `providerdata_cli.ensure_cli` is locked and rechecked, so pytest-xdist workers no longer build one obj/ twice.
+- Placement dry-run (PLACE-TOL1): `bind_declared` and `apply_placement_moves` (`etch board place`) compared poses in
+  exact nanometres while design.pcb.plan tolerates half a native unit, so Altium's 1 nm readback rounding (declared
+  24229999 nm, read 24230000) showed a phantom move. Both now use the planner's `design_plan.HALF_NATIVE_UNIT_NM` per
+  axis; a real move (e.g. 0.01 mm) is still reported and rotations still compare exactly (modulo a turn).
 - Compile guard (BATCH-FIX14, F7): `project.documents.compare` and every `CompileLeased` caller no longer refuse
   409 UNSAVED_DOCUMENT_CHANGES on a candidate sheet that the call's own project open or source load registered and
   Altium flagged modified on load; only a sheet open at invocation counts as user-open. The load-time flag is still

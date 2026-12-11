@@ -73,6 +73,48 @@ def test_bind_rotation_is_compared_modulo_a_turn():
     assert plan["status"] == "no-change" and plan["moves"] == []
 
 
+# PLACE-TOL1: Altium reads a declared 24229999 nm back as 24230000 (BENCH1R-4R C12). The dry-run uses the planner's
+# native-unit tolerance (design_plan.HALF_NATIVE_UNIT_NM), so a 1 nm readback difference is no move.
+def c12_bundle():
+    return {"components": [component("C12", 24_230_000, 14_249_999, 90 * DEG)]}
+
+
+def test_bind_one_nm_readback_difference_is_no_move():
+    plan = bind_declared(c12_bundle(), declared(("C12", (24_229_999, 14_250_000), 90 * DEG, "top")))
+    assert plan["status"] == "no-change" and plan["moves"] == []
+
+
+@pytest.mark.parametrize("to", [(24_240_000, 14_249_999), (24_230_000, 14_239_999), (24_230_002, 14_249_999)])
+def test_bind_real_move_beyond_the_tolerance_is_reported(to):
+    plan = bind_declared(c12_bundle(), declared(("C12", to, 90 * DEG, "top")))
+    assert [m["designator"] for m in plan["moves"]] == ["C12"]
+    assert plan["moves"][0]["from"]["at_nm"] == [24_230_000, 14_249_999]
+    assert plan["moves"][0]["to"]["at_nm"] == list(to)
+
+
+@pytest.mark.parametrize("rotation", [90 * DEG + 1, 270 * DEG])
+def test_bind_rotation_compare_is_unchanged_within_the_position_tolerance(rotation):
+    plan = bind_declared(c12_bundle(), declared(("C12", (24_229_999, 14_250_000), rotation, "top")))
+    assert [m["designator"] for m in plan["moves"]] == ["C12"]
+
+
+def test_bind_tolerance_is_the_planner_constant():
+    from etch_for_altium import design_plan, placement_moves
+    assert placement_moves.HALF_NATIVE_UNIT_NM is design_plan.HALF_NATIVE_UNIT_NM
+
+
+def test_apply_accepts_a_one_nm_readback_drift_of_from_and_refuses_a_real_one():
+    data = c12_bundle()
+    plan = {"schema": PLAN_SCHEMA, "status": "planned",
+            "moves": [{"designator": "C12", "from": {"at_nm": [24_229_999, 14_250_000], "rotation_udeg": 90 * DEG},
+                       "to": {"at_nm": [20 * MM, 10 * MM], "rotation_udeg": 0}}]}
+    assert apply_placement_moves(data, plan) == ["C12"]
+    assert data["components"][0]["spec"]["at_nm"] == [20 * MM, 10 * MM]
+    plan["moves"][0]["from"]["at_nm"] = [24_220_000, 14_249_999]
+    with pytest.raises(ValueError, match="moved since the plan"):
+        apply_placement_moves(c12_bundle(), plan)
+
+
 @pytest.mark.parametrize("document, message", [
     (declared(("U9", (0, 0), 0, "top")), "U9"),
     (declared(("U1", (0, 0), 0, "top"), ("U1", (MM, 0), 0, "top")), "twice"),
