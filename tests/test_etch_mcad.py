@@ -79,3 +79,115 @@ def test_height_zones_round_trip(native):
     params = etch_mcad.to_native(exchange, native["origin_nm"], ("height_zones",))
     assert params == {"height_zones": [{"id": "LID", "points_nm": native["height_zones"][0]["points_nm"], "side": "top",
                                         "max_height_nm": 1_500_000, "min_height_nm": 0}]}
+
+
+# MCAD-HOSTPATH1: `etch mcad import` takes a host .PrjPcb like `etch board` (BOARD-HOSTPATH1): same resolver.
+HOST_PROJECT = "C:\\Etch\\instances\\w\\B1\\B1.PrjPcb"
+HOST_PCB = "C:\\Etch\\instances\\w\\B1\\B1.PcbDoc"
+
+
+class _HostBridge:
+    def __init__(self, native: dict, documents=("B1.SchDoc", "B1.PcbDoc")):
+        self.native = native
+        self.calls: list = []
+        self.documents = [f"C:\\Etch\\instances\\w\\B1\\{name}" for name in documents]
+
+    def call(self, action, params):
+        self.calls.append((action, params))
+        if action == "project.inspect":
+            return {"result": {"projects": [{"path": HOST_PROJECT, "documents": [{"path": p} for p in self.documents]}]}}
+        if action == "pcb.mcad.inspect":
+            return {"result": copy.deepcopy(self.native)}
+        if action == "pcb.mcad.apply":
+            return {"result": {"counts": {"outline": 1}}}
+        return {"result": {}}
+
+
+def _host_stager(monkeypatch):
+    from types import SimpleNamespace
+    from etch_for_altium import etch_daily
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a host project is neither staged nor pulled")
+    monkeypatch.setattr(etch_daily, "stage_project", refuse)
+    monkeypatch.setattr(etch_daily, "pull_project", refuse)
+    monkeypatch.setattr(etch_daily, "is_host_path", lambda path: etch_daily.is_native_path(path))
+    return SimpleNamespace(settings=SimpleNamespace(host_work_root="C:\\W"), remote_sha256=lambda native: "ab" * 32)
+
+
+def _shifted_outline(native: dict, tmp_path: Path) -> Path:
+    exchange = etch_mcad.to_exchange(native, "B1.PcbDoc")
+    for segment in exchange["board"]["outline"]:
+        for key in ("start", "end", "center"):
+            if isinstance(segment.get(key), list):
+                segment[key] = [segment[key][0] + 1.0, segment[key][1]]
+    path = tmp_path / "B1.mcad.json"
+    path.write_text(json.dumps(exchange))
+    return path
+
+
+def test_host_import_applies_through_the_host_pcbdoc_and_pulls_nothing(native, tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    bridge = _HostBridge(native)
+    summary = etch_mcad.import_(bridge, stager, HOST_PROJECT, _shifted_outline(native, tmp_path), sections=("outline",))
+    assert summary["pcb"] == HOST_PCB and summary["applied"] is True and "pulled" not in summary
+    applied = [params for action, params in bridge.calls if action == "pcb.mcad.apply"]
+    assert applied[0]["path"] == HOST_PCB and applied[0]["expected_sha256"] == "ab" * 32 and "outline" in applied[0]
+
+
+def test_host_import_dry_run_with_pcb_flag_reads_the_host_pcbdoc(native, tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    bridge = _HostBridge(native)
+    summary = etch_mcad.import_(bridge, stager, HOST_PROJECT, _shifted_outline(native, tmp_path),
+                                pcb="Layout/B1.PcbDoc", sections=("outline",), dry_run=True)
+    assert summary["applied"] is False and summary["changes"] == {"outline": len(native["outline"])}
+    assert bridge.calls == [("pcb.mcad.inspect", {"path": "C:\\Etch\\instances\\w\\B1\\Layout\\B1.PcbDoc"})]
+
+
+@pytest.mark.parametrize("documents, count", [(("B1.SchDoc",), 0), (("A.PcbDoc", "B.PcbDoc"), 2)])
+def test_host_import_refuses_zero_or_several_pcbdocs(native, tmp_path, monkeypatch, documents, count):
+    from etch_for_altium import etch_daily
+    stager = _host_stager(monkeypatch)
+    bridge = _HostBridge(native, documents)
+    with pytest.raises(etch_daily.InputError, match=f"etch mcad on a host project needs --pcb.*lists {count} PcbDocs"):
+        etch_mcad.import_(bridge, stager, HOST_PROJECT, _shifted_outline(native, tmp_path), sections=("outline",))
+    assert not [action for action, _params in bridge.calls if action.startswith("pcb.mcad")]
+
+
+def test_host_path_that_is_not_a_prjpcb_is_refused(native, tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    with pytest.raises(ValueError, match="takes the local or host .PrjPcb"):
+        etch_mcad.import_(_HostBridge(native), stager, HOST_PCB, _shifted_outline(native, tmp_path))
+
+
+def test_local_import_still_stages_and_pulls_back(native, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from etch_for_altium import etch_daily
+    project = tmp_path / "L.PrjPcb"
+    project.write_text("[Document1]\nDocumentPath=L.PcbDoc\n")
+    (tmp_path / "L.PcbDoc").write_bytes(b"x")
+    seen = []
+    monkeypatch.setattr(etch_daily, "stage_project", lambda stager, local, **kw: seen.append(("stage", local))
+                        or {"project": "C:\\W\\L\\L.PrjPcb", "directory": "C:\\W\\L"})
+    monkeypatch.setattr(etch_daily, "slot_path", lambda settings, local: "C:\\W\\L\\L.PcbDoc")
+    monkeypatch.setattr(etch_daily, "pull_project", lambda stager, local: seen.append(("pull", local)) or ["L.PcbDoc"])
+    stager = SimpleNamespace(settings=None, remote_sha256=lambda native: "cd" * 32)
+    bridge = _HostBridge(native)
+    summary = etch_mcad.import_(bridge, stager, str(project), _shifted_outline(native, tmp_path), sections=("outline",))
+    assert summary["pcb"] == "C:\\W\\L\\L.PcbDoc" and summary["pulled"] == ["L.PcbDoc"]
+    assert [kind for kind, _local in seen] == ["stage", "pull"]
+    assert not [action for action, _params in bridge.calls if action == "project.inspect"]
+
+
+def test_mcp_mcad_import_passes_a_host_project_through(tmp_path, monkeypatch):
+    from etch_for_altium import mcp_server
+    seen = []
+    monkeypatch.setattr(etch_mcad, "import_", lambda bridge, stager, project, exchange, **kw:
+                        seen.append((project, exchange, kw["pcb"])) or {"applied": False})
+    monkeypatch.setattr(mcp_server, "_stager", lambda bridge, log: None)
+    exchange = tmp_path / "x.mcad.json"
+    reply = mcp_server._daily_mcad(object(), {"mode": "import", "project": HOST_PROJECT, "exchange": str(exchange),
+                                              "pcb": "B1.PcbDoc"}, print)
+    assert reply["exit_code"] == 0 and seen == [(HOST_PROJECT, exchange, "B1.PcbDoc")]
+    tool = next(item for item in mcp_server.TOOLS if item["name"] == "etch_mcad")
+    assert "host" in tool["inputSchema"]["properties"]["project"]["description"]

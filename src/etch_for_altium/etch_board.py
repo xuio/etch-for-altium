@@ -346,14 +346,14 @@ def _caller_dir() -> Path:
     return Path(base) if base else Path.cwd()
 
 
-def _host_pcbdoc(bridge: ManagedBridge, project: str, pcb: str | None) -> str:
+def _host_pcbdoc(bridge: ManagedBridge, project: str, pcb: str | None, verb: str = "etch board") -> str:
     """The host PcbDoc of a host .PrjPcb: ``pcb`` as a host path, or project-relative; else the one the project lists."""
     if pcb:
         if etch_daily.is_native_path(pcb):
             return pcb
         return project.rsplit("\\", 1)[0] + "\\" + pcb.replace("/", "\\").strip("\\")
     from . import etch_ops
-    return etch_ops._project_pcbdocs(bridge, project, verb="etch board")[0]
+    return etch_ops._project_pcbdocs(bridge, project, verb=verb)[0]
 
 
 def _resolve(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, pcb: str | None, *,
