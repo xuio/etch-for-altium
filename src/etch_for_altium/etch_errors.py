@@ -59,7 +59,7 @@ CODES: dict[str, Entry] = {
     "ROUTE_LOCK_MODE": (False, None, "frozen and relock exclude each other and need a lock= path"),
     "ROUTE_MODE": (False, None, "the resolver mode is walkaround (default) or shove; fix the mode= / modes= value"),
     "ROUTE_SHOVE_LIMIT": (False, None, "shove_limits takes max_routes (int >= 0), max_displacement (a length) and "
-                          "max_depth (1); fix the value"),
+                          "max_depth (int 1..8); fix the value"),
     "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "
                                  "rows in the IR's accepted_drc"),

@@ -86,7 +86,8 @@ def test_line_shoved_aside_by_head():
     assert n2 != _net(walk, "N2") and rec["displaced"][0]["delta_nm"] > 0
     tracks = [m for m in n2 if m["kind"] == "track"]
     assert all(_octilinear(m) for m in tracks) and any(m["kind"] == "arc" for m in n2)
-    assert tracks[0]["start_nm"] == [1 * NM, 5 * NM] and tracks[-1]["end_nm"] == [19 * NM, 5 * NM]
+    ends = [q for m in tracks for q in (m["start_nm"], m["end_nm"])]  # members are in canonical order
+    assert [1 * NM, 5 * NM] in ends and [19 * NM, 5 * NM] in ends
 
 
 def test_via_pushed_as_discrete_move():

@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Route DSL shove (`mode="shove"`): springback (a displaced route keeps its original leg outside the blocked span,
+  `springback` in the record), propagation depth > 1 (`shove_limits={"max_depth": 1..8}`, `depth` per displaced
+  route) and an offline DRC subset after each shove (clearance + width rule bounds, `drc` in the record; a
+  violation falls back to walkaround). Default (walkaround) output is unchanged.
 - `etch board place <PrjPcb> --placement <board>.placement.json --rooms <board>.rooms.json [--dry-run]` writes a
   compiled Board's placement and rooms: pull, bind (each move gets the pulled position, rotation and side as `from`;
   parts already in place and equal rooms/classes drop out), `design.pcb.plan`, then `design.pcb.apply` by `plan_id`;

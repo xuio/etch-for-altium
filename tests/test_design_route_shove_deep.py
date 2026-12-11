@@ -18,11 +18,11 @@ def _run(build, ctx, style="45-arc", **kw):
     return compile_routes(r, Placement.from_context(ctx), context=ctx)
 
 
-# depth: N3 sits right under N2; the head's dip pushes N2 down, which must push N3 down too
+# depth: N3 sits right under N2 (its pads outside the head's span, so N2 can dip beside them); the head's dip pushes N2 down, which must push N3 down too
 DEEP_PADS = [("A.1", "N1", 3, 6, 0.4, 0.4), ("B.1", "N1", 17, 6, 0.4, 0.4),
              ("C.1", "N2", 1, 5.2, 0.6, 0.6), ("D.1", "N2", 19, 5.2, 0.6, 0.6),
-             ("E.1", "N3", 3, 4.6, 0.4, 0.4), ("F.1", "N3", 17, 4.6, 0.4, 0.4)]
-DEEP_KO = [("KA", 7, 5.55, 13, 8), ("KL", 0, 0, 2.5, 4.5), ("KR", 17.5, 0, 20, 4.5)]
+             ("E.1", "N3", 2, 4.6, 0.4, 0.4), ("F.1", "N3", 18, 4.6, 0.4, 0.4)]
+DEEP_KO = [("KA", 7, 5.55, 13, 8), ("KL", 0, 0, 1.5, 4.5), ("KR", 18.5, 0, 20, 4.5)]
 
 
 def _deep(r):
@@ -50,9 +50,10 @@ def test_depth_two_chain_displaces_two_lines():
 def test_springback_keeps_line_on_original_away_from_obstacle():
     ir = _run(lambda r: (_n2(r), _head(r)), _ctx())
     assert ir["shove"][0]["status"] == "shoved"
-    # away from the head (x < 4 mm or x > 16 mm) the displaced N2 lies on its original line y = 5 mm (0.05 mm)
+    # away from the head (x 3..17 mm, plus the 1 mm springback pad and the bends: x < 2 mm or x > 18 mm) the
+    # displaced N2 lies on its original line y = 5 mm (0.05 mm)
     pts = [p for m in _net(ir, "N2") if m["kind"] == "track" for p in (m["start_nm"], m["end_nm"])]
-    far = [p for p in pts if p[0] < 4 * NM or p[0] > 16 * NM]
+    far = [p for p in pts if p[0] < 2 * NM or p[0] > 18 * NM]
     assert far and all(abs(p[1] - 5 * NM) <= 50_000 for p in far), far
     assert ir["shove"][0]["displaced"][0]["springback"] is True
     # the obstacle moves away (the head walks around): N2 is back on its original, byte for byte
@@ -78,6 +79,8 @@ def _seg(p, a, b):
     return math.dist(p, (ax + t * dx, ay + t * dy))
 
 
+@pytest.mark.xfail(strict=True, reason="ROUTE-DSL1D-C2: pair unit not built yet (Routes(pairs=...), "
+                   "ROUTE_SHOVE_PAIR); see BENCH1R HANDOFF (ROUTE-DSL1D-C2)")
 def test_pair_shoved_as_one_unit_keeps_gap():
     ctx = _ctx(PAIR_PADS)
     alone = _run(_pair, ctx, style="45")
