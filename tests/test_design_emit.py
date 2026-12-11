@@ -237,3 +237,51 @@ def test_plan_validator_refuses_an_object_id_another_page_already_uses(tmp_path)
                          check=False, text=True, capture_output=True)
     hits = [v for v in json.loads(run.stdout).get("violations", []) if v["code"] == "DUPLICATE_ID"]
     assert hits and taken in json.dumps(hits), json.loads(run.stdout).get("violations")
+
+
+@pytest.mark.parametrize("bad, word", [({"side": "top"}, "side='left'"), ({"side": "bottom"}, "side='left'"),
+                                       ({"side": None}, "side='left'"), ({"io_type": "in"}, "io_type='input'"),
+                                       ({"io_type": None}, "io_type='input'")])
+def test_sheet_symbol_entry_side_and_io_type_are_refused_at_the_helper(bad, word):
+    # SHEET-PORT2 (SHEET-PORT1 Flag 2): top/bottom failed only live (409 SHEET_ENTRY_SIDE_NOT_PROMOTED) and an
+    # unknown io_type silently became 0 in Altium; the helper refuses both before anything is emitted.
+    entry = {"id": "E1", "name": "SDA", "side": "left", "offset": "100mil", "io_type": "bidirectional"}
+    entry.update({k: v for k, v in bad.items() if v is not None})
+    for k in [k for k, v in bad.items() if v is None]:
+        entry.pop(k)
+    s = Sheet("TOP", grid="10mil")
+    with pytest.raises(DesignError) as e:
+        s.sheet_symbol("MCU", ("8000mil", "2000mil"), ("1600mil", "600mil"), entries=[entry])
+    assert e.value.code == "SCH_SHEET_ENTRY" and word in str(e.value), str(e.value)
+    assert s.sheet_symbols == []
+
+
+def test_sheet_symbol_entry_left_right_with_plan_core_io_types_pass():
+    s = Sheet("TOP", grid="10mil")
+    rows = [{"id": f"E{i}", "name": f"N{i}", "side": side, "offset": "100mil", "io_type": io}
+            for i, (side, io) in enumerate([("left", "input"), ("right", "output"), ("left", "bidirectional"),
+                                            ("right", "unspecified")])]
+    s.sheet_symbol("MCU", ("8000mil", "2000mil"), ("1600mil", "600mil"), entries=rows)
+    assert [e["side"] for e in s.sheet_symbols[0]["entries"]] == ["left", "right", "left", "right"]
+
+
+def test_compile_refuses_a_generated_id_that_equals_a_part_key_case_insensitively():
+    # SHEET-PWR1 Flag 4: book-wide counters make P1/W1/L1/PT1 unique among themselves, but a user part key "p1"
+    # still collides with a generated P1 (Altium compares ids case-insensitively; validator DUPLICATE_ID).
+    from etch_for_altium.design.compiler import _sheet_book
+    board = _board()
+    root, make = _sheets(board)
+    ir = compile_design(board, source_root=str(BENCH1))
+    sheets = make()
+    for s in sheets:
+        if s.name == root:
+            continue
+        key = next(iter(s.symbols))
+        s.attach("power", next(iter(s.symbols[key].pins.values())), net="GND")
+        if "p1" not in ir["parts"]:
+            ir["parts"]["p1"] = ir["parts"].pop(key)
+            s.symbols["p1"] = s.symbols.pop(key)
+            s._parts["p1"] = s._parts.pop(key)
+    with pytest.raises(DesignError) as e:
+        _sheet_book(ir, sheets, "")
+    assert e.value.code == "SHEET_ID_COLLISION" and "p1" in str(e.value) and "P1" in str(e.value), str(e.value)
