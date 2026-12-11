@@ -331,6 +331,14 @@ def compile_design(board: Board, *, source_root: str | None = None) -> dict[str,
     if libraries:
         ir["libraries"] = libraries
         ir["links"] = links
+    sheets_fn = getattr(board, "sheets", None)
+    if callable(sheets_fn):
+        fn = getattr(sheets_fn, "__func__", sheets_fn)
+        try:
+            site = (inspect.getsourcefile(fn) or "?", inspect.getsourcelines(fn)[1])
+        except (OSError, TypeError):
+            site = None
+        ir["book"] = _sheet_book(ir, sheets_fn(), where(site))
     names = {n.get("name") for n in ir.get("nets", []) if isinstance(n, dict)} - {None}
     header = compile_header(board, names or None)
     if header is not None:
@@ -424,11 +432,90 @@ def _library_section(parts: list[tuple[Part, Module]], designator: dict[int, str
     return bundles, dict(sorted(links.items()))
 
 
+BOOK_SCHEMA, BOOK_VERSION = "org.etch.sheet-drawing-plan", "0.3.0"
+UNBOUND_SCHLIB = "sha256:" + "0" * 64  # stand-in: the book stays PLAN_STALE until bound to the published SchLib hash
+
+
+def _sheet_book(ir: dict[str, Any], drawn: Any, site: str) -> dict[str, Any]:
+    """``Board.sheets()`` -> the sheet book (``etch sheets plan|apply`` input, org.etch.sheet-drawing-plan 0.3.0)."""
+    from .schematic import Sheet
+    at = f" (sheets() at {site})" if site else ""
+    if not isinstance(drawn, (list, tuple)) or not all(isinstance(s, Sheet) for s in drawn):
+        raise DesignError("SHEETS_INVALID", f"sheets() must return a list of Sheet{at}")
+    hier = {h["sheet"]: h for h in ir["hierarchy"]}
+    by_name: dict[str, Any] = {}
+    for s in drawn:
+        if s.name in by_name:
+            raise DesignError("SHEET_DUPLICATE", f"sheet {s.name} is drawn twice{at}")
+        by_name[s.name] = s
+    unknown = sorted(set(by_name) - set(hier))
+    if unknown:
+        raise DesignError("SHEET_UNKNOWN", f"sheets {unknown} are not hierarchy sheets {sorted(hier)}{at}")
+    missing = sorted(set(hier) - set(by_name))
+    if missing:
+        raise DesignError("SHEET_MISSING", f"hierarchy sheets {missing} have no Sheet{at}")
+    root = next(h["sheet"] for h in ir["hierarchy"] if not h["address"])
+
+    def objects(s: Any) -> list[dict[str, Any]]:
+        out = s.objects()
+        for o in out:
+            if o["kind"] == "symbol" and o["id"] in ir["parts"]:
+                part = ir["parts"][o["id"]]
+                o["designator"] = part["designator"]
+                if "comment" not in o and (part["comment"] or part["value"] is not None):
+                    o["comment"] = str(part["comment"] or part["value"])
+            elif o["kind"] == "sheet_symbol":
+                child = by_name.get(o["id"])
+                if child is None or o["id"] == root:
+                    raise DesignError("SHEET_UNKNOWN", f"sheet symbol {o['id']} on {s.name} is not a child sheet{at}")
+                o["file_name"], o["child_sheet"] = child.doc, child.name.lower()
+        return out
+
+    def page(s: Any) -> dict[str, Any]:
+        return {"format": s.format, "orientation": s.orientation}
+
+    children = sorted((n for n in hier if n != root), key=lambda n: (-hier[n]["address"].count("."), hier[n]["address"]))
+    top = by_name[root]
+    return {
+        "schema": BOOK_SCHEMA, "version": BOOK_VERSION,
+        "project": {"project_ref": ir["board"], "page_key": root, "doc_name": top.doc},
+        "sheet": page(top), "provisional": [], "apply_order": children + [root],
+        "objects": objects(top),
+        "children": [{"id": n.lower(), "page_key": n, "doc_name": by_name[n].doc, "sheet": page(by_name[n]),
+                      "provisional": [], "objects": objects(by_name[n])} for n in children],
+        "expected_netlist": ir["netlist"],
+        "bindings": {"schlib_content_hash": UNBOUND_SCHLIB, "prior_sheet_state": "new", "prior_project_state": "new",
+                     "prior_children": {n.lower(): "new" for n in children}},
+    }
+
+
+def board_setup(ir: dict[str, Any]) -> dict[str, Any]:
+    """The IR header -> an ``etch board apply`` file (org.etch.board-setup, writers' shape: ``*_nm`` lengths).
+
+    Carries stackup, rules (kinds with a write path; header gaps stay out) and net classes. Outline, holes and diff
+    pairs have no board-setup section and stay in the IR header."""
+    from ..etch_board import SCHEMA
+    h = ir["header"]
+    gaps = {g["address"] for g in h.get("gaps", [])}
+    out: dict[str, Any] = {"schema": SCHEMA, "version": "1.0.0", "pcb": f"{ir['board']}.PcbDoc"}
+    if h.get("stackup"):
+        out["stackup"] = [{"name": L["name"], "copper_thickness_nm": L["copper_thickness_nm"],
+                           "dielectric": L["dielectric"]} for L in h["stackup"]["layers"]]
+    out["rules"] = [{"name": r["name"], "kind": r["altium_kind"], "scope1": r.get("scope1", "All"),
+                     "scope2": r.get("scope2", "All"), "priority": r["priority"], "enabled": r["enabled"],
+                     "comment": "", "properties": dict(r["constraints"])}
+                    for r in h.get("rules", []) if f"header.rules.{r['name']}" not in gaps]
+    out["classes"] = [{"kind": "upsert-net-class", "name": c["name"], "members": list(c["nets"])}
+                      for c in h.get("net_classes", [])]
+    return out
+
+
 def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
     """Splitter: the documents a compiled IR carries, by file name (library bundles + link data).
 
     ``<library_name>.desired.json`` per library bundle and ``<board>.links.json`` (component address -> symbol,
-    SchLib, footprint, PcbLib, designator). Empty for an IR without Symbol/Footprint objects.
+    SchLib, footprint, PcbLib, designator). Empty for an IR without Symbol/Footprint objects. A Board with
+    ``sheets()`` adds ``<board>.book.json`` (sheet book); a header adds ``<board>.board.json`` (board setup).
     """
     out: dict[str, Any] = {}
     for name, bundle in sorted((ir.get("libraries") or {}).items()):
@@ -436,6 +523,10 @@ def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
     if ir.get("libraries"):
         out[f"{ir['board']}.links.json"] = {"schema": LINKS_SCHEMA, "version": LINKS_VERSION, "board": ir["board"],
                                             "ir_content_hash": ir["content_hash"], "components": ir["links"]}
+    if ir.get("book"):
+        out[f"{ir['board']}.book.json"] = ir["book"]
+    if ir.get("header"):
+        out[f"{ir['board']}.board.json"] = board_setup(ir)
     return out
 
 

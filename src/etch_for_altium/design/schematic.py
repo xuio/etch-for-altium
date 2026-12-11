@@ -293,8 +293,12 @@ def _overlap(a: Point, b: Point, c: Point, d: Point) -> bool:
 class Sheet:
     """One schematic sheet the LLM draws. Objects come out in plan/book form via ``objects()``."""
 
-    def __init__(self, name: str, *, grid: "Length | str" = "100mil"):
+    def __init__(self, name: str, *, grid: "Length | str" = "100mil", doc: str | None = None,
+                 format: str = "A4", orientation: str = "landscape"):
         self.name = name
+        self.doc = doc or f"{name.capitalize()}.SchDoc"  # SchDoc file name in the book
+        self.format, self.orientation = format, orientation
+        self.sheet_symbols: list[dict[str, Any]] = []  # child-sheet blocks (nm geometry); compile fills file names
         self.grid = length(grid, "grid").nm
         if self.grid <= 0:
             raise DesignError("SCH_OFF_GRID", "grid must be positive")
@@ -307,6 +311,22 @@ class Sheet:
         self._seq: dict[str, int] = {}
 
     # -- placement -------------------------------------------------------------------------------------------
+    def sheet_symbol(self, child: str, at: tuple[Any, Any], size: tuple[Any, Any],
+                     entries: Iterable[dict[str, Any]] = ()) -> None:
+        """Block for the child sheet with page key ``child`` (sheet entries: id, name, side, typed offset, io_type)."""
+        if any(s["id"] == child for s in self.sheet_symbols):
+            raise DesignError("SCH_PLACE_TWICE", f"sheet symbol {child} is already placed on sheet {self.name}")
+        corner = point(*at)
+        w, h = length(size[0], "sheet symbol width").nm, length(size[1], "sheet symbol height").nm
+        if self._off_grid(corner) or self._off_grid((w, h)):
+            raise DesignError("SCH_OFF_GRID", f"sheet symbol {child}: corner or size off the {self.grid} nm grid")
+        rows = []
+        for e in entries:
+            row = dict(e)
+            row["offset"] = length(row.get("offset"), f"sheet entry {row.get('id')} offset").nm
+            rows.append(row)
+        self.sheet_symbols.append({"id": child, "at": corner, "size": (w, h), "entries": rows})
+
     def place(self, part: "Part | Symbol", at: tuple[Any, Any], rot: int = 0, mirror: bool = False) -> PlacedSymbol:
         placed = pins(part, at, rot, mirror)
         key = placed.owner
@@ -516,6 +536,10 @@ class Sheet:
             if s.mirror:
                 o["mirrored"] = True
             out.append(o)
+        for b in self.sheet_symbols:
+            out.append({"kind": "sheet_symbol", "id": b["id"], "at": P(b["at"]),
+                        "size": {"w": to_tcoord(b["size"][0]), "h": to_tcoord(b["size"][1])}, "designator": b["id"],
+                        "entries": [{**e, "offset": to_tcoord(e["offset"])} for e in b["entries"]]})
         for w in self.wires:
             out.append({"kind": "wire", "id": self._id("W"), "vertices": [P(v) for v in w]})
         for j in self.junctions:
