@@ -157,6 +157,9 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Changed
+- `etch board pull|apply` (and MCP `etch_board`) take a host `.PrjPcb` (`C:\...`) like `etch outputs`:
+  the project is used in place (no staging, no pull back), `--pcb` is project-relative or a host path (default:
+  the one PcbDoc the project lists), `--file` defaults to the current directory (BOARD-HOSTPATH1).
 - `etch copper fanout` (SITE-1A9): a context whose `obstacle_area_mm` does not cover a site's area (via, stub,
   clearance) is refused with `FANOUT_CONTEXT_UNCOVERED` naming the area, never planned through unseen pads (a
   component-scoped context used to plan U1 vias through C9/C11). `--part` is repeatable (MCP `part` takes a list):

@@ -1378,9 +1378,10 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     for mode, text in (("pull", "Write <PcbDoc>.board-setup.json beside the PcbDoc"),
                        ("apply", "Apply the edited file: only changed sections are written, then the PcbDoc is pulled back")):
         mode_p = board_sub.add_parser(mode, help=text)
-        mode_p.add_argument("project", help="Local .PrjPcb")
+        mode_p.add_argument("project", help="Local or host .PrjPcb (host: used in place, nothing pulled back)")
         mode_p.add_argument("--pcb", help="PcbDoc name when the project has several")
-        mode_p.add_argument("--file", type=Path, help="Board-setup file (default <PcbDoc stem>.board-setup.json)")
+        mode_p.add_argument("--file", type=Path, help="Board-setup file (default <PcbDoc stem>.board-setup.json "
+                                                      "beside the PcbDoc; host project: in the current directory)")
         mode_p.add_argument("--overwrite-host", action="store_true", help="Replace host-side edits of the project with the local files")
         if mode == "apply":
             mode_p.add_argument("--dry-run", action="store_true", help="Only show which sections would change")
@@ -2873,9 +2874,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.command == "board":
                 stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
                 if args.board_mode == "pull":
-                    _print(etch_board.pull(bridge, stager, args.project, pcb=args.pcb, out=args.file))
+                    _print(etch_board.pull(bridge, stager, args.project, pcb=args.pcb,
+                                           out=_caller_path(args.file) if args.file else None))
                     return 0
-                summary = etch_board.apply(bridge, stager, args.project, pcb=args.pcb, setup=args.file, dry_run=args.dry_run,
+                summary = etch_board.apply(bridge, stager, args.project, pcb=args.pcb,
+                                           setup=_caller_path(args.file) if args.file else None, dry_run=args.dry_run,
                                            log=lambda line: print(line, file=sys.stderr))
                 if args.json or not sys.stdout.isatty():
                     _print(summary)

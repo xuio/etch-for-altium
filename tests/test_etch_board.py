@@ -260,3 +260,110 @@ def test_board_book_length_codes(value, code):
     with pytest.raises(ValueError, match=r"rules\[0\]\.properties\.gap \(rule 'C'\)") as caught:
         etch_board.expand(book)
     assert caught.value.code == code
+
+
+# BOARD-HOSTPATH1: `etch board pull|apply` take a host .PrjPcb like `etch outputs` and `project complete --prjpcb`.
+HOST_PROJECT = "C:\\Etch\\instances\\w\\B1\\B1.PrjPcb"
+HOST_PCB = "C:\\Etch\\instances\\w\\B1\\B1.PcbDoc"
+
+
+class _HostBridge(_Bridge):
+    def __init__(self, documents=("B1.SchDoc", "B1.PcbDoc")):
+        super().__init__()
+        self.documents = [f"C:\\Etch\\instances\\w\\B1\\{name}" for name in documents]
+
+    def call(self, action, params):
+        self.calls.append((action, params))
+        if action == "project.inspect":
+            return {"result": {"projects": [{"path": HOST_PROJECT, "documents": [{"path": p} for p in self.documents]}]}}
+        if action == "pcb.board_setup.inspect":
+            return {"result": copy.deepcopy(CURRENT)}
+        return {"result": {}}
+
+
+def _host_stager(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("a host project is neither staged nor pulled")
+    monkeypatch.setattr(etch_daily, "stage_project", refuse)
+    monkeypatch.setattr(etch_daily, "pull_project", refuse)
+    monkeypatch.setattr(etch_daily, "is_host_path", lambda path: etch_daily.is_native_path(path))
+    return SimpleNamespace(settings=SimpleNamespace(host_work_root="C:\\W"), remote_sha256=lambda native: "ab" * 32)
+
+
+def test_host_pull_reaches_the_bridge_with_the_host_pcbdoc_and_writes_file(tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    bridge = _HostBridge()
+    out = tmp_path / "setup.json"
+    summary = etch_board.pull(bridge, stager, HOST_PROJECT, pcb="B1.PcbDoc", out=out)
+    assert bridge.calls == [("pcb.board_setup.inspect", {"path": HOST_PCB})]
+    assert summary["file"] == str(out) and json.loads(out.read_text())["pcb"] == "B1.PcbDoc"
+
+
+def test_host_pull_finds_the_one_pcbdoc_the_host_project_lists_and_writes_to_the_caller_dir(tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    monkeypatch.setenv("ETCH_CALLER_CWD", str(tmp_path))
+    bridge = _HostBridge()
+    summary = etch_board.pull(bridge, stager, HOST_PROJECT)
+    assert ("pcb.board_setup.inspect", {"path": HOST_PCB}) in bridge.calls
+    assert summary["file"] == str(tmp_path / "B1.board-setup.json")
+
+
+def test_host_pull_refuses_several_pcbdocs_without_pcb(tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    with pytest.raises(etch_daily.InputError, match="etch board on a host project needs --pcb.*A.PcbDoc"):
+        etch_board.pull(_HostBridge(("A.PcbDoc", "B.PcbDoc")), stager, HOST_PROJECT, out=tmp_path / "x.json")
+
+
+def test_host_pcb_flag_takes_a_relative_or_a_host_path(tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    bridge = _HostBridge()
+    etch_board.pull(bridge, stager, HOST_PROJECT, pcb="Layout/B1.PcbDoc", out=tmp_path / "a.json")
+    etch_board.pull(bridge, stager, HOST_PROJECT, pcb="D:\\Other\\X.PcbDoc", out=tmp_path / "b.json")
+    assert [params["path"] for _action, params in bridge.calls] == [
+        "C:\\Etch\\instances\\w\\B1\\Layout\\B1.PcbDoc", "D:\\Other\\X.PcbDoc"]
+
+
+def test_host_apply_writes_through_the_host_path_and_pulls_nothing(tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    bridge = _HostBridge()
+    desired = copy.deepcopy(CURRENT)
+    desired["rules"] = desired["rules"][:1]
+    setup = tmp_path / "Bench.board.json"
+    setup.write_text(json.dumps(desired))
+    summary = etch_board.apply(bridge, stager, HOST_PROJECT, pcb="B1.PcbDoc", setup=setup)
+    assert summary["applied"] == ["rules"] and summary["pcb"] == HOST_PCB and "pulled" not in summary
+    rules = [params for action, params in bridge.calls if action == "pcb.rules.apply"]
+    assert rules[0]["path"] == HOST_PCB and rules[0]["remove"] == ["Old"]
+
+
+def test_host_apply_dry_run_reads_the_default_file_from_the_caller_dir(tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    monkeypatch.setenv("ETCH_CALLER_CWD", str(tmp_path))
+    (tmp_path / "B1.board-setup.json").write_text(json.dumps(CURRENT))
+    summary = etch_board.apply(_HostBridge(), stager, HOST_PROJECT, dry_run=True)
+    assert summary["changes"] == {} and summary["file"] == str(tmp_path / "B1.board-setup.json")
+
+
+def test_host_path_that_is_not_a_prjpcb_is_refused(monkeypatch):
+    stager = _host_stager(monkeypatch)
+    with pytest.raises(ValueError, match="takes the local or host .PrjPcb"):
+        etch_board.pull(_HostBridge(), stager, HOST_PCB)
+
+
+def test_unknown_relative_project_keeps_the_local_refusal(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    bridge = _Bridge()
+    with pytest.raises(FileNotFoundError):
+        etch_board.pull(bridge, SimpleNamespace(settings=None), "nope/P.PrjPcb")
+    assert bridge.calls == []
+
+
+def test_mcp_board_passes_a_host_project_through(monkeypatch):
+    from etch_for_altium import mcp_server
+    seen = []
+    monkeypatch.setattr(etch_board, "pull", lambda bridge, stager, project, **kw: seen.append((project, kw)) or {"file": "f"})
+    monkeypatch.setattr(mcp_server, "_stager", lambda bridge, log: None)
+    reply = mcp_server._daily_board(object(), {"mode": "pull", "project": HOST_PROJECT, "pcb": "B1.PcbDoc"}, print)
+    assert reply["exit_code"] == 0 and seen == [(HOST_PROJECT, {"pcb": "B1.PcbDoc", "out": None})]
+    tool = next(item for item in mcp_server.TOOLS if item["name"] == "etch_board")
+    assert "host" in tool["inputSchema"]["properties"]["project"]["description"]

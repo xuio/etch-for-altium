@@ -696,7 +696,7 @@ def _drc_row(violation: dict) -> dict:
     return {key: value for key, value in row.items() if value not in (None, "", [])}
 
 
-def _project_pcbdocs(bridge: ManagedBridge, native: str) -> list[str]:
+def _project_pcbdocs(bridge: ManagedBridge, native: str, *, verb: str = "etch check --drc") -> list[str]:
     """The PcbDocs a host project lists (project.inspect after the compile loaded it): one is used; none or several
     refuse with the list, because DRC on a guessed board is worse than asking."""
     def listed() -> list[str] | None:
@@ -714,7 +714,7 @@ def _project_pcbdocs(bridge: ManagedBridge, native: str) -> list[str]:
         etch_live.open_project(bridge, native, compile=False)
         boards = listed() or []
     if len(boards) != 1:
-        raise etch_daily.InputError("ARGUMENT_REQUIRED", f"etch check --drc on a host project needs --pcb (MCP: pcb=[...]): "
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", f"{verb} on a host project needs --pcb (MCP: pcb=[...]): "
                                     f"the project lists {len(boards)} PcbDocs" + (f": {', '.join(boards)}" if boards else ""))
     return boards
 
