@@ -89,7 +89,8 @@ def test_f19_describe_names_next_calls() -> None:
 
 def test_f18_harness_multiboard_lists_only_the_proven_document_routes() -> None:
     entry = fam.MAINTAINER_PROVEN["harness-multiboard"]
-    assert entry["routes"] == ["harness.document.inspect", "harness.document.create"]
+    assert entry["routes"] == ["harness.document.inspect", "harness.document.create",
+                               "multiboard.assembly.initialize"]
     limits = " ".join(entry["limits"])
     assert "multiboard" in limits and "26.12.2.9" in limits and "QUALIFY-ALL" in limits
 

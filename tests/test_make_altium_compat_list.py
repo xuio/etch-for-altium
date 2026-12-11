@@ -122,7 +122,8 @@ def test_hand_proven_families_join_the_entry_with_their_limits(inputs):
         assert {"draftsman", "harness-multiboard"} <= set(entry["families"]) and entry["families"] == sorted(entry["families"])
         assert entry["hand_proven"]["draftsman"]["routes"] == ["design.draftsman.drawing.plan",
                                                                "design.draftsman.drawing.apply",
-                                                               "design.draftsman.drawing.export"]
+                                                               "design.draftsman.drawing.export",
+                                                               "design.draftsman.pull"]
         limits = " ".join(entry["hand_proven"]["draftsman"]["limits"])
         assert "first sheet" not in limits and "outline" in limits and "Plated" in limits
 
@@ -144,7 +145,8 @@ def test_the_26_12_hand_proven_families_join_with_their_routes(inputs):
     doc = etch_compat.parse_list((tmp_path / "list.json").read_bytes())
     for entry in doc["entries"]:
         proven = entry["hand_proven"]
-        assert proven["harness-multiboard"]["routes"] == ["harness.document.inspect", "harness.document.create"]
+        assert proven["harness-multiboard"]["routes"] == ["harness.document.inspect", "harness.document.create",
+                                                         "multiboard.assembly.initialize"]
         assert "design.variant.apply" in proven["variant-bom"]["routes"]
         assert proven["multiboard"]["routes"] == ["multiboard.native_types"]
         assert proven["project-state"]["routes"] == ["project.options.pull"]
@@ -153,5 +155,5 @@ def test_the_26_12_hand_proven_families_join_with_their_routes(inputs):
 
 def test_proven_refuses_a_family_without_a_documented_hand_proof(inputs, capsys):
     tmp_path, _ = inputs
-    assert _run(tmp_path, "--proven", "state", "--out", str(tmp_path / "list.json")) == 2
-    assert "--proven names state" in capsys.readouterr().err and not (tmp_path / "list.json").exists()
+    assert _run(tmp_path, "--proven", "routing", "--out", str(tmp_path / "list.json")) == 2
+    assert "--proven names routing" in capsys.readouterr().err and not (tmp_path / "list.json").exists()
