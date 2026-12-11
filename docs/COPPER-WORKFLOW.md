@@ -265,6 +265,16 @@ ShortCircuit row is dropped and listed under `refused` (`FANOUT_SITE_REFUSED`, p
 required_mm). With `--tent auto` a mask sliver tents that via side instead of refusing it. Pad-pad rows of the board
 itself are not the fanout's and are not counted. Exit 0 = every site planned and clean, 1 = refused sites, 2 = input.
 
+Board rules (FANOUT-SCOPE1): `--rules FILE.RUL` (a `pcb.rules.export` file; MCP `rules`) sizes each stub with the
+board's enabled Width rules in priority order, scoped by net, net class, layer and `InRegion` (bare mil): first at
+the pad centre, then per stub segment (box = segment +- half width). Per-layer keys (`TOPLAYER_MINWIDTH`,
+`_PREFWIDTH`, `_MAXWIDTH`) count only for a signal layer of the context; plane layers and layers the board does not
+have use the board-wide values. A scope that cannot be judged offline refuses the site with
+`FANOUT_RULE_SCOPE_UNSUPPORTED`; a stub crossing a region edge into limits with no common width with
+`FANOUT_RULE_SCOPE_STRADDLE` (naming the rules); a segment outside its rule's min..max with `FANOUT_RULE_WIDTH`.
+Sites carry `width_rule` and `width_mm`. The rules' MinimumSolderMaskSliver sets the sliver (`rules_mm.mask_sliver`),
+so `--mask-sliver` with `--rules` is `FANOUT_RULES_CONFLICT`; an unreadable file is `FANOUT_RULES_INVALID` (exit 2).
+
 Context coverage (SITE-1A9): a site is judged only against what the context holds. `pcb.routing.context` declares
 the area its pads and obstacles cover (`obstacle_area_mm`); a component-scoped context covers the parts plus a small
 margin, so vias placed beyond it would be planned through pads it never saw. A site whose via, stub and clearance

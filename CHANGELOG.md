@@ -191,6 +191,12 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch copper fanout` no longer sizes stubs from the net's Width rule alone: with `--rules FILE.RUL`
+  (MCP `rules`) the board's Width rules judge each stub by net, layer and `InRegion` scope, so a region-scoped rule
+  such as a power-pin neck rule is honoured instead of the board-wide width. Scopes it cannot judge offline or
+  stubs that straddle conflicting rules are refused with FANOUT_RULE_SCOPE_UNSUPPORTED / FANOUT_RULE_SCOPE_STRADDLE
+  (FANOUT_RULE_WIDTH out of range); the rules set the mask sliver (`--mask-sliver` with `--rules` is
+  FANOUT_RULES_CONFLICT, a bad file FANOUT_RULES_INVALID).
 - `etch board place --rooms` on a board without rooms no longer rolls back with DESIGN_CONVERGENCE_FAILED: a
   room etch creates no longer compares `native_rule_kind` (the host derives the confinement kind itself; a board
   with no room has no donor to copy it from, so the desired row said null and the readback blocked every new room).

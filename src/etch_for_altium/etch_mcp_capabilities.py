@@ -1600,6 +1600,7 @@ VERBS: dict[str, dict] = {
         "ep_tent": "value", "hole_gap": "value", "mask_expansion": "value", "mask_sliver": "value", "nets": "value",
         "out": "output-path", "part": "value", "pattern": "value", "sides": "value", "tent": "value",
         "via_diameter": "value", "via_hole": "value", "via_mask_expansion": "value", "width": "value",
+        "rules": "input-path",
     }),
     'copper preview': _d('write-artifact', {
         "check": "input-path", "context": "input-path", "copper": "input-path", "focus_net": "value",
@@ -1972,6 +1973,7 @@ TOOLS: dict[str, dict] = {
         "ep_tent": "value", "hole_gap": "value", "mask_expansion": "value", "mask_sliver": "value", "nets": "value",
         "out": "output-path", "part": "value", "pattern": "value", "sides": "value", "tent": "value",
         "via_diameter": "value", "via_hole": "value", "via_mask_expansion": "value", "width": "value",
+        "rules": "input-path",
     }),
     'etch_copper_preview': _d('write-artifact', {
         "check": "input-path", "context": "input-path", "copper": "input-path", "focus_net": "value",

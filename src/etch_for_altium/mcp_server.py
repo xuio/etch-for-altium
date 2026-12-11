@@ -507,13 +507,15 @@ TOOLS = [
      "via the copper check rejects (Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, ShortCircuit) "
      "is refused with FANOUT_SITE_REFUSED naming pin, rule, measured/required. Lengths need units ('0.15mm'). "
      "tent auto tents a via side only where its mask would make a sliver. out writes the IR bundle. A site outside the "
-     "context's obstacle_area_mm is refused (FANOUT_CONTEXT_UNCOVERED). copper takes a stored pull reply as is.",
+     "context's obstacle_area_mm is refused (FANOUT_CONTEXT_UNCOVERED). copper takes a stored pull reply as is. "
+     "rules: a pcb.rules.export .RUL file; its Width rules judge each stub (net, layer, InRegion) and set the mask "
+     "sliver (not with mask_sliver: FANOUT_RULES_CONFLICT).",
      "inputSchema": _schema({"context": {"type": "array", "items": {"type": "string"}}, "part": {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]},
                              **{k: {"type": "array", "items": {"type": "string"}} for k in ("sides", "nets", "copper")},
                              **{k: {"type": "string"} for k in ("pattern", "tent", "ep_tent", "via_diameter", "via_hole",
                                                                 "width", "clearance", "ep_pitch", "arc_radius",
                                                                 "mask_expansion", "via_mask_expansion", "mask_sliver",
-                                                                "hole_gap", "out")}}, ["context", "part"])},
+                                                                "hole_gap", "out", "rules")}}, ["context", "part"])},
     {"name": "etch_copper_preview", "description": "Offline copper render (no Altium) of the files etch_copper_check reads: "
      "preview.svg (data-id = check object labels, data-net) + 1024 px PNG crops (region: 4 lengths with units; "
      "focus_net; focus_violations) in Altium colours, mm grid, pad names, markers numbered as the check rows (check). "

@@ -54,7 +54,8 @@ CHECK_OPTIONS = ("clearance", "hole_gap", "mask_sliver", "mask_expansion", "via_
 
 
 FANOUT_OPTIONS = ("sides", "pattern", "nets", "tent", "ep_tent", "via_diameter", "via_hole", "width", "clearance",
-                  "ep_pitch", "arc_radius", "mask_expansion", "via_mask_expansion", "mask_sliver", "hole_gap")
+                  "ep_pitch", "arc_radius", "mask_expansion", "via_mask_expansion", "mask_sliver", "hole_gap",
+                  "rules")
 
 
 def fanout_main(args: argparse.Namespace) -> int:

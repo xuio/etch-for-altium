@@ -506,3 +506,38 @@ def test_rules_per_layer_width_keys(tmp_path):
     wr = copper_fanout._WidthRules(mid, ["Top Layer", "Bottom Layer"])
     assert wr.limits(rule, "Mid-Layer 1") == (400_000, 400_000, 1_000_000)
     assert copper_fanout._WidthRules(mid, ["Top Layer", "Mid-Layer 1"]).limits(rule, "Mid-Layer 1") == (250_000,) * 3
+
+
+def test_cli_and_mcp_rules_option(tmp_path, capsys):
+    """--rules / MCP rules: same reply; with --mask-sliver FANOUT_RULES_CONFLICT, a missing file FANOUT_RULES_INVALID (exit 2)."""
+    from test_mcp_server import call, daily_server
+    from etch_for_altium import etch_cli
+    server = daily_server(object())[0]
+    path = tmp_path / "c.json"; path.write_text(json.dumps(_rules_qfn()))
+    rules = rul(tmp_path, _power_rule())
+    mcp = call(server, "etch_copper_fanout", {"context": [str(path)], "part": "U2", "sides": ["N"], "rules": rules})
+    assert not mcp.get("isError") and set(_widths(mcp["value"]).values()) == {("WidthPower", 0.4)}
+    assert etch_cli.main(["copper", "fanout", str(path), "--part", "U2", "--side", "N", "--rules", rules]) == 0
+    out = capsys.readouterr().out
+    assert json.JSONDecoder().raw_decode(out[out.index("{"):])[0] == mcp["value"]
+    missing = str(tmp_path / "missing.RUL")
+    for extra, code in ((["--rules", rules, "--mask-sliver", "0.1mm"], "FANOUT_RULES_CONFLICT"),
+                        (["--rules", missing], "FANOUT_RULES_INVALID")):
+        assert etch_cli.main(["copper", "fanout", str(path), "--part", "U2", *extra]) == 2
+        assert code in "".join(capsys.readouterr())
+        args = {"rules": extra[1], **({"mask_sliver": "0.1mm"} if len(extra) > 2 else {})}
+        refused = call(server, "etch_copper_fanout", {"context": [str(path)], "part": "U2", **args})
+        assert refused.get("isError") and refused["value"]["error"]["code"] == code
+
+
+def test_rules_plane_layers_do_not_enable_per_layer_keys(tmp_path):
+    """The context's layers table lists planes too (pcb.routing.context: kind plane); only signal layers count, so
+    MIDLAYER1_* keys for a plane named Mid-Layer 1 are ignored and the board-wide width is used."""
+    c = _rules_qfn()
+    c["layers"] = {"columns": ["name", "kind"], "rows": [["Top Layer", "signal"], ["Mid-Layer 1", "plane"],
+                                                         ["Bottom Layer", "signal"]]}
+    assert copper_check._context([c])["layers"] == ["Top Layer", "Bottom Layer"]
+    mid = drc_rules.load(rul(tmp_path, _power_rule(MIDLAYER1_MINWIDTH="0.25mm", MIDLAYER1_PREFWIDTH="0.25mm",
+                                                   MIDLAYER1_MAXWIDTH="0.25mm")))
+    reply = copper_fanout.plan([c], "U2", sides=["N"], rules=mid)
+    assert set(_widths(reply).values()) == {("WidthPower", 0.4)}, _widths(reply)

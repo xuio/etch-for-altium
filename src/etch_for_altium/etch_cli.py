@@ -1661,6 +1661,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     fanout_p.add_argument("--mask-expansion", metavar="LENGTH", help="Pad mask expansion (default: context); a length with a unit, e.g. 0.15mm")
     fanout_p.add_argument("--via-mask-expansion", metavar="LENGTH", help="Via mask expansion (default: context); a length with a unit, e.g. 0.15mm")
     fanout_p.add_argument("--mask-sliver", metavar="LENGTH", help="Minimum mask sliver (default: context); a length with a unit, e.g. 0.15mm")
+    fanout_p.add_argument("--rules", metavar="RUL", help="Board rules export (.RUL): Width rules judge each stub by "
+                          "net, layer and region; sets the mask sliver (not with --mask-sliver)")
     fanout_p.add_argument("--hole-gap", metavar="LENGTH", help="Minimum hole-to-hole gap (default 0.254mm); a length with a unit, e.g. 0.15mm")
     fanout_p.add_argument("--out", metavar="FILE", help="Write the copper IR bundle here (reply keeps summaries)")
     preview_p = copper_sub.add_parser("preview", help="Offline copper render: SVG (data-id/data-net) + 1024 px PNG "
