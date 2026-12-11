@@ -52,7 +52,7 @@ def test_pre_save_step_clears_violations_on_pcb_documents_only():
     body = HELPER.read_text(encoding="utf-8")
     assert "internal static int Clear(" in body
     assert 'GetKind()' in body and '"PCB"' in body
-    assert "PcbActions.ClearTransientViolations(" in body
+    assert "PcbActions.ResetErrorMarkers(" in body
     assert "[ThreadStatic]" in body and "Reset()" in body and "Annotate(" in body
 
 
@@ -91,12 +91,14 @@ def _clear_body():
     return text[start:text.index("internal static object Annotate(", start)]
 
 
-def test_pre_save_clear_uses_the_working_reset_error_markers_sequence():
+def test_pre_save_clear_uses_the_native_reset_only():
+    # SAVEREOPEN1B: RemovePCBObject on the violations, then the native reset, faulted in ADVPCB.DLL after a large DRC
+    # pass (BENCH1R-3H); the native reset alone drops them (b1ac, live).
     body = _clear_body()
     count = body.index("ObjectsOfKind(")
-    remove = body.index("PcbActions.ClearTransientViolations(")
+    assert "ClearTransientViolations(" not in body and "RemovePCBObject(" not in body
     reset = body.index("PcbActions.ResetErrorMarkers(")
-    assert count < remove < reset
+    assert count < reset
     # the count after the native reset is read from a fresh board handle (the instance the save writes)
     after = body[reset:]
     assert "GetPCBBoardByPath(" in after and "ObjectsOfKind(" in after
@@ -104,7 +106,7 @@ def test_pre_save_clear_uses_the_working_reset_error_markers_sequence():
 
 def test_pre_save_clear_leaves_boards_without_violations_alone():
     body = _clear_body()
-    remove = body.index("PcbActions.ClearTransientViolations(")
+    remove = body.index("PcbActions.ResetErrorMarkers(")
     assert re.search(r"if \(before == 0\)", body[:remove]), "no violations: no removal, no native command"
 
 

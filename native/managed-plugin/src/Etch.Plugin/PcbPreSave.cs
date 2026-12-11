@@ -31,10 +31,10 @@ internal static class PcbPreSave
 
     /// <summary>Removes the violation objects of <paramref name="document"/> when it is a PCB document and returns the
     /// number actually removed (count before minus count after; 0 for other kinds, a board that is not loaded or a board
-    /// without violations). Call it right before the native save. MARKERS-FIX: the same sequence as
-    /// <c>pcb.maintenance.run reset-error-markers</c> (live proven, BENCH1-UNMARK2): <c>IPCB_Board.RemovePCBObject</c> for
-    /// every violation, then the native <c>PCB:ResetAllErrorMarkers</c>; RemovePCBObject alone left them on the board the
-    /// save writes (MARKERS-LIVE2 A1/A2). The count after is re-read from a fresh board handle; when it is not 0 the
+    /// without violations). Call it right before the native save. MARKERS-FIX: the violations go through
+    /// the native <c>PCB:ResetAllErrorMarkers</c> only (SAVEREOPEN1B): RemovePCBObject alone left them on the board the
+    /// save writes (MARKERS-LIVE2 A1/A2), and RemovePCBObject followed by the reset faulted in ADVPCB.DLL after a large
+    /// DRC pass (BENCH1R-3H). The count after is re-read from a fresh board handle; when it is not 0 the
     /// reply carries <c>pre_save_remaining_violation_count</c> and a <c>pre_save_warnings</c> line.</summary>
     internal static int Clear(IServerDocument? document)
     {
@@ -49,7 +49,6 @@ internal static class PcbPreSave
         if (before == 0)
             return 0;
         var client = DXP.GlobalVars.Client ?? throw new ApiException(503, "CLIENT_UNAVAILABLE", "Altium client is unavailable.");
-        PcbActions.ClearTransientViolations(path);
         PcbActions.ResetErrorMarkers(client, path);
         var boardAfter = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path);
         var remaining = boardAfter is null ? 0 : PcbRuleActions.ObjectsOfKind(boardAfter, violationKind).Length;

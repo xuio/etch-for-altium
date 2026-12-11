@@ -28,6 +28,26 @@ internal static class PcbActions
         return violations.Length;
     }
 
+    /// <summary>SAVEREOPEN1B: drops the violation objects of a DRC pass through the native marker reset only
+    /// (<c>PCB:ResetAllErrorMarkers</c>, which removes them itself). Explicit <c>RemovePCBObject</c> on the violations of
+    /// a large pass followed by the native reset faulted in ADVPCB.DLL (access violation, E_UNEXPECTED in the next
+    /// CloseDocument) on Bench1R (203 rows); the reset alone passed. The document's modified flag is restored: the
+    /// markers are transient, the reset changes no design object. Returns the violation count before the reset.</summary>
+    internal static int ResetViolations(IClient client, string path)
+    {
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path);
+        var count = board is null ? 0 : PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eViolationObject")).Length;
+        if (count == 0)
+            return 0;
+        var document = IClientHelper.GetDocumentByPath(client, path);
+        var modified = document?.GetModified();
+        ResetErrorMarkers(client, path);
+        if (document is not null && modified is { } wasModified && document.GetModified() != wasModified)
+            document.SetModified(wasModified);
+        return count;
+    }
+
     internal static void ResetErrorMarkers(IClient client, string path)
     {
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
