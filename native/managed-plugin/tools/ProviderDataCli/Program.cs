@@ -245,6 +245,25 @@ static int Run(string[] args)
                 }
                 return 0;
             }
+            case "pcb-rule-priority-order":
+            {
+                // PcbRulePriorityCore.Order for every row of spec [{"current": [names], "wanted": {name: priority}}] -> [{order, failure}].
+                var rows = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray();
+                var results = new JsonArray();
+                foreach (var row in rows)
+                {
+                    var current = row!["current"]!.AsArray().Select(value => value!.GetValue<string>()).ToArray();
+                    var wanted = row["wanted"]!.AsObject().ToDictionary(pair => pair.Key, pair => pair.Value!.GetValue<int>(), StringComparer.OrdinalIgnoreCase);
+                    var result = PcbRulePriorityCore.Order(current, wanted);
+                    results.Add(new JsonObject
+                    {
+                        ["order"] = result.Order is null ? null : new JsonArray([.. result.Order.Select(name => (JsonNode?)JsonValue.Create(name))]),
+                        ["failure"] = result.Failure is not { } failure ? null : new JsonObject { ["code"] = failure.Code, ["message"] = failure.Message },
+                    });
+                }
+                Console.WriteLine(results.ToJsonString());
+                return 0;
+            }
             case "pcb-rule-scope-normalize":
             {
                 // PcbRuleScopeCore.Normalize for every row of spec [{"scope", "board_unit"}] -> [{stored, failure}].

@@ -84,6 +84,8 @@ internal static class PcbRuleActions
                 scope2 = Etch.ProviderData.PcbRuleScopeCore.PullText(rule.GetState_Scope2Expression()),
                 enabled = rule.GetState_DRCEnabled(),
                 comment = rule.GetState_Comment() ?? "",
+                // RULE-PRIORITY1: priority is part of the rule (a scoped rule must outrank the board-wide one).
+                priority = rule.Priority(),
                 properties
             });
         }
@@ -119,6 +121,8 @@ internal static class PcbRuleActions
         var names = specs.Select(value => RequiredString(value, "name")).ToArray();
         if (names.Concat(remove).Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length + remove.Length)
             throw new ApiException(400, "DUPLICATE_RULE_NAME", "Rule names must be unique, and a removed rule cannot also be written.");
+        foreach (var spec in specs)
+            _ = WantedPriority(spec);
         foreach (var spec in specs.Where(value => JsonFields.String(value, "kind") == "component-clearance"))
             RequireCollisionMode(spec.TryGetProperty("properties", out var properties) ? properties : default, RequiredString(spec, "name"));
         var document = IClientHelper.GetDocumentByPath(client, path);
@@ -213,6 +217,7 @@ internal static class PcbRuleActions
                         scope = prepared[index].Echo
                     });
                 }
+                Reorder(board, specs);
                 if (batchCheck.Length > 0)
                 {
                     var options = PcbCollisionActions.Options(board);
@@ -257,6 +262,14 @@ internal static class PcbRuleActions
             for (var index = 0; index < specs.Length; index++)
             {
                 var actual = readbackRules.Single(value => value.GetState_Name().Equals(RequiredString(specs[index], "name"), StringComparison.OrdinalIgnoreCase));
+                if (WantedPriority(specs[index]) is int wantedPriority && actual.Priority() != wantedPriority)
+                    throw new ApiException(422, "RULE_PRIORITY_READBACK_MISMATCH", actual.GetState_Name(), new
+                    {
+                        expected = wantedPriority,
+                        actual = (int)actual.Priority(),
+                        stored_order = reopened.Where(value => PCB.IPCB_RuleHelper.GetState_RuleKind(value) == PCB.IPCB_RuleHelper.GetState_RuleKind(actual))
+                            .OrderBy(value => value.Priority()).Select(value => value.GetState_Name()).ToArray()
+                    });
                 if (!Matches(prepared[index].Spec, actual, readbackBoard))
                     throw new ApiException(422, "RULE_READBACK_MISMATCH", actual.GetState_Name(), new
                     {
@@ -344,7 +357,7 @@ internal static class PcbRuleActions
 
     internal static void Configure(PCB.IPCB_Rule rule, JsonElement spec, string kind, PCB.IPCB_Board board)
     {
-        JsonFields.Only(spec, "rule", "name", "kind", "scope1", "scope2", "enabled", "comment", "properties");
+        JsonFields.Only(spec, "rule", "name", "kind", "scope1", "scope2", "enabled", "comment", "priority", "properties");
         rule.SetState_Name(RequiredString(spec, "name"));
         rule.SetState_Scope1Expression(JsonFields.String(spec, "scope1") ?? "All");
         rule.SetState_Scope2Expression(JsonFields.String(spec, "scope2") ?? "All");
@@ -562,7 +575,7 @@ internal static class PcbRuleActions
                 break;
         }
     }
-    private static RuleDetail Detail(PCB.IPCB_Rule value, PCB.IPCB_Board board) => new(value.GetState_Name(), (int)PCB.IPCB_RuleHelper.GetState_RuleKind(value), value.GetState_Scope1Expression(), value.GetState_Scope2Expression(), value.GetState_DRCEnabled(), value.GetState_Comment(), Properties(value, board), value.GetState_DataSummaryString());
+    private static RuleDetail Detail(PCB.IPCB_Rule value, PCB.IPCB_Board board) => new(value.GetState_Name(), (int)PCB.IPCB_RuleHelper.GetState_RuleKind(value), value.GetState_Scope1Expression(), value.GetState_Scope2Expression(), value.GetState_DRCEnabled(), value.GetState_Comment(), value.Priority(), Properties(value, board), value.GetState_DataSummaryString());
     internal static object Properties(PCB.IPCB_Rule value, PCB.IPCB_Board board) => AltiumEnum.NameOf(PCB.IPCB_RuleHelper.GetState_RuleKind(value)) switch
     {
         "eRule_MaxMinWidth" => (object)WidthProperties((PCB.IPCB_MaxMinWidthConstraint)value, SignalLayers(board)[0]),
@@ -640,6 +653,8 @@ internal static class PcbRuleActions
         if (!Kinds.TryGetValue(kindName, out var kind) || PCB.IPCB_RuleHelper.GetState_RuleKind(actual) != kind)
             return false;
         if (actual.GetState_Name() != RequiredString(spec, "name") || actual.GetState_Scope1Expression() != (JsonFields.String(spec, "scope1") ?? "All") || actual.GetState_Scope2Expression() != (JsonFields.String(spec, "scope2") ?? "All") || actual.GetState_DRCEnabled() != JsonFields.Bool(spec, "enabled", true) || (actual.GetState_Comment() ?? "") != (JsonFields.String(spec, "comment") ?? ""))
+            return false;
+        if (WantedPriority(spec) is int priority && actual.Priority() != priority)
             return false;
         var expected = spec.TryGetProperty("properties", out var properties) ? properties : JsonDocument.Parse("{}").RootElement;
         var actualProperties = JsonSerializer.SerializeToElement(Properties(actual, board), JsonOptions.Default);
@@ -893,5 +908,41 @@ internal static class PcbRuleActions
         }
         throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
     }
-    private sealed record RuleDetail(string name, int kind, string scope1, string scope2, bool enabled, string comment, object properties, string summary);
+    private sealed record RuleDetail(string name, int kind, string scope1, string scope2, bool enabled, string comment, int priority, object properties, string summary);
+
+    /// <summary>The requested priority of a rule spec (null = keep the stored order); 1 is the highest.</summary>
+    private static int? WantedPriority(JsonElement spec)
+    {
+        if (!spec.TryGetProperty("priority", out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var priority) && priority >= 1
+            ? priority
+            : throw new ApiException(400, "RULE_PRIORITY_INVALID", $"{RequiredString(spec, "name")}: priority must be an integer >= 1.");
+    }
+
+    /// <summary>RULE-PRIORITY1: AD26's managed IPCB_Rule has Priority() and no setter, and a rule added to the board
+    /// lands at the top of its kind (Altium renumbers the others). For every kind with a requested priority the rules
+    /// of that kind are removed and re-added (the same objects) in reverse planned order (PcbRulePriorityCore.Order);
+    /// the stored order is compared per rule after save/reopen (RULE_PRIORITY_READBACK_MISMATCH).</summary>
+    private static void Reorder(PCB.IPCB_Board board, JsonElement[] specs)
+    {
+        var groups = specs.Select(spec => (Name: RequiredString(spec, "name"), Kind: Kinds[RequiredString(spec, "kind")], Priority: WantedPriority(spec)))
+            .Where(row => row.Priority is not null).GroupBy(row => row.Kind);
+        foreach (var group in groups)
+        {
+            var ofKind = Rules(board).Where(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == group.Key).OrderBy(rule => rule.Priority()).ToArray();
+            var plan = Etch.ProviderData.PcbRulePriorityCore.Order(ofKind.Select(rule => rule.GetState_Name()).ToArray(),
+                group.ToDictionary(row => row.Name, row => row.Priority!.Value, StringComparer.OrdinalIgnoreCase));
+            if (plan.Failure is { } failure)
+                throw new ApiException(400, failure.Code, failure.Message);
+            var byName = ofKind.ToDictionary(rule => rule.GetState_Name(), StringComparer.OrdinalIgnoreCase);
+            var order = plan.Order!.Select(name => byName[name]).ToArray();
+            if (order.SequenceEqual(ofKind))
+                continue;
+            foreach (var rule in ofKind)
+                board.RemovePCBObject(rule);
+            foreach (var rule in order.Reverse())
+                board.AddPCBObject(rule);
+        }
+    }
 }
