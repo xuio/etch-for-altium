@@ -248,6 +248,14 @@ class _Feas:
                 return True
         return False
 
+    def _split(self, hits, labs, k=3):
+        """(wall, pocket): ``pocket`` = hit pads of the endpoints' own parts (fixed neighbours), ``wall`` = the
+        other objects (what can move), most hits first."""
+        parts = {lab.rsplit(".", 1)[0] for lab in labs}
+        own = {lab: n for lab, n in hits.items() if lab in self.field.pads and lab.rsplit(".", 1)[0] in parts}
+        rest = {lab: n for lab, n in hits.items() if lab not in own}
+        return self._top(rest, k), self._top(own, k)
+
     @staticmethod
     def _top(hits, k=3):
         return [lab for lab, _ in sorted(hits.items(), key=lambda kv: (-kv[1], kv[0]))[:k]]
@@ -275,7 +283,8 @@ class _Feas:
         if found:
             q = (c[0] + found[1] * self.step, c[1] + found[2] * self.step)
             return dict(row, ok=True, by="via site", via_site_mm=_pt(q))
-        return dict(row, ok=False, code="ROUTE_FEAS_ESCAPE_BLOCKED", blockers=self._top(hits),
+        blockers, pocket = self._split(hits, [lab])
+        return dict(row, ok=False, code="ROUTE_FEAS_ESCAPE_BLOCKED", blockers=blockers or pocket, pocket=pocket,
                     why=f"no free via site within {_mm(e)} mm on {p['layer']}")
 
     # (c) per edge
@@ -309,7 +318,14 @@ class _Feas:
         if exhausted:
             return dict(row, possible=None, code="ROUTE_FEAS_LIMIT", wall=self._top(hits),
                         why=f"search budget {self.budget} ran out")
-        return dict(row, possible=False, code="ROUTE_FEAS_NO_PATH", wall=self._top(hits),
+        # the wall: objects the searches from both ends hit (the boundary between the two reachable regions)
+        back = self._search(b, net, lb, box, lambda L, p: 0 if L in la and math.dist(p, a) <= reach else None,
+                            True, smd)[1]
+        both = {lab: min(n, back[lab]) for lab, n in hits.items() if lab in back}
+        wall, pocket = self._split(both or hits, [e["from"], e["to"]])
+        if not wall:  # only fixed neighbours on both sides: name what the start's own search hit
+            wall = self._split(hits, [e["from"], e["to"]])[0]
+        return dict(row, possible=False, code="ROUTE_FEAS_NO_PATH", wall=wall or pocket, pocket=pocket,
                     why=f"no path on {', '.join(self.layers)} with vias within {_mm(m)} mm of the edge box")
 
     # (a) gaps
@@ -332,8 +348,8 @@ class _Feas:
                         cand.update(c for c in f.buckets.get((cx, cy), ()) if c > k and c in idx)
                 for c in sorted(cand):
                     ob = f.items[c]
-                    if ob["label"] == it["label"]:
-                        continue
+                    if ob["label"] == it["label"] or (it["net"] is not None and ob["net"] == it["net"]):
+                        continue  # same-net copper is one body: no passage between its pieces
                     d, pa, pb = _closest(it["core"], ob["core"])
                     gap = d - it["r"] - ob["r"]
                     if 0 < gap <= gap_max:

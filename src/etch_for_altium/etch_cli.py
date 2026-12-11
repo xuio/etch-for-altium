@@ -873,7 +873,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "board": ("project",), "mcad": ("project", "exchange"), "project": ("project", "prjpcb", "footprint_library"), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
-                "pcb copper-at": ("input",), "pcb place-audit": ("source", "annotations"), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "copper fanout": ("context", "copper"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project", "links", "footprint_library"),
+                "pcb copper-at": ("input",), "pcb place-audit": ("source", "annotations"), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "copper fanout": ("context", "copper"), "copper feasibility": ("context", "copper"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project", "links", "footprint_library"),
                 "import": ("path",), "adopt": ("path",), "release verify": ("bundle",), "release review-plan": ("plan",),
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
@@ -1645,6 +1645,23 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                          "native batch DRC give no rows (needs --rules)")
     check_p.add_argument("--top", type=int, default=5, help="Rows in the reply (default 5, max 50); cut marked")
     check_p.add_argument("--out", metavar="FILE", help="Also write every row here (JSON)")
+    feas_p = copper_sub.add_parser("feasibility", help="Routability report (offline, advisory): gap capacity, pin "
+                                   "escape, per-edge path yes/no with the wall objects; never draws copper",
+                                   epilog="exit 0 = report written (findings are advisory), 2 = usage/input error")
+    feas_p.add_argument("context", metavar="CONTEXT_JSON", help="pcb.routing.context reply (pads, layers, rules, outline)")
+    feas_p.add_argument("--copper", action="append", default=[], metavar="COPPER_JSON",
+                        help="Copper IR on the board (obstacles; its nets' joined pads are not open); repeatable")
+    feas_p.add_argument("--net", dest="nets", action="append", default=[], metavar="NET", help="Only these nets; repeatable")
+    feas_p.add_argument("--skip-net", dest="skip_nets", action="append", default=[], metavar="NET",
+                        help="Leave this net out (e.g. GND on a plane); repeatable")
+    feas_p.add_argument("--edge", action="append", default=[], metavar="NET:PAD:PAD",
+                        help="Check this connection instead of the open ratsnest edges; repeatable")
+    feas_p.add_argument("--grid", metavar="LENGTH", help="Search grid (default 0.1mm)")
+    feas_p.add_argument("--margin", metavar="LENGTH", help="Search margin around the edge box (default 3mm)")
+    feas_p.add_argument("--escape", metavar="LENGTH", help="Pin-escape search radius (default 1.5mm)")
+    feas_p.add_argument("--gap-max", dest="gap_max", metavar="LENGTH", help="Widest gap measured (default 1.5mm)")
+    feas_p.add_argument("--budget", type=int, metavar="N", help="Search nodes per edge (default 60000)")
+    feas_p.add_argument("--out", metavar="FILE", help="Write the JSON report here and print the text table")
     fanout_p = copper_sub.add_parser("fanout", help="Fanout sites for one part (offline): dog-bone, alternate escape "
                                      "or EP via array as copper IR; sites the copper check rejects are refused; no host",
                                      epilog="exit 0 = all sites planned, 1 = refused sites, 2 = usage/input error")
@@ -2677,6 +2694,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if args.command == "copper check":
             from . import etch_copper_digest_cli
             return etch_copper_digest_cli.check_main(args)
+        if args.command == "copper feasibility":
+            from . import etch_copper_digest_cli
+            return etch_copper_digest_cli.feasibility_main(args)
         if args.command == "copper fanout":
             from . import etch_copper_digest_cli
             return etch_copper_digest_cli.fanout_main(args)
