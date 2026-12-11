@@ -18,7 +18,7 @@ def _body(marker: str) -> str:
 def test_census_runs_before_the_harness_count_filter():
     body = _body("internal static object BuildHarnessInspection")
     census = body.index("HarnessDesignKind(document.DM_FullPath(), document.DM_DocumentKind())")
-    assert census < body.index("DM_HarnessConnectorCount() == 0 && document.DM_HarnessNetCount() == 0")
+    assert census < body.index("(connectorCount ?? 0) == 0 && (netCount ?? 0) == 0")
     assert "harness_document_count = harnessDocuments.Count" in body and "harness_documents = " in body
     # The existing field keeps its meaning (documents with schematic harness connectors or nets).
     assert "document_count = documents.Count" in body
