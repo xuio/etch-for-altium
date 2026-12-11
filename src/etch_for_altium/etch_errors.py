@@ -58,6 +58,7 @@ CODES: dict[str, Entry] = {
     "ROUTE_LOCK_INVALID": (False, None, "the route lock file is unreadable or not etch.routes.lock v1; delete it or relock"),
     "ROUTE_LOCK_MODE": (False, None, "frozen and relock exclude each other and need a lock= path"),
     "ROUTE_MODE": (False, None, "the resolver mode is walkaround (default) or shove; fix the mode= / modes= value"),
+    "ROUTE_CHANGE_UNRELATED": (False, None, "a declared or carried route changed on a net no moved pad touches; move it in its own change set"),
     "ROUTE_SHOVE_LIMIT": (False, None, "shove_limits takes max_routes (int >= 0), max_displacement (a length) and "
                           "max_depth (int 1..8); fix the value"),
     # route DSL verify pass (ROUTE-VERIFY1): reply["refused"] rows, not raised
