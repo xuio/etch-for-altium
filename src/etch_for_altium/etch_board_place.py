@@ -26,6 +26,7 @@ from .room_edits import apply_room_plan, bind_rooms
 class Host(Protocol):
     def pull(self, native_pcb: str) -> dict[str, list[dict[str, Any]]]: ...
     def plan(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]]) -> dict[str, Any]: ...
+    def owned(self, native_pcb: str) -> set[str]: ...
     def apply(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]], planned: dict[str, Any]) -> dict[str, Any]: ...
 
 
@@ -42,7 +43,7 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
     collections = host.pull(native_pcb)
     summary: dict[str, Any] = {"pcb": native_pcb, "dry_run": dry_run, "moves": [],
                                "rooms": {"create": [], "update": []}, "classes": {"create": [], "update": []},
-                               "pours": {"create": [], "update": []}, "pour_order_changed": False,
+                               "pours": {"create": [], "update": [], "adopt": [], "remove": []}, "pour_order_changed": False,
                                "plan": None, "applied": False}
     desired = copy.deepcopy(collections)
     if declared_moves is not None:
@@ -57,12 +58,15 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
                 for edit in edits:
                     summary[key][edit["action"]].append(edit["name"])
     if declared_pours is not None:
-        desired, bound = bind_pours(desired, declared_pours)
-        names = {row["address"]: row["spec"].get("name") for row in desired.get("polygons", [])}
-        summary["pours"] = {"create": [names[a] for a in bound["created"]], "update": [names[a] for a in bound["updated"]]}
+        before = {row["address"]: row["spec"].get("name") for row in desired.get("polygons", [])}
+        desired, bound = bind_pours(desired, declared_pours, owned=host.owned(native_pcb))
+        names = {**before, **{row["address"]: row["spec"].get("name") for row in desired.get("polygons", [])}}
+        summary["pours"] = {key: [names[a] for a in bound[field]] for key, field in
+                            (("create", "created"), ("update", "updated"), ("adopt", "adopted"), ("remove", "removed"))}
         summary["pour_order_changed"] = bound["manager_changed"]
     if not (summary["moves"] or summary["pour_order_changed"]
-            or any(summary[key][action] for key in ("rooms", "classes", "pours") for action in ("create", "update"))):
+            or any(summary[key][action] for key in ("rooms", "classes", "pours") for action in ("create", "update"))
+            or summary["pours"]["adopt"] or summary["pours"]["remove"]):
         log("placement, rooms and pours already match")
         return summary
     summary["plan"] = host.plan(native_pcb, desired)
@@ -81,8 +85,8 @@ def _n(count: int, word: str) -> str:
 def format_place(summary: dict[str, Any]) -> list[str]:
     parts = [_n(len(summary["moves"]), "move")] if summary["moves"] else []
     for key, word in (("rooms", "room"), ("classes", "class"), ("pours", "pour")):
-        for action, verb in (("create", "created"), ("update", "updated")):
-            names = summary[key][action]
+        for action, verb in (("create", "created"), ("update", "updated"), ("adopt", "adopted"), ("remove", "removed")):
+            names = summary[key].get(action)
             if names:
                 parts.append(f"{_n(len(names), word).replace('classs', 'classes')} {verb}")
     if summary.get("pour_order_changed"):
@@ -104,8 +108,8 @@ class BridgeHost:
     remote mode), the desired root built beside it with the pulled manifest's binding (uploaded in remote mode),
     design.pcb.plan, then design.pcb.apply by plan_id."""
 
-    def __init__(self, bridge: Any, settings: Any):
-        self.bridge, self.settings = bridge, settings
+    def __init__(self, bridge: Any, settings: Any, native_project: str | None = None):
+        self.bridge, self.settings, self.native_project = bridge, settings, native_project
         self.root: Path | None = None
         self.host_root: str | None = None
 
@@ -126,6 +130,24 @@ class BridgeHost:
         else:
             self.root = Path(self.host_root)
         return design_sparse._collections(self.root)
+
+    def owned(self, native_pcb: str) -> set[str]:
+        """The pours the project state file owns (POUR-WRITE1D, H220): `<project dir>/.etch/state.json` beside the
+        .PrjPcb (the Worker's default state path); read in place locally, downloaded by hash in remote mode. No file
+        (or no project in remote mode) owns nothing."""
+        from . import etch_daily, project_state
+        if not self._remote():
+            return project_state.owned(project_state.load(project_state.default_state_path(native_pcb)), "polygon")
+        if not self.native_project:
+            return set()
+        native = ntpath.join(ntpath.dirname(self.native_project), project_state.STATE_DIRECTORY, project_state.STATE_FILE)
+        digest = etch_daily.Stager(self.bridge, self.settings).remote_sha256(native)
+        if digest is None:
+            return set()
+        key = hashlib.sha1(native.encode("utf-8")).hexdigest()[:16]
+        target = Path(self.settings.state_dir) / "project-state" / key / project_state.STATE_FILE
+        self.bridge.download_artifact(native, digest, target)
+        return project_state.owned(project_state.load(target), "polygon")
 
     def plan(self, native_pcb: str, collections: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
         from . import design_sparse, etch_daily
@@ -173,8 +195,8 @@ def run(bridge: Any, stager: Any, project: str, *, pcb: str | None = None, place
     """CLI/MCP entry: the same project resolver as ``etch board apply`` (local .PrjPcb staged and pulled back after
     apply; a host .PrjPcb used in place)."""
     from . import etch_board, etch_daily
-    local_pcb, _native_project, native_pcb = etch_board._resolve(bridge, stager, project, pcb)
-    summary = place(BridgeHost(bridge, stager.settings), native_pcb, placement=placement, rooms=rooms,
+    local_pcb, native_project, native_pcb = etch_board._resolve(bridge, stager, project, pcb)
+    summary = place(BridgeHost(bridge, stager.settings, native_project), native_pcb, placement=placement, rooms=rooms,
                     pours=pours, dry_run=dry_run, log=log)
     if summary["applied"] and local_pcb is not None:
         summary["pulled"] = etch_daily.pull_project(stager, Path(project))

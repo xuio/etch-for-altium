@@ -30,11 +30,11 @@ def _applied(doc: dict, other: list[dict] | None = None) -> list[dict]:
     return rows + (other or [])
 
 
-def _bind(doc: dict):
+def _bind(doc: dict, owned: set[str] | frozenset[str] = frozenset()):
     summary = {}
 
     def edit(collections):
-        new, s = bind_pours(collections, doc)
+        new, s = bind_pours(collections, doc, owned=owned)
         collections.clear()
         collections.update(new)
         summary.update(s)
@@ -67,7 +67,7 @@ def test_a_declared_pour_is_created_then_the_second_plan_is_empty(twin: Twin):
     assert _ops(plan) == {address: "create", MANAGER_ADDRESS: "create"}
     assert plan["blockers"] and all("approval" in b["reason"] for b in plan["blockers"])  # electrical-risk approval only
     after = _pull(twin, _applied(doc))
-    edit, summary = _bind(doc)
+    edit, summary = _bind(doc, owned={address})  # the apply wrote the pour's state row (POUR-WRITE1D)
     plan = twin.plan(twin.desired(after, edit), after)
     assert summary["status"] == "no-change" and summary["unchanged"] == [address]
     assert (plan["operations"], plan["blockers"]) == ([], [])
@@ -142,3 +142,58 @@ def test_pour_write1c_rerun_after_removal_has_no_changes(twin: Twin):
     after = _pull(twin, _applied(doc))
     _, summary = bind_pours(twin.collections(after), doc, owned={pour_address("GND_BOTTOM")})
     assert summary["status"] == "no-change" and summary["removed"] == []
+
+
+# POUR-WRITE1D (H220): pours made before the state file are adopted by source match. A declared pour the state does
+# not own yet becomes owned on the next apply; unchanged, that apply is a state-only adopt. Old etch: ids are not read.
+def _pulled_address(twin: Twin, observed, name: str) -> str:
+    return next(r["address"] for r in twin.collections(observed)["polygons"] if r["spec"].get("name") == name)
+
+
+def _no_stamp(doc: dict) -> list[dict]:
+    return [{**row, "unique_id": ""} for row in _applied(doc)]
+
+
+@pytest.mark.parametrize("rows", [_no_stamp, _applied], ids=["no-etch-id", "old-etch-id"])
+def test_pour_write1d_unchanged_declared_pour_is_adopted_state_only(twin: Twin, rows):
+    from etch_for_altium import project_state
+    from etch_for_altium.design_merkle import read_collections
+    from etch_for_altium.design_plan import _index, build_pcb_plan
+    doc = _doc()
+    observed = _pull(twin, rows(doc))
+    address = _pulled_address(twin, observed, "GND_BOTTOM")
+    _, summary = bind_pours(twin.collections(observed), doc)
+    assert summary["adopted"] == [address] and summary["status"] == "planned"
+    assert summary["created"] == summary["updated"] == summary["removed"] == []
+    edit, _ = _bind(doc)
+    desired = twin.desired(observed, edit)
+    state = project_state.empty_state()
+    plan = build_pcb_plan(desired, observed, fp.MIGRATION, state=state)
+    assert [(op["address"], op["action"]) for op in plan["operations"]] == [(address, "adopt")]
+    assert all(b["reason"] == "exact approval tuple is absent" for b in plan["blockers"])  # like any write
+    assert plan["state"]["imported_in_memory"] == []
+    after = project_state.after_apply(state, plan, _index(read_collections(observed / "manifest.json", observed)))
+    assert project_state.owned(after, "polygon") == {address}
+
+
+def test_pour_write1d_owned_unchanged_pour_is_no_change(twin: Twin):
+    doc = _doc()
+    observed = _pull(twin, _no_stamp(doc))
+    _, summary = bind_pours(twin.collections(observed), doc, owned={_pulled_address(twin, observed, "GND_BOTTOM")})
+    assert summary["adopted"] == [] and summary["status"] == "no-change"
+
+
+def test_pour_write1d_a_hand_pour_not_in_source_is_never_adopted(twin: Twin):
+    observed = _pull(twin, _no_stamp(_doc()) + [_hand("HAND", "hand")])
+    collections = twin.collections(observed)
+    hand = next(r["address"] for r in collections["polygons"] if r["spec"].get("name") == "HAND")
+    out, summary = bind_pours(collections, _doc())
+    assert hand not in summary["adopted"]
+    assert next(r for r in out["polygons"] if r["address"] == hand)["ownership"] == "observe"
+
+
+def test_pour_write1d_the_writer_no_longer_stamps_etch_ids_on_created_polygons():
+    """H220: ownership lives in the state file; a created polygon keeps Altium's own unique id (old ids stay untouched)."""
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/DesignPcbStateActions.cs").read_text()
+    assert "polygon.SetState_UniqueID(" not in source

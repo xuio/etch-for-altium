@@ -48,7 +48,7 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
     layers = {str(L.get("name", "")).lower(): L for L in (stacks[0]["spec"].get("layers", []) if stacks else [])}
     pulled = [row for row in polygons if row.get("resource_type") == "polygon"]
     by_address = {row["address"]: row for row in pulled}
-    created, updated, unchanged, order = [], [], [], []
+    created, updated, unchanged, adopted, order = [], [], [], [], []
     for item in declared.get("polygons", []):
         spec = item["spec"]
         net = nets.get(str(item["net_name"]).lower())
@@ -82,6 +82,11 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
         if row["spec"] != before:
             row["ownership"] = "managed"
             updated.append(row["address"])
+        elif row["address"] not in owned:
+            # H220: a pour the source names becomes owned on the next apply; unchanged, the plan adopts it
+            # (state-only row). Ownership never reads an old "etch:" unique id.
+            row["ownership"] = "managed"
+            adopted.append(row["address"])
         else:
             unchanged.append(row["address"])
         order.append(row["address"])
@@ -106,8 +111,9 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
                          "altium": {"object_kind": "IPCB_Polygon collection", "round_trip_required": True,
                                     "properties": dict(MANAGER_PROPERTIES)}})
         manager_changed = True
-    status = "planned" if created or updated or removed or manager_changed else "no-change"
-    return out, {"status": status, "created": created, "updated": updated, "unchanged": unchanged, "removed": removed,
+    status = "planned" if created or updated or adopted or removed or manager_changed else "no-change"
+    return out, {"status": status, "created": created, "updated": updated, "unchanged": unchanged, "adopted": adopted,
+                 "removed": removed,
                  "order": new_order, "manager_changed": manager_changed}
 
 

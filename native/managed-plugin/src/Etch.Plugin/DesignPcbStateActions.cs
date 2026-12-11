@@ -1463,7 +1463,7 @@ internal static class DesignPcbStateActions
                 polygon = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("ePolyObject"),
                     AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_Polygon
                     ?? throw new ApiException(422, "POLYGON_CREATE_FAILED", name);
-                polygon.SetState_UniqueID("etch:" + address);
+                // H220 (POUR-WRITE1D): no "etch:" unique id; the project state file owns the pour after apply.
             }
             var value = polygon!;
             value.BeginModify();

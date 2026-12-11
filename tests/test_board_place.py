@@ -156,8 +156,13 @@ def test_bind_rooms_refusals(mutate, message):
 class Host:
     """A stubbed host: design.pcb.pull returns the bundle, plan/apply record the desired collections."""
 
-    def __init__(self, data):
-        self.data, self.calls = data, []
+    def __init__(self, data, owned=()):
+        self.data, self.calls, self.owned_pours = data, [], set(owned)
+
+    def owned(self, native_pcb):
+        """The polygon rows of the project state file (POUR-WRITE1D); an apply writes a row per managed pour."""
+        self.calls.append(("owned", native_pcb))
+        return set(self.owned_pours)
 
     def pull(self, native_pcb):
         self.calls.append(("pull", native_pcb))
@@ -171,6 +176,8 @@ class Host:
     def apply(self, native_pcb, collections, planned):
         self.calls.append(("apply", planned["plan_hash"]))
         self.data = copy.deepcopy(collections)
+        self.owned_pours |= {r["address"] for r in collections.get("polygons", [])
+                             if r["resource_type"] == "polygon" and r.get("ownership") == "managed"}
         return {"receipt_path": "r.json"}
 
 
@@ -217,14 +224,15 @@ def test_board_place_pours_create_then_second_run_is_a_no_op(tmp_path):
          "boundary_nm": [[0, 0], [MM, 0], [MM, MM]], "pour_settings": dict(POUR_DEFAULTS)}]})))
     host = Host(data)
     first = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours)
-    assert first["pours"] == {"create": ["GND_BOTTOM"], "update": []} and first["pour_order_changed"] is True
+    assert first["pours"] == {"create": ["GND_BOTTOM"], "update": [], "adopt": [], "remove": []}
+    assert first["pour_order_changed"] is True
     created = next(r for r in host.desired["polygons"] if r["resource_type"] == "polygon")
     assert (created["address"], created["spec"]["net_address"], created["spec"]["layer_id"]) \
         == (pour_address("GND_BOTTOM"), "pcb/net/gnd", 32)
     assert etch_board_place.format_place(first)[0] == "changed: 1 pour created, pour order updated"
     host.calls.clear()
     second = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours)
-    assert [c[0] for c in host.calls] == ["pull"] and second["plan"] is None
+    assert [c[0] for c in host.calls] == ["pull", "owned"] and second["plan"] is None
 
 
 def test_board_place_needs_a_file(tmp_path):
@@ -305,3 +313,89 @@ def _writing(call):
             _pulled_root(Path(params["output_directory"]))
         return call(action, params)
     return wrapped
+
+
+# ---- POUR-WRITE1D (H220): adoption by source match, the host reads the project state file ----
+
+def _pour_bundle_and_file(tmp_path, observed_pour: bool):
+    from etch_for_altium.design.pours import POUR_DEFAULTS, pours_document
+    from etch_for_altium.pour_edits import bind_pours
+    data = bundle()
+    data["nets"] = [resource("pcb/net/gnd", "net", {"net_name": "GND"})]
+    data["layers"] = [resource("pcb/layer-stack/main", "layer-stack", {"layers": [
+        {"layer_id": 1, "name": "Top Layer", "role": "signal"}, {"layer_id": 32, "name": "Bottom Layer", "role": "signal"}]})]
+    document = pours_document({"board": "Bench", "pours": [
+        {"name": "GND_BOTTOM", "net": "GND", "layer": "Bottom Layer", "order": 1,
+         "boundary_nm": [[0, 0], [MM, 0], [MM, MM]], "pour_settings": dict(POUR_DEFAULTS)}]})
+    pours = tmp_path / "Bench.pours.json"
+    pours.write_text(json.dumps(document))
+    if observed_pour:  # the pour as an earlier apply left it, reported "observe" by the pull
+        data, _ = bind_pours(data, document)
+        for row in data["polygons"]:
+            row["ownership"] = "observe"
+    return data, pours
+
+
+def test_pour_write1d_place_adopts_an_unchanged_pour_the_state_does_not_own(tmp_path):
+    from etch_for_altium.design.pours import pour_address
+    data, pours = _pour_bundle_and_file(tmp_path, observed_pour=True)
+    host = Host(data)
+    first = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours)
+    assert first["pours"]["adopt"] == ["GND_BOTTOM"] and first["applied"] is True
+    assert first["pours"]["create"] == first["pours"]["update"] == []
+    assert host.owned_pours == {pour_address("GND_BOTTOM")}
+    host.calls.clear()
+    second = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours)
+    assert [c[0] for c in host.calls] == ["pull", "owned"] and second["plan"] is None
+
+
+def test_pour_write1d_place_removes_an_owned_pour_dropped_from_source(tmp_path):
+    from etch_for_altium.design.pours import pours_document
+    data, _ = _pour_bundle_and_file(tmp_path, observed_pour=True)
+    address = next(r["address"] for r in data["polygons"] if r["resource_type"] == "polygon")
+    empty = tmp_path / "Empty.pours.json"
+    empty.write_text(json.dumps(pours_document({"board": "Bench", "pours": []})))
+    host = Host(data, owned={address})
+    summary = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=empty)
+    assert summary["pours"]["remove"] == ["GND_BOTTOM"] and summary["applied"] is True
+    assert address not in {r["address"] for r in host.desired["polygons"]}
+    # not owned: the same pour is never touched
+    untouched = etch_board_place.place(Host(data), "C:\\E\\B.PcbDoc", pours=empty)
+    assert untouched["pours"]["remove"] == [] and untouched["plan"] is None
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+def test_pour_write1d_bridge_host_reads_the_project_state_file(tmp_path, monkeypatch, mode):
+    from types import SimpleNamespace
+    from etch_for_altium import etch_daily, project_state
+    state = project_state.empty_state()
+    state["resources"] = [{"address": "pcb/polygon/a", "resource_type": "polygon", "ownership": "managed",
+                           "native_id": None, "name": "A", "last_applied_hash": "sha256:" + "0" * 64},
+                          {"address": "pcb/room/r", "resource_type": "room", "ownership": "managed",
+                           "native_id": None, "name": "R", "last_applied_hash": "sha256:" + "1" * 64}]
+    project = tmp_path / "proj"
+    (project / ".etch").mkdir(parents=True)
+    (project / "B.PrjPcb").write_text("")
+    project_state.write(project / ".etch" / "state.json", state)
+    if mode == "local":
+        host = etch_board_place.BridgeHost(RecordingBridge(), SimpleNamespace(mode=mode, state_dir=str(tmp_path / "s")))
+        assert host.owned(str(project / "B.PcbDoc")) == {"pcb/polygon/a"}
+        assert host.owned(str(tmp_path / "none" / "B.PcbDoc")) == set()
+        return
+    asked = []
+    class Stager:
+        def __init__(self, bridge, settings): pass
+        def remote_sha256(self, native):
+            asked.append(native)
+            return "ab" * 32 if native.startswith("C:\\P\\") else None
+    class Bridge(RecordingBridge):
+        def download_artifact(self, native, digest, target):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((project / ".etch" / "state.json").read_bytes())
+    monkeypatch.setattr(etch_daily, "Stager", Stager)
+    monkeypatch.setattr(etch_daily, "_is_local", lambda settings: False)
+    host = etch_board_place.BridgeHost(Bridge(), SimpleNamespace(mode=mode, state_dir=str(tmp_path / "s")),
+                                       native_project="C:\\P\\B.PrjPcb")
+    assert host.owned("C:\\P\\sub\\B.PcbDoc") == {"pcb/polygon/a"} and asked == ["C:\\P\\.etch\\state.json"]
+    missing = etch_board_place.BridgeHost(Bridge(), SimpleNamespace(mode=mode, state_dir=str(tmp_path / "s")))
+    assert missing.owned("D:\\X\\B.PcbDoc") == set()
