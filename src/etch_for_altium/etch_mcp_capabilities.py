@@ -1276,7 +1276,7 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "library_hashes_path": "input-path", "library_key": "handle",
         "library_path": "design-doc", "plan_artifact_path": "output-path", "plan_path": "input-path",
         "project_path": "design-doc", "schlib_bundle_path": "output-path", "state_path": "input-path",
-        "target_path": "design-doc",
+        "target_path": "design-doc", "template_path": "design-doc",
     }),
     'schematic.sheet_plan.pull': _d('read', {
         "artifact_path": "output-path", "output_path": "output-path", "state_path": "input-path",
