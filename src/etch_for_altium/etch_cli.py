@@ -467,7 +467,8 @@ def _design_compile(args: argparse.Namespace) -> int:
     """
     from .design import DesignError, canonical_bytes, compile_file, split_documents
     try:
-        ir = compile_file(str(args.source))
+        warnings: list[str] = []
+        ir = compile_file(str(args.source), warnings=warnings)
     except DesignError as exc:
         ux.emit_error({"error": {"code": exc.code, "message": str(exc).splitlines()[0], "findings": exc.findings}})
         return 1
@@ -483,6 +484,8 @@ def _design_compile(args: argparse.Namespace) -> int:
         files[args.out.parent / name] = canonical_bytes(doc) + b"\n"
     summary = {"out": str(args.out), "content_hash": ir["content_hash"], "parts": len(ir.get("parts") or {}),
                "nets": len(ir.get("netlist") or []), "documents": sorted(p.name for p in files if p != args.out)}
+    if warnings:
+        summary["warnings"] = warnings
     if args.check:
         stale = [str(p) for p, data in files.items() if (p.read_bytes() if p.is_file() else None) != data]
         if stale:

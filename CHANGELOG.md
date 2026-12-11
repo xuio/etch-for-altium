@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `RULE_WIDTH_CCC_DEFAULT` warning (H213) in `etch design compile` (summary `warnings`, with source lines) and
+  `etch board apply`: a scoped Width rule left at the `check_connected_copper` default while a competing Width rule
+  that matches its objects sets it false. Warning only: exit code, plan and emitted files are unchanged.
 - `etch board place <PrjPcb> --placement <board>.placement.json --rooms <board>.rooms.json [--dry-run]` writes a
   compiled Board's placement and rooms: pull, bind (each move gets the pulled position, rotation and side as `from`;
   parts already in place and equal rooms/classes drop out), `design.pcb.plan`, then `design.pcb.apply` by `plan_id`;
