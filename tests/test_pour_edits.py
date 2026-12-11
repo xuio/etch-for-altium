@@ -326,3 +326,101 @@ def test_pour_write1g_outline_change_updates_the_row_fingerprint_in_place(twin: 
     new_ta = next(r for r in twin.collections(after)["polygons"] if r["spec"].get("name") == "GND_TA")
     assert rows[pour_address("GND_TA")]["fingerprint"] == project_state.polygon_fingerprint(new_ta)
     assert rows[pour_address("GND_TB")] == next(r for r in state["resources"] if r["name"] == "GND_TB")
+
+
+def _renamed(doc: dict, old: str, new: str, moved: bool = True) -> dict:
+    """``doc`` with pour ``old`` renamed ``new`` in the source, plus (``moved``) the source-side moved block."""
+    out = deepcopy(doc)
+    for p in out["polygons"]:
+        if p["spec"]["name"] == old:
+            p["spec"]["name"], p["address"] = new, pour_address(new)
+    out["polygon_manager"]["order"] = [p["address"] for p in out["polygons"]]
+    if moved:
+        out["moved"] = [{"from": pour_address(old), "to": pour_address(new), "from_name": old, "to_name": new}]
+    return out
+
+
+def test_pour_moved1_rename_with_moved_is_one_move_and_no_create_or_remove(twin: Twin, tmp_path: Path):
+    from etch_for_altium import project_state
+    doc = _doc2()
+    observed = _pull(twin, _no_stamp(doc))
+    state = _state_after_create(twin, observed)
+    ta = _pulled_address(twin, observed, "GND_TA")
+    plain = bind_pours(twin.collections(observed), _renamed(doc, "GND_TA", "GND_TOP", moved=False),
+                       owned=project_state.rows(state, "polygon"))[1]
+    assert len(plain["created"]) == 1 and plain["removed"] == [ta]  # without moved: create + remove
+    renamed = _renamed(doc, "GND_TA", "GND_TOP")
+    _, summary = bind_pours(twin.collections(observed), renamed, owned=project_state.rows(state, "polygon"))
+    assert summary["moved"] == [{"from": pour_address("GND_TA"), "to": pour_address("GND_TOP")}]
+    assert summary["created"] == summary["removed"] == summary["adopted"] == [] and summary["status"] == "planned"
+    written = project_state.moved(state, summary["moved"])
+    rows = {r["address"]: r for r in written["resources"]}
+    old = next(r for r in state["resources"] if r["name"] == "GND_TA")
+    assert sorted(rows) == sorted([pour_address("GND_TOP"), pour_address("GND_TB")]) and written["serial"] == state["serial"] + 1
+    assert rows[pour_address("GND_TOP")] == {**old, "address": pour_address("GND_TOP")}
+    # the rerun with the moved block still in the source: the move is a no-op, nothing else changes
+    same = _pull(twin, [{**r, "name": "GND_TOP"} if r["name"] == "GND_TA" else r for r in _no_stamp(doc)])
+    _, again = bind_pours(twin.collections(same), renamed, owned=project_state.rows(written, "polygon"))
+    assert again["status"] == "no-change" and again["moved"] == [] and project_state.moved(written, summary["moved"]) == written
+
+
+def test_pour_moved1_moved_from_an_unknown_address_is_refused(twin: Twin):
+    from etch_for_altium import project_state
+    doc = _doc2()
+    observed = _pull(twin, _no_stamp(doc))
+    state = _state_after_create(twin, observed)
+    bad = _renamed(doc, "GND_TA", "GND_TOP")
+    bad["moved"][0]["from"] = pour_address("NEVER_THERE")
+    with pytest.raises(PourBindError) as e:
+        bind_pours(twin.collections(observed), bad, owned=project_state.rows(state, "polygon"))
+    assert e.value.code == "POUR_MOVED_UNKNOWN"
+    with pytest.raises(ValueError, match="POUR_MOVED_UNKNOWN"):
+        project_state.moved(state, [{"from": pour_address("NEVER_THERE"), "to": pour_address("GND_TOP")}])
+
+
+def test_pour_moved1_moved_from_a_still_declared_address_is_refused(twin: Twin):
+    from etch_for_altium import project_state
+    doc = _doc2()
+    observed = _pull(twin, _no_stamp(doc))
+    state = _state_after_create(twin, observed)
+    bad = {**doc, "moved": [{"from": pour_address("GND_TA"), "to": pour_address("GND_TB")}]}
+    with pytest.raises(PourBindError) as e:
+        bind_pours(twin.collections(observed), bad, owned=project_state.rows(state, "polygon"))
+    assert e.value.code == "POUR_MOVED_DECLARED"
+
+
+def test_pour_moved1_board_moved_hook_compiles_into_the_pour_document():
+    from etch_for_altium.design.core import DesignError
+    from etch_for_altium.design.pours import Moved, Pour, compile_pours
+
+    class B:
+        def __init__(self, moves):
+            self.moves = moves
+
+        def pours(self):
+            return [Pour("GND_TOP", net="GND", layer="Bottom Layer", order=1, polygon=[("0mm", "0mm"), ("1mm", "0mm"), ("1mm", "1mm")])]
+
+        def moved(self):
+            return self.moves
+
+    ir, smap = compile_pours(B([Moved("GND_TA", "GND_TOP")]), {"board": "B", "header": {}, "netlist": []}, lambda s: "src")
+    assert ir["pours_moved"] == [{"from": "GND_TA", "to": "GND_TOP"}] and "moved.GND_TA" in smap
+    doc = pours_document({"board": "B", **ir})
+    assert doc["moved"] == [{"from": pour_address("GND_TA"), "to": pour_address("GND_TOP"), "from_name": "GND_TA", "to_name": "GND_TOP"}]
+    assert "moved" not in pours_document({"board": "B", "pours": ir["pours"]})
+    for moves, code in (([Moved("GND_TOP", "GND_TA")], "POUR_MOVED_DECLARED"), ([Moved("X", "Y")], "POUR_MOVED_UNKNOWN")):
+        with pytest.raises(DesignError) as e:
+            compile_pours(B(moves), {"board": "B", "header": {}, "netlist": []}, lambda s: "src")
+        assert [f["code"] for f in e.value.findings] == [code]
+
+
+def test_polygon_apply_target_uses_the_observed_name_for_a_rename():
+    """POUR-MOVED4: the Worker apply finds the native polygon of an update by its OBSERVED (pre-apply) name; looking
+    it up by the desired name made a moved/renamed pour (GND_TA -> GND_TOP) a second native polygon."""
+    from providerdata_cli import run_json
+    desired = {"address": "pcb/polygon/82a9b4fcbbbc48486e69", "spec": {"name": "GND_TOP"}}
+    observed = {"address": "pcb/polygon/82a9b4fcbbbc48486e69", "spec": {"name": "GND_TA"}}
+    created = {"address": "pcb/polygon/90ccb2b75e52885f7dd0", "spec": {"name": "GND_TOP"}}
+    out = run_json("polygon-apply-target", [{"desired": desired, "observed": observed}, {"desired": created, "observed": None}])
+    assert out == [{"unique_id": "etch:pcb/polygon/82a9b4fcbbbc48486e69", "name": "GND_TA"},
+                   {"unique_id": "etch:pcb/polygon/90ccb2b75e52885f7dd0", "name": "GND_TOP"}]
