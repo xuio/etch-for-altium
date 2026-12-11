@@ -458,17 +458,23 @@ internal static class WorkspaceActions
     /// resource_actuals so the lifecycle treats them as an intentional release, and a modified member refuses first.</summary>
     internal static object CloseProject(IClient? client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "workspace.close_project params", "project_path", "project_handle");
-        var supplied = JsonFields.String(parameters, "project_path");
+        JsonFields.Only(parameters, "workspace.close_project params", "path", "project_path", "project_handle");
+        // BATCH-FIX4 (B): `path` like the other document actions; project_path stays as a deprecated alias.
+        var supplied = JsonFields.String(parameters, "path");
+        var alias = JsonFields.String(parameters, "project_path");
+        if (!string.IsNullOrWhiteSpace(supplied) && !string.IsNullOrWhiteSpace(alias) && !string.Equals(supplied, alias, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "PROJECT_PATH_ALIAS_CONFLICT", "workspace.close_project: path and its alias project_path name different projects; give one.", new { path = supplied, project_path = alias });
+        if (string.IsNullOrWhiteSpace(supplied))
+            supplied = alias;
         var handle = JsonFields.String(parameters, "project_handle");
         if (!string.IsNullOrWhiteSpace(handle))
         {
             if (!string.IsNullOrWhiteSpace(supplied))
-                throw new ApiException(400, "PROJECT_PATH_AND_HANDLE", "workspace.close_project takes project_path or project_handle, not both.");
+                throw new ApiException(400, "PROJECT_PATH_AND_HANDLE", "workspace.close_project takes path (or project_path) or project_handle, not both.");
             return CloseOutsideProject(client, handle);
         }
         if (string.IsNullOrWhiteSpace(supplied))
-            throw new ApiException(400, "PROJECT_PATH_REQUIRED", "workspace.close_project requires project_path (or project_handle from workspace.inspect).");
+            throw new ApiException(400, "PROJECT_PATH_REQUIRED", "workspace.close_project requires path (alias project_path) or project_handle from workspace.inspect.");
         var path = ServerConfig.Load().RequireAllowedPath(supplied);
         var workspace = GetWorkspace();
         IProject? loaded = null;

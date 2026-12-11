@@ -360,7 +360,9 @@ internal static class PcbTopologyActions
             throw new ApiException(409, "USE_EXPLICIT_TEARDROP_TOPOLOGY", "AD26 does not persist direct TearDrop-bit mutation; use pcb.teardrops.apply with reviewed native copper contours.");
         var desired = new HashSet<int>();
         var inputSha = Hash(context.Path);
-        var backup = Backup(context.Path);
+        // BATCH-FIX4 (ruling 11:21): no write, no backup. The backup is taken only after a change was counted, right
+        // before the save; until then the disk file is the input and a failure discards the unsaved memory state.
+        string? backup = null;
         var applied = new List<object>();
         // BATCH-FIX2: every branch that changes the board counts; zero changes = nothing is saved (PLANE-NET1C: a
         // no-change apply saved anyway and changed the PcbDoc hash).
@@ -511,7 +513,7 @@ internal static class PcbTopologyActions
                     status = "unchanged",
                     saved = false,
                     path = context.Path,
-                    backup,
+                    backup = (string?)null,
                     input_sha256 = inputSha,
                     output_sha256 = inputSha,
                     applied,
@@ -519,6 +521,7 @@ internal static class PcbTopologyActions
                     authority = "AD26 native internal/split plane models: every requested plane already in place, nothing written"
                 };
             }
+            backup = Backup(context.Path, inputSha);
             SaveReopen(client, context);
             var readback = PlanesInspect(client, JsonSerializer.SerializeToElement(new
             {
@@ -598,7 +601,8 @@ internal static class PcbTopologyActions
                 authority = "AD26 native internal/split plane models with exact idempotent save/reopen postconditions"
             };
         }
-        catch (Exception error) { Rollback(client, context.Path, backup, error, "PCB_PLANE_TOPOLOGY_ROLLED_BACK"); throw; }
+        catch (Exception error) when (backup is null) { DiscardUnsaved(client, context.Path, inputSha, error, "PCB_PLANE_TOPOLOGY_ROLLED_BACK"); throw; }
+        catch (Exception error) { Rollback(client, context.Path, backup!, error, "PCB_PLANE_TOPOLOGY_ROLLED_BACK"); throw; }
     }
 
     internal static object TeardropsInspect(IClient client, JsonElement parameters)
@@ -1662,6 +1666,39 @@ internal static class PcbTopologyActions
         var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
         { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
+    }
+    /// <summary>BATCH-FIX4: the backup of an apply that writes only once it counted a change. The disk file must still
+    /// be the input (nothing was saved yet); a different hash is PLANES_INPUT_CHANGED_BEFORE_SAVE, no backup taken.</summary>
+    internal static string Backup(string path, string inputSha256)
+    {
+        var disk = Hash(path);
+        if (!string.Equals(disk, inputSha256, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "PLANES_INPUT_CHANGED_BEFORE_SAVE", "The PcbDoc on disk changed during the apply; nothing saved.",
+                new { input_sha256 = inputSha256, disk_sha256 = disk });
+        return Backup(path);
+    }
+    /// <summary>BATCH-FIX4: a failure before the backup (no save happened): close the document without saving, so the
+    /// unsaved memory state is dropped, and prove the disk file is still the input (else ROLLBACK_FAILED).</summary>
+    internal static void DiscardUnsaved(IClient client, string path, string inputSha256, Exception error, string code)
+    {
+        string? closeError = null;
+        bool documentHeld;
+        try { Close(client, path); }
+        catch (Exception close) { closeError = close.ToString(); }
+        try { documentHeld = IClientHelper.GetDocumentByPath(client, path) is not null; }
+        catch { documentHeld = true; }
+        var disk = Hash(path);
+        var byteExact = string.Equals(disk, inputSha256, StringComparison.OrdinalIgnoreCase);
+        if (!byteExact || documentHeld)
+            throw new ApiException(500, "ROLLBACK_FAILED", code, new { error = error.ToString(), rollback = new { expected_sha256 = inputSha256, restored_sha256 = disk, byte_exact = byteExact, close_error = closeError, document_held = documentHeld, backup = (string?)null } });
+        throw new ApiException(422, code, "Native PCB topology mutation failed before any write; unsaved changes discarded, file unchanged.", new
+        {
+            error = error.ToString(),
+            native_code = (error as ApiException)?.Code,
+            native_details = (error as ApiException)?.Details,
+            backup = (string?)null,
+            rollback = new { expected_sha256 = inputSha256, restored_sha256 = disk, byte_exact = true, close_error = closeError, nothing_saved = true }
+        });
     }
     internal static void SaveReopen(IClient client, Context context)
     {
