@@ -720,6 +720,7 @@
         "drc_allowed_new": "value",
         "drc_mode": "value",
         "expected_sha256": "handle",
+        "fault_after": "value",
         "grid_nm": "value",
         "nets": "value",
         "path": "design-doc",

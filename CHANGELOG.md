@@ -191,6 +191,12 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `pcb.drc` (prior-marker clear, collision fallback and the collision pass's own cleanup), the DRC render cleanup and
+  the component-state capture (before and after its DRC) reset DRC violations through the native
+  `PcbActions.ResetViolations` only; no caller removes violation objects with `RemovePCBObject` before
+  `ResetAllErrorMarkers` any more (REMOVE-RESET2). `design.pcb.copper.apply` takes the test-only rollback canary
+  `fault_after: "drc"` (`500 INJECTED_FAULT` after the after-pass guard DRC, byte-exact rollback; any other value, or
+  `drc` false, is `400 COPPER_FAULT_AFTER_INVALID`).
 - Guarded PCB writes (copper, route, plane, teardrop apply), every PCB pre-save clear and `pcb.maintenance.run`
   `reset-error-markers` drop DRC violation objects
   through the native `PCB:ResetAllErrorMarkers` only. Removing them with `RemovePCBObject` before that reset faulted

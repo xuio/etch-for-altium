@@ -21,7 +21,7 @@ internal static class PcbCopperApplyActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         // One param list for both modes: write (plan_hash, nets, ...) and rollback (rollback_backup, restore_sha256).
-        JsonFields.Only(parameters, "design.pcb.copper.apply params", "path", "expected_sha256", "plan_hash", "grid_nm", "nets", "drc", "drc_allowed_new", "drc_mode", "drc_accepted", "rollback_backup", "restore_sha256", "preflight");
+        JsonFields.Only(parameters, "design.pcb.copper.apply params", "path", "expected_sha256", "plan_hash", "grid_nm", "nets", "drc", "drc_allowed_new", "drc_mode", "drc_accepted", "rollback_backup", "restore_sha256", "preflight", "fault_after");
         if (JsonFields.Bool(parameters, "preflight", false))
         {
             // Allowed-path + candidate rule only: no document lookup or open, no hash, no write. The host runs this

@@ -99,6 +99,7 @@ def design_pcb_copper_apply(
     drc_accepted: list[Any] = ...,
     drc_allowed_new: int = 0,
     drc_mode: str = ...,
+    fault_after: str = ...,
     grid_nm: int = 10,
     nets: list[Any] = ...,
     plan_hash: str = ...,

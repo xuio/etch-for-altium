@@ -43,7 +43,8 @@ def test_pcb_drc_resets_prior_violations_natively_before_both_passes():
 def test_collision_pass_resets_its_own_markers_natively():
     text = _read("PcbCollisionActions.cs")
     body = text[text.index("internal static (object Result, bool? Passed) CollisionPass("):]
-    assert "IClient client" in body[:body.index(")")], "the collision pass needs the client for the native reset"
+    params = body[body.index("CollisionPass("):]
+    assert "IClient client" in params[:params.index(")")], "the collision pass needs the client for the native reset"
     final = body[body.rindex("finally { PcbActions.ResetViolations(client, path); }") - 2000:]
     assert "DRC_OPTIONS_RESTORE_FAILED" in final
     assert "PcbCollisionActions.CollisionPass(client, server, board, path" in _read("PcbActions.cs")
@@ -67,6 +68,9 @@ def test_component_state_capture_resets_natively_before_and_after_the_drc():
 def test_copper_apply_rollback_canary_after_the_guard_drc():
     text = _read("PcbCopperApplyActions.cs")
     assert 'JsonFields.String(parameters, "fault_after")' in text
+    # the param must pass the unknown-field guard, or the canary is refused before it can fire
+    only = text[text.index('JsonFields.Only(parameters, "design.pcb.copper.apply params"'):]
+    assert '"fault_after"' in only[:only.index(";")]
     assert "COPPER_FAULT_AFTER_INVALID" in text
     drc_after = text.index('PcbTopologyActions.DrcRows(client, context.Path, "copper-after")')
     fault = text.index('if (fault == "drc")', drc_after)

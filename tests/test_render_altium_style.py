@@ -159,7 +159,7 @@ def test_drc_render_uses_altiums_drc_layers_and_clears_afterwards():
     document = STYLE[STYLE.index("internal static object RenderDocument("):]
     assert document.index("PcbActions.RunDrc(") < document.index("RenderDocumentCore(client, JsonSerializer.SerializeToElement(forced))")
     assert 'forced["force"] = true;' in document
-    assert "PcbActions.ClearTransientViolations(path);" in document and "PcbActions.ResetErrorMarkers(client, path);" in document
+    assert "PcbActions.ResetViolations(client, path);" in document and "PcbActions.ClearTransientViolations(" not in document
     assert "drcMarkerLayers = ShowDrcMarkerLayers(board);" in RENDER
     assert "SetState_LayerIsDisplayed(board, state.Layer, state.Displayed)" in RENDER
 
@@ -174,9 +174,9 @@ def test_drc_marker_layers_come_from_altiums_own_accessors():
 
 def test_drc_render_cleanup_keeps_a_clean_document_clean():
     # Live: clearing the transient violations marked the job document modified, and the lifecycle refused the render.
-    cleanup = STYLE[STYLE.index("PcbActions.ClearTransientViolations(path);") - 400:]
+    cleanup = STYLE[STYLE.index("PcbActions.ResetViolations(client, path);") - 400:]
     assert "var modifiedBefore = document?.GetModified() ?? true;" in cleanup
-    assert cleanup.index("PcbActions.ResetErrorMarkers(client, path);") < cleanup.index("document!.SetModified(false);")
+    assert cleanup.index("PcbActions.ResetViolations(client, path);") < cleanup.index("document!.SetModified(false);")
 
 
 def test_net_composite_fill_is_the_colour_altium_draws_the_net_in():
