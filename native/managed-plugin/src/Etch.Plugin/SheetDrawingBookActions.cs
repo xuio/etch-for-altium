@@ -33,7 +33,10 @@ internal static class SheetDrawingBookActions
         var publication = publicationPath is null ? null : ProviderDocuments.Read(Allowed(publicationPath));
         var bundlePath = JsonFields.String(parameters, "schlib_bundle_path");
         var bundle = bundlePath is null ? null : ProviderDocuments.Read(Allowed(bundlePath));
-        var libraryKey = JsonFields.String(parameters, "library_key") ?? libraryPath;
+        // F30: a relocated SchLib (path not in the ledger) is matched by its bytes; see ResolvePublicationKey.
+        var explicitKey = JsonFields.String(parameters, "library_key");
+        var (libraryKey, libraryMatchedBy) = SheetDrawingPlanCore.ResolvePublicationKey(publication, libraryPath, explicitKey,
+            explicitKey is null && publication is not null && File.Exists(libraryPath) ? Etch.ProviderData.FileSha256.Hex(libraryPath) : null);
         var validation = SheetDrawingPlanCore.Validate(desired, publication, libraryKey, bundle);
         if (validation["violation_count"]!.GetValue<int>() != 0)
             throw new ApiException(400, "PLAN_INVALID", "Book validation failed.", validation);
@@ -193,6 +196,8 @@ internal static class SheetDrawingBookActions
         return new
         {
             producer = JsonFields.Bool(parameters, "emit_change_set", false) ? BookChangeSet(book, files, newBook, blockers.Count) : null,
+            // F30: advisory only (outside the plan hash).
+            warnings = SheetDrawingPlanCore.RelocatedLibraryWarning(libraryPath, libraryKey, libraryMatchedBy) is { } relocated ? new JsonArray(relocated) : new JsonArray(),
             status = blockers.Count == 0 ? "planned" : "blocked",
             plan = book,
             plan_hash = book["content_hash"]!.GetValue<string>(),

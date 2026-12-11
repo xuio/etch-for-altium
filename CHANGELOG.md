@@ -66,6 +66,14 @@ which always share one version number.
 - `bom.validate` (BATCH-FIX21 F29): a `bom_path` that is a native Altium `.BomDoc`, a spreadsheet or any
   extension other than `.csv`, `.json`, `.txt` or none was parsed as CSV and produced misleading findings. It is
   now refused `422 BOM_FORMAT_UNSUPPORTED` before the project is opened, with a pointer to `bom.export`.
+- Relocated SchLib (BATCH-FIX22 F30): `schematic.sheet_plan.plan`/`apply` and `schematic.sheet_book.plan`/`apply` accept
+  a library copied or moved away from its published path without editing the identity ledger (`library_hashes_path`):
+  with no `library_key`, a path missing from the ledger is matched to the one published identity whose
+  `native_sha256` equals the bound file's bytes (entries with those bytes must agree on `bundle_content_hash`). The
+  result carries the advisory warning `LIBRARY_RELOCATED` (outside the plan hash); an explicit `library_key` still wins.
+- Failed-job timings (BATCH-FIX22 F31): when an action throws, the dispatcher books the elapsed time on the stage
+  that was open (`dispatch_preflight` or `native_action`) and restarts the stage timer, so `lifecycle_finish` no
+  longer includes the action's own time.
 - `project.compile_incremental` (BATCH-FIX20 F26): `previous_snapshot_path` is now marked required in the catalog,
   the generated params and the action schema (the call always refused without it, FIELD_REQUIRED); the param
   derivation counts a getter that reads its field with `?? throw` as required, which also marks
