@@ -131,6 +131,12 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Changed
+- `etch copper fanout` (SITE-1A9): a context whose `obstacle_area_mm` does not cover a site's area (via, stub,
+  clearance) is refused with `FANOUT_CONTEXT_UNCOVERED` naming the area, never planned through unseen pads (a
+  component-scoped context used to plan U1 vias through C9/C11). `--part` is repeatable (MCP `part` takes a list):
+  several parts in one plan, earlier parts' sites are obstacles, one resource per net, `parts`/`shared_nets`.
+- Copper inputs (`plan-copper --actual`, `copper fanout/check --copper`) accept the stored `design.pcb.pull` reply
+  (spill shape with `result_file.local_path`, job envelope, raw `copper_routes`), normalized inside.
 - `etch copper fanout` (SITE-1A8, owner H206): neck-down. A stub that does not fit at its net's preferred Width
   necks to the widest width that clears (never below the Width rule's min) for as short as needed from the pad, then
   runs at preferred width; sites report `neck` (count, width_mm, length_mm) and the reply lists `necks`. Adjacent

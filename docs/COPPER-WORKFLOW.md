@@ -265,6 +265,23 @@ ShortCircuit row is dropped and listed under `refused` (`FANOUT_SITE_REFUSED`, p
 required_mm). With `--tent auto` a mask sliver tents that via side instead of refusing it. Pad-pad rows of the board
 itself are not the fanout's and are not counted. Exit 0 = every site planned and clean, 1 = refused sites, 2 = input.
 
+Context coverage (SITE-1A9): a site is judged only against what the context holds. `pcb.routing.context` declares
+the area its pads and obstacles cover (`obstacle_area_mm`); a component-scoped context covers the parts plus a small
+margin, so vias placed beyond it would be planned through pads it never saw. A site whose via, stub and clearance
+reach outside every declared area refuses the whole plan with `FANOUT_CONTEXT_UNCOVERED` (exit 2), naming the
+needed area and the context's area: pull the context with the part's nets (or a region) instead. A context that
+declares no area (offline fixtures) is taken as complete.
+
+Several parts (SITE-1A9): `--part U1 --part X1` (MCP `part` as a list) plans the parts in order in one plan; the
+sites of earlier parts are copper obstacles for later ones, the bundle holds one resource per net (a net shared by
+parts, e.g. USB_D_N, carries every part's stubs and vias once, no duplicates) and the reply adds `parts`,
+`shared_nets` and `part` on each site, neck and refused row (`patterns` per part). One part keeps the old reply.
+
+Stored pull replies (SITE-1A9): `--copper` here, `--actual` of `plan-copper` and every copper input read the
+`design.pcb.pull` reply as stored: the spill shape of a reply over 32 KiB (`result_file.local_path`), the job
+envelope (`result`, `params.select`) and the raw reply with `copper_routes` are normalized inside
+(`copper_ir.stored_form` -> `pull_reply`, members kept); no hand normalization step.
+
 ## Copper preview
 
 `etch copper preview COPPER_JSON... --context CTX_JSON --out DIR` (MCP twin `etch_copper_preview`, same function

@@ -487,12 +487,14 @@ TOOLS = [
                              **{k: {"type": "array", "items": {"type": "string"}} for k in ("plane_net", "pair", "pair_end", "via_in_pad_ok", "net")},
                              **{k: {"type": "boolean"} for k in ("tented", "pair_total", "pad_pairs")},
                              "top": {"type": "integer"}, "out": {"type": "string"}}, ["copper"])},
-    {"name": "etch_copper_fanout", "description": "Fanout sites for one part (offline, no Altium): dog-bone, alternate "
+    {"name": "etch_copper_fanout", "description": "Fanout sites for one part, or several in one plan (part as a list: one resource per net, earlier parts' sites are "
+     "obstacles for later ones), offline, no Altium: dog-bone, alternate "
      "escape (fine pitch, 45 degree legs + arcs) or an exposed-pad via array, emitted as copper IR. A site whose stub or "
      "via the copper check rejects (Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, ShortCircuit) "
      "is refused with FANOUT_SITE_REFUSED naming pin, rule, measured/required. Lengths need units ('0.15mm'). "
-     "tent auto tents a via side only where its mask would make a sliver. out writes the IR bundle.",
-     "inputSchema": _schema({"context": {"type": "array", "items": {"type": "string"}}, "part": {"type": "string"},
+     "tent auto tents a via side only where its mask would make a sliver. out writes the IR bundle. A site outside the "
+     "context's obstacle_area_mm is refused (FANOUT_CONTEXT_UNCOVERED). copper takes a stored pull reply as is.",
+     "inputSchema": _schema({"context": {"type": "array", "items": {"type": "string"}}, "part": {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]},
                              **{k: {"type": "array", "items": {"type": "string"}} for k in ("sides", "nets", "copper")},
                              **{k: {"type": "string"} for k in ("pattern", "tent", "ep_tent", "via_diameter", "via_hole",
                                                                 "width", "clearance", "ep_pitch", "arc_radius",
