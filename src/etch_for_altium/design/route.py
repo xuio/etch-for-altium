@@ -344,7 +344,8 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
             raise DesignError("ROUTE_SOLVE_CONTEXT", "auto() legs need compile_routes(..., context=<pcb.routing.context "
                               "reply>) for the obstacles and clearances")
         from .resolve import Field, member_items, solve_leg
-        field = Field(context, copper, notes)
+        solved_nets = sorted({p.net for p in routes.paths if any(op[0] == "auto" for op in p.ops)})
+        field = Field(context, copper, notes, replaced=solved_nets)
         step, reach = length(grid, "grid"), length(margin, "margin")
         field.add(_declared_vias(routes, ctx))
     for n, p in enumerate(routes.paths):
@@ -406,6 +407,11 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
             field.add(member_items(p.net, out[drawn:]))
     resources = [net_resource(net, ms) for net, ms in sorted(members.items())]
     reply = {"resources": resources, "notes": notes, "nets": len(resources)}
+    if field is not None:
+        open_ = field.open_nets(members, solved_nets)
+        if open_:
+            reply["open"] = open_
+            notes.append("resolver: " + "; ".join(f"{o['net']} open ({len(o['islands'])} pad islands)" for o in open_))
     if locker is not None:
         reply["lock"] = locker.finish()
     return reply

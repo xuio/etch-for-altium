@@ -122,6 +122,9 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- Route resolver (ROUTE-DSL1B5): `compile_routes(copper=)` takes the whole board; the copper of nets this run solves
+  is replaced, every other net's copper stays an obstacle (Bench1: hand NRST copper crossed by I2C.SDA). The reply
+  names nets whose context pads the run's copper leaves apart (`open`, pad islands, plus a note).
 - Offline DRC resolves a per-layer Width key (`MIDLAYER<n>_MAXWIDTH`, TOPLAYER, BOTTOMLAYER) by the native layer_id like
   Altium (MIDLAYER<n> = layer_id n+1), not by stack position: `pcb.routing.context` layers now carry `layer_id`
   (on a renamed MiniPC stack MIDLAYER4 is 12_int11, not 5_int4) (DRC-3M).
