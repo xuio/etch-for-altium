@@ -575,7 +575,8 @@ def test_apply_writes_state_components_and_the_next_plan_derives_moved_pads(tmp_
     moved = {**U1_AT, "at_nm": [1500, 2000]}
     actual = {"copper": {**resources(bridge.board), "components": [moved]}}
     nxt = plan(desired, actual, saved)
-    assert nxt["moved_pads"] == {"source": "derived", "moved_parts": ["U1"]} and nxt["applicable"]
+    assert nxt["moved_pads"] == {"source": "derived", "moved_parts": ["U1"], "added_parts": [], "removed_parts": []}
+    assert nxt["applicable"]
     assert nxt["plan_hash"] == plan(desired, resources(bridge.board), saved, moved_pads=[])["plan_hash"]
     # unmoved: derived, nothing moved
     assert plan(desired, {"copper": {**resources(bridge.board), "components": [U1_AT]}}, saved)["moved_pads"]["moved_parts"] == []
@@ -594,3 +595,21 @@ def test_old_host_writes_no_state_components_and_the_plan_names_the_gap(tmp_path
     assert "components" not in saved
     nxt = plan(desired, {"copper": {**resources(bridge.board), "components": [U1_AT]}}, saved)
     assert nxt["moved_pads"] == {"source": "none", "missing": ["prior_state.components"]}
+
+
+def test_apply_without_pulled_placements_carries_the_prior_components_forward(tmp_path):
+    # MOVEPADS6 (review LOW-2): the pull gave no placements -> the prior state's components section is kept
+    bridge, desired, last, p = setup(tmp_path, DESIRED)
+    bridge = PlacedBridge(BOARD, [R9_AT, U1_AT])
+    state = tmp_path / "state.json"
+    copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, last_applied=last,
+                       state_path=str(state), work_dir=str(tmp_path / "w"))
+    saved = json.loads(state.read_text())
+    assert saved["components"] == [U1_AT]
+    bridge2 = PlacedBridge(bridge.board, [])
+    again = plan(desired, resources(bridge2.board), saved)
+    state2 = tmp_path / "state2.json"
+    copper_apply.apply(bridge2, "C:/canary/b.PcbDoc", again, again["plan_hash"], desired, last_applied=saved,
+                       state_path=str(state2), work_dir=str(tmp_path / "w2"))
+    assert json.loads(state2.read_text())["components"] == [U1_AT]
+    assert copper_apply.prior_components(None) is None and copper_apply.prior_components([]) is None

@@ -386,25 +386,29 @@ C6_PADS = [{"part": "C6", "pad": "1", "net": "+3V3"}, {"part": "C6", "pad": "2",
 
 
 def test_moved_part_pad_nets_plan_board_wins_without_resolve():
-    before = plan([G_WANT, P_BOARD], [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR])
-    assert before["counts"]["unresolved"] == 1 and not before["applicable"]  # 6H: GND conflict needed --resolve
-    p = plan([G_WANT, P_BOARD], [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR], moved_pads={"moved_pads": C6_PADS})
-    assert p["applicable"] and "drift" not in p["counts"] and "unresolved" not in p["counts"]
-    assert p["counts"] == {"board_wins": 1, "state_refresh": 1, "update": 1}
-    (op,) = p["ops"]
-    assert (op["op"], op["address"], op["board_wins"], op["pads"]) == ("update", address("GND"), True, [C6_PADS[1]])
-    reverted = plan([G_WANT, P_BOARD], [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR],
-                    resolutions={address("GND"): "revert"})
-    assert (op["add_members"], op["remove_members"]) == (reverted["ops"][0]["revert"]["add_members"],
-                                                         reverted["ops"][0]["revert"]["remove_members"])
+    # MOVEPADS6 (ruling main 00:49): desired unchanged on the moved part's pad nets -> the board is adopted, IR-only
+    before = plan([G_PRIOR, P_PRIOR], [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR])
+    assert before["counts"]["unresolved"] == 2 and not before["applicable"]  # without H255 both nets need --resolve
+    p = plan([G_PRIOR, P_PRIOR], [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR], moved_pads={"moved_pads": C6_PADS})
+    assert p["applicable"] and p["counts"] == {"board_wins": 2, "drift": 2}
+    by = {op["address"]: op for op in p["ops"]}
+    gnd = by[address("GND")]
+    assert (gnd["op"], gnd["resolution"], gnd["board_wins"], gnd["pads"]) == ("drift", "adopt", True, [C6_PADS[1]])
+    assert gnd["desired_update"]["address"] == address("GND")
     assert p["adopted_pad_nets"] == C6_PADS  # reported: (part, pad, net) of each adopted pad net
     assert "adopted_pad_nets" not in before
+    # 6H: desired edited GND on top of the re-cut -> both sides changed -> conflict as before, moved pads named
+    both = plan([G_WANT, P_BOARD], [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR], moved_pads=C6_PADS)
+    assert both["counts"] == {"drift": 1, "state_refresh": 1, "unresolved": 1} and not both["applicable"]
+    (op,) = both["ops"]
+    assert (op["reason"], op["board_wins_candidate"]) == ("conflict", [C6_PADS[1]]) and "board_wins" not in op
+    assert both["adopted_pad_nets"] == [C6_PADS[0]]  # +3V3: desired already equals the board
     # nets that are no moved part's pad net keep the old drift rule
-    other = plan([G_WANT], [G_BOARD], last_applied=[G_PRIOR], moved_pads=[{"part": "R1", "pad": "1", "net": "VBUS"}])
+    other = plan([G_PRIOR], [G_BOARD], last_applied=[G_PRIOR], moved_pads=[{"part": "R1", "pad": "1", "net": "VBUS"}])
     assert other["counts"]["unresolved"] == 1 and "adopted_pad_nets" not in other
     # an explicit resolution still wins over the default
-    res = plan([G_WANT], [G_BOARD], last_applied=[G_PRIOR], resolutions={address("GND"): "adopt"}, moved_pads=C6_PADS)
-    assert res["ops"][0]["op"] == "drift" and res["ops"][0]["resolution"] == "adopt"
+    res = plan([G_PRIOR], [G_BOARD], last_applied=[G_PRIOR], resolutions={address("GND"): "revert"}, moved_pads=C6_PADS)
+    assert res["ops"][0]["resolution"] == "revert" and "board_wins" not in res["ops"][0]
 
 
 # MOVEPADS2: with no moved_pads given, plan-copper derives the moved parts (prior vs pull placement) itself.
@@ -418,26 +422,27 @@ def test_moved_parts_are_derived_without_moved_pads(tmp_path):
     from etch_for_altium.copper_ir import plan_files, pull_reply
     actual = {"copper": {"resources": [G_BOARD, P_BOARD], "components": [C6_NEW, R1_ROW]}}  # pull as written
     prior = {"resources": [G_PRIOR, P_PRIOR], "components": [C6_OLD, {k: v for k, v in R1_ROW.items() if k != "pads"}]}
-    p = plan([G_WANT, P_BOARD], actual, last_applied=prior)  # 6H/6I with NO moved_pads
-    assert p["applicable"] and "drift" not in p["counts"] and "unresolved" not in p["counts"]
-    assert p["counts"] == {"board_wins": 1, "state_refresh": 1, "update": 1}
-    assert p["adopted_pad_nets"] == C6_PADS and p["moved_pads"] == {"source": "derived", "moved_parts": ["C6"]}
-    explicit = plan([G_WANT, P_BOARD], actual, last_applied=prior, moved_pads=C6_PADS)
+    p = plan([G_PRIOR, P_PRIOR], actual, last_applied=prior)  # 6I, desired unchanged, NO moved_pads
+    assert p["applicable"] and "unresolved" not in p["counts"]
+    assert p["counts"] == {"board_wins": 2, "drift": 2}
+    assert p["adopted_pad_nets"] == C6_PADS and p["moved_pads"] == {"source": "derived", "moved_parts": ["C6"],
+                                                       "added_parts": [], "removed_parts": []}
+    explicit = plan([G_PRIOR, P_PRIOR], actual, last_applied=prior, moved_pads=C6_PADS)
     assert explicit["plan_hash"] == p["plan_hash"] and explicit["moved_pads"] == {"source": "explicit"}
     # the explicit input overrides the derivation (here: no moved pads -> the old conflict)
-    assert plan([G_WANT, P_BOARD], actual, last_applied=prior, moved_pads=[])["counts"]["unresolved"] == 1
+    assert plan([G_PRIOR, P_PRIOR], actual, last_applied=prior, moved_pads=[])["counts"]["unresolved"] == 2
     # a side without components: nothing derived, the input named, old drift rule
-    bare = plan([G_WANT, P_BOARD], [G_BOARD, P_BOARD], last_applied=prior)
-    assert bare["counts"]["unresolved"] == 1 and bare["moved_pads"] == {"source": "none", "missing": ["actual.components"]}
+    bare = plan([G_PRIOR, P_PRIOR], [G_BOARD, P_BOARD], last_applied=prior)
+    assert bare["counts"]["unresolved"] == 2 and bare["moved_pads"] == {"source": "none", "missing": ["actual.components"]}
     # a part that did not move adopts nothing
     still = {**prior, "components": [C6_NEW, R1_ROW]}
-    assert plan([G_WANT, P_BOARD], actual, last_applied=still)["moved_pads"]["moved_parts"] == []
+    assert plan([G_PRIOR, P_PRIOR], actual, last_applied=still)["moved_pads"]["moved_parts"] == []
     # the host's copper_components ride through the pull normalizer into copper.components
     raw = {"status": "pulled", "copper_routes": [], "copper_components": [C6_NEW]}
     assert pull_reply(raw, None, members=True)["copper"]["components"] == [C6_NEW]
     # CLI/MCP route (plan_files) with no --moved-pads derives the same plan
     paths = {}
-    for name, value in (("desired", [G_WANT, P_BOARD]), ("actual", actual), ("prior", prior)):
+    for name, value in (("desired", [G_PRIOR, P_PRIOR]), ("actual", actual), ("prior", prior)):
         paths[name] = tmp_path / f"{name}.json"; paths[name].write_text(json.dumps(value), encoding="utf-8")
     cli = plan_files(str(paths["desired"]), str(paths["actual"]), str(paths["prior"]))
     assert cli["plan_hash"] == p["plan_hash"] and cli["moved_pads"]["source"] == "derived"
@@ -453,7 +458,7 @@ def test_moved_part_pad_net_real_disagreement_keeps_the_conflict():
     fixed = plan(desired, [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR], moved_pads=C6_PADS,
                  resolutions={address("GND"): "revert"})
     assert fixed["applicable"]
-    agree = {"resources": [G_WANT, P_BOARD], "pad_nets": C6_PADS}
+    agree = {"resources": [G_PRIOR, P_BOARD], "pad_nets": C6_PADS}
     assert plan(agree, [G_BOARD, P_BOARD], last_applied=[G_PRIOR, P_PRIOR], moved_pads=C6_PADS)["applicable"]
     with pytest.raises(CopperInputError) as bad:
         plan([G_WANT], [G_BOARD], last_applied=[G_PRIOR], moved_pads=[{"part": "C6", "net": "GND"}])
@@ -464,7 +469,7 @@ def test_plan_copper_moved_pads_on_cli_and_mcp_twins(tmp_path, capsys):
     import json as _json
     from etch_for_altium import ir_cli, mcp_server
     paths = {}
-    for name, value in (("desired", [G_WANT, P_BOARD]), ("actual", [G_BOARD, P_BOARD]),
+    for name, value in (("desired", [G_PRIOR, P_PRIOR]), ("actual", [G_BOARD, P_BOARD]),
                         ("prior", [G_PRIOR, P_PRIOR]), ("pads", {"moved_pads": C6_PADS})):
         paths[name] = tmp_path / f"{name}.json"; paths[name].write_text(_json.dumps(value))
     args = ["--desired", str(paths["desired"]), "--actual", str(paths["actual"]), "--prior-state", str(paths["prior"]),
@@ -476,3 +481,49 @@ def test_plan_copper_moved_pads_on_cli_and_mcp_twins(tmp_path, capsys):
     twin = mcp_server._etch_plan_copper({"desired": str(paths["desired"]), "actual": str(paths["actual"]),
                                          "prior_state": str(paths["prior"]), "moved_pads": str(paths["pads"])})
     assert cli["adopted_pad_nets"] == twin["adopted_pad_nets"] == C6_PADS and cli["plan_hash"] == twin["plan_hash"]
+
+
+# MOVEPADS6 (review HIGH-1, ruling main 00:49): board wins = adopt the board, never a board write, and only when
+# desired is unchanged on that net; both sides changed stays a conflict; unrelated hand edits are never reverted.
+C6_ACTUAL = {"copper": {"resources": [G_BOARD, P_BOARD], "components": [C6_NEW]}}
+C6_PRIOR_STATE = {"resources": [G_PRIOR, P_PRIOR], "components": [C6_OLD]}
+
+
+def test_moved_part_with_desired_unchanged_adopts_the_board_without_a_write():
+    from etch_for_altium.copper_apply import write_ops
+    p = plan([G_PRIOR, P_PRIOR], C6_ACTUAL, last_applied=C6_PRIOR_STATE)  # review scenario 1: desired == prior
+    assert p["applicable"] and "unresolved" not in p["counts"] and "update" not in p["counts"]
+    assert {(o["op"], o["address"], o.get("resolution"), o.get("board_wins")) for o in p["ops"]} == {
+        ("drift", address("GND"), "adopt", True), ("drift", address("+3V3"), "adopt", True)}
+    nets, adopted = write_ops(p)
+    assert nets == [] and {r["address"] for r in adopted} == {address("GND"), address("+3V3")}
+    assert p["adopted_pad_nets"] == C6_PADS
+
+
+def test_moved_part_does_not_turn_off_conflict_detection_for_its_nets():
+    hand = _r("GND", track(0, 0, 100 * NM, 0), track(0, 60 * NM, 0, 150 * NM), track(900 * NM, 0, 990 * NM, 0))
+    actual = {"copper": {"resources": [hand, P_BOARD], "components": [C6_NEW]}}
+    p = plan([G_WANT, P_BOARD], actual, last_applied=C6_PRIOR_STATE)  # review scenario 7: hand track + desired edit
+    assert not p["applicable"] and p["counts"]["unresolved"] == 1
+    (op,) = [o for o in p["ops"] if o["address"] == address("GND")]
+    assert (op["op"], op["reason"]) == ("drift", "conflict") and "resolution" not in op
+    assert op["board_wins_candidate"] == [C6_PADS[1]]
+    assert not any(m.get("start_nm") == [900 * NM, 0] for o in p["ops"] if not o.get("resolution")
+                   for m in o.get("remove_members", []))
+    still = {"copper": {"resources": [hand, P_BOARD], "components": [dict(C6_NEW, at_nm=C6_OLD["at_nm"], rotation_udeg=0)]}}
+    assert plan([G_WANT, P_BOARD], still, last_applied=C6_PRIOR_STATE)["counts"]["unresolved"] == 1
+
+
+def test_placed_parts_are_detected_and_partial_prior_rows_are_not_moves():
+    from etch_for_altium.copper_ir import derive_moved_pads
+    # MEDIUM-1: a part in the pull but not in the prior state was placed: reported, its pads count like a move's
+    p = plan([G_PRIOR, P_PRIOR], C6_ACTUAL, last_applied={**C6_PRIOR_STATE, "components": [R1_ROW]})
+    assert p["moved_pads"] == {"source": "derived", "moved_parts": [], "added_parts": ["C6"], "removed_parts": ["R1"]}
+    assert p["applicable"] and p["adopted_pad_nets"] == C6_PADS
+    # LOW-1: a missing field is unknown, not a move; rotation compares mod 360 deg; at_nm as rounded ints
+    partial = {"part": "C6", "at_nm": C6_NEW["at_nm"], "side": "top"}
+    wrapped = dict(partial, rotation_udeg=C6_NEW["rotation_udeg"] + 360_000_000, at_nm=[float(v) for v in C6_NEW["at_nm"]])
+    for row in (partial, wrapped):
+        rows, report = derive_moved_pads(C6_ACTUAL, {"components": [row]})
+        assert rows == [] and report["moved_parts"] == []
+    assert derive_moved_pads(C6_ACTUAL, {"components": [dict(wrapped, rotation_udeg=0)]})[1]["moved_parts"] == ["C6"]

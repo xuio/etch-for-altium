@@ -135,6 +135,13 @@ def state_components(placements: list[Any], state: dict[str, dict[str, Any]]) ->
     return sorted(rows, key=lambda row: row["part"])
 
 
+def prior_components(last_applied: Any) -> list[dict[str, Any]] | None:
+    """MOVEPADS6 (review LOW-2): the prior state's ``components`` rows, carried forward when this apply pulled no
+    placements (empty scope), so the next plan can still derive moved parts. None when the prior had no section."""
+    rows = copper_ir._placements(last_applied) if last_applied is not None else None
+    return None if rows is None else [rows[part] for part in sorted(rows)]
+
+
 def member_diff(want: list[dict[str, Any]], got: list[dict[str, Any]], limit: int = DIFF_LIMIT) -> dict[str, Any]:
     """Members of a desired net missing from / extra in a readback, plus ``changed`` pairs: a missing and an extra
     member of one kind that differ in at most two fields (``{field: [desired, actual]}``). Lists are capped at
@@ -622,7 +629,8 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
     if state_path:
         _write_json(Path(state_path), {"schema": STATE_SCHEMA, "version": copper_ir.VERSION, "scope": copper_ir.SCOPE,
                                        "plan_hash": plan_hash, "resources": [state[k] for k in sorted(state)],
-                                       **({"components": comps} if (comps := state_components(placements, state)) is not None else {})})
+                                       **({"components": comps} if (comps := state_components(placements, state)
+                                                                       if placements else prior_components(last_applied)) is not None else {})})
         receipt["state_path"] = state_path
     from . import copper_checkpoint
     receipt["checkpoint"] = copper_checkpoint.record(receipt, state_path, keep=checkpoint_keep)

@@ -543,18 +543,37 @@ def _placements(value: Any) -> dict[str, dict[str, Any]] | None:
 
 def derive_moved_pads(actual: Any, last_applied: Any) -> tuple[list[dict[str, str]] | None, dict[str, Any]]:
     """H255/MOVEPADS2: the moved parts' pad nets, derived from data plan-copper already has: a part present in the
-    prior state's and the pull's ``components`` whose at_nm, rotation_udeg or side differs moved; its pads (with the
-    board's nets) come from the pull. Returns (rows or None, report). None = not derivable (a side lacks
-    ``components``); the report names the missing input."""
+    prior state's and the pull's ``components`` whose at_nm, rotation_udeg or side differs moved; a part only in the
+    pull was placed (``added_parts``, its pads count like a move's); a part only in the prior state is reported in
+    ``removed_parts``. Its pads (with the board's nets) come from the pull. Returns (rows or None, report). None =
+    not derivable (a side lacks ``components``); the report names the missing input."""
     board, prior = _placements(actual), _placements(last_applied)
     missing = [name for name, rows in (("actual.components", board), ("prior_state.components", prior)) if rows is None]
     if missing:
         return None, {"source": "none", "missing": missing}
-    moved = sorted(part for part in set(board) & set(prior)
-                   if any(board[part].get(k) != prior[part].get(k) for k in PLACEMENT_FIELDS))
+    moved = sorted(part for part in set(board) & set(prior) if _moved(board[part], prior[part]))
+    added, removed = sorted(set(board) - set(prior)), sorted(set(prior) - set(board))  # MOVEPADS6 (MEDIUM-1)
     rows = [{"part": part, "pad": str(pad.get("pad")), "net": str(pad.get("net") or "")}
-            for part in moved for pad in board[part].get("pads") or [] if isinstance(pad, dict) and pad.get("pad")]
-    return rows, {"source": "derived", "moved_parts": moved}
+            for part in moved + added for pad in board[part].get("pads") or [] if isinstance(pad, dict) and pad.get("pad")]
+    return rows, {"source": "derived", "moved_parts": moved, "added_parts": added, "removed_parts": removed}
+
+
+def _placement_value(field: str, value: Any) -> Any:
+    """MOVEPADS6 (LOW-1): comparable form of a placement field: rotation mod 360e6 udeg, at_nm as rounded ints."""
+    try:
+        if field == "rotation_udeg":
+            return round(float(value)) % 360_000_000
+        if field == "at_nm":
+            return tuple(round(float(v)) for v in value)
+    except (TypeError, ValueError):
+        pass
+    return value
+
+
+def _moved(board: dict[str, Any], prior: dict[str, Any]) -> bool:
+    """MOVEPADS6 (LOW-1): a placement field differs; a field missing on either side is unknown, not a move."""
+    return any(_placement_value(k, board[k]) != _placement_value(k, prior[k])
+               for k in PLACEMENT_FIELDS if board.get(k) is not None and prior.get(k) is not None)
 
 
 def accepted_hash(desired: Any) -> str | None:
@@ -576,9 +595,12 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
     a drift op has no resolution.
 
     ``moved_pads`` (H255): the pad nets of the parts a place moved, as the board has them after the place. A drift
-    on one of those nets plans as "board wins": the board's copper becomes the base (state_refresh when desired
-    equals it, else an update from it), reported in ``adopted_pad_nets``. A desired ``pad_nets`` row naming another
-    net for such a pad keeps the conflict (reason ``pad_net_disagreement``). An explicit resolution still wins."""
+    on one of those nets plans as "board wins" only where desired is unchanged on that net: the board's copper is
+    adopted into the state (state_refresh when desired equals it, else a drift resolved ``adopt`` with
+    ``board_wins``; IR-only, never a board write), reported in ``adopted_pad_nets``. When desired changed too, the
+    drift stays a conflict (--resolve) and names the moved pads in ``board_wins_candidate``. A desired ``pad_nets``
+    row naming another net for such a pad keeps the conflict (reason ``pad_net_disagreement``). An explicit
+    resolution still wins."""
     _refuse_summary_only(actual)
     d, a, last = _index(desired, "desired"), _index(actual, "actual"), _index(last_applied, "prior-state")
     refuse_contained(d)
@@ -609,13 +631,7 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
         if hh == hl:
             op = "add" if have is None else "remove" if want is None else "update"
             ops.append({"op": op, "address": addr, **_delta(have, want)}); counts[op] += 1; continue
-        if (addr in adopted_pads and addr not in disagree_pads and addr not in resolutions
-                and have is not None and want is not None):
-            # H255 board wins: the place changed this pad net's copper; plan from the board as it is now.
-            adopted_rows.extend(adopted_pads[addr])
-            ops.append({"op": "update", "address": addr, "board_wins": True, "pads": adopted_pads[addr],
-                        **_delta(have, want)})
-            counts["update"] += 1; counts["board_wins"] += 1; continue
+        wins = addr in adopted_pads and addr not in disagree_pads
         reason = ("pad_net_disagreement" if addr in disagree_pads else "unmanaged-actual" if was is None else
                   "conflict" if hw != hl else "out-of-band")
         row: dict[str, Any] = {"op": "drift", "address": addr, "reason": reason, "choices": list(RESOLUTIONS),
@@ -623,6 +639,15 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
         if addr in disagree_pads:
             row["pads"] = disagree_pads[addr]
         choice = resolutions.pop(addr, None)
+        if wins and not choice and hw == hl and have is not None:
+            # H255 board wins (MOVEPADS6, ruling main 00:49): desired is unchanged on this moved part's pad net, so the
+            # board's copper is adopted into the state with NO board write (the drift adopt path, IR-only).
+            adopted_rows.extend(adopted_pads[addr])
+            row.update(board_wins=True, pads=adopted_pads[addr], resolution="adopt",
+                       desired_update={"address": addr, "members_hash": hh})
+            ops.append(row); counts["drift"] += 1; counts["board_wins"] += 1; continue
+        if wins and hw != hl:  # both sides changed: still a conflict (--resolve); the moved pads are named
+            row["board_wins_candidate"] = adopted_pads[addr]
         if choice:
             row["resolution"] = choice
             if choice == "adopt":
