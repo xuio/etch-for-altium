@@ -870,7 +870,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
-                "pcb copper-at": ("input",), "pcb place-audit": ("source", "annotations"), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
+                "pcb copper-at": ("input",), "pcb place-audit": ("source", "annotations"), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "copper fanout": ("context", "copper"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
                 "import": ("path",), "adopt": ("path",), "release verify": ("bundle",), "release review-plan": ("plan",),
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
@@ -1525,11 +1525,12 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
         spatial_p.add_argument("--json", action="store_true", help="Full JSON result")
         spatial_p.add_argument("--no-cache", action="store_true", help="Refetch the geometry even when cached")
         spatial[name] = spatial_p
-    audit_p = pcb_sub.add_parser("place-audit", help="Advisory placement audit: decoupling caps and passive sizes (exit 0 with findings)",
-                                 epilog="thresholds: drawing profile placement.decoupling.* / placement.passive_size.default")
+    audit_p = pcb_sub.add_parser("place-audit", help="Advisory placement audit: decoupling, passive sizes, channels, escape (exit 0 with findings)",
+                                 epilog="thresholds: drawing profile placement.decoupling.* / passive_size / channels.* / escape.*")
     audit_p.add_argument("source", help=spatial_help)
     audit_p.add_argument("--annotations", help="JSON {\"parts\": {\"C5\": {\"value\": \"100nF\", \"size_reason\": \"bulk\"}}}")
     audit_p.add_argument("--drawing-profile", metavar="NAME_OR_FILE", help="Drawing profile for the thresholds (default: the active profile)")
+    audit_p.add_argument("--plan-out", metavar="PATH", help="Also write placement-plan.json (channels, congestion, escape) to PATH")
     audit_p.add_argument("--json", action="store_true", help="Full JSON result")
     audit_p.add_argument("--no-cache", action="store_true", help="Refetch the geometry even when cached")
     spatial["under"].add_argument("--part", required=True, help="Designator(s), comma separated: the area is the union of their boxes")
@@ -1623,6 +1624,35 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                          "native batch DRC give no rows (needs --rules)")
     check_p.add_argument("--top", type=int, default=5, help="Rows in the reply (default 5, max 50); cut marked")
     check_p.add_argument("--out", metavar="FILE", help="Also write every row here (JSON)")
+    fanout_p = copper_sub.add_parser("fanout", help="Fanout sites for one part (offline): dog-bone, alternate escape "
+                                     "or EP via array as copper IR; sites the copper check rejects are refused; no host",
+                                     epilog="exit 0 = all sites planned, 1 = refused sites, 2 = usage/input error")
+    fanout_p.add_argument("context", nargs="+", metavar="CONTEXT_JSON",
+                          help="Routing context and/or via-sites reply (pads, layers, rules, mask)")
+    fanout_p.add_argument("--part", required=True, help="Designator, e.g. U1")
+    fanout_p.add_argument("--side", dest="sides", action="append", default=[], choices=("W", "E", "S", "N", "EP"),
+                          help="Only this pad side (EP = exposed pad); repeatable; default all")
+    fanout_p.add_argument("--pattern", default="auto", choices=("auto", "dogbone", "alternate", "via-array"),
+                          help="auto: via-array on the EP, alternate below via+clearance pitch, else dogbone")
+    fanout_p.add_argument("--net", dest="nets", action="append", default=[], metavar="NET",
+                          help="Only pins of this net; repeatable")
+    fanout_p.add_argument("--tent", default="none", choices=("none", "top", "bottom", "both", "auto"),
+                          help="Via tenting (TENT-1); auto tents a side only where its mask would make a sliver")
+    fanout_p.add_argument("--ep-tent", default="bottom", choices=("none", "top", "bottom", "both"),
+                          help="Tenting of the EP via array (default bottom)")
+    fanout_p.add_argument("--copper", action="append", default=[], metavar="COPPER_JSON",
+                          help="Existing copper (pull-copper reply or IR) the sites must clear; repeatable")
+    fanout_p.add_argument("--via-diameter", metavar="LENGTH", help="Via diameter (default: the net's RoutingVias rule); a length with a unit, e.g. 0.15mm")
+    fanout_p.add_argument("--via-hole", metavar="LENGTH", help="Via hole (default: the rule); a length with a unit, e.g. 0.15mm")
+    fanout_p.add_argument("--width", metavar="LENGTH", help="Stub width (default: the net's Width rule, else 0.2mm); a length with a unit, e.g. 0.15mm")
+    fanout_p.add_argument("--clearance", metavar="LENGTH", help="Clearance (default: context rules); a length with a unit, e.g. 0.15mm")
+    fanout_p.add_argument("--ep-pitch", metavar="LENGTH", help="Exposed-pad via array pitch (default 1mm); a length with a unit, e.g. 0.15mm")
+    fanout_p.add_argument("--arc-radius", metavar="LENGTH", help="Corner arc radius (default 2x width); a length with a unit, e.g. 0.15mm")
+    fanout_p.add_argument("--mask-expansion", metavar="LENGTH", help="Pad mask expansion (default: context); a length with a unit, e.g. 0.15mm")
+    fanout_p.add_argument("--via-mask-expansion", metavar="LENGTH", help="Via mask expansion (default: context); a length with a unit, e.g. 0.15mm")
+    fanout_p.add_argument("--mask-sliver", metavar="LENGTH", help="Minimum mask sliver (default: context); a length with a unit, e.g. 0.15mm")
+    fanout_p.add_argument("--hole-gap", metavar="LENGTH", help="Minimum hole-to-hole gap (default 0.254mm); a length with a unit, e.g. 0.15mm")
+    fanout_p.add_argument("--out", metavar="FILE", help="Write the copper IR bundle here (reply keeps summaries)")
     preview_p = copper_sub.add_parser("preview", help="Offline copper render: SVG (data-id/data-net) + 1024 px PNG "
                                       "crops in Altium colours, numbered check violations; no host")
     preview_p.add_argument("copper", nargs="*", metavar="COPPER_JSON", help=cu_help + " or a copper IR bundle "
@@ -2605,6 +2635,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if args.command == "copper check":
             from . import etch_copper_digest_cli
             return etch_copper_digest_cli.check_main(args)
+        if args.command == "copper fanout":
+            from . import etch_copper_digest_cli
+            return etch_copper_digest_cli.fanout_main(args)
         if args.command == "copper preview":
             from . import etch_copper_digest_cli
             return etch_copper_digest_cli.preview_main(args)

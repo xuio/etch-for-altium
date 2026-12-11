@@ -22,18 +22,23 @@ import json
 import re
 from typing import Any
 
-from . import etch_lengths
+from . import etch_lengths, place_channels
 from .etch_spatial import item_gap, pad_item
 from .netgraph import ground_class
 
 SCHEMA = "org.etch.pcb-place-audit"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 IMPERIAL = ("01005", "0201", "0402", "0603", "0805", "1206", "1210", "1812", "2010", "2512")
 METRIC = {"0402": "01005", "0603": "0201", "1005": "0402", "1608": "0603", "2012": "0805", "3216": "1206",
           "3225": "1210", "4532": "1812", "5025": "2010", "6332": "2512"}
 DEFAULTS = {"max_pin_distance": "1.0mm", "same_side": True, "max_gnd_via_distance": "0.5mm", "passive_default": "0402",
             "supply_net_patterns": ("VCC*", "VDD*", "VBAT*", "VBUS*", "VIN*", "VREF*", "AVDD*", "DVDD*", "+*V*", "*3V3*",
-                                    "*5V*", "*1V8*", "*1V2*")}
+                                    "*5V*", "*1V8*", "*1V2*"),
+            "track_width": "0.2mm", "clearance": "0.2mm", "max_channel_width": "2.0mm", "via_diameter": "0.6mm",
+            "escape_length": "1.5mm", "fine_pitch_max": "0.8mm"}
+PLAN_KEYS = {"track_width": "placement.channels.track_width", "clearance": "placement.channels.clearance",
+             "max_channel_width": "placement.channels.max_width", "via_diameter": "placement.escape.via_diameter",
+             "escape_length": "placement.escape.length", "fine_pitch_max": "placement.escape.fine_pitch_max"}
 _IPC = re.compile(r"(?:RES|CAP|IND)[A-Z]{0,2}C?(\d{4})X", re.I)
 _PLAIN = re.compile(r"(?<!\d)(01005|0201|0402|0603|0805|1206|1210|1812|2010|2512)(?!\d)")
 _VALUE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([pnuµμm]?)(?:F)?", re.I)
@@ -65,7 +70,7 @@ def profile_thresholds(profile: Any = None) -> dict[str, Any]:
     keys = {"max_pin_distance": "placement.decoupling.max_pin_distance", "same_side": "placement.decoupling.same_side",
             "max_gnd_via_distance": "placement.decoupling.max_gnd_via_distance",
             "passive_default": "placement.passive_size.default",
-            "supply_net_patterns": "placement.decoupling.supply_net_patterns"}
+            "supply_net_patterns": "placement.decoupling.supply_net_patterns", **PLAN_KEYS}
     return {name: p.get(dotted, DEFAULTS[name]) for name, dotted in keys.items()}
 
 
@@ -205,6 +210,11 @@ def audit(geometry: dict[str, Any], thresholds: dict[str, Any] | None = None, an
             else:
                 findings.append({"code": "PASSIVE_SIZE", "part": ref,
                                  "message": f"{ref}: {size} is larger than the default {default_size} and has no size_reason"})
+    rules = {f"{k}_mm": round(_mm(t[k], PLAN_KEYS[k]), 6) for k in ("track_width", "clearance", "via_diameter", "escape_length")}
+    rules.update(max_channel_width_mm=round(_mm(t["max_channel_width"], PLAN_KEYS["max_channel_width"]), 6),
+                 fine_pitch_max_mm=round(_mm(t["fine_pitch_max"], PLAN_KEYS["fine_pitch_max"]), 6))
+    plan, plan_findings = place_channels.plan(geometry, rules)
+    findings += plan_findings
     by_code: dict[str, int] = {}
     for f in findings:
         by_code[f["code"]] = by_code.get(f["code"], 0) + 1
@@ -215,8 +225,16 @@ def audit(geometry: dict[str, Any], thresholds: dict[str, Any] | None = None, an
             "decoupling": rows,
             "passives": {"by_size": dict(sorted(by_size.items(), key=lambda kv: IMPERIAL.index(kv[0]))),
                          "unknown_size": unknown, "reasoned": reasoned},
-            "summary": {"decoupling_caps": len(rows), "findings": len(findings), "by_code": by_code},
-            "findings": findings}
+            "summary": {"decoupling_caps": len(rows), "findings": len(findings), "by_code": by_code,
+                        "channels": len(plan["channels"]), "congested_channels": sum(1 for c in plan["channels"] if c["overflow"]),
+                        "congestion_score": plan["congestion_score"]},
+            "findings": findings, "plan": plan}
+
+
+def write_plan(value: dict[str, Any], path: str) -> None:
+    """Write the placement-plan.json part of an audit result (schemas/placement-plan.schema.json)."""
+    from pathlib import Path
+    Path(path).expanduser().write_text(json.dumps(value["plan"], indent=2) + "\n", encoding="utf-8")
 
 
 def format_text(value: dict[str, Any]) -> list[str]:
@@ -230,6 +248,13 @@ def format_text(value: dict[str, Any]) -> list[str]:
     lines.append("  passives: " + ", ".join(f"{k} x{v}" for k, v in value["passives"]["by_size"].items())
                  + f"; unknown size {value['passives']['unknown_size']}, with reason {value['passives']['reasoned']}")
     lines += [f"  {f['code']}: {f['message']}" for f in value["findings"] if f["code"] == "PASSIVE_SIZE"]
+    plan = value.get("plan") or {}
+    lines.append(f"  channels: {len(plan.get('channels') or [])}, congested {s.get('congested_channels', 0)}, "
+                 f"congestion score {plan.get('congestion_score', 0)}")
+    for row in plan.get("escape") or []:
+        lines.append(f"  escape {row['ic']} ({row['layer']}, pitch {row['pitch_mm']} mm): {row['pins']} pins, top {row['top']}, "
+                     f"via {len(row['via'])}, blocked {len(row['blocked'])}")
+    lines += [f"  {f['code']}: {f['message']}" for f in value["findings"] if f["code"].startswith("PLACE_")]
     return lines
 
 
@@ -244,5 +269,7 @@ def run(args: Any, bridge_factory: Any) -> int:
             annotations = json.load(handle)
     profile = drawing_profile.load(args.drawing_profile) if getattr(args, "drawing_profile", None) else drawing_profile.active()
     value = audit(result, annotations=annotations, profile=profile)
+    if getattr(args, "plan_out", None):
+        write_plan(value, args.plan_out)
     print(json.dumps(value, indent=2) if args.json else "\n".join(format_text(value)))
     return 0

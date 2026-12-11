@@ -29,7 +29,15 @@
         "max_gnd_via_distance": {"type": "string", "description": "cap ground pad to the nearest ground via, edge to edge, with a unit"}}},
       "passive_size": {"type": "object", "properties": {
         "default": {"type": "string", "enum": ["01005", "0201", "0402", "0603", "0805", "1206", "1210", "1812", "2010", "2512"],
-                    "description": "largest R/C/L imperial size without a size_reason"}}}}},
+                    "description": "largest R/C/L imperial size without a size_reason"}}},
+      "channels": {"type": "object", "description": "PLACE-AUDIT1B channel congestion (assumed routing rules, not board rules)", "properties": {
+        "track_width": {"type": "string", "description": "assumed track width for channel capacity, with a unit"},
+        "clearance": {"type": "string", "description": "assumed clearance for channel capacity and escape corridors, with a unit"},
+        "max_width": {"type": "string", "description": "widest free gap between two facing obstacles that counts as a channel, with a unit"}}},
+      "escape": {"type": "object", "description": "PLACE-AUDIT1B fine-pitch IC escape feasibility", "properties": {
+        "via_diameter": {"type": "string", "description": "via diameter a via escape must fit (plus two clearances), with a unit"},
+        "length": {"type": "string", "description": "free straight-out length a top-layer escape needs, with a unit"},
+        "fine_pitch_max": {"type": "string", "description": "largest IC pad pitch checked for escape, with a unit"}}}}},
     "gates": {"type": "object"},
     "part_data": {"type": "object", "description": "Per-part input (unit splits, reviewed minimums, abbreviations) that is data, not style"},
     "exceptions": {
