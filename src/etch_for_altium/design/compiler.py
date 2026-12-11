@@ -539,6 +539,39 @@ def mcad_exchange(ir: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _stackup_rows(layers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """IR stackup -> ``pcb.stackup.apply`` rows: ``layer_kind`` by position and role (Top/Bottom, MidLayerN for inner
+    signal layers, InternalPlaneN for planes), dielectric in the writer's form (float ``dielectric_constant`` and
+    ``loss_tangent``, ``type`` as the PCB.TDielectricType ordinal). An IR dielectric without loss tangent or type
+    (compiled before they were required) is HEADER_STACKUP_VALUE_MISSING, never a default."""
+    from .header import DIELECTRIC_TYPES
+    rows, plane, mid = [], 0, 0
+    for index, L in enumerate(layers):
+        if L.get("role") == "internal-plane":
+            plane += 1
+            kind = f"eV6_InternalPlane{plane}"
+        elif index == 0:
+            kind = "eV6_TopLayer"
+        elif index == len(layers) - 1:
+            kind = "eV6_BottomLayer"
+        else:
+            mid += 1
+            kind = f"eV6_MidLayer{mid}"
+        d = L["dielectric"]
+        if d is not None:
+            missing = [k for k in ("loss_tangent_ppm", "type") if k not in d]
+            if missing:
+                raise DesignError("HEADER_STACKUP_VALUE_MISSING",
+                                  f"stackup layer {L['name']}: dielectric lacks {missing}; recompile from a source "
+                                  "that states them")
+            d = {"material": d["material"], "height_nm": d["height_nm"],
+                 "dielectric_constant": d["dielectric_constant_ppm"] / 1_000_000,
+                 "loss_tangent": d["loss_tangent_ppm"] / 1_000_000, "type": DIELECTRIC_TYPES.index(d["type"])}
+        rows.append({"name": L["name"], "layer_kind": kind, "copper_thickness_nm": L["copper_thickness_nm"],
+                     "dielectric": d})
+    return rows
+
+
 def board_setup(ir: dict[str, Any]) -> dict[str, Any]:
     """The IR header -> an ``etch board apply`` file (org.etch.board-setup, writers' shape: ``*_nm`` lengths).
 
@@ -559,8 +592,7 @@ def board_setup(ir: dict[str, Any]) -> dict[str, Any]:
     gaps = {g["address"] for g in h.get("gaps", [])}
     out: dict[str, Any] = {"schema": SCHEMA, "version": "1.0.0", "pcb": f"{ir['board']}.PcbDoc"}
     if h.get("stackup"):
-        out["stackup"] = [{"name": L["name"], "copper_thickness_nm": L["copper_thickness_nm"],
-                           "dielectric": L["dielectric"]} for L in h["stackup"]["layers"]]
+        out["stackup"] = _stackup_rows(h["stackup"]["layers"])
     out["rules"] = [{"name": r["name"], "kind": r["altium_kind"], "scope1": stored(r.get("scope1", "All"), r["name"]),
                      "scope2": stored(r.get("scope2", "All"), r["name"]), "priority": r["priority"], "enabled": r["enabled"],
                      "comment": "", "properties": dict(r["constraints"])}

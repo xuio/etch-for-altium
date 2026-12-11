@@ -172,6 +172,10 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch design compile` writes stackup rows in the form `pcb.stackup.apply` takes: `layer_kind` per layer (internal
+  planes `eV6_InternalPlaneN`), dielectric `dielectric_constant`, `loss_tangent` and `type`. `Dielectric` now
+  requires `loss_tangent` and `type` in the source (`HEADER_STACKUP_VALUE_MISSING` with the source line, no
+  default); an internal plane as outer layer is refused.
 - `pcb.eco.plan` (and every job using the ECO sheet loader) clears a load-only modified flag on the sheets it loaded under the
   same evidence rule as the apply job, then closes them, so a following `etch eco --apply` no longer finds them open before the job
   and refuses `UNSAVED_DOCUMENT_CHANGES`. Sheets open before the job are never cleared.

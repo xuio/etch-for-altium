@@ -153,7 +153,14 @@ def test_board_json_loads_in_board_apply_and_round_trips_the_bench1_header():
     etch_board.expand(setup)  # the `etch board apply` reader accepts it offline
     applied = json.loads((BENCH1 / "applied-header.json").read_text(encoding="utf-8"))
     mine = {L["name"]: L for L in setup.get("stackup", [])}  # role/plane_net/V7 placeholder stay Altium's
-    stack = [dict(L, **{k: v for k, v in mine.get(L["name"], {}).items() if v is not None}) for L in applied["stackup"]]
+    def ir_form(row: dict) -> dict:  # writer form (float constant) -> the IR form compare_applied reads
+        d = row.get("dielectric")
+        if d is None:
+            return row
+        return dict(row, dielectric={"material": d["material"], "height_nm": d["height_nm"],
+                                     "dielectric_constant_ppm": round(d["dielectric_constant"] * 1_000_000)})
+    stack = [dict(L, **{k: v for k, v in ir_form(mine.get(L["name"], {})).items() if v is not None})
+             for L in applied["stackup"]]
     view = dict(applied, stackup=stack, net_classes=[
         {"name": c["name"], "nets": c["members"]} for c in setup["classes"]], rules=[
         {"name": r["name"], "rule_kind": r["kind"], "priority": r["priority"], "enabled": r["enabled"],
