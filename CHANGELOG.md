@@ -191,6 +191,13 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- Guarded PCB writes (copper, route, plane, teardrop apply) no longer fail in their save/reopen after a DRC guard
+  pass: the guard DRC now clears its violation objects right after it reads the rows, so a later `RemovePCBObject`
+  of a primitive that a violation points at leaves no dangling violation for the pre-save clear or `CloseDocument`
+  (`ROLLBACK_FAILED` access violation in ADVPCB.DLL, `COPPER_APPLY_ROLLED_BACK` E_UNEXPECTED in Close). Rollback no
+  longer stops at a failed close: it restores the backup, checks the disk hash against the backup hash and reports
+  `close_error`, `document_held`, `backup_sha256` and `disk_equals_backup`; a document Altium still holds is
+  `ROLLBACK_FAILED`.
 - `etch copper fanout` no longer sizes stubs from the net's Width rule alone: with `--rules FILE.RUL`
   (MCP `rules`) the board's Width rules judge each stub by net, layer and `InRegion` scope, so a region-scoped rule
   such as a power-pin neck rule is honoured instead of the board-wide width. Scopes it cannot judge offline or

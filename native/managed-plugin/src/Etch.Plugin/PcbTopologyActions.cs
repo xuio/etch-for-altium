@@ -1551,6 +1551,12 @@ internal static class PcbTopologyActions
         var max = main.ValueKind == JsonValueKind.Object && main.TryGetProperty("max_violations", out var maxValue) && maxValue.TryGetInt32(out var maxNumber) ? maxNumber : 0;
         // A missing limit or flag counts as capped: an unknown window is never compared as complete.
         var capped = main.ValueKind != JsonValueKind.Object || !main.TryGetProperty("truncated", out var truncated) || truncated.ValueKind != JsonValueKind.False;
+        // SAVEREOPEN1: the rows are read; no violation object of this guard pass may outlive it. A guarded write removes
+        // primitives next, and violation objects pointing at a removed primitive broke the pre-save clear (ShowDocument
+        // access violation in ADVPCB.DLL) and CloseDocument (E_UNEXPECTED) in SaveReopen (BENCH1R-3B/3H). Same sequence
+        // as PcbPreSave.Clear (remove, then the native reset), here on the still consistent board.
+        if (PcbActions.ClearTransientViolations(path) > 0)
+            PcbActions.ResetErrorMarkers(client, path);
         return new(rows, max, capped);
     }
 
@@ -1605,24 +1611,37 @@ internal static class PcbTopologyActions
     /// file must hash to it (byte-exact) and the 422 carries the receipt; a mismatch is ROLLBACK_FAILED.</summary>
     internal static void Rollback(IClient client, string path, string backup, Exception error, string code, string? expectedSha256 = null)
     {
-        string restored;
+        // SAVEREOPEN1: a failed Close does not abort the restore. The close error is recorded; the backup is copied back
+        // and the disk hash must equal the backup hash. A document Altium still holds after the failed close is reported
+        // (document_held) as ROLLBACK_FAILED, because its unsaved memory state may differ from the restored disk file.
+        string restored, backupHash;
+        string? closeError = null;
+        var documentHeld = false;
         try
         {
-            Close(client, path);
+            try { Close(client, path); }
+            catch (Exception close)
+            {
+                closeError = close.ToString();
+                try { documentHeld = IClientHelper.GetDocumentByPath(client, path) is not null; }
+                catch { documentHeld = true; } // unknown counts as held: never report a clean state that was not read back
+            }
             File.Copy(backup, path, true);
             restored = Hash(path);
+            backupHash = Hash(backup);
         }
-        catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", code, new { error = error.ToString(), rollback = rollback.ToString(), backup }); }
+        catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", code, new { error = error.ToString(), rollback = rollback.ToString(), close_error = closeError, document_held = documentHeld, backup }); }
+        var diskEqualsBackup = string.Equals(restored, backupHash, StringComparison.OrdinalIgnoreCase);
         var byteExact = expectedSha256 is null ? (bool?)null : Etch.ProviderData.FileSha256.Matches(expectedSha256, restored);
-        if (byteExact == false)
-            throw new ApiException(500, "ROLLBACK_FAILED", code, new { error = error.ToString(), rollback = new { expected_sha256 = expectedSha256, restored_sha256 = restored, byte_exact = byteExact }, backup });
+        if (byteExact == false || !diskEqualsBackup || documentHeld)
+            throw new ApiException(500, "ROLLBACK_FAILED", code, new { error = error.ToString(), rollback = new { expected_sha256 = expectedSha256, restored_sha256 = restored, backup_sha256 = backupHash, disk_equals_backup = diskEqualsBackup, byte_exact = byteExact, close_error = closeError, document_held = documentHeld }, backup });
         throw new ApiException(422, code, "Native PCB topology mutation failed; original restored.", new
         {
             error = error.ToString(),
             native_code = (error as ApiException)?.Code,
             native_details = (error as ApiException)?.Details,
             backup,
-            rollback = new { expected_sha256 = expectedSha256, restored_sha256 = restored, byte_exact = byteExact }
+            rollback = new { expected_sha256 = expectedSha256, restored_sha256 = restored, backup_sha256 = backupHash, disk_equals_backup = diskEqualsBackup, byte_exact = byteExact, close_error = closeError, document_held = documentHeld }
         });
     }
 }
