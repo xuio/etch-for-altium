@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TargetFramework>net8.0-windows</TargetFramework>
     <OutputType>Library</OutputType>
     <PlatformTarget>x64</PlatformTarget>
@@ -238,6 +239,7 @@
     <Compile Include="..\Etch.Plugin\TuneProbe.cs" Link="TuneProbe.cs" />
     <Compile Include="..\Etch.Plugin\TuneClick.cs" Link="TuneClick.cs" />
     <Compile Include="..\Etch.Plugin\TuneInputHook.cs" Link="TuneInputHook.cs" />
+    <Compile Include="..\Etch.Plugin\TuneHook.cs" Link="TuneHook.cs" />
     <Compile Include="..\Etch.Plugin\PanelActions.cs" Link="PanelActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbDiffPairActions.cs" Link="PcbDiffPairActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbXSignalActions.cs" Link="PcbXSignalActions.cs" />

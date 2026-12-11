@@ -12,7 +12,7 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "select", "foreground_lock", "no_show_document", "pre_settings", "pre_rule", "pre_target", "tool", "amplitude_text", "miter_ratio", "amplitude_increment_nm", "clip_to_target");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "select", "foreground_lock", "no_show_document", "pre_settings", "pre_rule", "pre_target", "tool", "amplitude_text", "miter_ratio", "amplitude_increment_nm", "clip_to_target", "hook", "hook_at", "hook_commit", "hook_edit");
         if (JsonFields.String(parameters, "route", "union") == "scan")
             return Scan(client, parameters);
         if (JsonFields.String(parameters, "route", "union") == "click")
@@ -287,6 +287,55 @@ internal static class TuneProbe
                                 return new { prims = acc2.PrimListCount(), valid = acc2.GetState_Valid(), length = acc2.GetState_AccordionLength() };
                             });
                             Step("SeedTrack.afterConsume", SeedState);
+                        }
+                    }
+                    // TUNE-HOOK2 (ruling main 18:09, H100 + H229): the routine behind the tuning click, through TuneHook's checked pointer route.
+                    if (parameters.TryGetProperty("hook", out var hk) && hk.GetBoolean())
+                    {
+                        var hookAt = parameters.TryGetProperty("hook_at", out var ha) ? ha.GetDouble() : 0.75;
+                        var hookCommit = !parameters.TryGetProperty("hook_commit", out var hc) || hc.GetBoolean();
+                        TuneHook.Route? hr = null;
+                        Step("Hook.Walk", () => (hr = TuneHook.Walk(acc)).Evidence);
+                        if (hr is { } hookRoute)
+                        {
+                            var t = (RT_PCB.IPCB_Track)(object)track;
+                            var hx = (int)(t.GetState_X1() + (t.GetState_X2() - (double)t.GetState_X1()) * hookAt);
+                            var hy = (int)(t.GetState_Y1() + (t.GetState_Y2() - (double)t.GetState_Y1()) * hookAt);
+                            var stop = false;
+                            void Hook(string name, int slot, int? value = null)
+                            {
+                                if (stop) { trace.Add(new { step = "Hook." + name, ok = false, error = "skipped after a failed step" }); return; }
+                                stop = true;
+                                Step("Hook." + name, () =>
+                                {
+                                    var result = TuneHook.Call(hookRoute, slot, value);
+                                    stop = result < 0;
+                                    var (px, py) = TuneHook.Point(hookRoute);
+                                    return new { hresult = "0x" + result.ToString("x8"), x = px, y = py, length = acc2?.GetState_AccordionLength(), prims = acc2?.PrimListCount(), valid = acc2?.GetState_Valid() };
+                                });
+                            }
+                            Hook("PrepareTracks", TuneHook.SlotPrepareTracks);
+                            Hook("OnStart", TuneHook.SlotOnStart);
+                            Hook("SetX", TuneHook.SlotSetX, hx);
+                            Hook("SetY", TuneHook.SlotSetY, hy);
+                            Hook("UpdateObject", TuneHook.SlotUpdateObject);
+                            Step("Hook.NetState.afterUpdate", () => NetState(context.Board, netName));
+                            if (hookCommit)
+                            {
+                                Hook("CommitChanges", TuneHook.SlotCommitChanges);
+                                Hook("CommitTracksChange", TuneHook.SlotCommitTracksChange);
+                            }
+                            Step("Hook.NetState.afterCommit", () => NetState(context.Board, netName));
+                            if (acc2 is not null)
+                                Step("Hook.Properties", () => new { valid = acc2.GetState_Valid(), length = acc2.GetState_AccordionLength(), prims = acc2.PrimListCount(), amplitude = acc.GetState_MaxAmplitude(), gap = acc.GetState_Gap(), estimate = acc.GetState_EstimateLength(), acclist = sl?.AccordionListCount() });
+                            if (!stop && acc2 is not null && parameters.TryGetProperty("hook_edit", out var he) && he.GetBoolean())
+                                Step("Hook.H219Edit(MaxAmplitude*1.5)", () =>
+                                {
+                                    var before219 = acc2.GetState_AccordionLength();
+                                    acc.SetState_MaxAmplitude(amplitude * 3 / 2);
+                                    acc2.UpdateAfterStateChanged();
+                                    return new { amplitude = acc.GetState_MaxAmplitude(), length_before = before219, length_after = acc2.GetState_AccordionLength(), prims = acc2.PrimListCount(), net = NetState(context.Board, netName) };
+                                });
                         }
                     }
                     Step("EstimateLength", () => new { estimate = acc.GetState_EstimateLength(), connection = acc.GetState_ConnecitonLength() });
