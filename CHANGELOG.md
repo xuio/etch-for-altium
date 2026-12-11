@@ -5,6 +5,19 @@ which always share one version number.
 
 ## Unreleased
 
+### Fixed
+- `etch pull` and `etch job` take `--inline` after the verb too (`etch job <id> --inline`), as the global
+  `etch --inline`: a scoped copper pull over 32 KiB is readable in full without opening the `result_file`. Before,
+  argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.
+
+### Docs
+- One reply size rule (CLI-REFERENCE "Large replies"): a reply spills when its compact UTF-8 JSON is over 32 KiB on
+  every path; the CLI prints indented JSON, so an inline print can be about 1.5x the cap.
+- `copper check --rules` refuses `--clearance`/`--hole-gap`/`--mask-sliver`; `pcb.routing.context` needs `area_mm`
+  (COPPER-WORKFLOW). `etch pull` of a host path needs a host `--bundle` (`PATH_NOT_ALLOWED`), `board pull` Width
+  keys (`min`/`preferred`/`max`, `layers`), `etch ipc` observed.json is taken before the pad-shape pass, and
+  `design compile -o` takes a file, not a directory (CLI-REFERENCE "Usage notes").
+
 ### Added
 - `RULE_WIDTH_CCC_DEFAULT` warning (H213) in `etch design compile` (summary `warnings`, with source lines) and
   `etch board apply`: a scoped Width rule left at the `check_connected_copper` default while a competing Width rule
@@ -200,6 +213,12 @@ which always share one version number.
   native reset there faulted ADVPCB.DLL on a fresh ~814-violation board (REMOVE-RESET2D). `design.pcb.copper.apply` takes the test-only rollback canary
   `fault_after: "drc"` (`500 INJECTED_FAULT` after the after-pass guard DRC, byte-exact rollback; any other value, or
   `drc` false, is `400 COPPER_FAULT_AFTER_INVALID`).
+- Internal planes: `design.pcb.apply` (layer stack `plane_net_address`) and `pcb.planes.apply internal_planes` set
+  only the layer's plane net; the split-plane region Altium derives on that layer kept its old net or none through
+  save/reopen, so vias of the plane net reported NetAntennae. Both writers now give the region(s) the plane net (a
+  layer without split lines: its one region; with split lines: regions on no net or the old plane net), a layer
+  already on its net still repairs its regions (`op: assign-regions`), the planes readback lists a region left off
+  the net as `plane-region`, and the layer-stack snapshot reports such a plane as on no net so a plan re-applies it.
 - Guarded PCB writes (copper, route, plane, teardrop apply), every PCB pre-save clear and `pcb.maintenance.run`
   `reset-error-markers` drop DRC violation objects
   through the native `PCB:ResetAllErrorMarkers` only. Removing them with `RemovePCBObject` before that reset faulted

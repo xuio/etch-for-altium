@@ -872,12 +872,20 @@ internal static class PcbMirrorActions
                 ["role"] = isPlane ? "internal-plane" : electrical is not null ? "signal" : "other",
                 ["copper_thickness_nm"] = electrical is null ? null : NativeUnits.CoordToNanometers(electrical.GetState_CopperThickness()),
                 ["dielectric"] = dielectricSpec,
-                ["plane_net_name"] = isPlane && legacy is not null
-                    ? board.GetState_InternalPlaneNetName(PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy)) ?? ""
-                    : null
+                ["plane_net_name"] = isPlane && legacy is not null ? EffectivePlaneNet(board, legacy) : null
             });
         }
         return rows;
+    }
+
+    // The plane net as the copper carries it: the layer net, or "" while a derived split-plane region the layer net
+    // should reach is on no net or another one (a board written before PLANE-NET1). The plan then re-applies the
+    // plane net and the stack writer repairs the regions; a board in order reads its layer net unchanged.
+    private static string EffectivePlaneNet(PCB.IPCB_Board board, PCB.IPCB_LayerObject legacy)
+    {
+        var layerNet = board.GetState_InternalPlaneNetName(PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy)) ?? "";
+        var regions = PcbTopologyActions.PlaneRegions(board, legacy.GetState_LayerName());
+        return regions.Any(value => PcbTopologyActions.RegionFollowsLayer(RoomActions.NetName(value), regions.Length, layerNet, layerNet)) ? "" : layerNet;
     }
 
     internal static JsonArray Outline(PCB.IPCB_Board board)
