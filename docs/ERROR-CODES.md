@@ -161,6 +161,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `IPC_CSV_UNTERMINATED_QUOTE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `JOB_RESTART_ROLLBACK_NEEDS_ATTENTION` | no | none: the host restarted during a writing job and a file it wrote was changed since or lost its backup, so it was left as found; compare details.files (path, backup, hashes) and restore or keep each file by hand |
 | `JOB_WAIT_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
+| `LAYER_IN_USE` | no | none: native objects still sit on the layer the stack would lose (details.objects / the plan blocker's reason name them as kind:unique_id); delete or move them first, then plan again |
 | `LAYER_STACK_UNAVAILABLE` | no | none: the board has no readable layer stack; reopen the PcbDoc and retry |
 | `LENGTH_OUT_OF_RANGE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `LENGTH_SYNTAX` | no | `etch_describe name={name}` / `etch describe {name}` |

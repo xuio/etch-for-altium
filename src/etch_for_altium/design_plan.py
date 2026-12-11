@@ -100,6 +100,8 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         code = None
         if unwritable is None and _sets_unreadable_active_layer(after):
             code, unwritable = "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ACTIVE_LAYER_UNREADABLE
+        if unwritable is None and (in_use := _removed_layer_in_use(before, after)) is not None:
+            code, unwritable = "LAYER_IN_USE", in_use
         if not promoted or not approved or unwritable is not None:
             blocker = deepcopy(operation)
             blocker["action"] = "blocked"
@@ -291,6 +293,26 @@ def _sets_unreadable_active_layer(resource: dict[str, Any]) -> bool:
     return resource.get("resource_type") == "layer-set" and "active_layer_id" in (resource.get("spec") or {})
 
 
+def layer_in_use_reason(name: str, layer_id: int, users: list[str]) -> str:
+    """The LAYER_IN_USE wording, shared with the apply-time refusal (StackupTopologyPlan.InUseMessage) and the C# twin."""
+    return f"Layer {name} (layer_id {layer_id}) is used by {len(users)} native object(s): {', '.join(users)}; delete or move them first."
+
+
+def _removed_layer_in_use(before: dict[str, Any] | None, after: dict[str, Any]) -> str | None:
+    """A layer-stack plan that removes a layer the pull saw native objects on (altium.properties.layer_users, H215)
+    is blocked at plan time (twin of DesignPlanCore.RemovedLayerInUse); apply re-checks the live board and refuses the
+    same way."""
+    if before is None or after.get("resource_type") != "layer-stack":
+        return None
+    users = ((before.get("altium") or {}).get("properties") or {}).get("layer_users") or {}
+    kept = {row.get("layer_id") for row in (after.get("spec") or {}).get("layers") or []}
+    for row in (before.get("spec") or {}).get("layers") or []:
+        found = users.get(str(row.get("layer_id"))) or []
+        if row.get("layer_id") not in kept and found:
+            return layer_in_use_reason(row.get("name", ""), row["layer_id"], sorted(found))
+    return None
+
+
 def _unwritable_change(resource_type: str, changes: list[dict[str, Any]]) -> str | None:
     """A change no native setter can make (twin of DesignPlanCore.UnwritableChange): Altium 26.12 keeps a dielectric's
     loss tangent after IPCB_DielectricLayer.SetState_DielectricLossTangent, so a desired loss_tangent_ppb that differs
@@ -328,6 +350,9 @@ def _changes(before: dict[str, Any] | None, after: dict[str, Any], board_unit: s
     # Free text/fill/region (C04) too; their net is readback only (altium.properties.net_name, never written).
     if after.get("resource_type") in {"dimension", "text", "fill", "region"}:
         ignored.add("/altium/properties")
+    # A layer stack's layer_users (H215) is the pull's census of objects on each layer: readback, never written.
+    if after.get("resource_type") == "layer-stack":
+        ignored.add("/altium/properties/layer_users")
     # A component IR written before primitive_lock existed omits it: the writer keeps the board's primitive lock, so the
     # omitted field is no change (the C# twin DesignPlanCore agrees). /spec/locked is the position lock.
     if after.get("resource_type") == "component" and "primitive_lock" not in (after.get("spec") or {}):

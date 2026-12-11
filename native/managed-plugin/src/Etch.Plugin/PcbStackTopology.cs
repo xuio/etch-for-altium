@@ -13,8 +13,47 @@ internal static class PcbStackTopology
     {
         var layers = NativeLayers(Stack(board));
         var byId = layers.ToDictionary(LayerId);
+        Dictionary<string, string[]>? census = null;
         return StackupTopologyPlan.Plan(layers.Select(layer => new StackupTopologyPlan.NativeLayer(LayerId(layer), Name(layer))).ToArray(),
-            desired, Top, Bottom, id => byId[id] is PCB.IPCB_LayerObject legacy && legacy.GetState_UsedByPrims());
+            desired, Top, Bottom, id => (census ??= Users(board)).TryGetValue(Name(byId[id]), out var users) ? users : []);
+    }
+
+    /// <summary>Per copper layer name: the native objects that keep it in use (StackupTopologyPlan.Users form,
+    /// "kind:unique_id"). An object counts on the layer it sits on; a via also on its start and stop layer (blind or
+    /// buried). Altium's derived split plane is dropped (H215: GetState_UsedByPrims counted it, so no plane could
+    /// ever be removed). Shared by the apply check and the pull census (layer_users).</summary>
+    internal static Dictionary<string, string[]> Users(PCB.IPCB_Board board)
+    {
+        var found = new Dictionary<string, List<StackupTopologyPlan.LayerUser>>(StringComparer.OrdinalIgnoreCase);
+        void Add(string? layer, StackupTopologyPlan.LayerUser user)
+        {
+            if (string.IsNullOrEmpty(layer))
+                return;
+            if (!found.TryGetValue(layer, out var list))
+                found[layer] = list = [];
+            list.Add(user);
+        }
+        foreach (var value in PcbTopologyActions.Objects(board))
+        {
+            var objectId = value.Internal_GetState_ObjectID();
+            var user = new StackupTopologyPlan.LayerUser(UserKind(AltiumEnum.NameOf((PCB.TObjectId)objectId) ?? objectId.ToString()), value.GetState_UniqueId() ?? "");
+            if (objectId == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject") && value is PCB.IPCB_Via via)
+            {
+                Add(RoomActions.ViaLayerName(board, PCB.IPCB_ViaHelper.GetState_LowLayer(via)), user);
+                Add(RoomActions.ViaLayerName(board, PCB.IPCB_ViaHelper.GetState_HighLayer(via)), user);
+                continue;
+            }
+            Add(RoomActions.LayerName(board, value), user);
+        }
+        return found.ToDictionary(pair => pair.Key, pair => StackupTopologyPlan.Users(pair.Value), StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>eTrackObject -> track, eSplitPlaneObject -> split-plane.</summary>
+    internal static string UserKind(string objectId)
+    {
+        var core = objectId.StartsWith('e') ? objectId[1..] : objectId;
+        core = core.EndsWith("Object", StringComparison.Ordinal) ? core[..^"Object".Length] : core;
+        return string.Concat(core.Select((c, i) => char.IsUpper(c) ? (i > 0 ? "-" : "") + char.ToLowerInvariant(c) : c.ToString()));
     }
 
     /// <summary>Brings the native copper stack to exactly <paramref name="desired"/> (ids, top to bottom).</summary>
@@ -62,5 +101,5 @@ internal static class PcbStackTopology
     }
 
     internal static int LayerId(PCB.IPCB_LayerObject_V7 layer) => (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
-    private static string Name(PCB.IPCB_LayerObject_V7 layer) => (layer as PCB.IPCB_LayerObject)?.GetState_LayerName() ?? LayerId(layer).ToString();
+    internal static string Name(PCB.IPCB_LayerObject_V7 layer) => (layer as PCB.IPCB_LayerObject)?.GetState_LayerName() ?? LayerId(layer).ToString();
 }

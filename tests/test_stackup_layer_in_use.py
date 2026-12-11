@@ -77,7 +77,8 @@ def test_an_unused_plane_plans_as_a_writable_removal(tmp_path: Path, users):
     assert "blocker_codes" not in plan["summary"]
     csharp = _csharp(tmp_path)
     if csharp is not None:
-        assert _stack_blockers(csharp) == [] and "blocker_codes" not in csharp["summary"]
+        # The C# twin runs without approvals, so only its coded blockers matter here: none (no LAYER_IN_USE).
+        assert [row for row in _stack_blockers(csharp) if "code" in row] == [] and "blocker_codes" not in csharp["summary"]
 
 
 def test_a_plane_with_objects_is_blocked_at_plan_time_naming_them(tmp_path: Path):

@@ -300,11 +300,17 @@ public static class PcbMirrorCodec
         }
 
         var layerRows = new JsonArray();
+        var layerUsers = new JsonObject();
         foreach (var sourceLayer in Items(snapshot, "layers").OrderBy(item => item["index"]?.GetValue<int>() ?? int.MaxValue))
         {
             var layer = sourceLayer.DeepClone().AsObject();
             var planeNetName = layer["plane_net_name"]?.GetValue<string>() ?? "";
             layer.Remove("plane_net_name");
+            // H215: the objects that keep this layer in use are evidence on the stack resource, not a layer field.
+            if (layer["users"] is JsonArray users && users.Count > 0)
+                layerUsers[(layer["layer_id"]?.GetValue<int>() ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)] = new JsonArray(users
+                    .Select(value => value?.GetValue<string>() ?? "").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
+            layer.Remove("users");
             // Deterministic migration for evidence snapshots produced before
             // M7 normalized the native census. Such snapshots remain useful
             // for cross-checks but their defaulted dielectric data is not
@@ -353,7 +359,7 @@ public static class PcbMirrorCodec
             ["stack_region_count"] = 1,
             ["mechanical_roles"] = "explicit-layer-profile-required",
             ["plane_binding"] = "stable net address; native name is correlation-only"
-        }));
+        }.WithLayerUsers(layerUsers)));
 
         foreach (var profile in Items(snapshot, "via_profiles").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
         {
@@ -1045,5 +1051,16 @@ public static class PcbMirrorCodec
     {
         if (value is null || value.Length != 71 || !value.StartsWith("sha256:", StringComparison.Ordinal) || !value[7..].All(char.IsAsciiHexDigit))
             throw new InvalidDataException("Invalid " + label + ".");
+    }
+}
+
+internal static class LayerUsersExtensions
+{
+    /// <summary>Adds layer_users (H215) only when some layer has users, so boards without any keep their hashes.</summary>
+    internal static JsonObject WithLayerUsers(this JsonObject properties, JsonObject layerUsers)
+    {
+        if (layerUsers.Count > 0)
+            properties["layer_users"] = layerUsers;
+        return properties;
     }
 }

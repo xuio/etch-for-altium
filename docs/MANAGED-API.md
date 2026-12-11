@@ -3764,8 +3764,14 @@ can preserve routing and placement independently of physical construction.
 `eV6_MidLayer1`, else 400 `STACKUP_LAYER_KIND_REQUIRED`; a non-copper kind is 400 `STACKUP_LAYER_NOT_COPPER`)
 or by the name of an existing layer. The rules are the ones `design.pcb.apply` uses (one shared helper,
 `StackupTopologyPlan` + `PcbStackTopology`): ids unique (`DUPLICATE_LAYER_ID`), Top first and Bottom last
-(`LAYER_STACK_BOUNDARIES_INVALID`), a layer native primitives use is never removed (409 `LAYER_IN_USE` with
-`layer_id` and `name`, refused before any change, file hash unchanged). The native stack is changed with
+(`LAYER_STACK_BOUNDARIES_INVALID`), a layer native objects use is never removed (409 `LAYER_IN_USE` with
+`layer_id`, `name`, `objects` as sorted `kind:unique_id` and `object_count`). "In use" means objects on the layer
+plus blind/buried vias that start or stop on it; Altium's derived split plane of an internal plane is not a user,
+so an empty plane is removable (H215). The pull records the users per layer as
+`altium.properties.layer_users` (`{"<layer_id>": [...]}`, only when there are any; readback, never a change), and
+`design.pcb.plan` turns removing such a layer into a plan blocker with code `LAYER_IN_USE` and the same message.
+Apply re-checks the live board: `pcb.stackup.apply` refuses before any change; `design.pcb.apply` refuses during
+the apply and rolls back (`DESIGN_PCB_APPLY_ROLLED_BACK`, rollback verified, file hash unchanged). The native stack is changed with
 `IPCB_LayerStack_V7Helper` RemoveFromStack / InsertLayer / InsertInStackBelow, then names, copper and
 dielectrics are set, saved, reopened and read back. The reply says `topology: "changed"` with
 `layers_added`/`layers_removed` (layer kinds); same-count applies keep `preserved-exactly` and still require

@@ -102,6 +102,8 @@ public static class DesignPlanCore
             string? code = null;
             if (unwritable is null && SetsUnreadableActiveLayer(after))
                 (code, unwritable) = ("PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ActiveLayerUnreadable);
+            if (unwritable is null && RemovedLayerInUse(before, after) is string inUse)
+                (code, unwritable) = ("LAYER_IN_USE", inUse);
             if (!promoted || !approved || unwritable is not null)
             {
                 var blocker = operation.DeepClone().AsObject();
@@ -383,6 +385,28 @@ public static class DesignPlanCore
         after["resource_type"]?.GetValue<string>() == "layer-set"
         && after["spec"] is JsonObject spec && spec.ContainsKey("active_layer_id");
 
+    /// <summary>A layer-stack plan that removes a layer the pull saw native objects on (altium.properties.layer_users,
+    /// H215) is blocked at plan time (twin of design_plan._removed_layer_in_use); apply re-checks the live board and
+    /// refuses with the same message (StackupTopologyPlan.InUseMessage).</summary>
+    internal static string? RemovedLayerInUse(JsonObject? before, JsonObject after)
+    {
+        if (before is null || after["resource_type"]?.GetValue<string>() != "layer-stack")
+            return null;
+        var kept = (after["spec"]?["layers"] as JsonArray ?? []).Select(row => row?["layer_id"]?.GetValue<int>()).ToHashSet();
+        foreach (var row in before["spec"]?["layers"] as JsonArray ?? [])
+        {
+            var id = row?["layer_id"]?.GetValue<int>() ?? 0;
+            var found = (before["altium"]?["properties"]?["layer_users"]?[id.ToString(System.Globalization.CultureInfo.InvariantCulture)] as JsonArray ?? [])
+                .Select(value => value?.GetValue<string>() ?? "").Order(StringComparer.Ordinal).ToArray();
+            if (!kept.Contains(id) && found.Length > 0)
+                return InUseMessage(row?["name"]?.GetValue<string>() ?? "", id, found);
+        }
+        return null;
+    }
+
+    private static string InUseMessage(string name, int id, string[] users)
+        => $"Layer {name} (layer_id {id}) is used by {users.Length} native object(s): {string.Join(", ", users)}; delete or move them first.";
+
     /// <summary>A change no native setter can make, refused at plan time. Altium 26.12 keeps a dielectric's loss tangent
     /// at its old value after IPCB_DielectricLayer.SetState_DielectricLossTangent (read back in memory before the save),
     /// so a desired loss_tangent_ppb that differs from the observed one can never converge.</summary>
@@ -443,6 +467,9 @@ public static class DesignPlanCore
         // Free text/fill/region (C04) too; their net is readback only (altium.properties.net_name, never written).
         if (after["resource_type"]?.GetValue<string>() is "dimension" or "text" or "fill" or "region")
             ignored.Add("/altium/properties");
+        // A layer stack's layer_users (H215) is the pull's census of objects on each layer: readback, never written.
+        if (after["resource_type"]?.GetValue<string>() == "layer-stack")
+            ignored.Add("/altium/properties/layer_users");
         // A component IR written before primitive_lock existed omits it: the writer keeps the board's primitive lock, so the
         // omitted field is no change (the Python twin design_plan agrees). /spec/locked is the position lock.
         if (after["resource_type"]?.GetValue<string>() == "component" && after["spec"]?["primitive_lock"] is null)

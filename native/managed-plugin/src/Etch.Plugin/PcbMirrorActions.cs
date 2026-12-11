@@ -847,6 +847,7 @@ internal static class PcbMirrorActions
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
         var rows = new JsonArray();
         var index = 0;
+        Dictionary<string, string[]>? census = null;
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
         {
             var legacy = layer as PCB.IPCB_LayerObject;
@@ -874,6 +875,11 @@ internal static class PcbMirrorActions
                 ["dielectric"] = dielectricSpec,
                 ["plane_net_name"] = isPlane && legacy is not null ? EffectivePlaneNet(board, legacy) : null
             });
+            // H215: the objects that keep a removable copper layer in use, so design.pcb.plan (offline) blocks its
+            // removal with LAYER_IN_USE like apply does. Only when there are any: boards without users keep their hashes.
+            if ((isPlane || electrical is not null) && (int)layerId != PcbStackTopology.Top && (int)layerId != PcbStackTopology.Bottom
+                && (census ??= PcbStackTopology.Users(board)).TryGetValue(legacy?.GetState_LayerName() ?? "", out var users) && users.Length > 0)
+                rows[^1]!["users"] = new JsonArray(users.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
         }
         return rows;
     }

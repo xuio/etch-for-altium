@@ -6,6 +6,12 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+
+- Removing an internal plane layer (design.pcb.apply / pcb.stackup.apply) was always refused with `LAYER_IN_USE`,
+  even for an empty plane: the in-use check counted Altium's derived split plane. It now counts real objects
+  (objects on the layer, blind/buried vias ending on it) and names them (`objects`, `object_count`). The pull
+  records them as `layer_users` on the layer stack, so `design.pcb.plan` blocks the removal at plan time with the
+  same `LAYER_IN_USE` message instead of planning it with 0 blockers (H215).
 - `plan_hash` is no longer an alias of `if_hash`: `design.pcb.copper.apply` and `release.run` declare it as their own
   param (the host's echo of the plan), so passing it no longer warns `PARAM_DEPRECATED`; `expected_plan_hash` keeps its alias.
 - `design.pcb.copper.apply` checks the nets it received: the host sends `nets_hash` (canonical hash of the wire nets,

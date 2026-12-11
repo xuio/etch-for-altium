@@ -22,7 +22,7 @@ internal static class StackupTopologyPlan
     }
 
     /// <summary>Which layers the native stack loses and gains to reach <paramref name="desired"/>.</summary>
-    internal static Result Plan(NativeLayer[] native, int[] desired, int top, int bottom, Func<int, bool> usedByPrims)
+    internal static Result Plan(NativeLayer[] native, int[] desired, int top, int bottom, Func<int, string[]> users)
     {
         RequireOrder(desired, top, bottom);
         var wanted = desired.ToHashSet();
@@ -31,16 +31,32 @@ internal static class StackupTopologyPlan
         {
             if (layer.Id == top || layer.Id == bottom)
                 throw new ApiException(409, "MANDATORY_COPPER_LAYER_REMOVAL", "Top and Bottom Layer cannot be removed.");
-            if (usedByPrims(layer.Id))
-                throw new ApiException(409, "LAYER_IN_USE", "Cannot remove a layer used by native primitives.", new
+            var using_ = users(layer.Id);
+            if (using_.Length > 0)
+                throw new ApiException(409, "LAYER_IN_USE", InUseMessage(layer.Name, layer.Id, using_), new
                 {
                     layer_id = layer.Id,
-                    name = layer.Name
+                    name = layer.Name,
+                    objects = using_,
+                    object_count = using_.Length
                 });
         }
         var present = native.Select(layer => layer.Id).ToHashSet();
         return new(removed.Select(layer => layer.Id).ToArray(), desired.Where(id => !present.Contains(id)).ToArray());
     }
+
+    /// <summary>One native object on a copper layer: its kind ("track", "via", "split-plane", ...) and UniqueId.</summary>
+    internal sealed record LayerUser(string Kind, string Id);
+
+    /// <summary>The objects that keep a layer in use, as sorted distinct "kind:id". Altium's derived split plane
+    /// (it exists for every internal plane and goes with it) is not a user (H215).</summary>
+    internal static string[] Users(IEnumerable<LayerUser> objects)
+        => objects.Where(user => user.Kind != "split-plane").Select(user => $"{user.Kind}:{user.Id}")
+            .Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal).ToArray();
+
+    /// <summary>The LAYER_IN_USE message; DesignPlanCore (plan blocker) and design_plan.py word it the same.</summary>
+    internal static string InUseMessage(string name, int id, string[] users)
+        => $"Layer {name} (layer_id {id}) is used by {users.Length} native object(s): {string.Join(", ", users)}; delete or move them first.";
 
     /// <summary>pcb.stackup.apply rows -> layer ids: a row names its layer by layer_kind/layer_id, or by the name
     /// of a layer the board already has; a new layer needs its kind, and only copper layers belong in the stack.</summary>
