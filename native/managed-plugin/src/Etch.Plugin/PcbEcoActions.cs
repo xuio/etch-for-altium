@@ -546,7 +546,7 @@ internal static partial class PcbEcoActions
                 path = pcbPath
             });
         var beforeHash = Hash(pcbPath);
-        var backup = Backup(pcbPath);
+        string? backup = null; // BATCH-FIX4B: taken only once the plan holds an action (no write, no backup)
         var phase = "open";
         object? nativeContext = null;
         void SetPhase(string value, string? message = null, double? completed = null, double? total = null)
@@ -679,6 +679,7 @@ internal static partial class PcbEcoActions
                     transport = Transport,
                     authority = "AD26 native comparator; reviewed selection contained no executable physical-target ECO actions"
                 };
+            backup = Backup(pcbPath);
             SetPhase("native-perform-ecos", "Translating and performing native Altium ECO actions without a dialog", 0, actionCount);
             var performed = differences.Action_PerformECOs(true);
             if (!performed)
@@ -742,9 +743,18 @@ internal static partial class PcbEcoActions
             try
             {
                 Close(client, pcbPath);
-                File.Copy(backup, pcbPath, true);
-                if (!Hash(pcbPath).Equals(Hash(backup), StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("restored hash mismatch");
+                if (backup is null)
+                {
+                    // Nothing was written yet: closing drops the unsaved state; the disk must still be the input.
+                    if (!Hash(pcbPath).Equals(beforeHash, StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("PcbDoc changed on disk before any ECO write");
+                }
+                else
+                {
+                    File.Copy(backup, pcbPath, true);
+                    if (!Hash(pcbPath).Equals(Hash(backup), StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("restored hash mismatch");
+                }
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "ECO apply failed and rollback could not be verified.", new { phase, backup, apply_error = error.Message, rollback_error = rollback.Message }); }
             throw new ApiException(422, "PCB_ECO_APPLY_ROLLED_BACK", "Native ECO apply failed; the original PCB was restored.", new

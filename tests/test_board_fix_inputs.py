@@ -74,7 +74,9 @@ def test_direct_split_planes_are_refused_and_region_nets_are_read_back():
     source = (POC / "PcbTopologyActions.cs").read_text()
     apply = _body(source, "internal static object PlanesApply(", "var desired = new HashSet<int>();")
     assert '"SPLIT_PLANE_NEEDS_SPLIT_LINES"' in apply and "if (requestedSplit.Length > 0)" in apply
-    body = _body(source, "internal static object PlanesApply(", "authority = \"AD26 native internal/split plane models")
+    # End at the saving path's authority marker (the no-op reply carries an earlier "...split plane models" marker).
+    body = _body(source, "internal static object PlanesApply(",
+                 "authority = \"AD26 native internal/split plane models with exact idempotent save/reopen postconditions")
     assert body.count("SplitRegionAt(") == 2          # set before the save, compared after the reopen
     assert 'kind = "split-region-net"' in body and "region.SetState_Net(nativeNet);" in body
     find = _body(source, "private static PCB.IPCB_SplitPlane SplitRegionAt(", "private static bool Contains(")
