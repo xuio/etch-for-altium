@@ -81,8 +81,8 @@ MAINTAINER_PROVEN = {
     "operations": {
         "routes": ["plan.attribution.query"],
         "limits": ["proven live on 26.12.2.9 with an attribution query on a stored apply receipt (notes: QUALIFY-ALL2)",
-                   "plan.review is not live-proven yet: the only candidate plan was already applied, so it refused "
-                   "with DOCUMENT_HASH_STALE (nothing written)"],
+                   "plan.review is proven live on an unapplied sheet plan (notes: LIVE-SWEEP2, job 72eae6dc: "
+                   "reviewable, 0 blockers); it is not a route of this family"],
     },
     "schematic-state": {
         "routes": ["schematic.refresh"],

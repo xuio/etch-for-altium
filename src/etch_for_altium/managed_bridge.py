@@ -99,11 +99,12 @@ def client_header() -> str:
     label = re.sub(r"[^A-Za-z0-9 ._:/@+-]", "", os.environ.get("ETCH_CLIENT_LABEL", ""))[:64].strip()
     return value + ("; label=" + label if label else "")
 
-#: Altium 365 / account sign-in: etch never signs in; the host closes the window and fails the job with this code.
+#: Altium 365 / account sign-in (OWNER H240): etch never signs in; the host closes the window (WM_CLOSE, at most the
+#: exact Cancel), records the incident and fails the job with this code. The bridge never resubmits.
 SIGN_IN_CODE = "ALTIUM_SIGN_IN_REQUIRED"
 SIGN_IN_MESSAGE = ("Altium opened an Altium 365 / account sign-in window. etch never signs in: the window was closed "
-                   "without typing anything and the job stopped. Sign in yourself in Altium only if you want to, then "
-                   "clear the dialog stop (`etch dialog dismiss`) and run the job again.")
+                   "without typing anything, the incident was recorded and the job failed (owner rule H240). Sign in to "
+                   "Altium yourself, then retry (clear the dialog stop with `etch dialog dismiss` first).")
 
 #: Plan handles: a plan reply carries ``plan_id`` = ``pl-<family>-<yyyymmddThhmmss>-<hex8>``; the family names the
 #: apply action that consumes it (mirror of PlanHandleCore.Families, checked by tests/test_plan_handles.py).
@@ -981,7 +982,7 @@ class ManagedBridge:
             if self.dialog_handler is None or not isinstance(error, dict) or error.get("code") != "DIALOG_OPERATOR_ATTENTION":
                 raise
             if SIGN_IN_CODE in json.dumps(error, default=str):
-                # A sign-in window stopped the host: never dismiss-and-retry around it (owner rule).
+                # A sign-in window stopped the host: never dismiss-and-retry around it (OWNER H240: fail, no resubmit).
                 raise ManagedBridgeError(exc.status, {"error": {"code": SIGN_IN_CODE, "message": SIGN_IN_MESSAGE,
                                                                 "details": error.get("details")}}) from exc
             self.dialog_handler(True)

@@ -14,6 +14,21 @@ internal static class BomTableReader
 {
     internal const string EtchBomSchema = "org.etch.bom";
 
+    /// <summary>
+    /// bom.validate reads CSV or etch's bom.export JSON only. A native Altium BOM document (.BomDoc), a spreadsheet
+    /// or any other extension is refused before any parse with 422 BOM_FORMAT_UNSUPPORTED. The extension is taken
+    /// after the last '/' or '\' so Windows paths behave the same on every host.
+    /// </summary>
+    internal static void RequireSupportedPath(string path)
+    {
+        var name = path[(path.LastIndexOfAny(new[] { '/', '\\' }) + 1)..];
+        var dot = name.LastIndexOf('.');
+        var extension = dot < 0 ? "" : name[dot..];
+        if (extension.Length == 0 || extension.Equals(".csv", StringComparison.OrdinalIgnoreCase) || extension.Equals(".json", StringComparison.OrdinalIgnoreCase) || extension.Equals(".txt", StringComparison.OrdinalIgnoreCase))
+            return;
+        throw new ApiException(422, "BOM_FORMAT_UNSUPPORTED", $"bom_path has extension '{extension}'; bom.validate reads CSV or etch JSON only: write the table with bom.export (format json, grouped=false, or csv) and pass that file");
+    }
+
     internal static List<string[]> Read(string path) => Parse(File.ReadAllText(path), Path.GetExtension(path));
 
     internal static List<string[]> Parse(string text, string extension)

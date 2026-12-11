@@ -713,6 +713,10 @@ internal static class ActionDialogPolicy
                     content = CaptureFingerprint(window);
                     if (Denied(content.ClassName + "\n" + content.Title))
                     {
+                        // OWNER H240: a parent that turned into a sign-in (or licence/account) window is closed by WM_CLOSE
+                        // only (Abandon presses nothing), the incident is recorded and the action fails with the denied code.
+                        Enqueue(new("denied-closed", "sha256:" + HashFingerprint(content), content.ClassName, content.Title, null, null, null,
+                            "WM_CLOSE", observed, DateTimeOffset.UtcNow), content, null, window);
                         Abandon(window, new ApiException(403, DialogStructuralIdentity.DeniedCode(content.ClassName, content.Title), DialogStructuralIdentity.DeniedMessage(content.ClassName, content.Title, DialogPrivacy.PublicText(content.Title)), new { dialog_class = content.ClassName, dialog_title = DialogPrivacy.PublicText(content.Title) }));
                         return null;
                     }
@@ -744,7 +748,8 @@ internal static class ActionDialogPolicy
             return activation.Route;
         }
 
-        /// <summary>Denied (license/sign-in/account/365) dialog: press only its exact Cancel, close, and fail.</summary>
+        /// <summary>Denied (license/sign-in/account/365) dialog: press only its exact Cancel, close, record the incident and
+        /// fail; a sign-in window fails with ALTIUM_SIGN_IN_REQUIRED, never an advisory pass (OWNER H240).</summary>
         private Task CancelDenied(nint window, ActionWindowFingerprint fingerprint, string hash, DateTimeOffset observed)
         {
             var cancel = fingerprint.Controls.Where(value => value.ClassName.Contains("Btn", StringComparison.OrdinalIgnoreCase) && value.Text.Equals("Cancel", StringComparison.OrdinalIgnoreCase)).ToArray();

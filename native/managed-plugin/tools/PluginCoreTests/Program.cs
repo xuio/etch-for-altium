@@ -242,6 +242,17 @@ Case("bom_export_json_rows_carry_values", () =>
     return r7[Col(rows, "fitted")] == "false" && r7[Col(rows, "footprint")] == "R0603" && c1[Col(rows, "library_reference")] == "CAP"
         && c1[Col(rows, "description")] == "100nF, 16 V" && Col(rows, "parameters") < 0;
 });
+// BATCH-FIX21B F29: bom.validate refuses a native BOM document (.BomDoc etc.) by extension before any Altium call.
+Case("bom_native_bomdoc_refused_before_parse", () =>
+{
+    try { BomTableReader.RequireSupportedPath(@"C:\x\Board.BomDoc"); return false; }
+    catch (ApiException error) { return error.HttpStatus == 422 && error.Code == "BOM_FORMAT_UNSUPPORTED" && error.Message.Contains("bom.export", StringComparison.Ordinal); }
+});
+Case("bom_supported_extensions_pass", () =>
+{
+    foreach (var path in new[] { "a.csv", "a.CSV", "a.json", "a.txt", "a", @"C:\dir.v2\bom" }) BomTableReader.RequireSupportedPath(path);
+    return Code(() => BomTableReader.RequireSupportedPath("a.xlsx")) == "BOM_FORMAT_UNSUPPORTED";
+});
 Case("bom_json_detected_without_extension", () => BomTableReader.Parse("\uFEFF  " + ExportJson, ".txt").Count == 3);
 Case("bom_pascal_case_json_maps_to_snake_case", () =>
 {

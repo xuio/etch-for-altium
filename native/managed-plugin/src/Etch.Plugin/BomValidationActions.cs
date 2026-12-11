@@ -12,6 +12,7 @@ internal static class BomValidationActions
     internal static object Validate(JsonElement parameters)
     {
         JsonFields.Only(parameters, "bom.validate params", "project_path", "bom_path", "variant_name", "column_map", "require_footprint", "require_library_identity", "artifact_path");
+        BomTableReader.RequireSupportedPath(Required(parameters, "bom_path"));
         var project = WorkspaceActions.ResolveProject(parameters);
         var bomPath = ServerConfig.Load().RequireAllowedPath(Required(parameters, "bom_path"));
         if (!File.Exists(bomPath))

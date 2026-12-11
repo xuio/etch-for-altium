@@ -30,6 +30,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `BARE_LENGTH` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `BOARD_RULE_KEPT_NATIVE` | no | none: warning only: the last rule of a kind Altium re-creates on save/reopen is kept, not removed; edit it instead |
+| `BOM_FORMAT_UNSUPPORTED` | no | none: write the table with bom.export (format json with grouped=false, or csv) and pass that file as bom_path |
 | `BOOK_ID_IS_DESIGNATOR` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `BUNDLE_OUTPUT_UNSAFE` | no | none: output_directory is the source document's folder (or a parent of it), or a non-empty folder that is not an earlier bundle of this kind; pass a new or empty folder |
 | `CAVITY_CREATE_FAILED` | no | none: an internal or integrity fault; report it with the job id |

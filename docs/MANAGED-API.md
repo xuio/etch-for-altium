@@ -215,7 +215,10 @@ text labels and no button, edit, list or menu. It is waited for, never pressed o
 the window is skipped while other dialogs are searched, its structure is re-checked every 2 s (a changed window
 is classified again from scratch) and a window still open after 10 minutes latches `DIALOG_PROGRESS_TIMEOUT`.
 Denied sign-in/account/365 windows are classified with CamelCase form classes too (`TEnterpriseSignInForm`,
-`TA365LoginDlg`) and fail with `ALTIUM_SIGN_IN_REQUIRED`.
+`TA365LoginDlg`) and fail with `ALTIUM_SIGN_IN_REQUIRED` (OWNER H240): the window is closed by WM_CLOSE with no
+input (at most its exact Cancel is pressed), the incident is recorded (`blocked-sign-in`, `denied-cancelled`, or
+`denied-closed` when the parent of an after-child chain turns into one), and the job fails with the hint to sign in
+to Altium yourself, then retry. There is no advisory pass and the bridge never resubmits.
 
 The stable host loads `config/dialog-policy-registry.json` from its immutable
 extension release. Policies are matched by **structural identity**
@@ -3753,7 +3756,10 @@ for conflicts. `bom_path` may also be etch's own `bom.export` JSON (schema
 snake_case (`designator`, `footprint`, `library_reference`, `fitted`, ...), so
 the default column names match; other JSON is refused `BOM_JSON_UNSUPPORTED`. A grouped export
 (`grouped=true`: empty `parts`, rows in `groups`) is refused `BOM_JSON_UNSUPPORTED`
-too; export with `grouped=false` for validation.
+too; export with `grouped=false` for validation. `bom_path` must end in `.csv`,
+`.json`, `.txt` or have no extension: a native Altium BOM document (`.BomDoc`), a
+spreadsheet or any other extension is refused `422 BOM_FORMAT_UNSUPPORTED` before
+the project is opened; write the table with `bom.export` first.
 
 `passed` and `finding_count` cover only the BOM reconciliation findings.
 `violation_count` (also in `bom.export`) is Altium's compiler message count for
