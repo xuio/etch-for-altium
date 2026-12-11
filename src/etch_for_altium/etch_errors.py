@@ -183,6 +183,9 @@ CODES: dict[str, Entry] = {
     # B22-GUARD: a warning in pcb.rules.apply replies (warnings[]), never raised as an error
     "RULE_SCOPE_NOT_DRC_PROVEN": (False, None, "warning only: the scope is multi-term or uses InRegion; prove it with "
                                   "a DRC count on a copy (SCOPE-DRC)"),
+    # WIDTH-CCC-WARN1 (H213): a warning in etch design compile and etch board apply (warnings[]), never an error
+    "RULE_WIDTH_CCC_DEFAULT": (False, None, "warning only: a scoped Width rule leaves check_connected_copper at "
+                               "the default while a competing Width rule sets it false; set it explicitly"),
     # RULE-PRIORITY1: pcb.rules.apply priorities (1 = highest, per kind; AD26 has no priority setter, the writer re-adds)
     "RULE_PRIORITY_INVALID": (False, "describe", "A rule priority is outside 1..rules of its kind, repeated, or names "
                               "an unknown rule; give distinct priorities within the kind"),

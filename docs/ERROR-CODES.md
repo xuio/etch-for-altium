@@ -241,6 +241,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `RULE_SCOPE_NOT_DRC_PROVEN` | no | none: warning only: the scope is multi-term or uses InRegion; prove it with a DRC count on a copy (SCOPE-DRC) |
 | `RULE_SCOPE_UNIT_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `RULE_SCOPE_UNIT_UNKNOWN` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `RULE_WIDTH_CCC_DEFAULT` | no | none: warning only: a scoped Width rule leaves check_connected_copper at the default while a competing Width rule sets it false; set it explicitly |
 | `SCAFFOLD_TEMPLATE_NOT_FOUND` | no | none: the resolved scaffold template (details.resolved) does not exist; put the template there or name an existing one and plan again |
 | `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` | no | none: a scaffold or sheet-book template must be a full path under an allowed root or a plain name under etch's template root (details.template_root); correct the template and plan again |
 | `SCHEMATIC_APPLY_READBACK_MISMATCH` | no | none: the written constraints do not re-plan empty; the project folder was restored; report it with the job id |

@@ -436,6 +436,11 @@ def plan(current: dict, desired: dict) -> dict:
     refuse raises RULE_PRIORITY_INVALID here, before any write (:func:`check_priorities`)."""
     desired = expand(desired, current)
     changes: dict = {"warnings": []}
+    if desired.get("rules"):
+        from .rule_lint import width_ccc_warnings
+        classes = {c.get("name"): c.get("members") or [] for c in desired.get("classes") or [] if isinstance(c, dict)}
+        changes["warnings"] += width_ccc_warnings([r for r in desired["rules"] if isinstance(r, dict)],
+                                                  net_classes=classes)
     if desired.get("stackup") and not same_stackup(desired["stackup"], current.get("stackup")):
         same_count = len(desired["stackup"]) == len(current.get("stackup") or [])
         if same_count and [layer.get("name") for layer in desired["stackup"]] != [layer.get("name") for layer in current["stackup"]]:
