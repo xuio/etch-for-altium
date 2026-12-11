@@ -184,6 +184,12 @@ which always share one version number.
   rule of the board; it leaves that section untouched, and an explicit `[]` removes what etch may remove. The last
   rule of a kind Altium re-creates on save/reopen (its default rules, e.g. NetAntennae) is never planned for removal
   (that rolled back with RULE_READBACK_MISMATCH); it is kept with a `BOARD_RULE_KEPT_NATIVE` warning.
+- `workspace.open_project` no longer leaves the SCH/PCB documents it loads flagged modified: loading set Altium's
+  modified flag without any edit, so `etch board apply --dry-run` on a host project left its SchDocs modified and the
+  next `close_project` refused (409 UNSAVED_DOCUMENT_CHANGES). For each document the job brought up it records the
+  disk hash before the load and the in-memory fingerprint right after it, and clears a load-only flag without saving
+  under the same rule as the ECO loader (after the load, after the compile, after idle); a document open at job start
+  or changed on disk or in memory stays modified. The reply reports each case in `document_load_transient`.
 - The board-setup emitter (`<board>.board.json`) writes rule scopes with the IR's unit-suffixed lengths instead
   of Altium's stored bare mil, which `etch board apply` -> `pcb.rules.apply` refused with
   `RULE_SCOPE_UNIT_REQUIRED`; the writer converts. A `Rule` scope with no Altium encoding is `RULE_SCOPE_INVALID`
