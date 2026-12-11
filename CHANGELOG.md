@@ -6,6 +6,15 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Routability report joint scoring (ROUTE-FEAS3, advisory): edges possible alone whose paths share one gate that fits
+  fewer tracks, and of which one no longer routes with the other's path laid, get a `shared_gap` note each
+  (`ROUTE_FEAS_SHARED_GAP`: the gate, its capacity and the other edges; `summary.shared_gap`). Every named object
+  also carries a content key (`wall_keys`, `blocker_keys`, `between_keys`: net, kind, layer, geometry) that
+  survives removals on a copy, unlike the member-index label.
+
+### Changed
+- Routability report walls (ROUTE-FEAS3): `wall` names every piece of the wall net(s) on the opening path, not only
+  the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 - Placement what-if (ROUTE-FEAS2, advisory, offline): `design.feasibility.placement_whatif` and `etch copper whatif`
   score model-proposed part moves / rotations by ratsnest length and crossings (`ROUTE_WHATIF_GAIN` / `_LOSS` /
   `_NEUTRAL`, pad overlaps `ROUTE_WHATIF_OVERLAP`), give a best-of-4 rotation hint (never applied) and a congestion

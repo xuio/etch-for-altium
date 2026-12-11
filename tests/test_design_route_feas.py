@@ -144,3 +144,63 @@ def test_via_is_an_edge_target():
     with pytest.raises(DesignError) as exc:
         route_feasibility(ctx, [_via_doc("N2", 18_000_000, 5_000_000)], edges=[("N1", "A.1", "N2 via 0")])
     assert exc.value.code == "ROUTE_FEAS_INPUT"
+
+
+# ---------------------------------------------------------------- ROUTE-FEAS3 (BENCH1R-4N tool feedback)
+def _bridge(*xs, net="N2"):
+    return {"resources": [{"net": net, "members": [
+        {"kind": "track", "layer": BOTTOM, "start_nm": [x, 0], "end_nm": [x, 10_000_000], "width_nm": 200_000}
+        for x in xs]}]}
+
+
+def test_wall_names_every_object_on_the_path_not_only_the_first():
+    """Two N2 tracks lie on top of each other across Bottom: every step of the path hits both, the old wall named only
+    the first (index order) and removing it left the edge closed (4N: OSC_IN via 0 alone was not enough). The wall
+    names both and removing exactly the wall opens the edge (``wall_opens``)."""
+    ctx = _ctx([("A.1", "N1", 2, 5, 1, 1), ("B.1", "N1", 18, 5, 1, 1), ("U9.1", "N3", 10, 5, 1, 10)])
+    rep = route_feasibility(ctx, [_bridge(10_000_000, 10_050_000)])
+    (e,) = rep["edges"]
+    assert e["possible"] is False and sorted(e["wall"]) == ["N2 track 0", "N2 track 1"], e
+    assert e["wall_opens"] is True
+    one = route_feasibility(ctx, [_bridge(10_050_000)])["edges"][0]  # the first wall piece removed
+    assert one["possible"] is False and one["wall"] == ["N2 track 0"]
+
+
+def _shared_ctx(lo, hi):
+    ctx = _gap_ctx(lo, hi)
+    ctx["obstacles"]["rows"].append(["keepout", None, BOTTOM, 9.9, 0, 10.1, 10, "KWB"])
+    return ctx
+
+
+def test_two_edges_sharing_the_only_gap_get_a_shared_gap_note():
+    """N1 and N2 each pass the one-track Top gap alone (Bottom closed): both "possible", but not together. Each
+    row says so (4N: NRST and OSC_OUT through the one C12-north gap)."""
+    rep = route_feasibility(_shared_ctx(4.65, 5.35))
+    rows = {r["net"]: r for r in rep["edges"]}
+    assert rows["N1"]["possible"] is True and rows["N2"]["possible"] is True
+    for net, other in (("N1", "N2 C.1-D.1"), ("N2", "N1 A.1-B.1")):
+        (s,) = rows[net]["shared_gap"]
+        assert s["code"] == "ROUTE_FEAS_SHARED_GAP" and s["layer"] == TOP and s["between"] == ["KN", "KS"]
+        assert s["with"] == [other] and s["capacity"] == 1 and s["gap_mm"] == pytest.approx(0.7)
+    assert rep["summary"]["shared_gap"] == 2
+    assert f"shared gap {TOP} KN | KS" in rep["text"]
+
+
+def test_wide_gap_has_no_shared_gap_note():
+    rep = route_feasibility(_shared_ctx(4.3, 5.7))
+    assert all(r["possible"] is True and "shared_gap" not in r for r in rep["edges"])
+    assert rep["summary"]["shared_gap"] == 0
+
+
+def test_object_keys_survive_removing_another_object():
+    """Labels are member-list indices: removing N2's first track on a copy shifts the wall from 'N2 track 1' to
+    'N2 track 0'. The content key (net, kind, layer, geometry) stays the same."""
+    ctx = _ctx([("A.1", "N1", 2, 5, 1, 1), ("B.1", "N1", 18, 5, 1, 1), ("U9.1", "N3", 10, 5, 1, 10)])
+    far = {"kind": "track", "layer": BOTTOM, "start_nm": [1_000_000, 9_000_000], "end_nm": [3_000_000, 9_000_000],
+           "width_nm": 200_000}
+    full = _bridge(10_000_000)
+    full["resources"][0]["members"].insert(0, far)
+    a = route_feasibility(ctx, [full])["edges"][0]
+    b = route_feasibility(ctx, [_bridge(10_000_000)])["edges"][0]
+    assert a["wall"] == ["N2 track 1"] and b["wall"] == ["N2 track 0"]
+    assert a["wall_keys"] == b["wall_keys"] == [f"N2 track {BOTTOM} 10.000,0.000>10.000,10.000"]

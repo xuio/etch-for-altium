@@ -96,6 +96,16 @@ def _crosses(p1, p2, q1, q2) -> bool:
     return ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and 0 not in (d1, d2, d3, d4)
 
 
+def _meets(p1, p2, q1, q2) -> bool:
+    """Segments p1-p2 and q1-q2 meet (touching counts: a grid path may step onto a gate end) (ROUTE-FEAS3)."""
+    c = copper_check._cross
+    d1, d2, d3, d4 = c(q1, q2, p1), c(q1, q2, p2), c(p1, p2, q1), c(p1, p2, q2)
+    if d1 == d2 == d3 == d4 == 0:  # collinear: overlapping boxes
+        return all(max(min(p1[i], p2[i]), min(q1[i], q2[i])) <= min(max(p1[i], p2[i]), max(q1[i], q2[i]))
+                   for i in (0, 1))
+    return d1 * d2 <= 0 and d3 * d4 <= 0
+
+
 # ---------------------------------------------------------------- open edges
 def _open_edges(field: Field, by_net: dict[str, list[dict[str, Any]]], nets: set[str] | None) -> list[dict[str, Any]]:
     """Per net: pad islands joined by that net's copper (as resolve.Field.open_nets), then an MST over the islands
@@ -155,6 +165,14 @@ class _Feas:
                 self.by_net.setdefault(res["net"], []).extend(res.get("members") or [])
         self.free_cache: dict[Any, str | None] = {}
         self.nodes: dict[str, dict[str, Any] | None] = {}
+        self.keys: dict[str, str] = {}  # label -> content key (ROUTE-FEAS3); pads / keepouts / outline: the label
+        for it in self.field.items:
+            self.keys.setdefault(it["label"], it.get("key") or it["label"])
+        self.paths: dict[tuple[str, str, str], list[tuple[str, tuple[int, int]]]] = {}
+        self._gate_cache: dict[int, dict[tuple[str, str, str], tuple]] = {}
+
+    def keyed(self, labels):
+        return [self.keys.get(lab, lab) for lab in labels]
 
     def node(self, lab, net=None):
         """An edge end (ROUTE-FEAS2): a pad label, a via of the edge's net by its copper label (``NET via K``) or a
@@ -313,18 +331,18 @@ class _Feas:
                     why=f"no free via site within {_mm(e)} mm on {p['layer']}")
 
     # (c) per edge
-    def edge_row(self, e):
+    def _route(self, e):
+        """One edge alone: (possible True/False/None, how, path points [(layer, point)], hits, search args)."""
         net, A, B = e["net"], self.node(e["from"]), self.node(e["to"])
         a, b = _centre(A), _centre(B)
         halfw = self.width(net) / 2
         la, lb = self.pad_layers(e["from"]), self.pad_layers(e["to"])
-        row = dict(e)
         from .resolve import _finish
         for L in la:
             if L in lb:
                 direct = _finish(a, b)
                 if all(self.blocked(p, q, net, L, halfw) is None for p, q in zip(direct, direct[1:])):
-                    return dict(row, possible=True, layers=[L], vias=0, how="straight")
+                    return True, "straight", [(L, p) for p in direct], {}, None
         m = self.margin
         box = (min(a[0], b[0]) - m, min(a[1], b[1]) - m, max(a[0], b[0]) + m, max(a[1], b[1]) + m)
         reach = self.step * 1.5
@@ -336,13 +354,30 @@ class _Feas:
             return 0 if all(self.blocked(s, t, net, L, halfw) is None for s, t in zip(tail, tail[1:])) else None
         smd = [lab for lab in (e["from"], e["to"]) if self.node(lab)["layer"] != "Multi-Layer"]
         found, hits, exhausted = self._search(a, net, la, box, goal, True, smd)
+        args = (a, b, net, la, lb, box, goal, smd, reach)
         if found:
-            used = [s[0] for s in self.path]
+            return True, "search", self._points(a, b), hits, args
+        return (None if exhausted else False), None, [], hits, args
+
+    def _points(self, a, b):
+        """The last search path as (layer, point) from ``a`` to ``b`` (grid states, then the octilinear tail)."""
+        from .resolve import _finish
+        pts = [(L, (a[0] + i * self.step, a[1] + j * self.step)) for L, i, j in self.path]
+        return pts + [(pts[-1][0], q) for q in _finish(pts[-1][1], b)[1:]]
+
+    def edge_row(self, e):
+        row = dict(e)
+        ok, how, pts, hits, args = self._route(e)
+        if ok:
+            self.paths[(e["net"], e["from"], e["to"])] = pts
+            used = [L for L, _ in pts]
             vias = sum(1 for s, t in zip(used, used[1:]) if s != t)
-            return dict(row, possible=True, layers=sorted(set(used)), vias=vias, how="search")
-        if exhausted:
+            return dict(row, possible=True, layers=sorted(set(used)), vias=vias, how=how)
+        if ok is None:
             return dict(row, possible=None, code="ROUTE_FEAS_LIMIT", wall=self._top(hits),
-                        why=f"search budget {self.budget} ran out")
+                        wall_keys=self.keyed(self._top(hits)), why=f"search budget {self.budget} ran out")
+        a, b, net, la, lb, box, goal, smd, reach = args
+        m = self.margin
         # the wall: objects the searches from both ends hit (the boundary between the two reachable regions)
         back = self._search(b, net, lb, box, lambda L, p: 0 if L in la and math.dist(p, a) <= reach else None,
                             True, smd)[1]
@@ -354,16 +389,18 @@ class _Feas:
                    why=f"no path on {', '.join(self.layers)} with vias within {_mm(m)} mm of the edge box")
         cut = self._cut(a, b, net, la, box, goal, smd, hits, back)
         if cut:  # the net whose existing copper closes the edge: name the pieces a path would cross instead
-            out.update(wall=cut[1], wall_nets=cut[0])
+            out.update(wall=cut[1], wall_nets=cut[0], wall_opens=cut[2])
             if len(cut[0]) == 1:
                 out["wall_net"] = cut[0][0]
+        out["wall_keys"] = self.keyed(out["wall"])
         return out
 
     def _cut(self, a, b, net, starts, box, goal, smd, hits, back, k=4):
         """(nets, labels): the first of the ``k`` most-hit nets, else the first pair of them (a multi-net wall
         such as two nets sharing a cut, ROUTE-FEAS2), whose routed copper (tracks, arcs, vias; never pads or
-        keepouts), once removed, lets the search reach the goal; ``labels`` = the pieces of that copper the found
-        path crosses (the wall that can move). None when no single net and no pair opens the edge."""
+        keepouts), once removed, lets the search reach the goal; ``labels`` = EVERY piece of copper the found path
+        comes too close to (ROUTE-FEAS3; not only the first per step); ``opens`` = removing exactly those pieces lets
+        the search through. None when no single net and no pair opens the edge."""
         f = self.field
         movable = {k_: it for k_, it in enumerate(f.items)
                    if it.get("net") and it["net"] != net and not it.get("keepout") and it["label"] not in f.pads
@@ -387,21 +424,24 @@ class _Feas:
                 self.free_cache = cache
             if not found:
                 continue
-            step, halfw = self.step, self.width(net) / 2
-            pts = [(L, (a[0] + i * step, a[1] + j * step)) for L, i, j in path]
+            self.path = path
+            halfw, vr = self.width(net) / 2, self.via_r(net)
             crossed: list[str] = []
+            pts = self._points(a, b)
             for (L, p), (M, q) in zip(pts, pts[1:]):
-                lab = self.via_blocker(p, net) if L != M else self.blocked(p, q, net, L, halfw)
-                if lab and lab not in crossed:
-                    crossed.append(lab)
-            from .resolve import _finish
-            tail = _finish(pts[-1][1], b)
-            for s, t in zip(tail, tail[1:]):
-                lab = self.blocked(s, t, net, pts[-1][0], halfw)
-                if lab and lab not in crossed:
-                    crossed.append(lab)
+                labs = [x for N in self.layers for x in f.blockers(p, p, net, N, vr)] if L != M \
+                    else f.blockers(p, q, net, L, halfw)
+                crossed += [x for x in labs if x not in crossed]
             if crossed:
-                return sorted(cn), crossed
+                wall = {k_ for k_, it in movable.items() if it["label"] in crossed}
+                cache, self.free_cache = self.free_cache, {}
+                f.dead.update(wall)
+                try:
+                    opens = self._search(a, net, starts, box, goal, True, smd)[0] is not None
+                finally:
+                    f.dead.difference_update(wall)
+                    self.free_cache = cache
+                return sorted(cn), crossed, opens
         return None
 
     # (a) gaps
@@ -411,6 +451,28 @@ class _Feas:
         if not lines:
             return []
         gmax = max(f.gaps.values(), default=f.default)
+        best = self.gates(gap_max)
+        rows = []
+        for (L, la, lb), (gap, pa, pb, na, nb) in sorted(best.items()):
+            cross = [e for e, s, t in lines if e["net"] not in (na, nb) and la not in (e["from"], e["to"])
+                     and lb not in (e["from"], e["to"]) and _crosses(s, t, pa, pb)]
+            if not cross:
+                continue
+            w = max(self.width(e["net"]) for e in cross)
+            cap = max(0, math.floor((gap - gmax) / (w + gmax)))
+            if len(cross) <= cap:
+                continue
+            rows.append({"layer": L, "between": [la, lb], "between_keys": self.keyed([la, lb]), "nets": [na, nb],
+                         "gap_mm": _mm(gap), "capacity": cap, "demand": len(cross), "over": len(cross) - cap,
+                         "gate_mm": [_pt(pa), _pt(pb)], "edges": [f"{e['net']} {e['from']}-{e['to']}" for e in cross],
+                         "code": "ROUTE_FEAS_GAP_OVER"})
+        return sorted(rows, key=lambda r: (-r["over"], r["layer"], r["between"]))
+
+    def gates(self, gap_max):
+        """Every passage (layer, label a, label b) -> (gap, gate end a, gate end b, net a, net b) up to ``gap_max``."""
+        if gap_max in self._gate_cache:
+            return self._gate_cache[gap_max]
+        f = self.field
         best: dict[tuple[str, str, str], tuple] = {}
         items = [(k, it) for k, it in enumerate(f.items)]
         for L in self.layers:
@@ -439,21 +501,81 @@ class _Feas:
                             pa = c
                             pb = (q[0], c[1]) if q[1] is None else (c[0], q[1])
                             self._gate(best, L, it, {"label": OUTLINE, "net": None, "layer": "*"}, d, pa, pb)
-        rows = []
-        for (L, la, lb), (gap, pa, pb, na, nb) in sorted(best.items()):
-            cross = [e for e, s, t in lines if e["net"] not in (na, nb) and la not in (e["from"], e["to"])
-                     and lb not in (e["from"], e["to"]) and _crosses(s, t, pa, pb)]
-            if not cross:
-                continue
-            w = max(self.width(e["net"]) for e in cross)
+        self._gate_cache[gap_max] = best
+        return best
+
+    # (d) joint scoring (ROUTE-FEAS3)
+    def shared_gaps(self, rows, gap_max):
+        """Edges found possible alone whose paths pass one gate too narrow for all of them, and of which one no
+        longer routes once the other's path is copper: a ``shared_gap`` note on each row (the narrowest such gate
+        per pair; ``with`` = the other edges). Mutates ``rows``."""
+        f = self.field
+        gmax = max(f.gaps.values(), default=f.default)
+        name = lambda e: f"{e['net']} {e['from']}-{e['to']}"  # noqa: E731
+        live = [r for r in rows if r["possible"] is True and (r["net"], r["from"], r["to"]) in self.paths]
+        if len(live) < 2:
+            return
+        crossing: dict[tuple, list[dict]] = {}
+        for r in live:
+            pts = self.paths[(r["net"], r["from"], r["to"])]
+            xs, ys = [p[0] for _, p in pts], [p[1] for _, p in pts]
+            for gk, (gap, pa, pb, na, nb) in self.gates(gap_max).items():
+                if r["net"] in (na, nb) or gk[1] in (r["from"], r["to"]) or gk[2] in (r["from"], r["to"]):
+                    continue
+                if max(pa[0], pb[0]) < min(xs) or min(pa[0], pb[0]) > max(xs) or max(pa[1], pb[1]) < min(ys) \
+                        or min(pa[1], pb[1]) > max(ys):
+                    continue
+                if any(L == M == gk[0] and _meets(p, q, pa, pb) for (L, p), (M, q) in zip(pts, pts[1:])):
+                    crossing.setdefault(gk, []).append(r)
+        best: dict[tuple[int, int], tuple] = {}  # (row i, row j) -> narrowest shared gate
+        index = {id(r): i for i, r in enumerate(live)}
+        for gk, rs in sorted(crossing.items()):
+            gap = self.gates(gap_max)[gk][0]
+            w = max(self.width(r["net"]) for r in rs)
             cap = max(0, math.floor((gap - gmax) / (w + gmax)))
-            if len(cross) <= cap:
+            if len(rs) <= cap:
                 continue
-            rows.append({"layer": L, "between": [la, lb], "nets": [na, nb], "gap_mm": _mm(gap), "capacity": cap,
-                         "demand": len(cross), "over": len(cross) - cap, "gate_mm": [_pt(pa), _pt(pb)],
-                         "edges": [f"{e['net']} {e['from']}-{e['to']}" for e in cross],
-                         "code": "ROUTE_FEAS_GAP_OVER"})
-        return sorted(rows, key=lambda r: (-r["over"], r["layer"], r["between"]))
+            for i, r1 in enumerate(rs):
+                for r2 in rs[i + 1:]:
+                    if r1["net"] == r2["net"]:
+                        continue
+                    pair = tuple(sorted((index[id(r1)], index[id(r2)])))
+                    if pair not in best or (cap, gap, gk) < best[pair][:3]:
+                        best[pair] = (cap, gap, gk)
+        notes: dict[int, dict[tuple, list[str]]] = {}
+        for (i, j), (cap, gap, gk) in sorted(best.items()):
+            if self._together(live[i], live[j]) and self._together(live[j], live[i]):
+                continue
+            notes.setdefault(i, {}).setdefault((cap, gap, gk), []).append(name(live[j]))
+            notes.setdefault(j, {}).setdefault((cap, gap, gk), []).append(name(live[i]))
+        for i, per in notes.items():
+            out = []
+            for (cap, gap, gk), others in sorted(per.items()):
+                _, pa, pb, na, nb = self.gates(gap_max)[gk]
+                out.append({"code": "ROUTE_FEAS_SHARED_GAP", "layer": gk[0], "between": [gk[1], gk[2]],
+                            "between_keys": self.keyed([gk[1], gk[2]]), "nets": [na, nb], "gap_mm": _mm(gap),
+                            "capacity": cap, "gate_mm": [_pt(pa), _pt(pb)], "with": sorted(set(others))})
+            live[i]["shared_gap"] = out
+
+    def _together(self, r1, r2):
+        """True when ``r2`` still routes with ``r1``'s path laid as copper (its width; vias of its rule)."""
+        f, net = self.field, r1["net"]
+        pts, halfw = self.paths[(net, r1["from"], r1["to"])], self.width(net) / 2
+        items = []
+        for (L, p), (M, q) in zip(pts, pts[1:]):
+            if L != M:
+                items.append({"net": net, "layer": "Multi-Layer", "core": ("seg", p, p), "r": self.via_r(net),
+                              "label": f"{net} path via"})
+            elif p != q:
+                items.append({"net": net, "layer": L, "core": ("seg", p, q), "r": halfw, "label": f"{net} path"})
+        state, cache = f.state(), self.free_cache
+        self.free_cache = {}
+        f.add(items)
+        try:
+            return self._route(r2)[0] is not False
+        finally:
+            f.rollback(state)
+            self.free_cache = cache
 
     @staticmethod
     def _gate(best, L, it, ob, gap, pa, pb):
@@ -504,11 +626,16 @@ def route_feasibility(context: dict[str, Any], copper: Iterable[dict[str, Any]] 
                 island_via[lab] = _pad_has_via(fz, lab)
     edge_rows = [fz.edge_row(e) for e in todo]
     escapes = [fz.escape_row(lab, island_via[lab]) for lab in sorted(island_via)]
+    for r in escapes:
+        if not r["ok"]:
+            r["blocker_keys"] = fz.keyed(r["blockers"])
     gaps = fz.gap_rows(todo, length(gap_max, "gap_max"))
+    fz.shared_gaps(edge_rows, length(gap_max, "gap_max"))
     summary = {"open_edges": len(edge_rows), "possible": sum(r["possible"] is True for r in edge_rows),
                "impossible": sum(r["possible"] is False for r in edge_rows),
                "unknown": sum(r["possible"] is None for r in edge_rows),
                "escapes_blocked": sum(not r["ok"] for r in escapes), "gaps_over": len(gaps),
+               "shared_gap": sum(bool(r.get("shared_gap")) for r in edge_rows),
                "layers": fz.layers, "grid_mm": _mm(fz.step), "margin_mm": _mm(fz.margin)}
     out = {"schema": SCHEMA, "advisory": True, "summary": summary, "edges": edge_rows, "escapes": escapes,
            "gaps": gaps}
@@ -550,6 +677,9 @@ def feasibility_text(rep: dict[str, Any]) -> str:
         if r.get("wall_nets"):
             tail += f" (wall net{'s' if len(r['wall_nets']) > 1 else ''} {'+'.join(r['wall_nets'])})"
         out.append(f"  edge {r['net']} {r['from']}-{r['to']} {r['length_mm']}mm: {v}{tail}")
+        for g in r.get("shared_gap") or ():
+            out.append(f"    shared gap {g['layer']} {g['between'][0]} | {g['between'][1]} {g['gap_mm']}mm "
+                       f"(fits {g['capacity']}) with {', '.join(g['with'])}: not both")
     for r in rep["escapes"]:
         if not r["ok"]:
             out.append(f"  escape {r['pad']} ({r['net']}, {r['layer']}): blocked by {', '.join(r['blockers'])}")
