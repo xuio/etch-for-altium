@@ -1,0 +1,47 @@
+"""ECO-DIRTY1: `etch eco --apply` refused UNSAVED_DOCUMENT_CHANGES on a clean saved project because loading
+the sheets set Altium's modified flag (no edit, no save; live par4 Bench1R after a component-links apply).
+
+The ECO job clears such a load-transient flag on a sheet it loaded itself, under the SCH-REFRESH-TITLE rule
+(DocumentLifecycleCore.OpenedModifiedRefusal: not open at job start, disk hash and in-memory fingerprint
+unchanged since its own load), before the clean check. A sheet that was already open, or changed on disk or
+in memory, stays modified and the clean check still refuses."""
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+
+
+def _loaded_class() -> str:
+    cs = (PLUGIN / "PcbEcoActions.cs").read_text()
+    start = cs.index("internal sealed class SchematicSourcesLoaded")
+    return cs[start:cs.index("internal static void Close(IClient client, string path)", start)]
+
+
+def test_the_eco_sheet_loader_records_hash_before_and_fingerprint_after_its_own_load():
+    cls = _loaded_class()
+    load = cls[cls.index("if (source.DM_DocumentIsLoaded())"):cls.index("internal IReadOnlyList<string> Loaded")]
+    assert load.index("DocumentLifecycleCore.TryFileSha256(path)") < load.index("source.DM_LoadDocument()")
+    assert load.index("source.DM_LoadDocument()") < load.index("OpenedModifiedDocuments.InMemoryFingerprint(path)")
+    # only sheets this call loaded itself are recorded (an already-open sheet is never cleared)
+    assert "if (!openBefore)" in load
+
+
+def test_the_load_transient_clear_uses_the_lifecycle_rule_and_never_saves():
+    cls = _loaded_class()
+    clear = cls[cls.index("internal object[] ClearLoadTransient()"):cls.index("public void Dispose()")]
+    assert "DocumentLifecycleCore.OpenedModifiedRefusal(false, false," in clear
+    assert "OpenedModifiedDocuments.InMemoryFingerprint(" in clear
+    assert "DocumentLifecycleCore.TryFileSha256(" in clear
+    assert clear.index("OpenedModifiedRefusal(") < clear.index("SetModified(false)")
+    assert "if (refusal is null)" in clear
+    assert "DoFileSave" not in clear and "DoSafeFileSave" not in clear
+    for action in ("load-transient-cleared", "kept-modified"):
+        assert f'"{action}"' in clear
+
+
+def test_eco_apply_clears_the_load_transient_after_compare_and_before_the_clean_check():
+    state = (PLUGIN / "PcbEcoStateActions.cs").read_text()
+    apply = state[state.index("internal static object Apply("):state.index("private static NativeComparison Compare(")]
+    clear = apply.index("sheets.ClearLoadTransient()")
+    assert apply.index("using var sheets = LoadSheets(") < apply.index("freshComparison = Compare(client,") < clear
+    assert clear < apply.index("RequireClean(client, resources);")
+    assert "sheet_load_transient = loadTransient" in apply

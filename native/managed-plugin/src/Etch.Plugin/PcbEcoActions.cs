@@ -982,6 +982,7 @@ internal static partial class PcbEcoActions
         private static readonly HashSet<string> Stale = new(StringComparer.OrdinalIgnoreCase);
         private readonly IClient _client;
         private readonly List<string> _loaded = new();
+        private readonly Dictionary<string, (string? Hash, string? Fingerprint)> _loadRecords = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Marks sheets whose bytes a rollback restored; the next load of their project reloads them.</summary>
         internal static void MarkStale(IEnumerable<string> paths)
@@ -1033,13 +1034,17 @@ internal static partial class PcbEcoActions
                 if (source.DM_DocumentIsLoaded())
                     continue;
                 var openBefore = IClientHelper.GetDocumentByPath(client, path) is not null;
+                var hashBeforeLoad = openBefore ? null : DocumentLifecycleCore.TryFileSha256(path);
                 if (!source.DM_LoadDocument())
                 {
                     Dispose();
                     throw new ApiException(422, "PROJECT_SOURCE_LOAD_FAILED", path);
                 }
                 if (!openBefore)
+                {
                     _loaded.Add(path);
+                    _loadRecords[Path.GetFullPath(path)] = (hashBeforeLoad, OpenedModifiedDocuments.InMemoryFingerprint(path));
+                }
             }
             if (refreshed)
                 ((RT_Workspace.IProject)project).DM_ResetLastCompileTimeForAllDocuments();
@@ -1047,6 +1052,28 @@ internal static partial class PcbEcoActions
 
         /// <summary>Sheets this call loaded (the ones it closes again).</summary>
         internal IReadOnlyList<string> Loaded => _loaded;
+
+        /// <summary>ECO-DIRTY1 (SCH-REFRESH-TITLE rule): loading a sheet can set Altium's modified flag without any edit
+        /// (live par4 2026-12-11: every sheet of a project whose footprint links a component-links apply had saved).
+        /// Clears that flag WITHOUT saving on a sheet this call loaded itself, only when
+        /// DocumentLifecycleCore.OpenedModifiedRefusal allows it (disk hash taken before the load and in-memory
+        /// fingerprint taken right after it both unchanged). Any other modified sheet is reported and left modified,
+        /// so the caller's clean check still refuses it. Call before any edit of the sheets.</summary>
+        internal object[] ClearLoadTransient()
+        {
+            var report = new List<object>();
+            foreach (var (path, record) in _loadRecords)
+            {
+                if (IClientHelper.GetDocumentByPath(_client, path) is not { } document || !document.GetModified())
+                    continue;
+                var refusal = DocumentLifecycleCore.OpenedModifiedRefusal(false, false, record.Hash, DocumentLifecycleCore.TryFileSha256(path), record.Fingerprint, OpenedModifiedDocuments.InMemoryFingerprint(path));
+                if (refusal is null)
+                    document.SetModified(false);
+                var cleared = refusal is null && !document.GetModified();
+                report.Add(new { path = Path.GetFileName(path), action = cleared ? "load-transient-cleared" : "kept-modified", reason = cleared ? null : refusal ?? "flag-not-cleared" });
+            }
+            return [.. report];
+        }
 
         public void Dispose()
         {

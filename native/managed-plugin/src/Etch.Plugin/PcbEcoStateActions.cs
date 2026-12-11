@@ -142,6 +142,8 @@ internal static class PcbEcoStateActions
         var daily = !parameters.TryGetProperty("approval_path", out _) && (ServerConfig.IsDailyWorkPath(pcbPath) || selfTestCanary);
         var attribution = daily ? null : ApprovalAttributionActions.Require(parameters, saved);
         var resources = TransactionResources(freshComparison.Project, projectPath, pcbPath);
+        // ECO-DIRTY1: a modified flag the job's own sheet load set (nothing edited) is not an unsaved change.
+        var loadTransient = sheets.ClearLoadTransient();
         RequireClean(client, resources);
         JobPhases.Mark("eco.clean_check");
         var backups = PrepareBackups(resources, journalPath);
@@ -289,6 +291,7 @@ internal static class PcbEcoStateActions
                 plan_path = planPath,
                 native_timings_ms = JobPhases.Take(),
                 direction = toSource ? "schematic" : "pcb",
+                sheet_load_transient = loadTransient,
                 authority = Authority
             };
         }
