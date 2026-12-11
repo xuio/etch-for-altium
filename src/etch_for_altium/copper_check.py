@@ -386,6 +386,9 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                                       _mm(mask["via_expansion"]) if "via_expansion" in mask else rules["mask_expansion_nm"])
     if mask_expansion is None and "via_expansion" in mask:
         rules["mask_expansion_nm"] = _mm(mask["via_expansion"])  # the via-sites reply reads one expansion for both
+    # SITE-1A14: an expansion neither given nor read from the context is an assumption (the default), not a fact
+    rules["mask_expansion_assumed"] = mask_expansion is None and "via_expansion" not in mask
+    rules["via_mask_expansion_assumed"] = via_mask_expansion is None and "via_expansion" not in mask
     if rule_set is not None:  # the widest limit of each kind (search reach, rules_mm)
         rules.update(clearance_default_nm=rule_set.max_nm("Clearance", "GAP"),
                      hole_gap_nm=rule_set.max_nm("HoleToHoleClearance", "GAP"),
@@ -552,20 +555,23 @@ def _sliver(a, b, layers, rules, tented):
     if a["kind"] not in ("via", "pad") or b["kind"] not in ("via", "pad"):
         return out  # tracks open no mask
     for side, layer in ((0, layers[0]), (1, layers[-1])):
-        opened = []
+        opened, least = [], []
         for it in (a, b):
             if layer not in it["L"]:
                 break
-            if it["kind"] == "via":
-                if tented or it["tent"][side]:
-                    break
-                opened.append(rules["via_mask_expansion_nm"])
-            else:
-                opened.append(rules["mask_expansion_nm"])
+            key = "via_mask_expansion" if it["kind"] == "via" else "mask_expansion"
+            if it["kind"] == "via" and (tented or it["tent"][side]):
+                break
+            opened.append(rules[key + "_nm"])
+            least.append(0 if rules.get(key + "_assumed") else rules[key + "_nm"])
         if len(opened) < 2:
             continue
         gap, at = _gap(a, b)
         g = gap - sum(opened)
+        if not 0 < g < rules["mask_sliver_nm"]:
+            # SITE-1A14: an assumed expansion may merge openings that the board's real (smaller, down to 0) expansion
+            # keeps apart (native 0.173 mm web, offline merged): judge the web at the least expansion too
+            g = gap - sum(least)
         if 0 < g < rules["mask_sliver_nm"]:
             pad = next((x for x in (a, b) if x["kind"] == "pad"), None)
             blocking = pad is not None and any(x["kind"] == "via" and x["net"] != pad["net"] for x in (a, b))  # H177
@@ -812,7 +818,7 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
     top = max(0, min(int(top), TOP_MAX))
     value = {"schema": SCHEMA, "version": VERSION, "units": "mm", "ok": blocking == 0, "blocking": blocking,
              "counts": {k: v for k, v in counts.items() if v}, "checked": result["stats"],
-             "rules_mm": {k.removesuffix("_nm"): round(v / NM, 4) for k, v in result["rules"].items()},
+             "rules_mm": {k.removesuffix("_nm"): round(v / NM, 4) for k, v in result["rules"].items() if k.endswith("_nm")},
              "tented": result["tented"], "top": ranked[:top], "truncated": len(ranked) > top}
     if result.get("coverage"):
         value["coverage"] = result["coverage"]

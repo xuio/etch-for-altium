@@ -121,6 +121,21 @@ def test_mask_sliver_blocks_and_tenting_clears_it(tmp_path):
                                                 tented=True)["counts"]
 
 
+def test_mask_sliver_assumed_expansion_keeps_the_copper_web(tmp_path):
+    """SITE-1A14 (par7 Bench1, native MinimumSolderMaskSliver 0.173 mm): with no mask facts in the context the
+    default expansion (2 x 0.1016) merges the openings of a via 0.1728 mm off an oval pad, but the board's real
+    expansion may be 0: the sliver is judged at the assumed and at zero expansion. Known expansions stay exact."""
+    pads = CLEAN_PADS + [["U3.3", "USB_D_N", 9.55, 13.2, TOP, 0.6, 1.3, 0, "round"]]
+    nets = clean_nets() | {"USB_D_P": [via(8.7772, 13.25), tr((8.7772, 13.25), (8.7772, 15))]}
+    sl = lambda v: [r for r in v["top"] if r["class"] == "MinimumSolderMaskSliver"]
+    (row,) = sl(run(tmp_path, nets, pads, mask={"tented": False}, top=50))
+    assert row["blocking"] is True and "U3.3" in row["objects"] and row["layer"] == TOP
+    assert row["measured_mm"] == pytest.approx(0.173, abs=0.01) and row["required_mm"] == 0.254
+    (row,) = sl(run(tmp_path, nets, pads, mask={"via_expansion": 0, "sliver": 0.2}, top=50))
+    assert row["measured_mm"] == pytest.approx(0.173, abs=0.01) and row["required_mm"] == 0.2
+    assert sl(run(tmp_path, nets, pads, mask={"via_expansion": 0.1016, "sliver": 0.2}, top=50)) == []
+
+
 def test_unrouted_net(tmp_path):
     nets = clean_nets()
     nets["A"] = [tr((0, 0), (3, 0))]

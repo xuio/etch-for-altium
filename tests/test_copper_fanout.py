@@ -131,6 +131,19 @@ def test_mask_sliver_via_moves_outward():
     assert hard["moved"] == [] and hard["sites"] == []
 
 
+def test_mask_sliver_move_never_merges_assumed_openings():
+    """SITE-1A14: an outward move toward a foreign pad that only merges the default-expansion openings (copper gap
+    0.17 mm, native sliver 0.173 at zero expansion) is no clearance: the site keeps moving or is refused."""
+    free = copper_fanout.plan([soic8()], "U1", nets=["N1"])
+    (vx, vy) = free["sites"][0]["via_mm"]
+    blocker = ["C9.1", "OTHER", vx - 0.67, vy, "Top Layer", 0.2, 0.5, 0, "rect"]  # copper gap 0.27 mm (W)
+    c = soic8([blocker])
+    reply = copper_fanout.plan([c], "U1", nets=["N1"])
+    assert reply["moved"] == [] and reply["sites"] == []
+    (ref,) = reply["refused"]
+    assert ref["rule"].startswith("MinimumSolderMaskSliver") and ref["against"] == "C9.1"
+
+
 def test_errors_and_units(tmp_path):
     with pytest.raises(copper_fanout.FanoutError) as exc:
         copper_fanout.plan([soic8()], "U9")

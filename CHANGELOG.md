@@ -146,6 +146,10 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- Offline mask sliver (SITE-1A14): with no mask facts in the context (default expansion assumed), a via whose
+  default openings merge with a pad's is no longer taken as sliver-free: the web is also judged at zero expansion
+  (par7 Bench1 USB_D_P via vs U3 pad: offline 0.1728 mm, native 0.173). The fanout sliver move no longer slides a
+  via toward a pad until the assumed openings merge; it moves further or refuses the site.
 - `etch copper fanout` (SITE-1A11): a fanout via whose mask opening leaves a blocking MinimumSolderMaskSliver
   row against a pad of any part is first moved outward along its stub (50 um steps, at most one via
   diameter; reply `moved` with pin, against, from/to and distance) and refused only when no position clears
