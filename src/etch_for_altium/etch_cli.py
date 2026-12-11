@@ -1386,11 +1386,12 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
         if mode == "apply":
             mode_p.add_argument("--dry-run", action="store_true", help="Only show which sections would change")
             mode_p.add_argument("--json", action="store_true")
-    place_p = board_sub.add_parser("place", help="Write a compiled Board's placement/rooms: pull, bind, plan, apply")
+    place_p = board_sub.add_parser("place", help="Write a compiled Board's placement/rooms/pours: pull, bind, plan, apply")
     place_p.add_argument("project", help="Local or host .PrjPcb (host: used in place, nothing pulled back)")
     place_p.add_argument("--pcb", help="PcbDoc name when the project has several")
     place_p.add_argument("--placement", type=Path, help="<board>.placement.json from a compiled design (status declared)")
     place_p.add_argument("--rooms", type=Path, help="<board>.rooms.json from a compiled design")
+    place_p.add_argument("--pours", type=Path, help="<board>.pours.json from a compiled design")
     place_p.add_argument("--overwrite-host", action="store_true", help="Replace host-side edits of the project with the local files")
     place_p.add_argument("--dry-run", action="store_true", help="Only show what would change; write nothing")
     place_p.add_argument("--json", action="store_true")
@@ -2891,6 +2892,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     summary = etch_board_place.run(bridge, stager, args.project, pcb=args.pcb,
                                                    placement=_caller_path(args.placement) if args.placement else None,
                                                    rooms=_caller_path(args.rooms) if args.rooms else None,
+                                                   pours=_caller_path(args.pours) if args.pours else None,
                                                    dry_run=args.dry_run, log=lambda line: print(line, file=sys.stderr))
                     if args.json or not sys.stdout.isatty():
                         _print(summary)

@@ -202,7 +202,29 @@ def test_board_place_apply_then_second_run_is_a_no_op(tmp_path):
     host.calls.clear()
     second = etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement, rooms=rooms)
     assert [c[0] for c in host.calls] == ["pull"] and second["moves"] == [] and second["plan"] is None
-    assert etch_board_place.format_place(second) == ["placement and rooms already match"]
+    assert etch_board_place.format_place(second) == ["placement, rooms and pours already match"]
+
+
+def test_board_place_pours_create_then_second_run_is_a_no_op(tmp_path):
+    from etch_for_altium.design.pours import POUR_DEFAULTS, pour_address, pours_document
+    data = bundle()
+    data["nets"] = [resource("pcb/net/gnd", "net", {"net_name": "GND"})]
+    data["layers"] = [resource("pcb/layer-stack/main", "layer-stack", {"layers": [
+        {"layer_id": 1, "name": "Top Layer", "role": "signal"}, {"layer_id": 32, "name": "Bottom Layer", "role": "signal"}]})]
+    pours = tmp_path / "Bench.pours.json"
+    pours.write_text(json.dumps(pours_document({"board": "Bench", "pours": [
+        {"name": "GND_BOTTOM", "net": "GND", "layer": "Bottom Layer", "order": 1,
+         "boundary_nm": [[0, 0], [MM, 0], [MM, MM]], "pour_settings": dict(POUR_DEFAULTS)}]})))
+    host = Host(data)
+    first = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours)
+    assert first["pours"] == {"create": ["GND_BOTTOM"], "update": []} and first["pour_order_changed"] is True
+    created = next(r for r in host.desired["polygons"] if r["resource_type"] == "polygon")
+    assert (created["address"], created["spec"]["net_address"], created["spec"]["layer_id"]) \
+        == (pour_address("GND_BOTTOM"), "pcb/net/gnd", 32)
+    assert etch_board_place.format_place(first)[0] == "changed: 1 pour created, pour order updated"
+    host.calls.clear()
+    second = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours)
+    assert [c[0] for c in host.calls] == ["pull"] and second["plan"] is None
 
 
 def test_board_place_needs_a_file(tmp_path):

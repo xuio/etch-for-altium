@@ -835,7 +835,7 @@ native creation covers schematic harness connectivity and graphics.
   that matches twice, one moved twice or a side other than `top`/`bottom` is refused. Rooms bind to create
   or shape update, their component classes to create or add/remove members; an unknown member, a room bound
   to another class or a create-only field that differs from the board (layer, confinement, lock, enabled) is refused.
-  When nothing differs the command prints `placement and rooms already match` and writes nothing. Project
+  When nothing differs the command prints `placement, rooms and pours already match` and writes nothing. Project
   handling is that of `etch board apply`: a local `.PrjPcb` is staged and pulled back after an apply, a host
   `.PrjPcb` (`C:\...`) is used in place. MCP: `etch_board` `mode=place` with `placement` and `rooms`.
   For example `etch board place B1.PrjPcb --placement ir/B1.placement.json --rooms ir/B1.rooms.json --dry-run`.

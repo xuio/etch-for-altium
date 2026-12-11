@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Protocol
 
 from .placement_moves import apply_placement_moves, bind_declared
+from .pour_edits import bind_pours
 from .room_edits import apply_room_plan, bind_rooms
 
 
@@ -33,14 +34,15 @@ def _load(path: Path | None) -> dict[str, Any] | None:
 
 
 def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: Path | None = None,
-          dry_run: bool = False, log: Callable[[str], None] = lambda _line: None) -> dict[str, Any]:
+          pours: Path | None = None, dry_run: bool = False, log: Callable[[str], None] = lambda _line: None) -> dict[str, Any]:
     """Pull, bind, plan and (unless ``dry_run``) apply. Returns the summary :func:`format_place` prints."""
-    if placement is None and rooms is None:
-        raise ValueError("etch board place needs --placement and/or --rooms (the files a compiled Board emits)")
-    declared_moves, declared_rooms = _load(placement), _load(rooms)
+    if placement is None and rooms is None and pours is None:
+        raise ValueError("etch board place needs --placement, --rooms and/or --pours (the files a compiled Board emits)")
+    declared_moves, declared_rooms, declared_pours = _load(placement), _load(rooms), _load(pours)
     collections = host.pull(native_pcb)
     summary: dict[str, Any] = {"pcb": native_pcb, "dry_run": dry_run, "moves": [],
                                "rooms": {"create": [], "update": []}, "classes": {"create": [], "update": []},
+                               "pours": {"create": [], "update": []}, "pour_order_changed": False,
                                "plan": None, "applied": False}
     desired = copy.deepcopy(collections)
     if declared_moves is not None:
@@ -54,8 +56,14 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
             for key, edits in (("rooms", bound["rooms"]), ("classes", bound["component_classes"])):
                 for edit in edits:
                     summary[key][edit["action"]].append(edit["name"])
-    if not (summary["moves"] or any(summary[key][action] for key in ("rooms", "classes") for action in ("create", "update"))):
-        log("placement and rooms already match")
+    if declared_pours is not None:
+        desired, bound = bind_pours(desired, declared_pours)
+        names = {row["address"]: row["spec"].get("name") for row in desired.get("polygons", [])}
+        summary["pours"] = {"create": [names[a] for a in bound["created"]], "update": [names[a] for a in bound["updated"]]}
+        summary["pour_order_changed"] = bound["manager_changed"]
+    if not (summary["moves"] or summary["pour_order_changed"]
+            or any(summary[key][action] for key in ("rooms", "classes", "pours") for action in ("create", "update"))):
+        log("placement, rooms and pours already match")
         return summary
     summary["plan"] = host.plan(native_pcb, desired)
     log(f"planned: {summary['plan'].get('plan_id', summary['plan'].get('plan_hash'))}")
@@ -72,13 +80,15 @@ def _n(count: int, word: str) -> str:
 
 def format_place(summary: dict[str, Any]) -> list[str]:
     parts = [_n(len(summary["moves"]), "move")] if summary["moves"] else []
-    for key, word in (("rooms", "room"), ("classes", "class")):
+    for key, word in (("rooms", "room"), ("classes", "class"), ("pours", "pour")):
         for action, verb in (("create", "created"), ("update", "updated")):
             names = summary[key][action]
             if names:
                 parts.append(f"{_n(len(names), word).replace('classs', 'classes')} {verb}")
+    if summary.get("pour_order_changed"):
+        parts.append("pour order updated")
     if not parts:
-        return ["placement and rooms already match"]
+        return ["placement, rooms and pours already match"]
     lines = [("would change: " if summary["dry_run"] else "changed: ") + ", ".join(parts)]
     if summary["moves"]:
         lines.append("moved: " + ", ".join(summary["moves"]))
@@ -159,13 +169,13 @@ class BridgeHost:
 
 
 def run(bridge: Any, stager: Any, project: str, *, pcb: str | None = None, placement: Path | None = None,
-        rooms: Path | None = None, dry_run: bool = False, log: Callable[[str], None] = lambda _line: None) -> dict[str, Any]:
+        rooms: Path | None = None, pours: Path | None = None, dry_run: bool = False, log: Callable[[str], None] = lambda _line: None) -> dict[str, Any]:
     """CLI/MCP entry: the same project resolver as ``etch board apply`` (local .PrjPcb staged and pulled back after
     apply; a host .PrjPcb used in place)."""
     from . import etch_board, etch_daily
     local_pcb, _native_project, native_pcb = etch_board._resolve(bridge, stager, project, pcb)
     summary = place(BridgeHost(bridge, stager.settings), native_pcb, placement=placement, rooms=rooms,
-                    dry_run=dry_run, log=log)
+                    pours=pours, dry_run=dry_run, log=log)
     if summary["applied"] and local_pcb is not None:
         summary["pulled"] = etch_daily.pull_project(stager, Path(project))
     return summary
