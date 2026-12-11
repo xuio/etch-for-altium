@@ -1867,15 +1867,104 @@ def _stage_input(stager: etch_daily.Stager, value: str, *, template_name: bool =
     return value
 
 
+LINKS_SCHEMA = "org.etch.design-links"
+
+
+def _load_links(path: str | Path) -> dict[str, dict]:
+    """``<board>.links.json`` from ``etch design compile`` (component address -> designator, footprint, pcblib)."""
+    document = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
+    if document.get("schema") != LINKS_SCHEMA or not isinstance(document.get("components"), dict):
+        raise ValueError(f"{path} is not an {LINKS_SCHEMA} file (etch design compile writes <board>.links.json)")
+    return document["components"]
+
+
+def _footprint_libraries(components: dict[str, dict], explicit: list[str] | None, beside: str | None) -> dict[str, str]:
+    """links.json ``pcblib`` name -> PcbLib path (local or host): ``--footprint-library`` by file stem, else
+    ``<name>.PcbLib`` beside ``beside`` (the --library SchLib of a sheet book)."""
+    given = {Path(value.replace("\\", "/")).stem.lower(): value for value in explicit or []}
+    resolved: dict[str, str] = {}
+    for name in sorted({str(row["pcblib"]) for row in components.values() if row.get("pcblib")}):
+        path = given.get(name.lower())
+        if path is None and beside:
+            if etch_daily.is_native_path(beside):
+                path = f"{beside.rsplit(chr(92), 1)[0]}\\{name}.PcbLib"
+            elif (Path(beside).expanduser().parent / f"{name}.PcbLib").is_file():
+                path = str(Path(beside).expanduser().resolve().parent / f"{name}.PcbLib")
+        if path is None:
+            raise ValueError(f"links name the footprint library {name}: give its PcbLib with --footprint-library <path>")
+        resolved[name] = path
+    return resolved
+
+
+def _book_pages(book: dict) -> list[tuple[str, str, list[str]]]:
+    """(page_key, doc_name, placed designators) per page of a sheet book (top page first)."""
+    def designators(objects) -> list[str]:
+        return sorted({str(row["designator"]) for row in objects or [] if isinstance(row, dict) and row.get("designator")})
+    top = book.get("project") or {}
+    pages = [(str(top.get("page_key")), str(top.get("doc_name")), designators(book.get("objects")))]
+    return pages + [(str(child.get("page_key")), str(child.get("doc_name")), designators(child.get("objects")))
+                    for child in book.get("children") or []]
+
+
+def _links_by_page(book_path: str, links_path: str, footprint_libraries: list[str] | None,
+                   library: str | None) -> list[tuple[str, str, list[dict]]]:
+    """(page_key, doc_name, schematic.component_links operations) per book page; refuses links the book does not place."""
+    if not Path(book_path).expanduser().is_file():
+        raise ValueError("etch sheets --links needs the book as a local file (it maps each link to its page)")
+    components = _load_links(links_path)
+    pages = _book_pages(json.loads(Path(book_path).expanduser().read_text(encoding="utf-8")))
+    placed = {designator for _, _, names in pages for designator in names}
+    missing = sorted({str(row.get("designator")) for row in components.values()} - placed)
+    if missing:
+        raise ValueError(f"links name components the book does not place: {', '.join(missing)} "
+                         "(compile the book and the links from the same design)")
+    libraries = _footprint_libraries(components, footprint_libraries, library)
+    by_designator = {str(row["designator"]): row for row in components.values() if row.get("pcblib")}
+    return [(key, doc, [{"designator": name, "footprint_library_path": libraries[str(by_designator[name]["pcblib"])]}
+                        for name in names if name in by_designator]) for key, doc, names in pages]
+
+
+def _apply_links(bridge: ManagedBridge, stager: etch_daily.Stager, pages: list[tuple[str, str, list[dict]]], *,
+                 directory: str, target_path: str, native_project: str) -> dict:
+    """schematic.component_links plan + apply per page (hash-bound), then accept the linked pages as the book baseline."""
+    rows: dict[str, dict] = {}
+    changed: list[str] = []
+    for key, doc, operations in pages:
+        if not operations:
+            continue
+        params = {"path": f"{directory}\\{doc}", "expected_sha256": stager.remote_sha256(f"{directory}\\{doc}"),
+                  "operations": operations}
+        planned = bridge.call("schematic.component_links.plan", params)
+        planned = planned.get("result", planned)
+        if not planned.get("operation_count"):
+            rows[key] = {"linked": len(operations), "status": "unchanged"}
+            continue
+        applied = bridge.call("schematic.component_links.apply", {**params, "expected_plan_hash": planned["plan_hash"]})
+        applied = applied.get("result", applied)
+        rows[key] = {"linked": int(applied.get("applied_count") or 0), "status": str(applied.get("status"))}
+        changed.append(key)
+    if changed:
+        # Links are etch's own edit: record them as the managed baseline so the next book plan is not PLAN_STALE.
+        bridge.call("schematic.sheet_book.accept", {"target_path": target_path, "project_path": native_project, "pages": changed})
+    return {"pages": rows, "accepted": changed}
+
+
 def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, project: str, target: str,
            library: str, library_hashes: str, template: str, apply: bool, log: Callable[[str], None],
-           allow_warnings: list[str] | None = None) -> dict:
+           allow_warnings: list[str] | None = None, links: str | None = None,
+           footprint_libraries: list[str] | None = None) -> dict:
     """Plan (and with ``apply`` apply) an sch-layout sheet book into a project, then pull changes back.
+
+    With ``links`` (``<board>.links.json`` from ``etch design compile``) an apply also writes each placed
+    component's footprint library link (schematic.component_links, per page, hash-bound) in the same run,
+    also when the book itself has no changes; the PcbLib is ``--footprint-library`` or ``<pcblib>.PcbLib``
+    beside ``library``.
 
     The server binds every page to its last applied native state: a sheet edited by hand
     since then comes back as a PLAN_STALE blocker, and nothing is applied (owner rule:
     hand edits are protected).
     """
+    link_pages = _links_by_page(book, links, footprint_libraries, library) if links else None
     native_project, directory, local_dir = _native_project(stager, project)
     native_book = _stage_input(stager, book)
     target_path = target if "\\" in target else f"{directory}\\{target}"
@@ -1913,8 +2002,17 @@ def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, proje
         summary["applied"] = True
         summary["netlist_match"] = (applied.get("post_harness_netlist") or {}).get("match")
         summary["compile_violations"] = (applied.get("post_harness_compile") or {}).get("violation_count")
-        if local_dir is not None:
-            summary["pulled"] = etch_daily.pull_project(stager, Path(project))
+    if link_pages is not None:
+        if apply and not summary["blockers"]:
+            link_pages = [(key, doc, [{**op, "footprint_library_path": _stage_input(stager, op["footprint_library_path"])}
+                                      for op in ops]) for key, doc, ops in link_pages]
+            summary["links"] = _apply_links(bridge, stager, link_pages, directory=directory, target_path=target_path,
+                                            native_project=native_project)
+        else:
+            summary["links"] = {"pages": {key: {"linked": len(ops), "status": "planned"} for key, _, ops in link_pages if ops},
+                                "accepted": []}
+    if local_dir is not None and (summary["applied"] or (summary.get("links") or {}).get("accepted")):
+        summary["pulled"] = etch_daily.pull_project(stager, Path(project))
     return summary
 
 
@@ -1927,6 +2025,9 @@ def format_sheets(summary: dict) -> list[str]:
     if summary["blockers"]:
         lines.append("  a sheet changed by hand since the last apply: keep the edit (update the generator inputs) "
                      "or restore the sheet, then re-run")
+    if summary.get("links"):
+        lines.append("footprint links: " + ", ".join(f"{page} {row['linked']} {row['status']}"
+                                                     for page, row in summary["links"]["pages"].items()))
     if summary.get("applied"):
         lines.append(f"applied: netlist match {summary.get('netlist_match')}, compile violations {summary.get('compile_violations')}")
         pulled = summary.get("pulled")
@@ -2406,15 +2507,51 @@ def _board_name(board: dict, *keys: str) -> None:
         raise ValueError(f"board.json {'.'.join(keys)} must be a plain file name in the project folder: {text!r}")
 
 
+BOARD_SETUP_SCHEMA = "org.etch.board-setup"
+
+
+def _board_from_setup(board_file: Path, setup: dict, footprint_libraries: list[str] | None) -> tuple[dict, list[str]]:
+    """The emitted ``<board>.board.json`` (org.etch.board-setup) + its siblings ``<board>.mcad.json`` (outline) and
+    ``<board>.links.json`` (PcbLibs) -> (owner board.json form, PcbLib paths to add as project members)."""
+    stem = board_file.name[: -len(".board.json")] if board_file.name.endswith(".board.json") else board_file.stem
+    mcad_file = board_file.with_name(f"{stem}.mcad.json")
+    if not mcad_file.is_file():
+        raise ValueError(f"{mcad_file.name} not found beside {board_file.name}: the PcbDoc outline comes from it "
+                         "(etch design compile writes it when the header declares an outline)")
+    segments = (json.loads(mcad_file.read_text(encoding="utf-8")).get("board") or {}).get("outline") or []
+    if any(row.get("type") != "line" for row in segments):
+        raise ValueError(f"{mcad_file.name}: only line outlines initialize a PcbDoc (arcs: etch mcad import after)")
+    pcb = {"file": str(setup.get("pcb") or f"{stem}.PcbDoc"), "outline_mm": [list(row["start"]) for row in segments]}
+    links_file = board_file.with_name(f"{stem}.links.json")
+    libraries = list(_footprint_libraries(_load_links(links_file), footprint_libraries, None).values()) \
+        if links_file.is_file() else []
+    return {"pcb": pcb, "status": setup.get("status")}, libraries
+
+
 def project_complete(bridge: ManagedBridge, stager: etch_daily.Stager, board_file: Path, *,
-                     pcb_template: str | None, outjob_template: str | None, log: Callable[[str], None]) -> dict:
+                     pcb_template: str | None, outjob_template: str | None, log: Callable[[str], None],
+                     prjpcb: str | None = None, footprint_libraries: list[str] | None = None) -> dict:
     """Add the PcbDoc, OutJob and project parameters a sheet-book-created board project lacks.
 
-    Reads altium/<board>/board.json (provisional owner data). Steps whose output already
+    Reads altium/<board>/board.json (provisional owner data), or the ``<board>.board.json`` that
+    ``etch design compile`` emits (org.etch.board-setup) with ``prjpcb`` naming the project (local or host):
+    the outline comes from ``<board>.mcad.json`` (etch closes it) and the PcbLibs of ``<board>.links.json``
+    (``footprint_libraries``) become project members. Steps whose output already
     exists are skipped, so re-running after a partial failure is safe; an existing PcbDoc
     is never re-initialized.
     """
     board = json.loads(board_file.read_text(encoding="utf-8"))
+    if board.get("schema") == BOARD_SETUP_SCHEMA:
+        if not prjpcb:
+            raise ValueError(f"{board_file.name} is the emitted board setup ({BOARD_SETUP_SCHEMA}): "
+                             "name the project with --prjpcb <.PrjPcb>")
+        board, libraries = _board_from_setup(board_file, board, footprint_libraries)
+        _board_name(board, "pcb", "file")
+        native_project, directory, local_dir = _native_project(stager, prjpcb)
+        return _complete_staged(bridge, stager, board, native_project=native_project, directory=directory,
+                                pull=Path(prjpcb) if local_dir is not None else None, pcb_template=pcb_template,
+                                outjob_template=outjob_template,
+                                libraries=[_stage_input(stager, path) for path in libraries])
     if board.get("kind") == "multiboard":
         raise ValueError("etch project complete does not handle multi-board projects "
                          "(see altium/system/board.json 'blocked'); use the multiboard.* actions instead")
@@ -2426,7 +2563,14 @@ def project_complete(bridge: ManagedBridge, stager: etch_daily.Stager, board_fil
         raise ValueError(f"{project} does not exist yet: a board project is created by its first sheet book "
                          "(etch sheets apply), then completed")
     staged = etch_daily.stage_project(stager, project)
-    directory = staged["directory"]
+    return _complete_staged(bridge, stager, board, native_project=staged["project"], directory=staged["directory"],
+                            pull=project, pcb_template=pcb_template, outjob_template=outjob_template, libraries=[])
+
+
+def _complete_staged(bridge: ManagedBridge, stager: etch_daily.Stager, board: dict, *, native_project: str,
+                     directory: str, pull: Path | None, pcb_template: str | None, outjob_template: str | None,
+                     libraries: list[str]) -> dict:
+    staged = {"project": native_project, "directory": directory}
     steps: list[str] = []
     to_add: list[str] = []
     pcb = board.get("pcb") or {}
@@ -2454,6 +2598,7 @@ def project_complete(bridge: ManagedBridge, stager: etch_daily.Stager, board_fil
             to_add.append(outjob_native)
         else:
             steps.append(f"OutJob skipped: template {template} not found")
+    to_add.extend(libraries)
     project_sha = stager.remote_sha256(staged["project"])
     if to_add:
         added = bridge.call("project.documents.add", {"project_path": staged["project"], "paths": to_add,
@@ -2473,8 +2618,10 @@ def project_complete(bridge: ManagedBridge, stager: etch_daily.Stager, board_fil
         bridge.call("schematic.sheet_book.accept", {"target_path": book_target, "project_path": staged["project"],
                                                    "project": True})
         steps.append("book state accepted the completed project file")
-    pulled = etch_daily.pull_project(stager, project)
-    return {"project": staged["project"], "status": board.get("status"), "steps": steps, "pulled": pulled}
+    result = {"project": staged["project"], "status": board.get("status"), "steps": steps}
+    if pull is not None:
+        result["pulled"] = etch_daily.pull_project(stager, pull)
+    return result
 
 
 # --------------------------------------------------------------------------- PLAN_STALE resolution

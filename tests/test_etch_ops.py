@@ -955,3 +955,128 @@ def test_sheets_still_sends_a_plain_template_name_to_the_host_template_root(tmp_
                     library="C:\\l\\x.SchLib", library_hashes="C:\\l\\h.json", template="blank.SchDoc",
                     apply=False, log=lambda line: None)
     assert bridge.calls[0][1]["template_path"] == "blank.SchDoc"
+
+
+# --------------------------------------------------------------------------- DESIGN-EMIT2: compile -> live flow
+
+class HashStage:
+    """Host hashes by path; no staging (host paths only)."""
+    settings = None
+
+    def __init__(self, hashes):
+        self.hashes = hashes
+
+    def remote_sha256(self, native):
+        return self.hashes.get(native)
+
+
+def _emitted_book(tmp_path):
+    book = tmp_path / "Bench.book.json"
+    book.write_text(json.dumps({
+        "project": {"doc_name": "TOP.SchDoc", "page_key": "TOP", "project_ref": "Bench"},
+        "objects": [{"kind": "symbol", "id": "c1", "designator": "C1", "lib_ref": "CAP"}, {"kind": "wire"}],
+        "children": [{"page_key": "MCU", "doc_name": "MCU.SchDoc",
+                      "objects": [{"kind": "symbol", "id": "u1", "designator": "U1", "lib_ref": "MCU"},
+                                  {"kind": "symbol", "id": "r1", "designator": "R1", "lib_ref": "RES"}]}]}))
+    links = tmp_path / "Bench.links.json"
+    links.write_text(json.dumps({"schema": "org.etch.design-links", "version": "1.0.0", "board": "Bench", "components": {
+        "c1": {"designator": "C1", "footprint": "CAPC1005X55N", "pcblib": "BenchFootprints", "schlib": "Bench", "symbol": "CAP"},
+        "r1": {"designator": "R1", "footprint": "RESC1005X40N", "pcblib": "BenchFootprints", "schlib": "Bench", "symbol": "RES"},
+        "u1": {"designator": "U1", "footprint": "QFN", "pcblib": "BenchFootprints", "schlib": "Bench", "symbol": "MCU"}}}))
+    return book, links
+
+
+def test_sheets_apply_with_links_writes_footprint_links_per_page_and_accepts_them(tmp_path, monkeypatch):
+    book, links = _emitted_book(tmp_path)
+    monkeypatch.setattr(etch_ops, "_stage_input", lambda stager, value, **kw: value if "\\" in value else "C:\\in\\" + Path(value).name)
+    plans = {"C:\\w\\p\\TOP.SchDoc": 1, "C:\\w\\p\\MCU.SchDoc": 2}
+    bridge = RecordingBridge({
+        "schematic.sheet_book.plan": {"plan_hash": "sha256:p", "empty": True, "plan": {"operations": [], "blockers": []}},
+        "schematic.component_links.plan": lambda p: {"plan_hash": "lp-" + p["path"][-10:], "operation_count": plans[p["path"]]},
+        "schematic.component_links.apply": lambda p: {"status": "applied", "applied_count": plans[p["path"]]},
+        "schematic.sheet_book.accept": {"accepted": [{"page_key": "TOP"}, {"page_key": "MCU"}]}})
+    stage = HashStage({"C:\\w\\p\\TOP.SchDoc": "a" * 64, "C:\\w\\p\\MCU.SchDoc": "b" * 64})
+    summary = etch_ops.sheets(bridge, stage, str(book), project="C:\\w\\p\\Bench.PrjPcb", target="TOP.SchDoc",
+                              library="C:\\l\\Bench.SchLib", library_hashes="C:\\l\\h.json", template="C:\\l\\t.SchDoc",
+                              apply=True, log=lambda line: None, links=str(links))
+    actions = [call[0] for call in bridge.calls]
+    # the book plan is empty (already applied): the links still apply, in the same job, without a glue step
+    assert actions == ["schematic.sheet_book.plan", "schematic.component_links.plan", "schematic.component_links.apply",
+                       "schematic.component_links.plan", "schematic.component_links.apply", "schematic.sheet_book.accept"]
+    pcblib = "C:\\l\\BenchFootprints.PcbLib"                    # beside --library unless --footprint-library names it
+    top_plan, mcu_plan = bridge.calls[1][1], bridge.calls[3][1]
+    assert top_plan == {"path": "C:\\w\\p\\TOP.SchDoc", "expected_sha256": "a" * 64,
+                        "operations": [{"designator": "C1", "footprint_library_path": pcblib}]}
+    assert [op["designator"] for op in mcu_plan["operations"]] == ["R1", "U1"]
+    assert bridge.calls[2][1] == {**top_plan, "expected_plan_hash": "lp-TOP.SchDoc"}
+    # links-only edits become the managed baseline, so the next plan is not PLAN_STALE
+    assert bridge.calls[5][1] == {"target_path": "C:\\w\\p\\TOP.SchDoc", "project_path": "C:\\w\\p\\Bench.PrjPcb", "pages": ["TOP", "MCU"]}
+    assert summary["links"]["pages"] == {"TOP": {"linked": 1, "status": "applied"}, "MCU": {"linked": 2, "status": "applied"}}
+    assert any(line.startswith("footprint links: ") for line in etch_ops.format_sheets(summary))
+
+
+def test_sheets_links_skip_linked_pages_and_honour_an_explicit_footprint_library(tmp_path, monkeypatch):
+    book, links = _emitted_book(tmp_path)
+    monkeypatch.setattr(etch_ops, "_stage_input", lambda stager, value, **kw: value if "\\" in value else "C:\\in\\" + Path(value).name)
+    bridge = RecordingBridge({
+        "schematic.sheet_book.plan": {"plan_hash": "sha256:p", "empty": True, "plan": {"operations": [], "blockers": []}},
+        "schematic.component_links.plan": {"plan_hash": "x", "operation_count": 0}})
+    stage = HashStage({"C:\\w\\p\\TOP.SchDoc": "a" * 64, "C:\\w\\p\\MCU.SchDoc": "b" * 64})
+    summary = etch_ops.sheets(bridge, stage, str(book), project="C:\\w\\p\\Bench.PrjPcb", target="TOP.SchDoc",
+                              library="C:\\l\\Bench.SchLib", library_hashes="C:\\l\\h.json", template="C:\\l\\t.SchDoc",
+                              apply=True, log=lambda line: None, links=str(links),
+                              footprint_libraries=["C:\\f\\BenchFootprints.PcbLib"])
+    assert [call[0] for call in bridge.calls] == ["schematic.sheet_book.plan"] + ["schematic.component_links.plan"] * 2
+    assert bridge.calls[1][1]["operations"][0]["footprint_library_path"] == "C:\\f\\BenchFootprints.PcbLib"
+    assert summary["links"]["pages"]["TOP"] == {"linked": 1, "status": "unchanged"}
+
+
+def test_sheets_links_refuse_a_link_the_book_does_not_place_before_any_host_call(tmp_path, monkeypatch):
+    book, links = _emitted_book(tmp_path)
+    data = json.loads(links.read_text())
+    data["components"]["x9"] = {"designator": "X9", "pcblib": "BenchFootprints"}
+    links.write_text(json.dumps(data))
+    monkeypatch.setattr(etch_ops, "_stage_input", lambda stager, value, **kw: value if "\\" in value else "C:\\in\\" + Path(value).name)
+    bridge = RecordingBridge({})
+    with pytest.raises(ValueError, match="X9"):
+        etch_ops.sheets(bridge, HashStage({}), str(book), project="C:\\w\\p\\Bench.PrjPcb", target="TOP.SchDoc",
+                        library="C:\\l\\Bench.SchLib", library_hashes="C:\\l\\h.json", template="C:\\l\\t.SchDoc",
+                        apply=True, log=lambda line: None, links=str(links))
+    assert bridge.calls == []
+
+
+def _emitted_board(tmp_path):
+    (tmp_path / "Bench.board.json").write_text(json.dumps({"schema": "org.etch.board-setup", "version": "1.0.0",
+                                                           "pcb": "Bench.PcbDoc", "rules": [], "classes": []}))
+    (tmp_path / "Bench.mcad.json").write_text(json.dumps({"schema": "org.etch.mcad-exchange", "units": "mm", "board": {"outline": [
+        {"type": "line", "start": [0.0, 0.0]}, {"type": "line", "start": [40.0, 0.0]},
+        {"type": "line", "start": [40.0, 30.0]}, {"type": "line", "start": [0.0, 30.0]}]}, "holes": []}))
+    _emitted_book(tmp_path)
+    return tmp_path / "Bench.board.json"
+
+
+def test_project_complete_takes_the_emitted_board_json_and_adds_pcbdoc_and_pcblib(tmp_path):
+    board = _emitted_board(tmp_path)
+    bridge = RecordingBridge({"pcb.initialize": {}, "schematic.sheet_book.accept": {},
+                              "project.documents.add": {"status": "added", "added": ["C:\\w\\p\\Bench.PcbDoc"], "output_project_sha256": "p2"}})
+    stage = HashStage({"C:\\w\\p\\Bench.PrjPcb": "p1", "C:\\w\\p\\Top.SchDoc.etch-book-state.json": "s"})
+    result = etch_ops.project_complete(bridge, stage, board, pcb_template=None, outjob_template=None, log=lambda line: None,
+                                       prjpcb="C:\\w\\p\\Bench.PrjPcb", footprint_libraries=["C:\\l\\BenchFootprints.PcbLib"])
+    assert [call[0] for call in bridge.calls] == ["pcb.initialize", "project.documents.add", "schematic.sheet_book.accept"]
+    # the first vertex is repeated by etch (pcb.initialize needs a closed outline), mm -> nm
+    assert bridge.calls[0][1] == {"output_path": "C:\\w\\p\\Bench.PcbDoc", "vertices_nm": [
+        [0, 0], [40_000_000, 0], [40_000_000, 30_000_000], [0, 30_000_000], [0, 0]]}
+    assert bridge.calls[1][1] == {"project_path": "C:\\w\\p\\Bench.PrjPcb", "expected_project_sha256": "p1",
+                                  "paths": ["C:\\w\\p\\Bench.PcbDoc", "C:\\l\\BenchFootprints.PcbLib"]}
+    assert result["project"] == "C:\\w\\p\\Bench.PrjPcb" and "pulled" not in result
+
+
+def test_project_complete_emitted_board_needs_the_project_and_the_footprint_library(tmp_path):
+    board = _emitted_board(tmp_path)
+    bridge = RecordingBridge({})
+    with pytest.raises(ValueError, match="--prjpcb"):
+        etch_ops.project_complete(bridge, HashStage({}), board, pcb_template=None, outjob_template=None, log=lambda line: None)
+    with pytest.raises(ValueError, match="BenchFootprints.*--footprint-library"):
+        etch_ops.project_complete(bridge, HashStage({}), board, pcb_template=None, outjob_template=None, log=lambda line: None,
+                                  prjpcb="C:\\w\\p\\Bench.PrjPcb")
+    assert bridge.calls == []

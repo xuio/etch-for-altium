@@ -1588,6 +1588,11 @@ which always share one version number.
 
 ### Added
 
+- `etch sheets apply BOOK --links <board>.links.json [--footprint-library PCBLIB]` writes the compiled footprint
+  library links per page (schematic.component_links plan + apply, hash-bound) in the same run, also when the book has
+  no changes, and accepts the linked pages as the book baseline; `etch project complete <board>.board.json --prjpcb
+  PRJPCB [--footprint-library PCBLIB]` takes the emitted board setup, initializes the PcbDoc from `<board>.mcad.json`
+  (etch closes the outline) and adds the PcbDoc plus the links' PcbLibs as project members (DESIGN-EMIT2).
 - Copper apply (phase 2 of the copper desired state): `etch apply-copper` / MCP `etch_apply_copper`
   write an applicable copper plan to a candidate (canary or daily work root) PcbDoc through the new native
   action `design.pcb.copper.apply`. The plan hash must match the plan, the desired and last-applied bundles
