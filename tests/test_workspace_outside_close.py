@@ -117,3 +117,16 @@ def test_receipt_advisory_leases_write_receipt_paths():
     assert '{ "path", value.State.Path }' not in source
     assert '{ "path", OutsideProjectHandle.ReceiptPath(value.State.Path, null, ReceiptSalt) }' in source
     assert "RandomNumberGenerator.GetBytes(32)" in source
+
+
+def test_close_by_handle_is_documented_as_outside_the_work_root_only():
+    """BATCH-FIX9 (B): project_handle closes only a project outside the work root; a project inside it has no handle
+    and is closed by its path. Docs and the PROJECT_HANDLE_NOT_FOUND hint say so."""
+    workspace = (ROOT / "native/managed-plugin/src/Etch.Plugin/WorkspaceActions.cs").read_text(encoding="utf-8")
+    hint = workspace[workspace.index('"PROJECT_HANDLE_NOT_FOUND"'):]
+    hint = hint[:hint.index("\n")]
+    assert "inside the work root" in hint and "project (its path)" in hint
+    api = (ROOT / "docs/MANAGED-API.md").read_text(encoding="utf-8")
+    entry = api[api.index("- `workspace.close_project`: closes"):]
+    entry = entry[:entry.index("\n- ")]
+    assert "only for a project outside the work root" in " ".join(entry.split())

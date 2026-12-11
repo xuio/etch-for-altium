@@ -392,6 +392,18 @@ def test_convert_explode_polygon_uses_the_sdk_tobjectid_name() -> None:
     assert '"explode-polygon" => "ePolyObject"' in core and 'or "ePolyObject" ? GroupChildren(' in CONVERT
 
 
+def test_no_plugin_source_names_the_nonexistent_tobjectid_epolygonobject() -> None:
+    # BATCH-FIX8D: ObjectRecords.cs compared AltiumEnum.NameOf(TObjectId) with "ePolygonObject"; the surface probe
+    # then hid every ObjectRecords emitter (pcb.query, design.show, altium.selection.get) on par6. Scan all sources.
+    src = ROOT / "native/managed-plugin/src"
+    files = [p for p in src.rglob("*.cs") if not {"bin", "obj"} & set(p.relative_to(src).parts)]
+    assert len(files) > 50
+    hits = [str(p.relative_to(src)) for p in files if "ePolygonObject" in p.read_text(encoding="utf-8")]
+    assert hits == []
+    records = (src / "Etch.Plugin/ObjectRecords.cs").read_text(encoding="utf-8")
+    assert 'objectKind == "ePolyObject" ? ((PCB.IPCB_Polygon)primitive).GetState_Name()' in records
+
+
 def test_convert_explode_removes_the_group_only_if_free_primitives_left_it() -> None:
     # Live par2 (job 49aad1a4): FreePrimitives then an unconditional RemovePCBObject of the component raised
     # "Dead primitive is found in the connectivity graph". The group goes only if it is still on the board.

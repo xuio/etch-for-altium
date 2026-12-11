@@ -26,9 +26,9 @@ def test_refusal_reasons():
 
 
 def test_restore_allowlist():
-    actions = ["pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement", "pcb.inspect",
-               "schematic.inspect", "multiboard.inspect", None]
-    assert check(*({"kind": "restore_allowed", "action": a} for a in actions)) == [True, True, True, False, False, False, False]
+    actions = ["pcb.connectivity.inspect", "pcb.drc", "pcb.components.validate_placement", "pcb.routing.context",
+               "pcb.routing.quality", "pcb.inspect", "schematic.inspect", "multiboard.inspect", None]
+    assert check(*({"kind": "restore_allowed", "action": a} for a in actions)) == [True] * 5 + [False] * 4
 
 
 def test_restored_paths_merge_guard_and_job_restores_once():

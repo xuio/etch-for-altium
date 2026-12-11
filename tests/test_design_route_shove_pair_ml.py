@@ -116,3 +116,14 @@ def test_two_leg_pair_closed_in_names_blocker_not_own_vias():
     assert "pair P" in rec["reason"] and "blocked by N3" in rec["reason"], rec["reason"]
     assert "turns back on itself" not in rec["reason"], rec["reason"]
     assert rec["displaced"] == []
+
+
+def test_pair_refusal_names_only_the_push_side_blocker():
+    """BATCH-FIX8 (A): a blocked pair refusal names exactly one blocker, the push-side one; solve_leg's own
+    "blocked by" text (board outline, straight-leg hit) is dropped."""
+    ctx = _ml_ctx([("KA", 7, 5.45, 13, 10)], [("E.1", "N3", 3, 3.9, 0.3, 0.3)])
+    ir = _run(ctx, fixed=True, pairs=[DiffPair("P", "N2", "N2N")])
+    reason = ir["shove"][0]["reason"]
+    assert reason.count("blocked by") == 1, reason
+    assert "blocked by N3" in reason, reason
+    assert "board outline" not in reason and "straight leg hits" not in reason, reason

@@ -2026,13 +2026,21 @@ internal static class SchematicActions
     {
         if (parameters.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "INVALID_PARAMS", "schematic plan/apply requires an object.");
-        JsonFields.Only(parameters, "schematic plan/apply params", "path", "expected_sha256", "operations", "allow_delete", "compare");
+        JsonFields.Only(parameters, "schematic plan/apply params", "path", "expected_sha256", "operations", "allow_delete", "compare", "if_hash");
         var path = ServerConfig.Load().RequireAllowedPath(RequiredString(parameters, "path"));
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
         if (!path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "SCHEMATIC_KIND_NOT_PROMOTED", path);
-        var expected = RequiredString(parameters, "expected_sha256");
+        // HINTS-1: if_hash (the canonical name the other apply actions take) or expected_sha256; both = the same hash.
+        var expectedSha = JsonFields.String(parameters, "expected_sha256");
+        var ifHash = JsonFields.String(parameters, "if_hash");
+        if (string.IsNullOrWhiteSpace(expectedSha) && string.IsNullOrWhiteSpace(ifHash))
+            throw new ApiException(400, "FIELD_REQUIRED", "if_hash (or expected_sha256): the SchDoc sha256");
+        if (!string.IsNullOrWhiteSpace(expectedSha) && !string.IsNullOrWhiteSpace(ifHash)
+            && !FileSha256.Matches(expectedSha.Trim(), ifHash.Trim()))
+            throw new ApiException(400, "INVALID_PARAMS", "if_hash and expected_sha256 differ; pass one of them.");
+        var expected = (string.IsNullOrWhiteSpace(ifHash) ? expectedSha! : ifHash).Trim();
         var operationsValue = RequiredArray(parameters, "operations");
         if (operationsValue.Length == 0)
             throw new ApiException(400, "OPERATIONS_REQUIRED", "operations must be non-empty.");

@@ -9,6 +9,9 @@ which always share one version number.
 - Read-only success replies name a cleared refresh-only modified flag: top-level `read_only_restored` lists the
   documents whose flag the read-only guard (or the job-level restore) cleared with file hash and design fingerprint
   unchanged; absent when nothing was cleared (BATCH-FIX10).
+- Copper check fix hints (HINTS-1, H182): every violation row of `etch copper check` / `etch_copper_check` (top
+  rows and `--out` rows) carries `hint`, one short fix naming the edit and its number (`widen X to >= 0.2 mm`,
+  `move B by >= 0.0766 mm from A`; deficits rounded up to 0.1 um). Passing pair rows carry none.
 - Placement what-if (ROUTE-FEAS2, advisory, offline): `design.feasibility.placement_whatif` and `etch copper whatif`
   score model-proposed part moves / rotations by ratsnest length and crossings (`ROUTE_WHATIF_GAIN` / `_LOSS` /
   `_NEUTRAL`, pad overlaps `ROUTE_WHATIF_OVERLAP`), give a best-of-4 rotation hint (never applied) and a congestion
@@ -27,6 +30,24 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- `pcb.routing.quality` no longer fails READ_ONLY_INSPECTION_MUTATED_FILE on an unmodified board: its connectivity
+  refresh only sets Altium's modified flag, which the read-only guard now clears (file hash unchanged) (BATCH-FIX10).
+- Object records (BATCH-FIX8D): the polygon `name` lookup compared with `ePolygonObject`, which AD26's
+  `PCB.TObjectId` does not have (`ePolyObject`); the surface probe then refused `pcb.query`, `design.show` and
+  `altium.selection.get` (`enum-member-missing`). A guard test now scans every plugin source for the wrong name.
+- Route DSL pair shove (BATCH-FIX8): a blocked pair refusal names exactly one blocker, the push-side one
+  (`blocked by N3 track 0`); the resolver's own `blocked by` text (board outline, straight-leg hit) is dropped.
+- `pcb.query` records (BATCH-FIX8): polygons, regions and rooms carry Altium's own object name as `name`
+  (`org.etch.object-record` 1.3.0); the name is not in the fingerprint, so 1.2.0 locators still resolve.
+- `pcb.routing.context` no longer fails `READ_ONLY_INSPECTION_MUTATED_FILE` on a freshly opened PcbDoc: its in-memory
+  connectivity refresh (`ConnectivelyValidateNets`) sets Altium's modified flag, and the action now joins the read
+  actions whose flag is cleared when the file hash and design fingerprint are unchanged. When the guard cannot clear
+  a flag, its error evidence names why (`modified_flag_restore_refused`).
+- One not-found code for the copper check (HINTS-1): a missing copper, context or rules file is `PATH_NOT_FOUND` on
+  MCP too (was `COPPER_CHECK_INPUT_NOT_FOUND`, now removed), the same code the CLI input pre-check gives.
+- `schematic.apply` / `schematic.plan` (and `harness.apply`, same parser) accept `if_hash` like the other apply actions (HINTS-1): `if_hash` or
+  `expected_sha256` (one is required; both must name the same hash, else `INVALID_PARAMS`); the IR route
+  (`ETCH_SCHEMATIC_IR=1`) checks either name against the observed sheet (`SCHDOC_HASH_STALE`).
 - `copper.check` judges each track/arc by the highest-priority Width rule whose scope matches it, like native
   DRC: a segment crossing an `InRegion` rule's edge is judged by that rule alone, no longer also by the next
   matching rule (a 0.25 mm supply leg legal under a priority-1 region rule was reported against a broader
@@ -107,6 +128,8 @@ which always share one version number.
   argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.
 
 ### Docs
+- `workspace.close_project`: `project_handle` applies only for a project outside the work root; a project inside it
+  has no handle and is closed by `project` (its path). The `PROJECT_HANDLE_NOT_FOUND` hint says so.
 - One reply size rule (CLI-REFERENCE "Large replies"): a reply spills when its compact UTF-8 JSON is over 32 KiB on
   every path; the CLI prints indented JSON, so an inline print can be about 1.5x the cap.
 - `copper check --rules` refuses `--clearance`/`--hole-gap`/`--mask-sliver`; `pcb.routing.context` needs `area_mm`

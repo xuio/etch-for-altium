@@ -531,7 +531,10 @@ widen what a request may do.
 - `workspace.close_project`: closes an explicit project (`project`, like
   `workspace.open_project` and the `project.*` actions; `project_path` stays a
   deprecated alias; or `project_handle` from `workspace.inspect`; neither is
-  `PROJECT_PATH_REQUIRED`) through the typed
+  `PROJECT_PATH_REQUIRED`; `project_handle` applies only for a project outside the
+  work root: `workspace.inspect` lists no handle for a project inside it, which
+  is closed by `project`, its path, and an unknown handle is
+  `PROJECT_HANDLE_NOT_FOUND`) through the typed
   workspace API after its documents are closed and verifies that it disappeared
   from the native project inventory. Repeated project canaries use it to avoid
   retaining a new project object graph after every test run.
@@ -4834,12 +4837,12 @@ PCB footprints: without an open, compiled project a schematic selection reports
 
 The read actions of C6 (`pcb.query`, `sch.query`, `altium.selection.get`, `design.show`
 targets, `pcb.geometry.distance` locators) return one record format, built only by
-`ObjectRecords` (schema `org.etch.object-record` 1.2.0): `document` (`pcb`/`sch`),
+`ObjectRecords` (schema `org.etch.object-record` 1.3.0): `document` (`pcb`/`sch`),
 `kind` (lower-case, hyphenated: `component`, `pad`, `track`, `board-cutout`, `board-region` (the board's own planning region / outline-sized phantom, never a cutout), `room`,
 `pin`, `net-label`, …), native `object_id`, `unique_id`, `designator` (a component's
 own source designator), `physical_designator` (1.1.0, PCB components only: the annotated
 Name text, e.g. `R1_CH1` in a multi-channel design; not in the fingerprint), `owner` `{kind, designator, unique_id, physical_designator}` for children (`designator` is the owner's source designator, the same on every channel; `physical_designator` (1.2.0, PCB only) is its annotated Name text), `pad` (pad or pin number),
-`net`, `layer` (PCB), `bounds_mm` `[x1,y1,x2,y2]` (null when an object has no bounds,
+`net`, `layer` (PCB), `name` (1.3.0, PCB polygons, regions and rooms: Altium's own object name, null when unnamed; not in the fingerprint), `bounds_mm` `[x1,y1,x2,y2]` (null when an object has no bounds,
 never zeros), `mapping` (schematic only) and `unavailable_fields`. The `locator`
 `{document_path, document_sha256, identity, unique_id, guid, dimension_guid,
 fingerprint_sha256}` says how a later action finds the object again: `unique_id` for all
