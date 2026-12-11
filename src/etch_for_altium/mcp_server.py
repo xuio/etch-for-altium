@@ -104,7 +104,7 @@ DAILY_TOOLS = [
          "target": {"description": "Top sheet name or host path (default Top.SchDoc)"},
          "library": {"description": "Published SchLib the book binds to"},
          "library_hashes": {"description": "Library publication record the book binds to"},
-         "template": {"description": "Trusted SchDoc template for new sheets"},
+         "template": {"description": "Blank SchDoc for new sheets (default: Altium creates them)"},
          "apply": {"type": "boolean"},
          "mode": {"type": "string", "enum": ["plan", "apply", "keep", "restore"],
                   "description": "keep: accept hand edits on `pages` as the new baseline; restore: put the last applied version back (book/library/template not needed)"},
@@ -1139,13 +1139,13 @@ def _daily_sheets(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
         value = handler(bridge, _stager(bridge, log), pages, project=arguments["project"],
                         target=arguments.get("target") or "Top.SchDoc")
         return {**value, "exit_code": 0}
-    for key in ("book", "library", "library_hashes", "template"):
+    for key in ("book", "library", "library_hashes"):
         if not arguments.get(key):
             raise etch_daily.InputError("ARGUMENT_REQUIRED", f"{mode} needs {key}")
     arguments = {**arguments, "apply": mode == "apply"}
     summary = etch_ops.sheets(bridge, _stager(bridge, log), arguments["book"], project=arguments["project"],
                               target=arguments.get("target") or "Top.SchDoc", library=arguments["library"],
-                              library_hashes=arguments["library_hashes"], template=arguments["template"],
+                              library_hashes=arguments["library_hashes"], template=arguments.get("template"),
                               apply=bool(arguments.get("apply")), log=log)
     return {**summary, "exit_code": 3 if summary["blockers"] else 0}
 

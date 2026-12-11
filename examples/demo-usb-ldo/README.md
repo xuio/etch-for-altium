@@ -60,7 +60,7 @@ etch apply EtchDemoFootprints.PcbLib examples/demo-usb-ldo/EtchDemoFootprints.de
 the I2C temperature sensor) that uses the symbols above. Regenerate it with
 `python3 scripts/generate_demo_book.py examples/demo-usb-ldo/EtchDemo.book.json <schlib content hash>` and draw it with
 `etch sheets apply EtchDemo.book.json --project <new empty project dir>\EtchDemoUsbLdo.PrjPcb --target Power.SchDoc
---library <EtchDemo.SchLib> --library-hashes <hashes.json> --template <a scaffolded Power.SchDoc> --json`.
+--library <EtchDemo.SchLib> --library-hashes <hashes.json> --json` (no template needed: Altium creates the pages).
 Status: the netlist matches and both sheets pass `etch lint` (A4, filled title blocks, left-to-right flow, supply
 ports up, ground ports down, decouplers at their pins). Wire ends at pins are computed from this library, so the
 book follows the symbol geometry. Every symbol links its footprint, so the book has no provisional entries; SCL
