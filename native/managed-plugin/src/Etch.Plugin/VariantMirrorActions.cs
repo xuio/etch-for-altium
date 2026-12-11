@@ -22,6 +22,8 @@ internal static class VariantMirrorActions
         var output = config.RequireAllowedPath(Required(parameters, "output_directory"));
         if (File.Exists(output))
             throw new ApiException(400, "BUNDLE_OUTPUT_NOT_DIRECTORY", output);
+        if (MirrorBundleTarget.Check(output, path, "project-variants") is { } unsafeTarget)
+            throw new ApiException(409, "BUNDLE_OUTPUT_UNSAFE", "Refused output_directory: " + unsafeTarget.Hint, MirrorBundleTarget.Details(unsafeTarget));
         var policyHash = JsonFields.String(parameters, "policy_hash") ?? VariantMirrorCodec.DefaultPolicyHash;
         var nativeHash = "sha256:" + Hash(path);
         var manifestPath = Path.Combine(output, "manifest.json");

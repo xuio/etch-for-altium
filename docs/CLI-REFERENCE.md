@@ -381,7 +381,9 @@ Project snapshot v1.1 remains compatible for existing callers.
   those compact bytes. The CLI prints indented JSON, so an inline print can be about 1.5x the cap (a 47.8 KB print
   is a reply under 32 KiB compact); re-encode it compactly to compare it with a `result_file` sha256.
 - **Usage notes.** `etch pull` of a host path needs `--bundle` with a host path (a Mac or local folder is refused
-  with `PATH_NOT_ALLOWED`; missing `--bundle` is `BUNDLE_REQUIRED`). In `etch board pull`'s board-setup.json a Width
+  with `PATH_NOT_ALLOWED`; missing `--bundle` is `BUNDLE_REQUIRED`). A pull replaces the `--bundle` folder, so it
+  refuses with `BUNDLE_OUTPUT_UNSAFE` (nothing moved or deleted) a folder that is or contains the source document's
+  folder, or a non-empty folder that is not an earlier bundle of the same kind: give every pull its own new folder. In `etch board pull`'s board-setup.json a Width
   rule's limits are `min`, `preferred` and `max` (lengths, the `min_nm`/`preferred_nm`/`max_nm` writer params) with
   per-layer values under `layers`; there are no `min_width`/`preferred_width` keys. `etch ipc`'s observed.json is
   taken before the pad-shape pass (pads still read rounded); a second `etch pull` of the PcbLib gives the final pads.
