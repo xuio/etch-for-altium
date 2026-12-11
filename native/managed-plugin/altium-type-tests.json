@@ -396,9 +396,9 @@
       "count": 1,
       "category": "single-kind-source"
     },
-    "Etch.Plugin/PcbStackTopology.cs|is|PCB.IPCB_LayerObject": {
-      "count": 1,
-      "category": "single-kind-source"
+    "Etch.Plugin/PcbStackTopology.cs|is|PCB.IPCB_Via": {
+      "count": 2,
+      "category": "id-checked"
     },
     "Etch.Plugin/PcbStackupActions.cs|as|PCB.IPCB_ElectricalLayer": {
       "count": 1,
