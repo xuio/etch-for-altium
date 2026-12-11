@@ -12,7 +12,7 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "foreground_lock", "amplitude_text");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "foreground_lock", "amplitude_text", "miter_ratio", "amplitude_increment_nm", "clip_to_target");
         if (JsonFields.String(parameters, "route", "union") == "scan")
             return Scan(client, parameters);
         if (JsonFields.String(parameters, "route", "union") == "click")
@@ -181,6 +181,29 @@ internal static class TuneProbe
                         }
                         return null;
                     });
+                    // TUNE-RE11 D2/D3 (owner H222 docs prerequisites): Miter (MitterRadiusRatio), amplitude step, Clip to Target.
+                    if (parameters.TryGetProperty("miter_ratio", out _) || parameters.TryGetProperty("amplitude_increment_nm", out _) || parameters.TryGetProperty("clip_to_target", out _))
+                        Step("D2D3 extras", () =>
+                        {
+                            var st = acc.GetState_Settings() ?? throw new InvalidOperationException("no settings");
+                            if (parameters.TryGetProperty("miter_ratio", out var m))
+                            {
+                                st.SetState_MitterRadiusRatio(m.GetDouble());
+                            }
+                            if (parameters.TryGetProperty("amplitude_increment_nm", out var ai))
+                            {
+                                st.SetState_AmplitudeIncrement(NativeUnits.NanometersToCoord(ai.GetInt32()));
+                                acc.SetState_AmplitudeIncrement(NativeUnits.NanometersToCoord(ai.GetInt32()));
+                            }
+                            if (parameters.TryGetProperty("clip_to_target", out var ct))
+                                st.SetState_ClipToTargetLength(ct.GetBoolean());
+                            return new
+                            {
+                                settings_miter = st.GetState_MitterRadiusRatio(),
+                                settings_amp_step = st.GetState_AmplitudeIncrement(), acc_amp_step = acc.GetState_AmplitudeIncrement(),
+                                clip = st.GetState_ClipToTargetLength()
+                            };
+                        });
                     if (acc2 is not null)
                         Step("Accordion2.SetState_AccordionLength", () => { acc2.SetState_AccordionLength(target); return null; });
                     if (seed && acc2 is not null)
