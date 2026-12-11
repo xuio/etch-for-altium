@@ -69,7 +69,7 @@ def test_qfn_ep_via_array_and_alternate_escape():
     assert len(ep_sites) == 4 and all(s.get("tent_bottom") for s in ep_sites)
     rows = [s for s in reply["sites"] if s["side"] == "W"]
     xs = sorted({round(s["via_mm"][0], 3) for s in rows})
-    assert len(xs) == 2  # two staggered rows
+    assert len(xs) in (2, 3)  # staggered rows in line with the pins (SITE-1A6: 3 at 0.5 mm pitch, 0.6 mm vias)
     assert recheck(reply, c) == []
     arcs = [m for r in reply["resources"] for m in r["members"] if m["kind"] == "arc"]
     assert arcs  # 45 degree legs joined by arcs where a leg turns (H197)
@@ -199,3 +199,49 @@ def test_check_via_in_pad_ok_keeps_ep_array_rows_non_blocking(tmp_path):
     assert all(not r.get("blocking", True) for r in ok["top"] if r["class"] == "ViasUnderSMD")
     bad = copper_check.check_files([str(bundle)], [str(cpath)])
     assert bad["counts"].get("ViasUnderSMD") == 4 and bad["blocking"] >= 4
+
+
+def _lateral_mm(pad_row, via_mm, side):
+    return abs(via_mm[1] - pad_row[3]) if side in ("E", "W") else abs(via_mm[0] - pad_row[2])
+
+
+def test_fine_pitch_qfn_side_staggered_rows_near_pads_no_lateral_spread():
+    """U1-like (SITE-1A6): 0.5 mm QFN side, 0.6 mm vias (pitch below via/2 + gap + width/2): 2-3 staggered via rows
+    near the pad edge, every via in line with its pin, no lateral spread, no blocking rows."""
+    c = qfn(n=8, ep=False)
+    reply = copper_fanout.plan([c], "U2", sides=["N"])
+    pads = {r[0]: r for r in c["pads"]["rows"]}
+    assert reply["patterns"]["N"] == "alternate" and len(reply["sites"]) == 8, reply["refused"]
+    assert not [n for n in reply["notes"] if "spread" in n], reply["notes"]
+    for s in reply["sites"]:
+        assert _lateral_mm(pads[s["pin"]], s["via_mm"], "N") <= 0.01, s
+        assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2.2, s  # row 0 + 2 x sqrt((via+sep)^2 - pitch^2)
+    assert len({round(s["via_mm"][1], 3) for s in reply["sites"]}) in (2, 3)
+    assert recheck(reply, c) == []
+
+
+def test_usb_c_row_pitch_from_distinct_smd_pads():
+    """X1-like (SITE-1A6): USB-C row with paired A/B pads (#1/#2 suffixes), a duplicate pad at one position, NP holes
+    and shield pads beside the row; the side pitch comes from distinct SMD positions (0.5 mm, not 0.31 mm)."""
+    rows = [["X1.1#1", "VBUS", 7.35, 10.1, "Top Layer", 1.14, 0.6, 90, "rect"],
+            ["X1.1#2", "VBUS", 7.35, 14.9, "Top Layer", 1.14, 0.6, 90, "rect"],
+            ["X1.4#1", "GND", 7.35, 9.3, "Top Layer", 1.14, 0.6, 90, "rect"],
+            ["X1.4#2", "GND", 7.35, 15.7, "Top Layer", 1.14, 0.6, 90, "rect"],
+            ["X1.4#3", "GND", 7.35, 15.7, "Top Layer", 1.14, 0.6, 90, "rect"],
+            ["X1.5#1", "GND", 2.6, 8.175, "Multi-Layer", 1.7, 0.9, 90, "round"],
+            ["X1.5#2", "GND", 2.6, 16.825, "Multi-Layer", 1.7, 0.9, 90, "round"],
+            ["X1.NP#1", "", 6.28, 15.39, "Multi-Layer", 1.0, 1.0, 0, "round"],
+            ["X1.NP#2", "", 6.28, 9.61, "Multi-Layer", 1.0, 1.0, 0, "round"]]
+    for i, (pin, net) in enumerate((("3", "SBU2"), ("A8", "SBU1"), ("6#1", "DP"), ("7#1", "DN"), ("6#2", "DP"),
+                                    ("7#2", "DN"), ("2", "CC2"), ("B8", "CC1"))):
+        rows.append([f"X1.{pin}", net, 7.35, 14.25 - i * 0.5, "Top Layer", 1.14, 0.3, 90, "rect"])
+    c = ctx(rows)
+    reply = copper_fanout.plan([c], "X1", sides=["E"])
+    pads = {r[0]: r for r in rows}
+    assert not [n for n in reply["notes"] if "0.31" in n or "spread" in n], reply["notes"]
+    assert reply["patterns"]["E"] == "alternate"
+    assert len(reply["sites"]) == 12 and "X1.4#3" not in {s["pin"] for s in reply["sites"]}, reply["refused"]
+    for s in reply["sites"]:
+        assert _lateral_mm(pads[s["pin"]], s["via_mm"], "E") <= 0.01, s
+        assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2.2, s  # row 0 + 2 x sqrt((via+sep)^2 - pitch^2)
+    assert recheck(reply, c) == []
