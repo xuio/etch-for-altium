@@ -53,3 +53,23 @@ def test_header_with_known_nets_compiles():
     rule = Rule("W", "width", scope1="InNet('VCC') Or InNet('GND')", min="0.2mm", preferred="0.2mm", max="1mm")
     ir = compile_design(_board(rules=[rule], net_classes=[NetClass("PWR", "VCC", "GND")]))
     assert [c["name"] for c in ir["header"]["net_classes"]] == ["PWR"]
+
+
+def _plane_stackup(net: str):
+    from etch_for_altium.design.header import Copper, Dielectric, Stackup
+    core = dict(er="4.4", loss_tangent="0", type="core")
+    return Stackup(Copper("Top", "35um"), Dielectric("0.5mm", **core), Copper("In1", "35um", plane_net=net),
+                   Dielectric("0.5mm", **core), Copper("Bottom", "35um"))
+
+
+def test_plane_net_of_an_existing_net_compiles():
+    """H215 (BATCH-FIX3): the netlist names reach the header check, so a plane naming a real net compiles."""
+    ir = compile_design(_board(stackup=_plane_stackup("GND")))
+    assert [L.get("plane_net") for L in ir["header"]["stackup"]["layers"] if L.get("plane_net")] == ["GND"]
+
+
+def test_plane_net_unknown_is_refused_with_its_source_line():
+    err = _error(_board(stackup=_plane_stackup("NOPE")))
+    assert [f["code"] for f in err.findings] == ["HEADER_NET_UNKNOWN"]
+    assert "In1" in err.findings[0]["message"] and "NOPE" in err.findings[0]["message"]
+    assert err.findings[0]["source"].startswith(__file__ + ":")
