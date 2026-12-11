@@ -69,6 +69,10 @@ which always share one version number.
 - `schematic.sheet_plan.pull` returns the plan bound to the sheet it was pulled from (`bindings.prior_sheet_state` =
   the sidecar `sheet_state_hash`; reply adds `prior_sheet_state` and `pulled_plan_sha256`), so pull -> plan is a
   no-op plan instead of PLAN_STALE "prior_sheet_state=new but native/state already exists" (BATCH-FIX13B F15).
+- Placement dry-run (PLACE-TOL1): `bind_declared` and `apply_placement_moves` (`etch board place`) compared poses in
+  exact nanometres while design.pcb.plan tolerates half a native unit, so Altium's 1 nm readback rounding (declared
+  24229999 nm, read 24230000) showed a phantom move. Both now use the planner's `design_plan.HALF_NATIVE_UNIT_NM` per
+  axis; a real move (e.g. 0.01 mm) is still reported and rotations still compare exactly (modulo a turn).
 - Compile guard (BATCH-FIX14, F7): `project.documents.compare` and every `CompileLeased` caller no longer refuse
   409 UNSAVED_DOCUMENT_CHANGES on a candidate sheet that the call's own project open or source load registered and
   Altium flagged modified on load; only a sheet open at invocation counts as user-open. The load-time flag is still
