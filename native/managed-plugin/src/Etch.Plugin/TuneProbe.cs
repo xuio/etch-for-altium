@@ -12,7 +12,14 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars");
+        if (JsonFields.String(parameters, "route", "union") == "scan")
+            return Scan(client, parameters);
+        var serialized = JsonFields.String(parameters, "serialized", "") ?? "";
+        var process = JsonFields.String(parameters, "process", "PCB:AutoTraceTuning") ?? "PCB:AutoTraceTuning";
+        var processArgs = JsonFields.String(parameters, "process_args", "") ?? "";
+        if (process != "PCB:AutoTraceTuning" && process != "PCB:ContextLengthTuning")
+            throw new ApiException(400, "TUNE_PROBE_PROCESS_INVALID", process);
         var route = JsonFields.String(parameters, "route", "union") ?? "union";
         var save = !parameters.TryGetProperty("save", out var s) || s.GetBoolean();
         var register = parameters.TryGetProperty("register", out var r) && r.GetBoolean();
@@ -69,6 +76,22 @@ internal static class TuneProbe
             try
             {
                 var raw = (RT_PCB.IPCB_Primitive)(object)track;
+                PCB.IPCB_MaxMinLengthConstraint? lengthRule = null;
+                if (addRule)
+                    Step("LengthRule.Add", () =>
+                    {
+                        var made = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(context.Server, AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinLength"))
+                            ?? throw new ApiException(422, "RULE_CREATE_FAILED", "max-min-length");
+                        made.SetState_Name("TuneRe1_" + netName);
+                        made.SetState_Scope1Expression("InNet('" + netName + "')");
+                        made.SetState_Scope2Expression("All");
+                        made.SetState_DRCEnabled(true);
+                        lengthRule = (PCB.IPCB_MaxMinLengthConstraint)made;
+                        lengthRule.SetState_MinLimit(target);
+                        lengthRule.SetState_MaxLimit(target + gap * 4);
+                        context.Board.AddPCBObject(made);
+                        return new { min = lengthRule.GetState_MinLimit(), max = lengthRule.GetState_MaxLimit(), scope = made.GetState_Scope1Expression() };
+                    });
                 if (route == "union")
                 {
                     var manager = PcbBoardFinishActions.UnionManager(context.Board) ?? throw new ApiException(422, "UNION_MANAGER_UNAVAILABLE", "no manager");
@@ -84,22 +107,6 @@ internal static class TuneProbe
                     if (acc is null)
                         throw new ApiException(422, "TUNE_PROBE_NOT_ACCORDION", "The smart union is not an IPCB_Accordion", new { trace });
                     var rtNet = net;
-                    PCB.IPCB_MaxMinLengthConstraint? lengthRule = null;
-                    if (addRule)
-                        Step("LengthRule.Add", () =>
-                        {
-                            var made = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(context.Server, AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinLength"))
-                                ?? throw new ApiException(422, "RULE_CREATE_FAILED", "max-min-length");
-                            made.SetState_Name("TuneRe1_" + netName);
-                            made.SetState_Scope1Expression("InNet('" + netName + "')");
-                            made.SetState_Scope2Expression("All");
-                            made.SetState_DRCEnabled(true);
-                            lengthRule = (PCB.IPCB_MaxMinLengthConstraint)made;
-                            lengthRule.SetState_MinLimit(target);
-                            lengthRule.SetState_MaxLimit(target + gap * 4);
-                            context.Board.AddPCBObject(made);
-                            return new { min = lengthRule.GetState_MinLimit(), max = lengthRule.GetState_MaxLimit(), scope = made.GetState_Scope1Expression() };
-                        });
                     object SettingsState()
                     {
                         var st = acc.GetState_Settings();
@@ -195,6 +202,8 @@ internal static class TuneProbe
                         Step("Valid.beforeRebuild", () => acc2.GetState_Valid());
                     if (setValid && acc2 is not null)
                         Step("SetState_Valid(true)", () => { acc2.SetState_Valid(true); return acc2.GetState_Valid(); });
+                    if (serialized.Length > 0 && acc2 is not null)
+                        Step("Deserialize", () => { acc2.Deserialize(serialized); return new { valid = acc2.GetState_Valid(), length = acc2.GetState_AccordionLength(), prims = acc2.PrimListCount() }; });
                     if (rebuild)
                         Step("Rebuild", () => acc.Rebuild());
                     if (acc2 is not null)
@@ -241,10 +250,10 @@ internal static class TuneProbe
             finally { context.Server.PostProcess(); }
             if (route == "autotune")
             {
-                Step("PCB:AutoTraceTuning", () =>
+                Step(process, () =>
                 {
-                    var args = "";
-                    NativeProcessPolicy.Dispatch(client, "PCB:AutoTraceTuning", ref args, IClientHelper.GetCurrentView(client));
+                    var args = processArgs;
+                    NativeProcessPolicy.Dispatch(client, process, ref args, IClientHelper.GetCurrentView(client));
                     System.Windows.Forms.Application.DoEvents();
                     return null;
                 });
@@ -276,6 +285,66 @@ internal static class TuneProbe
         }
         catch (ApiException error) { PcbTopologyActions.Rollback(client, context.Path, backup, new Exception(error.Code + ": " + error.Message + " trace=" + JsonSerializer.Serialize(trace)), "TUNE_PROBE_ROLLED_BACK"); throw; }
         catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "TUNE_PROBE_ROLLED_BACK"); throw new ApiException(422, "TUNE_PROBE_FAILED", error.GetType().Name + ": " + error.Message, new { trace }); }
+    }
+
+    /// <summary>Read-only: lists every length-tuning smart union with its native serialization (TUNE-RE2 (b)).</summary>
+    static object Scan(IClient client, JsonElement parameters)
+    {
+        var context = PcbTopologyActions.Open(client, parameters);
+        var expected = PcbTopologyActions.Required(parameters, "expected_sha256");
+        PcbTopologyActions.GuardHash(context.Path, expected);
+        var cap = parameters.TryGetProperty("dump_chars", out var dc) ? dc.GetInt32() : 0;
+        string Cap(string? text) => text is null ? "null" : cap <= 0 ? "" : text.Length <= cap ? text : text[..cap];
+        var manager = PcbBoardFinishActions.UnionManager(context.Board) ?? throw new ApiException(422, "UNION_MANAGER_UNAVAILABLE", "no manager");
+        var objects = PcbTopologyActions.Objects(context.Board);
+        var types = new SortedDictionary<string, int>();
+        var tuned = new List<object>();
+        var tuneTypes = new[] { "eUnionTypeID_NetLengthTuning", "eUnionTypeID_DiffPairLengthTuning" };
+        for (var i = 0; i < manager.GetState_UnionCount(); i++)
+        {
+            var union = manager.GetState_Unions(i);
+            if (union is null) continue;
+            var type = union.GetState_Type().ToString();
+            types[type] = types.TryGetValue(type, out var n) ? n + 1 : 1;
+            if (!tuneTypes.Contains(type) || tuned.Count >= 6) continue;
+            var index = union.GetState_UnionIndex();
+            var members = objects.Where(value => value.GetState_UnionIndex() == index).ToArray();
+            var trackId = (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject");
+            var arcId = (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject");
+            object? detail = null;
+            try
+            {
+                var su = manager.GetSmartUnionByIndex(index);
+                var acc = su as RT_PCB.IPCB_Accordion;
+                var acc2 = su as PCBInterfaces.IPCB_Accordion2;
+                var st = acc?.GetState_Settings();
+                var ser = acc2?.Serialize();
+                var central = acc2?.GetState_CentralLineData();
+                detail = new
+                {
+                    accordion = acc is not null, accordion2 = acc2 is not null,
+                    valid = acc2?.GetState_Valid(), length = acc2?.GetState_AccordionLength(), prims = acc2?.PrimListCount(),
+                    estimate = acc?.GetState_EstimateLength(), amplitude = acc?.GetState_MaxAmplitude(), gap = acc?.GetState_Gap(), style = acc?.GetState_Style().ToString(),
+                    settings = st is null ? null : new { mode = st.GetState_TargetLengthMode().ToString(), target = st.GetState_TargetLength(), amplitude = st.GetState_Amplitude(), gap = st.GetState_Gap(), accordion_mode = st.GetState_AccordionMode().ToString(), style = st.GetState_Style().ToString() },
+                    serialized_len = ser?.Length, serialized = Cap(ser), central_len = central?.Length, central = Cap(central)
+                };
+            }
+            catch (Exception error) { detail = new { error = error.GetType().Name + ": " + error.Message }; }
+            tuned.Add(new
+            {
+                index, type,
+                net = members.Select(value => NetName(value)).FirstOrDefault(value => value is not null),
+                tracks = members.Count(value => value.Internal_GetState_ObjectID() == trackId),
+                arcs = members.Count(value => value.Internal_GetState_ObjectID() == arcId),
+                members = members.Length,
+                sample_ids = members.Take(3).Select(value => RoomActions.StableId(value)).ToArray(),
+                detail
+            });
+        }
+        var after = PcbTopologyActions.Hash(context.Path);
+        if (!string.Equals(after, expected, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(500, "TUNE_PROBE_SCAN_MUTATED_FILE", context.Path);
+        return new { status = "scanned", path = context.Path, sha256 = after, union_count = manager.GetState_UnionCount(), types, tuned };
     }
 
     static string? NetName(PCB.IPCB_Primitive value) => ((RT_PCB.IPCB_Primitive)(object)value).GetState_Net()?.GetState_Name();
