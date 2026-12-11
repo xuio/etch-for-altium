@@ -207,6 +207,9 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch design compile` checks the nets the header names again: the check read a key the IR does not have and
+  never ran. A rule scope `InNet('...')`, net class member, diff pair net or plane net missing from the netlist is
+  `HEADER_NET_UNKNOWN` with the source line of each header item (BATCH-FIX2).
 - Internal planes: `design.pcb.apply` (layer stack `plane_net_address`) and `pcb.planes.apply internal_planes` set
   only the layer's plane net; the split-plane region Altium derives on that layer kept its old net or none through
   save/reopen, so vias of the plane net reported NetAntennae. Both writers now give the region(s) the plane net (a

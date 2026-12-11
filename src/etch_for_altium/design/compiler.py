@@ -342,7 +342,7 @@ def compile_design(board: Board, *, source_root: str | None = None,
         except (OSError, TypeError):
             site = None
         ir["book"] = _sheet_book(ir, sheets_fn(), where(site))
-    names = {n.get("name") for n in ir.get("nets", []) if isinstance(n, dict)} - {None}
+    names = {r["net"] for r in ir["netlist"]}
     header = compile_header(board, names or None)
     if header is not None:
         ir["header"] = header
