@@ -9,8 +9,8 @@ which always share one version number.
 - Experimental (TUNE-GEN1): `etch_for_altium.etch_accordion`, an offline accordion (meander) generator for single-ended
   length tuning. It builds the ACCLIST tracks of a native NetLengthTuning union from the seed segment, gap, width,
   mitre ratio and one height per turn. Checked against 10 native unions from two Altium example boards: the track
-  geometry matches for 6 vertex for vertex; the other 4 differ by 1 internal unit (2.54 nm) at some vertices
-  (rounding). How Altium chooses the heights and the ACCLIST order are not modelled yet.
+  geometry matches for 8 vertex for vertex; the 2 on 45-degree seeds differ by 1 internal unit (2.54 nm) at some
+  vertices (rounding). How Altium chooses the heights and the ACCLIST order are not modelled yet.
 
 ### Fixed
 - Route DSL (ROUTE-VERIFY1): `compile_routes` no longer emits copper that shorts or breaks clearance. With a
