@@ -9,7 +9,8 @@ which always share one version number.
 - Routability report (ROUTE-FEAS1, advisory, offline): `design.feasibility.route_feasibility(context, copper)` and
   `etch copper feasibility` report narrow gaps crossed by more open edges than tracks fit (`ROUTE_FEAS_GAP_OVER`,
   both bounding objects and nets), pads with no via escape (`ROUTE_FEAS_ESCAPE_BLOCKED`) and per open edge whether a
-  path exists on the signal layers with vias (`ROUTE_FEAS_NO_PATH` names the wall objects); it reuses the
+  path exists on the signal layers with vias (`ROUTE_FEAS_NO_PATH` names the wall: the routed copper of the one net whose removal opens the edge,
+  `wall_net`); it reuses the
   `compile_routes` obstacle field and rules, never draws copper and never blocks.
 - `Room(..., margin=length)` in the design DSL: the room is the rectangle around every member's pads (Place +
   library Footprint) plus the margin, rounded outward to the coordinate lattice; a member without that geometry is

@@ -206,7 +206,11 @@ the connections the copper leaves open (per net, pad islands joined by an MST, a
   `ROUTE_FEAS_ESCAPE_BLOCKED` with the objects that stopped the search.
 - `edges` (c): per open edge, a grid search on all signal layers with vias of the net's rule (no via inside an SMD
   pad), one net at a time, within `margin` of the edge box: `possible` true (`layers`, `vias`, `how`), false
-  (`ROUTE_FEAS_NO_PATH`, `wall` = the objects hit most often) or null (`ROUTE_FEAS_LIMIT`, budget ran out).
+  (`ROUTE_FEAS_NO_PATH`) or null (`ROUTE_FEAS_LIMIT`, budget ran out). On false, the search runs again with the
+  routed copper (tracks, arcs, vias) of each of the four most-hit other nets removed in turn; the first net whose
+  removal opens the edge is `wall_net` and `wall` lists the pieces of it the new path crosses (what to move).
+  When no single net opens it, `wall` = the objects both searches hit most often; `pocket` = the endpoints' own
+  parts' pads.
 
 The reply also carries `summary`, a short `text` table and `report_sha256` (same input, same report). The model
 decides what to move or route; the report only names where and why. CLI: `etch copper feasibility CONTEXT_JSON

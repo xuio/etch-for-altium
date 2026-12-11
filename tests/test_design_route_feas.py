@@ -66,6 +66,20 @@ def test_closed_corridor_is_impossible_with_wall_named():
     assert rep["summary"]["impossible"] == 1
 
 
+def test_wall_names_the_movable_copper_whose_removal_opens_the_edge():
+    """A fixed pad of another part closes Top (many hits) and a thin N2 track closes Bottom: the wall is the track
+    (removing N2's copper opens the edge), not the most-hit pad (ROUTE-FEAS1C, BENCH1R west wall)."""
+    ctx = _ctx([("A.1", "N1", 2, 5, 1, 1), ("B.1", "N1", 18, 5, 1, 1), ("U9.1", "N3", 10, 5, 1, 10)])
+    bridge = {"resources": [{"net": "N2", "members": [
+        {"kind": "track", "layer": BOTTOM, "start_nm": [10_000_000, 0], "end_nm": [10_000_000, 10_000_000],
+         "width_nm": 200_000}]}]}
+    rep = route_feasibility(ctx, [bridge])
+    (e,) = rep["edges"]
+    assert e["possible"] is False and e["code"] == "ROUTE_FEAS_NO_PATH"
+    assert e["wall"] == ["N2 track 0"] and e["wall_net"] == "N2"
+    assert route_feasibility(ctx, [bridge])["report_sha256"] == rep["report_sha256"]
+
+
 def test_open_edge_is_possible_through_a_via():
     rep = route_feasibility(_wall_ctx(False))
     (e,) = rep["edges"]

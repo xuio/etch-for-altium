@@ -325,8 +325,55 @@ class _Feas:
         wall, pocket = self._split(both or hits, [e["from"], e["to"]])
         if not wall:  # only fixed neighbours on both sides: name what the start's own search hit
             wall = self._split(hits, [e["from"], e["to"]])[0]
-        return dict(row, possible=False, code="ROUTE_FEAS_NO_PATH", wall=wall or pocket, pocket=pocket,
-                    why=f"no path on {', '.join(self.layers)} with vias within {_mm(m)} mm of the edge box")
+        out = dict(row, possible=False, code="ROUTE_FEAS_NO_PATH", wall=wall or pocket, pocket=pocket,
+                   why=f"no path on {', '.join(self.layers)} with vias within {_mm(m)} mm of the edge box")
+        cut = self._cut(a, b, net, la, box, goal, smd, hits, back)
+        if cut:  # the net whose existing copper closes the edge: name the pieces a path would cross instead
+            out.update(wall=cut[1], wall_net=cut[0])
+        return out
+
+    def _cut(self, a, b, net, starts, box, goal, smd, hits, back, k=4):
+        """(net, labels) of the first of the ``k`` most-hit nets whose routed copper (tracks, arcs, vias; never
+        pads or keepouts), once removed, lets the search reach the goal; ``labels`` = the pieces of that copper
+        the found path crosses (the wall that can move). None when no single net's copper opens the edge."""
+        f = self.field
+        movable = {k_: it for k_, it in enumerate(f.items)
+                   if it.get("net") and it["net"] != net and not it.get("keepout") and it["label"] not in f.pads
+                   and k_ not in f.dead}
+        net_of = {it["label"]: it["net"] for it in movable.values()}
+        score: dict[str, int] = {}
+        for src in (hits, back):
+            for lab, n in src.items():
+                if lab in net_of:
+                    score[net_of[lab]] = score.get(net_of[lab], 0) + n
+        for cn in [n for n, _ in sorted(score.items(), key=lambda kv: (-kv[1], kv[0]))[:k]]:
+            gone = {k_ for k_, it in movable.items() if it["net"] == cn}
+            cache, self.free_cache = self.free_cache, {}
+            f.dead.update(gone)
+            try:
+                found = self._search(a, net, starts, box, goal, True, smd)[0]
+                path = list(self.path)
+            finally:
+                f.dead.difference_update(gone)
+                self.free_cache = cache
+            if not found:
+                continue
+            step, halfw = self.step, self.width(net) / 2
+            pts = [(L, (a[0] + i * step, a[1] + j * step)) for L, i, j in path]
+            crossed: list[str] = []
+            for (L, p), (M, q) in zip(pts, pts[1:]):
+                lab = self.via_blocker(p, net) if L != M else self.blocked(p, q, net, L, halfw)
+                if lab and lab not in crossed:
+                    crossed.append(lab)
+            from .resolve import _finish
+            tail = _finish(pts[-1][1], b)
+            for s, t in zip(tail, tail[1:]):
+                lab = self.blocked(s, t, net, pts[-1][0], halfw)
+                if lab and lab not in crossed:
+                    crossed.append(lab)
+            if crossed:
+                return cn, crossed
+        return None
 
     # (a) gaps
     def gap_rows(self, edges, gap_max):
