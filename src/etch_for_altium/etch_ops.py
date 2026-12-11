@@ -1000,27 +1000,33 @@ def version_check(bridge: ManagedBridge, health: dict | None = None, capabilitie
 
 
 def version_warning(bridge: ManagedBridge, state_dir: Path) -> str | None:
-    """One WARNING line when client and host versions differ (cached per host worker build + client catalogue +
-    host action states: a state change without a new worker build, e.g. after an Altium update, warns again)."""
+    """One WARNING line when client and host versions differ. Runs before every ordinary CLI command, so the
+    result is cached per host worker build + client catalogue + host process identity from ``/v1/health``
+    (instance, process_id, worker generation and load time): a hit makes no ``/v1/capabilities`` call; a new
+    Altium process or worker generation fetches the capabilities once, so a host state change (e.g. after an
+    Altium update) warns again. A state change inside one process + generation is out of scope here:
+    ``etch doctor`` and ``etch actions --live`` always re-check."""
     health = bridge.health()
     worker = health.get("worker") if isinstance(health.get("worker"), dict) else {}
-    capabilities = bridge.capabilities()
-    host_states = {f"{entry['action']}={entry.get('maturity') or ''}" for entry in capabilities.get("actions", [])
-                   if isinstance(entry, dict) and entry.get("action")}
-    key = (f"{worker.get('sha256')}:{_catalog_id({str(entry['action']) for entry in etch_resources.read_json('generated/actions.json')['actions']})}"
-           f":{_catalog_id(host_states)}")
+    client_id = _catalog_id({str(entry["action"]) for entry in etch_resources.read_json("generated/actions.json")["actions"]})
+    process = ":".join(str(value if value is not None else "") for value in (
+        health.get("instance_id"), health.get("process_id"), worker.get("generation"), worker.get("loaded_utc")))
+    key = f"{worker.get('sha256')}:{client_id}:{process}"
     cache = state_dir / "version-check.json"
     try:
         known = json.loads(cache.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         known = {}
-    if worker.get("sha256") and known.get("key") == key:
+    if worker.get("sha256") and isinstance(known, dict) and known.get("key") == key:
         return known.get("line")
+    capabilities = bridge.capabilities()
+    host_states = {f"{entry['action']}={entry.get('maturity') or ''}" for entry in capabilities.get("actions", [])
+                   if isinstance(entry, dict) and entry.get("action")}
     result = version_check(bridge, health, capabilities)
     line = None if result["status"] == "match" else f"etch: WARNING: version mismatch: {result['detail']}; {result['hint']}"
     if worker.get("sha256"):
         cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps({"key": key, "line": line}), encoding="utf-8")
+        cache.write_text(json.dumps({"key": key, "states": _catalog_id(host_states), "line": line}), encoding="utf-8")
     return line
 
 

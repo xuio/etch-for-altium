@@ -114,9 +114,11 @@ def test_output_package_refuses_to_add_an_outjob_without_allow_project_changes(t
 class _VersionBridge:
     def __init__(self, actions, sha="w1"):
         self.actions, self.sha, self.capability_calls = actions, sha, 0
+        self.process_id, self.generation = 4242, 1
 
     def health(self):
-        return {"status": "ok", "worker": {"sha256": self.sha, "version": "1.2.3"}}
+        return {"status": "ok", "process_id": self.process_id,
+                "worker": {"sha256": self.sha, "version": "1.2.3", "generation": self.generation}}
 
     def capabilities(self):
         self.capability_calls += 1
@@ -153,23 +155,40 @@ def test_version_warning_is_one_line_and_cached_per_host_build(tmp_path):
     bridge = _VersionBridge(_client_actions()[1:])
     line = etch_ops.version_warning(bridge, tmp_path)
     assert line.startswith("etch: WARNING: version mismatch:") and "\n" not in line
-    # One capabilities call per check (the host states are part of the cache key), never two.
-    assert etch_ops.version_warning(bridge, tmp_path) == line and bridge.capability_calls == 2
+    assert bridge.capability_calls == 1
     bridge.actions, bridge.sha = _client_actions(), "w2"
-    assert etch_ops.version_warning(bridge, tmp_path) is None and bridge.capability_calls == 3
+    assert etch_ops.version_warning(bridge, tmp_path) is None and bridge.capability_calls == 2
 
 
-def test_version_warning_rewarns_on_a_host_state_change_without_a_new_worker_build(tmp_path):
+def test_version_warning_cache_hit_in_the_same_host_process_makes_no_capabilities_call(tmp_path):
+    bridge = _VersionBridge(_client_actions()[1:])
+    line = etch_ops.version_warning(bridge, tmp_path)
+    assert line and bridge.capability_calls == 1
+    # Every ordinary CLI command runs this check: a hit (same worker sha, client names, process, generation)
+    # must not fetch GET /v1/capabilities again.
+    for _ in range(3):
+        assert etch_ops.version_warning(bridge, tmp_path) == line
+    assert bridge.capability_calls == 1
+
+
+def test_version_warning_rechecks_host_states_in_a_new_process_or_worker_generation(tmp_path):
     rows = json.loads((etch_ops.TOOL_ROOT / "generated/actions.json").read_text())["actions"]
     bridge = _VersionBridge([{"action": row["action"], "maturity": row["maturity"]} for row in rows])
     assert etch_ops.version_warning(bridge, tmp_path) is None
-    # Same worker sha, same names; the host now serves one action in another state (e.g. after an Altium update).
+    assert bridge.capability_calls == 1
+    # Same worker sha, same names; a new Altium process (e.g. after an Altium update) serves one action in
+    # another state: one capabilities call, and the warning is back.
     bridge.actions = [{**bridge.actions[0], "maturity": "unavailable-altium-incompatible"}, *bridge.actions[1:]]
+    bridge.process_id = 4343
     line = etch_ops.version_warning(bridge, tmp_path)
     assert line and line.startswith("etch: WARNING: version mismatch:") and rows[0]["action"] in line
-    assert etch_ops.version_warning(bridge, tmp_path) == line
+    assert bridge.capability_calls == 2
+    assert etch_ops.version_warning(bridge, tmp_path) == line and bridge.capability_calls == 2
+    # A new worker generation in the same process (hot reload) re-checks too; the state is back -> no warning.
     bridge.actions = [{"action": row["action"], "maturity": row["maturity"]} for row in rows]
-    assert etch_ops.version_warning(bridge, tmp_path) is None
+    bridge.generation = 2
+    assert etch_ops.version_warning(bridge, tmp_path) is None and bridge.capability_calls == 3
+    assert etch_ops.version_warning(bridge, tmp_path) is None and bridge.capability_calls == 3
 
 
 # ---------------------------------------------------------------- sessionA3 review fixes
