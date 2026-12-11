@@ -69,7 +69,7 @@ def test_the_state_is_written_after_readback_and_restored_on_rollback():
     converged = apply.index("DesignPlanCore.ConvergedAfterCreate(freshPlan, secondPlan)")
     pull = apply.index("PcbMirrorActions.Pull(")
     # The new state rows come from the read-back resources and feed the second plan.
-    after = apply.index("ProjectStateCore.AfterApply(input.State, freshPlan, afterIndex)", pull)
+    after = apply.index("ProjectStateCore.AfterApply(input.State, freshPlan, afterIndex, ", pull)
     assert after < apply.index("Build(input with { State = stateAfter", after)
     written = apply.index("ProjectStateCore.Write(", after)
     assert converged < written < apply.index("StampWrite(receiptPath, receipt)")

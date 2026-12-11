@@ -48,8 +48,27 @@ overrides the location.
   rows plans with the markers imported in memory (`state.imported_in_memory`,
   `state.import_required: true`); apply refuses with 409
   `STATE_IMPORT_REQUIRED` until plan and apply run with `import_state: true`.
-- Other kinds (classes, differential pairs, polygons, via-profile templates)
-  keep their markers for now.
+- Polygons (pours) are state-backed too (POUR-WRITE1C): a row per owned pour
+  (address, name, last-applied hash as its fingerprint; never a designator or
+  an in-file marker). A delete of an owned pour drops its row. `etch board place
+  --pours` removes a pour that left the source only when the state owns it;
+  an unowned (hand-drawn) pour is never touched. Pours made before the state
+  file are adopted by source match (POUR-WRITE1D, H220): every pour the source
+  names becomes owned on the next apply (an unchanged one is a state-only
+  `adopt`). Ownership never reads the old `etch:` unique ids; they stay in the
+  file untouched, and the writer no longer stamps them on new pours. The CLI
+  host reads `<project dir>/.etch/state.json` on the host (downloaded by hash in
+  remote mode) to know which pours it owns.
+  A pulled pour binds its state row through one step (`bind_polygons`,
+  POUR-WRITE1G/1H): by fingerprint (net + layer + outline; equal ones pair up
+  in pour order) first, then by address, and no pour is bound twice. Plan,
+  ownership, removal and the post-apply row update all use that binding, so a
+  rerun after an apply plans nothing, dropping one pour from the source
+  removes only that pour and its row, a pour renamed on the board stays owned,
+  and an outline change refreshes the row's fingerprint in place. A pour
+  renamed in the source is a new address: create + remove (no `moved` yet).
+- Other kinds (classes, differential pairs, via-profile templates) keep their
+  markers for now.
 
 ## Three-way planning
 
