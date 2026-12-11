@@ -6,10 +6,21 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch copper fanout` / `etch_copper_fanout` (SITE-1): offline fanout sites for one part and side(s) as copper IR:
+  dog-bone (leaded/SOIC/QFP), alternate escape (fine pitch: 2-4 staggered in-line via rows, each stub at its own
+  net-class width, wide pins in row 0, 45 degree legs joined by arcs, H197; side pitch from distinct SMD pad positions) and an exposed-pad via array (tented bottom by default). Every stub and via is judged by the copper check;
+  a site that would make a Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver or ShortCircuit row
+  is refused with `FANOUT_SITE_REFUSED` naming pin, rule, against, measured/required. `--tent auto` tents a via side
+  instead where its mask would make a sliver (TENT-1). Lengths with units (H169). Exit 0 planned, 1 refused, 2 input.
 - Route DSL (`etch_for_altium.design`: `Routes`, `ViaStyle`, `Placement`, `compile_routes`, `pad`, `mark`, `at`):
   hand-drawn copper written as Python and compiled to copper IR for copper plan/apply and `etch copper check`.
   Paths are anchored to pads, every length has a unit, and the corner styles are 45/45-arc/90/90-arc/any. Bench1 signal copper
   takes 44 lines instead of 93, and style 45 reproduces the hand rows of the copper check. See docs/ROUTE-DSL.md.
+- `etch pcb place-audit` (PLACE-AUDIT1B): routing channels between facing obstacles (capacity vs nets crossing,
+  `PLACE_CHANNEL_CONGESTION`) and fine-pitch IC escape (top, via or blocked: `PLACE_ESCAPE_VIA`,
+  `PLACE_ESCAPE_BLOCKED` naming the blocking pads). Assumed rules come from the new profile keys
+  `placement.channels.*` and `placement.escape.*`; `--plan-out PATH` (MCP `plan_out`) writes
+  `org.etch.placement-plan` (schemas/placement-plan.schema.json).
 - `etch pcb place-audit` (PLACE-AUDIT1A3): a decoupling cap must serve a supply net (IC power pin, else
   `placement.decoupling.supply_net_patterns`); NRST and oscillator load caps are no longer decoupling caps.
 - `etch pcb place-audit` (PLACE-AUDIT1A4): its five finding codes (DECOUPLING_*, PASSIVE_SIZE) are in

@@ -262,6 +262,12 @@ Thresholds for the advisory `etch pcb place-audit SOURCE` (PLACE-AUDIT1A, owner 
 | `placement.decoupling.same_side` | `true` | cap on the same board side as its IC |
 | `placement.decoupling.max_gnd_via_distance` | `"0.5mm"` | cap ground pad to the nearest ground via, edge to edge |
 | `placement.passive_size.default` | `"0402"` | largest R/C/L imperial size without a `size_reason` |
+| `placement.channels.track_width` | `"0.2mm"` | assumed track width for channel capacity |
+| `placement.channels.clearance` | `"0.2mm"` | assumed clearance for channel capacity and escape corridors |
+| `placement.channels.max_width` | `"2.0mm"` | widest free gap between two facing obstacles that counts as a channel |
+| `placement.escape.via_diameter` | `"0.6mm"` | via a via escape must fit, plus two clearances |
+| `placement.escape.length` | `"1.5mm"` | free straight-out length a top-layer escape needs |
+| `placement.escape.fine_pitch_max` | `"0.8mm"` | largest IC pad pitch checked for escape |
 
 A decoupling cap is a two-pad C part with one pad on a ground net and the other on a net an IC (U) pin uses; the
 served pin is the nearest such IC pad. Per served pin, the smallest known value should sit nearest. Sizes come from
@@ -271,6 +277,16 @@ part is not a finding when it carries `size_reason` (component field or paramete
 `DECOUPLING_SIDE`, `DECOUPLING_GND_VIA`, `DECOUPLING_VALUE_ORDER`, `PASSIVE_SIZE`; exit 0 with findings. A cap counts as decoupling only when its non-GND net is a supply: an IC pin
 of electrical type power when the pads carry `electrical_type`, else a name hit in
 `placement.decoupling.supply_net_patterns` (case-insensitive globs: VCC*, VDD*, +*V*, *3V3*, ...).
+
+Channels and escape (PLACE-AUDIT1B): per signal layer the obstacles are component pad envelopes, keepouts and the
+board outline. Two obstacles facing each other with a free gap of at most `placement.channels.max_width` and no third
+obstacle inside form a channel; capacity = floor((gap - clearance) / (track_width + clearance)), demand = non-ground
+nets whose pad spanning tree crosses the gap. Demand above capacity is `PLACE_CHANNEL_CONGESTION`. Each pin of an IC
+(U*) with pad pitch at most `placement.escape.fine_pitch_max` leaves straight out of its envelope side: a top escape
+when the corridor is free for `placement.escape.length`, else a via escape when a via fits (`PLACE_ESCAPE_VIA`, one
+per IC), else `PLACE_ESCAPE_BLOCKED` naming the blocking pads. The rules are assumptions from the profile, not the
+board's design rules. `--plan-out PATH` writes the channels and escapes as `org.etch.placement-plan`
+(`schemas/placement-plan.schema.json`).
 
 ### Names
 
