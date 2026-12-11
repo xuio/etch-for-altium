@@ -157,9 +157,22 @@ class Placement:
                           for k, v in self.pads.items()})
 
     def pad(self, name: str) -> tuple[int, int]:
-        key, _, idx = name.partition("#")
+        """Centre of pad ``name`` ("U1.1" or "X1.4#i"). ``#i`` is 0-based in ctx row order: pads rows first, then
+        obstacle rows; copper_check/copper_digest name copies 1-based. A bare name of a designator pin with more than
+        one pad is refused (ROUTE_ANCHOR_AMBIGUOUS, candidates listed in mm) instead of silently taking #0."""
+        key, hashed, idx = name.partition("#")
         rows = self.pads.get(key) or []
-        i = int(idx or 0)
+        if hashed:
+            if not (idx.isascii() and idx.isdigit()):
+                raise DesignError("ROUTE_ANCHOR_SYNTAX", f"pad {name!r}: the copy index after '#' must be a 0-based integer",
+                                  pad=name)
+            i = int(idx)
+        elif len(rows) > 1:
+            candidates = ", ".join(f"{key}#{n} ({x / 1_000_000:g}, {y / 1_000_000:g})" for n, (x, y) in enumerate(rows))
+            raise DesignError("ROUTE_ANCHOR_AMBIGUOUS", f"pad {name!r} names {len(rows)} pads; give one of {candidates}",
+                              pad=name)
+        else:
+            i = 0
         if i >= len(rows):
             raise DesignError("ROUTE_ANCHOR_UNKNOWN", f"pad {name!r} is not in the placement", pad=name)
         return rows[i]
