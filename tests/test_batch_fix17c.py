@@ -130,3 +130,7 @@ def test_f18c_limits_name_the_open_points() -> None:
     assert "loss_complete false" in draftsman and "2 loss blockers" in draftsman
     operations = fam.MAINTAINER_PROVEN["operations"]
     assert "plan.review" not in operations["routes"] and "plan.review" in " ".join(operations["limits"])
+    # BATCH-FIX21 F18: plan.review is live-proven (LIVE-SWEEP2, job 72eae6dc); the limits say so, routes unchanged
+    limits = " ".join(operations["limits"])
+    assert "not live-proven" not in limits and "DOCUMENT_HASH_STALE" not in limits
+    assert "LIVE-SWEEP2" in limits and "72eae6dc" in limits

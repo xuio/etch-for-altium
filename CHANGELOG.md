@@ -68,6 +68,15 @@ which always share one version number.
 - Parallel host installs (BATCH-FIX24 F35): `etch-dev-install-host.ps1` and `etch-dev-reload.ps1` write one build log
   per instance (`last-build-<id>.log`) instead of the shared `last-build.log`; a per-instance install never walks
   another instance's `worker\shadow` folder, and the tree owner check skips entries that vanish mid-walk.
+- Sign-in windows (BATCH-FIX21 F27, OWNER H240): a sign-in window is closed by WM_CLOSE with no input (at most the
+  exact Cancel), the incident is recorded and the job fails with `ALTIUM_SIGN_IN_REQUIRED` and the hint to sign in
+  to Altium yourself, then retry; no advisory pass, no resubmit. A parent dialog of an after-child chain that turns
+  into a sign-in window now records the incident (`denied-closed`) before the action fails the same way.
+- Upgrade families (BATCH-FIX21 F18): the `operations` limits said `plan.review` was not live-proven; it is
+  (LIVE-SWEEP2, job 72eae6dc, reviewable, 0 blockers). The limits text now says so; the routes are unchanged.
+- `bom.validate` (BATCH-FIX21 F29): a `bom_path` that is a native Altium `.BomDoc`, a spreadsheet or any
+  extension other than `.csv`, `.json`, `.txt` or none was parsed as CSV and produced misleading findings. It is
+  now refused `422 BOM_FORMAT_UNSUPPORTED` before the project is opened, with a pointer to `bom.export`.
 - Relocated SchLib (BATCH-FIX22 F30): `schematic.sheet_plan.plan`/`apply` and `schematic.sheet_book.plan`/`apply` accept
   a library copied or moved away from its published path without editing the identity ledger (`library_hashes_path`):
   with no `library_key`, a path missing from the ledger is matched to the one published identity whose

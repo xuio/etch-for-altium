@@ -1,17 +1,23 @@
-"""Owner rule 2026-12-06: etch never triggers, uses or completes an Altium 365 / account sign-in.
+"""Owner rule 2026-12-06 + OWNER H240 (2026-12-11): etch never triggers, uses or completes an Altium 365 / account sign-in.
 
-A sign-in window is cancelled/closed without typing and the job fails fast with ALTIUM_SIGN_IN_REQUIRED;
-the client never dismisses-and-retries around it."""
+A sign-in window is closed by WM_CLOSE without any input (the only button etch may ever press on it is the exact
+Cancel), the incident is recorded and the job FAILS with ALTIUM_SIGN_IN_REQUIRED and the hint to sign in to Altium
+yourself and retry. No advisory pass, no resubmit."""
 import re
 from pathlib import Path
 
 import pytest
 
-from etch_for_altium.managed_bridge import SIGN_IN_CODE, ManagedBridge, ManagedBridgeError
+from etch_for_altium.managed_bridge import SIGN_IN_CODE, SIGN_IN_MESSAGE, ManagedBridge, ManagedBridgeError
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
 IDENTITY = (PLUGIN / "DialogStructuralIdentity.cs").read_text(encoding="utf-8")
+MONITOR = (PLUGIN / "DialogPolicyMonitor.cs").read_text(encoding="utf-8")
+ACTION = (PLUGIN / "ActionDialogPolicy.cs").read_text(encoding="utf-8")
+LIFECYCLE = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
+BRIDGE = (ROOT / "src/etch_for_altium/managed_bridge.py").read_text(encoding="utf-8")
+TYPING = ("WM_CHAR", "WmChar", "WM_SETTEXT", "WmSetText", "SendKeys", "SendInput", "keybd_event")
 
 
 def _csharp_regex(method: str, constant: str) -> re.Pattern:
@@ -79,3 +85,69 @@ def test_a_sign_in_stop_fails_fast_without_dismiss_and_retry(monkeypatch):
         bridge.submit("pcb.inspect", {})
     assert raised.value.payload["error"]["code"] == SIGN_IN_CODE and handled == []
     assert "never signs in" in raised.value.payload["error"]["message"]
+
+
+def _block(text: str, start: str, end: str) -> str:
+    body = text[text.index(start):]
+    return body[:body.index(end)]
+
+
+def test_the_message_tells_the_user_to_sign_in_and_retry():
+    hint = "Sign in to Altium yourself, then retry"
+    assert hint in IDENTITY[IDENTITY.index("internal const string SignInMessage = "):][:400]
+    assert "Sign in to Altium yourself, then retry" in SIGN_IN_MESSAGE.replace('"', "")
+
+
+def test_monitor_deny_sites_close_by_wm_close_only_and_record_the_incident():
+    # Both raw deny sites: WM_CLOSE (no button, no typing), an incident receipt, then the blocking stop.
+    sites = [m.start() for m in re.finditer(r"// Raw hard deny precedes|outcome == DialogDeclaredSettle.Outcome.Denied\)", MONITOR)]
+    assert len(sites) == 2
+    for start in sites:
+        block = MONITOR[start:MONITOR.index("return;", MONITOR.index("Block(deniedCode", start))]
+        assert "PostMessage(window, WmClose" in block and '"blocked-sign-in"' in block and "WriteIncident(" in block
+        assert "Block(deniedCode, denied" in block and "BmClick" not in block
+        for typing in TYPING:
+            assert typing not in block, typing
+
+
+def test_no_advisory_pass_and_no_dismissed_finding():
+    for text in (IDENTITY, MONITOR, ACTION, LIFECYCLE, BRIDGE):
+        assert "SIGN_IN_DISMISSED" not in text and "SignInDismissed" not in text and "sign-in-dismissed" not in text
+    assert "SignInCloseWait" not in MONITOR and "DismissSignIn(" not in MONITOR
+
+
+def test_cancel_denied_records_the_incident_and_fails():
+    cancel = _block(ACTION, "private Task CancelDenied(", "return Task.CompletedTask;")
+    assert '"denied-cancelled"' in cancel and "Failure ??= new ApiException(403, DialogStructuralIdentity.DeniedCode(" in cancel
+    assert cancel.count("BmClick") == 1 and 'Text.Equals("Cancel"' in cancel
+
+
+def test_after_child_parent_turning_into_sign_in_fails_clearly():
+    # Edge case (4): the parent of an after-child chain becomes a sign-in window.
+    chain = _block(ACTION, "private async Task<string?> PressAfterChild(", "followUp = NamedControl(")
+    denied = chain[chain.index('if (Denied(content.ClassName + "\\n" + content.Title))'):]
+    assert '"denied-closed"' in denied and '"WM_CLOSE"' in denied
+    assert denied.index('"denied-closed"') < denied.index("Abandon(window, new ApiException(403, DialogStructuralIdentity.DeniedCode(content.ClassName")
+    assert "DialogStructuralIdentity.DeniedMessage(content.ClassName" in denied and "return null;" in denied
+    assert "BmClick" not in denied and "Activate(" not in denied
+    for typing in TYPING:
+        assert typing not in denied, typing
+    abandon = _block(ACTION, "private void Abandon(nint window, ApiException failure)", "private async Task Handle(")
+    assert "PostMessage(window, WmClose" in abandon and "BmClick" not in abandon and "Failure ??= failure" in abandon
+
+
+def test_a_sign_in_stop_is_never_resubmitted(monkeypatch):
+    calls = []
+    bridge = ManagedBridge("http://host", "t", dialog_handler=lambda force: None)
+
+    def request(self, method, path, payload=None, **_):
+        calls.append((method, path))
+        raise ManagedBridgeError(503, {"error": {"code": "DIALOG_OPERATOR_ATTENTION", "details": {
+            "blocking_incident": {"code": SIGN_IN_CODE, "dialog_title": "Sign In"}}}})
+
+    monkeypatch.setattr(ManagedBridge, "_request", request)
+    with pytest.raises(ManagedBridgeError) as raised:
+        bridge.submit("pcb.inspect", {})
+    assert raised.value.payload["error"]["code"] == SIGN_IN_CODE
+    assert [path for _, path in calls].count("/v1/jobs") == 1
+    assert "client_findings" not in BRIDGE
