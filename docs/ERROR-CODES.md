@@ -232,6 +232,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `REPORTED_OUTPUT_MISSING` | no | none: Altium reported a generated file it did not write (details.missing_files); check the OutJob output in Altium; a rerun repeats it |
 | `RESULT_TOO_LARGE` | no | none: the reply could not be spilled to disk; free space in the etch state folder |
 | `REUSE_PCB_DESIGNATOR_MAP` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `ROOM_MEMBER_GEOMETRY_UNKNOWN` | no | none: a margin= room needs a Place and a library Footprint with pads for every member; add them or give rect=/polygon= |
+| `ROOM_TIGHTER_THAN_MEMBERS` | no | none: warning only: member pads reach outside a hand rect=/polygon= room; widen it or use margin= |
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `ROUTER_NO_EFFECT` | no | none: the router command changed no copper (already glossed/retraced, or nothing routable); the board was rolled back unchanged, so do not repeat the same call |
 | `ROUTE_DIRECTION` | no | none: go() takes a direction word (see the route DSL DIRECTIONS) or integer degrees; fix the route source |

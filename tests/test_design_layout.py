@@ -154,3 +154,63 @@ def test_board_without_layout_hooks_emits_neither_file_and_keeps_its_hash():
     assert placed["content_hash"] != plain["content_hash"]
     rest = {k: v for k, v in placed.items() if k not in ("placement", "content_hash", "source_map")}
     assert content_hash(rest) == plain["content_hash"]
+
+
+def _down(nm: int) -> int:
+    return coord_to_nm(nm * 50 // 127)
+
+
+def _up(nm: int) -> int:
+    return coord_to_nm(-(-nm * 50 // 127))
+
+
+def test_margin_room_wraps_the_member_pads_plus_margin_rounded_outward():
+    # CAPC1608X90N: two 0.9 x 0.95 mm pads at x = +-0.775 mm -> pads span +-1.225 mm by +-0.475 mm
+    board = _board()
+    board.placement = lambda: [Place("C1", "10mm", "10mm"), Place("C10", "20mm", "10mm", rotation="90")]
+    board.rooms = lambda: [Room("A", margin="0.5mm", members=["C1", "C10"])]
+    warnings: list[str] = []
+    room = compile_design(board, source_root=str(BENCH1), warnings=warnings)["rooms"][0]
+    x1, y1, x2, y2 = _down(8_275_000), _down(8_275_000), _up(20_975_000), _up(11_725_000)
+    assert x1 <= 8_275_000 and x2 >= 20_975_000  # snapped outward (floor/ceil coord), never inward
+    assert room["shape_kind"] == "rectangle" and room["rectangle_nm"] == [x1, y1, x2, y2]
+    assert room["boundary_nm"] == [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+    assert not [w for w in warnings if w.startswith("ROOM_TIGHTER_THAN_MEMBERS")]
+
+
+def test_a_hand_rect_tighter_than_its_members_warns_and_still_compiles():
+    board = _board()
+    board.placement = lambda: [Place("C1", "10mm", "10mm"), Place("C10", "20mm", "10mm")]
+    board.rooms = lambda: [Room("A", rect=("9mm", "9mm", "11mm", "11mm"), members=["C1"]),
+                           Room("B", rect=("18mm", "8mm", "22mm", "12mm"), members=["C10"])]
+    warnings: list[str] = []
+    ir = compile_design(board, source_root=str(BENCH1), warnings=warnings)
+    assert [r["name"] for r in ir["rooms"]] == ["A", "B"]
+    tight = [w for w in warnings if w.startswith("ROOM_TIGHTER_THAN_MEMBERS")]
+    assert len(tight) == 1 and "Room A" in tight[0] and "C1" in tight[0], warnings
+
+
+@pytest.mark.parametrize("placed", [False, True])
+def test_a_margin_room_member_without_geometry_is_refused(placed):
+    board = _board()
+    if placed:
+        board.placement = lambda: [Place("C1", "10mm", "10mm")]
+    board.rooms = lambda: [Room("A", margin="0.5mm", members=["C1", "C10"])]
+    with pytest.raises(DesignError) as e:
+        compile_design(board, source_root=str(BENCH1))
+    found = [f for f in e.value.findings if f["code"] == "ROOM_MEMBER_GEOMETRY_UNKNOWN"]
+    assert found and "C10" in found[0]["message"] and ("C1," in found[0]["message"]) is not placed, str(e.value)
+
+
+@pytest.mark.parametrize("kwargs", [dict(rect=("0mm", "0mm", "1mm", "1mm"), margin="1mm"), dict(margin="-1mm")])
+def test_margin_is_exclusive_and_not_negative(kwargs):
+    with pytest.raises(DesignError) as e:
+        Room("A", members=["C1"], **kwargs)
+    assert e.value.code == "ROOM_INVALID"
+
+
+def test_room_codes_are_registered():
+    from etch_for_altium import etch_errors
+    text = (ROOT / "docs" / "ERROR-CODES.md").read_text(encoding="utf-8")
+    for code in ("ROOM_MEMBER_GEOMETRY_UNKNOWN", "ROOM_TIGHTER_THAN_MEMBERS"):
+        assert etch_errors.CODES[code][0] is False and f"`{code}`" in text
