@@ -12,6 +12,10 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- The embedded build stamps (`Etch.NativeBuildStamp.txt`, `Etch.ReOverlay.Stamp.txt`) are written with LF on every
+  OS (`EtchWriteLfFile`, `EtchLfFile.targets`): `WriteLinesToFile` wrote CRLF on Windows, so the same commit and
+  toolchain gave a different plugin and worker hash on the VM than on a Mac (16 B in the resources; DET-BUILD4).
+- Build: the SDK-generated sources (AssemblyInfo.cs, .AssemblyAttributes.cs, GlobalUsings.g.cs) are rewritten with LF before CoreCompile, so their PDB checksums, the PDB id and the MVID no longer depend on the build host's newline (DET-BUILD5). The build identity (system.ping and /v1/health worker.build) adds `sdk` and `ref_packs` (the .NET SDK and the resolved targeting packs, e.g. Microsoft.WindowsDesktop.App.Ref).
 - `copper.check` judges a Width rule scoped `InRegion` (bare mil) offline by segment containment: a track or
   arc inside the region gets the region rule, one outside it the next matching rule, one crossing the edge both;
   such rules are no longer listed under `coverage.native_only`.
@@ -271,6 +275,10 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Changed
+- Deterministic Worker/Plugin build (DET-BUILD1): the same source built with the same arguments gives the same
+  `Etch.Plugin.dll` / `Etch.Worker.dll` bytes, so a recorded dll hash proves which code an instance runs. The build
+  time is no longer stamped by default (`worker.build.built_at` is null unless `-p:EtchBuildTimeUtc` is passed);
+  the tree root is path-mapped to `/_/etch/` and SourceLink is off. `scripts/check_deterministic_build.sh` checks it.
 - `etch board pull|apply` (and MCP `etch_board`) take a host `.PrjPcb` (`C:\...`) like `etch outputs`:
   the project is used in place (no staging, no pull back), `--pcb` is project-relative or a host path (default:
   the one PcbDoc the project lists), `--file` defaults to the current directory (BOARD-HOSTPATH1).
