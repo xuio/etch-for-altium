@@ -59,7 +59,9 @@ CODES: dict[str, Entry] = {
     "ROUTE_LOCK_MODE": (False, None, "frozen and relock exclude each other and need a lock= path"),
     "ROUTE_MODE": (False, None, "the resolver mode is walkaround (default) or shove; fix the mode= / modes= value"),
     "ROUTE_SHOVE_LIMIT": (False, None, "shove_limits takes max_routes (int >= 0), max_displacement (a length) and "
-                          "max_depth (1); fix the value"),
+                          "max_depth (int 1..8); fix the value"),
+    "ROUTE_SHOVE_PAIR": (False, None, "pairs takes DiffPair objects or 2-tuples of two different net names, each net "
+                         "in one pair; fix the pairs= value"),
     "POUR_INVALID": (False, None, "Pour(name, net=, layer=, outline=, order=) got a bad argument; fix the pours() source"),
     "POUR_DUPLICATE": (False, None, "two pours share a name (case-insensitive); rename one in pours()"),
     "POUR_ORDER_INVALID": (False, None, "pour orders must be ints 1..N, each once; fix order= in pours()"),

@@ -26,6 +26,13 @@ which always share one version number.
   no change, plus the `polygon-manager` order. New codes POUR_INVALID, POUR_DUPLICATE, POUR_ORDER_INVALID,
   POUR_NET_UNKNOWN, POUR_LAYER_INVALID, POUR_OUTLINE_UNKNOWN, POUR_MARGIN_TOO_LARGE, POUR_OUTSIDE_OUTLINE,
   POUR_AMBIGUOUS, POUR_PLAN_INVALID (docs/ERROR-CODES.md).
+- Route DSL shove (`mode="shove"`): springback (a displaced route keeps its original leg outside the blocked span,
+  `springback` in the record), propagation depth > 1 (`shove_limits={"max_depth": 1..8}`, `depth` per displaced
+  route) and an offline DRC subset after each shove (clearance + width rule bounds, `drc` in the record; a
+  violation falls back to walkaround). Default (walkaround) output is unchanged.
+- Route DSL shove: `Routes(pairs=[DiffPair | (p, n)])` shoves a diff pair as one unit (the centreline is solved
+  around the head, each member spliced at +-gap/2; records carry `pair`); the pair legs are recorded in the route
+  lock like any leg. A malformed pair raises `ROUTE_SHOVE_PAIR`.
 - `RULE_WIDTH_CCC_DEFAULT` warning (H213) in `etch design compile` (summary `warnings`, with source lines) and
   `etch board apply`: a scoped Width rule left at the `check_connected_copper` default while a competing Width rule
   that matches its objects sets it false. Warning only: exit code, plan and emitted files are unchanged.
