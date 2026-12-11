@@ -267,19 +267,38 @@ def drop_contained(members: list[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM
     return [m for m in members if id(m) not in inner], len(inner)
 
 
-def refuse_contained(index: dict[str, dict[str, Any]], side: str = "desired") -> None:
-    """COPPER_TRACK_CONTAINED on the first net of ``index`` that holds a track inside a longer same-net, same-layer,
-    same-width track; the message names both member ids (fix: delete the inner track)."""
+def refuse_contained(index: dict[str, dict[str, Any]], side: str = "desired",
+                     actual: dict[str, dict[str, Any]] | None = None) -> None:
+    """COPPER_TRACK_CONTAINED on the first net of ``index`` that holds a track inside a longer same-net,
+    same-layer, same-width track; the message names both member ids (fix: delete the inner track). With
+    ``actual`` (the board index), contained tracks that are already on the board are named with their board
+    coordinates; the fix stays the same whichever track is on the board: keep only the longer one in the desired
+    file (AUTH1B, BENCH1R-6F, AUTH1FIX2 N3)."""
     for addr in sorted(index):
         resource = index[addr]
         pairs = contained_tracks(resource["members"], resource.get("grid_nm", DEFAULT_GRID_NM))
         if pairs:
             outer, inner = pairs[0]
-            raise CopperInputError("COPPER_TRACK_CONTAINED",
-                                   f"--{side} {addr}: track {member_id(addr, inner)} lies inside the longer track "
-                                   f"{member_id(addr, outer)} (same layer {inner['layer']}, width {inner['width_nm']} nm); "
-                                   f"Altium keeps only one of them. Fix: delete track {member_id(addr, inner)} "
-                                   f"({len(pairs)} contained track(s) in this net)")
+            message = (f"--{side} {addr}: track {member_id(addr, inner)} lies inside the longer track "
+                       f"{member_id(addr, outer)} (same layer {inner['layer']}, width {inner['width_nm']} nm); "
+                       f"Altium keeps only one of them. Fix: delete track {member_id(addr, inner)} "
+                       f"({len(pairs)} contained track(s) in this net)")
+            board = {member_id(addr, m) for m in ((actual or {}).get(addr) or {}).get("members", [])}
+            on_board = _unique([m for pair in pairs for m in pair if member_id(addr, m) in board])
+            if on_board:
+                pointers = "; ".join(f"{member_id(addr, m)} {m['layer']} {tuple(m['start_nm'])}->{tuple(m['end_nm'])} nm"
+                                     for m in on_board)
+                message += (f". {len(on_board)} of these track(s) already exist on the board ({pointers}); "
+                            f"keep only the longer track {member_id(addr, outer)} in the desired file")
+            raise CopperInputError("COPPER_TRACK_CONTAINED", message)
+
+
+def _unique(members: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[int] = set(); out = []
+    for member in members:
+        if id(member) not in seen:
+            seen.add(id(member)); out.append(member)
+    return out
 
 
 def normalize(segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM) -> tuple[list[dict[str, Any]], int]:
@@ -603,7 +622,7 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
     resolution still wins."""
     _refuse_summary_only(actual)
     d, a, last = _index(desired, "desired"), _index(actual, "actual"), _index(last_applied, "prior-state")
-    refuse_contained(d)
+    refuse_contained(d, actual=a)
     resolutions = dict(resolutions or {})
     for key, value in resolutions.items():
         if value not in RESOLUTIONS:

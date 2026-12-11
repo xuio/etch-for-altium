@@ -94,7 +94,8 @@ CODES: dict[str, Entry] = {
                                 "their own hash"),
     "COPPER_TRACK_CONTAINED": (False, None, "the desired copper has a track lying inside a longer track of the same "
                                "net, layer and width (Altium keeps only one); delete the inner track named in "
-                               "the message, then plan again"),
+                               "the message (when the message says the tracks already exist on the board, drop them "
+                               "from the desired file), then plan again"),
     "COPPER_ACCEPTED_INVALID": (False, None, "every accepted_drc entry in the IR needs rule, reason and address or "
                                 "object; fix the IR"),
     # COPPER-MAP (B26/B27): accepted object entries counted natively on the after-write DRC; member pulls only
@@ -227,8 +228,9 @@ CODES: dict[str, Entry] = {
     "RULE_SCOPE_BOARD_UNIT_UNKNOWN": (False, "describe", "The board display unit is neither mm nor mil; the scope cannot be "
                                       "normalized"),
     # BOARD-RULES-KEEP1: a warning in etch board apply (warnings[]), never raised as an error
-    "BOARD_RULE_KEPT_NATIVE": (False, None, "warning only: the last rule of a kind Altium re-creates on save/reopen "
-                               "is kept, not removed; edit it instead"),
+    "BOARD_RULE_KEPT_NATIVE": (False, None, "warning only: Altium's default-named rules left out of the file are kept "
+                               "(name one under remove_rules to remove it), and the last rule of a kind Altium "
+                               "re-creates on save/reopen is kept (remove_rules cannot remove it); edit it instead"),
     # B22-GUARD: a warning in pcb.rules.apply replies (warnings[]), never raised as an error
     "RULE_SCOPE_NOT_DRC_PROVEN": (False, None, "warning only: the scope is multi-term or uses InRegion; prove it with "
                                   "a DRC count on a copy (SCOPE-DRC)"),

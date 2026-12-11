@@ -7,7 +7,8 @@ whose section changed:
 
 * stackup -> ``pcb.stackup.apply`` (materials/thicknesses; a different layer count adds/removes copper layers)
 * rules -> ``pcb.rules.apply`` (changed/new rules replaced, rules missing from a present ``rules`` list removed,
-  except the last rule of a kind Altium re-creates: BOARD_RULE_KEPT_NATIVE)
+  except Altium's default-named rules (removed only when named under ``remove_rules``) and the last rule of a kind
+  Altium re-creates: BOARD_RULE_KEPT_NATIVE)
 * classes -> ``pcb.connectivity.plan``/``apply`` (upserts; classes are never deleted)
 * impedance profiles -> ``pcb.impedance.apply`` (upserts; profiles are never deleted)
 * drill pairs -> ``pcb.drill_pairs.apply`` (replace)
@@ -463,29 +464,77 @@ NATIVE_DEFAULT_RULES = {
     "net-antennae": "NetAntennae", "plane-clearance": "PlaneClearance", "plane-connect": "PlaneConnect",
     "polygon-connect": "PolygonConnect", "routing-via-style": "RoutingVias", "short-circuit": "ShortCircuit",
     "silk-to-silk-clearance": "SilkToSilkClearance", "silk-to-solder-mask-clearance": "SilkToSolderMaskClearance",
-    "un-routed-net": "UnRoutedNet", "width": "Width",
+    "un-routed-net": "UnRoutedNet", "width": "Width", "board-outline-clearance": "BoardOutlineClearance",
 }
 
 
-def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings: list[str]) -> list[str]:
-    """Board rules missing from the file, minus one rule per default kind the file leaves without a rule: Altium
-    re-creates its default rule there on save/reopen, so that rule stays (its default-named one if present) and
-    a BOARD_RULE_KEPT_NATIVE warning names it."""
+def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings: list[str],
+               named: frozenset[str] = frozenset()) -> list[str]:
+    """Board rules missing from the file that etch may remove (AUTH1, authority: etch never removes a native
+    default it did not create). Kept, each named by a BOARD_RULE_KEPT_NATIVE warning:
+
+    * Altium's own default rule of a kind (its default name, e.g. the catch-all ``PlaneConnect``), even when the
+      file declares other rules of that kind, unless the file names it under ``remove_rules`` (BENCH1R 5H: removing
+      the catch-all PlaneConnect left the GND plane unconnected);
+    * one rule per default kind the file leaves without a rule: Altium re-creates its default rule there on
+      save/reopen, so that rule stays (its default-named one if present, never one named under ``remove_rules``).
+
+    AUTH1FIX S4: ``remove_rules`` naming every rule of such a kind is refused (Altium would re-create the default,
+    so the removal could never settle), never dropped silently."""
+    kind_of = {name: rule_kind(rule.get("kind")) for name, rule in old_rules.items()}
     remove = set(old_rules) - set(new_rules)
+    kept = {name for name in remove if NATIVE_DEFAULT_RULES.get(kind_of[name]) == name and name not in named}
+    remove -= kept
     wanted_kinds = {rule_kind(rule.get("kind")) for rule in new_rules.values()}
-    kept = []
+    refused: list[str] = []
     for kind, default in NATIVE_DEFAULT_RULES.items():
-        if kind in wanted_kinds:
+        on_board = sorted(name for name in old_rules if kind_of[name] == kind)
+        if kind in wanted_kinds or not on_board or any(name not in remove for name in on_board):
+            continue   # the file declares this kind, or a rule of it stays on the board
+        unnamed = [name for name in on_board if name not in named]
+        if not unnamed:
+            refused.append(f"{', '.join(on_board)} ({kind}; Altium re-creates {default})")
             continue
-        names = sorted(name for name in remove if rule_kind(old_rules[name].get("kind")) == kind)
-        if names and len(names) == sum(rule_kind(rule.get("kind")) == kind for rule in old_rules.values()):
-            keep = default if default in names else names[0]
-            remove.discard(keep)
-            kept.append(keep)
-    if kept:
-        warnings.append(f"BOARD_RULE_KEPT_NATIVE: Altium re-creates its default rule of a kind left without rules, "
-                        f"so these are kept: {', '.join(sorted(kept))}")
+        keep = default if default in unnamed else unnamed[0]
+        remove.discard(keep)
+        kept.add(keep)
+    if refused:
+        raise ValueError("remove_rules names the last rule of a kind Altium re-creates on save/reopen, so it cannot "
+                         f"be removed: {'; '.join(refused)}. Edit it under rules instead, or declare another rule of "
+                         "that kind")
+    # AUTH1FIX3 N5: "last" = every other rule of its kind is NAMED under remove_rules; a sibling removed only because
+    # the file left it out would be kept instead if this one were named, so the remove_rules advice applies there
+    last = {name for name in kept if kind_of[name] not in wanted_kinds
+            and all(other in named for other in old_rules if other != name and kind_of[other] == kind_of[name])}
+    parts = []
+    if kept - last:
+        parts.append("Altium's default rules left out of the file are kept (name one under remove_rules to remove "
+                     f"it): {', '.join(sorted(kept - last))}")
+    if last:
+        parts.append("the last rule of a kind Altium re-creates on save/reopen is kept (edit it instead; "
+                     f"remove_rules cannot remove it): {', '.join(sorted(last))}")
+    if parts:
+        warnings.append("BOARD_RULE_KEPT_NATIVE: " + "; ".join(parts))
     return sorted(remove)
+
+
+def _named_removals(desired: dict, old_rules: dict[str, dict], warnings: list[str]) -> frozenset[str]:
+    """``remove_rules``: board rules the file names explicitly for removal (the only way to remove one of
+    Altium's default rules). A name also declared under ``rules`` is refused; a name not on the board is already
+    removed, so it is a reported no-op (AUTH1FIX S3: the second apply of the same file changes nothing)."""
+    names = desired.get("remove_rules")
+    if names is None:
+        return frozenset()
+    if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
+        raise ValueError("remove_rules must be a list of rule names")
+    declared = {rule.get("name") for rule in desired.get("rules") or [] if isinstance(rule, dict)}
+    both = sorted(set(names) & declared)
+    if both:
+        raise ValueError(f"remove_rules names rules the file also declares under rules: {', '.join(both)}")
+    absent = sorted(set(names) - set(old_rules))
+    if absent:
+        warnings.append(f"remove_rules: not on the board (already removed, nothing to do): {', '.join(absent)}")
+    return frozenset(names) & frozenset(old_rules)
 
 
 def plan(current: dict, desired: dict) -> dict:
@@ -508,7 +557,10 @@ def plan(current: dict, desired: dict) -> dict:
                              "give their layer_kind, eV6_MidLayerN or eV6_InternalPlaneN)")
         changes["stackup"] = desired["stackup"]
     old_rules, new_rules = _by(current.get("rules") or []), _by(desired.get("rules") or [])
-    remove = _removable(old_rules, new_rules, changes["warnings"]) if "rules" in desired else []
+    named = _named_removals(desired, old_rules, changes["warnings"])
+    if desired.get("remove_rules") and "rules" not in desired:
+        raise ValueError("remove_rules needs the rules section (the rules the board keeps)")
+    remove = _removable(old_rules, new_rules, changes["warnings"], named) if "rules" in desired else []
     check_priorities(old_rules, new_rules, remove)
     write = [rule for name, rule in new_rules.items() if not same_rule(old_rules.get(name), rule, current.get("stackup"))]
     if write or remove:

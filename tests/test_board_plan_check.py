@@ -63,9 +63,10 @@ def test_a_board_rule_that_stays_counts_in_n():
 
 
 def test_a_kept_native_rule_of_another_kind_does_not_count():
-    # Clearance is kept (BOARD_RULE_KEPT_NATIVE); it is not a Width rule, so Width n stays 1.
-    with pytest.raises(FormError, match="W2: priority 2 is outside 1..1"):
-        etch_board.plan(BOARD, _desired(_rule("W2", priority=2)))
+    # Clearance is kept (BOARD_RULE_KEPT_NATIVE); it is not a Width rule, so Width n = 2 (W2 + the kept default
+    # Width, AUTH1: Altium's default-named rule stays when the file leaves it out).
+    with pytest.raises(FormError, match="W2: priority 3 is outside 1..2"):
+        etch_board.plan(BOARD, _desired(_rule("W2", priority=3)))
 
 
 def test_a_file_without_a_rules_section_is_not_checked():
