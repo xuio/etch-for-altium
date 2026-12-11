@@ -165,7 +165,7 @@ internal static class PcbDiffPairActions
         var classes = PcbTopologyActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>()
             .Where(value => PCB.IPCB_ObjectClassHelper.GetState_MemberKind(value) == AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair"))
             .Select(value => (Name: value.GetState_Name() ?? "", Members: Members(value))).Where(value => !value.Name.StartsWith("All ", StringComparison.OrdinalIgnoreCase)).ToArray();
-        var layer = PcbRuleActions.SignalLayers(board)[0];
+        var layers = PcbRuleActions.SignalLayerRows(board);
         var kind = AltiumEnum.Value<PCB.TRuleKind>("eRule_DifferentialPairsRouting");
         var rows = Pairs(board).OrderBy(pair => pair.GetState_Name(), StringComparer.OrdinalIgnoreCase).Select(pair =>
         {
@@ -185,7 +185,7 @@ internal static class PcbDiffPairActions
                     findings.Add("PAIR_RULE_DISABLED");
                 if (diffProfiles.Count > 0 && !differential.GetState_ImpedanceDriven())
                     findings.Add("PAIR_RULE_NOT_FROM_IMPEDANCE_PROFILE");
-                ruleRow = new { name = rule.GetState_Name(), scope1 = scope, enabled = rule.GetState_DRCEnabled(), properties = PcbRuleActions.DifferentialProperties(differential, layer) };
+                ruleRow = new { name = rule.GetState_Name(), scope1 = scope, enabled = rule.GetState_DRCEnabled(), properties = PcbRuleActions.DifferentialProperties(differential, layers) };
             }
             return new
             {
