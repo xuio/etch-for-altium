@@ -95,15 +95,15 @@ internal static class TuneClick
                 panel = FindPanel();
                 panelShow = new { valid, visible_before = visible, error = showError, found_after = panel is not null };
             }
-            field = panel is null ? null : FindField(panel.Value, "Amplitude");
+            field = panel is null ? null : FindField(panel.Value, "Max Amplitude");
             // TUNE-RE16: the panel body is WPF (HwndWrapper); Win32 children do not carry its labels, so fall back to UI Automation.
-            var uia = panel is null || field is not null ? null : UiaFind(panel.Value, "Amplitude");
+            var uia = panel is null || field is not null ? null : UiaFind(panel.Value, "Max Amplitude");
             if (field is null && uia?.Label is not null) field = new { via = "wpf", label = uia.Label, edit = uia.Edit, uia.EditName, uia.EditType };
             if (mode == "inspect")
                 return Done(new { status = "inspected", selection, panel_show = panelShow, panel = panel is null ? null : Describe(panel.Value), field, uia_error = uia?.Error, uia_count = uia?.Count, uia_names = uia?.Names, near = panel is null ? null : Near(panel.Value, 60) });
             if (panel is null) throw new ApiException(422, "TUNE_CLICK_PANEL_NOT_FOUND", "No visible Properties panel window.");
             Rc r;
-            var target = FindEditBeside(panel.Value, "Amplitude");
+            var target = FindEditBeside(panel.Value, "Max Amplitude");
             if (target is not null)
             {
                 if (!IsInside(target.Value, panel.Value))
