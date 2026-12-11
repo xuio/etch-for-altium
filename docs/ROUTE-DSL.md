@@ -66,7 +66,11 @@ in `etch_routing_paths` (`legs`, `expand_corners`, `segments`).
 and hugs them. The legs are 0/45/90-degree segments on a 0.05 mm grid, the corners follow the path style, and
 the same input always gives byte-identical output. The obstacles are pads, keepout rows, the existing copper
 (`compile_routes(..., copper=[ir, ...])`), earlier paths and every via the source declares. Each is inflated by the
-net-class clearance plus half the track width, inside `board_outline_mm` (else `obstacle_area_mm`).
+net-class clearance plus half the track width, inside `board_outline_mm` (else `obstacle_area_mm`). Pass the whole
+board as `copper`: the existing copper of a net that has an `auto()` leg in this run is replaced (no obstacle),
+the copper of every other net (hand copper, fixed routes) stays an obstacle. A net with an `auto()` leg whose
+context pads the run's copper does not join into one island is named in the reply's `open` list (its pad islands)
+and in a note: a leg that stops short of its pad or via shows up there before any live DRC.
 `compile_routes` needs `context=` (a `pcb.routing.context` reply). `through=` waypoints are pinned: the path
 passes through them in order. It is still not an auto-router (H71). The resolver stays on the path's layer. It
 never adds vias, picks layers or orders nets. A leg it cannot solve raises a typed error that names the blocker:

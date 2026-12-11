@@ -26,6 +26,7 @@ SAFETY_NM = 1_000  # rounding headroom over the exact clearance (nm)
 DIRS = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))  # index * 45 deg, counter-clockwise
 TURN = (0.0, 0.4, 1.5)  # penalty in grid steps for a 0 / 45 / 90 degree turn; sharper turns are not taken
 CELL = 1 * NM
+JOIN_NM = 1000  # copper closer than 1 um joins (ROUTE-DSL1B5 open-net report)
 OUTLINE = "board outline"
 
 
@@ -38,12 +39,14 @@ def _rows(block: Any) -> list[dict[str, Any]]:
     return [dict(zip(cols, row)) for row in (block or {}).get("rows") or []]
 
 
-def _copper_items(copper: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """IR docs (``{"resources": [...]}``) or bare resources -> check items (core + radius) per member."""
-    out = []
+def _copper_items(copper: Iterable[dict[str, Any]], replaced: Iterable[str] = ()) -> list[dict[str, Any]]:
+    """IR docs (``{"resources": [...]}``) or bare resources -> check items (core + radius) per member; the copper of
+    a ``replaced`` net (one this run solves again) is skipped, every other net's copper stays (ROUTE-DSL1B5)."""
+    out, skip = [], set(replaced)
     for doc in copper:
         for res in (doc.get("resources") if isinstance(doc, dict) and "resources" in doc else [doc]):
-            out += member_items(res["net"], res.get("members") or [])
+            if res["net"] not in skip:
+                out += member_items(res["net"], res.get("members") or [])
     return out
 
 
@@ -68,8 +71,10 @@ def member_items(net: str, members: Iterable[dict[str, Any]]) -> list[dict[str, 
 class Field:
     """Obstacles of one board (all layers) with a 1 mm bucket index and the clearance table."""
 
-    def __init__(self, ctx: dict[str, Any], copper: Iterable[dict[str, Any]] = (), notes: list[str] | None = None):
+    def __init__(self, ctx: dict[str, Any], copper: Iterable[dict[str, Any]] = (), notes: list[str] | None = None,
+                 replaced: Iterable[str] = ()):
         parsed = copper_check._context([ctx])
+        self.pads = parsed["pads"]
         self.gaps: dict[str, int] = parsed["gaps"]
         self.default = parsed["default_gap"]
         if self.default is None:
@@ -85,7 +90,7 @@ class Field:
                 box = tuple(round(row[k] * NM) for k in ("l", "b", "r", "t"))
                 self.add([{"net": None, "keepout": True, "layer": row.get("layer") or "*", "core": ("rect", box),
                            "r": 0.0, "label": row.get("ref") or f"keepout {_mm(box[:2])}"}])
-        self.add(_copper_items(copper))
+        self.add(_copper_items(copper, replaced))
         box = ctx.get("board_outline_mm") or ctx.get("obstacle_area_mm")
         self.bounds = tuple(round(v * NM) for v in box) if box else None
         if notes is not None and box and not ctx.get("board_outline_mm"):
@@ -140,6 +145,31 @@ class Field:
             if d < self.gap(net, it["net"]) + SAFETY_NM:
                 return it["label"]
         return None
+
+    def open_nets(self, members: dict[str, list[dict[str, Any]]], nets: Iterable[str]) -> list[dict[str, Any]]:
+        """Nets whose context pads the copper of this run does not join into one island (ROUTE-DSL1B5): per net the
+        pad islands, sorted; a leg that stops short of its pad or via leaves its pads in separate islands."""
+        out = []
+        for net in sorted(set(nets)):
+            pads = [dict(p, label=lab) for lab, p in sorted(self.pads.items()) if p["net"] == net]
+            items = pads + member_items(net, members.get(net, []))
+            par = list(range(len(items)))
+
+            def find(i):
+                while par[i] != i:
+                    par[i] = par[par[i]]; i = par[i]
+                return i
+            for i in range(len(items)):
+                for j in range(i + 1, len(items)):
+                    li, lj = items[i]["layer"], items[j]["layer"]
+                    if (li == lj or "Multi-Layer" in (li, lj)) and copper_check._gap(items[i], items[j])[0] <= JOIN_NM:
+                        par[find(i)] = find(j)
+            islands: dict[int, list[str]] = {}
+            for k, p in enumerate(pads):
+                islands.setdefault(find(k), []).append(p["label"])
+            if len(islands) > 1:
+                out.append({"net": net, "islands": sorted(islands.values())})
+        return out
 
     def fingerprint(self, a: tuple[int, int], b: tuple[int, int], *, net: str, layer: str, width: int, step: int,
                     margin: int, limit: int = 400_000) -> str:
