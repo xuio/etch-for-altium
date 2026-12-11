@@ -19,7 +19,8 @@ One entry per Altium build, for one etch version and one etch build (its Altium 
   built etch's Altium surface, the same value ``GET /v1/altium-compat`` reports as ``surface_sha256``. That is the
   worker's manifest (``Etch.Worker`` build output), not the plugin project's.
 - ``--proven FAMILIES``: families the maintainers proved by hand on this build (comma list; only names in
-  ``etch_upgrade_families.MAINTAINER_PROVEN``: harness-multiboard, draftsman, connectivity, pcb-state, system). They
+  ``etch_upgrade_families.MAINTAINER_PROVEN``: harness-multiboard, variant-bom, multiboard, project-state,
+  draftsman, operations, schematic-state, state, connectivity, pcb-state, system). They
   are added to every entry built in this run, and the entry records them with their documented limits under
   ``hand_proven``. A family whose proof names a live job (``proof_job``, e.g. system's sealed-approval script run) is
   refused until that job id is filled in; the entry then carries it.

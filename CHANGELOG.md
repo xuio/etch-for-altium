@@ -61,6 +61,28 @@ which always share one version number.
   the generated params and the action schema (the call always refused without it, FIELD_REQUIRED); the param
   derivation counts a getter that reads its field with `?? throw` as required, which also marks
   `project.semantic_diff` `before_path`/`after_path` required.
+- Compatibility summary (BATCH-FIX17 F21): `GET /v1/altium-compat` listed the family `test` of the overlay's
+  test-only diagnostics, so `etch upgrade status` reported a phantom unqualified family. Families now come from
+  `AltiumCompatCore.QualifiableFamilies`, which leaves out `available-test-only` capabilities.
+- Paging (BATCH-FIX17 F19): reads without a native page (`pcb.routing.context`, `pcb.routing.quality` and the other
+  limit-only reads) answered a truncated result with `next_page: null` and no way on. `result.paging` now adds
+  `total` and `next_calls`, complete params sets that together cover every row: `area_mm` strips (ceil(total/limit),
+  at most 16, along the longer side; boundary objects come back in both strips) for the routing reads, else one call
+  with `limit` = total. The hint names both.
+- Maintainer list (BATCH-FIX17 F18): `MAINTAINER_PROVEN` matches what was proven live on Altium 26.12.2.9:
+  harness-multiboard covers `harness.document.inspect` + `harness.document.create` only (multiboard writes moved to
+  its limits); new entries variant-bom (`design.variant.pull`, `bom.activebom.apply`, `design.variant.apply`),
+  multiboard (`multiboard.native_types`, reads only) and project-state (`project.options.pull`). The signed
+  `config/etch-altium-compat.json` follows at the next release build.
+- Variant apply rollback (BATCH-FIX17 F23): a faulted `design.variant.apply` re-pulled into its `observed_bundle_path`
+  input. The bundle's bytes are now kept before the apply (`InputFolderGuard`) and restored after the verification
+  pull; the rollback fails unless the folder is byte-identical (journal `observed_bundle_rollback`).
+- Sheet plan (BATCH-FIX17 F24): `schematic.sheet_plan.plan` returns an advisory `warnings` entry
+  `NEW_SHEET_TOP_LEVEL` when a new sheet joins an existing project and no sheet symbol names it (it would compile as
+  an extra top-level sheet). Never a blocker; outside the plan hash.
+- Maintainer list (BATCH-FIX17 F18, QUALIFY-ALL2): harness-multiboard adds `multiboard.assembly.initialize`,
+  draftsman adds `design.draftsman.pull` (a lossy read); new entries operations (`plan.attribution.query`;
+  `plan.review` not live-proven), schematic-state (`schematic.refresh`) and state (`schema.inspect`).
 - Project group switch (BATCH-FIX16, F17): `workspace.project_group.import`/`export` report the documents their
   `Import_FromFile` switch closed (`resource_actuals.workspace_switch_released_paths`: in-root documents open before
   and closed after, plus an unsaved previous "Project Group N.DsnWrk"), and the job lifecycle accepts exactly those as

@@ -57,6 +57,10 @@ def test_paging_reports_truncation_in_one_shape(action, result, truncated) -> No
     assert ("hint" in paging) is truncated
     if truncated:
         assert paging["next_page"] == (1 if spec["pageable"] else None)
+        # a read without a native page and with a row total names complete next calls (BATCH-FIX17 F19)
+        assert ("next_calls" in paging) is (not spec["pageable"] and action == "pcb.routing.context")
+        if "next_calls" in paging:
+            assert paging["total"] == 9 and paging["next_calls"] == [{"limit": 9}]
 
 
 def test_catalogue_guard_accepts_the_shared_names() -> None:
