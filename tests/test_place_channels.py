@@ -104,3 +104,30 @@ def test_open_qfn_escapes_on_top_and_plan_is_written(tmp_path):
     out = tmp_path / "placement-plan.json"
     pa.write_plan(value, str(out))
     assert json.loads(out.read_text())["schema"] == "org.etch.placement-plan"
+
+
+def test_plans_validate_against_placement_plan_schema():
+    from pathlib import Path
+
+    import jsonschema
+
+    root = Path(__file__).resolve().parents[1]
+    schema = json.loads((root / "schemas" / "placement-plan.schema.json").read_text())
+    jsonschema.Draft202012Validator.check_schema(schema)
+    for geometry in (two_blocks(0.7, nets=3), qfn(0.3), qfn(1.2), qfn(5.0)):
+        jsonschema.validate(pa.audit(geometry)["plan"], schema)
+
+
+def test_default_profile_carries_channel_and_escape_keys():
+    from pathlib import Path
+
+    import jsonschema
+
+    root = Path(__file__).resolve().parents[1]
+    profile = json.loads((root / "src" / "etch_for_altium" / "profiles" / "etch-default.json").read_text())
+    jsonschema.validate(profile, json.loads((root / "schemas" / "drawing-profile.schema.json").read_text()))
+    from etch_for_altium import drawing_profile
+
+    thresholds = pa.profile_thresholds(drawing_profile.load(drawing_profile.DEFAULT))
+    for name in ("track_width", "clearance", "max_channel_width", "via_diameter", "escape_length", "fine_pitch_max"):
+        assert thresholds[name] == pa.DEFAULTS[name], name

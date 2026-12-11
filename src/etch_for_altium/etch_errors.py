@@ -421,6 +421,13 @@ CODES: dict[str, Entry] = {
                            "placement.decoupling.max_gnd_via_distance in the drawing profile"),
     "PASSIVE_SIZE": (False, None, "use the profile's placement.passive_size.default package, or give the part a "
                      "size_reason"),
+    # PLACE-AUDIT1B: channel congestion and fine-pitch escape (advisory; rules from placement.channels/escape)
+    "PLACE_CHANNEL_CONGESTION": (False, None, "widen the gap between the two parts or move nets out of it; the "
+                                 "capacity uses placement.channels.track_width and .clearance from the profile"),
+    "PLACE_ESCAPE_BLOCKED": (False, None, "move the named blocking pads away from the pin's escape side so a via "
+                             "(placement.escape.via_diameter plus two clearances) fits"),
+    "PLACE_ESCAPE_VIA": (False, None, "these pins escape only through a via next to the IC; keep the room free or "
+                         "move the blocker beyond placement.escape.length"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

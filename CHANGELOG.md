@@ -10,6 +10,11 @@ which always share one version number.
   hand-drawn copper written as Python and compiled to copper IR for copper plan/apply and `etch copper check`.
   Paths are anchored to pads, every length has a unit, and the corner styles are 45/45-arc/90/90-arc/any. Bench1 signal copper
   takes 44 lines instead of 93, and style 45 reproduces the hand rows of the copper check. See docs/ROUTE-DSL.md.
+- `etch pcb place-audit` (PLACE-AUDIT1B): routing channels between facing obstacles (capacity vs nets crossing,
+  `PLACE_CHANNEL_CONGESTION`) and fine-pitch IC escape (top, via or blocked: `PLACE_ESCAPE_VIA`,
+  `PLACE_ESCAPE_BLOCKED` naming the blocking pads). Assumed rules come from the new profile keys
+  `placement.channels.*` and `placement.escape.*`; `--plan-out PATH` (MCP `plan_out`) writes
+  `org.etch.placement-plan` (schemas/placement-plan.schema.json).
 - `etch pcb place-audit` (PLACE-AUDIT1A3): a decoupling cap must serve a supply net (IC power pin, else
   `placement.decoupling.supply_net_patterns`); NRST and oscillator load caps are no longer decoupling caps.
 - `etch pcb place-audit` (PLACE-AUDIT1A4): its five finding codes (DECOUPLING_*, PASSIVE_SIZE) are in

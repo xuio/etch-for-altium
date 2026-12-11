@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/altium-automation/placement-plan.schema.json",
+  "title": "Advisory placement plan: routing channels and fine-pitch escape (etch pcb place-audit --plan-out)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "status", "rules", "channels", "congestion_score", "escape"],
+  "properties": {
+    "schema": {"const": "org.etch.placement-plan"},
+    "version": {"const": "1.0.0"},
+    "status": {"const": "advisory"},
+    "rules": {
+      "type": "object",
+      "description": "assumed routing rules from the drawing profile (placement.channels.*, placement.escape.*), not board rules",
+      "additionalProperties": false,
+      "required": ["track_width_mm", "clearance_mm", "via_diameter_mm", "escape_length_mm", "max_channel_width_mm", "fine_pitch_max_mm"],
+      "properties": {
+        "track_width_mm": {"type": "number", "exclusiveMinimum": 0},
+        "clearance_mm": {"type": "number", "minimum": 0},
+        "via_diameter_mm": {"type": "number", "exclusiveMinimum": 0},
+        "escape_length_mm": {"type": "number", "minimum": 0},
+        "max_channel_width_mm": {"type": "number", "exclusiveMinimum": 0},
+        "fine_pitch_max_mm": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "channels": {
+      "type": "array",
+      "description": "sorted by overflow, then congestion, then id",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "layer", "between", "axis", "rect_mm", "width_mm", "capacity", "demand", "overflow", "congestion", "nets"],
+        "properties": {
+          "id": {"type": "string"},
+          "layer": {"type": "string"},
+          "between": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2},
+          "axis": {"type": "string"},
+          "rect_mm": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
+          "width_mm": {"type": "number", "minimum": 0},
+          "capacity": {"type": "integer", "minimum": 0},
+          "demand": {"type": "integer", "minimum": 0},
+          "overflow": {"type": "integer", "minimum": 0},
+          "congestion": {"type": ["number", "null"], "description": "demand / capacity; null when capacity is 0"},
+          "nets": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "congestion_score": {"type": "integer", "minimum": 0, "description": "sum of channel overflow"},
+    "escape": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ic", "layer", "pitch_mm", "fine_pitch", "pins", "top", "via", "blocked", "blocked_detail"],
+        "properties": {
+          "ic": {"type": "string"},
+          "layer": {"type": "string"},
+          "pitch_mm": {"type": ["number", "null"]},
+          "fine_pitch": {"type": "boolean"},
+          "pins": {"type": "integer", "minimum": 0, "description": "pins judged (centre pad skipped)"},
+          "top": {"type": "integer", "minimum": 0},
+          "via": {"type": "array", "items": {"type": "string"}},
+          "blocked": {"type": "array", "items": {"type": "string"}},
+          "blocked_detail": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["pin", "side", "free_mm", "by"],
+              "properties": {
+                "pin": {"type": "string"},
+                "side": {"enum": ["north", "south", "east", "west"]},
+                "free_mm": {"type": "number"},
+                "by": {"type": "array", "items": {"type": "string"}}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
