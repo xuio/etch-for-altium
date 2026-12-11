@@ -101,6 +101,7 @@ def design_pcb_copper_apply(
     drc_mode: str = ...,
     grid_nm: int = 10,
     nets: list[Any] = ...,
+    nets_hash: str = ...,
     plan_hash: str = ...,
     preflight: bool = False,
     restore_sha256: str = ...,

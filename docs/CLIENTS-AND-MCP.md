@@ -351,7 +351,7 @@ hidden in search like other legacy aliases (`include_legacy` shows them), and th
 | `project_path` | `project` |
 | `pcb_path`, `board_path`, `document_path` | `path` |
 | `output_directory` | `out_dir` |
-| `expected_plan_hash`, `plan_hash` | `if_hash` |
+| `expected_plan_hash` | `if_hash` (`plan_hash` is its own param where an action declares it, no alias) |
 | `<role>_directory` (for example `scratch_directory`) | `<role>_dir` |
 
 A call by an old action name runs and its reply starts `warnings` with `{code: ACTION_DEPRECATED, replacement,

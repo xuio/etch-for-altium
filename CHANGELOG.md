@@ -6,6 +6,13 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- `plan_hash` is no longer an alias of `if_hash`: `design.pcb.copper.apply` and `release.run` declare it as their own
+  param (the host's echo of the plan), so passing it no longer warns `PARAM_DEPRECATED`; `expected_plan_hash` keeps its alias.
+- `design.pcb.copper.apply` checks the nets it received: the host sends `nets_hash` (canonical hash of the wire nets,
+  `copper_apply.nets_hash`); the native write recomputes it and refuses a mismatch with `COPPER_PLAN_HASH_MISMATCH`
+  (409) before the board is opened (`plan_hash` covers inputs+ops and stays a host-checked echo). The rollback block
+  of `COPPER_APPLY_ROLLED_BACK` now echoes `expected_sha256` and states `byte_exact`. `fault_after` is declared
+  `test-only` (was `value`).
 - Route DSL (ROUTE-VERIFY1): `compile_routes` no longer emits copper that shorts or breaks clearance. With a
   `context`, every emitted path is checked against pads, keepouts, kept copper and earlier paths with the
   copper check's exact clearance. A clashing path is left out whole and listed in `reply["refused"]`
@@ -229,6 +236,14 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- No caller mixes `RemovePCBObject` on violation objects with the native `ResetAllErrorMarkers` any more
+  (REMOVE-RESET2). Every path that runs DRC clears its violations with the remove-only `ClearTransientViolations`:
+  `pcb.drc` and its collision pass, the `render.document` `drc` cleanup, the component-state capture and the guard DRC
+  rows of the guarded writes (modified flag kept). The native reset after a DRC pass faulted ADVPCB.DLL (REMOVE-RESET2D
+  on a ~814-violation board; REMOVE-RESET2E: `render.document drc` on Bench1, also on main). The native reset stays
+  for `pcb.maintenance reset-error-markers` and the pre-save clear, which run no DRC. `design.pcb.copper.apply` takes the test-only rollback canary
+  `fault_after: "drc"` (`500 INJECTED_FAULT` after the after-pass guard DRC, byte-exact rollback; any other value, or
+  `drc` false, is `400 COPPER_FAULT_AFTER_INVALID`).
 - `etch design compile` checks the nets the header names again: the check read a key the IR does not have and
   never ran. A rule scope `InNet('...')`, net class member, diff pair net or plane net missing from the netlist is
   `HEADER_NET_UNKNOWN` with the source line of each header item (BATCH-FIX2).

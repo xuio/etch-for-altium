@@ -119,6 +119,8 @@ internal static class PcbActions
         // RunBatchDesignRuleCheck appends to the board's transient violation
         // collection. Remove prior derived markers first or a clean rerun can
         // continue reporting objects that no longer have an opposing primitive.
+        // Remove-only here and in the collision pass (REMOVE-RESET2D): the native
+        // reset between the collision pass and the main pass faulted ADVPCB.DLL.
         int clearedPriorViolationCount;
         using (Prof.Span("drc.clear_violations"))
             clearedPriorViolationCount = ClearTransientViolations(path);

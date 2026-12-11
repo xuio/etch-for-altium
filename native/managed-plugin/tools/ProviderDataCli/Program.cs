@@ -98,6 +98,18 @@ static int Run(string[] args)
                     results.Add((JsonNode?)SchematicUnionPlanCore.Run(item!.AsObject()));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "copper-nets-hash":
+            {
+                // CopperNetsHash (COPPER-PLANHASH1) over a JSON array of {nets, nets_hash}: {nets_hash, code} each.
+                var results = new JsonArray();
+                using var spec = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "spec")));
+                foreach (var item in spec.RootElement.EnumerateArray())
+                {
+                    var (actual, code) = CopperNetsHash.Check(item.GetProperty("nets"), item.GetProperty("nets_hash").GetString()!);
+                    results.Add(new JsonObject { ["nets_hash"] = actual, ["code"] = code });
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "length-vectors":
             {
                 // LengthCore (H170) over the shared vectors tests/data/length_vectors.json: {result} or {code} per case.
