@@ -319,6 +319,8 @@ as they are (no hand-written glue, no second unit converter):
 | `<board>.mcad.json` | `org.etch.mcad-exchange` 1.0.0 (mm): polygon outline as line segments, holes `H1..n` without owner | `etch mcad import --only outline --only holes` |
 | `<board>.pairs.json` | `{"pairs": [{name, positive_net, negative_net, present}]}` | `pcb.diff_pairs.plan` / `.apply` params |
 | `<board>.planes.json` | `{"internal_planes": [{layer, net_name}]}` from stackup `plane_net` | `pcb.planes.apply` params (caller adds `path`, `expected_sha256`, `managed_prefix`) |
+| `<board>.placement.json` | `{schema: "org.etch.pcb-placement-plan", status: "declared", moves: [{designator, to: {at_nm, rotation_udeg}, side}]}` from `Board.placement()` (designators in natural order) | `etch board place --placement` (binds `from` against the pulled board) |
+| `<board>.rooms.json` | `pcb.room.plan` apply form, status `planned`: `rooms[]` (`action` create, `name`, `component_class`, `boundary_nm`, `shape_kind` rectangle/polygon, `rectangle_nm` or null, `constraint_layer_id` 1/32 + `constraint_layer_name` eV6_TopLayer/eV6_BottomLayer by side, `confinement_style` 0, `lock_components` false, `enabled` true) + `component_classes[]` (`action` create, `name`, `members` designators) from `Board.rooms()` | `etch board place --rooms` (binds create/update/no change against the pulled board) |
 
 Rule scopes in `<board>.board.json` carry the IR's unit-suffixed text (`InRegion(26.7mm, 11.7mm, ...)`): the file
 is etch input and `pcb.rules.apply` requires a unit on every length inside `InRegion(...)`
@@ -338,7 +340,19 @@ ordinal: none 0, core 1, prepreg 2, surface-material 3, film 4) or null. The IR 
 `dielectric_constant_ppm`, `loss_tangent_ppm` and the `type` name. The source states each value
 (`Dielectric(height, er=, loss_tangent=, type=)`); a missing one is `HEADER_STACKUP_VALUE_MISSING` with the source
 line, never a default, and an internal plane as first or last layer is `HEADER_ITEM_INVALID`. Plane nets stay in
-`<board>.planes.json`. Emit refusals: `SHEETS_INVALID`, `SHEET_DUPLICATE`,
+`<board>.planes.json`.
+
+Placement and rooms: a Board may define `def placement(self) -> list[Place]` with `Place(designator, x, y,
+rotation="0", side="top")` (reference point with units, rotation in degrees, normalized to 0..360) and
+`def rooms(self) -> list[Room]` with `Room(name, rect=(x1, y1, x2, y2) | polygon=[(x, y), ...], members=[...],
+sheets=[...], side="top", component_class=None)` (members by designator and/or every part of a hierarchy sheet
+page key; the component class defaults to the room name). Every length is snapped to Altium's coordinate lattice
+(1 coord = 2.54 nm), the value a pull reads back (20 mm is 20000001 nm). Compile refuses, with the source line:
+`PLACE_UNKNOWN_DESIGNATOR`, `PLACE_DUPLICATE`, `PLACE_OUTSIDE_OUTLINE` (reference point outside the header
+outline; on the edge is inside; no check without an outline), `ROOM_MEMBER_UNKNOWN`, `ROOM_SHEET_UNKNOWN`,
+`ROOM_DUPLICATE` (room or component class name twice); bad arguments are refused at the call (`PLACE_INVALID`,
+`ROOM_INVALID`, `FLOAT_QUANTITY`, `BARE_LENGTH`). The IR carries `placement` / `rooms` only when the Board defines
+the hook, so a Board without them keeps its content hash and emits neither file. Emit refusals: `SHEETS_INVALID`, `SHEET_DUPLICATE`,
 `SHEET_UNKNOWN`, `SHEET_MISSING`, `MCAD_OUTLINE_KIND`, `RULE_SCOPE_INVALID`.
 
 Inputs `etch sheets plan|apply` needs beside the book:

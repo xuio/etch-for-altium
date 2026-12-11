@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Design sources declare placement and rooms: `Board.placement()` returns `Place(designator, x, y, rotation, side)`
+  and `Board.rooms()` returns `Room(name, rect= | polygon=, members=, sheets=, side=)`; compile checks them against
+  the netlist and the outline (`PLACE_UNKNOWN_DESIGNATOR`, `PLACE_DUPLICATE`, `PLACE_OUTSIDE_OUTLINE`,
+  `ROOM_MEMBER_UNKNOWN`, `ROOM_SHEET_UNKNOWN`, `ROOM_DUPLICATE`, with the source line), snaps lengths to the
+  coordinate lattice and emits `<board>.placement.json` (declared poses) and `<board>.rooms.json` (room-plan form).
 - `pcb.stackup.apply` (and `etch board apply`) changes the copper layer count: a request with more or fewer rows adds
   or removes mid signal and internal-plane layers through the native layer stack (new rows give `layer_kind`), then
   sets names, copper and dielectrics with save + reopen readback; a layer native primitives use is refused with

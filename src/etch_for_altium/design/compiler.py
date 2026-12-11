@@ -16,6 +16,7 @@ import sys
 from typing import Any
 
 from .header import compile_header
+from .layout import compile_layout, placement_document, rooms_document
 from .core import Board, DesignError, Footprint, Library, Module, Net, Part, Pin, Symbol
 
 IR_SCHEMA = "etch.design.ir"
@@ -343,6 +344,9 @@ def compile_design(board: Board, *, source_root: str | None = None) -> dict[str,
     header = compile_header(board, names or None)
     if header is not None:
         ir["header"] = header
+    layout, layout_map = compile_layout(board, ir, where, _natural)
+    ir.update(layout)
+    source_map.update(layout_map)
     ir["content_hash"] = content_hash(ir)
     ir["source_map"] = dict(sorted(source_map.items()))
     return ir
@@ -610,7 +614,8 @@ def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
     SchLib, footprint, PcbLib, designator). Empty for an IR without Symbol/Footprint objects. A Board with
     ``sheets()`` adds ``<board>.book.json`` (sheet book); a header adds ``<board>.board.json`` (board setup) and,
     when it declares them, ``<board>.mcad.json`` (outline/holes), ``<board>.pairs.json`` (diff pairs) and
-    ``<board>.planes.json`` (internal plane nets).
+    ``<board>.planes.json`` (internal plane nets). ``placement()`` adds ``<board>.placement.json`` (declared poses)
+    and ``rooms()`` adds ``<board>.rooms.json`` (room-plan form).
     """
     out: dict[str, Any] = {}
     for name, bundle in sorted((ir.get("libraries") or {}).items()):
@@ -632,6 +637,10 @@ def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
                   for L in (ir["header"].get("stackup") or {}).get("layers", []) if L.get("plane_net")]
         if planes:
             out[f"{ir['board']}.planes.json"] = {"internal_planes": planes}
+    if "placement" in ir:
+        out[f"{ir['board']}.placement.json"] = placement_document(ir)
+    if "rooms" in ir:
+        out[f"{ir['board']}.rooms.json"] = rooms_document(ir)
     return out
 
 
