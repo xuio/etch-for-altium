@@ -6,6 +6,16 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Live action states (CAPS-LIVE1): `etch actions --live [--json]` reads the host's GET /v1/capabilities and prints
+  the count per state plus every non-`available` action with its reasons; rc 1 on any `unavailable-altium-incompatible`
+  action or a live state that differs from `generated/actions.json` (`test.host.*` reported, never a failure).
+  `version_check` (`etch doctor` versions) now compares states, not only names: new status `state-drift` with a
+  `state_drift` list (host vs client maturity); hosts that send no maturity are compared by name only.
+- Version warning re-checks host states per Altium process (CAPS-LIVE2, CAPS-LIVE3): the cached one-line version
+  warning is keyed on the worker build, the client catalogue and the host process identity from /v1/health
+  (instance, process_id, worker generation, load time). A cache hit makes no GET /v1/capabilities call; a new
+  process or worker generation fetches the capabilities once (shared with `version_check`), so a host state change
+  after an Altium update or reload warns again. `etch doctor` and `etch actions --live` always re-check.
 - Copper check fix hints (HINTS-1, H182): every violation row of `etch copper check` / `etch_copper_check` (top
   rows and `--out` rows) carries `hint`, one short fix naming the edit and its number (`widen X to >= 0.2 mm`,
   `move B by >= 0.0766 mm from A`; deficits rounded up to 0.1 um). Passing pair rows carry none.
