@@ -204,6 +204,7 @@ class Rule:
             raise _bad(f"rule needs a name and an int priority, got {name!r}, {priority!r}")
         self.name, self.kind, self.priority, self.enabled = name, kind, priority, bool(enabled)
         self.scopes = (scope1, scope2)
+        self.site = _caller_site()
         self.constraints: dict[str, Any] = {}
         for k, v in constraints.items():
             if k in LENGTH_KEYS.get(kind, ()):
@@ -294,7 +295,8 @@ def compile_header(board: Any, net_names: set[str] | None = None) -> dict[str, A
         row = {"name": r.name, "kind": r.kind, "priority": r.priority, "enabled": r.enabled,
                "constraints": r.constraints}
         for i, s in enumerate(r.scopes, 1):
-            row[f"scope{i}"] = scope_checked(s, f"rule {r.name} scope{i}")
+            row[f"scope{i}"] = _scope_encodable(scope_checked(s, f"rule {r.name} scope{i}"), unit,
+                                                f"rule {r.name} scope{i}", r.site)
         if r.kind in RULE_KINDS_NO_WRITE:
             gap, altium = RULE_KINDS_NO_WRITE[r.kind]
             row["altium_kind"] = altium
@@ -322,6 +324,17 @@ def compile_header(board: Any, net_names: set[str] | None = None) -> dict[str, A
 
 def _same_len(a: Any, b: Any) -> bool:
     return isinstance(a, int) and isinstance(b, int) and abs(nm_to_coord(a) - nm_to_coord(b)) <= 1
+
+
+def _scope_encodable(text: str, unit: str, what: str, site: tuple[str, int]) -> str:
+    """``text`` when the scope normalizer gives it an Altium encoding (SCOPE-EMIT1); RULE_SCOPE_INVALID with the
+    source line otherwise (e.g. a sub-nm length outside InRegion), so the board-setup emitter never meets one."""
+    from ..design_plan import _normalize_rule_scope
+    if _normalize_rule_scope(text, unit) is None:
+        message = f"{what}: {text!r} has no Altium encoding (sub-nm or out-of-range length, or an unknown unit)"
+        raise DesignError("RULE_SCOPE_INVALID", message,
+                          [{"code": "RULE_SCOPE_INVALID", "message": message, "source": f"{site[0]}:{site[1]}"}])
+    return text
 
 
 def _bare_scope(text: str, unit: str) -> str:

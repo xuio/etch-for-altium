@@ -184,6 +184,11 @@ which always share one version number.
   `UNKNOWN_FIELD`: the rules of a kind are re-added in the requested order, the stored order is read back after
   save/reopen (`RULE_PRIORITY_READBACK_MISMATCH`), bad priorities are `RULE_PRIORITY_INVALID`; a priority change alone
   is a planned rule change, a file without `priority` keeps the board order (RULE-PRIORITY1).
+- The board-setup emitter (`<board>.board.json`) writes rule scopes with the IR's unit-suffixed lengths instead
+  of Altium's stored bare mil, which `etch board apply` -> `pcb.rules.apply` refused with
+  `RULE_SCOPE_UNIT_REQUIRED`; the writer converts. A `Rule` scope with no Altium encoding is `RULE_SCOPE_INVALID`
+  with its source line at compile, and `etch board apply` treats a pulled bare-mil scope and the source's
+  unit-suffixed scope of the same region as equal (a 0.01 mm shift still writes the rule).
 - `etch mcad import` (and MCP `etch_mcad` mode=import) takes a host `.PrjPcb` (`C:\...`) like `etch board`
   instead of failing with FileNotFoundError: the project is used in place (no staging, no pull back),
   `--pcb` is project-relative or a host path, else the one PcbDoc the project lists (MCAD-HOSTPATH1).

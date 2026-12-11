@@ -251,7 +251,8 @@ def _by(rows: list[dict], key: str = "name") -> dict[str, dict]:
 
 def same(a, b, key: str = "") -> bool:
     """Equal up to what a native save/reopen changes: ``*_nm`` values within 10 nm (the writers' own
-    readback tolerance), int/float spelling, and member order of classes."""
+    readback tolerance), int/float spelling, member order of classes, and rule scopes in stored (bare mil) vs
+    unit-suffixed form of the same text."""
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(same(a[k], b[k], k) for k in a)
     if isinstance(a, list) and isinstance(b, list):
@@ -260,6 +261,8 @@ def same(a, b, key: str = "") -> bool:
         return len(a) == len(b) and all(same(x, y, key) for x, y in zip(a, b))
     if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool) and not isinstance(b, bool):
         return abs(a - b) <= (10 if key.endswith("_nm") else 1e-9)
+    if key in ("scope1", "scope2") and isinstance(a, str) and isinstance(b, str) and a != b:
+        return _same_scope(a, b)
     return a == b
 
 
@@ -269,6 +272,14 @@ def _unranked(current: dict | None, desired: dict) -> dict | None:
     if current is None or "priority" in desired:
         return current
     return {key: value for key, value in current.items() if key != "priority"}
+
+
+def _same_scope(a: str, b: str) -> bool:
+    """One region in two spellings: a pulled scope is Altium's stored form (bare mil), a source scope carries units
+    (SCOPE-EMIT1); both normalized to bare mil (the design-plan normalizer, bare = mil on any board) and equal."""
+    from .design_plan import _normalize_rule_scope
+    left, right = _normalize_rule_scope(a, "mil"), _normalize_rule_scope(b, "mil")
+    return left is not None and left == right
 
 
 def _profile(row: dict) -> dict:

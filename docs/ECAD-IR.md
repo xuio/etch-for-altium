@@ -320,10 +320,15 @@ as they are (no hand-written glue, no second unit converter):
 | `<board>.pairs.json` | `{"pairs": [{name, positive_net, negative_net, present}]}` | `pcb.diff_pairs.plan` / `.apply` params |
 | `<board>.planes.json` | `{"internal_planes": [{layer, net_name}]}` from stackup `plane_net` | `pcb.planes.apply` params (caller adds `path`, `expected_sha256`, `managed_prefix`) |
 
-Rule scopes in `<board>.board.json` are Altium's stored form: lengths inside `InRegion(...)` are bare mil
-(B21), converted from the IR's unit-suffixed text by the design-plan scope normalizer (the twin of the C#
-`PcbRuleScopeCore.Normalize`). The IR itself keeps the suffixed text. Files appear only when the design declares
-their content (a Board without `sheets()` emits no book).
+Rule scopes in `<board>.board.json` carry the IR's unit-suffixed text (`InRegion(26.7mm, 11.7mm, ...)`): the file
+is etch input and `pcb.rules.apply` requires a unit on every length inside `InRegion(...)`
+(`RULE_SCOPE_UNIT_REQUIRED`, H170); the writer converts to Altium's stored bare mil (B21/H171). Each scope must have
+an Altium encoding under the design-plan scope normalizer (the twin of the C# `PcbRuleScopeCore.Normalize`): a
+`Rule` whose scope has none (for example a sub-nm length outside `InRegion`) is `RULE_SCOPE_INVALID` at compile with
+the source line, and the emitter refuses such a scope in a hand-edited IR the same way. `etch board apply` compares a
+pulled scope (bare mil) and a source scope (units) in one form, both normalized to bare mil, so the same region is no
+change and a 0.01 mm shift is. Files appear only when the design declares their content (a Board without
+`sheets()` emits no book).
 
 Stackup rows in `<board>.board.json` carry every field `pcb.stackup.apply` writes: `name`, `layer_kind` (first copper
 `eV6_TopLayer`, last `eV6_BottomLayer`, inner signal layers `eV6_MidLayerN`, `plane_net` layers
