@@ -245,3 +245,60 @@ def test_usb_c_row_pitch_from_distinct_smd_pads():
         assert _lateral_mm(pads[s["pin"]], s["via_mm"], "E") <= 0.01, s
         assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2.2, s  # row 0 + 2 x sqrt((via+sep)^2 - pitch^2)
     assert recheck(reply, c) == []
+
+
+def _power_qfn(nets):
+    """12-pin 0.5 mm QFN N side with the given nets ('' = unconnected), 0.4 mm power stubs (min = preferred)."""
+    c = qfn(n=12, ep=False)
+    north = [r for r in c["pads"]["rows"] if r[3] > 3.0]  # N row (W/E reach 2.75)
+    for r, net in zip(sorted(north, key=lambda r: r[2]), nets):
+        r[1] = net
+    c["rules"] = {**RULES, "width": {"columns": ["net", "min", "preferred", "max", "rule"],
+                                     "rows": [["VCC", 0.4, 0.4, 0.4, "WidthPower"], ["GND", 0.4, 0.4, 0.4, "WidthPower"]]}}
+    return c
+
+
+def _assert_in_line_rows(reply, c):
+    pads = {r[0]: r for r in c["pads"]["rows"]}
+    assert reply["patterns"]["N"] == "alternate" and not reply["refused"], reply["refused"]
+    assert not [n for n in reply["notes"] if "spread" in n], reply["notes"]
+    assert [n for n in reply["notes"] if "staggered via rows" in n], reply["notes"]
+    for s in reply["sites"]:
+        assert _lateral_mm(pads[s["pin"]], s["via_mm"], "N") <= 0.01, s
+        assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2.2, s
+    assert recheck(reply, c) == []
+    return {s["pin"]: s for s in reply["sites"]}
+
+
+def test_stagger_power_pin_own_width_in_row_zero():
+    """U1-like (SITE-1A7): 0.4 mm power pins (first pin and mid-side) among 0.2 mm signals on a 0.5 mm side; each
+    stub keeps its own width, the power vias sit in the first row and their stubs run straight (never pass a via)."""
+    nets = ["VCC", "S2", "S3", "S4", "S5", "S6", "VCC", "S8", "S9", "S10", "S11", "S12"]
+    c = _power_qfn(nets)
+    reply = copper_fanout.plan([c], "U2", sides=["N"])
+    sites = _assert_in_line_rows(reply, c)
+    power = [s for s in sites.values() if s["net"] == "VCC"]
+    assert {p["via_mm"][1] for p in power} == {min(s["via_mm"][1] for s in sites.values())}, power
+    stub = [m for res in reply["resources"] if res["net"] == "VCC" for m in res["members"] if m["kind"] != "via"]
+    assert {m["width_nm"] for m in stub} == {400_000}
+    assert all(abs(m["start_nm"][0] - m["end_nm"][0]) < 1000 for m in stub if m["kind"] == "track"), stub
+
+
+def test_stagger_adjacent_power_pair_mid_side_gets_rows():
+    """U1 W-like (SITE-1A7): unconnected pins, an adjacent VCC/GND pair (0.4 mm min width) mid-side, signals and a
+    lone VCC at the end: a row count fits (no lateral spread). Two 0.4 mm stubs 0.5 mm apart leave 0.1 mm < 0.15 mm
+    at the pads whatever the rows, so exactly one pin of the pair is refused, naming the other's stub."""
+    nets = ["", "", "", "VCC", "GND", "S6", "S7", "S8", "", "", "", "VCC"]
+    c = _power_qfn(nets)
+    reply = copper_fanout.plan([c], "U2", sides=["N"])
+    pads = {r[0]: r for r in c["pads"]["rows"]}
+    assert reply["patterns"]["N"] == "alternate"
+    assert not [n for n in reply["notes"] if "spread" in n], reply["notes"]
+    assert [n for n in reply["notes"] if "staggered via rows" in n], reply["notes"]
+    assert len(reply["refused"]) == 1 and len(reply["sites"]) == 5, reply["refused"]
+    bad = reply["refused"][0]
+    assert {bad["net"], bad["against"].split(":")[0]} == {"VCC", "GND"} and bad["measured_mm"] == 0.1, bad
+    for s in reply["sites"]:
+        assert _lateral_mm(pads[s["pin"]], s["via_mm"], "N") <= 0.01, s
+        assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2.2, s
+    assert recheck(reply, c) == []

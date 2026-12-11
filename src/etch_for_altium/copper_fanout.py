@@ -118,83 +118,104 @@ def _via(at: tuple[int, int], size: tuple[int, int], layers: list[str], tent: tu
     return via
 
 
-def _stagger(allpos: list[int], want: list[int], pitch: int, size: int, width: int, gap: int, sep: int,
+def _stagger(allpos: list[int], want: list[int], pitch: int, size: int, widths: dict[int, int], gap: int, sep: int,
              exit_d: float, d_first: float) -> tuple[int, dict[int, tuple[list[tuple[float, float]], tuple[float, float]]]] | None:
-    """Fine-pitch escape (SITE-1A6): K (2-4) staggered via rows near the pad edge, every via in line with its pin
-    (pin i -> row i mod K); the stubs of deeper rows pass between the vias of the shallower rows in lanes a stub
-    clearance apart, jogging only between rows. Coordinates (along, depth from the pad centre); reply
+    """Fine-pitch escape (SITE-1A6/1A7): K (2-4) staggered via rows near the pad edge, every via in line with its
+    pin (pin i -> row (+-i + phase) mod K); the stubs of deeper rows pass between the vias of the shallower rows in
+    lanes a stub clearance apart, jogging only between rows. Each stub keeps its own width (``widths`` per
+    position); of the feasible row phases the one with the fewest wide pins (wider than the side's narrowest
+    stub) off row 0 wins, then the shallowest. Coordinates (along, depth from the pad centre); reply
     (K, {position: (stub points, via)}) or None when no K fits."""
-    h = size / 2 + gap + width / 2  # via centre to the centre of a passing stub
-    s = width + gap  # stub centre to stub centre
-    diag = math.sqrt(max(0.0, (size + sep) ** 2 - pitch ** 2))  # depth step: vias of adjacent pins, adjacent rows
+    w_min = min(widths[p] for p in want)
+    wide = {p for p in want if widths[p] > w_min}
     for k_rows in (2, 3, 4):
-        if k_rows * pitch < size + sep or k_rows * pitch - 2 * h < max(0, k_rows - 2) * s:
+        if k_rows * pitch < size + sep or k_rows * pitch - (size + 2 * gap + w_min) < max(0, k_rows - 2) * (w_min + gap):
             continue
-        row = {p: i % k_rows for i, p in enumerate(allpos)}
-        vias = {k: sorted(p for p in want if row[p] == k) for k in range(k_rows)}
-        lanes: dict[int, list[float]] = {p: [] for p in want}
-        prev = {p: float(p) for p in want}
-        ok = True
-        for k in range(k_rows - 1):
-            groups: dict[int, list[int]] = {}
-            for p in sorted((p for p in want if row[p] > k), key=lambda p: prev[p]):
-                groups.setdefault(sum(v < prev[p] for v in vias[k]), []).append(p)
-            for i, ps in groups.items():
-                lo = vias[k][i - 1] + h if i > 0 else -math.inf
-                hi = vias[k][i] - h if i < len(vias[k]) else math.inf
-                lane = [min(max(prev[p], lo), hi) for p in ps]
-                for j in range(1, len(lane)):
-                    lane[j] = max(lane[j], lane[j - 1] + s)
-                if lane[-1] > hi:
-                    lane[-1] = hi
-                    for j in range(len(lane) - 2, -1, -1):
-                        lane[j] = min(lane[j], lane[j + 1] - s)
-                if lane[0] < lo - 1 or any(b - a < s - 1 for a, b in zip(lane, lane[1:])):
-                    ok = False
-                for p, x in zip(ps, lane):
-                    lanes[p].append(x)
-            for p in want:
-                if row[p] > k:
-                    prev[p] = lanes[p][-1]
-        if not ok:
-            continue
-
-        def need(a: float, b: float, k: int) -> float:  # depth off row k's vias for a leg spanning along a..b
-            lo_, hi_ = min(a, b), max(a, b)
-            m = min((0.0 if lo_ <= v <= hi_ else min(abs(v - lo_), abs(v - hi_)) for v in vias[k]), default=math.inf)
-            return math.sqrt(h * h - m * m) if m < h else 0.0
-
-        def nxt(p: int, k: int) -> float:
-            return lanes[p][k + 1] if k + 1 < row[p] else float(p)
-
-        depth = [max([d_first] + [exit_d + abs(lanes[p][0] - p) + need(p, lanes[p][0], 0)
-                                  for p in want if row[p] > 0])]
-        for k in range(k_rows - 1):
-            step = max([diag] + [need(lanes[p][k], nxt(p, k), k) + abs(nxt(p, k) - lanes[p][k])
-                                 + (need(lanes[p][k], nxt(p, k), k + 1) if row[p] > k + 1 else 0.0)
-                                 for p in want if row[p] > k])
-            depth.append(depth[-1] + step)
-        out = {}
-        for p in want:
-            pts = [(float(p), 0.0), (float(p), exit_d)]
-            last = float(p)
-            for k in range(row[p]):
-                x = lanes[p][k]
-                pts += [(x, depth[k] - need(last, x, k)), (x, depth[k] + need(x, nxt(p, k), k))]
-                last = x
-            via = (float(p), depth[row[p]])
-            clean: list[tuple[float, float]] = []
-            for q in pts + [via]:  # drop repeated points and the middle of collinear runs
-                if clean and math.dist(clean[-1], q) < 1:
+        best = None
+        for sign in (1, -1):
+            for phase in range(k_rows):
+                row = {p: (sign * i + phase) % k_rows for i, p in enumerate(allpos)}
+                got = _stagger_rows(row, k_rows, want, pitch, size, widths, gap, sep, exit_d, d_first)
+                if got is None:
                     continue
-                if len(clean) >= 2 and abs((clean[-1][0] - clean[-2][0]) * (q[1] - clean[-1][1])
-                                           - (clean[-1][1] - clean[-2][1]) * (q[0] - clean[-1][0])) < 1e3:
-                    clean[-1] = q
-                    continue
-                clean.append(q)
-            out[p] = (clean, via)
-        return k_rows, out
+                key = (sum(1 for p in wide if row[p] > 0), max(v[1] for _, v in got.values()))
+                if best is None or key < best[0]:
+                    best = (key, got)
+        if best:
+            return k_rows, best[1]
     return None
+
+
+def _stagger_rows(row: dict[int, int], k_rows: int, want: list[int], pitch: int, size: int, widths: dict[int, int],
+                  gap: int, sep: int, exit_d: float, d_first: float):
+    """One row assignment of :func:`_stagger`: {position: (stub points, via)} or None when a lane does not fit."""
+    hh = {p: size / 2 + gap + widths[p] / 2 for p in want}  # via centre to the centre of p's passing stub
+
+    def ss(a: int, b: int) -> float:  # stub centre to stub centre
+        return (widths[a] + widths[b]) / 2 + gap
+
+    diag = math.sqrt(max(0.0, (size + sep) ** 2 - pitch ** 2))  # depth step: vias of adjacent pins, adjacent rows
+    vias = {k: sorted(p for p in want if row[p] == k) for k in range(k_rows)}
+    lanes: dict[int, list[float]] = {p: [] for p in want}
+    prev = {p: float(p) for p in want}
+    for k in range(k_rows - 1):
+        groups: dict[int, list[int]] = {}
+        for p in sorted((p for p in want if row[p] > k), key=lambda p: prev[p]):
+            groups.setdefault(sum(v < prev[p] for v in vias[k]), []).append(p)
+        for i, ps in groups.items():
+            lo = [vias[k][i - 1] + hh[p] if i > 0 else -math.inf for p in ps]
+            hi = [vias[k][i] - hh[p] if i < len(vias[k]) else math.inf for p in ps]
+            lane = [min(max(prev[p], lo[j]), hi[j]) for j, p in enumerate(ps)]
+            for j in range(1, len(lane)):
+                lane[j] = max(lane[j], lane[j - 1] + ss(ps[j - 1], ps[j]))
+            if lane[-1] > hi[-1]:
+                lane[-1] = hi[-1]
+                for j in range(len(lane) - 2, -1, -1):
+                    lane[j] = min(lane[j], lane[j + 1] - ss(ps[j], ps[j + 1]))
+            if any(x < l - 1 or x > u + 1 for x, l, u in zip(lane, lo, hi)) \
+                    or any(lane[j + 1] - lane[j] < ss(ps[j], ps[j + 1]) - 1 for j in range(len(lane) - 1)):
+                return None
+            for p, x in zip(ps, lane):
+                lanes[p].append(x)
+        for p in want:
+            if row[p] > k:
+                prev[p] = lanes[p][-1]
+
+    def need(a: float, b: float, k: int, p: int) -> float:  # depth off row k's vias for p's leg spanning a..b
+        lo_, hi_ = min(a, b), max(a, b)
+        m = min((0.0 if lo_ <= v <= hi_ else min(abs(v - lo_), abs(v - hi_)) for v in vias[k]), default=math.inf)
+        return math.sqrt(hh[p] ** 2 - m * m) if m < hh[p] else 0.0
+
+    def nxt(p: int, k: int) -> float:
+        return lanes[p][k + 1] if k + 1 < row[p] else float(p)
+
+    depth = [max([d_first] + [exit_d + abs(lanes[p][0] - p) + need(p, lanes[p][0], 0, p)
+                              for p in want if row[p] > 0])]
+    for k in range(k_rows - 1):
+        step = max([diag] + [need(lanes[p][k], nxt(p, k), k, p) + abs(nxt(p, k) - lanes[p][k])
+                             + (need(lanes[p][k], nxt(p, k), k + 1, p) if row[p] > k + 1 else 0.0)
+                             for p in want if row[p] > k])
+        depth.append(depth[-1] + step)
+    out = {}
+    for p in want:
+        pts = [(float(p), 0.0), (float(p), exit_d)]
+        last = float(p)
+        for k in range(row[p]):
+            x = lanes[p][k]
+            pts += [(x, depth[k] - need(last, x, k, p)), (x, depth[k] + need(x, nxt(p, k), k, p))]
+            last = x
+        via = (float(p), depth[row[p]])
+        clean: list[tuple[float, float]] = []
+        for q in pts + [via]:  # drop repeated points and the middle of collinear runs
+            if clean and math.dist(clean[-1], q) < 1:
+                continue
+            if len(clean) >= 2 and abs((clean[-1][0] - clean[-2][0]) * (q[1] - clean[-1][1])
+                                       - (clean[-1][1] - clean[-2][1]) * (q[0] - clean[-1][0])) < 1e3:
+                clean[-1] = q
+                continue
+            clean.append(q)
+        out[p] = (clean, via)
+    return out
 
 
 def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] = (), pattern: str = "auto",
@@ -286,7 +307,9 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
         keep0 = max(gap, (lengths.get("mask_sliver") or copper_check.DEFAULTS_NM["mask_sliver"])
                     + 2 * (lengths.get("mask_expansion") or copper_check.DEFAULTS_NM["mask_expansion"]))
         half0 = pads[labels[0]]["size"][0] / 2 if nx else pads[labels[0]]["size"][1] / 2
-        stagger = None if inline else _stagger(allside, [along(pads[k]) for k in labels], pitch, size0[0], width0,
+        stagger = None if inline else _stagger(allside, [along(pads[k]) for k in labels], pitch, size0[0],
+                                               {along(pads[k]): lengths.get("width") or width_rules.get(pads[k]["net"])
+                                                or DEFAULT_WIDTH_NM for k in labels},
                                                gap, sep, half0 + gap, half0 + keep0 + size0[0] / 2)
         if stagger:
             notes.append(f"side {side}: pitch {pitch / NM:g} mm, {stagger[0]} staggered via rows in line with the pins")
