@@ -169,11 +169,11 @@ def test_board_json_loads_in_board_apply_and_round_trips_the_bench1_header():
     emitted = {item: status for item, status, _ in compare_applied(ir["header"], view)["rows"]}
     assert set(today) == set(emitted)
     carried = [i for i in today if i.startswith(("rules", "stackup", "net_classes"))]
-    # H171: the file carries Altium's stored scope (bare mil); it compares equal where the old readback is B21
+    # SCOPE-EMIT1: the file carries the scope with units (the writer refuses bare numbers); compare normalizes to mil (B21 equal)
     assert carried and all(emitted[i] == today[i] or (today[i] == "differs (B21)" and emitted[i] == "equal")
                            for i in carried), {i: (today[i], emitted[i]) for i in carried}
     scopes = {r["name"]: r["scope1"] for r in setup["rules"]}
-    assert scopes["Width_U1_GND"] == "InNet('GND') And InRegion(1000, 409.4488, 1322.8346, 732.2835)"
+    assert scopes["Width_U1_GND"] == "InNet('GND') And InRegion(25.4mm, 10.4mm, 33.6mm, 18.6mm)"
 
 
 def test_mcad_json_carries_outline_and_holes_in_the_mcad_import_form():
