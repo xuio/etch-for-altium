@@ -454,16 +454,29 @@ internal sealed class DocumentLifecycleSession
         var hardCapAbort = Interlocked.Read(ref _hardCapAbort);
         if (hardCapAbort > 0)
             findings.Add(new JsonObject { { "code", DocumentLifecycleCore.HardCapAbortCode }, { "actual", hardCapAbort }, { "maximum", _budget.HardCapBytes } });
+        // F37: a close that threw but left its document closed (MbaDoc E_UNEXPECTED) is advisory: one finding per
+        // incident plus a job warning, so the marker is readable from the job status and the journal without the profiler.
+        var closeIncidents = ForegroundLease.DrainCloseIncidents();
+        foreach (var incident in closeIncidents)
+        {
+            var finding = Finding("DOCUMENT_CLOSE_THREW", incident.Path);
+            finding["stage"] = incident.Stage;
+            finding["first_hresult"] = incident.FirstHResult;
+            finding["retry_hresult"] = incident.RetryHResult;
+            findings.Add(finding);
+        }
+        if (closeIncidents.Length > 0)
+            _job.Warnings = [.. _job.Warnings ?? [], $"DOCUMENT_CLOSE_THREW: {closeIncidents.Length} close(s) threw but left the document closed ({string.Join(", ", closeIncidents.Select(value => value.Stage + " " + value.FirstHResult))})."];
         // Budget/estimate mismatches are recorded but advisory: an estimate is not a safety
         // property. Documents left open and blocking dialogs still fail the job.
-        var failed = actionOutcome != "succeeded" || findings.Any(value => value["code"]?.GetValue<string>() is not ("DOCUMENT_BUDGET_EXCEEDED" or "RENDER_BUDGET_MISMATCH" or "NATIVE_PASS_BUDGET_MISMATCH"));
+        var failed = actionOutcome != "succeeded" || findings.Any(value => value["code"]?.GetValue<string>() is not ("DOCUMENT_BUDGET_EXCEEDED" or "RENDER_BUDGET_MISMATCH" or "NATIVE_PASS_BUDGET_MISMATCH" or "DOCUMENT_CLOSE_THREW"));
         var report = new JsonObject
         {
             ["status"] = failed ? "failed" : "passed",
             ["action"] = _job.Action,
             ["worker"] = WorkerIdentity(),
             ["budget"] = new JsonObject { { "expected_document_count", _budget.ExpectedDocumentCount }, { "memory_ceiling_bytes", memoryCeiling }, { "config_ceiling_bytes", _budget.MemoryCeilingBytes }, { "open_baseline_bytes", _openBaseline }, { "headroom_bytes", _budget.HeadroomBytes }, { "hard_cap_bytes", _budget.HardCapBytes }, { "render_count", _budget.RenderCount }, { "estimated_native_passes", _budget.EstimatedNativePasses }, { "large_job", _budget.LargeJob }, { "policy_source", _budget.PolicySource } },
-            ["actual"] = new JsonObject { { "initial_open_document_count", _initial.Count }, { "job_opened_document_count", openedByJob }, { "peak_open_document_count_observed", Math.Max(Math.Max(_initial.Count, beforeClose.Count), final.Count) }, { "final_open_document_count", final.Count }, { "peak_private_memory_bytes", _peakPrivateMemory }, { "render_count", resourceActuals.RenderCount }, { "native_passes", resourceActuals.NativePasses }, { "closed_document_count", closed }, { "retained_document_count", leases.Count(value => value.Ownership is "operator-retained" or "job-retained-native-dependency" or DocumentHandoffCore.KeptOwnership) }, { "unexpected_document_count", unexpected }, { "modified_job_owned_count", modifiedOwned }, { "opened_modified_unsaved_closed_count", openedModifiedDiscarded }, { "modal_incident_count", modalIncidents }, { "blocking_modal_incident_count", blockingModalIncidents } },
+            ["actual"] = new JsonObject { { "initial_open_document_count", _initial.Count }, { "job_opened_document_count", openedByJob }, { "peak_open_document_count_observed", Math.Max(Math.Max(_initial.Count, beforeClose.Count), final.Count) }, { "final_open_document_count", final.Count }, { "peak_private_memory_bytes", _peakPrivateMemory }, { "render_count", resourceActuals.RenderCount }, { "native_passes", resourceActuals.NativePasses }, { "closed_document_count", closed }, { "close_incident_count", closeIncidents.Length }, { "retained_document_count", leases.Count(value => value.Ownership is "operator-retained" or "job-retained-native-dependency" or DocumentHandoffCore.KeptOwnership) }, { "unexpected_document_count", unexpected }, { "modified_job_owned_count", modifiedOwned }, { "opened_modified_unsaved_closed_count", openedModifiedDiscarded }, { "modal_incident_count", modalIncidents }, { "blocking_modal_incident_count", blockingModalIncidents } },
             ["leases"] = new JsonArray(leases.OrderBy(value => value.State.ResourceHash, StringComparer.Ordinal).ThenBy(value => value.Ownership, StringComparer.Ordinal).Select(value => (JsonNode?)new JsonObject { { "kind", value.State.Kind }, { "resource_hash", value.State.ResourceHash }, { "ownership", value.Ownership }, { "modified", value.State.Modified } }).ToArray()),
             ["findings"] = new JsonArray(findings.Select(value => (JsonNode?)value).ToArray()),
             ["restart_policy"] = new JsonObject { { "restart_required", ReloadableWorkerHost.RestartRequired || memoryRestartArmed }, { "memory_restart_required", memoryRestart }, { "memory_restart_armed", memoryRestartArmed }, { "end_private_memory_bytes", endPrivateMemory }, { "retained_worker_generations", ReloadableWorkerHost.RetainedContexts }, { "reload_budget", ReloadableWorkerHost.ReloadBudget }, { "reload_enabled", ReloadableWorkerHost.ReloadEnabled }, { "reload_ceiling_disabled", ReloadableWorkerHost.ReloadCeilingDisabled }, { "memory_budget_exceeded", memoryExceeded }, { "permitted_causes", new JsonArray("configured-memory-budget", "configured-reload-budget", "receipted-native-instability") }, { "watchdog_maximum_restarts", ServerConfig.Load().WatchdogMaximumRestarts }, { "watchdog_window_minutes", ServerConfig.Load().WatchdogRestartWindowMinutes } },
