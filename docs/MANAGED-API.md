@@ -2901,6 +2901,16 @@ STEP or Parasolid. `output_path` must carry the format's extension and may exist
 MbaDoc is not saved and its modified flag is restored. The MbaDoc is leased to the call before it is opened, so the
 document lifecycle check accepts it. STEP and Parasolid are proven live on 26.12.
 
+Multiboard preflight (SIGNIN-PRE3B): every action that loads PrjMbd child projects natively (`multiboard.erc.check`,
+`multiboard.inspect`, `multiboard.apply`, `multiboard.system.plan` / `apply`, `multiboard.import_children`,
+`multiboard.reconcile`, `multiboard.author`, `multiboard.assembly.*` except `plan` / `waivers.apply`) reads the PrjMbd
+(given, focused, or the PrjMbd in the document's folder that lists the MbsDoc / MbaDoc) before its first native call.
+A listed child `.PrjPcb` that does not exist fails 422 `MULTIBOARD_CHILD_PROJECT_MISSING` (`missing_child_projects`);
+a PrjMbd or child with a non-empty Workspace link key (`ManagedProjectGUID`, `VaultGUID`, ...) fails 403
+`ALTIUM_SIGN_IN_REQUIRED` (`subtype: preflight`, `linked_projects`, `sign_in_state`) unless Altium reads signed in;
+without the overlay's window-free sign-in reader every linked project is refused. etch never signs in.
+`multiboard.project.create` is not preflighted.
+
 `multiboard.erc.check {project_path, max_messages?}` runs Altium's Run ERC of the PrjMbd's MbsDoc
 (`WorkspaceManager:RunERC` with `ObjectKind=Document`, no dialog) and returns `status`
 (`clean` / `warnings` / `errors`), the Messages rows it added (`messages`, `by_severity`,

@@ -2085,7 +2085,7 @@
     },
     {
       "action": "multiboard.apply",
-      "description": "Materialize an MbsDoc from a reviewed native template; or an empty one Altium creates itself when template_path is omitted, with hash-bound replacement and SystemDesigner save/reopen connectivity readback.",
+      "description": "Materialize an MbsDoc from a reviewed native template; or an empty one Altium creates itself when template_path is omitted, with hash-bound replacement and SystemDesigner save/reopen connectivity readback. Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2101,7 +2101,7 @@
     },
     {
       "action": "multiboard.assembly.apply",
-      "description": "Apply typed IMBA2 transforms and mate operations; backup rollback and forced close/reopen readback; plus add-only enclosure STEP parts (step_parts).",
+      "description": "Apply typed IMBA2 transforms and mate operations; backup rollback and forced close/reopen readback; plus add-only enclosure STEP parts (step_parts). Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2120,7 +2120,7 @@
     },
     {
       "action": "multiboard.assembly.export",
-      "description": "Write a STEP or Parasolid file of a MbaDoc without a dialog: STEP through IMBA2_SDK_Document.Export3DStep, Parasolid through MultiBoardAssembly:ExportPart with the file name; format pdf3d is refused with MBA_EXPORT_FORMAT_DIALOG_BOUND (Altium writes 3D PDF only through its save dialog); the MbaDoc hash is checked unchanged and the file is returned with size and sha256.",
+      "description": "Write a STEP or Parasolid file of a MbaDoc without a dialog: STEP through IMBA2_SDK_Document.Export3DStep, Parasolid through MultiBoardAssembly:ExportPart with the file name; format pdf3d is refused with MBA_EXPORT_FORMAT_DIALOG_BOUND (Altium writes 3D PDF only through its save dialog); the MbaDoc hash is checked unchanged and the file is returned with size and sha256. Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "read",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2134,7 +2134,7 @@
     },
     {
       "action": "multiboard.assembly.initialize",
-      "description": "Create a lightweight native MbaDoc (Altium creates it without a template, or from an empty native template) from explicit PcbDocs and optional nested sub-assembly MbaDocs with forced close/reopen readback.",
+      "description": "Create a lightweight native MbaDoc (Altium creates it without a template, or from an empty native template) from explicit PcbDocs and optional nested sub-assembly MbaDocs with forced close/reopen readback. Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2148,7 +2148,7 @@
     },
     {
       "action": "multiboard.assembly.inspect",
-      "description": "Inspect native MbaDoc parts, transforms, exact bounds and mates through Altium's MultiBoardAssembly typed SDK.",
+      "description": "Inspect native MbaDoc parts, transforms, exact bounds and mates through Altium's MultiBoardAssembly typed SDK. Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "read",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2160,7 +2160,7 @@
     },
     {
       "action": "multiboard.assembly.mating_candidates",
-      "description": "Resolve stable native board/component mating faces using bounded axis-ray queries for reviewed mate creation.",
+      "description": "Resolve stable native board/component mating faces using bounded axis-ray queries for reviewed mate creation. Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "read",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2190,7 +2190,7 @@
     },
     {
       "action": "multiboard.assembly.validate",
-      "description": "Etch-side cross-board native-BREP collision check; runs in the installed OCC kernel (primary verdict, engine-tagged, fail-closed frame guard) with optional native Check Collisions cross-check and hash-bound waivers.",
+      "description": "Etch-side cross-board native-BREP collision check; runs in the installed OCC kernel (primary verdict, engine-tagged, fail-closed frame guard) with optional native Check Collisions cross-check and hash-bound waivers. Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "read",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2224,7 +2224,7 @@
     },
     {
       "action": "multiboard.author",
-      "description": "Remove native MbsDoc connections and modules with close/reopen verification; a module with attached connections is removed in two saves (its connections first); module/connection cloning is disabled (MULTIBOARD_AUTHOR_OPERATION_DISABLED).",
+      "description": "Remove native MbsDoc connections and modules with close/reopen verification; a module with attached connections is removed in two saves (its connections first); module/connection cloning is disabled (MULTIBOARD_AUTHOR_OPERATION_DISABLED). Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2233,7 +2233,7 @@
     },
     {
       "action": "multiboard.erc.check",
-      "description": "Run Altium's own ERC of the PrjMbd's MbsDoc (Run ERC, process call with parameters, no dialog) and return the Messages rows it added plus the PrjMbd compile violations, with a clean/warnings/errors status; read-only (MbsDoc and PrjMbd bytes checked).",
+      "description": "Run Altium's own ERC of the PrjMbd's MbsDoc (Run ERC, process call with parameters, no dialog) and return the Messages rows it added plus the PrjMbd compile violations, with a clean/warnings/errors status; read-only (MbsDoc and PrjMbd bytes checked). Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "read",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2245,7 +2245,7 @@
     },
     {
       "action": "multiboard.import_children",
-      "description": "Altium's Import from child projects without the UI: plan the comparator differences of the PrjMbd, or apply them (all or by id prefix) to the MbsDoc with hash guard, save and readback.",
+      "description": "Altium's Import from child projects without the UI: plan the comparator differences of the PrjMbd, or apply them (all or by id prefix) to the MbsDoc with hash guard, save and readback. Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2259,7 +2259,7 @@
     },
     {
       "action": "multiboard.inspect",
-      "description": "Inspect MbsDoc modules, virtual modules, connections, conflicts and harness definitions through the native SystemDesigner logical model.",
+      "description": "Inspect MbsDoc modules, virtual modules, connections, conflicts and harness definitions through the native SystemDesigner logical model. Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "read",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2298,7 +2298,7 @@
     },
     {
       "action": "multiboard.reconcile",
-      "description": "Hash-bound native SystemDesigner graphical module/connection reconciliation with native serialization, rollback and close/reopen readback.",
+      "description": "Hash-bound native SystemDesigner graphical module/connection reconciliation with native serialization, rollback and close/reopen readback. Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2307,7 +2307,7 @@
     },
     {
       "action": "multiboard.system.apply",
-      "description": "Apply a multiboard.system.plan (expected_sha256 + expected_plan_hash): create the modules, bind them to their child projects, import their entries from the child projects, draw the connections, then save, close/reopen and check the readback; any failure restores the MbsDoc byte-identical. Needs the overlay route (501 OPTIONAL_RE_NOT_IN_BUILD without it, 422 MULTIBOARD_SYSTEM_ROUTE_UNAVAILABLE when its canary fails).",
+      "description": "Apply a multiboard.system.plan (expected_sha256 + expected_plan_hash): create the modules, bind them to their child projects, import their entries from the child projects, draw the connections, then save, close/reopen and check the readback; any failure restores the MbsDoc byte-identical. Needs the overlay route (501 OPTIONAL_RE_NOT_IN_BUILD without it, 422 MULTIBOARD_SYSTEM_ROUTE_UNAVAILABLE when its canary fails). Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2322,7 +2322,7 @@
     },
     {
       "action": "multiboard.system.plan",
-      "description": "Plan a declarative system diagram on the PrjMbd's MbsDoc: modules bound to child projects (position, size, title) and connections between module entries (direct/wire/cable/harness); lists the child connectors (parameter System=Connector), changes, conflicts and a plan_hash; an applied plan re-plans empty.",
+      "description": "Plan a declarative system diagram on the PrjMbd's MbsDoc: modules bound to child projects (position, size, title) and connections between module entries (direct/wire/cable/harness); lists the child connectors (parameter System=Connector), changes, conflicts and a plan_hash; an applied plan re-plans empty. Preflight (file reads, before any native call): MULTIBOARD_CHILD_PROJECT_MISSING 422 when a child .PrjPcb the PrjMbd lists is missing; ALTIUM_SIGN_IN_REQUIRED 403 (subtype preflight) when the PrjMbd or a child is Workspace-linked and Altium does not read signed in (without the overlay sign-in reader every linked project is refused); offline projects pass.",
       "effect": "read",
       "family": "harness-multiboard",
       "maturity": "available",

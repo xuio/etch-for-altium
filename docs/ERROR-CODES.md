@@ -55,6 +55,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
 | `COORD_UNREPRESENTABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `COPPER_ACCEPTED_INVALID` | no | none: every accepted_drc entry in the IR needs rule, reason and address or object; fix the IR |
+| `COPPER_APPLY_STEP_FAILED` | no | none: a native step of design.pcb.copper.apply failed (details.step names it); the board was restored from the backup; report the step and the message |
 | `COPPER_CHECKPOINT_BOARD_DIRTY` | no | none: the board changed since the last etch copper step; pull + plan-copper to see the diff, or pass force to discard the change |
 | `COPPER_CHECKPOINT_BYTES_MISSING` | no | none: no native backup holds that checkpoint's board bytes (the board was edited outside etch after it); pull + plan-copper instead |
 | `COPPER_CHECKPOINT_NONE` | no | none: no checkpoint yet; checkpoints are kept after clean apply-copper steps run with --state |
@@ -73,6 +74,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `COPPER_PULL_SUMMARY_ONLY` | no | none: the actual copper is a summaries-only pull; pull again with --members and re-run plan-copper |
 | `COPPER_RESTORE_BOARD_CHANGED` | no | none: the board changed since that apply (hand edit or later apply); pull + plan-copper to see the diff, or restore the later receipt first |
 | `COPPER_RESTORE_RECEIPT_INVALID` | no | none: the receipt is unreadable or names no backup; pass receipt_path of an apply that wrote the board |
+| `COPPER_TRACK_CONTAINED` | no | none: the desired copper has a track lying inside a longer track of the same net, layer and width (Altium keeps only one); delete the inner track named in the message, then plan again |
 | `COPPER_VIA_TENT_INVALID` | no | none: tent_top/tent_bottom are booleans on via members only; fix the IR |
 | `COPPER_VIA_TENT_NOT_PERSISTED` | no | none: a requested via tent did not read back after save/reopen; the write was rolled back, see details.vias[].trace |
 | `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |

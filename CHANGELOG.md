@@ -11,6 +11,11 @@ which always share one version number.
   counts and minimum diameters (IPCB_ManufacturingInfo_Holes, `min_drill`) and polygon outline areas (`outline_area_mm2`: the OUTLINE area, not the poured copper,
   which `copper.inspect` reports; polygon `unique_id` may be null); an unavailable value is null with a `*_reason`, never 0. Its connectivity refresh may set the
   modified flag (board with open connections); the action is a read-only restore action (RO-BOARD4B).
+- Multiboard preflight (SIGNIN-PRE3B): actions that load PrjMbd child projects natively refuse before any native call
+  with 422 `MULTIBOARD_CHILD_PROJECT_MISSING` (a listed child `.PrjPcb` is missing) or 403 `ALTIUM_SIGN_IN_REQUIRED`
+  (`subtype: preflight`; a Workspace-linked PrjMbd or child while Altium does not read signed in; without the overlay
+  sign-in reader every linked project is refused). One shared helper (`MultiBoardPreflight`); `multiboard.project.create`
+  is excluded.
 - `pcb.readouts.inspect` (H242/H243, RO-NET): read-only Altium readouts per net (routed length from
   IPCB_Net2.RoutedLength64, signal length, signal delay, delay total, via count), per xSignal (IPCB_PinPair length,
   routed / unrouted length, delay total) and per differential pair (member lengths, skew from the native values, H207).
@@ -67,6 +72,20 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
+  successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
+  as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /
+  retry-threw-closed / direct-close-threw, HRESULTs), a job warning and `actual.close_incident_count`, all readable without
+  the profiler. A close still fails when the document stays open.
+- `plan-copper` refuses a desired file with a track lying inside a longer same-net, same-layer, same-width
+  track (`COPPER_TRACK_CONTAINED`, both member ids in the message; Altium kept only one and the apply failed
+  `COPPER_APPLY_VERIFY_FAILED`); `compile_routes` drops such inner tracks and notes them (BATCH-FIX6).
+- `apply-copper` repours every unshelved pour whose outline box overlaps the changed copper on its layer after
+  the write and before the save and the after-DRC, and lists them in `repoured` (reply and receipt) (BATCH-FIX6).
+- `apply-copper` with its DRC no longer fails "Object accessed after being destroyed": the plan, nets and pours come
+  from a board walk taken after the before-DRC; the overlapping pours are marked invalid and repoured with
+  `RepourAllPolygons` (no `IPCB_Polygon.Rebuild`); a native failure after the DRC is `COPPER_APPLY_STEP_FAILED`
+  with `details.step` (rewalk, pour_scan, write, repour, save_reopen, readback) (BATCH-FIX6G).
 - PCB-family documents shown in a job (BATCH-FIX23, F22/F28): `pcb.maintenance.run` no longer shows the PcbDoc
   for repour-all, reanalyze-nets or reset-error-markers (only gloss runs on the current view; the marker reset shows
   it itself). A PcbDoc, MbaDoc or PcbLib shown in a job is now followed by an idle pump, and every close of such a

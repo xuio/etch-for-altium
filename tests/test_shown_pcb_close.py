@@ -36,7 +36,7 @@ def test_close_of_a_shown_document_pumps_first_and_retries_once():
     assert close.index("!_shownPcbFamily.Contains(path)") < direct  # other documents close directly
     shown = close[close.index('Prof.Span("document.close_shown")'):]
     assert shown.index("PumpUntilIdle();") < shown.index("IClientHelper.CloseDocument(client, document);")
-    retry = shown[shown.index("catch (Exception)"):]
+    retry = shown[shown.index("catch (Exception first)"):]
     assert retry.index("PumpUntilIdle();") < retry.index("IClientHelper.GetDocumentByPath(client, path)") < retry.index("IClientHelper.CloseDocument(client, still);")
     assert shown.count("IClientHelper.CloseDocument(") == 2  # one close plus exactly one retry
 
@@ -67,3 +67,49 @@ def test_maintenance_shows_the_document_only_for_gloss():
     gate = opening.index('if (operation == "gloss-selected")')
     assert gate < opening.index("ForegroundLease.ShowDocument(client, document);") and gate < opening.index("document.Focus();")
     assert opening.count("ForegroundLease.ShowDocument(") == 1
+
+
+LIFECYCLE = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
+
+
+def test_f37_a_close_that_throws_but_leaves_the_document_closed_is_recorded_not_raised():
+    close = _body(LEASE, "internal static void CloseDocument(")
+    shown = close[close.index('Prof.Span("document.close_shown")'):]
+    first = shown[shown.index("catch (Exception first)"):]
+    # first close threw, the document is gone after the pump: an incident, no retry, no throw
+    assert first.index("PumpUntilIdle();") < first.index("IClientHelper.GetDocumentByPath(client, path)") < first.index('RecordCloseIncident(path, "first-close-threw", first')
+    # the retry threw: re-check; it propagates only while the document is still open
+    retry = first[first.index("catch (Exception second)"):]
+    assert retry.index("IClientHelper.GetDocumentByPath(client, path) is not null") < retry.index("throw;")
+    assert 'RecordCloseIncident(path, "retry-threw-closed", first, second)' in retry
+    assert 'RecordCloseIncident(path, "first-close-threw-retried", first' in first
+
+
+def test_f37_a_direct_close_that_throws_but_closes_is_an_incident():
+    close = _body(LEASE, "internal static void CloseDocument(")
+    direct = close[:close.index('Prof.Span("document.close_shown")')]
+    assert "catch (Exception error)" in direct
+    assert direct.index("IClientHelper.GetDocumentByPath(client, path) is not null") < direct.index("throw;")
+    assert 'RecordCloseIncident(path, "direct-close-threw", error' in direct
+
+
+def test_f37_incidents_are_per_job_and_carry_the_hresult():
+    record = _body(LEASE, "private static void RecordCloseIncident(")
+    assert "HResult" in record and '"x8"' in record
+    release = _body(LEASE, "internal static void Release(")
+    assert "_closeIncidents.Clear();" in release
+    assert "internal static CloseIncident[] DrainCloseIncidents()" in LEASE
+
+
+def test_f37_lifecycle_books_close_incidents_as_an_advisory_finding_and_a_warning():
+    finish = _body(LIFECYCLE, "internal void Finish(")
+    drain = finish.index("ForegroundLease.DrainCloseIncidents()")
+    assert drain < finish.index("var failed = ")
+    assert '"DOCUMENT_CLOSE_THREW"' in finish
+    advisory = finish[finish.index("var failed = "):]
+    advisory = advisory[:advisory.index(";")]
+    assert '"DOCUMENT_CLOSE_THREW"' in advisory  # recorded, never fails the job by itself
+    assert "_job.Warnings" in finish[drain:] and "DOCUMENT_CLOSE_THREW" in finish[drain:]
+    assert '"close_incident_count"' in finish
+    schema = (ROOT / "schemas/document-lifecycle-report.schema.json").read_text(encoding="utf-8")
+    assert '"close_incident_count"' in schema  # the report's actual block is closed (additionalProperties false)

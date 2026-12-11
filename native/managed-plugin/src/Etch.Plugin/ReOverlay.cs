@@ -28,6 +28,8 @@ internal interface IReOverlay
     IEcoRe? Eco { get; }
     ICamStructureRe? Cam { get; }
     IRuntimeCensusRe? Census { get; }
+    /// <summary>SIGNIN-PRE3 window-free sign-in state read (default: none, so Workspace-linked projects are refused).</summary>
+    ISignInStateRe? SignIn => null;
 }
 
 /// <summary>Build stamp of the overlay state (embedded by EtchReOverlay.targets in every build):
@@ -194,6 +196,12 @@ internal interface ICamStructureRe
 {
     string ModuleHash { get; }
     object Inspect(string path, string sourceHash);
+}
+/// <summary>Reads Altium's server-manager sign-in state without creating it and without any call that may prompt
+/// (only the IsConnected / IsLoggedInToCloud field reads; SIGNIN-PRE2/PRE2B).</summary>
+internal interface ISignInStateRe
+{
+    SignInRead ReadServerState();
 }
 internal interface IRuntimeCensusRe
 {
