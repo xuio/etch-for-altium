@@ -54,6 +54,11 @@ internal static class PcbCopperApplyActions
             throw new ApiException(400, "COPPER_DRC_MODE_INVALID", drcMode);
         if (drcMode == "report" && parameters.TryGetProperty("drc_allowed_new", out _))
             throw new ApiException(400, "COPPER_DRC_MODE_CONFLICT", "drc_allowed_new applies to drc_mode gate only");
+        // REMOVE-RESET2 rollback canary: "drc" throws after the after-pass guard DRC (written, saved, reopened, DRC
+        // markers reset), so the byte-exact rollback runs on a board that just had a full DRC pass. Needs drc true.
+        var fault = JsonFields.String(parameters, "fault_after");
+        if (fault is not null && (fault != "drc" || !checkDrc))
+            throw new ApiException(400, "COPPER_FAULT_AFTER_INVALID", "fault_after accepts only \"drc\" (rollback canary) and needs drc true.", new { fault_after = fault, drc = checkDrc });
         var accepted = AcceptedEntries(parameters);
         var specs = PcbTopologyActions.Array(parameters, "nets");
         if (specs.Length == 0)
@@ -174,6 +179,8 @@ internal static class PcbCopperApplyActions
                     throw new ApiException(422, "COPPER_DRC_REGRESSION", delta.Capped ? RouteApplyGuard.RefusalMessage(delta, allowedNew, "written copper", max)
                         : $"The written copper adds {delta.Added.Count} DRC violation(s) (allowed {allowedNew}); the original was restored.", new { drc });
             }
+            if (fault == "drc")
+                throw new ApiException(500, "INJECTED_FAULT", "Deliberate design.pcb.copper.apply rollback fault after the after-pass guard DRC.");
             return new
             {
                 status = "written",

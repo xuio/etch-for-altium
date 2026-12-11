@@ -8,7 +8,7 @@ namespace Etch.Plugin;
 /// objects in the board's memory on purpose (design.show reads them); a later native save would write them into the PcbDoc,
 /// where every view draws them as stale markers. Every <c>DoSafeFileSave</c>/<c>DoSafeChangeFileNameAndSave</c> call site
 /// runs <see cref="Clear"/> on the same document right before the save (static check: tests/test_drc_markers_save.py).
-/// On a PCB document it removes the violation objects (<see cref="PcbActions.ClearTransientViolations"/>); on any other
+/// On a PCB document it drops the violation objects through the native <c>PCB:ResetAllErrorMarkers</c>; on any other
 /// document kind it does nothing. The worker adds <c>cleared_violation_count</c> to the reply of a job that saved a PCB.</summary>
 internal static class PcbPreSave
 {

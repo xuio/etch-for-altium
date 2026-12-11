@@ -11,23 +11,6 @@ namespace Etch.Plugin;
 
 internal static class PcbActions
 {
-    internal static int ClearTransientViolations(string path)
-    {
-        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
-        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
-        var violations = PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eViolationObject"));
-        if (violations.Length == 0)
-            return 0;
-        server.PreProcess();
-        try
-        {
-            foreach (var violation in violations)
-                board.RemovePCBObject(violation);
-        }
-        finally { server.PostProcess(); }
-        return violations.Length;
-    }
-
     /// <summary>SAVEREOPEN1B: drops the violation objects of a DRC pass through the native marker reset only
     /// (<c>PCB:ResetAllErrorMarkers</c>, which removes them itself). Explicit <c>RemovePCBObject</c> on the violations of
     /// a large pass followed by the native reset faulted in ADVPCB.DLL (access violation, E_UNEXPECTED in the next
@@ -117,11 +100,13 @@ internal static class PcbActions
                     authority = "typed IPCB_Polygon2.GetState_Shelved plus IPCB_Polygon.GetState_Poured preflight before RunBatchDesignRuleCheck"
                 });
         // RunBatchDesignRuleCheck appends to the board's transient violation
-        // collection. Remove prior derived markers first or a clean rerun can
+        // collection. Drop prior derived markers first or a clean rerun can
         // continue reporting objects that no longer have an opposing primitive.
+        // Native reset only (REMOVE-RESET2): explicit RemovePCBObject on the
+        // violations of a large pass, then the native reset, faulted ADVPCB.
         int clearedPriorViolationCount;
         using (Prof.Span("drc.clear_violations"))
-            clearedPriorViolationCount = ClearTransientViolations(path);
+            clearedPriorViolationCount = ResetViolations(client, path);
         // Census first (typed IPCB_Board2 options); the collision pass restores exactly this state
         // and clears its own markers, so the main pass below runs on the board's own options and
         // its transient violations are the ones left for design.show.
@@ -152,7 +137,7 @@ internal static class PcbActions
             {
                 Prof.Count("drc.collision_fallback");
                 using (Prof.Span("drc.clear_violations"))
-                    ClearTransientViolations(path);
+                    ResetViolations(client, path);
                 RunCollisionPass();
                 (passed, violationObjects) = RunMainPass();
             }
@@ -209,13 +194,13 @@ internal static class PcbActions
             report_format = format.ToString(),
             native_sha256_before = nativeHashBefore,
             native_sha256_after = nativeHashAfter,
-            authority = "transient native violation collection clear plus IPCB_Board.RunBatchDesignRuleCheck and typed IPCB_Violation readback; native Boolean is board pass/fail while report existence proves execution"
+            authority = "native PCB:ResetAllErrorMarkers of prior violations plus IPCB_Board.RunBatchDesignRuleCheck and typed IPCB_Violation readback; native Boolean is board pass/fail while report existence proves execution"
         };
 
         void RunCollisionPass()
         {
             using var span = Prof.Span("drc.collision");
-            try { (collision, collisionPassed) = PcbCollisionActions.CollisionPass(server, board, path, nativeHashBefore, collisionReport, collisionMaxViolations, collisionRulePolicy, census); }
+            try { (collision, collisionPassed) = PcbCollisionActions.CollisionPass(client, server, board, path, nativeHashBefore, collisionReport, collisionMaxViolations, collisionRulePolicy, census); }
             catch
             {
                 if (!initiallyModified)

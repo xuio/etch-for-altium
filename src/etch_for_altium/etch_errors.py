@@ -64,6 +64,7 @@ CODES: dict[str, Entry] = {
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "
                                  "rows in the IR's accepted_drc"),
     "COPPER_DRC_ALLOWED_INVALID": (False, None, "drc_allowed_new must be an integer >= 0"),
+    "COPPER_FAULT_AFTER_INVALID": (False, None, "fault_after accepts only \"drc\" (rollback canary) and needs drc true"),
     "COPPER_ACCEPTED_INVALID": (False, None, "every accepted_drc entry in the IR needs rule, reason and address or "
                                 "object; fix the IR"),
     # COPPER-MAP (B26/B27): accepted object entries counted natively on the after-write DRC; member pulls only
