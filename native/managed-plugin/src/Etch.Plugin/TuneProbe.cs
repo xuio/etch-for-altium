@@ -12,7 +12,7 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id");
         if (JsonFields.String(parameters, "route", "union") == "scan")
             return Scan(client, parameters);
         var serialized = JsonFields.String(parameters, "serialized", "") ?? "";
@@ -48,7 +48,14 @@ internal static class TuneProbe
             ?? throw new ApiException(404, "TUNE_PROBE_TRACK_NOT_FOUND", id);
         var net = ((RT_PCB.IPCB_Primitive)(object)track).GetState_Net() ?? throw new ApiException(422, "TUNE_PROBE_TRACK_HAS_NO_NET", id);
         var netName = net.GetState_Name();
+        var pairId = JsonFields.String(parameters, "pair_stable_id", "") ?? "";
+        var pairTrack = pairId.Length == 0 ? null : PcbTopologyActions.Objects(context.Board).SingleOrDefault(value => RoomActions.StableId(value) == pairId)
+            ?? throw new ApiException(404, "TUNE_PROBE_TRACK_NOT_FOUND", pairId);
+        var pairNet = pairTrack is null ? null : NetName(pairTrack);
+        var consumeSeed = parameters.TryGetProperty("consume_seed", out var cs) && cs.GetBoolean();
+        var unionKind = (JsonFields.String(parameters, "union_kind", "accordion") ?? "accordion") == "diffpair" ? "eAccordionDiffPair" : "eAccordion";
         var before = NetState(context.Board, netName);
+        var pairBefore = pairNet is null ? null : NetState(context.Board, pairNet);
         var amplitude = NativeUnits.NanometersToCoord(JsonFields.Int(parameters, "amplitude_nm"));
         var gap = NativeUnits.NanometersToCoord(JsonFields.Int(parameters, "gap_nm"));
         var target = NativeUnits.NanometersToCoord(before.LengthNm + JsonFields.Int(parameters, "add_nm"));
@@ -98,7 +105,7 @@ internal static class TuneProbe
                 {
                     var manager = PcbBoardFinishActions.UnionManager(context.Board) ?? throw new ApiException(422, "UNION_MANAGER_UNAVAILABLE", "no manager");
                     object? su = null;
-                    Step("CreateSmartUnion(eAccordion)", () => { su = manager.CreateSmartUnion(AltiumEnum.Value<RT_PCB.TSmartUnionObjectType>("eAccordion")); return su is null ? "null" : "object"; });
+                    Step("CreateSmartUnion(" + unionKind + ")", () => { su = manager.CreateSmartUnion(unionKind == "eAccordionDiffPair" ? AltiumEnum.Value<RT_PCB.TSmartUnionObjectType>("eAccordionDiffPair") : AltiumEnum.Value<RT_PCB.TSmartUnionObjectType>("eAccordion")); return su is null ? "null" : "object"; });
                     if (su is null)
                         throw new ApiException(422, "TUNE_PROBE_CREATE_NULL", "CreateSmartUnion(eAccordion) returned null", new { trace });
                     var acc = su as RT_PCB.IPCB_Accordion;
@@ -227,6 +234,31 @@ internal static class TuneProbe
                         }).ToArray());
                         Step("AccordionState", () => new { valid = acc2.GetState_Valid(), is_internal = acc2.GetState_IsInternal(), length = acc2.GetState_AccordionLength(), seed_is_track = ReferenceEquals(acc2.GetState_SeedPrimitive(), raw), serialized = (acc2.Serialize() ?? "").Length, text = Dump(acc2.Serialize()) });
                         Step("SeedTrack.afterRefresh", SeedState);
+                        if (consumeSeed)
+                        {
+                            // TUNE-RE3: the meander replaces the seed (native unions hold no seed track), so the seed leaves the board.
+                            // Run s2a: removing the seed while the union still points at it made save and close fault in ADVPCB
+                            // (null read), so every union reference moves to the first meander child before the seed leaves.
+                            Step("RetargetSeed", () =>
+                            {
+                                var child = Enumerable.Range(0, acc2.PrimListCount()).Select(i => acc2.PrimListAt(i)).FirstOrDefault(p => p is not null && !ReferenceEquals(p, raw))
+                                    ?? throw new InvalidOperationException("no meander child to carry the seed");
+                                acc2.SetState_SeedPrimitive(child);
+                                var st = acc.GetState_Settings();
+                                st?.SetState_TunedObject(child);
+                                if (sl is not null) { sl.SegmentsToTuneClear(); sl.AddToSegmentsToTune(child); }
+                                acc.UpdateNetByPrimitive(child);
+                                return new { child = child.GetState_ObjectIDString(), seed_is_child = ReferenceEquals(acc2.GetState_SeedPrimitive(), child), tuned_is_child = st is null ? (bool?)null : ReferenceEquals(st.GetState_TunedObject(), child), segments = sl?.SegmentsToTuneCount() };
+                            });
+                            Step("ConsumeSeed", () =>
+                            {
+                                context.Board.RemovePCBObject(track);
+                                if (pairTrack is not null) context.Board.RemovePCBObject(pairTrack);
+                                smart?.Refresh();
+                                return new { prims = acc2.PrimListCount(), valid = acc2.GetState_Valid(), length = acc2.GetState_AccordionLength() };
+                            });
+                            Step("SeedTrack.afterConsume", SeedState);
+                        }
                     }
                     Step("EstimateLength", () => new { estimate = acc.GetState_EstimateLength(), connection = acc.GetState_ConnecitonLength() });
                     if (sl is not null)
@@ -264,12 +296,13 @@ internal static class TuneProbe
                 Step("Deselect", () => { track.SetState_Selected(false); return null; });
             }
             var after = NetState(context.Board, netName);
+            var pairAfter = pairNet is null ? null : NetState(context.Board, pairNet);
             if (!save)
             {
                 // Rollback always throws; the restored no-save state is the probe's result, not a failure.
                 try { PcbTopologyActions.Rollback(client, context.Path, backup, new Exception("probe without save"), "TUNE_PROBE_NO_SAVE"); }
                 catch (ApiException rolled) when (rolled.Code == "TUNE_PROBE_NO_SAVE")
-                { return new { status = "probed_not_saved", before, after, trace, target_nm = NativeUnits.CoordToNanometers(target), rollback = rolled.Details }; }
+                { return new { status = "probed_not_saved", before, after, pair_before = pairBefore, pair_after = pairAfter, trace, target_nm = NativeUnits.CoordToNanometers(target), rollback = rolled.Details }; }
             }
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
@@ -283,6 +316,9 @@ internal static class TuneProbe
                 before,
                 after,
                 reopened = NetState(reopened, netName),
+                pair_before = pairBefore,
+                pair_after = pairAfter,
+                pair_reopened = pairNet is null ? null : NetState(reopened, pairNet),
                 output_sha256 = PcbTopologyActions.Hash(context.Path),
                 trace
             };
@@ -353,11 +389,11 @@ internal static class TuneProbe
 
     static string? NetName(PCB.IPCB_Primitive value) => ((RT_PCB.IPCB_Primitive)(object)value).GetState_Net()?.GetState_Name();
 
-    internal sealed record State(int Tracks, int Arcs, long LengthNm, int[] UnionIndexes);
+    internal sealed record State(int Tracks, int Arcs, long LengthNm, int[] UnionIndexes, long? AltiumRoutedNm);
 
     static State NetState(PCB.IPCB_Board board, string netName)
     {
-        int tracks = 0, arcs = 0; double coords = 0; var unions = new SortedSet<int>();
+        int tracks = 0, arcs = 0; double coords = 0; var unions = new SortedSet<int>(); long? routed = null;
         foreach (var value in PcbTopologyActions.Objects(board))
         {
             var kind = value.Internal_GetState_ObjectID();
@@ -375,8 +411,9 @@ internal static class TuneProbe
                 arcs++; coords += a.GetState_Radius() * sweep * Math.PI / 180.0;
             }
             else continue;
+            if (routed is null && ((RT_PCB.IPCB_Primitive)(object)value).GetState_Net() is { } rn) routed = NativeUnits.CoordToNanometers(rn.GetState_RoutedLength());
             if (value.GetState_UnionIndex() != 0) unions.Add(value.GetState_UnionIndex());
         }
-        return new State(tracks, arcs, NativeUnits.CoordToNanometers((int)Math.Round(coords)), unions.ToArray());
+        return new State(tracks, arcs, NativeUnits.CoordToNanometers((int)Math.Round(coords)), unions.ToArray(), routed);
     }
 }
