@@ -122,6 +122,12 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- Offline DRC resolves a per-layer Width key (`MIDLAYER<n>_MAXWIDTH`, TOPLAYER, BOTTOMLAYER) by the native layer_id like
+  Altium (MIDLAYER<n> = layer_id n+1), not by stack position: `pcb.routing.context` layers now carry `layer_id`
+  (on a renamed MiniPC stack MIDLAYER4 is 12_int11, not 5_int4) (DRC-3M).
+- `pcb.initialize` from a template now also clears the polygon pour regions without a UniqueID (they survived and
+  gave Clearance rows far outside the new outline), and refuses with `PCB_INITIALIZE_CONTENT_OUTSIDE_OUTLINE`
+  (count per object type) when any template primitive still lies outside the new outline (DRC-3M).
 - The example generators no longer leave examples/ changed on a clean checkout: `generate_mixsig_board.py` keeps
   the `routing` block that `route_mixsig_board.py` adds to MixSig4L.board.json, `generate_bga6_book.py` writes no
   EtchBga6.book.json under examples/ without an output path, and the mixsig-4l and bga6 footprint STEP assets are

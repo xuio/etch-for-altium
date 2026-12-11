@@ -141,7 +141,7 @@ CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "r
 
 
 def _context(values: list[Any]) -> dict[str, Any]:
-    out: dict[str, Any] = {"pads": {}, "layers": [], "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
+    out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
                            "pairs": [], "connections": [], "enabled": {}, "notes": []}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
@@ -163,6 +163,8 @@ def _context(values: list[Any]) -> dict[str, Any]:
         for row in _rows(value.get("layers")):
             if row.get("kind") == "signal" and row["name"] not in out["layers"]:
                 out["layers"].append(row["name"])
+            if row.get("kind") == "signal" and isinstance(row.get("layer_id"), int):
+                out["layer_ids"][row["name"]] = row["layer_id"]
         for row in _rows(value.get("pads")):
             sx, sy = _mm(row["size_x"]), _mm(row["size_y"]); x, y = _mm(row["x"]), _mm(row["y"])
             out["pads"][row["pad"]] = _pad(row["pad"], row.get("net"), row["layer"], x, y, sx, sy, row.get("shape"))
@@ -470,7 +472,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                     for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
     rows += unrouted
     if rule_set is not None:
-        rows += _widths(by_net, rule_set, layers)
+        rows += _widths(by_net, rule_set, layers, ctx.get("layer_ids") or {})
     rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
                    pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
                    pair_total)
@@ -494,21 +496,26 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             "disabled": disabled, "coverage": coverage, "notes": notes}
 
 
-def _layer_key(layer, layers):
-    """Altium's per-layer prefix of a Width rule value by stack position among the context's signal layers (stack
-    order): the first is TOPLAYER, the last BOTTOMLAYER, the n-th inner one MIDLAYERn, whatever the layers are named
-    (user-named stacks: MiniPC 1_Top .. 16_Bottom). Only a layer absent from the stack falls back to its default
-    name (Top Layer, Bottom Layer, Mid-Layer n); None when unknown."""
-    if layer in layers:
-        i = layers.index(layer)
-        return "TOPLAYER" if i == 0 else "BOTTOMLAYER" if i == len(layers) - 1 else f"MIDLAYER{i}"
+def _layer_key(layer, layers, ids=None):
+    """Altium's per-layer prefix of a Width rule value, resolved like Altium by the native layer_id (DRC-3L): id 1 is
+    TOPLAYER, id 32 BOTTOMLAYER, MIDLAYERn is id n+1, whatever the layer is named or where it sits in the stack (MiniPC:
+    12_int11 = id 5 = MIDLAYER4). A context without layer_id (older pcb.routing.context): the first/last stack layer is
+    TOPLAYER/BOTTOMLAYER (Altium's are always ids 1/32), a default name "Mid-Layer n" is MIDLAYERn, and only a
+    user-named inner layer falls back to its stack position (a guess); None when unknown."""
+    lid = (ids or {}).get(layer)
+    if isinstance(lid, int):
+        return "TOPLAYER" if lid == 1 else "BOTTOMLAYER" if lid == 32 else f"MIDLAYER{lid - 1}" if 2 <= lid <= 31 else None
+    if layer in layers and layers.index(layer) in (0, len(layers) - 1):
+        return "TOPLAYER" if layers.index(layer) == 0 else "BOTTOMLAYER"
     if layer in ("Top Layer", "Bottom Layer"):
         return "TOPLAYER" if layer == "Top Layer" else "BOTTOMLAYER"
     m = re.fullmatch(r"Mid-?Layer ?(\d+)", layer or "", re.I)
-    return f"MIDLAYER{int(m.group(1))}" if m else None
+    if m:
+        return f"MIDLAYER{int(m.group(1))}"
+    return f"MIDLAYER{layers.index(layer)}" if layer in layers else None
 
 
-def _widths(by_net, rule_set, layers=()):
+def _widths(by_net, rule_set, layers=(), ids=None):
     """Width rows: each track/arc judged by the highest-priority matching Width rule, against the value for its
     layer (<LAYER>_MINWIDTH/_MAXWIDTH) when the rule stores one, else MINLIMIT/MAXLIMIT."""
     rows = []
@@ -525,7 +532,7 @@ def _widths(by_net, rule_set, layers=()):
                 (x1, y1), (x2, y2) = m["start_nm"], m["end_nm"]; at = ((x1 + x2) / 2, (y1 + y2) / 2)
             else:
                 pts = _arc_points(m); at = pts[len(pts) // 2]
-            prefix = _layer_key(m["layer"], layers)
+            prefix = _layer_key(m["layer"], layers, ids)
             for limit, summary, bad in (("min", "MINLIMIT", lambda lim: w < lim - WIDTH_TOL_NM),
                                         ("max", "MAXLIMIT", lambda lim: w > lim + WIDTH_TOL_NM)):
                 key = f"{prefix}_{limit.upper()}WIDTH" if prefix else summary
