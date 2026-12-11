@@ -16,12 +16,13 @@ SRC = ROOT / "native" / "managed-plugin" / "src"
 def test_ping_reply_schema_has_worker_build() -> None:
     results = json.loads((ROOT / "generated" / "reply-schemas.json").read_text("utf-8"))["results"]
     build = results["system.ping"]["result"]["properties"]["worker"]["properties"]["build"]
-    assert set(build["properties"]) == {"commit", "dirty", "kind", "built_at"}
+    assert set(build["properties"]) == {"commit", "dirty", "kind", "built_at", "sdk", "ref_packs"}
 
 
 def test_identity_is_stamped_into_plugin_and_worker() -> None:
     targets = (SRC / "BuildIdentity.targets").read_text("utf-8")
-    for key in ("EtchBuildCommit", "EtchBuildDirty", "EtchBuildKind", "EtchBuildTimeUtc"):
+    for key in ("EtchBuildCommit", "EtchBuildDirty", "EtchBuildKind", "EtchBuildTimeUtc", "EtchBuildSdk",
+                "EtchBuildRefPacks"):
         assert f'<AssemblyMetadata Include="{key}"' in targets
     for project in ("Etch.Plugin/Etch.Plugin.csproj", "Etch.Worker/Etch.Worker.csproj"):
         assert '<Import Project="..\\BuildIdentity.targets" />' in (SRC / project).read_text("utf-8")
@@ -65,3 +66,14 @@ def test_build_identity_reads_this_checkout() -> None:
     if identity is None:  # not a git checkout (sdist)
         return
     assert len(identity["commit"]) == 40 and isinstance(identity["dirty"], bool)
+
+
+def test_toolchain_versions_are_stamped() -> None:
+    """DET-BUILD5: the SDK and the resolved targeting packs (NETCore + WindowsDesktop ref) are in the identity."""
+    targets = (SRC / "BuildIdentity.targets").read_text("utf-8")
+    assert 'Value="$(NETCoreSdkVersion)"' in targets
+    assert "@(ResolvedTargetingPack->'%(NuGetPackageId) %(NuGetPackageVersion)')" in targets
+    assert "@(_EtchRefPack->Distinct(), '; ')" in targets
+    assert 'BeforeTargets="GetAssemblyAttributes"' in targets
+    reader = (SRC / "Etch.Plugin" / "BuildIdentity.cs").read_text("utf-8")
+    assert 'Known("EtchBuildSdk")' in reader and 'Known("EtchBuildRefPacks")' in reader
