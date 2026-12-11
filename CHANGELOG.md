@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `pcb.readouts.inspect` stack group layer naming (RO-STACK5): each impedance row is named by Altium's own key, the row's
+  `ILsmSdkTLId.GetLayerId()` = the LSM layer's `IXLibEntity.GetState_Id()`, so signal layers used as planes no longer leave
+  every row unnamed; profiles list `board_layers_without_row` (with `used_as_reference`); 0 profiles = naming `not_applicable`.
 - `pcb.readouts.inspect` stack group (H243, RO-STACK): `stack` reports the Layer Stack Manager solve per impedance
   profile and layer (solved width, gap, target and solver Z/Zdiff, error %, LSM delay) next to the board's
   GetSignalDelayPerMeter per signal layer. Read-only (never ApplyToPcb/Save/ShowDialog); a failed LSM step makes

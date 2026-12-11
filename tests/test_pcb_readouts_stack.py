@@ -134,3 +134,46 @@ def test_native_chain_never_applies_saves_or_shows_and_uses_no_reflection():
 def test_stack_group_is_wired_into_the_action_and_the_worker():
     assert 'result["stack"] = ReadoutsStackCore.Build(PcbReadoutStackNative.ReadRaw(client, board, objects));' in ACTION.read_text()
     assert 'Include="..\\Etch.Plugin\\PcbReadoutStackNative.cs"' in WORKER.read_text()
+
+
+# RO-STACK5: sodimm shape (RO-STACK4 job fe649730): 8 board signal layers, SPLIT2/VDD4/SPLIT7 are signal layers used as
+# planes (no row, only top/bottom references of rows), 5 enabled rows per profile keyed by ILsmSdkTLId.GetLayerId().
+SODIMM = ["TOP", "SPLIT2", "S3", "VDD4", "S5", "S6", "SPLIT7", "BOTTOM"]
+SODIMM_DELAY = {"TOP": 5.7598e-9, "S3": 6.9611e-9, "S5": 6.9326e-9, "S6": 6.9450e-9, "BOTTOM": 6.1938e-9}
+LSM_IDS = {"TOP": "L0", "SPLIT2": "518a", "S3": "L1", "VDD4": "9dc5", "S5": "L2", "S6": "L3", "SPLIT7": "d6b8", "BOTTOM": "L4"}
+
+
+def _sodimm(**extra):
+    spec = _spec(layers=[{"name": n, "track_net": "DQ0", "delay_per_m_native": SODIMM_DELAY[n]} if n in SODIMM_DELAY
+                         else {"name": n, "delay_reason": "no netted track"} for n in SODIMM])
+    spec["lsm_layers"] = [{"stack_id": "{5925}", "id": "{d1}", "name": "Dielectric 1", "type_id": "Dielectric", "enabled": True}]
+    spec["lsm_layers"] += [{"stack_id": "{5925}", "id": f"{{{LSM_IDS[n]}}}", "name": n, "type_id": "Signal", "enabled": True}
+                           for n in SODIMM]
+    spec.update(extra)
+    return spec
+
+
+def test_rows_are_named_by_lsm_layer_id_when_signal_layers_serve_as_planes():
+    out = _build(_sodimm())
+    naming = out["layer_naming"]
+    assert naming["status"] == "mapped" and naming["method"] == "tl_layer_id_eq_lsm_layer_id"
+    assert naming["board_signal_layers"] == SODIMM and naming["lsm_layer_count"] == 9
+    for profile in out["profiles"]:
+        assert profile["layer_naming_status"] == "mapped" and profile["layer_naming_reason"] is None
+        assert [r["layer"] for r in profile["layers"]] == ["TOP", "S3", "S5", "S6", "BOTTOM"]
+        assert [round(r["board_delay_ps_per_m"]) for r in profile["layers"]] == [5760, 6961, 6933, 6945, 6194]
+        assert profile["board_layers_without_row"] == [{"name": n, "used_as_reference": True} for n in ("SPLIT2", "VDD4", "SPLIT7")]
+
+
+def test_row_whose_layer_id_matches_no_lsm_layer_is_unnamed_with_reason():
+    spec = _sodimm()
+    spec["lsm_layers"] = [l for l in spec["lsm_layers"] if l["name"] != "S5"]
+    se = _build(spec)["profiles"][0]
+    assert [r["layer"] for r in se["layers"]] == ["TOP", "S3", None, "S6", "BOTTOM"]
+    assert "matches no LSM layer id" in se["layers"][2]["layer_reason"] and se["layer_naming_status"] == "unresolved"
+
+
+def test_board_without_profiles_reports_naming_not_applicable():
+    out = _build(_sodimm(profiles=[], lines=[]))
+    assert out["status"] == "ok" and out["profiles"] == []
+    assert out["layer_naming"]["status"] == "not_applicable" and out["layer_naming"]["reason"]

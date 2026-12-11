@@ -12,14 +12,19 @@ namespace Etch.ProviderData;
 /// read-only analysis mode is not reachable. Delay: the solver's TP (ns/m) is reported as <c>lsm_delay_ps_per_m</c>
 /// (authority <c>lsm_solved</c>) next to the board's GetSignalDelayPerMeter (s/m) with its own source; they differ
 /// (BOTTOM 5.770 vs 6.194 ns/m live) and neither is preferred.</para>
-/// <para>Layer naming: the LSM layer interface has no id getter, so enabled rows of a profile are named in collection order
-/// against the board's non-plane copper layers top to bottom; accepted only when the counts match, the first row has no
-/// top reference and the last row no bottom reference (outer microstrips), else the layer name is null with a reason.</para></summary>
+/// <para>Layer naming (RO-STACK5): Altium keys every transmission line row by <c>ILsmSdkTLId.GetLayerId()</c>, the
+/// <c>EDP.IXLibEntity.GetState_Id()</c> of the LSM layer the row belongs to (ILsmSdkLayer inherits IXLibEntity). A row is
+/// named by that id join, so signal layers used as planes (no row, or only referenced as a row's top/bottom reference)
+/// never shift the map. The board delay of the row is the board signal layer of the same layer (LSM and board read one
+/// stack). Fallback when the plugin read no LSM layers: the RO-STACK3 row-order check (counts equal, outer microstrips),
+/// else the layer is null with a reason. A board with 0 profiles reports naming <c>not_applicable</c>.</para></summary>
 public static class ReadoutsStackCore
 {
     public const string SolverSolvesWidth = "solver_solves_width";
-    public const string NamingMethod = "row_order_vs_board_signal_layers";
-    public const string NamingCheck = "enabled rows of a profile in LSM collection order = board non-plane copper layers top to bottom; counts equal, first row without top reference, last row without bottom reference";
+    public const string NamingMethod = "tl_layer_id_eq_lsm_layer_id";
+    public const string NamingCheck = "ILsmSdkTLId.GetLayerId() of each enabled row = EDP.IXLibEntity.GetState_Id() of an LSM layer; the row takes that layer's name";
+    public const string FallbackMethod = "row_order_vs_board_signal_layers";
+    public const string FallbackCheck = "enabled rows of a profile in LSM collection order = board non-plane copper layers top to bottom; counts equal, first row without top reference, last row without bottom reference";
     public const string LsmAuthority = "lsm_solved";
     public const string BoardDelaySource = "IPCB_BoardEx.GetSignalDelayPerMeter on the first netted track of the layer (s/m x 1e12)";
     public const string CalcModeFinding = "AD26 SDK: ILsmSdkTransmissionLine exposes GetState_CalcMode only (no setter; modes manual, impedance, trace_width, trace_clearance); ComputeImpedance solves the quantity of the stored mode, so a read-only analysis at the routed width is not reachable";
@@ -55,6 +60,10 @@ public static class ReadoutsStackCore
         var delayByLayer = layers.Where(l => l["name"] is not null)
             .GroupBy(l => Text(l["name"]), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var lines = Objects(spec, "lines");
+        var lsmLayers = Objects(spec, "lsm_layers");
+        var lsmById = lsmLayers.Where(l => !string.IsNullOrEmpty(Text(l["id"])))
+            .GroupBy(l => Key(l["id"]), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => Text(g.First()["name"]), StringComparer.OrdinalIgnoreCase);
+        var byId = lsmById.Count > 0;
         var profiles = new JsonArray();
         var allMapped = true;
         foreach (var profile in Objects(spec, "profiles"))
@@ -62,12 +71,38 @@ public static class ReadoutsStackCore
             var id = Text(profile["id"]);
             var enabled = lines.Where(l => Text(l["profile_id"]) == id && l["enabled"]?.GetValue<bool>() == true).ToArray();
             var differential = enabled.Any(l => l["differential"]?.GetValue<bool>() == true);
-            var naming = Naming(enabled, names);
+            var rowNames = new string?[enabled.Length];
+            var reasons = new string?[enabled.Length];
+            string? naming = null;
+            if (byId)
+            {
+                for (var i = 0; i < enabled.Length; i++)
+                {
+                    if (lsmById.TryGetValue(Key(enabled[i]["layer_id"]), out var n) && !string.IsNullOrEmpty(n))
+                        rowNames[i] = n;
+                    else
+                        reasons[i] = "layer_mapping_unresolved: row layer_id " + Text(enabled[i]["layer_id"]) + " matches no LSM layer id";
+                }
+                naming = enabled.Length == 0 ? "no enabled transmission line rows"
+                    : reasons.FirstOrDefault(r => r is not null);
+            }
+            else
+            {
+                naming = Naming(enabled, names);
+                for (var i = 0; i < enabled.Length; i++)
+                {
+                    rowNames[i] = naming is null ? names[i] : null;
+                    reasons[i] = naming;
+                }
+            }
             allMapped &= naming is null;
             var target = Number(profile["impedance_ohm"]);
             var rows = new JsonArray();
             for (var i = 0; i < enabled.Length; i++)
-                rows.Add(LineRow(enabled[i], naming is null ? names[i] : null, naming, differential, target, delayByLayer));
+                rows.Add(LineRow(enabled[i], rowNames[i], reasons[i], differential, target, delayByLayer));
+            var rowSet = new HashSet<string>(rowNames.OfType<string>(), StringComparer.OrdinalIgnoreCase);
+            var refNames = enabled.SelectMany(l => new[] { l["top_ref"], l["bottom_ref"] }).Where(r => r is not null)
+                .Select(r => lsmById.TryGetValue(Key(r), out var n) ? n : null).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
             var custom = profile["custom_name"]?.GetValue<string>();
             profiles.Add(new JsonObject
             {
@@ -80,15 +115,20 @@ public static class ReadoutsStackCore
                 ["enabled_line_count"] = enabled.Length,
                 ["layer_naming_status"] = naming is null ? "mapped" : "unresolved",
                 ["layer_naming_reason"] = naming,
+                ["board_layers_without_row"] = new JsonArray(names.Where(n => !rowSet.Contains(n))
+                    .Select(n => (JsonNode?)new JsonObject { ["name"] = n, ["used_as_reference"] = refNames.Contains(n) }).ToArray()),
                 ["layers"] = rows
             });
         }
         result["status"] = "ok";
         result["layer_naming"] = new JsonObject
         {
-            ["method"] = NamingMethod,
-            ["check"] = NamingCheck,
-            ["status"] = allMapped ? "mapped" : "unresolved",
+            ["method"] = byId ? NamingMethod : FallbackMethod,
+            ["check"] = byId ? NamingCheck : FallbackCheck,
+            ["status"] = profiles.Count == 0 ? "not_applicable" : allMapped ? "mapped" : "unresolved",
+            ["reason"] = profiles.Count == 0 ? "board has no impedance profiles" : null,
+            ["lsm_layer_count"] = lsmLayers.Length,
+            ["lsm_layers_error"] = spec["lsm_layers_error"]?.DeepClone(),
             ["board_signal_layers"] = new JsonArray(names.Select(n => (JsonNode?)n).ToArray())
         };
         result["profiles"] = profiles;
@@ -182,6 +222,8 @@ public static class ReadoutsStackCore
     }
 
     static JsonObject[] Objects(JsonObject spec, string key) => (spec[key] as JsonArray ?? []).OfType<JsonObject>().ToArray();
+
+    static string Key(JsonNode? node) => Text(node).Trim().Trim('{', '}');
 
     static string Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : node?.ToJsonString() ?? "";
 

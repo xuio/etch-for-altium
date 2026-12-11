@@ -49,7 +49,46 @@ internal static class PcbReadoutStackNative
             && Step("lines", () => Lines(stackup!, lines));
         spec["profiles"] = profiles;
         spec["lines"] = lines;
+        if (stackup is not null)
+        {
+            var lsmLayers = new JsonArray();
+            try
+            {
+                LsmLayers(stackup, lsmLayers);
+            }
+            catch (Exception e)
+            {
+                spec["lsm_layers_error"] = e.GetType().Name + ": " + e.Message;
+            }
+            spec["lsm_layers"] = lsmLayers;
+        }
         return spec;
+    }
+
+    /// <summary>LSM layers of every stack with their XLib id (the key <c>ILsmSdkTLId.GetLayerId()</c> uses), name, type id and
+    /// position; the core names transmission line rows by this id join (RO-STACK5).</summary>
+    static void LsmLayers(PCB.ILsmSdkStackup stackup, JsonArray rows)
+    {
+        if (stackup.Internal_GetState_Stacks() is not PCB.ILsmSdkLayerStackCollection stacks)
+            throw new InvalidOperationException("layer stack collection null");
+        for (var s = 0; s < stacks.GetCount(); s++)
+        {
+            if (stacks.Internal_GetItem(s) is not PCB.ILsmSdkLayerStack stack
+                || stack.Internal_GetState_Layers() is not PCB.ILsmSdkLayerCollection layers)
+                continue;
+            var stackId = stack.GetState_ID();
+            for (var i = 0; i < layers.GetCount(); i++)
+            {
+                if (layers.Internal_GetItem(i) is not PCB.ILsmSdkLayer layer)
+                    continue;
+                var row = new JsonObject { ["stack_id"] = stackId };
+                Read(row, "id", () => layer.GetState_Id());
+                Read(row, "name", () => layer.GetState_Name());
+                Read(row, "type_id", () => layer.GetState_TypeId());
+                Read(row, "enabled", () => layer.GetState_IsEnabled());
+                rows.Add(row);
+            }
+        }
     }
 
     static void Profiles(PCB.ILsmSdkStackup stackup, JsonArray rows)
