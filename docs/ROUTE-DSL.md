@@ -84,7 +84,7 @@ ShortCircuit/Clearance rows that the hand routes do not have. The one net it did
 sits inside the C14.2 clearance on Top and the +3V3 clearance on Bottom (the hand rows flag it too), and there
 is no legal via spot within 1.5 mm that U1.7 can reach.
 
-## Resolver mode: `shove` (opt-in, one level)
+## Resolver mode: `shove` (opt-in)
 
 The default mode is `walkaround` and its output is byte-identical to a compile without a mode. `mode="shove"`
 on `Routes(...)` (every path), `Routes(modes={key: mode})` with a net name or the header's `NetClass` object as
@@ -98,13 +98,27 @@ moves: pads, keepouts, existing copper, paths with `fixed=True`, `through=` wayp
 `push=True` (those are the author's). When the head finds nothing movable in its way, or a displaced route cannot
 be re-solved, the path falls back to walkaround, the other routes stay byte-identical and a note gives the reason.
 The reply then carries `shove`: one record per shove path with `status` (`shoved` / `walkaround`), `reason` and
-`displaced` (net, path, length before/after and `delta_nm`, `displacement_nm` = the farthest point of the new
-route from the old copper or the longest via move, `vias_moved` from/to). A bad mode raises `ROUTE_MODE`.
+`displaced` (net, path, `depth`, length before/after and `delta_nm`, `displacement_nm` = the farthest point of the
+new route from the old copper or the longest via move, `springback`, `vias_moved` from/to) and `drc` (`checked`,
+`violations`). A bad mode raises `ROUTE_MODE`.
+
+Springback: a displaced route keeps its original leg wherever the field still allows it and re-solves only the
+blocked span, padded by 1 mm (`springback: true`); when the whole leg is blocked it re-solves end to end. When the
+head later walks around instead, the route stays on its original, byte for byte.
+
+Depth: a displaced route that cannot move on its own (unsolvable, or over `max_displacement`) is re-solved
+through the movable routes behind it, which are displaced in the next wave (`depth` 2, 3, ...), up to
+`max_depth` waves; `max_routes` counts every displaced route of all waves.
+
+Offline DRC subset: after the last wave, every track and arc piece of the head and of each displaced route is
+checked against the field (pads, keepouts, outline, every other route; clearance rules) and against the
+all-layer width rule bounds (`min` / `max`). Any violation falls back to walkaround with `reason`
+`offline DRC after shove: ...`, and the record keeps `drc`. Pairs are not shoved as one unit yet.
 
 Limits (`Routes(shove_limits={...})`, defaults `max_routes=4`, `max_displacement="5mm"`, `max_depth=1`): a head
 that would displace more routes than `max_routes`, or move a route or via farther than `max_displacement`, falls
 back to walkaround; its record then has `status: walkaround`, `reason` (`over limit <name>: ...`) and
-`limit: {name, value, max}`. `max_depth` accepts only 1 (deeper propagation is not built); a bad limit raises
+`limit: {name, value, max}`. `max_depth` takes 1..8; a bad limit raises
 `ROUTE_SHOVE_LIMIT`.
 
 Shove with `lock=`: the head's legs are locked under `<leg key>^head` (their fingerprint also says which routes
