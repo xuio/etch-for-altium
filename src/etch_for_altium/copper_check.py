@@ -411,9 +411,12 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                    "component": it["label"].split(".")[0] if it["kind"] == "pad" else None}
     pick = (lambda kind, a, b=None: rule_set.pick(kind, a["o"], None if b is None else b["o"])) if rule_set else None
     allx = items + pads
+    mask_src = _mask_rules(allx, rule_set, pad_flag=mask_expansion is not None,
+                           via_flag=via_mask_expansion is not None)
     rows: list[dict[str, Any]] = []
     reach = max([gap_of(n) for n in {i["net"] for i in allx}] + [rules["hole_gap_nm"],
-                rules["mask_sliver_nm"] + 2 * max(rules["mask_expansion_nm"], rules["via_mask_expansion_nm"])])
+                rules["mask_sliver_nm"] + 2 * max([rules["mask_expansion_nm"], rules["via_mask_expansion_nm"]]
+                                                  + [x["mask_rule"][0] for x in allx if "mask_rule" in x])])
     edges: dict[str, list[tuple[int, int]]] = {}
     n_pairs = 0
     boxed: set[str] = set()
@@ -504,6 +507,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                      + (f" (+{len(names) - 12} more)" if len(names) > 12 else ""))
     coverage = rule_set.coverage() if rule_set is not None else \
         drc_rules.defaults_coverage(c for c in CLASSES if c not in RULE_ONLY)
+    coverage["mask_expansion"] = _mask_coverage(mask_src, rules, rule_set is not None)
+    coverage["summary"] += "; " + coverage["mask_expansion"]["summary"]
     return {"rules": rules, "tented": tented, "planes": sorted(planes), "layers": layers, "stats": stats, "rows": rows,
             "disabled": disabled, "coverage": coverage, "notes": notes}
 
@@ -563,6 +568,39 @@ def _named(rule):
     return {"rule": rule.name} if rule is not None else {}
 
 
+def _mask_rules(allx, rule_set, pad_flag, via_flag):
+    """OFFCHK1B M2: each pad/via takes its mask expansion (and via tenting, ISTENTINGTOP/BOTTOM) from the
+    highest-priority SolderMaskExpansion rule matching it, like native DRC; a --mask-expansion / --via-mask-expansion
+    flag wins for its kind. Objects no rule judges keep the flag/context/default value. -> counts by source."""
+    src = {"rule": 0, "fallback": 0}
+    for it in allx:
+        if it["kind"] not in ("pad", "via"):
+            continue
+        if rule_set is not None and not (via_flag if it["kind"] == "via" else pad_flag):
+            r = rule_set.pick("SolderMaskExpansion", it["o"])
+            if r is not None and "EXPANSION" in r.values:
+                tent = tuple(r.values.get(k, "FALSE").upper() == "TRUE" for k in ("ISTENTINGTOP", "ISTENTINGBOTTOM"))
+                it["mask_rule"] = (r.nm("EXPANSION"), tent, r.name)
+                src["rule"] += 1; continue
+        src["fallback"] += 1
+    return src
+
+
+def _mask_coverage(src, rules, with_rules):
+    fb = ("assumed default" if rules["mask_expansion_assumed"] else "flag/context") + \
+        f" {rules['mask_expansion_nm'] / NM:g} mm (pads), {rules['via_mask_expansion_nm'] / NM:g} mm (vias)"
+    if not with_rules:
+        why = "no rules file"
+    elif src["fallback"]:
+        why = f"{src['fallback']} pads/vias without a judging SolderMaskExpansion rule (or set by flag)"
+    else:
+        return {"source": "rule", "objects_rule": src["rule"], "objects_fallback": 0,
+                "summary": f"mask expansion from SolderMaskExpansion rules ({src['rule']} pads/vias)"}
+    return {"source": "mixed" if src["rule"] else "fallback", "objects_rule": src["rule"],
+            "objects_fallback": src["fallback"], "summary": f"mask expansion {fb} ({why})"
+            + (f"; {src['rule']} pads/vias from SolderMaskExpansion rules" if src["rule"] else "")}
+
+
 def _sliver(a, b, layers, rules, tented):
     out = []
     if a["kind"] not in ("via", "pad") or b["kind"] not in ("via", "pad"):
@@ -573,8 +611,12 @@ def _sliver(a, b, layers, rules, tented):
             if layer not in it["L"]:
                 break
             key = "via_mask_expansion" if it["kind"] == "via" else "mask_expansion"
-            if it["kind"] == "via" and (tented or it["tent"][side]):
+            ruled = it.get("mask_rule")  # (expansion nm, (tent top, tent bottom), rule name) from the board's rule
+            if it["kind"] == "via" and (tented or it["tent"][side] or (ruled and ruled[1][side])):
                 break
+            if ruled:
+                opened.append(ruled[0]); least.append(ruled[0])
+                continue
             opened.append(rules[key + "_nm"])
             least.append(0 if rules.get(key + "_assumed") else rules[key + "_nm"])
         if len(opened) < 2:

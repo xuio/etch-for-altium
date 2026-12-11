@@ -247,6 +247,10 @@ native batch rule kinds: rules whose kind the batch DRC does not run give no row
 `--clearance`, `--hole-gap` and `--mask-sliver` (the rules set those limits). Every reply carries `coverage`
 (`checked_classes`, `native_only`, `summary`; without `--rules` `source: defaults`), and the CLI prints the summary
 line to stderr (`coverage: checked 6 rule classes (7 rules); 14 rules native only; ...`).
+With `--rules` each pad and via opens its mask by the highest-priority `SolderMaskExpansion` rule that matches it
+(`EXPANSION`; vias tented by `ISTENTINGTOP`/`ISTENTINGBOTTOM`), as native DRC does; `--mask-expansion` /
+`--via-mask-expansion` win for their kind, and objects no rule judges keep the context value or the assumed default
+0.1016 mm. `coverage.mask_expansion` (`source` `rule`/`mixed`/`fallback`, object counts) and the summary say which.
 
 Every length needs a unit (`0.15mm`); a bare number is refused with `BARE_LENGTH`. Diff pairs measure the through-path
 (pads join at track ends inside their copper; ends from `--pair-end NET=PAD_A,PAD_B`, else the farthest pad pair);

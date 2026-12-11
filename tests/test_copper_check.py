@@ -471,3 +471,67 @@ def test_routing_context_pad_hole_shape_reads_the_hole_type_number_by_name():
     assert "ToString()" not in body and "Contains(" not in body
     assert "AltiumEnum.KindName<PCB.TExtendedHoleType>(" in src
     assert '"eSlotHole" => "slot"' in src and '"eSquareHole" => "square"' in src
+
+
+def test_obstacle_box_pad_over_a_foreign_track_gives_no_short(tmp_path):
+    """OFFCHK1 M1 (interim): a Multi-Layer pad known only as an obstacle box (box incl. the relief ring) that a
+    foreign track crosses is no ShortCircuit row (the box is not copper); the note names it."""
+    cp, xp = write(tmp_path, {"A": [tr((0, 0), (5, 0))]}, [pad("A1", "A", 0, 0), pad("A2", "A", 5, 0)])
+    _ctx_extra(xp, obstacles={"columns": ["kind", "net", "layer", "l", "b", "r", "t", "ref"], "rows": [
+        ["pad", "GND", "Multi-Layer", 2, -0.5, 3, 0.5, "X1.5"]]})
+    v = copper_check.check_files([cp], [xp], top=20)
+    assert "ShortCircuit" not in v["counts"] and "Clearance" not in v["counts"]
+    (note,) = [n for n in v.get("notes", []) if n.startswith("Clearance/ShortCircuit:")]
+    assert "X1.5" in note
+
+
+def _mask_rul(tmp_path, *extra):
+    recs = ["|RULEKIND=MinimumSolderMaskSliver|SCOPE1EXPRESSION=All|SCOPE2EXPRESSION=All|NAME=Sliver|ENABLED=TRUE"
+            "|PRIORITY=1|MINSOLDERMASKWIDTH=7.874mil", *extra]
+    p = tmp_path / "m.rul"
+    p.write_bytes(("\r\n".join(recs) + "\r\n").encode("latin-1"))
+    return str(p)
+
+
+def _mask_rec(name, expansion, s1="All", priority=1, **tent):
+    return (f"|RULEKIND=SolderMaskExpansion|SCOPE1EXPRESSION={s1}|SCOPE2EXPRESSION=All|NAME={name}|ENABLED=TRUE"
+            f"|PRIORITY={priority}|EXPANSION={expansion}" + "".join(f"|{k}={v}" for k, v in tent.items()))
+
+
+def _mask_board(tmp_path):
+    """Via (0.6) on net B whose copper edge is 0.3 mm from pad A1's edge, no mask facts in the context."""
+    nets = clean_nets() | {"B": [tr((0, 2), (5, 2)), via(0, 0.9), tr((0, 0.9), (0, 2))]}
+    return write(tmp_path, nets, CLEAN_PADS, mask={"sliver": 0.2})
+
+
+def test_mask_expansion_rule_zero_keeps_the_web(tmp_path):
+    """OFFCHK1B M2: the board's SolderMaskExpansion rule (EXPANSION=0mil, ISTENTINGTOP=FALSE) sets each pad/via
+    opening: 0.3 mm copper gap = 0.3 mm web, no sliver. Without a rules file the assumed 0.1016 mm and the coverage
+    says so; a 4mil rule gives the row (named by the sliver rule)."""
+    cp, xp = _mask_board(tmp_path)
+    sl = lambda v: [r for r in v["top"] if r["class"] == "MinimumSolderMaskSliver"]
+    v = copper_check.check_files([cp], [xp], top=50, rules=_mask_rul(tmp_path, _mask_rec("SME", "0mil",
+                                                                                         ISTENTINGTOP="FALSE")))
+    assert sl(v) == [] and v["coverage"]["mask_expansion"]["source"] == "rule"
+    assert "SolderMaskExpansion" not in {r["kind"] for r in v["coverage"]["native_only"]}
+    assert "mask expansion from SolderMaskExpansion rules" in v["coverage"]["summary"]
+    (row,) = sl(copper_check.check_files([cp], [xp], top=50, rules=_mask_rul(tmp_path, _mask_rec("SME", "4mil"))))
+    assert row["measured_mm"] == pytest.approx(0.3 - 2 * 0.1016, abs=1e-4) and row["rule"] == "Sliver"
+    d = copper_check.check_files([cp], [xp], top=50)
+    assert len(sl(d)) == 1 and d["coverage"]["mask_expansion"]["source"] == "fallback"
+    assert "assumed default 0.1016 mm" in d["coverage"]["mask_expansion"]["summary"]
+
+
+def test_mask_expansion_rule_tents_vias_and_flag_wins(tmp_path):
+    cp, xp = _mask_board(tmp_path)
+    sl = lambda v: [r for r in v["top"] if r["class"] == "MinimumSolderMaskSliver"]
+    tent = _mask_rul(tmp_path, _mask_rec("SME", "4mil", ISTENTINGTOP="TRUE", ISTENTINGBOTTOM="TRUE"))
+    assert sl(copper_check.check_files([cp], [xp], top=50, rules=tent)) == []  # tented via opens no mask
+    zero = _mask_rul(tmp_path, _mask_rec("SME", "0mil"))
+    v = copper_check.check_files([cp], [xp], top=50, rules=zero, mask_expansion="0.1016mm",
+                                 via_mask_expansion="0.1016mm")
+    assert len(sl(v)) == 1 and v["coverage"]["mask_expansion"]["source"] == "fallback"
+    # a higher-priority rule scoped to vias wins for the via only: 0.2 mm via opening + 0 pad opening -> web 0.1
+    pri = _mask_rul(tmp_path, _mask_rec("SME", "0mil", priority=2), _mask_rec("ViaSME", "0.2mm", s1="IsVia"))
+    (row,) = sl(copper_check.check_files([cp], [xp], top=50, rules=pri))
+    assert row["measured_mm"] == pytest.approx(0.1, abs=1e-4)

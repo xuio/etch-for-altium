@@ -88,6 +88,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `copper check` mask slivers with `--rules` (OFFCHK1B): each pad/via takes its mask expansion and via tenting from
+  the board's `SolderMaskExpansion` rule (highest-priority match) instead of the assumed 0.1016 mm, so a board with
+  `EXPANSION=0` no longer gets false MinimumSolderMaskSliver rows; `coverage.mask_expansion` names the source.
+- `copper check` (OFFCHK1): through-hole pads known only as obstacle bounding boxes (box incl. relief ring) give no
+  ShortCircuit rows (as for Clearance; the note names them), and a truncated context adds a note.
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
   successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
   as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /
