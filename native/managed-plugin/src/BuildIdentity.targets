@@ -23,7 +23,9 @@
   <Target Name="EtchBuildToolchainIdentity" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveTargetingPackAssets">
     <ItemGroup>
       <AssemblyMetadata Include="EtchBuildSdk" Value="$(NETCoreSdkVersion)" />
-      <AssemblyMetadata Include="EtchBuildRefPacks" Value="@(ResolvedTargetingPack->'%(NuGetPackageId) %(NuGetPackageVersion)', '; ')" />
+      <_EtchRefPack Include="@(ResolvedTargetingPack->'%(NuGetPackageId) %(NuGetPackageVersion)')" />
+      <!-- WindowsDesktop resolves once per profile (WindowsForms, WPF, ...): list each pack once. -->
+      <AssemblyMetadata Include="EtchBuildRefPacks" Value="@(_EtchRefPack->Distinct(), '; ')" />
     </ItemGroup>
   </Target>
 </Project>

@@ -72,7 +72,8 @@ def test_toolchain_versions_are_stamped() -> None:
     """DET-BUILD5: the SDK and the resolved targeting packs (NETCore + WindowsDesktop ref) are in the identity."""
     targets = (SRC / "BuildIdentity.targets").read_text("utf-8")
     assert 'Value="$(NETCoreSdkVersion)"' in targets
-    assert "@(ResolvedTargetingPack->'%(NuGetPackageId) %(NuGetPackageVersion)', '; ')" in targets
+    assert "@(ResolvedTargetingPack->'%(NuGetPackageId) %(NuGetPackageVersion)')" in targets
+    assert "@(_EtchRefPack->Distinct(), '; ')" in targets
     assert 'BeforeTargets="GetAssemblyAttributes"' in targets
     reader = (SRC / "Etch.Plugin" / "BuildIdentity.cs").read_text("utf-8")
     assert 'Known("EtchBuildSdk")' in reader and 'Known("EtchBuildRefPacks")' in reader
