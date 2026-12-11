@@ -95,6 +95,31 @@ def test_close_project_capability_lists_project_not_path():
     assert '"path":' not in line and '"project_path": "design-doc"' in line and '"project_handle": "handle"' in line
 
 
+def test_close_project_handle_is_never_path_checked():
+    # D (TUNE-RE4 Flag 3): a handle is not a path; the ADS check (RequireAllowedPath) runs on project/project_path only.
+    body = _body("WorkspaceActions.cs", "internal static object CloseProject(")
+    handle_branch = body.index("return CloseOutsideProject(client, handle);")
+    assert handle_branch < body.index("RequireAllowedPath(")
+    outside = _body("WorkspaceActions.cs", "private static object CloseOutsideProject(")
+    assert "RequireAllowedPath(" not in outside[:outside.index("DM_ProjectFullPath()")]
+    import json
+    params = json.loads((ROOT / "generated" / "action-params.json").read_text(encoding="utf-8"))["actions"]
+    assert params["workspace.close_project"]["params"]["project_handle"]["type"] == "string"
+
+
+def test_close_project_handle_given_as_project_is_named():
+    # D: {project: "outside:1-..."} was refused as an NTFS stream (403 PATH_ALTERNATE_DATA_STREAM_NOT_ALLOWED);
+    # it is refused as a handle in the path key, before the path check; a real ADS path still hits the path check.
+    body = _body("WorkspaceActions.cs", "internal static object CloseProject(")
+    named = body.index("PROJECT_HANDLE_AS_PATH")
+    assert "OutsideProjectHandle.TryParse(supplied!)" in body
+    assert named < body.index("RequireAllowedPath(")
+    config = (ROOT / "native/managed-plugin/src/Etch.Plugin/ServerConfig.cs").read_text(encoding="utf-8")
+    assert "PATH_ALTERNATE_DATA_STREAM_NOT_ALLOWED" in config
+    from etch_for_altium import etch_errors
+    assert "PROJECT_HANDLE_AS_PATH" in etch_errors.CODES
+
+
 # --- C -------------------------------------------------------------------------------------------------------------
 
 def test_specs_write_width_layers():

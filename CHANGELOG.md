@@ -13,6 +13,9 @@ which always share one version number.
 - `workspace.close_project` and `workspace.open_project` take `project` (the canonical name of the `project.*`
   actions; `project_path` stays a deprecated alias); close_project takes `project` or `project_handle`, neither is
   `PROJECT_PATH_REQUIRED`, and its schema no longer requires a path when a handle is given (BATCH-FIX4E).
+- `workspace.close_project` given an `outside:<n>-<hash>` handle as `project` refuses with `PROJECT_HANDLE_AS_PATH`
+  (pass it as `project_handle`) instead of `PATH_ALTERNATE_DATA_STREAM_NOT_ALLOWED`; `project_handle` is never
+  path-checked (BATCH-FIX4E).
 - The rules export writes a Width rule's per-layer values (`properties.layers`, each signal layer that differs from
   the first), not only the first layer's, and the board plan compares them, so export -> apply round-trips (BATCH-FIX4).
 - The board plan matches a Width rule's layer entries through the board's stackup (layer id), so `BOTTOMLAYER`,
