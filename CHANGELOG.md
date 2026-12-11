@@ -16,6 +16,9 @@ which always share one version number.
 - `workspace.close_project` given an `outside:<n>-<hash>` handle as `project` refuses with `PROJECT_HANDLE_AS_PATH`
   (pass it as `project_handle`) instead of `PATH_ALTERNATE_DATA_STREAM_NOT_ALLOWED`; `project_handle` is never
   path-checked (BATCH-FIX4E).
+- The host's declared-path lease walk leaves a `workspace.close_project` `project` shaped exactly like an
+  `outside:<n>-<16 hex>` handle to the action, so it now gets `PROJECT_HANDLE_AS_PATH` (400) instead of the walk's
+  403 `PATH_ALTERNATE_DATA_STREAM_NOT_ALLOWED`; every other value, a real stream path included, is still checked (BATCH-FIX4G).
 - The rules export writes a Width rule's per-layer values (`properties.layers`, each signal layer that differs from
   the first), not only the first layer's, and the board plan compares them, so export -> apply round-trips (BATCH-FIX4).
 - The board plan matches a Width rule's layer entries through the board's stackup (layer id), so `BOTTOMLAYER`,
