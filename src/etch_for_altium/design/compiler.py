@@ -17,6 +17,7 @@ from typing import Any
 
 from .header import compile_header
 from .layout import compile_layout, placement_document, rooms_document
+from .pours import compile_pours, pours_document
 from .core import Board, DesignError, Footprint, Library, Module, Net, Part, Pin, Symbol
 
 IR_SCHEMA = "etch.design.ir"
@@ -342,7 +343,7 @@ def compile_design(board: Board, *, source_root: str | None = None,
         except (OSError, TypeError):
             site = None
         ir["book"] = _sheet_book(ir, sheets_fn(), where(site))
-    names = {n.get("name") for n in ir.get("nets", []) if isinstance(n, dict)} - {None}
+    names = {r["net"] for r in ir["netlist"]}
     header = compile_header(board, names or None)
     if header is not None:
         ir["header"] = header
@@ -354,9 +355,19 @@ def compile_design(board: Board, *, source_root: str | None = None,
     layout, layout_map = compile_layout(board, ir, where, _natural)
     ir.update(layout)
     source_map.update(layout_map)
+    pours, pours_map = compile_pours(board, ir, where)
+    ir.update(pours)
+    source_map.update(pours_map)
     ir["content_hash"] = content_hash(ir)
     ir["source_map"] = dict(sorted(source_map.items()))
     return ir
+
+
+def _current_footprint_models(spec: dict[str, Any]) -> list[str]:
+    """Model names of the symbol's current footprint implementations, with the bundle-form defaults
+    (``model_type`` PCBLIB, ``is_current`` True) applied as library_form does."""
+    return [str(i.get("model_name")) for i in spec.get("implementations", [])
+            if str(i.get("model_type", "PCBLIB")).upper() == "PCBLIB" and i.get("is_current", True) is not False]
 
 
 def _pin_map(implementation: dict[str, Any]) -> dict[str, list[str]] | None:
@@ -385,7 +396,14 @@ def _library_section(parts: list[tuple[Part, Module]], designator: dict[int, str
             find("LIBRARY_CONFLICT", f"library {lib.name!r} declared twice with different kind or layer_profile",
                  lib.site)
         key = (lib.name, r.address)
+        first = key not in seen
         prev = seen.setdefault(key, r)
+        if first and isinstance(r, Symbol):
+            current = _current_footprint_models(r.spec)
+            if len(current) > 1:
+                find("SYMBOL_CURRENT_MODEL_MULTIPLE", f"symbol {r.name} ({lib.name}) has {len(current)} current "
+                     f"footprint models {current}; Altium keeps one: set is_current False on the others", r.site,
+                     symbol=r.name, models=current)
         if prev is not r and prev.resource() != r.resource():
             find("LIBRARY_RESOURCE_CONFLICT", f"{lib.name}:{r.address} declared twice with different content", r.site)
         res.setdefault(lib.name, {})[r.address] = prev.resource()
@@ -622,7 +640,7 @@ def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
     ``sheets()`` adds ``<board>.book.json`` (sheet book); a header adds ``<board>.board.json`` (board setup) and,
     when it declares them, ``<board>.mcad.json`` (outline/holes), ``<board>.pairs.json`` (diff pairs) and
     ``<board>.planes.json`` (internal plane nets). ``placement()`` adds ``<board>.placement.json`` (declared poses)
-    and ``rooms()`` adds ``<board>.rooms.json`` (room-plan form).
+    and ``rooms()`` adds ``<board>.rooms.json`` (room-plan form); ``pours()`` adds ``<board>.pours.json`` (pour plan).
     """
     out: dict[str, Any] = {}
     for name, bundle in sorted((ir.get("libraries") or {}).items()):
@@ -648,6 +666,8 @@ def split_documents(ir: dict[str, Any]) -> dict[str, Any]:
         out[f"{ir['board']}.placement.json"] = placement_document(ir)
     if "rooms" in ir:
         out[f"{ir['board']}.rooms.json"] = rooms_document(ir)
+    if "pours" in ir:
+        out[f"{ir['board']}.pours.json"] = pours_document(ir)
     return out
 
 
