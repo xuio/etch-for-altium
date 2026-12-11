@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Route DSL lock file: `compile_routes(..., lock=<name>.routes.lock.json)` stores each solved `auto()` leg with an
+  input fingerprint (leg spec + obstacles in its area + clearances) and reuses it while the fingerprint holds,
+  re-solving only changed legs (byte-identical to a fresh solve). `frozen=True` refuses a stale lock with
+  ROUTE_LOCK_STALE naming the legs, `relock=True` re-solves all; new errors ROUTE_LOCK_INVALID, ROUTE_LOCK_MODE.
+  The reply lists resolved/reused/stale legs and old vs new points for the preview diff.
 - Route DSL resolver: `Path.auto(anchor, through=[...])` solves a leg by walking around obstacles and hugging
   them (pads, keepouts, existing copper, earlier paths, declared vias, inflated by clearance + half width). It is
   deterministic, uses 45-degree segments with arc corners, and adds no vias or layers. New errors

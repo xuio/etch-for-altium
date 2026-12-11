@@ -12,7 +12,9 @@ that blocked it most. Deterministic: integer grid, fixed direction order and tup
 """
 from __future__ import annotations
 
+import hashlib
 import heapq
+import json
 import math
 from typing import Any, Iterable
 
@@ -138,6 +140,33 @@ class Field:
             if d < self.gap(net, it["net"]) + SAFETY_NM:
                 return it["label"]
         return None
+
+    def fingerprint(self, a: tuple[int, int], b: tuple[int, int], *, net: str, layer: str, width: int, step: int,
+                    margin: int, limit: int = 400_000) -> str:
+        """``sha256:<hex>`` of everything ``solve_leg`` reads for this leg (ROUTE-DSL1B3, owner H199): the leg spec,
+        the board bounds with the net's outline gap, and every obstacle that can judge the leg (same layer, other
+        net or keepout) whose box meets the search window (leg box + margin) inflated by the blocker reach, each with
+        the clearance that applies to it. An equal fingerprint means a fresh solve returns the same points."""
+        halfw = width / 2
+        reach = halfw + max(self.gaps.values(), default=self.default) + self.default + SAFETY_NM
+        lo_x, hi_x = min(a[0], b[0]) - margin - reach, max(a[0], b[0]) + margin + reach
+        lo_y, hi_y = min(a[1], b[1]) - margin - reach, max(a[1], b[1]) + margin + reach
+        items = []
+        for it in self.items:
+            if not it.get("keepout") and it["net"] == net and net:
+                continue
+            if it["layer"] not in (layer, "Multi-Layer", "*", "Keep-Out Layer"):
+                continue
+            l, bb, r, t = self._box(it)
+            if r < lo_x or l > hi_x or t < lo_y or bb > hi_y:
+                continue
+            items.append([it["net"], it["layer"], bool(it.get("keepout")), [list(v) if isinstance(v, tuple) else v
+                          for v in it["core"]], it["r"], self.gap(net, it["net"])])
+        items.sort(key=lambda row: json.dumps(row, sort_keys=True))
+        spec = {"net": net, "layer": layer, "a": list(a), "b": list(b), "width": width, "step": step,
+                "margin": margin, "limit": limit, "bounds": list(self.bounds) if self.bounds else None,
+                "outline_gap": self.gap(net, None), "safety": SAFETY_NM, "turn": list(TURN), "items": items}
+        return "sha256:" + hashlib.sha256(json.dumps(spec, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def _octile(dx: float, dy: float) -> float:
