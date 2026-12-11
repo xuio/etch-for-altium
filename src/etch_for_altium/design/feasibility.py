@@ -179,9 +179,10 @@ class _Feas:
                 return lab
         return None
 
-    def _search(self, a, net, starts, box, goal, via_ok):
+    def _search(self, a, net, starts, box, goal, via_ok, no_via=()):
         """A* / flood over (layer, i, j) on a grid anchored at ``a``; ``goal(layer, point)`` -> extra cost or None.
-        Returns (state path or None, hits, exhausted)."""
+        ``no_via``: pad labels no via may overlap (no via in an SMD pad). Returns (state path or None, hits,
+        exhausted); ``self.path`` = the states from a start to the goal."""
         step, halfw = self.step, self.width(net) / 2
         pt = lambda i, j: (a[0] + i * step, a[1] + j * step)  # noqa: E731
         lo_x, lo_y, hi_x, hi_y = box
@@ -198,6 +199,8 @@ class _Feas:
             return lab
         heap = [(0.0, 0, L, 0, 0) for L in sorted(starts)]
         best = {(L, 0, 0): 0.0 for L in starts}
+        prev: dict[tuple, tuple] = {}
+        self.path = []
         done, n = set(), 0
         while heap:
             g, _, L, i, j = heapq.heappop(heap)
@@ -206,6 +209,12 @@ class _Feas:
             done.add((L, i, j))
             p = pt(i, j)
             if goal(L, p) is not None:
+                s = (L, i, j)
+                self.path = [s]
+                while s in prev:
+                    s = prev[s]
+                    self.path.append(s)
+                self.path.reverse()
                 return (L, i, j), hits, False
             n += 1
             if n > self.budget:
@@ -219,14 +228,25 @@ class _Feas:
                 ng = g + (math.sqrt(2) if dx and dy else 1.0)
                 if ng < best.get((L, ni, nj), math.inf):
                     best[(L, ni, nj)] = ng
+                    prev[(L, ni, nj)] = (L, i, j)
                     heapq.heappush(heap, (ng, len(best), L, ni, nj))
-            if via_ok and len(self.layers) > 1 and not note(self.via_blocker(p, net)):
+            if via_ok and len(self.layers) > 1 and not self._in_pads(p, net, no_via) \
+                    and not note(self.via_blocker(p, net)):
                 for M in self.layers:
                     ng = g + VIA_COST_NM / step
                     if M != L and ng < best.get((M, i, j), math.inf):
                         best[(M, i, j)] = ng
+                        prev[(M, i, j)] = (L, i, j)
                         heapq.heappush(heap, (ng, len(best), M, i, j))
         return None, hits, False
+
+    def _in_pads(self, p, net, labs):
+        r = self.via_r(net)
+        for lab in labs:
+            pad = self.field.pads[lab]
+            if copper_check._core_dist(("seg", p, p), pad["core"])[0] - pad.get("r", 0) < r:
+                return True
+        return False
 
     @staticmethod
     def _top(hits, k=3):
@@ -247,8 +267,11 @@ class _Feas:
                         why=f"a {_mm(self.width(net))} mm track does not fit at the pad centre")
         e = self.escape
         box = (c[0] - e, c[1] - e, c[0] + e, c[1] + e)
-        found, hits, _ = self._search(c, net, [p["layer"]], box,
-                                      lambda L, q: 0 if self.via_blocker(q, net) is None else None, False)
+        def site(L, q):  # a via site is clear on every signal layer and lies outside the pad itself
+            if self._in_pads(q, net, [lab]):
+                return None
+            return 0 if self.via_blocker(q, net) is None else None
+        found, hits, _ = self._search(c, net, [p["layer"]], box, site, False)
         if found:
             q = (c[0] + found[1] * self.step, c[1] + found[2] * self.step)
             return dict(row, ok=True, by="via site", via_site_mm=_pt(q))
@@ -277,9 +300,12 @@ class _Feas:
                 return None
             tail = _finish(p, b)
             return 0 if all(self.blocked(s, t, net, L, halfw) is None for s, t in zip(tail, tail[1:])) else None
-        found, hits, exhausted = self._search(a, net, la, box, goal, True)
+        smd = [lab for lab in (e["from"], e["to"]) if self.field.pads[lab]["layer"] != "Multi-Layer"]
+        found, hits, exhausted = self._search(a, net, la, box, goal, True, smd)
         if found:
-            return dict(row, possible=True, layers=sorted({*la[:1], found[0]}), how="search")
+            used = [s[0] for s in self.path]
+            vias = sum(1 for s, t in zip(used, used[1:]) if s != t)
+            return dict(row, possible=True, layers=sorted(set(used)), vias=vias, how="search")
         if exhausted:
             return dict(row, possible=None, code="ROUTE_FEAS_LIMIT", wall=self._top(hits),
                         why=f"search budget {self.budget} ran out")
