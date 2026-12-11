@@ -222,12 +222,12 @@ internal static class PcbStackupActions
             var item = actual[index];
             if (SpecLayerId(spec) is int specId && item.GetProperty("layer_id").GetInt32() != specId || !item.GetProperty("name").GetString()!.Equals(RequiredString(spec, "name"), StringComparison.OrdinalIgnoreCase))
                 throw Mismatch(index, spec, item);
-            if (spec.TryGetProperty("copper_thickness_nm", out var copper) && item.GetProperty("copper_thickness_nm").GetInt64() != PositiveLong(copper, "copper_thickness_nm"))
+            if (spec.TryGetProperty("copper_thickness_nm", out var copper) && !LengthMatches(PositiveLong(copper, "copper_thickness_nm"), item.GetProperty("copper_thickness_nm").GetInt64()))
                 throw Mismatch(index, spec, item);
             if (spec.TryGetProperty("dielectric", out var dielectric) && dielectric.ValueKind != JsonValueKind.Null)
             {
                 var d = item.GetProperty("dielectric");
-                if (d.GetProperty("material").GetString() != RequiredString(dielectric, "material") || d.GetProperty("height_nm").GetInt64() != PositiveLong(dielectric.GetProperty("height_nm"), "height_nm") || Math.Abs(d.GetProperty("dielectric_constant").GetDouble() - PositiveDouble(dielectric, "dielectric_constant")) > 1e-9 || Math.Abs(d.GetProperty("loss_tangent").GetDouble() - NonNegativeDouble(dielectric, "loss_tangent")) > 1e-9 || d.GetProperty("type").GetInt32() != RequiredInt(dielectric, "type") || d.GetProperty("is_stiffener").GetBoolean() != JsonFields.Bool(dielectric, "is_stiffener", false))
+                if (d.GetProperty("material").GetString() != RequiredString(dielectric, "material") || !LengthMatches(PositiveLong(dielectric.GetProperty("height_nm"), "height_nm"), d.GetProperty("height_nm").GetInt64()) || Math.Abs(d.GetProperty("dielectric_constant").GetDouble() - PositiveDouble(dielectric, "dielectric_constant")) > 1e-9 || Math.Abs(d.GetProperty("loss_tangent").GetDouble() - NonNegativeDouble(dielectric, "loss_tangent")) > 1e-9 || d.GetProperty("type").GetInt32() != RequiredInt(dielectric, "type") || d.GetProperty("is_stiffener").GetBoolean() != JsonFields.Bool(dielectric, "is_stiffener", false))
                     throw Mismatch(index, spec, item);
             }
         }
@@ -237,6 +237,10 @@ internal static class PcbStackupActions
     /// deprecated fallback for files without a name; null when the row names the layer by <c>name</c> only.</summary>
     private static int? SpecLayerId(JsonElement spec)
         => AltiumKinds.Has(spec, "layer_kind", "layer_id") ? (int)AltiumKinds.Read<PCB.TV6_Layer>(spec, "layer_kind", "layer_id") : null;
+
+    /// <summary>Request vs native readback on AD26's coordinate grid, converted exactly as the writer converts it.</summary>
+    private static bool LengthMatches(long requestedNm, long readbackNm)
+        => StackupTopologyPlan.LengthMatches(requestedNm, readbackNm, nm => NativeUnits.CoordToNanometers(NativeUnits.NanometersToCoord(nm)));
 
     private static ApiException Mismatch(int index, JsonElement expected, JsonElement actual) => new(422, "STACKUP_READBACK_MISMATCH", $"Layer {index} did not survive save/reopen exactly.", new { expected, actual });
     private static NativeLayer[] Layers(PCB.IPCB_Board board)

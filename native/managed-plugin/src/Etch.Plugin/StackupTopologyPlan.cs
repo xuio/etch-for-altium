@@ -58,4 +58,11 @@ internal static class StackupTopologyPlan
         }
         return ids;
     }
+
+    /// <summary>Stackup length readback check (copper thickness, dielectric height, any writer-checked length). AD26
+    /// stores lengths as internal coordinates (2.54 nm steps), so 35000 nm reads back as 35001 nm. The request is
+    /// converted to the native grid the same way the writer does (<paramref name="toNativeNm"/>: nm -> coord -> nm),
+    /// then compared exactly: the source keeps the design intent, and a real difference (35010 vs 35001) still fails.</summary>
+    internal static bool LengthMatches(long requestedNm, long readbackNm, Func<long, long> toNativeNm)
+        => toNativeNm(requestedNm) == readbackNm;
 }

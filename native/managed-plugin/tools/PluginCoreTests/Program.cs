@@ -725,6 +725,15 @@ Case("stackup_topology_outer_layers_fixed", () =>
 Case("stackup_topology_rejects_non_copper_and_duplicates", () =>
     ApiCode(() => StResolve(TwoLayer(), new(null, "Top Layer"), new(StOverlay, "Silk"), new(null, "Bottom Layer"))) == "STACKUP_LAYER_NOT_COPPER"
     && ApiCode(() => StPlan(TwoLayer(), [StTop, StPlane1, StPlane1, StBottom])) == "DUPLICATE_LAYER_ID");
+// AD26 stores lengths on a 2.54 nm coordinate grid (STACKUP-INIT1D: 35000 nm requested, 35001 nm read back).
+long StNative(long nm) => (long)Math.Round(Math.Round(nm / 2.54, MidpointRounding.AwayFromZero) * 2.54, MidpointRounding.AwayFromZero);
+Case("stackup_length_copper_matches_on_native_grid", () =>
+    StackupTopologyPlan.LengthMatches(35000, 35001, StNative)
+    && !StackupTopologyPlan.LengthMatches(35010, 35001, StNative));
+Case("stackup_length_height_matches_on_native_grid", () =>
+    StackupTopologyPlan.LengthMatches(15200, 15199, StNative)
+    && !StackupTopologyPlan.LengthMatches(15210, 15199, StNative)
+    && StackupTopologyPlan.LengthMatches(200000, 200000, StNative));
 
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
