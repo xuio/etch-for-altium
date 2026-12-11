@@ -31,10 +31,11 @@ def _body(name: str) -> str:
 def test_drc_rows_clears_violation_objects_after_reading_rows():
     body = _body("DrcRows")
     run = body.index("PcbActions.RunDrc(")
-    clear = body.find("PcbActions.ResetViolations(")
-    assert clear > run, "DrcRows must reset the DRC's violation markers after the pass"
-    assert body.find("rows.Add(", run) < clear, "rows are read before the reset"
-    assert "ClearTransientViolations(" not in body and "RemovePCBObject(" not in body
+    clear = body.find("PcbActions.ClearTransientViolations(path);")
+    assert clear > run, "DrcRows must remove the DRC's violation objects after the pass"
+    assert body.find("rows.Add(", run) < clear, "rows are read before the clear"
+    # REMOVE-RESET2E: a DRC-running path removes only; the native reset after a DRC pass faulted ADVPCB.DLL.
+    assert "ResetViolations(" not in body and "ResetErrorMarkers(" not in body
 
 
 def test_reset_violations_is_native_reset_only_and_keeps_modified_flag():

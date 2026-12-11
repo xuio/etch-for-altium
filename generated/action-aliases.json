@@ -131,9 +131,6 @@
     "design.pcb.apply": {
       "expected_plan_hash": "if_hash"
     },
-    "design.pcb.copper.apply": {
-      "plan_hash": "if_hash"
-    },
     "design.pcb.pull": {
       "output_directory": "out_dir"
     },
@@ -447,7 +444,6 @@
     },
     "release.run": {
       "output_directory": "out_dir",
-      "plan_hash": "if_hash",
       "project_path": "project"
     },
     "render.document": {

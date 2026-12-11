@@ -1652,10 +1652,14 @@ internal static class PcbTopologyActions
         var max = main.ValueKind == JsonValueKind.Object && main.TryGetProperty("max_violations", out var maxValue) && maxValue.TryGetInt32(out var maxNumber) ? maxNumber : 0;
         // A missing limit or flag counts as capped: an unknown window is never compared as complete.
         var capped = main.ValueKind != JsonValueKind.Object || !main.TryGetProperty("truncated", out var truncated) || truncated.ValueKind != JsonValueKind.False;
-        // SAVEREOPEN1/1B: the rows are read; no violation object of this guard pass outlives it. Removing them explicitly
-        // (RemovePCBObject, then the native reset) faulted in ADVPCB.DLL after a large pass (BENCH1R-3B/3H, SAVEREOPEN1
-        // p1ac); the native reset alone drops them (SAVEREOPEN1B b1ac) and keeps the modified flag as it was.
-        PcbActions.ResetViolations(client, path);
+        // SAVEREOPEN1/1B: the rows are read; no violation object of this guard pass outlives it. Mixing the explicit
+        // removal with the native reset faulted ADVPCB.DLL either way round (SAVEREOPEN1 p1ac; REMOVE-RESET2D/2E: the
+        // native reset after a DRC pass), so this DRC-running path removes only, as pcb.drc does, and keeps the flag.
+        var document = IClientHelper.GetDocumentByPath(client, path);
+        var modified = document?.GetModified();
+        PcbActions.ClearTransientViolations(path);
+        if (document is not null && modified is { } wasModified && document.GetModified() != wasModified)
+            document.SetModified(wasModified);
         return new(rows, max, capped);
     }
 

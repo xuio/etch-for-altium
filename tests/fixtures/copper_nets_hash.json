@@ -1,0 +1,156 @@
+{
+ "comment": "COPPER-PLANHASH1: design.pcb.copper.apply nets_hash, host copper_apply.nets_hash == native CopperNetsHash.Compute (DesignMerkle canonical form)",
+ "cases": [
+  {
+   "name": "one-net-remove-readd",
+   "nets": [
+    {
+     "net": "NetLED1_2",
+     "remove_members": [
+      {
+       "kind": "track",
+       "layer": "Top Layer",
+       "width_nm": 200000,
+       "start_nm": [
+        30000000,
+        24800000
+       ],
+       "end_nm": [
+        32000000,
+        24812500
+       ]
+      }
+     ],
+     "add_members": [
+      {
+       "kind": "track",
+       "layer": "Top Layer",
+       "width_nm": 200000,
+       "start_nm": [
+        30000000,
+        24800000
+       ],
+       "end_nm": [
+        32000000,
+        24812500
+       ]
+      }
+     ]
+    }
+   ],
+   "nets_hash": "sha256:8b69a66f55a4a6f33deff94d2ac0bacaa2c05c3ecd32b58f7b366fd891112614"
+  },
+  {
+   "name": "key-order-and-unicode",
+   "nets": [
+    {
+     "add_members": [
+      {
+       "start_nm": [
+        1000,
+        -2000
+       ],
+       "kind": "via",
+       "hole_nm": 300000,
+       "diameter_nm": 600000,
+       "layers": [
+        "Top Layer",
+        "Bottom Layer"
+       ]
+      }
+     ],
+     "net": "Vbüs_Ω",
+     "remove_members": []
+    },
+    {
+     "remove_members": [
+      {
+       "kind": "track",
+       "layer": "Top Layer",
+       "width_nm": 200000,
+       "start_nm": [
+        30000000,
+        24800000
+       ],
+       "end_nm": [
+        32000000,
+        24812500
+       ]
+      }
+     ],
+     "add_members": [],
+     "net": "GND"
+    }
+   ],
+   "nets_hash": "sha256:f06e99098511c9c73076088334e29c9a3cfd25cfe234ff157dabcf2f03fccfe1"
+  },
+  {
+   "name": "net-order-matters",
+   "nets": [
+    {
+     "net": "GND",
+     "remove_members": [
+      {
+       "kind": "track",
+       "layer": "Top Layer",
+       "width_nm": 200000,
+       "start_nm": [
+        30000000,
+        24800000
+       ],
+       "end_nm": [
+        32000000,
+        24812500
+       ]
+      }
+     ],
+     "add_members": []
+    },
+    {
+     "net": "Vbüs_Ω",
+     "remove_members": [],
+     "add_members": [
+      {
+       "start_nm": [
+        1000,
+        -2000
+       ],
+       "kind": "via",
+       "hole_nm": 300000,
+       "diameter_nm": 600000,
+       "layers": [
+        "Top Layer",
+        "Bottom Layer"
+       ]
+      }
+     ]
+    }
+   ],
+   "nets_hash": "sha256:aba2933759ba39905a3e47c1b6340215e004b94c2351e1f12d9c28d99fa8c757"
+  },
+  {
+   "name": "missing-add-members",
+   "nets": [
+    {
+     "net": "A",
+     "remove_members": [
+      {
+       "kind": "track",
+       "layer": "Top Layer",
+       "width_nm": 200000,
+       "start_nm": [
+        30000000,
+        24800000
+       ],
+       "end_nm": [
+        32000000,
+        24812500
+       ]
+      }
+     ]
+    }
+   ],
+   "nets_hash": "sha256:2b5b2deca667d3a63ca6041394a33209b874866bd2c0623707c89732e9d4f98c"
+  }
+ ]
+}

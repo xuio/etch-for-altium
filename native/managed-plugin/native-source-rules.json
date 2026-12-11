@@ -864,12 +864,12 @@
       ],
       "scope": "ValidatePlacementOpened",
       "patterns": [
-        "PcbActions\\.ResetErrorMarkers\\(",
+        "PcbActions\\.ClearTransientViolations\\(",
         "RenderActions\\.RenderDocument\\(",
         "force=true",
         "PcbActions\\.RunDrc\\("
       ],
-      "reason": "Native DRC leaves violation markers in the graphical view, so placement validation resets markers and takes forced (never cached) captures of the declared state before running the authoritative native DRC; the reverse order bakes DRC overlays into the visual evidence and a cached capture can show a stale placement.",
+      "reason": "Native DRC leaves violation markers in the graphical view, so placement validation clears them with the remove-only ClearTransientViolations (which replaced the native ResetErrorMarkers dispatch) and takes forced (never cached) captures of the declared state before running the authoritative native DRC; the reverse order bakes DRC overlays into the visual evidence and a cached capture can show a stale placement.",
       "source": "test_domain3_pcb_mirror.py::test_declared_component_placement_validation_requires_native_drc_and_fresh_captures"
     },
     {

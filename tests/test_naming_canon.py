@@ -88,6 +88,19 @@ def test_resolve_maps_canonical_names_and_warns_on_old_ones():
     assert naming.resolve("bom.apply", None) == ("bom.apply", None, [])
 
 
+def test_a_declared_plan_hash_is_the_actions_own_param_not_an_old_if_hash():
+    # COPPER-PLANHASH1C: plan_hash (host echo of the plan) is not a spelling of if_hash; expected_plan_hash still is.
+    for name in ("design.pcb.copper.apply", "release.run"):
+        assert "plan_hash" not in naming.param_aliases(name)
+    params = {"path": "b.PcbDoc", "plan_hash": "sha256:" + "a" * 64, "nets_hash": "sha256:" + "b" * 64}
+    assert naming.resolve("design.pcb.copper.apply", params) == ("design.pcb.copper.apply", params, [])
+    widget = {**etch_actions.params(), "pcb.widget.apply": {"params": {"plan_hash": {"type": "string"}}}}
+    rows = [row["action"] for row in etch_actions.catalogue()] + ["pcb.widget.apply"]
+    built = _table(rows, widget)
+    assert "pcb.widget.apply" not in built["params"] and naming.check_table(built) == []
+    assert built["params"]["bom.apply"]["expected_plan_hash"] == "if_hash"
+
+
 def test_search_and_describe_show_canonical_names_and_hide_old_ones():
     default = catalog.search(PROFILES["all"], "drc", limit=100)
     names = {row["name"] for row in default["results"]}
