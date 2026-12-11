@@ -229,6 +229,8 @@
     <Compile Include="..\Etch.Plugin\PcbRuleExportActions.cs" Link="PcbRuleExportActions.cs" />
     <Compile Include="..\Etch.Plugin\RulFileProjection.cs" Link="RulFileProjection.cs" />
     <Compile Include="..\Etch.Plugin\PcbStackupActions.cs" Link="PcbStackupActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbStackTopology.cs" Link="PcbStackTopology.cs" />
+    <Compile Include="..\Etch.Plugin\StackupTopologyPlan.cs" Link="StackupTopologyPlan.cs" />
     <Compile Include="..\Etch.Plugin\PcbTopologyActions.cs" Link="PcbTopologyActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCopperApplyActions.cs" Link="PcbCopperApplyActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbTuningActions.cs" Link="PcbTuningActions.cs" />

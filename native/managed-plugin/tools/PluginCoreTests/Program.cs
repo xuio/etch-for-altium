@@ -688,40 +688,43 @@ Case("harness_type_label_with_location_adds_only_missing_at", () =>
     return added.GetProperty("at_internal")[0].GetInt32() == 7 && added.GetProperty("at_internal")[1].GetInt32() == 8 && added.GetProperty("name").GetString() == "I2C";
 });
 
-// --- pcb.stackup.apply layer-count change (STACKUP-INIT1): copper-free mid/plane layers may come and go ---
+// --- layer-count change, one rule set for design.pcb.apply + pcb.stackup.apply (STACKUP-INIT1B) ---
 const int StTop = 1, StBottom = 32, StMid1 = 2, StPlane1 = 39, StPlane2 = 40, StOverlay = 33;
 bool StCopper(int id) => id is >= 1 and <= 32 or >= 39 and <= 54;
 string? StKind(int id) => id switch { 1 => "eV6_TopLayer", 32 => "eV6_BottomLayer", 33 => "eV6_TopOverlay", >= 2 and <= 31 => $"eV6_MidLayer{id - 1}", >= 39 and <= 54 => $"eV6_InternalPlane{id - 38}", _ => null };
-StackupTopologyPlan.Result StPlan(StackupTopologyPlan.NativeLayer[] native, params StackupTopologyPlan.DesiredLayer[] desired)
-    => StackupTopologyPlan.Plan(native, desired, StTop, StBottom, StCopper, StKind);
-StackupTopologyPlan.NativeLayer[] TwoLayer(int topPrims = 4, int bottomPrims = 2) => [new(StTop, "Top Layer", topPrims), new(StBottom, "Bottom Layer", bottomPrims)];
+StackupTopologyPlan.NativeLayer[] TwoLayer() => [new(StTop, "Top Layer"), new(StBottom, "Bottom Layer")];
+StackupTopologyPlan.Result StPlan(StackupTopologyPlan.NativeLayer[] native, int[] desired, params int[] used)
+    => StackupTopologyPlan.Plan(native, desired, StTop, StBottom, used.Contains);
+int[] StResolve(StackupTopologyPlan.NativeLayer[] native, params StackupTopologyPlan.DesiredLayer[] rows)
+    => StackupTopologyPlan.Resolve(rows, native, StCopper, StKind);
 Case("stackup_topology_two_to_four_on_copper_free_inner", () =>
 {
-    var plan = StPlan(TwoLayer(), new(null, "Top Layer"), new(StPlane1, "GND1"), new(StPlane2, "GND2"), new(null, "Bottom Layer"));
-    return plan.Order.SequenceEqual(new[] { StTop, StPlane1, StPlane2, StBottom }) && plan.Remove.Length == 0 && plan.Insert.SequenceEqual(new[] { StPlane1, StPlane2 });
+    var ids = StResolve(TwoLayer(), new(null, "Top Layer"), new(StPlane1, "GND1"), new(StPlane2, "GND2"), new(null, "Bottom Layer"));
+    var plan = StPlan(TwoLayer(), ids, StTop, StBottom);
+    return ids.SequenceEqual(new[] { StTop, StPlane1, StPlane2, StBottom }) && plan.Remove.Length == 0 && plan.Insert.SequenceEqual(new[] { StPlane1, StPlane2 });
 });
-Case("stackup_topology_removes_copper_free_mid_layer", () =>
+Case("stackup_topology_removes_unused_mid_layer", () =>
 {
-    var plan = StPlan([new(StTop, "Top Layer", 9), new(StMid1, "Mid1", 0), new(StPlane1, "GND", 0), new(StBottom, "Bottom Layer", 3)], new(null, "Top Layer"), new(null, "GND"), new(null, "Bottom Layer"));
-    return plan.Remove.SequenceEqual(new[] { StMid1 }) && plan.Insert.Length == 0 && plan.Order.SequenceEqual(new[] { StTop, StPlane1, StBottom });
+    var plan = StPlan([new(StTop, "Top Layer"), new(StMid1, "Mid1"), new(StPlane1, "GND"), new(StBottom, "Bottom Layer")], [StTop, StPlane1, StBottom], StTop, StBottom);
+    return plan.Remove.SequenceEqual(new[] { StMid1 }) && plan.Insert.Length == 0;
 });
-Case("stackup_topology_refuses_removing_layer_with_copper", () =>
+Case("stackup_topology_refuses_removing_used_layer", () =>
 {
-    try { StPlan([new(StTop, "Top Layer", 0), new(StMid1, "Mid1", 7), new(StBottom, "Bottom Layer", 0)], new(null, "Top Layer"), new(null, "Bottom Layer")); return false; }
+    try { StPlan([new(StTop, "Top Layer"), new(StMid1, "Mid1"), new(StBottom, "Bottom Layer")], [StTop, StBottom], StMid1); return false; }
     catch (ApiException error)
     {
         var details = JsonSerializer.SerializeToElement(error.Details);
-        return error.Code == "STACKUP_LAYER_HAS_COPPER" && error.HttpStatus == 409 && details.GetProperty("layer").GetString() == "Mid1" && details.GetProperty("primitives").GetInt32() == 7;
+        return error.Code == "LAYER_IN_USE" && error.HttpStatus == 409 && details.GetProperty("name").GetString() == "Mid1" && details.GetProperty("layer_id").GetInt32() == StMid1;
     }
 });
 Case("stackup_topology_new_layer_needs_kind", () =>
-    ApiCode(() => StPlan(TwoLayer(), new(null, "Top Layer"), new(null, "GND1"), new(null, "Bottom Layer"))) == "STACKUP_LAYER_KIND_REQUIRED");
+    ApiCode(() => StResolve(TwoLayer(), new(null, "Top Layer"), new(null, "GND1"), new(null, "Bottom Layer"))) == "STACKUP_LAYER_KIND_REQUIRED");
 Case("stackup_topology_outer_layers_fixed", () =>
-    ApiCode(() => StPlan(TwoLayer(), new(StPlane1, "GND1"), new(null, "Top Layer"), new(null, "Bottom Layer"))) == "STACKUP_OUTER_LAYERS_FIXED"
-    && ApiCode(() => StPlan(TwoLayer(), new(null, "Top Layer"), new(StPlane1, "GND1"))) == "STACKUP_OUTER_LAYERS_FIXED");
+    ApiCode(() => StPlan(TwoLayer(), [StPlane1, StTop, StBottom])) == "LAYER_STACK_BOUNDARIES_INVALID"
+    && ApiCode(() => StPlan([new(StTop, "Top Layer"), new(StPlane1, "P"), new(StBottom, "Bottom Layer")], [StTop, StPlane1])) == "LAYER_STACK_BOUNDARIES_INVALID");
 Case("stackup_topology_rejects_non_copper_and_duplicates", () =>
-    ApiCode(() => StPlan(TwoLayer(), new(null, "Top Layer"), new(StOverlay, "Silk"), new(null, "Bottom Layer"))) == "STACKUP_LAYER_NOT_COPPER"
-    && ApiCode(() => StPlan(TwoLayer(), new(null, "Top Layer"), new(StPlane1, "A"), new(StPlane1, "B"), new(null, "Bottom Layer"))) == "STACKUP_DUPLICATE_LAYER");
+    ApiCode(() => StResolve(TwoLayer(), new(null, "Top Layer"), new(StOverlay, "Silk"), new(null, "Bottom Layer"))) == "STACKUP_LAYER_NOT_COPPER"
+    && ApiCode(() => StPlan(TwoLayer(), [StTop, StPlane1, StPlane1, StBottom])) == "DUPLICATE_LAYER_ID");
 
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;

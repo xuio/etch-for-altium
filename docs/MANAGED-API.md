@@ -3755,6 +3755,18 @@ Physical construction is split per concern: `pcb.stackup.apply`,
 `pcb.cutouts.apply` (`generated/actions.json` lists each request's params). `pcb.eco_from_schematic` is separate so schematic import
 can preserve routing and placement independently of physical construction.
 
+`pcb.stackup.apply` with a different number of rows than the board has changes the copper layer count
+(STACKUP-INIT1B): rows name their layer by `layer_kind` (a new row must, e.g. `eV6_InternalPlane1` or
+`eV6_MidLayer1`, else 400 `STACKUP_LAYER_KIND_REQUIRED`; a non-copper kind is 400 `STACKUP_LAYER_NOT_COPPER`)
+or by the name of an existing layer. The rules are the ones `design.pcb.apply` uses (one shared helper,
+`StackupTopologyPlan` + `PcbStackTopology`): ids unique (`DUPLICATE_LAYER_ID`), Top first and Bottom last
+(`LAYER_STACK_BOUNDARIES_INVALID`), a layer native primitives use is never removed (409 `LAYER_IN_USE` with
+`layer_id` and `name`, refused before any change, file hash unchanged). The native stack is changed with
+`IPCB_LayerStack_V7Helper` RemoveFromStack / InsertLayer / InsertInStackBelow, then names, copper and
+dielectrics are set, saved, reopened and read back. The reply says `topology: "changed"` with
+`layers_added`/`layers_removed` (layer kinds); same-count applies keep `preserved-exactly` and still require
+the board's names.
+
 Per-layer Width values (RULES-LAYERWIDTH): a `width` rule takes `properties.layers`, a non-empty array of
 `{layer, min, preferred, max}`. `layer` is a board layer name or TOPLAYER/BOTTOMLAYER/MIDLAYERn (native layer id);
 the lengths are unit strings (a bare number is `BARE_LENGTH`), each optional (an absent one keeps the layer's value).

@@ -800,8 +800,9 @@ native creation covers schematic harness connectivity and graphics.
   and calls only the writers whose section changed. Edited rules are updated in place and keep
   their priority; a new rule lands at the top priority of its kind (Altium exposes no rule priority
   setter), so check overlapping scopes after adding one. Rules missing from the file are removed,
-  classes and impedance profiles are only upserted, the stackup topology must match (layer
-  count changes stay a template/`pcb.initialize` job). Rule kinds the writer cannot author are
+  classes and impedance profiles are only upserted; at the board's layer count the stackup names
+  must match, a different row count adds/removes unused mid and plane layers (new rows give
+  `layer_kind`; a used layer is refused with `LAYER_IN_USE`). Rule kinds the writer cannot author are
   listed as `unmanaged_rules` and never touched.
 - **`etch mcad export|import`** is the Altium side of the enclosure loop; the mechanical CAD side is a
   separate tool. The contract is [docs/MCAD-EXCHANGE.md](MCAD-EXCHANGE.md): mm from the

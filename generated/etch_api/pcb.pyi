@@ -633,4 +633,4 @@ def pcb_rules_import(
 
 # pcb.stackup.apply  effect=write-design
 def pcb_stackup_apply(*, expected_sha256: str, layers: list[Any], path: str) -> dict[str, Any]:
-    """Update an exact reviewed physical topology's copper and dielectric material properties; topology changes require..."""
+    """Set copper and dielectric properties of the physical stack; a different row count adds/removes unused mid and plane..."""

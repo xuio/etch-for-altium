@@ -5,7 +5,7 @@ net/component classes, impedance profiles and drill pairs in the input shapes of
 writers. ``apply`` reads the board again, compares section by section and calls only the writers
 whose section changed:
 
-* stackup -> ``pcb.stackup.apply`` (materials/thicknesses; the layer topology must match)
+* stackup -> ``pcb.stackup.apply`` (materials/thicknesses; a different layer count adds/removes copper layers)
 * rules -> ``pcb.rules.apply`` (changed/new rules replaced, rules missing from the file removed)
 * classes -> ``pcb.connectivity.plan``/``apply`` (upserts; classes are never deleted)
 * impedance profiles -> ``pcb.impedance.apply`` (upserts; profiles are never deleted)
@@ -272,9 +272,11 @@ def plan(current: dict, desired: dict) -> dict:
     desired = expand(desired, current)
     changes: dict = {"warnings": []}
     if desired.get("stackup") and not same(desired["stackup"], current.get("stackup")):
-        if [layer.get("name") for layer in desired["stackup"]] != [layer.get("name") for layer in current["stackup"]]:
-            raise ValueError("stackup layer names/count differ from the board: the typed writer only edits materials and "
-                             "thicknesses; change the topology from a reviewed PcbDoc template (pcb.initialize)")
+        same_count = len(desired["stackup"]) == len(current.get("stackup") or [])
+        if same_count and [layer.get("name") for layer in desired["stackup"]] != [layer.get("name") for layer in current["stackup"]]:
+            raise ValueError("stackup layer names differ from the board at the same layer count: the typed writer edits "
+                             "materials and thicknesses there; a topology change adds or removes copper layers (new rows "
+                             "give their layer_kind, eV6_MidLayerN or eV6_InternalPlaneN)")
         changes["stackup"] = desired["stackup"]
     old_rules, new_rules = _by(current.get("rules") or []), _by(desired.get("rules") or [])
     write = [rule for name, rule in new_rules.items() if not same(old_rules.get(name), rule)]

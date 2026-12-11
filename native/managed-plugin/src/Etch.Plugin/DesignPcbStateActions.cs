@@ -1653,43 +1653,9 @@ internal static class DesignPcbStateActions
         return PcbRuleActions.Kinds.Single(pair => pair.Value == kind).Key;
     }
 
+    // One implementation for both writers (ruling main 05:29): rules in StackupTopologyPlan, native calls in PcbStackTopology.
     private static void ApplyStackTopology(PCB.IPCB_Board board, JsonObject[] desired, Action setter)
-    {
-        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
-        var desiredIds = desired.Select(LayerId).ToHashSet();
-        foreach (var layer in NativeLayers(stack).Where(layer => !desiredIds.Contains(LayerId(layer))).ToArray())
-        {
-            var id = LayerId(layer);
-            if (AltiumEnum.NameOf((PCB.TV6_Layer)id) is "eV6_TopLayer" or "eV6_BottomLayer")
-                throw new ApiException(409, "MANDATORY_COPPER_LAYER_REMOVAL", "Top and Bottom Layer cannot be removed.");
-            if (layer is PCB.IPCB_LayerObject legacy && legacy.GetState_UsedByPrims())
-                throw new ApiException(409, "LAYER_IN_USE", "Cannot remove a layer used by native primitives.", new
-                {
-                    layer_id = id,
-                    name = legacy.GetState_LayerName()
-                });
-            PCB.IPCB_LayerStack_V7Helper.RemoveFromStack(stack, layer);
-            setter();
-        }
-        var present = NativeLayers(stack).Select(LayerId).ToHashSet();
-        foreach (var id in desired.Select(LayerId).Where(id => !present.Contains(id)))
-        {
-            PCB.IPCB_LayerStack_V7Helper.InsertLayer(stack, (PCB.TV6_Layer)id);
-            setter();
-        }
-        for (var index = 1; index < desired.Length; index++)
-        {
-            var actual = NativeLayers(stack);
-            if (LayerId(actual[index]) == LayerId(desired[index]))
-                continue;
-            var target = actual.SingleOrDefault(layer => LayerId(layer) == LayerId(desired[index]))
-                ?? throw new ApiException(422, "LAYER_INSERT_FAILED", "Requested layer was not present after native insertion.");
-            var previous = actual[index - 1];
-            PCB.IPCB_LayerStack_V7Helper.RemoveFromStack(stack, target);
-            PCB.IPCB_LayerStack_V7Helper.InsertInStackBelow(stack, previous, target);
-            setter();
-        }
-    }
+        => PcbStackTopology.Apply(board, desired.Select(LayerId).ToArray(), setter);
 
     private static void ConfigureStack(PCB.IPCB_Board board, JsonObject[] desired, Dictionary<string, string> netNames, Action setter)
     {
@@ -1740,12 +1706,7 @@ internal static class DesignPcbStateActions
 
     private static void ValidateDesiredLayers(JsonObject[] layers, Dictionary<string, string> netNames)
     {
-        if (layers.Length < 2)
-            throw new ApiException(422, "LAYER_STACK_TOO_SMALL", "A physical stack requires at least Top and Bottom Layer.");
-        if (layers.Select(LayerId).Distinct().Count() != layers.Length)
-            throw new ApiException(422, "DUPLICATE_LAYER_ID", "Layer IDs must be unique.");
-        if (LayerId(layers[0]) != (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer") || LayerId(layers[^1]) != (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"))
-            throw new ApiException(422, "LAYER_STACK_BOUNDARIES_INVALID", "Top Layer must be first and Bottom Layer last.");
+        StackupTopologyPlan.RequireOrder(layers.Select(LayerId).ToArray(), PcbStackTopology.Top, PcbStackTopology.Bottom);
         for (var index = 0; index < layers.Length; index++)
         {
             var layer = layers[index];

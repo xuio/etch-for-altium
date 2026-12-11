@@ -52,11 +52,23 @@ def test_deleted_classes_and_profiles_only_warn():
     assert set(changes) == {"warnings"} and len(changes["warnings"]) == 2
 
 
-def test_stackup_topology_change_is_refused():
+def test_stackup_rename_at_same_count_is_refused():
     desired = copy.deepcopy(CURRENT)
-    desired["stackup"].append({"name": "Mid 1", "layer_id": 2, "copper_thickness_nm": 17780, "dielectric": None})
+    desired["stackup"][0]["name"] = "Renamed"
     with pytest.raises(ValueError, match="topology"):
         etch_board.plan(CURRENT, desired)
+
+
+def test_stackup_layer_count_change_goes_to_the_writer_with_kinds():
+    desired = copy.deepcopy(CURRENT)
+    top, rest = desired["stackup"][0], desired["stackup"][1:]
+    planes = [{"name": f"GND{n}", "layer_kind": f"eV6_InternalPlane{n}", "copper_thickness_nm": 17780, "dielectric": None}
+              for n in (1, 2)]
+    desired["stackup"] = [top, *planes, *rest]
+    rows = etch_board.plan(CURRENT, desired)["stackup"]
+    assert len(rows) == len(CURRENT["stackup"]) + 2
+    assert [row.get("layer_kind") for row in rows[1:3]] == ["eV6_InternalPlane1", "eV6_InternalPlane2"]
+    assert rows[0]["name"] == CURRENT["stackup"][0]["name"]
 
 
 def test_profile_sent_without_readback_only_fields():

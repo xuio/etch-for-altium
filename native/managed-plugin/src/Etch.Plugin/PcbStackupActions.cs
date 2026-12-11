@@ -6,9 +6,11 @@ using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
-// Production stackup mutation deliberately edits an existing native topology.
-// Layer-count/topology changes are made by pcb.initialize from a reviewed PcbDoc
-// template; silently synthesising a physical stack is not fabrication-safe.
+// Production stackup mutation edits the native topology. Same layer count: names/ids
+// must match the board (materials, thicknesses, names only). Different count: mid
+// signal and internal-plane layers are added/removed through the shared native
+// path (PcbStackTopology, rules in StackupTopologyPlan, as design.pcb.apply);
+// a layer native primitives use is never removed (LAYER_IN_USE).
 internal static class PcbStackupActions
 {
     internal static object Apply(IClient client, JsonElement parameters)
@@ -32,13 +34,18 @@ internal static class PcbStackupActions
         var document = open ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var board = Board(path);
         var native = Layers(board);
+        int[]? desired = null;
+        StackupTopologyPlan.Result? change = null;
         if (native.Length != specs.Length)
-            throw new ApiException(409, "STACKUP_TOPOLOGY_MISMATCH", "Requested layer count differs from the native topology; initialize from a reviewed stackup template first.", new
-            {
-                requested = specs.Length,
-                actual = native.Length
-            });
-        ValidateTopology(specs, native);
+        {
+            for (var index = 0; index < specs.Length; index++)
+                JsonFields.Only(specs[index], $"stackup layer {index}", "name", "layer_kind", "layer_id", "copper_thickness_nm", "dielectric");
+            desired = StackupTopologyPlan.Resolve(specs.Select(spec => new StackupTopologyPlan.DesiredLayer(SpecLayerId(spec), RequiredString(spec, "name"))).ToArray(),
+                native.Select(layer => new StackupTopologyPlan.NativeLayer(layer.LayerId, layer.Name)).ToArray(), IsCopper, id => AltiumKinds.Layer(id));
+            change = PcbStackTopology.Plan(board, desired);
+        }
+        else
+            ValidateTopology(specs, native, byName: true);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
         var backup = Backup(path);
         try
@@ -46,6 +53,12 @@ internal static class PcbStackupActions
             server.PreProcess();
             try
             {
+                if (desired is not null)
+                {
+                    PcbStackTopology.Apply(board, desired, () => { });
+                    native = Layers(board);
+                    ValidateTopology(specs, native, byName: false);
+                }
                 for (var index = 0; index < specs.Length; index++)
                     Configure(native[index], specs[index]);
             }
@@ -64,9 +77,11 @@ internal static class PcbStackupActions
                 backup,
                 input_sha256 = beforeHash,
                 output_sha256 = Hash(path),
-                topology = "preserved-exactly",
+                topology = change is null ? "preserved-exactly" : "changed",
+                layers_added = change?.Insert.Select(id => AltiumKinds.Layer(id)).ToArray() ?? [],
+                layers_removed = change?.Remove.Select(id => AltiumKinds.Layer(id)).ToArray() ?? [],
                 layers = readback,
-                authority = "AD26 typed IPCB_LayerStack_V7/IPCB_ElectricalLayer/IPCB_DielectricLayer setters with save-close-reopen readback"
+                authority = "AD26 typed IPCB_LayerStack_V7 (RemoveFromStack/InsertLayer/InsertInStackBelow)/IPCB_ElectricalLayer/IPCB_DielectricLayer setters with save-close-reopen readback"
             };
         }
         catch (Exception error)
@@ -88,14 +103,19 @@ internal static class PcbStackupActions
         }
     }
 
-    private static void ValidateTopology(JsonElement[] specs, NativeLayer[] native)
+    private static bool IsCopper(int id) => AltiumKinds.Layer(id) is string kind
+        && (kind is "eV6_TopLayer" or "eV6_BottomLayer" || kind.StartsWith("eV6_MidLayer", StringComparison.Ordinal) || kind.StartsWith("eV6_InternalPlane", StringComparison.Ordinal));
+
+    /// <summary>byName: same-count apply, the rows must name the board's layers. After a native count change
+    /// (byName false) the new layers still carry Altium's default names, so only the ids are compared.</summary>
+    private static void ValidateTopology(JsonElement[] specs, NativeLayer[] native, bool byName)
     {
         for (var index = 0; index < specs.Length; index++)
         {
             JsonFields.Only(specs[index], $"stackup layer {index}", "name", "layer_kind", "layer_id", "copper_thickness_nm", "dielectric");
             var name = RequiredString(specs[index], "name");
             var id = SpecLayerId(specs[index]);
-            if (!name.Equals(native[index].Name, StringComparison.OrdinalIgnoreCase) || id is not null && id != native[index].LayerId)
+            if (byName && !name.Equals(native[index].Name, StringComparison.OrdinalIgnoreCase) || id is not null && id != native[index].LayerId)
                 throw new ApiException(409, "STACKUP_TOPOLOGY_MISMATCH", $"Layer {index} does not match the native name/id.", new
                 {
                     requested = new

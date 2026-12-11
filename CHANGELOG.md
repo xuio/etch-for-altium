@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `pcb.stackup.apply` (and `etch board apply`) changes the copper layer count: a request with more or fewer rows adds
+  or removes mid signal and internal-plane layers through the native layer stack (new rows give `layer_kind`), then
+  sets names, copper and dielectrics with save + reopen readback; a layer native primitives use is refused with
+  `LAYER_IN_USE` before any change. `design.pcb.apply` and `pcb.stackup.apply` share one helper for this
+  (STACKUP-INIT1B).
 - `etch sheets apply BOOK --links <board>.links.json [--footprint-library PCBLIB]` writes the compiled footprint
   library links per page (schematic.component_links plan + apply, hash-bound) in the same run, also when the book has
   no changes, and accepts the linked pages as the book baseline; `etch project complete <board>.board.json --prjpcb

@@ -4273,7 +4273,7 @@
     },
     {
       "action": "pcb.stackup.apply",
-      "description": "Update an exact reviewed physical topology's copper and dielectric material properties; topology changes require native template initialization.",
+      "description": "Set copper and dielectric properties of the physical stack; a different row count adds/removes unused mid and plane layers natively (shared with design.pcb.apply).",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",

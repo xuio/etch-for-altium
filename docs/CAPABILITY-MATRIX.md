@@ -251,7 +251,7 @@ Total actions: **445**.
 | `pcb.rules.apply` | `available` | yes | yes | Create, replace or remove typed scalar design rules; save/reopen readback and rollback; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags; scopes take unit-suffixed lengths stored as bare mil, Altium query unit (display + rounding_nm echoed) and are checked before any change (RULE_SCOPE_INVALID, RULE_SCOPE_UNIT_REQUIRED, RULE_SCOPE_LENGTH_SYNTAX, RULE_SCOPE_UNIT_UNKNOWN, RULE_SCOPE_BOARD_UNIT_UNKNOWN). |
 | `pcb.rules.export` | `available` | no | yes | Export a board's design rules to a .RUL file through Altium's own Rules Editor (Export Rules..., every rule checked, the save dialog, then Cancel on the editor); every dialog is declared and anything else fails closed; readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input. |
 | `pcb.rules.import` | `available` | yes | yes | Import an Altium-authored .RUL file; through Altium's own Rules Editor (Import Rules..., all file rules, Default Rule Set) with mode replace-all (default), add or add-replace; every dialog is declared and anything else fails closed; native save, close/reopen, full rule and clearance-matrix census with a per-mode oracle, byte-exact rollback on failure. |
-| `pcb.stackup.apply` | `available` | yes | yes | Update an exact reviewed physical topology's copper and dielectric material properties; topology changes require native template initialization. |
+| `pcb.stackup.apply` | `available` | yes | yes | Set copper and dielectric properties of the physical stack; a different row count adds/removes unused mid and plane layers natively (shared with design.pcb.apply). |
 
 ## pcb-construction
 
