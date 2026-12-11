@@ -5,6 +5,8 @@ apply that adds DRC violations keeps the write by default and tells the agent ex
 agent fixes the IR and re-applies only the difference. A user can look at the board at any point and edit it by hand;
 the next pull + plan shows those edits.
 
+To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-DSL.md](ROUTE-DSL.md).
+
 ## The loop
 
 1. Pull the copper of the nets you manage, with members: `etch pull <board> --members --select 'pcb.copper.net["GND"]' ...`
@@ -186,6 +188,10 @@ the via-sites reply for vias). A context saved as an `etch job` envelope (`insta
 | `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected. A context net with pads but no copper gets one row per context `connections` row (the native ratsnest), else one per pad island beyond the first | yes |
 | `DanglingVia` | via touching no copper of its net | yes |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
+
+Rows are one per (class, rule, object pair). An arc is measured as chords of at most 100 nm sagitta under one label
+(`NET:arc#k`); the chord rows of one pair merge into one row that keeps the worst (smallest) `measured_mm` and its
+`at_mm` and carries `samples` (how many chord rows merged; absent when only one). Counts and `blocking` count merged rows.
 
 `--pad-pairs` adds pad-to-pad clearance (placement, off by default); pad/pad mask slivers are always checked. Context
 obstacle rows are bounding boxes: an obstacle pad takes the row's `shape`, else the shape of a same-size pad of the same

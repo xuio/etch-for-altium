@@ -201,6 +201,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `REUSE_PCB_DESIGNATOR_MAP` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `ROUTER_NO_EFFECT` | no | none: the router command changed no copper (already glossed/retraced, or nothing routable); the board was rolled back unchanged, so do not repeat the same call |
+| `ROUTE_DIRECTION` | no | none: go() takes a direction word (see the route DSL DIRECTIONS) or integer degrees; fix the route source |
+| `ROUTE_STYLE` | no | none: route style must be one of the route DSL STYLES; fix the route source |
 | `RULES_EXPORT_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `RULES_FILE_KIND_UNQUALIFIED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `RULE_SCOPE_BOARD_UNIT_UNKNOWN` | no | `etch_describe name={name}` / `etch describe {name}` |

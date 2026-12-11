@@ -341,6 +341,22 @@ def _row(cls, nets, objects, at, measured, required, **extra):
     return row
 
 
+def _merge_samples(rows):
+    """One row per (class, rule, nets, objects, ...): an arc is checked as many chords under one label, so a pair
+    near an arc gave one row per chord. The merged row keeps the worst (smallest) measured gap and its location and
+    gets `samples` (the merged row count) when more than one row merged."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        key = json.dumps({k: v for k, v in r.items() if k not in ("at_mm", "measured_mm")}, sort_keys=True,
+                         default=str)
+        groups.setdefault(key, []).append(r)
+    out = []
+    for g in groups.values():
+        worst = min(g, key=lambda r: math.inf if r["measured_mm"] is None else r["measured_mm"])
+        out.append(worst if len(g) == 1 else dict(worst, samples=len(g)))
+    return out
+
+
 def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None = None, hole_gap: int | None = None,
           mask_sliver: int | None = None, mask_expansion: int | None = None, via_mask_expansion: int | None = None,
           tented: bool | None = None, plane_net: Iterable[str] = (), pair: Iterable[str] = (),
@@ -444,6 +460,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             elif r and "MINSOLDERMASKWIDTH" in r.values:
                 rows += [dict(x, **_named(r)) for x in
                          _sliver(a, b, layers, dict(rules, mask_sliver_nm=r.nm("MINSOLDERMASKWIDTH")), tented)]
+    rows = _merge_samples(rows)  # arcs are checked as chords that share one label: one row per (rule, pair)
     unrouted = _connectivity(by_net, allx, edges, planes, layers) + _bare_nets(bare, allx, ctx["connections"])
     if rule_set is not None:  # UnRoutedNet rows only for nets a rule judges (DanglingVia has no native rule)
         named = {}
