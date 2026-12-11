@@ -459,17 +459,21 @@ internal static class WorkspaceActions
     internal static object CloseProject(IClient? client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "workspace.close_project params", "project_path", "project_handle");
+        // BATCH-FIX4E: client canonical `project` (wire project_path, etch_naming.PARAM_RENAMES) or project_handle.
         var supplied = JsonFields.String(parameters, "project_path");
         var handle = JsonFields.String(parameters, "project_handle");
+        if (string.IsNullOrWhiteSpace(supplied) && string.IsNullOrWhiteSpace(handle))
+            throw new ApiException(400, "PROJECT_PATH_REQUIRED", "workspace.close_project requires project (project_path) or project_handle from workspace.inspect.");
         if (!string.IsNullOrWhiteSpace(handle))
         {
             if (!string.IsNullOrWhiteSpace(supplied))
-                throw new ApiException(400, "PROJECT_PATH_AND_HANDLE", "workspace.close_project takes project_path or project_handle, not both.");
+                throw new ApiException(400, "PROJECT_PATH_AND_HANDLE", "workspace.close_project takes project (project_path) or project_handle, not both.");
             return CloseOutsideProject(client, handle);
         }
-        if (string.IsNullOrWhiteSpace(supplied))
-            throw new ApiException(400, "PROJECT_PATH_REQUIRED", "workspace.close_project requires project_path (or project_handle from workspace.inspect).");
-        var path = ServerConfig.Load().RequireAllowedPath(supplied);
+        // BATCH-FIX4E (D): a handle is not a path; one given as project would read as an NTFS stream (its colon).
+        if (OutsideProjectHandle.TryParse(supplied!) is not null)
+            throw new ApiException(400, "PROJECT_HANDLE_AS_PATH", "workspace.close_project: this is a project_handle from workspace.inspect, not a path; pass it as project_handle.", new { project = supplied });
+        var path = ServerConfig.Load().RequireAllowedPath(supplied!);
         var workspace = GetWorkspace();
         IProject? loaded = null;
         for (var index = 0; index < workspace.DM_ProjectCount(); index++)

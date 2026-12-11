@@ -528,7 +528,10 @@ widen what a request may do.
   focused document. Modified documents are
   preserved unless `force_modified` is explicitly set; batch canaries use this
   action in `finally` blocks to keep long-lived VM memory bounded.
-- `workspace.close_project`: closes an explicit project through the typed
+- `workspace.close_project`: closes an explicit project (`project`, like
+  `workspace.open_project` and the `project.*` actions; `project_path` stays a
+  deprecated alias; or `project_handle` from `workspace.inspect`; neither is
+  `PROJECT_PATH_REQUIRED`) through the typed
   workspace API after its documents are closed and verifies that it disappeared
   from the native project inventory. Repeated project canaries use it to avoid
   retaining a new project object graph after every test run.
@@ -3052,6 +3055,12 @@ through Altium's per-layer getters: the top-level values are those of the first 
 `layers[]` lists `layer`, `layer_id`, `min/preferred/max_width_nm` and `min/preferred/max_gap_nm` for every signal
 layer, plus `max_uncoupled_nm` and the impedance fields. `pcb.inspect` returns the same object as `differential_pair`
 in each Differential Pairs Routing rule readback, next to the impedance.
+The rules export (`pcb.board_setup.inspect`, `etch board export`) writes a Width rule's top-level `min_nm`/`preferred_nm`/
+`max_nm` from the first signal layer and adds `properties.layers` (`layer`, `min`, `preferred`, `max` as `"<n>nm"`) for
+each signal layer whose values differ, the `pcb.rules.apply` input form; the board plan compares those entries (an
+entry equal to the top-level values is no change), so export -> apply round-trips per-layer widths with 0 changes.
+An entry's `layer` is matched through the board's stackup (layer id): the stack name in any spelling and
+`TOPLAYER`/`BOTTOMLAYER`/`MIDLAYERn`, the forms `pcb.rules.apply` accepts, name one layer (BATCH-FIX4C).
 `pcb.routing.context` obstacles leave out only the nets the caller routes (`nets`, `net_class`, components); copper of
 nets that merely have a connection inside `area_mm` is listed. Poured copper (polygon pieces) is left out of the
 context obstacles and of `pcb.routing.paths.check` unless `include_pours` is true, because a repour after the write

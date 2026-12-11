@@ -177,7 +177,18 @@ public static class OutputFolderCore
     /// qualified value stays on the generic allowed-roots guard unchanged.</summary>
     public static bool LeftToAction(string action, string key, string value) =>
         ProjectRelativeFolderKeys.TryGetValue(action, out var keys) && keys.Contains(key, StringComparer.Ordinal) && !IsFullyQualifiedWindows(value)
-        || TemplateResolvedKeys.TryGetValue(action, out var templateKeys) && templateKeys.Contains(key, StringComparer.Ordinal);
+        || TemplateResolvedKeys.TryGetValue(action, out var templateKeys) && templateKeys.Contains(key, StringComparer.Ordinal)
+        || HandleRefusedKeys.TryGetValue(action, out var handleKeys) && handleKeys.Contains(key, StringComparer.Ordinal)
+            && OutsideProjectHandle.TryParse(value) is not null;
+
+    /// <summary>Per action, the path fields whose action refuses a value shaped exactly like an
+    /// <see cref="OutsideProjectHandle"/> (<c>outside:&lt;n&gt;-&lt;16 hex&gt;</c>) with PROJECT_HANDLE_AS_PATH (BATCH-FIX4G).
+    /// The generic walk leaves only that exact shape to the action; its colon would otherwise read as an NTFS stream
+    /// (403 PATH_ALTERNATE_DATA_STREAM_NOT_ALLOWED) before the action names the mistake. Every other value stays checked.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> HandleRefusedKeys = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["workspace.close_project"] = ["project_path"],
+    };
 
     /// <summary>Per action, the fields that hold a read-only template the action resolves itself through
     /// <see cref="TemplatePathCore"/> (relative name under etch's built-in template root, allowed roots otherwise, its own
