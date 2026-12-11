@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Dialog incident records (BATCH-FIX20 F25a, schema 2.1.0): a TMessageForm's message text, read in process from the
+  form's own non-button elements (title and button captions excluded), is reported as `dialog.native_text.message_text`,
+  redacted like the title (paths and file names replaced) and bounded to 512 characters; other dialogs keep only the hash.
 - Routability report via sites (ROUTE-FEAS4, advisory): `via_sites` lists, per SMD pad of an open edge, the legal
   via sites within `escape` (the net's via diameter and hole from the board rules; pad sizes in board orientation,
   never swapped for a rotated pad; contact with own-net pads allowed; clearance to other nets per rule): count,
@@ -54,6 +57,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `project.compile_incremental` (BATCH-FIX20 F26): `previous_snapshot_path` is now marked required in the catalog,
+  the generated params and the action schema (the call always refused without it, FIELD_REQUIRED); the param
+  derivation counts a getter that reads its field with `?? throw` as required, which also marks
+  `project.semantic_diff` `before_path`/`after_path` required.
 - Project group switch (BATCH-FIX16, F17): `workspace.project_group.import`/`export` report the documents their
   `Import_FromFile` switch closed (`resource_actuals.workspace_switch_released_paths`: in-root documents open before
   and closed after, plus an unsaved previous "Project Group N.DsnWrk"), and the job lifecycle accepts exactly those as

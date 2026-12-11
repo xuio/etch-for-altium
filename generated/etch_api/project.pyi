@@ -101,12 +101,12 @@ def project_compile_diagnostics(
 # project.compile_incremental  effect=read
 def project_compile_incremental(
     *,
+    previous_snapshot_path: str,
     artifact_path: str = ...,
-    previous_snapshot_path: str = ...,
     project_path: str = ...,
     verify_full: bool = True,
 ) -> dict[str, Any]:
-    """Compile changed native documents and prove equivalence against an optional full Altium compile"""
+    """Compile the native documents changed since a previous project.snapshot (previous_snapshot_path, required: there is..."""
 
 
 # project.constraint_manager.migrate  effect=write-design
@@ -229,7 +229,7 @@ def project_scaffold_plan(
 
 
 # project.semantic_diff  effect=read
-def project_semantic_diff(*, after_path: str = ..., artifact_path: str = ..., before_path: str = ...) -> dict[str, Any]:
+def project_semantic_diff(*, after_path: str, before_path: str, artifact_path: str = ...) -> dict[str, Any]:
     """Compare native project snapshots with document/net/pin changes and rich source bus-entry/harness topology plus..."""
 
 

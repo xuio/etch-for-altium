@@ -107,12 +107,12 @@ def workspace_open_project(*, project_path: str, compile: bool = True) -> dict[s
 
 
 # workspace.project_group.export  effect=write-design
-def workspace_project_group_export(*, if_hash: str = ..., out_path: str = ...) -> dict[str, Any]:
+def workspace_project_group_export(*, out_path: str, if_hash: str = ...) -> dict[str, Any]:
     """Save the current project group to a new .DsnWrk (or in place with if_hash) natively, reopen and read back path and..."""
 
 
 # workspace.project_group.import  effect=write-host
-def workspace_project_group_import(*, path: str = ...) -> dict[str, Any]:
+def workspace_project_group_import(*, path: str) -> dict[str, Any]:
     """Open a saved project group (.DsnWrk) as the current workspace natively; refuses unsaved changes; reads back path and..."""
 
 
