@@ -50,6 +50,10 @@ which always share one version number.
   `design compile -o` takes a file, not a directory (CLI-REFERENCE "Usage notes").
 
 ### Added
+- Pours: a source-side `moved` block (`Board.moved()` returning `Moved(from_, to)`, written as `"moved"` into
+  `<board>.pours.json`): `etch board place --pours` re-addresses the pour's project-state row (same fingerprint, state
+  only, no board write for the move) instead of create + remove; refusals `POUR_MOVED_DECLARED`, `POUR_MOVED_UNKNOWN`,
+  `POUR_MOVED_CONFLICT`, `POUR_MOVED_INVALID` (POUR-MOVED1).
 
 - Pour rows bind by fingerprint everywhere (POUR-WRITE1G/1H): `project_state.bind_polygons` (C# `ProjectStateCore.BindPolygons`)
   binds each pulled pour to one state row, fingerprint first, then address; the overlay, `bind_pours(owned=<rows>)` and
