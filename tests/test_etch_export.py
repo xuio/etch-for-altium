@@ -153,9 +153,23 @@ def test_version_warning_is_one_line_and_cached_per_host_build(tmp_path):
     bridge = _VersionBridge(_client_actions()[1:])
     line = etch_ops.version_warning(bridge, tmp_path)
     assert line.startswith("etch: WARNING: version mismatch:") and "\n" not in line
-    assert etch_ops.version_warning(bridge, tmp_path) == line and bridge.capability_calls == 1
+    # One capabilities call per check (the host states are part of the cache key), never two.
+    assert etch_ops.version_warning(bridge, tmp_path) == line and bridge.capability_calls == 2
     bridge.actions, bridge.sha = _client_actions(), "w2"
-    assert etch_ops.version_warning(bridge, tmp_path) is None and bridge.capability_calls == 2
+    assert etch_ops.version_warning(bridge, tmp_path) is None and bridge.capability_calls == 3
+
+
+def test_version_warning_rewarns_on_a_host_state_change_without_a_new_worker_build(tmp_path):
+    rows = json.loads((etch_ops.TOOL_ROOT / "generated/actions.json").read_text())["actions"]
+    bridge = _VersionBridge([{"action": row["action"], "maturity": row["maturity"]} for row in rows])
+    assert etch_ops.version_warning(bridge, tmp_path) is None
+    # Same worker sha, same names; the host now serves one action in another state (e.g. after an Altium update).
+    bridge.actions = [{**bridge.actions[0], "maturity": "unavailable-altium-incompatible"}, *bridge.actions[1:]]
+    line = etch_ops.version_warning(bridge, tmp_path)
+    assert line and line.startswith("etch: WARNING: version mismatch:") and rows[0]["action"] in line
+    assert etch_ops.version_warning(bridge, tmp_path) == line
+    bridge.actions = [{"action": row["action"], "maturity": row["maturity"]} for row in rows]
+    assert etch_ops.version_warning(bridge, tmp_path) is None
 
 
 # ---------------------------------------------------------------- sessionA3 review fixes

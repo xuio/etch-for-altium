@@ -11,6 +11,9 @@ which always share one version number.
   action or a live state that differs from `generated/actions.json` (`test.host.*` reported, never a failure).
   `version_check` (`etch doctor` versions) now compares states, not only names: new status `state-drift` with a
   `state_drift` list (host vs client maturity); hosts that send no maturity are compared by name only.
+- Version warning re-warns on host state changes (CAPS-LIVE2): the cached one-line version warning is now keyed on
+  the worker build, the client catalogue AND the host's action states, so a state change without a new worker
+  build (e.g. an Altium update) warns again; one GET /v1/capabilities per check, shared with `version_check`.
 - Copper check fix hints (HINTS-1, H182): every violation row of `etch copper check` / `etch_copper_check` (top
   rows and `--out` rows) carries `hint`, one short fix naming the edit and its number (`widen X to >= 0.2 mm`,
   `move B by >= 0.0766 mm from A`; deficits rounded up to 0.1 um). Passing pair rows carry none.
