@@ -28,6 +28,10 @@ which always share one version number.
   connectivity refresh (`ConnectivelyValidateNets`) sets Altium's modified flag, and the action now joins the read
   actions whose flag is cleared when the file hash and design fingerprint are unchanged. When the guard cannot clear
   a flag, its error evidence names why (`modified_flag_restore_refused`).
+- `copper.check` judges each track/arc by the highest-priority Width rule whose scope matches it, like native
+  DRC: a segment crossing an `InRegion` rule's edge is judged by that rule alone, no longer also by the next
+  matching rule (a 0.25 mm supply leg legal under a priority-1 region rule was reported against a broader
+  priority-2 net rule; BATCH-FIX7).
 - Build: the .NET SDK is pinned where byte identity matters, not repo-wide (no `global.json`; normal and gate builds
   keep any .NET 8+ SDK): `scripts/check_deterministic_build.sh` and `windows/build-plugin.ps1 -Release` select SDK
   8.0.424 explicitly (`ETCH_SDK_ROOT` / `-Dotnet`), print it and fail clearly without it; every build prints

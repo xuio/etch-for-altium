@@ -192,10 +192,33 @@ def test_width_inregion_leaves_a_segment_outside_to_the_next_rule(tmp_path):
     assert rows == [("A:track#0", "W", "min")]
 
 
-def test_width_inregion_segment_crossing_the_edge_is_judged_by_both(tmp_path):
+def test_width_inregion_segment_crossing_the_edge_is_judged_by_the_region_rule_only(tmp_path):
+    # native DRC: InRegion matches a segment that reaches into the region; the highest-priority match judges it alone
+    # (BATCH-FIX7, r3nt: U1 supply legs crossing Width_U1_PWR's edge had no native Width rows)
     nets = {"A": [tr((8, 3), (12, 3), w=0.1)]}
     _, rows = region_width_rows(tmp_path, nets, BASE + [REGION_W, WIDTHS[1]])
-    assert rows == [("A:track#0", "W", "min"), ("A:track#0", "WR", "max")]
+    assert rows == [("A:track#0", "WR", "max")]  # 0.1 > WR max 0.08; W (min 0.15) does not judge it
+
+
+def test_width_inregion_crossing_segment_legal_under_the_region_rule_has_no_rows(tmp_path):
+    nets = {"A": [tr((8, 3), (12, 3), w=0.06)]}
+    _, rows = region_width_rows(tmp_path, nets, BASE + [REGION_W, WIDTHS[1]])
+    assert rows == []  # legal under WR (0.05..0.08), never measured against W
+
+
+R3NT_W = [rec("Width", "W_U1_PWR", "(InNet('GND') Or InNet('P3')) And InRegion(0, 0, 400, 400)", priority=1,
+              MINLIMIT="0.2mm", MAXLIMIT="0.4mm"),
+          rec("Width", "W_PWR", "InNet('VB') Or InNet('P3') Or InNet('GND')", priority=2, MINLIMIT="0.4mm",
+              MAXLIMIT="1mm"),
+          rec("Width", "W_ALL", priority=3, MINLIMIT="0.2mm", MAXLIMIT="1mm")]
+
+
+def test_width_highest_priority_matching_rule_judges_supply_legs_like_native(tmp_path):
+    nets = {"P3": [tr((9, 3), (11, 3), w=0.25), tr((2, 2), (5, 2), w=0.25), tr((12, 5), (15, 5), w=0.25)],
+            "GND": [tr((9, 6), (11, 6), w=0.5)]}
+    _, rows = region_width_rows(tmp_path, nets, BASE + R3NT_W)
+    # P3#0 crosses the edge, P3#1 inside: both legal under W_U1_PWR; P3#2 outside: W_PWR min; GND#0 crossing: max
+    assert rows == [("GND:track#0", "W_U1_PWR", "max"), ("P3:track#2", "W_PWR", "min")]
 
 
 def test_width_object_under_unsupported_higher_priority_rule_is_left_to_native(tmp_path):
