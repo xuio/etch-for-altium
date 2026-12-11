@@ -12,7 +12,7 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "select", "foreground_lock", "no_show_document", "pre_settings", "pre_rule", "pre_target", "tool", "amplitude_text", "miter_ratio", "amplitude_increment_nm", "clip_to_target", "hook", "hook_at", "hook_commit", "hook_calc", "hook_rebuild", "hook_edit", "hook_start");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "select", "foreground_lock", "no_show_document", "pre_settings", "pre_rule", "pre_target", "tool", "amplitude_text", "miter_ratio", "amplitude_increment_nm", "clip_to_target", "hook", "hook_at", "hook_commit", "hook_calc", "hook_rebuild", "hook_edit", "hook_start", "hook_update", "hook_cursor_after");
         if (JsonFields.String(parameters, "route", "union") == "scan")
             return Scan(client, parameters);
         if (JsonFields.String(parameters, "route", "union") == "click")
@@ -328,7 +328,16 @@ internal static class TuneProbe
                             }
                             Hook("SetX", TuneHook.SlotSetX, hx);
                             Hook("SetY", TuneHook.SlotSetY, hy);
-                            Hook("UpdateObject", TuneHook.SlotUpdateObject);
+                            // TUNE-HOOK10: UpdateObject (impl vmt 0x930 -> 0x4879110 -> 0x28f7de0) is the drag step: it re-lays the path
+                            // segments from start to cursor and writes cursor := projection (0xe3b5e0 via &impl+0x1b0/+0x1b4), which
+                            // left cursor X at 0. hook_update false skips it; hook_cursor_after sets the cursor again after it.
+                            if (!parameters.TryGetProperty("hook_update", out var hup) || hup.GetBoolean())
+                                Hook("UpdateObject", TuneHook.SlotUpdateObject);
+                            if (parameters.TryGetProperty("hook_cursor_after", out var hca) && hca.GetBoolean())
+                            {
+                                Hook("SetX.afterUpdate", TuneHook.SlotSetX, hx);
+                                Hook("SetY.afterUpdate", TuneHook.SlotSetY, hy);
+                            }
                             Step("Hook.Fields.afterUpdate", () => TuneHook.Fields(hookRoute));
                             // Native Rebuild runs CalculateAccordion between PrepareTracks and CommitTracksChange; it calls impl+0x1a0 without a nil check.
                             void Native(string name, int slot)
