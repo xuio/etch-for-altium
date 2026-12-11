@@ -43,11 +43,14 @@ MAINTAINER_PROVEN = {
     # Proofs on 26.12.2.9 recorded with 8-character job ids only, so these entries carry no proof_job; the limits
     # name the notes section that holds the evidence.
     "harness-multiboard": {
-        "routes": ["harness.document.inspect", "harness.document.create"],
+        "routes": ["harness.document.inspect", "harness.document.create", "multiboard.assembly.initialize"],
         "limits": ["proven live on 26.12.2.9 (notes: QUALIFY-ALL): a harness layout drawing created on a scratch "
                    "project copy and read back",
-                   "the multiboard writes (harness.apply, multiboard.apply, multiboard.assembly.apply) are not "
-                   "covered: they need multi-board writes on, and the self test covers the family only then"],
+                   "multiboard.assembly.initialize proven live on 26.12.2.9 with multi-board writes on (notes: "
+                   "QUALIFY-ALL2, job 8db45676): a new MbaDoc over two scratch board copies, native read back, the "
+                   "boards unchanged; the family self test passed there too with multi-board writes on",
+                   "the other multiboard writes (harness.apply, multiboard.apply, multiboard.assembly.apply) are not "
+                   "hand-proven: they need multi-board writes on, and the self test covers the family only then"],
     },
     "variant-bom": {
         "routes": ["design.variant.pull", "bom.activebom.apply", "design.variant.apply"],
@@ -66,10 +69,30 @@ MAINTAINER_PROVEN = {
                    "project.options.apply is not exercised (approval-bound writer)"],
     },
     "draftsman": {
-        "routes": ["design.draftsman.drawing.plan", "design.draftsman.drawing.apply", "design.draftsman.drawing.export"],
-        "limits": ["a new fabrication view draws only the board outline",
+        "routes": ["design.draftsman.drawing.plan", "design.draftsman.drawing.apply", "design.draftsman.drawing.export",
+                   "design.draftsman.pull"],
+        "limits": ["design.draftsman.pull is proven as a read only (notes: QUALIFY-ALL2, 26.12.2.9): the pull is lossy, "
+                   "it reported loss_complete false with 2 loss blockers on a fabrication drawing copy (source "
+                   "unchanged)",
+                   "a new fabrication view draws only the board outline",
                    "Altium prints the drill table's Plated column with fixed Russian yes/no words",
                    "an added sheet keeps Altium's Add Sheet size (A4 landscape) unless the page names a sheet_template"],
+    },
+    "operations": {
+        "routes": ["plan.attribution.query"],
+        "limits": ["proven live on 26.12.2.9 with an attribution query on a stored apply receipt (notes: QUALIFY-ALL2)",
+                   "plan.review is not live-proven yet: the only candidate plan was already applied, so it refused "
+                   "with DOCUMENT_HASH_STALE (nothing written)"],
+    },
+    "schematic-state": {
+        "routes": ["schematic.refresh"],
+        "limits": ["reads only: proven live on 26.12.2.9 with a refresh of a scratch SchDoc copy (notes: QUALIFY-ALL2, "
+                   "complete, source unchanged); no schematic-state write is covered"],
+    },
+    "state": {
+        "routes": ["schema.inspect"],
+        "limits": ["reads only: proven live on 26.12.2.9 with schema.inspect on a stored component IR (notes: "
+                   "QUALIFY-ALL2, no implicit migration); an approved schema migration is not covered"],
     },
     "connectivity": {
         "routes": ["pcb.eco.describe"],

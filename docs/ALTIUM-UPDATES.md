@@ -223,7 +223,7 @@ passed". Everything here runs on the Altium machine.
    expected-blocked route (draftsman) go on the list only through a `--manual` entry for the same build. Before you
    add one, prove each such route by hand on scratch copies (`design.pcb.apply` of an approved plan, via stitching
    apply, the Draftsman drawing routes). Never list a family by hand without that proof.
-   harness-multiboard, variant-bom, multiboard, project-state, draftsman, connectivity, pcb-state and system are standing hand-proven families: after their hand check
+   harness-multiboard, variant-bom, multiboard, project-state, draftsman, operations, schematic-state, state, connectivity, pcb-state and system are standing hand-proven families: after their hand check
    on the release build, pass `--proven` with the proven ones (for example `--proven harness-multiboard,draftsman`) to `make_altium_compat_list.py` (step 6). The entry then records the
    proven routes and the documented limits under `hand_proven` (`etch_upgrade_families.MAINTAINER_PROVEN`). Draftsman
    limits: a new fabrication view draws only the board outline; Altium prints the drill table's Plated column with

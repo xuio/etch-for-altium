@@ -67,6 +67,15 @@ which always share one version number.
   its limits); new entries variant-bom (`design.variant.pull`, `bom.activebom.apply`, `design.variant.apply`),
   multiboard (`multiboard.native_types`, reads only) and project-state (`project.options.pull`). The signed
   `config/etch-altium-compat.json` follows at the next release build.
+- Variant apply rollback (BATCH-FIX17 F23): a faulted `design.variant.apply` re-pulled into its `observed_bundle_path`
+  input. The bundle's bytes are now kept before the apply (`InputFolderGuard`) and restored after the verification
+  pull; the rollback fails unless the folder is byte-identical (journal `observed_bundle_rollback`).
+- Sheet plan (BATCH-FIX17 F24): `schematic.sheet_plan.plan` returns an advisory `warnings` entry
+  `NEW_SHEET_TOP_LEVEL` when a new sheet joins an existing project and no sheet symbol names it (it would compile as
+  an extra top-level sheet). Never a blocker; outside the plan hash.
+- Maintainer list (BATCH-FIX17 F18, QUALIFY-ALL2): harness-multiboard adds `multiboard.assembly.initialize`,
+  draftsman adds `design.draftsman.pull` (a lossy read); new entries operations (`plan.attribution.query`;
+  `plan.review` not live-proven), schematic-state (`schematic.refresh`) and state (`schema.inspect`).
 - Placement dry-run (PLACE-TOL1): `bind_declared` and `apply_placement_moves` (`etch board place`) compared poses in
   exact nanometres while design.pcb.plan tolerates half a native unit, so Altium's 1 nm readback rounding (declared
   24229999 nm, read 24230000) showed a phantom move. Both now use the planner's `design_plan.HALF_NATIVE_UNIT_NM` per

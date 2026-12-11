@@ -64,9 +64,13 @@ internal static class SheetDrawingPlanActions
                 ? new JsonObject { ["change_set"] = null, ["gaps"] = new JsonArray("plan has blockers") }
                 : ChangeSetProducer("schematic.sheet_plan.plan", nativePlan["content_hash"]!.GetValue<string>(),
                     [("sheet", request.TargetPath, NativeOperations(nativePlan["operations"]!.AsArray(), request.LibraryPath, PublishedLibrarySha256(request)))], []);
+        // F24: advisory only (outside the plan hash, never a blocker): a new sheet in an existing project that no
+        // sheet symbol references compiles as an extra top-level sheet.
+        var parentWarning = SheetParentCheck.Warning(request.ProjectPath, request.TargetPath);
         return new
         {
             producer,
+            warnings = parentWarning is null ? new JsonArray() : new JsonArray(parentWarning),
             status = nativePlan["blockers"]!.AsArray().Count == 0 ? "planned" : "blocked",
             plan = nativePlan,
             plan_hash = nativePlan["content_hash"]!.GetValue<string>(),
