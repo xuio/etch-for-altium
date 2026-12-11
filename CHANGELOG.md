@@ -19,6 +19,10 @@ which always share one version number.
 - `pcb.planes.apply` with nothing to change (every layer already on its net, no region to repair) no longer saves:
   the PcbDoc keeps its hash, the reply is `status: unchanged`, `saved: false` (`saved: true` on a write); a disk
   hash change on that path is `PLANES_NOOP_FILE_CHANGED` (BATCH-FIX2, PLANE-NET1C).
+- Route DSL (ROUTE-VERIFY1): `compile_routes` no longer emits copper that shorts or breaks clearance. With a
+  `context`, every emitted path is checked against pads, keepouts, kept copper and earlier paths with the
+  copper check's exact clearance. A clashing path is left out whole and listed in `reply["refused"]`
+  (`ROUTE_VERIFY_SHORT` / `ROUTE_VERIFY_CLEARANCE`). Before, shorts surfaced only in a later copper check.
 - `etch pull` and `etch job` take `--inline` after the verb too (`etch job <id> --inline`), as the global
   `etch --inline`: a scoped copper pull over 32 KiB is readable in full without opening the `result_file`. Before,
   argparse refused `--inline` after the verb. Callers of `etch --inline <verb>` are unchanged.
