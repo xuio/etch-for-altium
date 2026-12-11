@@ -89,7 +89,8 @@ def test_html_page(tmp_path):
 
 def test_plan_as_after(tmp_path):
     bp, ap, xp = _pair(tmp_path)
-    plan = copper_ir.plan(json.load(open(ap)), json.load(open(bp)))
+    before = json.load(open(bp))  # last_applied = before: net D is managed, so the plan removes it
+    plan = copper_ir.plan(json.load(open(ap)), before, before)
     pp = tmp_path / "plan.json"; pp.write_text(json.dumps(plan))
     value = copper_preview.diff_files(bp, str(pp), [xp], out_dir=str(tmp_path / "p"), rasterize=False)
     assert value["counts"] == {"added": 2, "removed": 2, "moved": 2, "changed": 1, "unchanged": 2}
@@ -99,7 +100,7 @@ def test_plan_as_after(tmp_path):
 def test_context_as_before_is_all_added(tmp_path):
     _, ap, xp = _pair(tmp_path)
     value = copper_preview.diff_files(xp, ap, [], out_dir=str(tmp_path / "c"), rasterize=False)
-    assert value["counts"] == {"added": 9, "removed": 0, "moved": 0, "changed": 0, "unchanged": 0}
+    assert value["counts"] == {"added": 7, "removed": 0, "moved": 0, "changed": 0, "unchanged": 0}  # 7 AFTER members
 
 
 def test_cli_and_mcp_twin(tmp_path, capsys):

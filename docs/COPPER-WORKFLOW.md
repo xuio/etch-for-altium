@@ -253,3 +253,24 @@ is row N of the check reply (`rows` of an `--out` file, else `top`). Each crop r
 a missing rasterizer leaves `png: null` and a note. Errors: `COPPER_PREVIEW_INPUT_INVALID`,
 `COPPER_PREVIEW_INPUT_NOT_FOUND`, `COPPER_PREVIEW_NET_UNKNOWN`, `COPPER_PREVIEW_LAYER_UNKNOWN`,
 `COPPER_PREVIEW_REGION_INVALID`.
+
+### Copper diff (`--diff`)
+
+`etch copper preview --diff BEFORE AFTER --context CTX_JSON --out DIR [--html] [--max-move 2mm]` (MCP twin
+`etch_copper_preview` with `diff: [BEFORE, AFTER]`, `html`, `max_move`; no Altium) draws two copper states per layer
+in the same calibrated mm frame. BEFORE is copper JSON (pulled or desired) or a routing context (= no copper);
+AFTER is copper JSON or an `etch plan-copper` plan, applied to BEFORE (unresolved drift ops are drawn as their
+revert, with a note). Both sides pass the pull normalizer, so split pieces and reversed endpoints compare equal.
+Every object gets one class:
+
+- `unchanged`: identical (drawn dimmed);
+- `moved` (amber): same net, kind, layer and width, shifted by at most `--max-move` (default `2mm`); the row
+  carries `displacement_mm`, so a pure move is never reported as added + removed (arcs compare centre and ends);
+- `changed` (amber): same net and kind within `--max-move`, other width, layer or via span;
+- `added` (green) and `removed` (red, BEFORE drawn as a ghost).
+
+`DIR/diff-<Layer>.svg` (+ PNG) per layer and `DIR/diff.json` (`counts`, all `rows`); the reply holds `counts`, a
+`summary` line and the first 50 `changes` (`changes_total` gives the full number). `--html` writes
+`DIR/diff.html`, one self-contained owner page: the summary line, one inline SVG per layer and a table of changed
+objects (class, net, layer, kind, length before/after/delta in mm, displacement). A member-less pull
+fails `COPPER_PULL_SUMMARY_ONLY` (pull again with `--members`).
