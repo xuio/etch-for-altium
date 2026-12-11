@@ -17,6 +17,14 @@ public static class ProjectStateCore
 
     public static bool IsStateBacked(string resourceType) => StateBacked.Contains(resourceType);
 
+    /// <summary>A board design rule etch created on <c>etch board apply</c> (AUTH2, H254 authority): a record only, never a
+    /// design.pcb resource, so it stays out of <see cref="StateBacked"/> (the plan hashes that set). Twin of
+    /// project_state.BOARD_RULE.</summary>
+    public const string BoardRule = "board-rule";
+
+    /// <summary>Every kind a state row may hold (Validate): the state-backed kinds plus <see cref="BoardRule"/>.</summary>
+    public static readonly IReadOnlySet<string> RecordedKinds = new SortedSet<string>(StateBacked, StringComparer.Ordinal) { BoardRule };
+
     /// <summary>The nearest directory at or above the PcbDoc (up to three levels) holding a .PrjPcb, else the PcbDoc's
     /// own directory; the state file is <c>.etch/state.json</c> in it.</summary>
     public static string DefaultPath(string pcbDocPath)
@@ -58,7 +66,7 @@ public static class ProjectStateCore
             var address = node?["address"]?.GetValue<string>();
             if (string.IsNullOrEmpty(address) || !seen.Add(address))
                 throw new InvalidDataException("PROJECT_STATE_INVALID: every resource row needs a unique address");
-            if (!IsStateBacked(node!["resource_type"]?.GetValue<string>() ?? "") || node["ownership"]?.GetValue<string>() != "managed")
+            if (!RecordedKinds.Contains(node!["resource_type"]?.GetValue<string>() ?? "") || node["ownership"]?.GetValue<string>() != "managed")
                 throw new InvalidDataException($"PROJECT_STATE_INVALID: row {address} must be a managed state-backed resource");
         }
         return state;
@@ -322,4 +330,61 @@ public static class ProjectStateCore
             operation["action"]?.GetValue<string>() == "adopt"
             && operation["address"]?.GetValue<string>() is string address
             && (address == "pcb/layer-stack/physical" || address.StartsWith("pcb/room/", StringComparison.Ordinal)));
+
+    /// <summary>A board rule row's address: PcbDoc file name (lower case) + rule name (unique per board); never a
+    /// designator. Twin of project_state.board_rule_address.</summary>
+    public static string BoardRuleAddress(string pcb, string name) => $"{BoardRule}/{pcb.ToLowerInvariant()}/{name}";
+
+    private static JsonNode? ScopeOrAll(JsonObject rule, string key) => rule.ContainsKey(key) ? rule[key]?.DeepClone() : "All";
+
+    /// <summary>A board rule's identity beside its name: kind + both scopes as written (project_state.board_rule_fingerprint).</summary>
+    public static string BoardRuleFingerprint(JsonObject rule) => DesignMerkle.QualifiedHash(new JsonObject
+    {
+        ["kind"] = rule["kind"]?.DeepClone(),
+        ["scope1"] = ScopeOrAll(rule, "scope1"),
+        ["scope2"] = ScopeOrAll(rule, "scope2")
+    });
+
+    /// <summary>The row etch records for a board rule it created (project_state.board_rule_row).</summary>
+    public static JsonObject BoardRuleRow(string pcb, JsonObject rule)
+    {
+        var name = rule["name"]?.GetValue<string>() ?? throw new InvalidDataException("PROJECT_STATE_INVALID: a board rule needs a name");
+        return new JsonObject
+        {
+            ["address"] = BoardRuleAddress(pcb, name), ["resource_type"] = BoardRule, ["ownership"] = "managed",
+            ["native_id"] = null, ["name"] = name, ["kind"] = rule["kind"]?.DeepClone(), ["pcb"] = pcb.ToLowerInvariant(),
+            ["fingerprint"] = BoardRuleFingerprint(rule)
+        };
+    }
+
+    /// <summary>Rule name -&gt; row of the board rules etch created on this PcbDoc (project_state.board_rules).</summary>
+    public static Dictionary<string, JsonObject> BoardRules(JsonObject? state, string pcb)
+    {
+        var result = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        if (state is null)
+            return result;
+        foreach (var row in Rows(state))
+            if (row["resource_type"]?.GetValue<string>() == BoardRule && row["pcb"]?.GetValue<string>() == pcb.ToLowerInvariant()
+                && row["name"]?.GetValue<string>() is { } name)
+                result[name] = row;
+        return result;
+    }
+
+    /// <summary>The state after <c>etch board apply</c> wrote rules: a row per rule etch created, the row of each removed
+    /// rule dropped; serial + 1 only when a row changed (project_state.with_board_rules).</summary>
+    public static JsonObject WithBoardRules(JsonObject state, string pcb, IEnumerable<JsonObject> created, IEnumerable<string> removed)
+    {
+        var rows = Rows(state).ToDictionary(row => row["address"]!.GetValue<string>(), row => (JsonObject)row.DeepClone(), StringComparer.Ordinal);
+        var before = rows.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var name in removed)
+            rows.Remove(BoardRuleAddress(pcb, name));
+        foreach (var rule in created)
+        {
+            var row = BoardRuleRow(pcb, rule);
+            rows[row["address"]!.GetValue<string>()] = row;
+        }
+        var changed = rows.Count != before.Count
+            || rows.Any(pair => !before.TryGetValue(pair.Key, out var old) || !JsonNode.DeepEquals(old, pair.Value));
+        return changed ? With(state, rows) : state.DeepClone().AsObject();
+    }
 }

@@ -99,7 +99,8 @@ def test_board_setup_file_names_the_dfm_rule_kinds():
     changes = etch_board.plan(current, edited)
     assert [rule["name"] for rule in changes["rules"]["write"]] == ["Acid", "Holes"]
     assert changes["rules"]["write"][1]["properties"] == {"gap_nm": 250000} and changes["rules"]["write"][1]["kind"] == "hole-to-hole-clearance"
-    dropped = etch_board.plan(current, {"rules": current["rules"][:1]})
+    dropped = etch_board.plan(current, {"rules": current["rules"][:1]},
+                              {"Acid": {"name": "Acid", "kind": "acute-angle"}})   # AUTH2: etch created Acid
     assert dropped["rules"] == {"write": [], "remove": ["Acid"]}
 
 

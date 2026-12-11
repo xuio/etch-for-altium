@@ -468,8 +468,16 @@ NATIVE_DEFAULT_RULES = {
 }
 
 
+def _owned_names(old_rules: dict[str, dict], owned: dict[str, dict] | None) -> frozenset[str]:
+    """Board rules etch created (AUTH2, H254): a project state row of this board with the rule's name and kind. A
+    rule renamed or re-kinded by hand is no longer etch's."""
+    kind_of = {name: rule_kind(rule.get("kind")) for name, rule in old_rules.items()}
+    return frozenset(name for name, row in (owned or {}).items()
+                     if name in kind_of and rule_kind(row.get("kind")) == kind_of[name])
+
+
 def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings: list[str],
-               named: frozenset[str] = frozenset()) -> list[str]:
+               named: frozenset[str] = frozenset(), owned: dict[str, dict] | None = None) -> list[str]:
     """Board rules missing from the file that etch may remove (AUTH1, authority: etch never removes a native
     default it did not create). Kept, each named by a BOARD_RULE_KEPT_NATIVE warning:
 
@@ -480,11 +488,18 @@ def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings:
       save/reopen, so that rule stays (its default-named one if present, never one named under ``remove_rules``).
 
     AUTH1FIX S4: ``remove_rules`` naming every rule of such a kind is refused (Altium would re-create the default,
-    so the removal could never settle), never dropped silently."""
+    so the removal could never settle), never dropped silently.
+
+    AUTH2 (H254 authority): a rule missing from the file is removed only when etch created it (``owned``: the project
+    state's board-rule rows) or the file names it under ``remove_rules``; every other rule is native or user-made and
+    is kept (BOARD_RULE_KEPT_NATIVE). A state without rows for this board makes nothing removable that way."""
     kind_of = {name: rule_kind(rule.get("kind")) for name, rule in old_rules.items()}
     remove = set(old_rules) - set(new_rules)
     kept = {name for name in remove if NATIVE_DEFAULT_RULES.get(kind_of[name]) == name and name not in named}
     remove -= kept
+    mine = _owned_names(old_rules, owned)
+    foreign = {name for name in remove if name not in named and name not in mine}
+    remove -= foreign
     wanted_kinds = {rule_kind(rule.get("kind")) for rule in new_rules.values()}
     refused: list[str] = []
     for kind, default in NATIVE_DEFAULT_RULES.items():
@@ -511,6 +526,12 @@ def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings:
     if last:
         parts.append("the last rule of a kind Altium re-creates on save/reopen is kept (edit it instead; "
                      f"remove_rules cannot remove it): {', '.join(sorted(last))}")
+    if foreign:
+        parts.append("rules etch did not create are kept (native or user-made; name one under remove_rules to "
+                     f"remove it): {', '.join(sorted(foreign))}")
+        if not owned:
+            parts.append("the project state records no rule etch created on this board (state from before etch "
+                         "recorded rules, or none created yet), so nothing is removed without remove_rules")
     if parts:
         warnings.append("BOARD_RULE_KEPT_NATIVE: " + "; ".join(parts))
     return sorted(remove)
@@ -535,11 +556,12 @@ def _named_removals(desired: dict, old_rules: dict[str, dict], warnings: list[st
     return frozenset(names) & frozenset(old_rules)
 
 
-def plan(current: dict, desired: dict) -> dict:
+def plan(current: dict, desired: dict, owned: dict[str, dict] | None = None) -> dict:
     """Per-section writer calls that turn ``current`` into ``desired`` (any accepted file form; compared and
     sent in the writers' shape). A section absent from the file is left alone; an empty list removes what etch
     may remove (rules only; classes and impedance profiles are upserted). A stated rule priority the writer would
-    refuse raises RULE_PRIORITY_INVALID here, before any write (:func:`check_priorities`)."""
+    refuse raises RULE_PRIORITY_INVALID here, before any write (:func:`check_priorities`). ``owned``: rule name ->
+    project state row of the rules etch created on this board (AUTH2); only those (and ``remove_rules``) are removed."""
     desired = expand(desired, current)
     changes: dict = {"warnings": []}
     if desired.get("rules"):
@@ -558,7 +580,7 @@ def plan(current: dict, desired: dict) -> dict:
     named = _named_removals(desired, old_rules, changes["warnings"])
     if desired.get("remove_rules") and "rules" not in desired:
         raise ValueError("remove_rules needs the rules section (the rules the board keeps)")
-    remove = _removable(old_rules, new_rules, changes["warnings"], named) if "rules" in desired else []
+    remove = _removable(old_rules, new_rules, changes["warnings"], named, owned) if "rules" in desired else []
     check_priorities(old_rules, new_rules, remove)
     write = [rule for name, rule in new_rules.items() if not same_rule(old_rules.get(name), rule, current.get("stackup"))]
     if write or remove:
@@ -665,13 +687,16 @@ def pull(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb:
 
 def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: str | None = None,
           setup: Path | None = None, dry_run: bool = False, log: Callable[[str], None] = lambda _line: None) -> dict:
-    local_pcb, _native_project, native_pcb = _resolve(bridge, stager, project, pcb)
+    local_pcb, native_project, native_pcb = _resolve(bridge, stager, project, pcb)
     setup = setup or _setup_file(local_pcb, native_pcb)
     desired = json.loads(setup.read_text(encoding="utf-8"))
     if desired.get("schema") != SCHEMA:
         raise ValueError(f"{setup} is not an {SCHEMA} file (etch board pull writes one)")
     current = to_file(_result(bridge.call("pcb.board_setup.inspect", {"path": native_pcb})), _pcb_name(local_pcb, native_pcb))
-    changes = plan(current, desired)
+    from .etch_board_place import BridgeHost
+    host = BridgeHost(bridge, stager.settings, native_project)
+    owned = host.board_rules(native_pcb) if "rules" in desired else {}   # AUTH2: the rules etch created here
+    changes = plan(current, desired, owned)
     summary: dict = {"file": str(setup), "pcb": native_pcb, "dry_run": dry_run, "warnings": changes.pop("warnings"),
                      "board_only": changes.pop("board_only", {}),
                      "changes": {section: _count(section, value) for section, value in changes.items()}, "applied": []}
@@ -694,6 +719,12 @@ def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb
             params["remove"] = changes["rules"]["remove"]
         bridge.call("pcb.rules.apply", params)
         summary["applied"].append("rules")
+        on_board = {rule.get("name") for rule in current.get("rules") or [] if isinstance(rule, dict)}
+        created = [rule for rule in changes["rules"]["write"] if rule.get("name") not in on_board]
+        gone = sorted(set(changes["rules"]["remove"]) | {name for name in owned if name not in on_board})
+        state_hash = host.write_board_rules(native_pcb, created, gone)
+        if state_hash is not None:
+            summary["state_hash"] = state_hash
         log(f"rules: {len(changes['rules']['write'])} written, {len(changes['rules']['remove'])} removed")
     if "classes" in changes:
         expected = sha()

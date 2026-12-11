@@ -20,6 +20,11 @@ VERSION = "1.0.0"
 # Kinds whose ownership is stored in the state file only (no "etch:" UniqueID marker is written for them).
 # A polygon (pour, POUR-WRITE1C / H210 P2) is keyed by its address; its row is the fingerprint (name + last-applied hash).
 STATE_BACKED = frozenset({"layer-stack", "polygon", "room"})
+# A board design rule etch created on `etch board apply` (AUTH2, H254 authority): a record only, never a design.pcb
+# resource, so it is not in STATE_BACKED (the design plan ignores it). etch removes a board rule only when its row is
+# here (or the file names it under remove_rules); a rule without a row is native or user-made and stays.
+BOARD_RULE = "board-rule"
+RECORDED_KINDS = STATE_BACKED | {BOARD_RULE}
 STATE_DIRECTORY = ".etch"
 STATE_FILE = "state.json"
 
@@ -54,7 +59,7 @@ def validate(state: dict[str, Any]) -> dict[str, Any]:
         address = row.get("address") if isinstance(row, dict) else None
         if not isinstance(address, str) or not address or address in seen:
             raise ValueError("PROJECT_STATE_INVALID: every resource row needs a unique address")
-        if row.get("resource_type") not in STATE_BACKED or row.get("ownership") != "managed":
+        if row.get("resource_type") not in RECORDED_KINDS or row.get("ownership") != "managed":
             raise ValueError(f"PROJECT_STATE_INVALID: row {address} must be a managed state-backed resource")
         seen.add(address)
     return state
@@ -276,3 +281,44 @@ def owned(state: dict[str, Any] | None, resource_type: str) -> set[str]:
 def rows(state: dict[str, Any] | None, resource_type: str) -> dict[str, dict[str, Any]]:
     """The managed rows of one state-backed kind by address (the input of bind_polygons)."""
     return {row["address"]: row for row in (state or {}).get("resources", []) if row.get("resource_type") == resource_type}
+
+
+def board_rule_address(pcb: str, name: str) -> str:
+    """A board rule row's address: the PcbDoc file name (lower case, one state file per project) plus the rule name,
+    which Altium keeps unique per board. Never a designator."""
+    return f"{BOARD_RULE}/{pcb.lower()}/{name}"
+
+
+def board_rule_fingerprint(rule: dict[str, Any]) -> str:
+    """A board rule's identity beside its name: kind + both scopes as written (AUTH2)."""
+    return qualified_hash({"kind": rule.get("kind"), "scope1": rule.get("scope1", "All"), "scope2": rule.get("scope2", "All")})
+
+
+def board_rule_row(pcb: str, rule: dict[str, Any]) -> dict[str, Any]:
+    """The row etch records for a board rule it created (C# twin ProjectStateCore.BoardRuleRow)."""
+    return {"address": board_rule_address(pcb, rule["name"]), "resource_type": BOARD_RULE, "ownership": "managed",
+            "native_id": None, "name": rule["name"], "kind": rule.get("kind"), "pcb": pcb.lower(),
+            "fingerprint": board_rule_fingerprint(rule)}
+
+
+def board_rules(state: dict[str, Any] | None, pcb: str) -> dict[str, dict[str, Any]]:
+    """Rule name -> row of the board rules etch created on this PcbDoc."""
+    return {row["name"]: row for row in (state or {}).get("resources", [])
+            if row.get("resource_type") == BOARD_RULE and row.get("pcb") == pcb.lower()}
+
+
+def with_board_rules(state: dict[str, Any], pcb: str, created: list[dict[str, Any]], removed: list[str]) -> dict[str, Any]:
+    """The state after `etch board apply` wrote rules: a row for each rule etch created, the row of each removed rule
+    dropped; serial + 1 when a row changed (C# twin ProjectStateCore.WithBoardRules)."""
+    result = deepcopy(state)
+    rows = {row["address"]: row for row in result["resources"]}
+    before = deepcopy(rows)
+    for name in removed:
+        rows.pop(board_rule_address(pcb, name), None)
+    for rule in created:
+        row = board_rule_row(pcb, rule)
+        rows[row["address"]] = row
+    if rows != before:
+        result["resources"] = sorted(rows.values(), key=lambda row: row["address"])
+        result["serial"] = state.get("serial", 0) + 1
+    return result

@@ -245,6 +245,47 @@ class BridgeHost:
         self.bridge.upload_artifact(target, native, overwrite=True, expected_current_sha256=digest)
         return written
 
+    def board_rules(self, native_pcb: str) -> dict[str, dict[str, Any]]:
+        """Rule name -> project state row of the board rules etch created on this PcbDoc (AUTH2); same file and
+        download path as owned(). No file (or no project in remote mode) records none."""
+        from . import etch_daily, project_state
+        pcb = ntpath.basename(native_pcb)
+        if not self._remote():
+            return project_state.board_rules(project_state.load(project_state.default_state_path(native_pcb)), pcb)
+        if not self.native_project:
+            return {}
+        native, target = self._native_state(native_pcb)
+        digest = etch_daily.Stager(self.bridge, self.settings).remote_sha256(native)
+        if digest is None:
+            return {}
+        self.bridge.download_artifact(native, digest, target)
+        return project_state.board_rules(project_state.load(target), pcb)
+
+    def write_board_rules(self, native_pcb: str, created: list[dict[str, Any]], removed: list[str]) -> str | None:
+        """Records the rules etch created and drops the rows of the rules it removed (AUTH2); returns the new state
+        hash, None when nothing changed or (remote mode) there is no project to hold the state file. Remote mode
+        uploads with the downloaded hash as the expected current one (a missing file is created)."""
+        from . import etch_daily, project_state
+        pcb = ntpath.basename(native_pcb)
+        if not self._remote():
+            path = project_state.default_state_path(native_pcb)
+            before = project_state.load(path)
+            after = project_state.with_board_rules(before, pcb, created, removed)
+            return None if after == before else project_state.write(path, after)
+        if not self.native_project:
+            return None
+        native, target = self._native_state(native_pcb)
+        digest = etch_daily.Stager(self.bridge, self.settings).remote_sha256(native)
+        if digest is not None:
+            self.bridge.download_artifact(native, digest, target)
+        before = project_state.load(target if digest is not None else None)
+        after = project_state.with_board_rules(before, pcb, created, removed)
+        if after == before:
+            return None
+        written = project_state.write(target, after)
+        self.bridge.upload_artifact(target, native, overwrite=digest is not None, expected_current_sha256=digest)
+        return written
+
     def _native_state(self, native_pcb: str) -> tuple[str, Path]:
         """Remote mode: the host state path and its local working copy in the client state folder."""
         from . import project_state
