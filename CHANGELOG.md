@@ -40,6 +40,18 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Fixed
+- `schematic.sheet_plan.apply` adds a new sheet to an existing project: one SchDoc (template copy or Altium's native
+  new sheet) through `IProject.DM_AddSourceDocument` and a native project save, instead of a whole-project scaffold
+  that refused the non-empty project folder with DESTINATION_NOT_EMPTY (BATCH-FIX13 F13).
+- A new candidate sheet without `template_path` is Altium's native new SchDoc (as `project.scaffold` makes it); the
+  apply no longer fails TEMPLATE_REQUIRED at scaffold time (BATCH-FIX13 F11b).
+- `schematic.sheet_plan.plan` accepts `template_path` and checks the new sheet's source at plan time: a non-.SchDoc
+  template (e.g. AD26 .SchDot) is a TEMPLATE_INVALID blocker, a missing one TEMPLATE_NOT_FOUND; the reply's
+  `new_sheet` names the source and whether the sheet joins the existing project (BATCH-FIX13 F8).
+- AltiumEnumTests `lookup_cost_bounded` takes the fastest of 5 rounds, so a loaded host no longer fails the 200 ns
+  bound on one slow round (BATCH-FIX13 F9).
+- Parallel pytest workers run the PluginCoreTests build one at a time behind a file lock in its obj folder (no more
+  IOException on PluginCoreTests.runtimeconfig.json under xdist) (BATCH-FIX13 F12).
 - `pcb.routing.quality` no longer fails READ_ONLY_INSPECTION_MUTATED_FILE on an unmodified board: its connectivity
   refresh only sets Altium's modified flag, which the read-only guard now clears (file hash unchanged) (BATCH-FIX10).
 - Route compile (COMPILE-FILLET1/2): a fillet reduced to a sliver on a short leg (bench1r NRST: a 12.07 um arc
