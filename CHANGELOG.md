@@ -27,6 +27,13 @@ which always share one version number.
   (objects on the layer that are not polygon fill, blind/buried vias ending on it) and names them (`objects`, `object_count`). The pull
   records them as `layer_users` on the layer stack, so `design.pcb.plan` blocks the removal at plan time with the
   same `LAYER_IN_USE` message instead of planning it with 0 blockers (H215).
+- Mirror pulls no longer delete the folder they pull from (PULL-SAFE1): `design.pcb.pull`, `design.mba.pull` and
+  `design.variant.pull` replace `output_directory` (`--bundle`) on publish, and a pull whose bundle folder was the
+  board's own folder deleted the board and its project. A shared check (`MirrorBundleTarget`, ProviderDataCli
+  `mirror-bundle-target`) now refuses, before any read, a folder that is or contains the source document's folder,
+  or a non-empty folder that is not an earlier bundle of the same `document_kind`: 409 `BUNDLE_OUTPUT_UNSAFE` with
+  `reason` and `fix`, nothing moved or deleted. `design.mba.pull` also refuses a file as output
+  (`BUNDLE_OUTPUT_NOT_DIRECTORY`), like the other two.
 - The embedded build stamps (`Etch.NativeBuildStamp.txt`, `Etch.ReOverlay.Stamp.txt`) are written with LF on every
   OS (`EtchWriteLfFile`, `EtchLfFile.targets`): `WriteLinesToFile` wrote CRLF on Windows, so the same commit and
   toolchain gave a different plugin and worker hash on the VM than on a Mac (16 B in the resources; DET-BUILD4).
