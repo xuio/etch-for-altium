@@ -16,6 +16,9 @@ which always share one version number.
   (`blocked by N3 track 0`); the resolver's own `blocked by` text (board outline, straight-leg hit) is dropped.
 - `pcb.query` records (BATCH-FIX8): polygons, regions and rooms carry Altium's own object name as `name`
   (`org.etch.object-record` 1.3.0); the name is not in the fingerprint, so 1.2.0 locators still resolve.
+- `design.pcb.apply` renames a polygon pour in place: an `update` op now finds the native polygon by its observed
+  (pre-apply) name and only a `create` uses the declared name (`PolygonApplyTarget`). Before, a rename created a
+  second polygon with the same outline beside the old one, and the next plan showed a remove + adopt pair.
 - Mirror pulls no longer delete the folder they pull from (PULL-SAFE1): `design.pcb.pull`, `design.mba.pull` and
   `design.variant.pull` replace `output_directory` (`--bundle`) on publish, and a pull whose bundle folder was the
   board's own folder deleted the board and its project. A shared check (`MirrorBundleTarget`, ProviderDataCli
@@ -77,6 +80,13 @@ which always share one version number.
   `design compile -o` takes a file, not a directory (CLI-REFERENCE "Usage notes").
 
 ### Added
+- Pours: a source-side `moved` block (`Board.moved()` returning `Moved(from_, to)`, written as `"moved"` into
+  `<board>.pours.json`): `etch board place --pours` re-addresses the pour's project-state row (same fingerprint, state
+  only, no board write for the move) instead of create + remove; refusals `POUR_MOVED_DECLARED`, `POUR_MOVED_UNKNOWN`,
+  `POUR_MOVED_CONFLICT`, `POUR_MOVED_INVALID` (POUR-MOVED1).
+- Pours: a `moved` block is shown in the plan and written only by apply (POUR-MOVED2): `--dry-run` lists the move and
+  leaves the project state unchanged; apply writes the move in the same run as its board ops (expected-hash guarded),
+  re-plans against the moved state and moves the rows back when the re-plan or apply fails.
 
 - `compile_routes(..., keep_input_copper=True)` (ROUTE-KEEP1, default off): the input copper of the nets a run
   solves stays in place: an obstacle for other nets, joinable by its own net, returned first and unchanged in the

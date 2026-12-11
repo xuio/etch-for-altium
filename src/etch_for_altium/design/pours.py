@@ -73,6 +73,21 @@ def board_margin(margin: Any) -> BoardMargin:
     return BoardMargin(margin)
 
 
+class Moved:
+    """A source-side ``moved`` block (POUR-MOVED1, Terraform style): the pour declared as ``from_`` is now declared as
+    ``to``. Its state row is re-addressed (plan op "move", no board write for the move itself) instead of create +
+    remove. Returned from a Board's ``moved()`` hook."""
+
+    def __init__(self, from_: str, to: str):
+        for key, value in (("from_", from_), ("to", to)):
+            if not isinstance(value, str) or not value.strip():
+                raise DesignError("POUR_MOVED_INVALID", f"moved: {key} must be a non-empty pour name, got {value!r}")
+        if from_.lower() == to.lower():
+            raise DesignError("POUR_MOVED_INVALID", f"moved: from_ and to name the same address ({from_!r})")
+        self.from_, self.to = from_, to
+        self.site = _caller_site()
+
+
 class Pour:
     def __init__(self, name: str, *, net: str, layer: str, order: int, outline: BoardMargin | None = None,
                  polygon: Any = None, remove_dead: bool = True, remove_islands: bool = True,
@@ -200,10 +215,27 @@ def compile_pours(board: Any, ir: dict[str, Any], where: Callable[[Any], str]) -
     orders = sorted(r["order"] for r in rows)
     if orders != list(range(1, len(rows) + 1)):
         find("POUR_ORDER_INVALID", f"pour orders {orders} are not 1..{len(rows)}, each once", None)
+    moves = _hook(board, "moved", Moved, "POUR_MOVED_INVALID") or []
+    moved, sources = [], set()
+    for m in moves:
+        what = f"moved({m.from_!r} -> {m.to!r})"
+        if m.from_.lower() in seen:
+            find("POUR_MOVED_DECLARED", f"{what}: {m.from_!r} is still a declared pour", m.site)
+        elif m.to.lower() not in seen:
+            find("POUR_MOVED_UNKNOWN", f"{what}: {m.to!r} is not a declared pour", m.site)
+        elif m.from_.lower() in sources:
+            find("POUR_MOVED_INVALID", f"{what}: {m.from_!r} is moved twice", m.site)
+        else:
+            sources.add(m.from_.lower())
+            moved.append({"from": m.from_, "to": seen[m.to.lower()].name})
+            smap[f"moved.{m.from_}"] = where(m.site)
     if findings:
         findings.sort(key=lambda f: (f["code"], f["message"]))
         raise DesignError("DESIGN_CHECK_FAILED", f"{len(findings)} pour check finding(s)", findings)
-    return {"pours": sorted(rows, key=lambda r: r["order"])}, smap
+    out = {"pours": sorted(rows, key=lambda r: r["order"])}
+    if moved:
+        out["pours_moved"] = moved  # only with a moved() block: IR and hash of other boards unchanged
+    return out, smap
 
 
 def _segment(x: int, y: int) -> dict[str, Any]:
@@ -217,6 +249,10 @@ def pours_document(ir: dict[str, Any]) -> dict[str, Any]:
                  "spec": {"name": r["name"], "layer_name": r["layer"], "boundary": [_segment(x, y) for x, y in r["boundary_nm"]],
                           "pour_settings": dict(r["pour_settings"]), "enabled": True, "locked": False}}
                 for r in ir["pours"]]
-    return {"schema": POUR_PLAN_SCHEMA, "status": "declared", "board": ir.get("board"), "polygons": polygons,
-            "polygon_manager": {"address": MANAGER_ADDRESS, "resource_type": "polygon-manager",
-                                "order": [p["address"] for p in polygons]}}
+    doc = {"schema": POUR_PLAN_SCHEMA, "status": "declared", "board": ir.get("board"), "polygons": polygons,
+           "polygon_manager": {"address": MANAGER_ADDRESS, "resource_type": "polygon-manager",
+                               "order": [p["address"] for p in polygons]}}
+    if ir.get("pours_moved"):
+        doc["moved"] = [{"from": pour_address(m["from"]), "to": pour_address(m["to"]), "from_name": m["from"],
+                         "to_name": m["to"]} for m in ir["pours_moved"]]
+    return doc
