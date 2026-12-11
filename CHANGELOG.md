@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `pcb.readouts.inspect` (H242/H243, RO-NET): read-only Altium readouts per net (routed length from
+  IPCB_Net2.RoutedLength64, signal length, signal delay, delay total, via count), per xSignal (IPCB_PinPair length,
+  routed / unrouted length, delay total) and per differential pair (member lengths, skew from the native values, H207).
+  Lengths as `*_nm` + `*_mm`, delays as `*_ps` (SDK seconds x 1e12, confirmed live: `delay_units.status` `confirmed`);
+  -1 from SignalLength/SignalDelay (no single pad-to-pad path) and failed reads are null with a `*_reason`, never 0.
 - Dialog incident records (BATCH-FIX20 F25a, schema 2.1.0): a TMessageForm's message text, read in process from the
   form's own non-button elements (title and button captions excluded), is reported as `dialog.native_text.message_text`,
   redacted like the title (paths and file names replaced) and bounded to 512 characters; other dialogs keep only the hash.

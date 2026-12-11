@@ -2915,6 +2915,12 @@ static int Run(string[] args)
                 catch (IOException error) { Console.WriteLine(new JsonObject { ["code"] = "ROLLBACK_FAILED", ["error"] = error.Message }.ToJsonString()); }
                 return 0;
             }
+            case "readouts-nets":
+            {
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(ReadoutsCore.Build(spec).ToJsonString());
+                return 0;
+            }
             case "cross-junctions-plan":
             {
                 var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();

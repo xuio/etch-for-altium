@@ -28,10 +28,12 @@ def _build(nets=(), xsignals=(), pairs=()):
     return run_json("readouts-nets", {"nets": list(nets), "xsignals": list(xsignals), "pairs": list(pairs)})
 
 
-def test_net_lengths_in_nm_and_mm_and_delays_in_ps_with_pending_units():
+def test_net_lengths_in_nm_and_mm_and_delays_in_ps_in_confirmed_seconds():
     out = _build([_net("CLK", routed=393_701, signal=400_000)])
     assert out["schema"] == "org.etch.pcb-readouts-inspect"
-    assert out["delay_units"]["status"] == "pending_live_check"
+    # READOUT-PROBE confirmed the SDK delays are seconds (x1e12 -> ps)
+    assert out["delay_units"]["status"] == "confirmed" and out["delay_units"]["native_unit"] == "s"
+    assert out["delay_units"]["scale_to_ps"] == 1e12 and "native_unit_assumed" not in out["delay_units"]
     row = out["nets"][0]
     # 393701 coord x 2.54 nm = 1000000.54 -> 1000001 nm
     assert row["routed_length_nm"] == 1_000_001 and row["routed_length_mm"] == 1.000001
@@ -70,6 +72,18 @@ def test_bad_native_delay_is_refused(value, reason):
     assert row["signal_delay_ps"] is None and reason in row["signal_delay_reason"]
 
 
+def test_minus_one_from_signal_length_and_delay_is_no_value_not_negative():
+    # READOUT-PROBE: AD26 returns -1 for nets without a single pad-to-pad path (branching nets with vias)
+    out = _build([_net("BR", signal=-1, delay=-1.0)])
+    row = out["nets"][0]
+    assert row["signal_length_nm"] is None and row["signal_length_reason"].startswith("altium-no-value")
+    assert row["signal_delay_ps"] is None and row["signal_delay_reason"].startswith("altium-no-value")
+    assert row["signal_delay_native"] == -1.0 and row["routed_length_nm"] == 2540 and row["delay_total_ps"] == 160.0
+    assert out["unavailable_fields"] == {"signal_delay": 1, "signal_length": 1}
+    # any other negative stays a plain "negative" refusal
+    assert "negative (-2)" in _build([_net("X", signal=-2)])["nets"][0]["signal_length_reason"]
+
+
 def test_xsignal_lengths_and_delay():
     xs = {"name": "U1-3_U2-5", "nets": ["CLK"], "length_coord": 500_000, "routed_length_coord": 0,
           "unrouted_length_coord": 500_000, "delay_total_native": 0.0}
@@ -101,17 +115,18 @@ def test_plugin_reads_each_native_value_in_its_own_try_catch():
                    "GetState_DelayTotal()", "GetState_UnroutedLength()"):
         assert getter in source, getter
     assert "(PCB.IPCB_Net2)" in source and "ReadoutsCore.Build" in source
+    assert "GetState_RoutedLength64()" in source  # net routed length from IPCB_Net2 (READOUT-PROBE: = IPCB_Net.RoutedLength)
     # every native read goes through the one Read helper that records <field>_error
     assert len(re.findall(r'Read\(raw, "[a-z_]+", ', source)) >= 9
     assert 'raw[field + "_error"]' in source
     assert "RefreshConnectivity" in source and "OpenReadOnly" in source
 
 
-def test_registered_read_only_with_units_pending_note():
+def test_registered_read_only_with_confirmed_units():
     catalog = (PLUGIN / "CapabilityCatalog.cs").read_text(encoding="utf-8")
     line = next(l for l in catalog.splitlines() if '"pcb.readouts.inspect"' in l)
-    assert '"available", false,' in line and "units pending live check" in line
+    assert '"available", false,' in line and "units confirmed live" in line and "pending" not in line
     assert '"pcb.readouts.inspect" => PcbReadoutActions.Inspect(client, parameters)' in (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
     actions = json.loads((ROOT / "generated/actions.json").read_text(encoding="utf-8"))
-    names = {a["name"] for a in (actions["actions"] if isinstance(actions, dict) else actions)}
+    names = {a["action"] for a in (actions["actions"] if isinstance(actions, dict) else actions)}
     assert "pcb.readouts.inspect" in names

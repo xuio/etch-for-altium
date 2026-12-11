@@ -5,7 +5,7 @@ namespace Etch.ProviderData;
 
 /// <summary>pcb.readouts.inspect (H242/H243), net section: turns the raw native reads the plugin took (Altium's own values,
 /// never an etch recomputation) into the reply rows. SDK-free so ProviderDataCli tests can drive it with fake nets.
-/// Raw input per value: <c>&lt;field&gt;_coord</c> (int64 Altium coordinate, 1 = 1/10000 mil = 2.54 nm),
+/// Raw input per value: <c>&lt;field&gt;_coord</c> (int64 Altium coordinate; routed length from IPCB_Net2.GetState_RoutedLength64, 1 = 1/10000 mil = 2.54 nm),
 /// <c>&lt;field&gt;_native</c> (float64 delay as the SDK returns it) or <c>&lt;field&gt;_count</c>, and on a failed read
 /// <c>&lt;field&gt;_error</c>. Every output value that is not available is null with a <c>&lt;field&gt;_reason</c>; there is no
 /// silent zero. Units per H170: lengths as *_nm (int) + *_mm, delays as *_ps.</summary>
@@ -14,11 +14,16 @@ public static class ReadoutsCore
     public const string Schema = "org.etch.pcb-readouts-inspect";
     public const string Version = "0.1.0";
 
-    /// <summary>Delay unit of IPCB_Net2.GetState_SignalDelay/GetState_DelayTotal and IPCB_PinPair.GetState_DelayTotal as
-    /// assumed until READOUT-PROBE's live read confirms it (the SDK declares float64 without a unit). The one place to change.</summary>
-    public const string DelayNativeUnitAssumed = "s";
+    /// <summary>Delay unit of IPCB_Net2.GetState_SignalDelay/GetState_DelayTotal and IPCB_PinPair.GetState_DelayTotal:
+    /// seconds, confirmed live by READOUT-PROBE (sodimm fixture: PinPair DelayTotal 4.960e-10 over 76.2815 mm = 6.50 ns/m,
+    /// inside BoardEx.GetSignalDelayPerMeter 5.76e-9..6.96e-9 s/m; Net2.DelayTotal = sum of GetSignalDelayForPrim).</summary>
+    public const string DelayNativeUnit = "s";
     public const double DelayScaleToPs = 1e12;
-    public const string DelayUnitsStatus = "pending_live_check";
+    public const string DelayUnitsStatus = "confirmed";
+
+    /// <summary>IPCB_Net2.GetState_SignalLength / GetState_SignalDelay return -1 when Altium has no single pad-to-pad
+    /// signal path (READOUT-PROBE: 37 of 229 sodimm nets, 36 of them with vias / branching).</summary>
+    public const string NoValueSentinel = "altium-no-value: AD26 returns -1 (no single pad-to-pad signal path, e.g. a branching net)";
 
     public const string ZeroWithTracks = "altium-zero-with-tracks: AD26 reports 0 although the net has tracks or arcs";
 
@@ -28,9 +33,9 @@ public static class ReadoutsCore
     public static JsonObject DelayUnits() => new()
     {
         ["status"] = DelayUnitsStatus,
-        ["native_unit_assumed"] = DelayNativeUnitAssumed,
+        ["native_unit"] = DelayNativeUnit,
         ["scale_to_ps"] = DelayScaleToPs,
-        ["note"] = "delay *_ps = native float64 x scale_to_ps; *_native is the raw SDK value; units pending live check"
+        ["note"] = "delay *_ps = native float64 (seconds) x scale_to_ps; *_native is the raw SDK value"
     };
 
     /// <summary>Builds the reply's net section from {nets, xsignals, pairs} raw rows.</summary>
@@ -160,7 +165,9 @@ public static class ReadoutsCore
         if (reason is null)
         {
             var coord = raw[field + "_coord"]!.GetValue<long>();
-            if (coord < 0)
+            if (coord == -1)
+                reason = NoValueSentinel;
+            else if (coord < 0)
                 reason = $"native value negative ({coord.ToString(CultureInfo.InvariantCulture)})";
             else if (coord == 0 && tracks > 0)
                 reason = ZeroWithTracks;
@@ -184,6 +191,8 @@ public static class ReadoutsCore
             native = Native(raw[field + "_native"]!);
             if (double.IsNaN(native.Value) || double.IsInfinity(native.Value))
                 reason = "native value not finite";
+            else if (native == -1)
+                reason = NoValueSentinel;
             else if (native < 0)
                 reason = "native value negative (" + native.Value.ToString("R", CultureInfo.InvariantCulture) + ")";
             else if (native == 0 && tracks > 0)

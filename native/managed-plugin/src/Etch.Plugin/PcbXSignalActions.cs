@@ -100,7 +100,7 @@ internal static class PcbXSignalActions
     static string Designator(PCB.IPCB_Component component) => PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? component.GetState_SourceDesignator() ?? "";
 
     /// <summary>Every component-owned pad keyed by "Designator-Pad" (case-insensitive).</summary>
-    static Dictionary<string, Pin> Pins(PCB.IPCB_Board board)
+    internal static Dictionary<string, Pin> Pins(PCB.IPCB_Board board)
     {
         var result = new Dictionary<string, Pin>(StringComparer.OrdinalIgnoreCase);
         foreach (var primitive in PcbTopologyActions.Objects(board).Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")))
@@ -117,7 +117,7 @@ internal static class PcbXSignalActions
         return result;
     }
 
-    static Existing[] Pairs(PCB.IPCB_Board board, Dictionary<string, Pin> pins)
+    internal static Existing[] Pairs(PCB.IPCB_Board board, Dictionary<string, Pin> pins)
     {
         var byId = pins.Values.Where(p => p.UniqueId.Length > 0).GroupBy(p => p.UniqueId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var manager = Manager(board);
