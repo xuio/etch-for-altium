@@ -56,6 +56,15 @@ which always share one version number.
   `design compile -o` takes a file, not a directory (CLI-REFERENCE "Usage notes").
 
 ### Added
+
+- Pour rows bind by fingerprint everywhere (POUR-WRITE1G/1H): `project_state.bind_polygons` (C# `ProjectStateCore.BindPolygons`)
+  binds each pulled pour to one state row, fingerprint first, then address; the overlay, `bind_pours(owned=<rows>)` and
+  `after_apply(..., before=)` use it, so a rerun after apply plans nothing, a dropped pour removes only its own row, a
+  board-side rename stays owned and an outline change updates the row fingerprint. `BridgeHost.owned` returns the rows
+  (address -> row); ProviderDataCli `project-state-after-apply` takes `--before-manifest/--before-objects`.
+- Pour adoption by source match (POUR-WRITE1D, H220): `etch board place --pours` makes every pour the source names owned on the next apply (an unchanged pour is a state-only `adopt`; summary `pours.adopt` / `pours.remove`); the CLI host reads the project state file on the host to know the owned pours; ownership never reads old `etch:` unique ids and the writer no longer stamps them on created polygons.
+- POUR-WRITE1E (Flag 3 ruling, H165/H166): after an apply a created or adopted pour binds its state row by fingerprint (net + layer + outline, pour order for equal ones; `fingerprint` on the row), never by a pulled name or a re-derived address. `project-state-after-apply` takes `--desired-manifest`/`--desired-objects`.
+- Pour ownership in the project state file (POUR-WRITE1C, H210 P2): `polygon` is a state-backed kind (row = address, name, last-applied hash; no marker), a deleted owned pour drops its row, and `bind_pours(owned=...)` removes an undeclared pour only when the state owns it.
 - Route DSL (SHOVE-PAIR-ML1): a diff pair whose members have several auto legs joined by vias is shoved as
   one unit, leg by leg with the gap kept; the vias stay. A leg pair that cannot move refuses the whole pair
   (`pair <name> leg <k>: ...; blocked by <label>`, the first obstacle on the push side). The pair's own vias
