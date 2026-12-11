@@ -191,6 +191,9 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch board place --rooms` on a board without rooms no longer rolls back with DESIGN_CONVERGENCE_FAILED: a
+  room etch creates no longer compares `native_rule_kind` (the host derives the confinement kind itself; a board
+  with no room has no donor to copy it from, so the desired row said null and the readback blocked every new room).
 - `etch board place --rooms` with several new rooms in one apply no longer fails with
   ROOM_PRIORITY_UNACHIEVABLE: the room edit model now writes creates in the native writer's order (deletes first,
   then rooms by ordinal address; each create lands at priority 1 and moves the others down) instead of the edit

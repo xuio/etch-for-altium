@@ -179,6 +179,33 @@ def test_multi_room_create_priorities_follow_the_native_create_order(existing):
     assert bind_rooms(data, declared)["status"] == "no-change"
 
 
+@pytest.mark.parametrize("existing", [0, 1])
+def test_created_rooms_converge_on_the_host_rule_kind(existing):
+    # BENCH1R-2E job b6be453d: 4 creates on a 0-room board had no donor room, so the desired native_rule_kind was null;
+    # the host read back its own confinement kind and the second plan blocked every new room (DESIGN_CONVERGENCE_FAILED).
+    from etch_for_altium.design_plan import _changes
+    host_kind = 22  # stand-in readback value; the host derives the kind at runtime
+    data = bundle()
+    if not existing:
+        data["rooms"] = []
+    names = ["MCU", "POWER", "R_U1", "TOP"]
+    data["components"] += [resource(f"pcb/component/{name.lower()}", "component", {"designator": f"X_{name}"}) for name in names]
+    declared = {"schema": "org.etch.pcb-room-plan", "status": "planned",
+                "rooms": [edit(name, "create", f"C_{name}", (index, 0, index + 1, 1)) for index, name in enumerate(names)],
+                "component_classes": [{"name": f"C_{name}", "action": "create", "members": [f"X_{name}"]} for name in names]}
+    apply_room_plan(data, bind_rooms(data, declared))
+    created = {mint("pcb/room/", name) for name in names}
+    for row in data["rooms"]:
+        if row["address"] not in created:
+            continue
+        observed = copy.deepcopy(row)
+        observed["altium"]["properties"].update(native_rule_kind=host_kind, native_unique_id="etch:" + row["address"],
+                                                native_storage={"rule": "stand-in"})
+        assert _changes(observed, row) == [], row["address"]
+    if existing:
+        assert data["rooms"][0]["altium"]["properties"]["native_rule_kind"] == 7
+
+
 @pytest.mark.parametrize("plan,message", [
     ({"schema": "other", "status": "planned"}, "not a pcb.room.plan"),
     ({"schema": "org.etch.pcb-room-plan", "status": "no-change"}, "nothing to apply"),

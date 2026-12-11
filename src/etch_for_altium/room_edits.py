@@ -140,7 +140,10 @@ def apply_room_plan(collections: dict[str, list[dict[str, Any]]], plan: dict[str
                            "properties": {"native_rule_kind": donor["altium"]["properties"].get("native_rule_kind") if donor else None,
                                           "native_unique_id": "", "scope_expression": scope, "native_storage": None,
                                           "component_placement": "observe-only"}},
-                "ignore_changes": ["/altium/properties/native_unique_id", "/altium/properties/native_storage"],
+                # The host derives the confinement rule kind itself (the writer never reads it) and a board without
+                # rooms has no donor to copy it from, so a minted room never compares it (BENCH1R-2E, ROOM-KIND1).
+                "ignore_changes": ["/altium/properties/native_unique_id", "/altium/properties/native_storage",
+                                   "/altium/properties/native_rule_kind"],
             }
             # Altium inserts a new confinement rule at priority 1 and moves every existing room down one place
             # (live, 2026-12-09); the desired bundle must say the same or the second plan is not empty.
