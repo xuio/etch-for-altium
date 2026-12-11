@@ -58,6 +58,21 @@ which always share one version number.
   Status Report.Txt whole: `Generated File[[Project Physical Documents].dwg]` was cut at the first `]`, so a DWG
   Altium wrote failed 422 `REPORTED_OUTPUT_MISSING`. The `schematic.export` docs now state that `output_medium` is
   required (400 `FIELD_REQUIRED` without it).
+- `schematic.sheet_plan.apply` adds a new sheet to an existing project: one SchDoc (template copy or Altium's native
+  new sheet) through `IProject.DM_AddSourceDocument` and a native project save, instead of a whole-project scaffold
+  that refused the non-empty project folder with DESTINATION_NOT_EMPTY (BATCH-FIX13 F13).
+- A new candidate sheet without `template_path` is Altium's native new SchDoc (as `project.scaffold` makes it); the
+  apply no longer fails TEMPLATE_REQUIRED at scaffold time (BATCH-FIX13 F11b).
+- `schematic.sheet_plan.plan` accepts `template_path` and checks the new sheet's source at plan time: a non-.SchDoc
+  template (e.g. AD26 .SchDot) is a TEMPLATE_INVALID blocker, a missing one TEMPLATE_NOT_FOUND; the reply's
+  `new_sheet` names the source and whether the sheet joins the existing project (BATCH-FIX13 F8).
+- AltiumEnumTests `lookup_cost_bounded` takes the fastest of 5 rounds, so a loaded host no longer fails the 200 ns
+  bound on one slow round (BATCH-FIX13 F9).
+- Parallel pytest workers run the PluginCoreTests build one at a time behind a file lock in its obj folder (no more
+  IOException on PluginCoreTests.runtimeconfig.json under xdist) (BATCH-FIX13 F12).
+- `schematic.sheet_plan.pull` returns the plan bound to the sheet it was pulled from (`bindings.prior_sheet_state` =
+  the sidecar `sheet_state_hash`; reply adds `prior_sheet_state` and `pulled_plan_sha256`), so pull -> plan is a
+  no-op plan instead of PLAN_STALE "prior_sheet_state=new but native/state already exists" (BATCH-FIX13B F15).
 - Placement dry-run (PLACE-TOL1): `bind_declared` and `apply_placement_moves` (`etch board place`) compared poses in
   exact nanometres while design.pcb.plan tolerates half a native unit, so Altium's 1 nm readback rounding (declared
   24229999 nm, read 24230000) showed a phantom move. Both now use the planner's `design_plan.HALF_NATIVE_UNIT_NM` per

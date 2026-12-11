@@ -2657,7 +2657,7 @@
       },
       {
         "action": "schematic.sheet_plan.pull",
-        "description": "Verify managed native object identities and reproduce the applied sheet plan including byte-exact meta.",
+        "description": "Verify managed native object identities and reproduce the applied sheet plan (byte-exact meta), bound to the current sheet state so a re-plan is a no-op.",
         "family": "schematic",
         "maturity": "available",
         "mutating": false
