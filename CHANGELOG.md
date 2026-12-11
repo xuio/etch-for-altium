@@ -158,6 +158,16 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch pull <local .SchLib>` now writes the library publication record the spec promises:
+  `<library folder>/published/library-hashes.json` (`{host library path: {bundle_content_hash, native_sha256,
+  published_utc}}`, other entries kept; complete exports only). Pass it to `etch sheets --library-hashes` with the
+  same local SchLib as `--library`; no hand-written record needed. The background (`--background`) pull path does
+  not write it.
+- `etch sheets` (and `etch reuse apply`, `etch project complete` templates) refuse a relative local path that does
+  not exist on this machine before anything is sent (`PATH_NOT_FOUND`, hint: use an absolute path), instead of
+  letting the host resolve it against `C:\WINDOWS` and fail with `PATH_NOT_ALLOWED`. A plain template name
+  (`blank.SchDoc`) still goes to the host template root. ECAD-IR.md lists the inputs and the offline
+  `validate-sheet-plan` book check.
 - Offline mask sliver (SITE-1A14): with no mask facts in the context (default expansion assumed), a via whose
   default openings merge with a pad's is no longer taken as sliver-free: the web is also judged at zero expansion
   (par7 Bench1 USB_D_P via vs U3 pad: offline 0.1728 mm, native 0.173). The fanout sliver move no longer slides a

@@ -1853,7 +1853,12 @@ def round_library_pads(bridge: ManagedBridge, stager: etch_daily.Stager, library
 
 # --------------------------------------------------------------------------- generated sheets (sch-layout books)
 
-def _stage_input(stager: etch_daily.Stager, value: str) -> str:
+def _stage_input(stager: etch_daily.Stager, value: str, *, template_name: bool = False) -> str:
+    # A relative or POSIX path that does not exist here is refused, never sent: the host would resolve it against its
+    # own working folder (C:\WINDOWS) and refuse it with PATH_NOT_ALLOWED. A template may be a plain file name
+    # (blank.SchDoc), which the host resolves under etch's template root (docs/MANAGED-API.md, sheet book rules).
+    if not (template_name and value and "/" not in value and "\\" not in value and not Path(value).exists()):
+        etch_daily.require_input_path(value)
     if etch_daily.is_local_file(value):
         local = Path(value).expanduser().resolve()
         native = etch_daily.slot_path(stager.settings, local)
@@ -1879,7 +1884,7 @@ def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, proje
     receipts = f"{directory.rsplit(chr(92), 1)[0]}\\.etch-sheets\\{native_project.rsplit(chr(92), 1)[-1].rsplit('.', 1)[0]}"
     params = {"plan_path": native_book, "target_path": target_path, "project_path": native_project,
               "library_path": _stage_input(stager, library), "library_hashes_path": _stage_input(stager, library_hashes),
-              "template_path": _stage_input(stager, template),
+              "template_path": _stage_input(stager, template, template_name=True),
               "plan_artifact_path": f"{receipts}\\{stem}.native-plan.json"}
     planned = bridge.call("schematic.sheet_book.plan", params)
     planned = planned.get("result", planned)
@@ -2432,7 +2437,7 @@ def project_complete(bridge: ManagedBridge, stager: etch_daily.Stager, board_fil
             # No template: Altium creates the PcbDoc itself (pcb.initialize without template_path).
             init = {"output_path": pcb_native, "vertices_nm": _outline_nm(pcb)}
             if template:
-                init["template_path"] = _stage_input(stager, template)
+                init["template_path"] = _stage_input(stager, template, template_name=True)
             bridge.call("pcb.initialize", init)
             steps.append(f"initialized {pcb['file']} ({len(pcb.get('outline') or pcb.get('outline_mm'))}-vertex outline"
                          + ("" if template else ", Altium new document") + ")")
