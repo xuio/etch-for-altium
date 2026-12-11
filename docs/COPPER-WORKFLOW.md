@@ -189,6 +189,10 @@ the via-sites reply for vias). A context saved as an `etch job` envelope (`insta
 | `DanglingVia` | via touching no copper of its net | yes |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
 
+Rows are one per (class, rule, object pair). An arc is measured as chords of at most 100 nm sagitta under one label
+(`NET:arc#k`); the chord rows of one pair merge into one row that keeps the worst (smallest) `measured_mm` and its
+`at_mm` and carries `samples` (how many chord rows merged; absent when only one). Counts and `blocking` count merged rows.
+
 `--pad-pairs` adds pad-to-pad clearance (placement, off by default); pad/pad mask slivers are always checked. Context
 obstacle rows are bounding boxes: an obstacle pad takes the row's `shape`, else the shape of a same-size pad of the same
 footprint, else round for a square no-net drilled pad (an NPTH hole); two obstacle rows with one name (`X1.NP`) become
@@ -275,3 +279,24 @@ is row N of the check reply (`rows` of an `--out` file, else `top`). Each crop r
 a missing rasterizer leaves `png: null` and a note. Errors: `COPPER_PREVIEW_INPUT_INVALID`,
 `COPPER_PREVIEW_INPUT_NOT_FOUND`, `COPPER_PREVIEW_NET_UNKNOWN`, `COPPER_PREVIEW_LAYER_UNKNOWN`,
 `COPPER_PREVIEW_REGION_INVALID`.
+
+### Copper diff (`--diff`)
+
+`etch copper preview --diff BEFORE AFTER --context CTX_JSON --out DIR [--html] [--max-move 2mm]` (MCP twin
+`etch_copper_preview` with `diff: [BEFORE, AFTER]`, `html`, `max_move`; no Altium) draws two copper states per layer
+in the same calibrated mm frame. BEFORE is copper JSON (pulled or desired) or a routing context (= no copper);
+AFTER is copper JSON or an `etch plan-copper` plan, applied to BEFORE (unresolved drift ops are drawn as their
+revert, with a note). Both sides pass the pull normalizer, so split pieces and reversed endpoints compare equal.
+Every object gets one class:
+
+- `unchanged`: identical (drawn dimmed);
+- `moved` (amber): same net, kind, layer and width, shifted by at most `--max-move` (default `2mm`); the row
+  carries `displacement_mm`, so a pure move is never reported as added + removed (arcs compare centre and ends);
+- `changed` (amber): same net and kind within `--max-move`, other width, layer or via span;
+- `added` (green) and `removed` (red, BEFORE drawn as a ghost).
+
+`DIR/diff-<Layer>.svg` (+ PNG) per layer and `DIR/diff.json` (`counts`, all `rows`); the reply holds `counts`, a
+`summary` line and the first 50 `changes` (`changes_total` gives the full number). `--html` writes
+`DIR/diff.html`, one self-contained owner page: the summary line, one inline SVG per layer and a table of changed
+objects (class, net, layer, kind, length before/after/delta in mm, displacement). A member-less pull
+fails `COPPER_PULL_SUMMARY_ONLY` (pull again with `--members`).

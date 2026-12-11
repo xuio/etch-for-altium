@@ -23,6 +23,11 @@ which always share one version number.
 - `etch pcb place-audit SOURCE` (PLACE-AUDIT1A): advisory decoupling-cap audit (served IC pin, edge distance, side,
   ground-via distance, smallest value nearest) and passive-size audit (R/C/L above `placement.passive_size.default`
   without a `size_reason`); new drawing-profile section `placement` (docs/DRAWING-PROFILE.md); exit 0 with findings.
+- `etch copper preview --diff BEFORE AFTER` (VIEW-1B): per-layer diff render of two copper states (BEFORE copper or
+  a routing context, AFTER copper or a copper plan): unchanged dimmed, added green, removed red, moved/changed amber;
+  a pure move (same net/kind/layer/width within `--max-move`, default 2mm) is `moved` with its max displacement in
+  mm, not added + removed. `--html` writes one self-contained owner page (inline SVG per layer, table of changed
+  objects with length delta). MCP twin: `etch_copper_preview` `diff`/`html`/`max_move`.
 - `etch copper preview` / `etch_copper_preview` (VIEW-1A): offline SVG (`data-id`/`data-net` per primitive)
   and 1024 px PNG crops (`--region` with units, `--focus-net`, `--focus-violations`) of the copper JSON that
   `etch copper check` reads, in Altium colours with an mm grid, pad names and violation markers numbered as the
@@ -91,6 +96,11 @@ which always share one version number.
   `component_follow_ops` row per footprint copper resource that moves with it. Locked components, non-placement
   edits and ambiguous designators are refused with named codes (`PATCH_COMPONENT_LOCKED`,
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
+
+### Changed
+- `etch copper check` (COPPER-ARCROWS): one row per (class, rule, object pair) instead of one per arc chord sample.
+  A merged row keeps the worst gap and its location and adds `samples`; counts and `blocking` count merged rows
+  (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
 - The full MCP profile is now about 16.5k tokens (was documented as 14.7k; `etch_copper_preview` grew it). The
