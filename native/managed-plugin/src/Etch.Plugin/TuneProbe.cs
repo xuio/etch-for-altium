@@ -350,6 +350,8 @@ internal static class TuneProbe
                             else if (!parameters.TryGetProperty("hook_calc", out var hcl) || hcl.GetBoolean())
                                 Native("CalculateAccordion", TuneHook.SlotCalculateAccordion);
                             Step("Hook.Fields.afterCalculate", () => TuneHook.Fields(hookRoute));
+                            // TUNE-HOOK11: the primitives CalculateAccordion exported from the path (+0x180 -> +0x148): type, endpoints, on board.
+                            if (acc2 is not null) Step("Hook.PrimList.afterCalculate", () => PrimRows(acc2));
                             Step("Hook.NetState.afterUpdate", () => NetState(context.Board, netName));
                             if (hookCommit)
                             {
@@ -357,6 +359,7 @@ internal static class TuneProbe
                                 Hook("CommitTracksChange", TuneHook.SlotCommitTracksChange);
                             }
                             Step("Hook.NetState.afterCommit", () => NetState(context.Board, netName));
+                            if (acc2 is not null) Step("Hook.PrimList.afterCommit", () => PrimRows(acc2));
                             if (acc2 is not null)
                                 Step("Hook.Properties", () => new { valid = acc2.GetState_Valid(), length = acc2.GetState_AccordionLength(), prims = acc2.PrimListCount(), amplitude = acc.GetState_MaxAmplitude(), gap = acc.GetState_Gap(), estimate = acc.GetState_EstimateLength(), acclist = sl?.AccordionListCount() });
                             if (!stop && acc2 is not null && parameters.TryGetProperty("hook_edit", out var he) && he.GetBoolean())
@@ -557,6 +560,20 @@ internal static class TuneProbe
     }
 
     static string? NetName(PCB.IPCB_Primitive value) => ((RT_PCB.IPCB_Primitive)(object)value).GetState_Net()?.GetState_Name();
+
+    static object PrimRows(PCBInterfaces.IPCB_Accordion2 acc2) => new
+    {
+        count = acc2.PrimListCount(),
+        rows = Enumerable.Range(0, Math.Min(acc2.PrimListCount(), 12)).Select(i =>
+        {
+            var p = acc2.PrimListAt(i);
+            if (p is null) return (object)"null";
+            var row = new Dictionary<string, object?> { ["kind"] = p.GetState_ObjectIDString(), ["in_board"] = p.GetState_InBoard(), ["union"] = p.GetState_UnionIndex() };
+            if ((object)p is PCB.IPCB_Track t) { row["x1"] = t.GetState_X1(); row["y1"] = t.GetState_Y1(); row["x2"] = t.GetState_X2(); row["y2"] = t.GetState_Y2(); row["len_nm"] = NativeUnits.CoordToNanometers((int)Math.Round(Math.Sqrt(Math.Pow(t.GetState_X2() - t.GetState_X1(), 2.0) + Math.Pow(t.GetState_Y2() - t.GetState_Y1(), 2.0)))); }
+            else if ((object)p is PCB.IPCB_Arc a) { row["r"] = a.GetState_Radius(); row["a0"] = a.GetState_StartAngle(); row["a1"] = a.GetState_EndAngle(); }
+            return row;
+        }).ToArray(),
+    };
 
     internal sealed record State(int Tracks, int Arcs, long LengthNm, int[] UnionIndexes, long? AltiumRoutedNm);
 
