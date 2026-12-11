@@ -73,6 +73,7 @@ internal static class DocumentCompareActions
         // after Settle. Projects this action loads are closed here, unsaved and before Settle, through the API (no prompt
         // can appear); projects registered before the action are never closed or saved by this code.
         var openedByAction = ProjectFileGuard.OpenedByAction([firstProjectPath, secondProjectPath], RegisteredProjects());
+        StepBegin();
         var closedProjects = new List<string>();
         var releasedDocuments = new List<string>();
         var closeFailures = new List<object>();
@@ -80,7 +81,9 @@ internal static class DocumentCompareActions
         try
         {
         AutomationModule.LeaseDocumentPaths([firstPath, secondPath]);
+        Step("resolve_a");
         var projectA = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = firstProjectPath }, JsonOptions.Default));
+        Step("resolve_b");
         var projectB = string.Equals(firstProjectPath, secondProjectPath, StringComparison.OrdinalIgnoreCase)
             ? projectA
             : WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = secondProjectPath }, JsonOptions.Default));
@@ -93,12 +96,16 @@ internal static class DocumentCompareActions
                 new { first_project_path = firstProjectPath, second_project_path = secondProjectPath, first_path = firstPath, second_path = secondPath });
         // Every logical document of both projects, hashed before anything compiles.
         guard.Guard(LogicalPaths(projectA).Concat(LogicalPaths(projectB)));
+        Step("sources_a");
         using (var loadedA = new PcbEcoActions.SchematicSourcesLoaded(client, projectA))
-        using (var loadedB = ReferenceEquals(projectA, projectB) ? null : new PcbEcoActions.SchematicSourcesLoaded(client, projectB))
+        using (var loadedB = StepThen("sources_b", () => ReferenceEquals(projectA, projectB) ? null : new PcbEcoActions.SchematicSourcesLoaded(client, projectB)))
         {
+            Step("compile_a");
             Compile(projectA, "first_project_path");
+            Step("compile_b");
             if (!ReferenceEquals(projectA, projectB))
                 Compile(projectB, "second_project_path");
+            Step("compile_done");
             var documentA = Document(projectA, firstPath, "first_path");
             var documentB = Document(projectB, secondPath, "second_path");
             IDifferenceService service = DifferenceServiceFactory.DifferenceService;
@@ -106,6 +113,7 @@ internal static class DocumentCompareActions
             Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
             if (File.Exists(reportPath))
                 File.Delete(reportPath);
+            Step("do_compare");
             var timer = System.Diagnostics.Stopwatch.StartNew();
             // Physical: null projects select Prepare_DocumentToDocument (the documents themselves are
             // compared); with projects Altium replaces both documents by the flattened project netlists.
@@ -113,6 +121,7 @@ internal static class DocumentCompareActions
             var returned = new ProjectHelper().DoCompare((RT_Workspace.IDocument)documentA, (RT_Workspace.IDocument)documentB,
                 physical ? null : (RT_Workspace.IProject)projectA, physical ? null : (RT_Workspace.IProject)projectB, compareMode, reportPath, string.Empty, differences);
             var compareMs = timer.Elapsed.TotalMilliseconds;
+            Step("compare_returned");
             var items = PcbEcoActions.Describe(differences, service);
             var records = JsonSerializer.SerializeToElement(items, JsonOptions.Default).EnumerateArray().ToArray();
             // The verdict comes only from the differences; the raw return value is not a compare result.
@@ -163,6 +172,7 @@ internal static class DocumentCompareActions
         }
         finally
         {
+            Step("sources_released");
             // Runs on failure paths too: a failed compile must not leave rewritten side files behind. Close first:
             // closing a project may write its side files, which Settle then restores.
             foreach (var path in openedByAction)
@@ -180,7 +190,9 @@ internal static class DocumentCompareActions
                     closeFailures.Add(new { project_path = path, code = (error as ApiException)?.Code ?? error.GetType().Name });
                 }
             }
+            Step("settle");
             settled = guard.Settle();
+            Step("settled");
         }
         if (!settled.Clean)
             throw new ApiException(500, "COMPARE_MUTATED_FILE", "Compare-only document comparison changed project file bytes.",
@@ -197,6 +209,33 @@ internal static class DocumentCompareActions
             ["document_paths"] = JsonSerializer.SerializeToNode(releasedDocuments.Concat(closedProjects).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray(), JsonOptions.Default)
         };
         return reply;
+    }
+
+    // RECOVER1E: per-step markers (UTC, millisecond), appended and flushed as each step STARTS, so a step that blocks
+    // on a modal is still visible when the reply is null. One file per job: <instance root>/step-markers/compare.log,
+    // rewritten at the start of every comparison. Marker failures never fail the comparison.
+    private static string MarkerPath => Path.Combine(ServerConfig.Root, "step-markers", "compare.log");
+
+    private static void StepBegin()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(MarkerPath)!);
+            File.WriteAllText(MarkerPath, $"{DateTime.UtcNow:HH:mm:ss.fff} begin\n");
+        }
+        catch (Exception) { }
+    }
+
+    private static void Step(string name)
+    {
+        try { File.AppendAllText(MarkerPath, $"{DateTime.UtcNow:HH:mm:ss.fff} {name}\n"); }
+        catch (Exception) { }
+    }
+
+    private static T StepThen<T>(string name, Func<T> value)
+    {
+        Step(name);
+        return value();
     }
 
     private static IEnumerable<string> RegisteredProjects()
@@ -217,9 +256,11 @@ internal static class DocumentCompareActions
             .FirstOrDefault(value => value is not null && string.Equals(value.DM_ProjectFullPath(), projectPath, StringComparison.OrdinalIgnoreCase));
         if (project is null)
             return null;
+        Step("set_modified " + Path.GetFileName(Path.GetDirectoryName(projectPath)));
         foreach (var path in LogicalPaths(project).Append(projectPath))
             if (IClientHelper.GetDocumentByPath(client, path) is { } open && open.GetModified())
                 open.SetModified(false);
+        Step("close_project " + Path.GetFileName(Path.GetDirectoryName(projectPath)));
         var closed = JsonSerializer.SerializeToNode(WorkspaceActions.CloseProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)), JsonOptions.Default);
         return (closed?["resource_actuals"]?["document_paths"] as JsonArray)?.Select(value => value?.GetValue<string>()).Where(value => !string.IsNullOrEmpty(value)).Select(value => value!).ToArray() ?? [];
     }
