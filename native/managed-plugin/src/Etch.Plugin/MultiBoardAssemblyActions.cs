@@ -74,7 +74,7 @@ internal static partial class MultiBoardAssemblyActions
             PcbPreSave.Clear(context.ClientDocument);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(context.ClientDocument.DoSafeFileSave("")) || context.ClientDocument.GetModified())
                 throw new ApiException(422, "MBADOC_SAVE_REJECTED", "MultiBoardAssembly document-owned FileSave rejected the initialized MbaDoc.");
-            IClientHelper.CloseDocument(client, context.ClientDocument);
+            ForegroundLease.CloseDocument(client, context.ClientDocument);
             active = null;
             client.StopServer("MultiBoardAssembly", true);
             var reopened = Open(client, path);
@@ -90,7 +90,7 @@ internal static partial class MultiBoardAssemblyActions
                     expected = expectedParts,
                     actual = count
                 });
-            IClientHelper.CloseDocument(client, reopened.ClientDocument);
+            ForegroundLease.CloseDocument(client, reopened.ClientDocument);
             active = null;
             client.StopServer("MultiBoardAssembly", true);
             return new
@@ -112,7 +112,7 @@ internal static partial class MultiBoardAssemblyActions
             try
             {
                 if (active is not null)
-                    IClientHelper.CloseDocument(client, active.Value.ClientDocument);
+                    ForegroundLease.CloseDocument(client, active.Value.ClientDocument);
                 client.StopServer("MultiBoardAssembly", true);
                 if (File.Exists(path))
                     File.Delete(path);
@@ -677,7 +677,7 @@ internal static partial class MultiBoardAssemblyActions
             if (faultAfter == "save")
                 throw new ApiException(422, "MBA_FORCED_FAULT", "Deliberate fault after the native MbaDoc save.", new { fault_after = faultAfter, saved_sha256 = Hash(path) });
             phase = "reload";
-            IClientHelper.CloseDocument(client, context.ClientDocument);
+            ForegroundLease.CloseDocument(client, context.ClientDocument);
             active = null;
             client.StopServer("MultiBoardAssembly", true);
             var reopened = Open(client, path);
@@ -736,7 +736,7 @@ internal static partial class MultiBoardAssemblyActions
             try
             {
                 if (active is not null)
-                    IClientHelper.CloseDocument(client, active.Value.ClientDocument);
+                    ForegroundLease.CloseDocument(client, active.Value.ClientDocument);
                 client.StopServer("MultiBoardAssembly", true);
                 File.Copy(backup, path, true);
                 if (Hash(path) != input)
@@ -755,7 +755,7 @@ internal static partial class MultiBoardAssemblyActions
                     }
                     finally
                     {
-                        IClientHelper.CloseDocument(client, restored.ClientDocument);
+                        ForegroundLease.CloseDocument(client, restored.ClientDocument);
                         client.StopServer("MultiBoardAssembly", true);
                     }
                     if (coldAfter != coldBefore)

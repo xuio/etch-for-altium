@@ -476,7 +476,7 @@ internal static class PcbExchangeActions
             var doc = IClientHelper.GetDocumentByPath(client, path);
             if (doc is null)
                 return;
-            IClientHelper.CloseDocument(client, doc);
+            ForegroundLease.CloseDocument(client, doc);
             Thread.Sleep(50);
         }
         throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);

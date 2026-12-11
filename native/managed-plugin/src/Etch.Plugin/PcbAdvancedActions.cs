@@ -55,8 +55,14 @@ internal static class PcbAdvancedActions
             document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
             if (document.GetModified())
                 throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
-            ForegroundLease.ShowDocument(client, document);
-            document.Focus();
+            // BATCH-FIX23 (a), F22: open like pcb.copper.apply (no view). Only gloss runs on the current view;
+            // reset-error-markers shows the document itself (PcbActions.ResetErrorMarkers). A view built in this
+            // pass and closed by the save/reopen in the same pass faulted ADVPCB (BATCH-FIX18D).
+            if (operation == "gloss-selected")
+            {
+                ForegroundLease.ShowDocument(client, document);
+                document.Focus();
+            }
         }
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
@@ -662,7 +668,7 @@ internal static class PcbAdvancedActions
             var document = IClientHelper.GetDocumentByPath(client, path);
             if (document is null)
                 return;
-            IClientHelper.CloseDocument(client, document);
+            ForegroundLease.CloseDocument(client, document);
             Thread.Sleep(50);
         }
         throw new ApiException(422, "PCBDOC_CLOSE_FAILED", path);

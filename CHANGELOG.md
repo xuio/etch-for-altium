@@ -62,6 +62,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- PCB-family documents shown in a job (BATCH-FIX23, F22/F28): `pcb.maintenance.run` no longer shows the PcbDoc
+  for repour-all, reanalyze-nets or reset-error-markers (only gloss runs on the current view; the marker reset shows
+  it itself). A PcbDoc, MbaDoc or PcbLib shown in a job is now followed by an idle pump, and every close of such a
+  document in the same job (including the lifecycle finish) pumps until idle first and retries the close once.
+  Before, a view built and closed in one main-thread pass could fault ADVPCB on the save/reopen close.
 - ECO report side file (BATCH-FIX24 F32): the `pcb.eco.preview` and `pcb.eco.describe` catalog text now states that
   both write Altium's comparator report to `report_path` (default `<work root>\_eco-reports\<pcb>-<id>.txt`) and
   return that path as `report_path`.

@@ -1696,7 +1696,7 @@ internal static class IpcFootprintActions
             if (document is not null)
             {
                 document.SetModified(false);
-                IClientHelper.CloseDocument(client, document);
+                ForegroundLease.CloseDocument(client, document);
             }
         }
         if (!require3dModel)
@@ -1730,7 +1730,7 @@ internal static class IpcFootprintActions
         document.SetModified(true);
         PcbPreSave.Clear(document);
         { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
-        IClientHelper.CloseDocument(client, document);
+        ForegroundLease.CloseDocument(client, document);
     }
 
     private static void ReplaceWithoutBodies(PCB.IPCB_ServerInterface server, PCB.IPCB_Library library, PCB.IPCB_LibComponent source)
@@ -2307,7 +2307,7 @@ internal static class IpcFootprintActions
                     if (document is null)
                         continue;
                     document.SetModified(false);
-                    IClientHelper.CloseDocument(client, document);
+                    ForegroundLease.CloseDocument(client, document);
                 }
                 return true;
             });

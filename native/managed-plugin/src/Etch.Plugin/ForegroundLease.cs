@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using DXP;
 
@@ -15,12 +18,89 @@ internal static class ForegroundLease
     private const string MutexName = "Local\\Etch.Foreground";
     private static readonly TimeSpan MaximumWait = TimeSpan.FromSeconds(120);
     private static Mutex? _held;
+    private static readonly string[] PcbFamilyExtensions = [".PcbDoc", ".MbaDoc", ".PcbLib"];
+    private static readonly TimeSpan MaximumPump = TimeSpan.FromMilliseconds(500);
+    private static readonly HashSet<string> _shownPcbFamily = new(StringComparer.OrdinalIgnoreCase);
+    private const uint QsAllInput = 0x04FF;
+    [DllImport("user32.dll")] private static extern uint GetQueueStatus(uint flags);
 
     internal static void ShowDocument(IClient client, IServerDocument document)
     {
         using var profSpan = Prof.Span("document.show");
         Acquire();
         IClientHelper.ShowDocument(client, document);
+        var path = PathOf(document);
+        if (!IsPcbFamily(path))
+            return;
+        _shownPcbFamily.Add(path!);
+        PumpUntilIdle();   // BATCH-FIX23 (b): let the new PCB-family view settle before native work
+    }
+
+    /// <summary>
+    /// BATCH-FIX23 (b)/(c), F22/F28: ADVPCB faults when a PCB-family document (PcbDoc, MbaDoc, PcbLib) that was
+    /// shown in this job is closed in the same main-thread pass, before Altium had an idle turn (BATCH-FIX18D).
+    /// Every close in a job that may have shown such a document goes through here: a document this job showed is
+    /// closed only after the message loop is pumped until idle, and the close is retried once (after another pump)
+    /// when the first attempt throws and the document is still open. Any other document closes directly.
+    /// </summary>
+    internal static void CloseDocument(IClient client, IServerDocument document)
+    {
+        var path = PathOf(document);
+        if (path is null || !_shownPcbFamily.Contains(path))
+        {
+            IClientHelper.CloseDocument(client, document);
+            return;
+        }
+        using var profSpan = Prof.Span("document.close_shown");
+        PumpUntilIdle();
+        try
+        {
+            IClientHelper.CloseDocument(client, document);
+        }
+        catch (Exception)
+        {
+            PumpUntilIdle();
+            var still = IClientHelper.GetDocumentByPath(client, path);
+            if (still is not null)
+                IClientHelper.CloseDocument(client, still);   // the one retry; a second failure propagates
+        }
+        if (IClientHelper.GetDocumentByPath(client, path) is null)
+            _shownPcbFamily.Remove(path);
+    }
+
+    /// <summary>True when this job showed the PCB-family document at <paramref name="path"/> and it is still open.</summary>
+    internal static bool ShownThisJob(string? path) => path is not null && _shownPcbFamily.Contains(path);
+
+    internal static bool IsPcbFamily(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+        var extension = Path.GetExtension(path);
+        foreach (var family in PcbFamilyExtensions)
+            if (string.Equals(extension, family, StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
+    /// <summary>Pump the message loop until it is idle: stop after two consecutive turns with no queued input or
+    /// messages (GetQueueStatus), at most <see cref="MaximumPump"/>.</summary>
+    internal static void PumpUntilIdle()
+    {
+        using var profSpan = Prof.Span("document.pump_idle");
+        var until = DateTime.UtcNow + MaximumPump;
+        var quiet = 0;
+        while (quiet < 2 && DateTime.UtcNow < until)
+        {
+            System.Windows.Forms.Application.DoEvents();
+            quiet = (GetQueueStatus(QsAllInput) >> 16) == 0 ? quiet + 1 : 0;
+            Thread.Sleep(10);
+        }
+    }
+
+    private static string? PathOf(IServerDocument document)
+    {
+        try { return document.GetFileName(); }
+        catch (Exception) { return null; }
     }
 
     /// <summary>Take the lease for the rest of the current job (no-op when already held).</summary>
@@ -43,6 +123,7 @@ internal static class ForegroundLease
     /// <summary>End of job: called on the job's thread by the worker entry.</summary>
     internal static void Release()
     {
+        _shownPcbFamily.Clear();
         var mutex = _held;
         _held = null;
         if (mutex is null)
