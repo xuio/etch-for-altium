@@ -88,7 +88,7 @@ def test_qfp_side_half_mm_pitch_one_side_only():
 
 
 def test_refused_site_names_pin_and_rule():
-    blocker = ["R9.1", "OTHER", -4.75, 1.905, "Top Layer", 0.6, 0.6, 0, "rect"]  # 0.121 mm from U1.1's via
+    blocker = ["R9.1", "OTHER", -4.9532, 1.905, "Top Layer", 0.6, 0.6, 0, "rect"]  # 0.121 mm from U1.1's via
     c = soic8([blocker])
     reply = copper_fanout.plan([c], "U1")
     assert not reply["ok"]
@@ -145,3 +145,57 @@ def test_cli_and_mcp_twin_share_reply_and_exit(tmp_path, capsys):
     assert refused.get("isError") and refused["value"]["error"]["code"] == "FANOUT_PART_UNKNOWN"
     assert etch_cli.main(["copper", "fanout", str(ok), "--part", "U9"]) == 2
     assert "FANOUT_PART_UNKNOWN" in "".join(capsys.readouterr())
+
+
+def _edge_dist(pad_row, via_mm):
+    """Distance (mm) from a pad's rectangle edge to a via centre (0 inside)."""
+    _, _, x, y, _, sx, sy, _, _ = pad_row
+    dx = max(abs(via_mm[0] - x) - sx / 2, 0.0); dy = max(abs(via_mm[1] - y) - sy / 2, 0.0)
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def _assert_rows_near_pads(reply, c, side):
+    pads = {r[0]: r for r in c["pads"]["rows"]}
+    d = copper_check.DEFAULTS_NM
+    gap = max(reply["rules_mm"]["clearance"], (d["mask_sliver"] + 2 * d["mask_expansion"]) / copper_fanout.NM)
+    sites = [s for s in reply["sites"] if s["side"] == side]
+    assert sites and reply["patterns"][side] == "alternate"
+    for s in sites:  # via rows within two via pitches (via diameter + clearance or mask sliver) of the pad edge
+        assert _edge_dist(pads[s["pin"]], s["via_mm"]) <= 2 * (s["via_size_mm"][0] + gap) + 1e-6, s
+    assert recheck(reply, c) == []
+
+
+def test_alternate_rows_hug_a_08mm_connector_row():
+    """X1-like: two columns of 9 pads at 0.8 mm pitch; vias must not spread over millimetres (SITE-1A3 flag 1)."""
+    rows = []
+    for i in range(9):
+        y = i * 0.8
+        rows.append([f"X1.{i + 1}", f"A{i}", -2.0, y, "Top Layer", 1.2, 0.45, 0, "rect"])
+        rows.append([f"X1.{i + 10}", f"B{i}", 2.0, y, "Top Layer", 1.2, 0.45, 0, "rect"])
+    c = ctx(rows)
+    reply = copper_fanout.plan([c], "X1", sides=["E"], pattern="alternate")
+    _assert_rows_near_pads(reply, c, "E")
+    assert len({round(s["via_mm"][0], 3) for s in reply["sites"]}) == 2  # two staggered rows
+
+
+def test_alternate_rows_hug_a_qfn_side():
+    c = qfn(n=10, ep=False)
+    mm = copper_fanout.NM
+    reply = copper_fanout.plan([c], "U2", sides=["N"], via_diameter=int(0.4 * mm), via_hole=int(0.2 * mm),
+                               clearance=int(0.1 * mm), width=int(0.15 * mm))
+    _assert_rows_near_pads(reply, c, "N")
+    assert len(reply["sites"]) == 10
+
+
+def test_check_via_in_pad_ok_keeps_ep_array_rows_non_blocking(tmp_path):
+    """`etch copper check --via-in-pad-ok <EP>`: the EP array's ViasUnderSMD rows stay in the reply as
+    non-blocking (`non_blocking`), never counted in `blocking`; without the key they block."""
+    c = qfn()
+    reply = copper_fanout.plan([c], "U2", sides=["EP"])
+    bundle, cpath = tmp_path / "fo.json", tmp_path / "ctx.json"
+    bundle.write_text(json.dumps({"resources": reply["resources"]})); cpath.write_text(json.dumps(c))
+    ok = copper_check.check_files([str(bundle)], [str(cpath)], via_in_pad_ok=reply["ep"])
+    assert ok["non_blocking"].get("ViasUnderSMD") == 4
+    assert all(not r.get("blocking", True) for r in ok["top"] if r["class"] == "ViasUnderSMD")
+    bad = copper_check.check_files([str(bundle)], [str(cpath)])
+    assert bad["counts"].get("ViasUnderSMD") == 4 and bad["blocking"] >= 4

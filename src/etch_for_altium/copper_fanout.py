@@ -187,13 +187,19 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
         labels.sort(key=lambda k: along(pads[k]))
         size0 = via_size(pads[labels[0]]["net"], labels[0])
         width0 = lengths.get("width") or width_rules.get(pads[labels[0]]["net"]) or DEFAULT_WIDTH_NM
-        chosen = pattern if pattern != "auto" else ("alternate" if pitch < size0[0] + gap else "dogbone")
+        sep = max(gap, lengths.get("mask_sliver") or copper_check.DEFAULTS_NM["mask_sliver"])  # via-via, via-pad
+        chosen = pattern if pattern != "auto" else ("alternate" if pitch < size0[0] + sep else "dogbone")
         if chosen == "via-array":
             raise FanoutError("FANOUT_PATTERN_INVALID", f"side {side}: via-array is for an exposed pad only")
         patterns[side] = chosen
         mid = (allside[0] + allside[-1]) / 2
-        step = max(pitch, size0[0] + width0 + 2 * gap) if chosen == "alternate" else pitch
-        # alternate: one 45 degree leg per pin, then straight out; both via rows sit at fixed distances
+        # alternate: every other pin to the second row, in line with its pin (rows one via pitch apart, the
+        # first one clearance off the pad edge) when a stub passes the neighbour's via and a row holds its vias;
+        # only a pitch too fine for that spreads the vias laterally (45 degree leg per pin, then straight out)
+        inline = chosen != "alternate" or (pitch >= size0[0] / 2 + gap + width0 / 2 and 2 * pitch >= size0[0] + sep)
+        step = pitch if inline else max(pitch, size0[0] + width0 + 2 * gap)
+        if not inline:
+            notes.append(f"side {side}: pitch {pitch / NM:g} mm too fine for in-line via rows, vias spread laterally")
         max_shift = max((abs((along(pads[k]) - mid) * (step / pitch - 1)) for k in labels), default=0) \
             if chosen == "alternate" else 0
         for i, label in enumerate(labels):
@@ -202,12 +208,15 @@ def plan(context: Iterable[dict[str, Any]], part: str, *, sides: Iterable[str] =
             width = lengths.get("width") or width_rules.get(net) or DEFAULT_WIDTH_NM
             cx, cy = _centre(pad)
             half = pad["size"][0] / 2 if nx else pad["size"][1] / 2
-            keep = max(gap, lengths.get("mask_sliver") or copper_check.DEFAULTS_NM["mask_sliver"])
+            # copper keep-off of the first via: the mask web (sliver) plus both openings' expansion, so the
+            # diagonal neighbour pad keeps its web too
+            keep = max(gap, (lengths.get("mask_sliver") or copper_check.DEFAULTS_NM["mask_sliver"])
+                       + 2 * (lengths.get("mask_expansion") or copper_check.DEFAULTS_NM["mask_expansion"]))
             exit_d = half + gap
             d1 = max(half + keep + size[0] / 2, exit_d + max_shift + size[0] / 2 if max_shift > 1 else 0)
             pos = along(pad)
             row = allside.index(pos) % 2 if chosen == "alternate" else 0
-            d = d1 + row * (size[0] + gap + width / 2)
+            d = d1 + row * (size[0] + sep if inline else size[0] + gap + width / 2)
             lateral = mid + (pos - mid) * (step / pitch) if chosen == "alternate" else pos
             shift = lateral - pos
             pts = [(cx, cy), (cx + nx * exit_d, cy + ny * exit_d)]
