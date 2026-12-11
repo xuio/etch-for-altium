@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from etch_for_altium import project_state
-from etch_for_altium.design_merkle import build_bundle, read_collections
+from etch_for_altium.design_merkle import VERSION as MIRROR_VERSION, build_bundle, read_collections
 from etch_for_altium.design_plan import build_pcb_plan, converged_after_create
 from etch_for_altium.pcb_mirror import _mint, project
 from providerdata_cli import LAZY_CLI
@@ -333,3 +333,45 @@ def test_pour_write1e_equal_fingerprints_bind_by_pour_order_and_an_address_alone
     none = project_state.after_apply(project_state.empty_state(), {"operations": [{"address": d1["address"], "action": "create"}]},
                                      _index(moved), desired=_index(d1))
     assert none["resources"] == []
+
+
+# POUR-WRITE1F (1E Flag 3): the C# twin (ProviderDataCli project-state-after-apply --desired-*) writes the same
+# polygon rows (address, name, fingerprint, hash) as the Python twin for every fingerprint-bind case above.
+def _pour_bundle(tmp: Path, tag: str, index: dict) -> Path:
+    out = tmp / tag
+    source = project(_board())["bundle_input"]
+    source["collections"] = {"polygons": [{"schema": "org.etch.pcb-resource", "version": MIRROR_VERSION, **row} for row in index.values()]}
+    build_bundle(source, out)
+    return out
+
+
+_D1, _D2 = _pour("pcb/polygon/d1", "A", _BOX_A), _pour("pcb/polygon/d2", "B", _BOX_A)
+_PARITY_CASES = {
+    "renamed": ([_pour("pcb/polygon/decl", "GND_POUR", _BOX_A), _manager(["pcb/polygon/decl"])],
+                [_pour("pcb/polygon/minted", "Polygon 7", _BOX_A), _manager(["pcb/polygon/minted"])], ["pcb/polygon/decl"]),
+    "distinct": ([_pour("pcb/polygon/d1", "GND_A", _BOX_A), _pour("pcb/polygon/d2", "GND_B", _BOX_B)],
+                 [_pour("pcb/polygon/r1", "GND_B", _BOX_A), _pour("pcb/polygon/r2", "GND_A", _BOX_B)],
+                 ["pcb/polygon/d1", "pcb/polygon/d2"]),
+    "order": ([_D1, _D2, _manager([_D1["address"], _D2["address"]])],
+              [_pour("pcb/polygon/r2", "Y", _BOX_A), _pour("pcb/polygon/r1", "X", _BOX_A),
+               _manager(["pcb/polygon/r2", "pcb/polygon/r1"])], ["pcb/polygon/d2", "pcb/polygon/d1"]),
+    "no-bind": ([_D1], [_pour(_D1["address"], "A", _BOX_B)], [_D1["address"]]),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_PARITY_CASES))
+def test_pour_write1f_csharp_twin_writes_the_same_fingerprint_rows_as_python(case: str, tmp_path: Path):
+    desired_rows, after_rows, created = _PARITY_CASES[case]
+    desired, after = _pour_bundle(tmp_path, "desired", _index(*desired_rows)), _pour_bundle(tmp_path, "after", _index(*after_rows))
+    plan = {"operations": [{"address": a, "action": "create"} for a in created]}
+    python = project_state.after_apply(project_state.empty_state(), plan, StateTwin.index(after), desired=StateTwin.index(desired))
+    state_path, plan_path, out = tmp_path / "state.json", tmp_path / "plan.json", tmp_path / "state-after.json"
+    state_path.write_text(project_state.canonical(project_state.empty_state()))
+    plan_path.write_text(json.dumps(plan))
+    StateTwin(tmp_path, True)._cli("project-state-after-apply", "--state", state_path, "--plan", plan_path,
+                                   "--observed-manifest", after / "manifest.json", "--observed-objects", after,
+                                   "--desired-manifest", desired / "manifest.json", "--desired-objects", desired, "--output", out)
+    csharp = project_state.validate(json.loads(out.read_text()))
+    assert csharp["resources"] == python["resources"]
+    assert csharp == python
+    assert (case == "no-bind") == (python["resources"] == [])
