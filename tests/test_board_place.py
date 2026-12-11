@@ -634,7 +634,10 @@ def _place_failing(tmp_path, error, *, plan_id="p1"):
 @pytest.mark.parametrize("error", [
     ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR", "message": "connection reset"}}),
     ManagedBridgeError(500, {"error": {"code": "JOB_NOT_SUCCEEDED", "message": "job ended as interrupted"}}),
-    TimeoutError("client wait"), KeyboardInterrupt()], ids=["connection", "job-interrupted", "timeout", "ctrl-c"])
+    ManagedBridgeError(500, {"error": {"code": "JOB_RESTART_ROLLBACK_NEEDS_ATTENTION", "message": "left as found"}}),
+    ManagedBridgeError(500, {"error": {"code": "WORKER_PROTOCOL_ERROR", "message": "reply not decodable"}}),
+    TimeoutError("client wait"), KeyboardInterrupt()],
+    ids=["connection", "job-interrupted", "restart-needs-attention", "worker-protocol", "timeout", "ctrl-c"])
 def test_auth1fix_s1_unknown_outcome_keeps_the_state_and_says_it_may_be_stale(tmp_path, error):
     """AUTH1FIX S1: after the apply call, a failure that does not prove a rollback (lost reply, client timeout,
     Ctrl-C) keeps the state the Worker may have written and says so; restoring it would drift from the board."""
@@ -665,6 +668,9 @@ def test_auth1fix_s2_failing_restore_keeps_the_original_error(tmp_path):
     with pytest.raises(ManagedBridgeError, match="plan stale") as raised:
         etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement)
     assert any("restore failed (OSError: upload refused" in note for note in raised.value.__notes__)
+    # AUTH1FIX3 N4: a Worker reply said rollback here, so the note must not claim the write may have committed
+    assert not any("may have committed" in note for note in raised.value.__notes__)
+    assert any("rolled-back or never-started write" in note for note in raised.value.__notes__)
 
 
 class _ArtifactBridge(RecordingBridge):

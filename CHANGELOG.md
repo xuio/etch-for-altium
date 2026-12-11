@@ -95,9 +95,9 @@ which always share one version number.
   catch-all `BoardOutlineClearance` is kept like the other defaults. The `BOARD_RULE_KEPT_NATIVE` warning names
   removable defaults and last-of-kind rules in separate clauses.
 - `etch board place` restores the exact bytes of `.etch/state.json` (local or host) when the move or re-plan fails or
-  the apply is refused before it starts. When the apply outcome is unknown (lost connection, timeout, interrupted job,
-  Ctrl-C) the state is kept and the error says it may be stale; a failing restore is attached to the original error
-  instead of replacing it.
+  the apply is refused before it starts, or the Worker reports it rolled back. When the apply outcome is unknown (lost
+  connection, timeout, interrupted job, plugin restart mid-job, undecodable Worker reply, Ctrl-C) the state is kept and
+  the error says it may be stale; a failing restore is attached to the original error instead of replacing it.
 - `COPPER_TRACK_CONTAINED` names the contained tracks that already exist on the board (id, layer, coordinates) and
   says to keep only the longer track in the desired file, whichever of the two is on the board.
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a

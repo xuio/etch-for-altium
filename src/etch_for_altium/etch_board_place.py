@@ -114,10 +114,16 @@ class ApplyNotStarted(ValueError):
 
 
 #: ManagedBridgeError codes that say nothing about the Worker's write (the reply was lost, not a Worker answer).
-_UNKNOWN_OUTCOME_CODES = frozenset({"CONNECTION_ERROR", "HTTP_ERROR", "JOB_NOT_SUCCEEDED"})
+#: JOB_RESTART_ROLLBACK_NEEDS_ATTENTION: the plugin restarted mid-job and left the written files as found;
+#: WORKER_PROTOCOL_ERROR: the Worker's reply could not be decoded (AUTH1FIX3 S1b).
+_UNKNOWN_OUTCOME_CODES = frozenset({"CONNECTION_ERROR", "HTTP_ERROR", "JOB_NOT_SUCCEEDED",
+                                    "JOB_RESTART_ROLLBACK_NEEDS_ATTENTION", "WORKER_PROTOCOL_ERROR"})
 
 STALE_STATE_NOTE = ("project state kept: the write may have committed on the host (no Worker reply says it rolled "
                     "back); re-read the board (`etch board place --dry-run`) before the next apply")
+
+RESTORE_FAILED_NOTE = ("state.json may still hold bytes the rolled-back or never-started write left; re-read the board "
+                       "(`etch board place --dry-run`) before the next apply")
 
 
 def write_not_committed(error: BaseException) -> bool:
@@ -145,7 +151,7 @@ def _after_failed_write(host: Host, native_pcb: str, snapshot: bytes | None, err
     try:
         warning = host.restore_state(native_pcb, snapshot)
     except Exception as restore_error:   # noqa: BLE001 - reported on the original error, which raises
-        note = f"project state restore failed ({type(restore_error).__name__}: {restore_error}); {STALE_STATE_NOTE}"
+        note = f"project state restore failed ({type(restore_error).__name__}: {restore_error}); {RESTORE_FAILED_NOTE}"
         error.add_note(note)
         log(note)
         return
