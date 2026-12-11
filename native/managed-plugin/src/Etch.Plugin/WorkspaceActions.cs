@@ -1465,14 +1465,18 @@ internal static class WorkspaceActions
                     kind = designKind,
                     native_kind = document.DM_DocumentKind()
                 });
-            if (document.DM_HarnessConnectorCount() == 0 && document.DM_HarnessNetCount() == 0)
+            // Har.Core's DocumentAdapterBase (.WirDoc/.LdrDoc, F20) throws NotImplementedException for these counts:
+            // read them as null (not implemented) instead of failing the inspection.
+            var connectorCount = NotImplementedField(document.DM_HarnessConnectorCount);
+            var netCount = NotImplementedField(document.DM_HarnessNetCount);
+            if ((connectorCount ?? 0) == 0 && (netCount ?? 0) == 0)
                 continue;
             documents.Add(new
             {
                 path = document.DM_FullPath(),
                 kind = document.DM_DocumentKind(),
-                harness_connector_count = document.DM_HarnessConnectorCount(),
-                harness_net_count = document.DM_HarnessNetCount()
+                harness_connector_count = connectorCount,
+                harness_net_count = netCount
             });
         }
         var definitions = new List<object>();

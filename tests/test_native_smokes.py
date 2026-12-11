@@ -6,6 +6,7 @@ import shutil
 import subprocess
 
 import pytest
+from dotnet_build_lock import tool_lock
 
 TESTS = Path(__file__).resolve().parents[1] / "native/managed-plugin/tests"
 
@@ -14,6 +15,7 @@ TESTS = Path(__file__).resolve().parents[1] / "native/managed-plugin/tests"
 @pytest.mark.parametrize("project", ["RenderedObjectBoundsSmoke", "NativeRenderPixelComparisonSmoke",
                                      "ManagedDocumentSyncContractSmoke"])
 def test_native_smoke_passes(project):
-    run = subprocess.run(["dotnet", "run", "--project", project], cwd=TESTS, capture_output=True, text=True,
-                         timeout=600, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"})
+    with tool_lock(TESTS / project):
+        run = subprocess.run(["dotnet", "run", "--project", project], cwd=TESTS, capture_output=True, text=True,
+                             timeout=600, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"})
     assert run.returncode == 0, (run.stdout + run.stderr)[-4000:]

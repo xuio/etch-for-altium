@@ -6575,11 +6575,13 @@ still saves (unchanged behaviour).
 
 `schematic.export {format: dwg, path, project_path, outjob_path, out_dir, output_medium, variant_name?}` writes a
 schematic as AutoCAD DWG through a project OutJob's `AutoCAD dwg/dxf Schematic` output (add it with
-`outjob.outputs.apply` kind `mcad`, type `schematic-dxf`). Altium's other route, the SchDwgUtility File > Export filter,
+`outjob.outputs.apply` kind `mcad`, type `schematic-dxf`). `output_medium` is required: the name of the OutJob's output
+container to run (e.g. `Folder Structure`); without it the call is refused 400 `FIELD_REQUIRED` before any job starts. Altium's other route, the SchDwgUtility File > Export filter,
 is an interactive save dialog and is not used. Only `dwg` is accepted: the output's DWG/DXF choice has no typed or
 settings route, so `dxf` is refused with 400 `SCH_EXPORT_FORMAT_UNSUPPORTED` (`details.reason`). `path` (the `.SchDoc`)
 is hashed before and after the run (500 `SCH_EXPORT_MUTATED_FILE` on change). Altium names the file after the output's
-source, e.g. `[Project Physical Documents].dwg`; every fresh `.dwg` under `out_dir` must carry an AutoCAD header (AC10xx,
+source, e.g. `[Project Physical Documents].dwg` (the run's Status Report.Txt names it whole, inner brackets included,
+when the action checks that every reported file was written: 422 `REPORTED_OUTPUT_MISSING` otherwise); every fresh `.dwg` under `out_dir` must carry an AutoCAD header (AC10xx,
 else 422 `SCH_EXPORT_NOT_DWG`), is read back with the Altium.Dxf parser and is listed with `bytes`, `sha256`,
 `acad_version`, `layers` and `model_space_entities`. Documents the OutJob run opens under the project folder or `out_dir`
 are declared and closed by the action. The outputer also opens its virtual source document (server `SCH`, name exactly

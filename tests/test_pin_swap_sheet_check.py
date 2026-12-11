@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from dotnet_build_lock import tool_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
@@ -21,11 +22,12 @@ def check_results():
     if not shutil.which("dotnet"):
         pytest.skip("PinSwapSheetCheck tests require dotnet")
     project = ROOT / "native/managed-plugin/tools/PinSwapSheetCheckTests/PinSwapSheetCheckTests.csproj"
-    result = subprocess.run(
-        ["dotnet", "run", "--project", str(project), "--configuration", "Release", "--verbosity", "quiet",
-         "-p:RestoreSources=" + str(ROOT / "vendor/nuget")],
-        capture_output=True, text=True, timeout=300, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
-    )
+    with tool_lock(project):
+        result = subprocess.run(
+            ["dotnet", "run", "--project", str(project), "--configuration", "Release", "--verbosity", "quiet",
+             "-p:RestoreSources=" + str(ROOT / "vendor/nuget")],
+            capture_output=True, text=True, timeout=300, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"},
+        )
     assert result.returncode == 0, result.stdout + result.stderr
     return json.loads(result.stdout.strip().splitlines()[-1])
 
