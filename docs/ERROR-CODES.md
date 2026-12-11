@@ -250,6 +250,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SCH_PLACE_TWICE` | no | none: the part is already placed on this sheet; place each part once |
 | `SCH_PRIMITIVE_UNKNOWN` | no | none: a symbol primitive has no exact geometry in the helper; report it |
 | `SCH_ROTATION` | no | none: rotation/orientation must be 0, 90, 180 or 270 and mirror a bool |
+| `SCH_SHEET_ENTRY` | no | none: a sheet entry needs side left or right and io_type input, output, bidirectional or unspecified; fix the entry |
 | `SCH_UNION_READBACK_MISMATCH` | no | none: the reopened SchDoc does not carry the planned union membership; the apply restores the backup (SCH_UNION_APPLY_ROLLED_BACK carries this code); read the details before retrying |
 | `SCH_UNION_WRITE_UNAVAILABLE` | no | none: this Altium build does not expose the typed schematic UnionIndex setter on the document's objects; nothing was changed; edit the union in Altium by hand |
 | `SCH_UNIT_UNREPRESENTABLE` | no | none: the length is not a whole number of schematic tcoord; use mil steps |
@@ -264,6 +265,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SELECT_DESIGNATOR_AMBIGUOUS` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `SHEETS_INVALID` | no | none: Board.sheets() must return a list of Sheet objects; fix the design source |
 | `SHEET_DUPLICATE` | no | none: a hierarchy sheet is drawn by two Sheet objects; keep one Sheet per module |
+| `SHEET_ID_COLLISION` | no | none: a generated sheet object id (W, L, P, PT + number) equals a part key case-insensitively; rename the part |
 | `SHEET_MISSING` | no | none: hierarchy sheets have no Sheet in Board.sheets(); add one Sheet per module listed |
 | `SHEET_UNKNOWN` | no | none: a Sheet or sheet symbol names a module that is not a hierarchy sheet; use the names in the message |
 | `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |

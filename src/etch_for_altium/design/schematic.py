@@ -325,6 +325,15 @@ class Sheet:
         rows = []
         for e in entries:
             row = dict(e)
+            # SHEET-PORT2: Altium persists sheet entries on the left/right edges only (top/bottom fail live with
+            # SHEET_ENTRY_SIDE_NOT_PROMOTED) and maps an unknown io_type silently to 0; refuse both here.
+            if row.get("side") not in ("left", "right"):
+                raise DesignError("SCH_SHEET_ENTRY", f"sheet symbol {child}: entry {row.get('id')} side "
+                                                     f"{row.get('side')!r}: give side='left' or side='right'")
+            if row.get("io_type") not in _PORT_IO:
+                raise DesignError("SCH_SHEET_ENTRY", f"sheet symbol {child}: entry {row.get('id')} io_type "
+                                                     f"{row.get('io_type')!r}: give io_type='input', 'output', "
+                                                     f"'bidirectional' or 'unspecified'")
             row["offset"] = length(row.get("offset"), f"sheet entry {row.get('id')} offset").nm
             rows.append(row)
         self.sheet_symbols.append({"id": child, "at": corner, "size": (w, h), "entries": rows})

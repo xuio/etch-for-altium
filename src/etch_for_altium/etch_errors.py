@@ -129,6 +129,8 @@ CODES: dict[str, Entry] = {
     # etch design compile emit (DESIGN-EMIT1): <board>.book.json from Board.sheets(), <board>.mcad.json
     "SHEETS_INVALID": (False, None, "Board.sheets() must return a list of Sheet objects; fix the design source"),
     "SHEET_DUPLICATE": (False, None, "a hierarchy sheet is drawn by two Sheet objects; keep one Sheet per module"),
+    "SHEET_ID_COLLISION": (False, None, "a generated sheet object id (W, L, P, PT + number) equals a part key "
+                           "case-insensitively; rename the part"),
     "SHEET_UNKNOWN": (False, None, "a Sheet or sheet symbol names a module that is not a hierarchy sheet; use the "
                       "names in the message"),
     "SHEET_MISSING": (False, None, "hierarchy sheets have no Sheet in Board.sheets(); add one Sheet per module listed"),
@@ -151,6 +153,8 @@ CODES: dict[str, Entry] = {
     "SCH_VERTEX_ON_WIRE": (False, None, "a wire corner touches another wire; end the wire there instead"),
     "SCH_X_JOIN": (False, None, "four or more wire arms would meet; draw two offset T joins"),
     "SCH_ATTACH": (False, None, "the attach request is invalid (kind, net, side, stub); fix the arguments"),
+    "SCH_SHEET_ENTRY": (False, None, "a sheet entry needs side left or right and io_type input, output, "
+                        "bidirectional or unspecified; fix the entry"),
     # pcb.query (PCBQUERY-ERRBOX1): AD26 answered the expression with its modal Error box (closed with OK)
     # pcb.rules.apply / design.pcb.apply / mcad rule scopes (B17FIX, H169/H170): refused before any change
     "WIDTH_LAYERS_INVALID": (False, "describe", "width properties.layers is a non-empty array of {layer, min, preferred, max}; each entry names a layer and at least one length with a unit"),

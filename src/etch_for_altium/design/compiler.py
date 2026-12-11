@@ -436,6 +436,27 @@ BOOK_SCHEMA, BOOK_VERSION = "org.etch.sheet-drawing-plan", "0.3.0"
 UNBOUND_SCHLIB = "sha256:" + "0" * 64  # stand-in: the book stays PLAN_STALE until bound to the published SchLib hash
 
 
+_GENERATED_KINDS = ("wire", "net_label", "power_port", "port")  # ids the emitter counts (W/L/P/PT + n)
+
+
+def _refuse_id_collisions(pages: list[tuple[str, list[dict[str, Any]]]], at: str) -> None:
+    """SHEET-PWR1 Flag 4: a generated id (P1, W3, L2, PT1) that equals a user-named object id (part key, sheet
+    symbol path) case-insensitively is a DUPLICATE_ID in the book; Altium compares UniqueIds that way."""
+    user: dict[str, tuple[str, str]] = {}
+    for name, objs in pages:
+        for o in objs:
+            if o["kind"] in ("symbol", "sheet_symbol"):
+                user.setdefault(o["id"].casefold(), (o["id"], name))
+    for name, objs in pages:
+        for o in objs:
+            if o["kind"] in _GENERATED_KINDS and o["id"].casefold() in user:
+                key, where = user[o["id"].casefold()]
+                raise DesignError("SHEET_ID_COLLISION",
+                                  f"generated {o['kind']} id {o['id']} on sheet {name} equals the id {key!r} on "
+                                  f"sheet {where} (ids compare case-insensitively); rename part {key!r} so it is "
+                                  f"not a letter prefix W, L, P or PT followed by a number{at}")
+
+
 def _sheet_book(ir: dict[str, Any], drawn: Any, site: str) -> dict[str, Any]:
     """``Board.sheets()`` -> the sheet book (``etch sheets plan|apply`` input, org.etch.sheet-drawing-plan 0.3.0)."""
     from .schematic import Sheet
@@ -479,13 +500,16 @@ def _sheet_book(ir: dict[str, Any], drawn: Any, site: str) -> dict[str, Any]:
 
     children = sorted((n for n in hier if n != root), key=lambda n: (-hier[n]["address"].count("."), hier[n]["address"]))
     top = by_name[root]
+    top_objects = objects(top)
+    child_objects = {n: objects(by_name[n]) for n in children}
+    _refuse_id_collisions([(root, top_objects)] + [(n, child_objects[n]) for n in children], at)
     return {
         "schema": BOOK_SCHEMA, "version": BOOK_VERSION,
         "project": {"project_ref": ir["board"], "page_key": root, "doc_name": top.doc},
         "sheet": page(top), "provisional": [], "harness_definitions": [], "apply_order": children + [root],
-        "objects": objects(top),
+        "objects": top_objects,
         "children": [{"id": n.lower(), "page_key": n, "doc_name": by_name[n].doc, "sheet": page(by_name[n]),
-                      "provisional": [], "objects": objects(by_name[n])} for n in children],
+                      "provisional": [], "objects": child_objects[n]} for n in children],
         "expected_netlist": ir["netlist"],
         "bindings": {"schlib_content_hash": UNBOUND_SCHLIB, "prior_sheet_state": "new", "prior_project_state": "new",
                      "prior_children": {n.lower(): "new" for n in children}},
