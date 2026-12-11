@@ -52,6 +52,9 @@ which always share one version number.
   bound on one slow round (BATCH-FIX13 F9).
 - Parallel pytest workers run the PluginCoreTests build one at a time behind a file lock in its obj folder (no more
   IOException on PluginCoreTests.runtimeconfig.json under xdist) (BATCH-FIX13 F12).
+- `schematic.sheet_plan.pull` returns the plan bound to the sheet it was pulled from (`bindings.prior_sheet_state` =
+  the sidecar `sheet_state_hash`; reply adds `prior_sheet_state` and `pulled_plan_sha256`), so pull -> plan is a
+  no-op plan instead of PLAN_STALE "prior_sheet_state=new but native/state already exists" (BATCH-FIX13B F15).
 - `pcb.routing.quality` no longer fails READ_ONLY_INSPECTION_MUTATED_FILE on an unmodified board: its connectivity
   refresh only sets Altium's modified flag, which the read-only guard now clears (file hash unchanged) (BATCH-FIX10).
 - Route compile (COMPILE-FILLET1/2): a fillet reduced to a sliver on a short leg (bench1r NRST: a 12.07 um arc

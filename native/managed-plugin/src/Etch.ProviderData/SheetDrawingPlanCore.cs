@@ -314,6 +314,22 @@ public static class SheetDrawingPlanCore
         return $"{kind}@{point.X},{point.Y}";
     }
 
+    /// <summary>F15: the plan schematic.sheet_plan.pull hands back is bound to the sheet it came from, so
+    /// pull -> plan is a no-op plan. Bindings are outside SheetStateHash, so rebinding keeps the state hash.</summary>
+    public static JsonObject PulledPlan(JsonObject sourcePlan, string sheetStateHash)
+    {
+        if (!Hash.IsMatch(sheetStateHash))
+            throw new InvalidDataException("sheet_state_hash must be a qualified SHA-256.");
+        var actual = SheetStateHash(sourcePlan);
+        if (!string.Equals(actual, sheetStateHash, StringComparison.Ordinal))
+            throw new InvalidDataException($"sheet_state_hash {sheetStateHash} is not the source plan's sheet state {actual}.");
+        if (sourcePlan["bindings"] is not JsonObject)
+            throw new InvalidDataException("Source plan has no bindings object.");
+        var result = sourcePlan.DeepClone().AsObject();
+        result["bindings"]!["prior_sheet_state"] = sheetStateHash;
+        return result;
+    }
+
     public static JsonObject BindCandidate(JsonObject source, string schlibContentHash, bool replaceLocalPortsWithLabels, string priorSheetState = "new")
     {
         if (!Hash.IsMatch(schlibContentHash))

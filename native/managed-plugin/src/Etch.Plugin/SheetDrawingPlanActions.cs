@@ -375,14 +375,22 @@ internal static class SheetDrawingPlanActions
             {
                 missing
             });
-        AtomicWriteBytes(output, bytes);
+        // F15: hand back the source plan bound to this sheet (prior_sheet_state = sidecar sheet_state_hash), so
+        // pull -> plan is a no-op plan; the stored source bytes stay the provenance (source_plan_sha256).
+        var sheetStateHash = state["sheet_state_hash"]!.GetValue<string>();
+        JsonObject pulled;
+        try { pulled = SheetDrawingPlanCore.PulledPlan(sourcePlan, sheetStateHash); }
+        catch (InvalidDataException error) { throw new ApiException(400, "SHEET_STATE_INVALID", error.Message); }
+        ProviderDocuments.Write(output, pulled);
         return new
         {
             status = "pulled",
             target_path = target,
             output_path = output,
             native_sha256 = native,
-            sheet_state_hash = state["sheet_state_hash"]!.GetValue<string>(),
+            sheet_state_hash = sheetStateHash,
+            prior_sheet_state = sheetStateHash,
+            pulled_plan_sha256 = HashFile(output),
             source_plan_sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
             meta_byte_exact = true,
             verified_managed_count = ids.Count,
