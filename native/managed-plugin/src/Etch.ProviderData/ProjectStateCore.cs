@@ -13,7 +13,7 @@ public static class ProjectStateCore
     public const string Schema = "org.etch.project-state";
     public const string Version = "1.0.0";
     /// <summary>Kinds whose ownership is stored in the state file only (no "etch:" UniqueID is written for them).</summary>
-    public static readonly IReadOnlySet<string> StateBacked = new SortedSet<string>(StringComparer.Ordinal) { "layer-stack", "room" };
+    public static readonly IReadOnlySet<string> StateBacked = new SortedSet<string>(StringComparer.Ordinal) { "layer-stack", "polygon", "room" };
 
     public static bool IsStateBacked(string resourceType) => StateBacked.Contains(resourceType);
 
@@ -161,6 +161,11 @@ public static class ProjectStateCore
         foreach (var operation in (plan["operations"] as JsonArray ?? []).OfType<JsonObject>())
         {
             var address = operation["address"]?.GetValue<string>();
+            if (address is not null && operation["action"]?.GetValue<string>() == "delete" && !after.ContainsKey(address) && rows.Remove(address))
+            {
+                changed = true;  // an owned resource the apply removed leaves the state with it (POUR-WRITE1C)
+                continue;
+            }
             if (address is null || !after.TryGetValue(address, out var resource) || !IsStateBacked(resource["resource_type"]?.GetValue<string>() ?? ""))
                 continue;
             rows[address] = Row(resource);

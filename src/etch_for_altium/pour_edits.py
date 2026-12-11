@@ -5,7 +5,9 @@ receipt, close/reopen readback, second-plan no-op); poured copper stays native-d
 pour is matched to a pulled polygon by its etch address, then by name (an update keeps the pulled address); absent,
 it is created as a managed IPCB_Polygon. Net and layer names resolve against the pulled nets and layer stack. The
 polygon manager order becomes the declared pours (by order) followed by the other observed polygons in their pulled
-order. Equal specs drop out, so a second run after apply has no edits. Undeclared polygons are left as they are."""
+order. Equal specs drop out, so a second run after apply has no edits. An undeclared polygon whose address the project
+state owns (``owned``, POUR-WRITE1C) was removed from source and is dropped from the edit, so the plan deletes it; every
+other undeclared polygon is left as it is."""
 from __future__ import annotations
 
 import copy
@@ -34,7 +36,8 @@ def _rows(collections: dict[str, list[dict[str, Any]]], kind: str) -> list[dict[
     return [row for rows in collections.values() for row in rows if row.get("resource_type") == kind]
 
 
-def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str, Any]) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
+def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str, Any],
+               owned: set[str] | frozenset[str] = frozenset()) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
     """Return (edited copy of ``collections``, summary). ``collections`` itself is only read."""
     if declared.get("schema") != POUR_PLAN_SCHEMA:
         raise PourBindError("POUR_PLAN_INVALID", "not a declared pour file (schema org.etch.pcb-pour-plan)")
@@ -82,8 +85,12 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
         else:
             unchanged.append(row["address"])
         order.append(row["address"])
+    removed = sorted(r["address"] for r in pulled if r["address"] in owned and r["address"] not in order)
+    if removed:
+        polygons[:] = [row for row in polygons if row.get("address") not in removed]
+        pulled = [r for r in pulled if r["address"] not in removed]
     managers = [row for row in polygons if row.get("resource_type") == "polygon-manager"]
-    rest = [a for a in (managers[0]["spec"].get("order", []) if managers else []) if a not in order]
+    rest = [a for a in (managers[0]["spec"].get("order", []) if managers else []) if a not in order and a not in removed]
     rest += [r["address"] for r in pulled if r["address"] not in order and r["address"] not in rest]
     new_order = order + rest
     manager_changed = False
@@ -99,8 +106,8 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
                          "altium": {"object_kind": "IPCB_Polygon collection", "round_trip_required": True,
                                     "properties": dict(MANAGER_PROPERTIES)}})
         manager_changed = True
-    status = "planned" if created or updated or manager_changed else "no-change"
-    return out, {"status": status, "created": created, "updated": updated, "unchanged": unchanged,
+    status = "planned" if created or updated or removed or manager_changed else "no-change"
+    return out, {"status": status, "created": created, "updated": updated, "unchanged": unchanged, "removed": removed,
                  "order": new_order, "manager_changed": manager_changed}
 
 

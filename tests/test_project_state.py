@@ -235,3 +235,42 @@ def test_b12_serial_must_be_a_non_negative_json_integer(serial, use_cli: bool, t
                              "--observed-manifest", missing, "--observed-objects", missing, "--output", tmp_path / "out.json"],
                             capture_output=True, text=True)
     assert result.returncode != 0 and "PROJECT_STATE_INVALID" in result.stderr
+
+
+# POUR-WRITE1C (H210 P2): pour ownership lives in the state file (no "etch:" marker, the row is the fingerprint).
+def _polygon(address: str, ownership: str = "observe", name: str = "GND_BOTTOM") -> dict:
+    return {"address": address, "resource_type": "polygon", "ownership": ownership,
+            "spec": {"name": name, "layer_name": "Bottom Layer"}, "altium": {"properties": {}}}
+
+
+def test_pour_write1c_polygon_is_state_backed_and_apply_records_its_row():
+    assert "polygon" in project_state.STATE_BACKED
+    poly = _polygon("pcb/polygon/gnd")
+    plan = {"operations": [{"address": poly["address"], "action": "create"}]}
+    state = project_state.after_apply(project_state.empty_state(), plan, {poly["address"]: poly})
+    project_state.validate(state)
+    (row,) = state["resources"]
+    assert (row["address"], row["resource_type"], row["name"], row["native_id"]) == (poly["address"], "polygon", "GND_BOTTOM", None)
+    assert row["last_applied_hash"].startswith("sha256:") and state["serial"] == 1
+    assert "etch:" not in json.dumps(state)
+    # rerun: nothing applied, the state does not move
+    assert project_state.after_apply(state, {"operations": []}, {poly["address"]: poly}) == state
+
+
+def test_pour_write1c_owned_vs_unowned_polygons_and_import_of_marker_pours():
+    owned, hand, legacy = _polygon("pcb/polygon/gnd"), _polygon("pcb/polygon/hand", name="HAND"), _polygon("pcb/polygon/old", "managed", "OLD")
+    state = project_state.after_apply(project_state.empty_state(), {"operations": [{"address": owned["address"]}]}, {owned["address"]: owned})
+    index, imported = project_state.overlay({p["address"]: p for p in (owned, hand, legacy)}, state)
+    assert index[owned["address"]]["ownership"] == "managed" and index[hand["address"]]["ownership"] == "observe"
+    assert imported == [legacy["address"]]
+    migrated = project_state.imported(state, index, imported)
+    assert [r["address"] for r in migrated["resources"]] == sorted([owned["address"], legacy["address"]])
+    assert project_state.owned(migrated, "polygon") == {owned["address"], legacy["address"]}
+
+
+def test_pour_write1c_a_deleted_owned_pour_drops_its_state_row():
+    owned = _polygon("pcb/polygon/gnd")
+    state = project_state.after_apply(project_state.empty_state(), {"operations": [{"address": owned["address"]}]}, {owned["address"]: owned})
+    after = project_state.after_apply(state, {"operations": [{"address": owned["address"], "action": "delete"}]}, {})
+    assert after["resources"] == [] and after["serial"] == state["serial"] + 1
+    project_state.validate(after)

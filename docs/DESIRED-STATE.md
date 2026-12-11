@@ -48,8 +48,13 @@ overrides the location.
   rows plans with the markers imported in memory (`state.imported_in_memory`,
   `state.import_required: true`); apply refuses with 409
   `STATE_IMPORT_REQUIRED` until plan and apply run with `import_state: true`.
-- Other kinds (classes, differential pairs, polygons, via-profile templates)
-  keep their markers for now.
+- Polygons (pours) are state-backed too (POUR-WRITE1C): a row per owned pour
+  (address, name, last-applied hash as its fingerprint; never a designator or
+  an in-file marker). A delete of an owned pour drops its row. `etch board place
+  --pours` removes a pour that left the source only when the state owns it;
+  an unowned (hand-drawn) pour is never touched.
+- Other kinds (classes, differential pairs, via-profile templates) keep their
+  markers for now.
 
 ## Three-way planning
 

@@ -18,7 +18,8 @@ from .design_merkle import qualified_hash
 SCHEMA = "org.etch.project-state"
 VERSION = "1.0.0"
 # Kinds whose ownership is stored in the state file only (no "etch:" UniqueID marker is written for them).
-STATE_BACKED = frozenset({"layer-stack", "room"})
+# A polygon (pour, POUR-WRITE1C / H210 P2) is keyed by its address; its row is the fingerprint (name + last-applied hash).
+STATE_BACKED = frozenset({"layer-stack", "polygon", "room"})
 STATE_DIRECTORY = ".etch"
 STATE_FILE = "state.json"
 
@@ -147,6 +148,10 @@ def after_apply(state: dict[str, Any], plan: dict[str, Any], after: dict[str, di
     for operation in plan.get("operations") or []:
         address = operation.get("address")
         resource = after.get(address)
+        if operation.get("action") == "delete" and resource is None and address in rows:
+            del rows[address]  # an owned resource the apply removed leaves the state with it
+            changed = True
+            continue
         if resource is None or resource.get("resource_type") not in STATE_BACKED:
             continue
         rows[address] = _row(resource)
@@ -159,3 +164,8 @@ def after_apply(state: dict[str, Any], plan: dict[str, Any], after: dict[str, di
         result["resources"] = sorted(rows.values(), key=lambda row: row["address"])
         result["serial"] = state.get("serial", 0) + 1
     return result
+
+
+def owned(state: dict[str, Any] | None, resource_type: str) -> set[str]:
+    """Addresses of the managed rows of one state-backed kind (the resources an apply may remove)."""
+    return {row["address"] for row in (state or {}).get("resources", []) if row.get("resource_type") == resource_type}

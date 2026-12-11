@@ -113,3 +113,32 @@ def test_the_written_desired_bundle_converges_on_the_pull_after_apply(twin: Twin
     desired = twin.desired(observed, edit)
     plan = twin.plan(desired, _pull(twin, _applied(doc)))
     assert (plan["operations"], plan["blockers"]) == ([], [])
+
+
+# POUR-WRITE1C (H210 P2): a pour removed from source is removed only when the state file owns it.
+def _hand(name: str, key: str) -> dict:
+    return {"name": name, "unique_id": "", "semantic_key": key, "layer_id": 1, "layer_name": "Top Layer",
+            "net_name": "", "enabled": True, "locked": False, "shelved": False,
+            "boundary": [[0, 0], [MM, 0], [MM, MM]], "pour_settings": {"pour_index": 2}}
+
+
+def test_pour_write1c_undeclared_owned_pour_is_removed_and_unowned_is_never_touched(twin: Twin):
+    observed = _pull(twin, [_hand("OLD_POUR", "old-pour"), _hand("HAND", "hand")])
+    collections = twin.collections(observed)
+    by_name = {r["spec"]["name"]: r["address"] for r in collections["polygons"] if r["resource_type"] == "polygon"}
+    out, summary = bind_pours(collections, _doc(), owned={by_name["OLD_POUR"]})
+    left = {r["address"] for r in out["polygons"] if r["resource_type"] == "polygon"}
+    assert summary["removed"] == [by_name["OLD_POUR"]] and by_name["OLD_POUR"] not in left and by_name["HAND"] in left
+    assert by_name["OLD_POUR"] not in summary["order"] and summary["status"] == "planned"
+    hand_before = next(r for r in collections["polygons"] if r["address"] == by_name["HAND"])
+    assert next(r for r in out["polygons"] if r["address"] == by_name["HAND"]) == hand_before
+    # without ownership nothing is removed (an unowned pour is never touched)
+    _, plain = bind_pours(collections, _doc())
+    assert plain["removed"] == []
+
+
+def test_pour_write1c_rerun_after_removal_has_no_changes(twin: Twin):
+    doc = _doc()
+    after = _pull(twin, _applied(doc))
+    _, summary = bind_pours(twin.collections(after), doc, owned={pour_address("GND_BOTTOM")})
+    assert summary["status"] == "no-change" and summary["removed"] == []
