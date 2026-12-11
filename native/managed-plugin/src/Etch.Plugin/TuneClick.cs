@@ -1,0 +1,226 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using DXP;
+
+namespace Etch.Plugin;
+
+/// <summary>
+/// PROBE ONLY (TUNE-RE10, owner go H221, ruling main 13:40): the one click action of the tuning proof. It lives
+/// only on the probe branch claude/tune-probe2 and is never merged (H96 stands for the product). Route "click" of
+/// dev.tune_probe: selects one length-tuning union through the API, then (click_mode "edit") makes ONE amplitude
+/// edit in the Properties panel with real-cursor input (CanvasInput SystemInput: foreground lease, hands-off guard).
+/// Input goes only to a window inside the Properties panel (allow-list); any new modal fails closed. Never saves:
+/// the document is rolled back byte-exactly after the native serialization is read before and after.
+/// </summary>
+internal static class TuneClick
+{
+    internal const string BoardPath = @"C:\AltiumAutomation\lanes\BOARD.md";
+    internal const string PanelCaption = "Properties";
+
+    internal static object Run(IClient client, JsonElement parameters)
+    {
+        var mode = JsonFields.String(parameters, "click_mode", "inspect") ?? "inspect";
+        if (mode != "inspect" && mode != "edit")
+            throw new ApiException(400, "TUNE_CLICK_MODE_INVALID", mode);
+        // Refuse before anything is opened: an edit needs the BOARD.md foreground lock of the named lane.
+        var lockLane = JsonFields.String(parameters, "foreground_lock", "") ?? "";
+        if (mode == "edit")
+            RequireBoardLock(lockLane);
+        var amplitudeText = JsonFields.String(parameters, "amplitude_text", "") ?? "";
+        if (mode == "edit" && (amplitudeText.Length is 0 or > 16 || amplitudeText.Any(c => !(char.IsAsciiDigit(c) || c == '.' || c is 'm' or 'i' or 'l'))))
+            throw new ApiException(400, "TUNE_CLICK_AMPLITUDE_TEXT_INVALID", amplitudeText);
+        var context = PcbTopologyActions.Open(client, parameters);
+        PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
+        ForegroundLease.ShowDocument(client, context.Document);   // takes the cross-instance foreground lease
+        var index = JsonFields.Int(parameters, "union_index");
+        var cap = parameters.TryGetProperty("dump_chars", out var dc) ? dc.GetInt32() : 0;
+        string Cap(string? text) => text is null ? "null" : cap <= 0 ? "" : text.Length <= cap ? text : text[..cap];
+        var manager = PcbBoardFinishActions.UnionManager(context.Board) ?? throw new ApiException(422, "UNION_MANAGER_UNAVAILABLE", "no manager");
+        var su = manager.GetSmartUnionByIndex(index) ?? throw new ApiException(422, "TUNE_PROBE_UNION_MISSING", index.ToString());
+        var acc = su as RT_PCB.IPCB_Accordion ?? throw new ApiException(422, "TUNE_PROBE_NOT_ACCORDION", index.ToString());
+        var acc2 = su as PCBInterfaces.IPCB_Accordion2 ?? throw new ApiException(422, "TUNE_PROBE_NOT_ACCORDION2", index.ToString());
+        var original = acc2.Serialize();
+        object State() => new { length = acc2.GetState_AccordionLength(), amplitude = acc.GetState_MaxAmplitude(), gap = acc.GetState_Gap() };
+        var stateBefore = State();
+        var backup = PcbTopologyActions.Backup(context.Path);
+        var events = new List<object>();
+        object? field = null;
+        string? after = null;
+        try
+        {
+            ((RT_PCB.IPCB_Primitive)(object)acc).SetState_Selected(true);
+            Pump(1500);
+            var panel = FindPanel();
+            field = panel is null ? null : FindField(panel.Value, "Amplitude");
+            if (mode == "inspect")
+                return Done(new { status = "inspected", panel = panel is null ? null : Describe(panel.Value), field, near = panel is null ? null : Near(panel.Value, 60) });
+            if (panel is null) throw new ApiException(422, "TUNE_CLICK_PANEL_NOT_FOUND", "No visible Properties panel window.");
+            var target = FindEditBeside(panel.Value, "Amplitude") ?? throw new ApiException(422, "TUNE_CLICK_FIELD_NOT_FOUND", "No edit control beside 'Amplitude'.", new { field });
+            if (!IsInside(target, panel.Value))
+                throw new ApiException(422, "TUNE_CLICK_TARGET_NOT_ALLOWED", "The input target is outside the Properties panel.");
+            var modalsBefore = VisibleTopLevels();
+            var main = AutomationModule.MainWindowHandle;
+            using (var input = new CanvasInput(main, CanvasInput.ResolveCanvas(main), CanvasTransport.SystemInput))
+            {
+                _ = GetWindowRect(target, out var r);
+                var p = new Pt { X = (r.Left + r.Right) / 2, Y = (r.Top + r.Bottom) / 2 };
+                var canvas = CanvasInput.ResolveCanvas(main).Handle;
+                _ = ScreenToClient(canvas, ref p);
+                void Step(string name, Action act) { act(); Pump(300); FailClosedOnModal(modalsBefore, name); events.Add(name); }
+                Step("click-field", () => input.Click(p.X, p.Y));
+                Step("end", () => input.Key(0x23));
+                Step("shift-home", () => input.Key(0x24, shift: true));
+                foreach (var c in amplitudeText)
+                    Step("key", () => input.Key(Vk(c)));
+                Step("enter", () => input.Key(0x0D));
+                Pump(1000);
+                FailClosedOnModal(modalsBefore, "settle");
+            }
+            after = acc2.Serialize();
+            return Done(new { status = "edited_not_saved", field, events, state_before = stateBefore, state_after = State(), changed = after != original, original_len = original?.Length, after_len = after?.Length, original = Cap(original), after = Cap(after) });
+        }
+        catch (ApiException) { Rollback(); throw; }
+        catch (Exception error) { Rollback(); throw new ApiException(422, "TUNE_CLICK_FAILED", error.GetType().Name + ": " + error.Message, new { events }); }
+
+        object Done(object result)
+        {
+            try { ((RT_PCB.IPCB_Primitive)(object)acc).SetState_Selected(false); } catch (Exception) { }
+            try { PcbTopologyActions.Rollback(client, context.Path, backup, new Exception("click probe without save"), "TUNE_PROBE_NO_SAVE"); }
+            catch (ApiException rolled) when (rolled.Code == "TUNE_PROBE_NO_SAVE") { return new { result, rollback = rolled.Details }; }
+            throw new ApiException(500, "TUNE_PROBE_EDIT_NO_ROLLBACK", context.Path);
+        }
+        void Rollback()
+        {
+            try { PcbTopologyActions.Rollback(client, context.Path, backup, new Exception("click probe failed"), "TUNE_PROBE_ROLLED_BACK"); }
+            catch (ApiException) { }
+        }
+    }
+
+    /// <summary>The edit refuses unless BOARD.md's last 30 lines hold an unreleased FOREGROUND LOCK of the lane.</summary>
+    internal static void RequireBoardLock(string lane)
+    {
+        if (lane.Length == 0 || lane.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '-')))
+            throw new ApiException(409, "TUNE_CLICK_LOCK_REQUIRED", "click_mode edit needs foreground_lock = the lane holding the BOARD.md FOREGROUND LOCK.");
+        var lines = File.Exists(BoardPath) ? File.ReadLines(BoardPath).TakeLast(30).ToArray() : [];
+        var last = Array.FindLastIndex(lines, l => l.Contains("FOREGROUND LOCK ") || l.Contains("FOREGROUND RELEASE "));
+        if (last < 0 || !lines[last].Contains("| " + lane + " | FOREGROUND LOCK " + lane))
+            throw new ApiException(409, "TUNE_CLICK_LOCK_REQUIRED", "No unreleased BOARD.md FOREGROUND LOCK of " + lane + " is the latest lock line.");
+    }
+
+    static void FailClosedOnModal(HashSet<IntPtr> before, string step)
+    {
+        var added = VisibleTopLevels().Where(h => !before.Contains(h)).ToArray();
+        if (added.Length > 0)
+            throw new ApiException(409, "TUNE_CLICK_UNKNOWN_MODAL", "A new window appeared during the edit; failing closed (not answered).",
+                new { step, windows = added.Take(5).Select(h => new { cls = Cls(h), text = Text(h) }).ToArray() });
+    }
+
+    static ushort Vk(char c) => c == '.' ? (ushort)0xBE : char.IsAsciiDigit(c) ? c : (ushort)char.ToUpperInvariant(c);
+
+    static void Pump(int ms)
+    {
+        var end = Environment.TickCount64 + ms;
+        while (Environment.TickCount64 < end) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(20); }
+    }
+
+    // ------------------------------------------------------------ windows (own process only)
+
+    static List<IntPtr> All()
+    {
+        var all = new List<IntPtr>();
+        _ = EnumWindows((root, ignored) =>
+        {
+            _ = GetWindowThreadProcessId(root, out var pid);
+            if (pid != Environment.ProcessId) return true;
+            all.Add(root);
+            _ = EnumChildWindows(root, (child, unused) => { all.Add(child); return true; }, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+        return all;
+    }
+
+    static HashSet<IntPtr> VisibleTopLevels()
+    {
+        var set = new HashSet<IntPtr>();
+        _ = EnumWindows((root, ignored) =>
+        {
+            _ = GetWindowThreadProcessId(root, out var pid);
+            if (pid == Environment.ProcessId && IsWindowVisible(root)) set.Add(root);
+            return true;
+        }, IntPtr.Zero);
+        return set;
+    }
+
+    /// <summary>The visible own window captioned "Properties" with the largest area (the panel host).</summary>
+    static IntPtr? FindPanel()
+    {
+        var found = All().Where(h => IsWindowVisible(h) && Text(h) == PanelCaption)
+            .Select(h => (h, a: Area(h))).Where(x => x.a > 0).OrderByDescending(x => x.a).ToArray();
+        return found.Length == 0 ? null : found[0].h;
+    }
+
+    static List<IntPtr> Descendants(IntPtr panel)
+    {
+        var list = new List<IntPtr>();
+        _ = EnumChildWindows(panel, (child, unused) => { if (IsWindowVisible(child)) list.Add(child); return true; }, IntPtr.Zero);
+        return list;
+    }
+
+    static object? FindField(IntPtr panel, string label)
+    {
+        var hit = Descendants(panel).FirstOrDefault(h => Text(h).Trim() == label);
+        return hit == IntPtr.Zero ? null : Describe(hit);
+    }
+
+    /// <summary>The nearest visible editable child right of the label, on the same row, inside the panel.</summary>
+    static IntPtr? FindEditBeside(IntPtr panel, string label)
+    {
+        var kids = Descendants(panel);
+        var lab = kids.FirstOrDefault(h => Text(h).Trim() == label);
+        if (lab == IntPtr.Zero) return null;
+        _ = GetWindowRect(lab, out var lr);
+        var row = (lr.Top + lr.Bottom) / 2;
+        var best = kids.Where(h => h != lab && Cls(h).Contains("Edit", StringComparison.OrdinalIgnoreCase))
+            .Select(h => { _ = GetWindowRect(h, out var r); return (h, r); })
+            .Where(x => x.r.Left >= lr.Right - 4 && x.r.Top <= row && x.r.Bottom >= row)
+            .OrderBy(x => x.r.Left).ToArray();
+        return best.Length == 0 ? null : best[0].h;
+    }
+
+    static bool IsInside(IntPtr child, IntPtr panel)
+    {
+        for (var h = child; h != IntPtr.Zero; h = GetParent(h))
+            if (h == panel) return true;
+        return false;
+    }
+
+    static object[] Near(IntPtr panel, int max) => Descendants(panel).Take(max).Select(Describe).ToArray();
+
+    static object Describe(IntPtr h)
+    {
+        _ = GetWindowRect(h, out var r);
+        string? net = null;
+        try { net = System.Windows.Forms.Control.FromHandle(h)?.GetType().FullName; } catch (Exception) { }
+        var t = Text(h);
+        return new { cls = Cls(h), text = t.Length > 40 ? t[..40] : t, rect = new[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top }, net };
+    }
+
+    static long Area(IntPtr h) { _ = GetWindowRect(h, out var r); return (long)(r.Right - r.Left) * (r.Bottom - r.Top); }
+    static string Cls(IntPtr h) { var b = new StringBuilder(256); _ = GetClassName(h, b, b.Capacity); return b.ToString(); }
+    static string Text(IntPtr h) { var b = new StringBuilder(256); _ = GetWindowText(h, b, b.Capacity); return b.ToString(); }
+
+    [StructLayout(LayoutKind.Sequential)] struct Pt { public int X; public int Y; }
+    [StructLayout(LayoutKind.Sequential)] struct Rc { public int Left; public int Top; public int Right; public int Bottom; }
+    delegate bool EnumProc(IntPtr handle, IntPtr value);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr value);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr value);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr handle);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr handle, out Rc rect);
+    [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr handle, ref Pt point);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr handle);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr handle, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr handle, StringBuilder text, int max);
+}

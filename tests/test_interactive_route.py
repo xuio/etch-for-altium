@@ -82,8 +82,9 @@ def test_hands_off_notice_and_real_input_guard():
 
 def test_hands_off_session_is_not_wired_to_any_action():
     # Owner H96: no interactive-router automation; CanvasInput stays a standalone piece no action constructs.
+    # Probe branch only (TUNE-RE10, owner go H221, ruling main 13:40): TuneClick.cs is the one exception; never merged.
     for path in PLUGIN.glob("*.cs"):
-        if path.name != "CanvasInput.cs":
+        if path.name not in ("CanvasInput.cs", "TuneClick.cs"):
             assert "new CanvasInput(" not in path.read_text(encoding="utf-8", errors="replace"), path.name
 
 
