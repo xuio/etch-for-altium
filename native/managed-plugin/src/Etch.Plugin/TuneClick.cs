@@ -24,18 +24,21 @@ internal static class TuneClick
     internal static object Run(IClient client, JsonElement parameters)
     {
         var mode = JsonFields.String(parameters, "click_mode", "inspect") ?? "inspect";
-        if (mode != "inspect" && mode != "edit")
+        if (mode is not ("inspect" or "edit" or "uia"))
             throw new ApiException(400, "TUNE_CLICK_MODE_INVALID", mode);
         // Refuse before anything is opened: an edit needs the BOARD.md foreground lock of the named lane.
         var lockLane = JsonFields.String(parameters, "foreground_lock", "") ?? "";
-        if (mode == "edit")
+        if (mode is "edit" or "uia")
             RequireBoardLock(lockLane);
         var amplitudeText = JsonFields.String(parameters, "amplitude_text", "") ?? "";
-        if (mode == "edit" && (amplitudeText.Length is 0 or > 16 || amplitudeText.Any(c => !(char.IsAsciiDigit(c) || c == '.' || c is 'm' or 'i' or 'l'))))
+        if (mode is ("edit" or "uia") && (amplitudeText.Length is 0 or > 16 || amplitudeText.Any(c => !(char.IsAsciiDigit(c) || c == '.' || c is 'm' or 'i' or 'l'))))
             throw new ApiException(400, "TUNE_CLICK_AMPLITUDE_TEXT_INVALID", amplitudeText);
         var context = PcbTopologyActions.Open(client, parameters);
         PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
+        var fgBefore = Fg();   // TUNE-RE19 (b): read-only foreground report
         ForegroundLease.ShowDocument(client, context.Document);   // takes the cross-instance foreground lease
+        Pump(300);
+        var fgAfter = Fg();
         var index = JsonFields.Int(parameters, "union_index");
         var cap = parameters.TryGetProperty("dump_chars", out var dc) ? dc.GetInt32() : 0;
         string Cap(string? text) => text is null ? "null" : cap <= 0 ? "" : text.Length <= cap ? text : text[..cap];
@@ -100,8 +103,47 @@ internal static class TuneClick
             var uia = panel is null || field is not null ? null : UiaFind(panel.Value, "Max Amplitude");
             if (field is null && uia?.Label is not null) field = new { via = "wpf", label = uia.Label, edit = uia.Edit, uia.EditName, uia.EditType };
             if (mode == "inspect")
-                return Done(new { status = "inspected", selection, panel_show = panelShow, panel = panel is null ? null : Describe(panel.Value), field, uia_error = uia?.Error, uia_count = uia?.Count, uia_names = uia?.Names, near = panel is null ? null : Near(panel.Value, 60) });
+                return Done(new { status = "inspected", fg_before = fgBefore, fg_after_show = fgAfter, selection, panel_show = panelShow, panel = panel is null ? null : Describe(panel.Value), field, uia_error = uia?.Error, uia_count = uia?.Count, uia_names = uia?.Names, near = panel is null ? null : Near(panel.Value, 60) });
             if (panel is null) throw new ApiException(422, "TUNE_CLICK_PANEL_NOT_FOUND", "No visible Properties panel window.");
+            if (mode == "uia")
+            {
+                // TUNE-RE19 (c): set the WPF TextBox through its UI Automation ValuePattern (no system input, no foreground),
+                // then try commits without key input; each step reads the amplitude back through the object API.
+                var box = uia?.Box ?? throw new ApiException(422, "TUNE_CLICK_FIELD_NOT_FOUND", "No WPF TextBox beside 'Max Amplitude'.", new { field, uia_error = uia?.Error });
+                var uiaModals = VisibleTopLevels();
+                var amp0 = acc.GetState_MaxAmplitude();
+                bool Moved() => !Equals(acc.GetState_MaxAmplitude(), amp0);
+                var steps = new List<object>();
+                void Probe(string name, object? info = null)
+                {
+                    Pump(500); FailClosedOnModal(uiaModals, name); events.Add(name);
+                    steps.Add(new { step = name, info, text = box.Text, focused = box.IsKeyboardFocused, state = State() });
+                }
+                var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(box);
+                var vp = peer?.GetPattern(System.Windows.Automation.Peers.PatternInterface.Value) as System.Windows.Automation.Provider.IValueProvider
+                    ?? throw new ApiException(422, "TUNE_UIA_NO_VALUE_PATTERN", "The TextBox exposes no ValuePattern.", new { peer = peer?.GetType().Name });
+                if (vp.IsReadOnly) throw new ApiException(422, "TUNE_UIA_READ_ONLY", "The ValuePattern is read-only.");
+                vp.SetValue(amplitudeText);
+                Probe("uia-set", new { peer = peer!.GetType().Name });
+                if (!Moved())
+                {
+                    var focused = box.Focus();
+                    Probe("focus-field", new { focused });
+                    var moved = box.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next));
+                    bool? sib = null;
+                    if (box.IsKeyboardFocusWithin && uia!.Sibling is not null) sib = uia.Sibling.Focus();
+                    Probe("focus-next", new { moved, sibling = sib });
+                }
+                if (!Moved())
+                {
+                    var be = box.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty);
+                    var info = new { binding = be is not null, path = be?.ParentBinding?.Path?.Path, trigger = be?.ParentBinding?.UpdateSourceTrigger.ToString(), mode = be?.ParentBinding?.Mode.ToString() };
+                    be?.UpdateSource();
+                    Probe("binding-update", info);
+                }
+                after = acc2.Serialize();
+                return Done(new { status = Moved() ? "uia_committed_not_saved" : "uia_not_committed", fg_before = fgBefore, fg_after_show = fgAfter, selection, field, steps, state_before = stateBefore, state_after = State(), changed = after != original, original_len = original?.Length, after_len = after?.Length, original = Cap(original), after = Cap(after) });
+            }
             Rc r;
             var target = FindEditBeside(panel.Value, "Max Amplitude");
             if (target is not null)
@@ -175,6 +217,13 @@ internal static class TuneClick
                 new { step, windows = added.Take(5).Select(h => new { cls = Cls(h), text = Text(h) }).ToArray() });
     }
 
+    static object Fg()
+    {
+        var fg = GetForegroundWindow(); _ = GetWindowThreadProcessId(fg, out var pid);
+        var main = AutomationModule.MainWindowHandle;
+        return new { fg_pid = pid, fg_own = pid == Environment.ProcessId, fg_is_main = fg == main, fg_cls = fg == IntPtr.Zero ? "" : Cls(fg), fg_text = fg == IntPtr.Zero ? "" : Text(fg), main_iconic = IsIconic(main), main_zoomed = IsZoomed(main), main_visible = IsWindowVisible(main) };
+    }
+
     static ushort Vk(char c) => c == '.' ? (ushort)0xBE : char.IsAsciiDigit(c) ? c : (ushort)char.ToUpperInvariant(c);
 
     static void Pump(int ms)
@@ -226,7 +275,7 @@ internal static class TuneClick
         return list;
     }
 
-    sealed class UiaHit { public int[]? Label; public int[]? Edit; public string? EditName; public string? EditType; public string? Error; public int Count; public string[] Names = []; }
+    sealed class UiaHit { public System.Windows.Controls.TextBox? Box; public System.Windows.Controls.TextBox? Sibling; public int[]? Label; public int[]? Edit; public string? EditName; public string? EditType; public string? Error; public int Count; public string[] Names = []; }
 
     /// <summary>WPF lookup of a label and the edit right of it on the same row: the panel body is an in-process HwndSource, walked on this (UI) thread.</summary>
     static UiaHit UiaFind(IntPtr panel, string label)
@@ -234,7 +283,7 @@ internal static class TuneClick
         var hit = new UiaHit();
         try
         {
-            var els = new List<(string name, string type, int[] rect)>();
+            var els = new List<(string name, string type, int[] rect, System.Windows.DependencyObject el)>();
             foreach (var h in Descendants(panel).Where(h => Cls(h).StartsWith("HwndWrapper", StringComparison.Ordinal)))
             {
                 var root = System.Windows.Interop.HwndSource.FromHwnd(h)?.RootVisual;
@@ -256,7 +305,7 @@ internal static class TuneClick
                     if (text is null && d is not System.Windows.Controls.TextBox) continue;
                     var o = fe.PointToScreen(new System.Windows.Point(0, 0));
                     var c = fe.PointToScreen(new System.Windows.Point(fe.ActualWidth, fe.ActualHeight));
-                    els.Add(((text ?? "").Trim(), d is System.Windows.Controls.TextBox ? "TextBox" : d.GetType().Name, new[] { (int)o.X, (int)o.Y, (int)(c.X - o.X), (int)(c.Y - o.Y) }));
+                    els.Add(((text ?? "").Trim(), d is System.Windows.Controls.TextBox ? "TextBox" : d.GetType().Name, new[] { (int)o.X, (int)o.Y, (int)(c.X - o.X), (int)(c.Y - o.Y) }, d));
                 }
             }
             hit.Names = els.Where(x => x.name.Length > 0).Select(x => (x.type == "TextBox" ? "=" : "") + (x.name.Length > 24 ? x.name[..24] : x.name)).Take(120).ToArray();
@@ -265,7 +314,10 @@ internal static class TuneClick
             hit.Label = lab.rect;
             var row = lab.rect[1] + lab.rect[3] / 2;
             var ed = els.Where(x => x.type == "TextBox" && x.rect[0] >= lab.rect[0] + lab.rect[2] - 4 && x.rect[1] <= row && x.rect[1] + x.rect[3] >= row).OrderBy(x => x.rect[0]).ToArray();
-            if (ed.Length > 0) { hit.Edit = ed[0].rect; hit.EditName = ed[0].name; hit.EditType = ed[0].type; }
+            if (ed.Length > 0) { hit.Edit = ed[0].rect; hit.EditName = ed[0].name; hit.EditType = ed[0].type; hit.Box = ed[0].el as System.Windows.Controls.TextBox; }
+            // A focus target for the commit-by-focus-move: the next TextBox below the field (same panel).
+            if (hit.Box is not null)
+                hit.Sibling = els.Where(x => x.type == "TextBox" && x.el != hit.Box && x.rect[1] > hit.Edit![1] + 4).OrderBy(x => x.rect[1]).ThenBy(x => x.rect[0]).Select(x => x.el as System.Windows.Controls.TextBox).FirstOrDefault();
         }
         catch (Exception error) { hit.Error = error.GetType().Name + ": " + error.Message; }
         return hit;
@@ -321,6 +373,9 @@ internal static class TuneClick
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr value);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr handle);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr handle);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr handle);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr handle, out Rc rect);
     [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr handle, ref Pt point);
     [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr handle);
