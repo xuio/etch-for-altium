@@ -108,6 +108,29 @@ def test_mask_sliver_refused_or_tented():
     assert soft["refused"] == [] and soft["sites"][0].get("tent_top")
 
 
+def test_mask_sliver_via_moves_outward():
+    """SITE-1A11: a via whose mask opening leaves a sliver below the rule against a foreign pad moves outward along
+    its stub (at most one via diameter) and stays planned; a blocker that no such move clears refuses the site."""
+    free = copper_fanout.plan([soic8()], "U1", nets=["N1"])
+    (vx, vy) = free["sites"][0]["via_mm"]
+    # 0.2 mm wide foreign pad above the via: copper gap 0.3 mm, mask web 0.3 - 2 x 0.1016 < 0.254
+    blocker = ["C9.1", "OTHER", vx + 0.08, vy + 0.85, "Top Layer", 0.2, 0.5, 0, "rect"]
+    c = soic8([blocker])
+    reply = copper_fanout.plan([c], "U1", nets=["N1"])
+    assert reply["refused"] == [] and reply["ok"]
+    (site,) = reply["sites"]
+    assert site["via_mm"][0] < vx and site["via_mm"][1] == pytest.approx(vy)  # outward (W), same row
+    (mv,) = reply["moved"]
+    assert mv["pin"] == "U1.1" and mv["rule"].startswith("MinimumSolderMaskSliver") and mv["against"] == "C9.1"
+    assert 0 < mv["by_mm"] <= site["via_size_mm"][0] and mv["from_mm"] == pytest.approx([vx, vy])
+    assert recheck(reply, c) == []
+    wide = ["C9.1", "OTHER", vx - 1.0, vy + 0.85, "Top Layer", 2.5, 0.5, 0, "rect"]  # spans every outward position
+    hard = copper_fanout.plan([soic8([wide])], "U1", nets=["N1"])
+    (ref,) = hard["refused"]
+    assert ref["rule"].startswith("MinimumSolderMaskSliver") and ref["move_mm"] == pytest.approx(0.6)
+    assert hard["moved"] == [] and hard["sites"] == []
+
+
 def test_errors_and_units(tmp_path):
     with pytest.raises(copper_fanout.FanoutError) as exc:
         copper_fanout.plan([soic8()], "U9")

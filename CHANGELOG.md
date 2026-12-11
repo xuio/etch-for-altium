@@ -146,6 +146,11 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch copper fanout` (SITE-1A11): a fanout via whose mask opening leaves a blocking MinimumSolderMaskSliver
+  row against a pad of any part is first moved outward along its stub (50 um steps, at most one via
+  diameter; reply `moved` with pin, against, from/to and distance) and refused only when no position clears
+  (the refusal carries `move_mm`). The judge uses the board's via mask expansion and sliver rule from the
+  context (via style); tenting stays as given.
 - Route resolver (ROUTE-DSL1B5): `compile_routes(copper=)` takes the whole board; the copper of nets this run solves
   is replaced, every other net's copper stays an obstacle (Bench1: hand NRST copper crossed by I2C.SDA). The reply
   names nets whose context pads the run's copper leaves apart (`open`, pad islands, plus a note).
