@@ -49,7 +49,7 @@ def test_deleted_classes_and_profiles_only_warn():
     desired["classes"] = []
     desired["impedance_profiles"] = []
     changes = etch_board.plan(CURRENT, desired)
-    assert set(changes) == {"warnings"} and len(changes["warnings"]) == 2
+    assert set(changes) == {"warnings", "board_only"} and len(changes["warnings"]) == 1  # classes: board_only
 
 
 def test_stackup_rename_at_same_count_is_refused():

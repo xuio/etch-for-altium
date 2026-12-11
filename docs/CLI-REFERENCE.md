@@ -805,7 +805,12 @@ native creation covers schematic harness connectivity and graphics.
   before any write: within a kind each stated priority is 1..n (n = rules of that kind after the apply,
   kept board rules included) and used once, else the plan refuses with `RULE_PRIORITY_INVALID`. The
   stackup compare treats a dielectric type 0 read back as an absent type and ignores `is_stiffener: false`,
-  so a matching stackup plans no change. A section absent from the file
+  so a matching stackup plans no change. A rule is compared the way `pcb.rules.apply` rewrites it: a property
+  the file leaves out counts as the writer's default (`impedance_driven` false, `check_connected_copper` true,
+  `relief_entries` 4, `via_style` through-hole, ...), so a board read back at that default plans no write and any
+  other value does; width `min/preferred/max_ohm` without `preferred_ohm` are kept by the writer and not compared.
+  Board classes the file does not list (the ECO's per-sheet component classes) are reported `board-only`, not as
+  a change. A section absent from the file
   (no `rules` key, say) leaves that part of the board untouched; an explicit empty list `[]` means
   "remove what etch may remove". Rules missing from a present `rules` list are removed, except the
   last rule of a kind Altium re-creates on save/reopen (its default rules: Clearance, Width,

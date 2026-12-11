@@ -48,8 +48,8 @@ def test_only_rule_of_default_kind_under_another_name_is_kept():
 
 def test_absent_classes_section_warns_nothing_and_empty_list_warns():
     assert etch_board.plan(CURRENT, {"schema": etch_board.SCHEMA})["warnings"] == []
-    warnings = etch_board.plan(CURRENT, {"schema": etch_board.SCHEMA, "classes": []})["warnings"]
-    assert any("PWR" in line for line in warnings)
+    changes = etch_board.plan(CURRENT, {"schema": etch_board.SCHEMA, "classes": []})
+    assert "PWR" in changes["board_only"]["classes"]  # RULE-COMPARE1: board-only, not a warning
 
 
 def test_kept_native_code_is_registered():

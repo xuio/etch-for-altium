@@ -180,6 +180,10 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+
+- `etch board apply` compares rules the way `pcb.rules.apply` rewrites them: unstated properties count as the
+  writer's defaults, so a read-back board (Bench1R ir6) no longer plans 6 rule writes; board-only classes are
+  reported `board-only` instead of a warning (RULE-COMPARE1).
 - `etch board apply` (and `--dry-run`) refuses a rule priority outside 1..n of its kind (n = the kind's rules after the apply) or repeated within a kind with RULE_PRIORITY_INVALID before any write; `etch design compile` refuses the same in the source with its line. The stackup plan ignores `is_stiffener` false and a read-back type-0 dielectric where the file gives none, so an unchanged stackup plans 0 changes and is not re-saved (BOARD-PLAN-CHECK1).
 - `pcb.rules.apply` (and `etch board apply`) accepts and writes rule `priority` instead of refusing it with
   `UNKNOWN_FIELD`: the rules of a kind are re-added in the requested order, the stored order is read back after

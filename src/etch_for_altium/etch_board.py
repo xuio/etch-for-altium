@@ -323,6 +323,64 @@ def _unranked(current: dict | None, desired: dict) -> dict | None:
     return {key: value for key, value in current.items() if key != "priority"}
 
 
+#: What ``pcb.rules.apply`` (PcbRuleActions.cs) writes for a property the file leaves out: a rewrite resets it to
+#: this value (RULE-COMPARE1; test_board_rule_compare checks the table against the C# fallbacks).
+WRITER_DEFAULTS: dict[str, dict[str, Any]] = {
+    "width": {"impedance_driven": False, "check_connected_copper": True},
+    "differential-pairs-routing": {"impedance_driven": False},
+    "short-circuit": {"allowed": False}, "vias-under-smd": {"allowed": False},
+    "polygon-connect": {"connect_style": 0, "relief_entries": 4, "relief_angle": 0},
+    "component-clearance": {"check_component_boundary": False, "do_not_check_without_3d_body": False,
+                            "show_distances": False},
+    "back-drilling": {"from_top": True, "from_bottom": False},
+    "hole-to-hole-clearance": {"allow_stacked_micro_vias": False},
+    "acute-angle": {"check_tracks_only": False},
+    "routing-via-style": {"via_style": "through-hole"},
+    "plane-connect": {"connect_style": "relief", "expansion_nm": 508000, "relief_width_nm": 254000,
+                      "relief_entries": 4, "air_gap_nm": 254000},
+    "testpoint-style": {"under_components": False, "use_grid": False},
+    "assembly-testpoint-style": {"under_components": False, "use_grid": False},
+    "testpoint-usage": {"valid": 1, "allow_multiple_on_net": False},
+    "assembly-testpoint-usage": {"valid": 1, "allow_multiple_on_net": False},
+}
+
+#: Properties the writer leaves at the board value when the file does not state their trigger (the key, or for
+#: the width impedances ``preferred_ohm``): never compared then.
+WRITER_KEEPS: dict[str, dict[str, tuple[str, ...]]] = {
+    "width": {"preferred_ohm": ("min_ohm", "preferred_ohm", "max_ohm")},
+    "matched-lengths": {"style": ("style",)},
+    "component-clearance": {"horizontal_gap_nm": ("horizontal_gap_nm",)},
+    "silk-to-solder-mask-clearance": {"clearance_to_exposed_copper": ("clearance_to_exposed_copper",)},
+}
+
+
+def rule_view(current: dict | None, desired: dict) -> tuple[dict | None, dict]:
+    """A board rule and a desired rule as the rewrite would compare them (RULE-COMPARE1): the board row without
+    ``priority`` when the file gives none (:func:`_unranked`) and without the properties the writer keeps when
+    unstated (:data:`WRITER_KEEPS`); the desired row with each unstated property the board reports filled with the
+    writer's default (:data:`WRITER_DEFAULTS`), so a board value equal to that default is no change and any other
+    value is one (the rewrite resets it). The plan and any pull-vs-source rule compare use this one normalizer."""
+    current = _unranked(current, desired)
+    if current is None:
+        return None, desired
+    kind = rule_kind(desired.get("kind"))
+    stated = desired.get("properties") if isinstance(desired.get("properties"), dict) else {}
+    board = current.get("properties") if isinstance(current.get("properties"), dict) else {}
+    kept = {key for trigger, keys in WRITER_KEEPS.get(kind, {}).items() if trigger not in stated for key in keys}
+    board = {key: value for key, value in board.items() if key not in kept}
+    filled = {**{key: value for key, value in WRITER_DEFAULTS.get(kind, {}).items() if key in board}, **stated}
+    if "properties" in current:
+        current = {**current, "properties": board}
+    if "properties" in desired or filled:
+        desired = {**desired, "properties": filled}
+    return current, desired
+
+
+def same_rule(current: dict | None, desired: dict) -> bool:
+    """True when rewriting ``desired`` over the board rule ``current`` changes nothing (:func:`rule_view`)."""
+    return same(*rule_view(current, desired))
+
+
 def _same_scope(a: str, b: str) -> bool:
     """One region in two spellings: a pulled scope is Altium's stored form (bare mil), a source scope carries units
     (SCOPE-EMIT1); both normalized to bare mil (the design-plan normalizer, bare = mil on any board) and equal."""
@@ -388,16 +446,16 @@ def plan(current: dict, desired: dict) -> dict:
     old_rules, new_rules = _by(current.get("rules") or []), _by(desired.get("rules") or [])
     remove = _removable(old_rules, new_rules, changes["warnings"]) if "rules" in desired else []
     check_priorities(old_rules, new_rules, remove)
-    write = [rule for name, rule in new_rules.items() if not same(_unranked(old_rules.get(name), rule), rule)]
+    write = [rule for name, rule in new_rules.items() if not same_rule(old_rules.get(name), rule)]
     if write or remove:
         changes["rules"] = {"write": write, "remove": remove}
     old_classes = _by(current.get("classes") or [])
     upserts = [row for row in desired.get("classes") or [] if not same(old_classes.get(row["name"]), row)]
     if upserts:
         changes["classes"] = upserts
-    dropped = sorted(set(old_classes) - set(_by(desired.get("classes") or [])))
-    if dropped and "classes" in desired:
-        changes["warnings"].append(f"classes are not deleted by etch board apply: {', '.join(dropped)}")
+    board_only = sorted(set(old_classes) - set(_by(desired.get("classes") or [])))
+    if board_only and "classes" in desired:
+        changes["board_only"] = {"classes": board_only}
     old_profiles = {name: _profile(row) for name, row in _by(current.get("impedance_profiles") or []).items()}
     profiles = [_profile(row) for row in desired.get("impedance_profiles") or [] if not same(old_profiles.get(row["name"]), _profile(row))]
     if profiles:
@@ -501,6 +559,7 @@ def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb
     current = to_file(_result(bridge.call("pcb.board_setup.inspect", {"path": native_pcb})), _pcb_name(local_pcb, native_pcb))
     changes = plan(current, desired)
     summary: dict = {"file": str(setup), "pcb": native_pcb, "dry_run": dry_run, "warnings": changes.pop("warnings"),
+                     "board_only": changes.pop("board_only", {}),
                      "changes": {section: _count(section, value) for section, value in changes.items()}, "applied": []}
     if dry_run or not changes:
         return summary
@@ -553,9 +612,12 @@ def _count(section: str, value) -> int | dict:
 
 
 def format_apply(summary: dict) -> list[str]:
-    if not summary["changes"]:
-        return ["board setup already matches " + summary["file"]] + [f"warning: {line}" for line in summary["warnings"]]
+    board_only = [f"board-only {section} (kept; etch never deletes them): {', '.join(names)}"
+                  for section, names in (summary.get("board_only") or {}).items()]
+    if not summary.get("changes"):
+        return (["board setup already matches " + summary["file"]] + board_only
+                + [f"warning: {line}" for line in summary["warnings"]])
     verb = "would change" if summary["dry_run"] else "changed"
     lines = [f"{verb}: " + ", ".join(f"{section} {value}" for section, value in summary["changes"].items())]
-    lines += [f"warning: {line}" for line in summary["warnings"]]
+    lines += board_only + [f"warning: {line}" for line in summary["warnings"]]
     return lines
