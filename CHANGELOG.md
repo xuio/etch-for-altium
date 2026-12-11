@@ -6,6 +6,14 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `pcb.readouts.inspect` stack group layer naming (RO-STACK5): each impedance row is named by Altium's own key, the row's
+  `ILsmSdkTLId.GetLayerId()` = the LSM layer's `IXLibEntity.GetState_Id()`, so signal layers used as planes no longer leave
+  every row unnamed; profiles list `board_layers_without_row` (with `used_as_reference`); 0 profiles = naming `not_applicable`.
+- `pcb.readouts.inspect` stack group (H243, RO-STACK): `stack` reports the Layer Stack Manager solve per impedance
+  profile and layer (solved width, gap, target and solver Z/Zdiff, error %, LSM delay) next to the board's
+  GetSignalDelayPerMeter per signal layer. Read-only (never ApplyToPcb/Save/ShowDialog); a failed LSM step makes
+  `stack.status` `unavailable` with the step and error. `impedance_at_routed_width_ohm` stays null (reason
+  `solver_solves_width`: the SDK exposes calc-mode getters only).
 - `pcb.readouts.inspect` board group (H243, RO-BOARD): `board` (schema `org.etch.pcb-readouts-board`) with Altium's
   Board Information totals (pads, vias, components, nets, unrouted connections after a refresh over every net), hole
   counts and minimum diameters (IPCB_ManufacturingInfo_Holes, `min_drill`) and polygon outline areas (`outline_area_mm2`: the OUTLINE area, not the poured copper,

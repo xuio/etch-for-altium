@@ -3057,6 +3057,19 @@ net), `holes` (plated / non-plated / mechanical / laser hole counts and minimum 
 IPCB_ManufacturingInfo_Holes, `min_drill` = the smaller native drill minimum) and `polygons` (`outline_area_mm2` from
 IPCB_Polygon.AreaSize: the polygon OUTLINE area, not the poured copper; poured copper: `copper.inspect`; a polygon's
 `unique_id` may be null, Altium returns none for polygons); `board.sources` names each native source, unavailable values are null with a `*_reason`.
+The `stack` group opens an in-memory Layer Stack Manager document from the board (`OpenDocumentFromPcb`), runs
+`ComputeImpedance()` and reads every enabled transmission line per impedance profile; it never calls `ApplyToPcb`,
+`SaveToFile` or `ShowDialog`, so the board and its file stay unchanged. Per profile `kind`, `target_ohm`,
+`tolerance_percent`; per layer `calc_mode`, `lsm_width_nm`, `solved_width_nm` (calc mode `trace_width`: AD26 solves the
+width for the target), `gap_nm` (differential), `target_z_ohm`/`solver_z_ohm` or `target_zdiff_ohm`, `target_zo_ohm`,
+`solver_ze_ohm`, `solver_zo_ohm`, `solver_zdiff_ohm` (2 x Zo), `impedance_error_percent`, `lsm_delay_ps_per_m` (solver TP
+x 1000, `lsm_delay_authority` `lsm_solved`) and `board_delay_ps_per_m` (IPCB_BoardEx.GetSignalDelayPerMeter on the first
+netted track of the layer, with `board_delay_source`); both delays are reported, neither is preferred.
+`impedance_at_routed_width_ohm` is null with `impedance_at_routed_width_reason` (`solver_solves_width` in width mode):
+the SDK has a calc-mode getter only, so no read-only analysis at the routed width (`calc_mode_finding`). Layer names
+come from Altium's own key: each row's `ILsmSdkTLId.GetLayerId()` equals the LSM layer's id (`layer_naming`, RO-STACK5);
+each profile lists `board_layers_without_row` (with `used_as_reference`), a board with 0 profiles reports naming
+`not_applicable`, and a row whose id matches no LSM layer has `layer` null with `layer_reason`. A failed LSM step gives `stack.status` `unavailable` with the step and error; the net groups are unaffected.
 
 `pcb.routing.quality` (`etch pcb route quality`) is a read-only report of the routed copper as raw metrics, without a
 single score: per net the track, arc and via counts, layers, routed length against the Manhattan length of a minimum
