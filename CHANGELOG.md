@@ -54,6 +54,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Compile guard (BATCH-FIX14, F7): `project.documents.compare` and every `CompileLeased` caller no longer refuse
+  409 UNSAVED_DOCUMENT_CHANGES on a candidate sheet that the call's own project open or source load registered and
+  Altium flagged modified on load; only a sheet open at invocation counts as user-open. The load-time flag is still
+  checked (disk hash + primitive census) and cleared after compile.
 - Read-only lifecycle (BATCH-FIX11): `schematic.pin.terminal.hunt`, `schematic.pin.terminal.svg.hunt` and
   `schematic.port_refs.inspect` record the sheets they open, so a sheet Altium flags modified during or after the open
   is closed unsaved by the job lifecycle instead of failing `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`;

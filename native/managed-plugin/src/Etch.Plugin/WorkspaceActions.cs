@@ -927,7 +927,11 @@ internal static class WorkspaceActions
     {
         var document = IClientHelper.GetDocumentByPath(client, path)
             ?? throw new ApiException(422, "COMPILE_SOURCE_NOT_OPEN", "The candidate source is not present in the native document registry: " + path);
-        if (openBeforeCompile && document.GetModified())
+        // F7 (BATCH-FIX14): only a sheet open at invocation is user-open. A sheet this call's own
+        // project open or source load registered (openBeforeCompile = registry presence) can carry
+        // Altium's load-time modified flag; that is a refresh, recorded and cleared after the
+        // transient check (disk hash + primitive census), never refused.
+        if (AutomationModule.WasDocumentOpenAtInvocation(path) && document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "An already-open candidate sheet is modified before compile; no transient cleanup is permitted.", new
             {
                 path
