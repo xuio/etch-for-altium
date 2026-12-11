@@ -112,11 +112,24 @@ def test_non_corresponding_documents_refused_before_native_compare():
     core = (PLUGIN / "DocumentCompareCore.cs").read_text()
     assert '"COMPARE_DOCUMENTS_NOT_CORRESPONDING"' in core and "new ApiException(409, NotCorrespondingCode" in core
     assert "Altium" not in core.split("namespace Etch.Plugin;")[0].replace("using", "")  # Altium-free core
-    check = SOURCE.index("DocumentCompareCore.RequireCorresponding(")
+    assert "RequireCorresponding(kind, first, second, firstPath, secondPath)" in core  # Check() refuses through it
+    check = SOURCE.index("DocumentCompareCore.Check(")
     assert SOURCE.index('var documentB = Document(projectB, secondPath, "second_path");') < check < SOURCE.index("new ProjectHelper().DoCompare(")
-    assert "if (physical && UniqueIds(kind, firstPath)" in SOURCE[check - 200:check]
+    assert "if (physical)" in SOURCE[check - 400:check]
     for project in ("src/Etch.Worker/Etch.Worker.csproj", "tools/PluginCoreTests/PluginCoreTests.csproj"):
         assert "DocumentCompareCore.cs" in (ROOT / "native/managed-plugin" / project).read_text(), project
     catalog = (PLUGIN / "CapabilityCatalog.cs").read_text()
     line = next(row for row in catalog.splitlines() if 'new("project.documents.compare"' in row)
     assert "COMPARE_DOCUMENTS_NOT_CORRESPONDING" in line
+
+
+def test_compare_precheck_reports_counts_and_skip_reason():
+    # Live (par7, F25C -> F25D): TOP vs MCU still opened the Confirm with the precheck in place; the job must
+    # say whether the check ran (id counts) or was skipped (null id list = native document not loaded).
+    core = (PLUGIN / "DocumentCompareCore.cs").read_text()
+    assert "internal static CompareIdCheck Check(" in core and "internal static string ProgressText(" in core
+    check = SOURCE.index("DocumentCompareCore.Check(")
+    assert SOURCE.index('var documentB = Document(projectB, secondPath, "second_path");') < check < SOURCE.index("new ProjectHelper().DoCompare(")
+    assert "JobProgress.Phase(DocumentCompareCore.ProgressText(" in SOURCE[check:check + 600]
+    assert "precheck = " in SOURCE
+    assert "UniqueIds(kind, firstPath, \"first\", out var firstSkip)" in SOURCE

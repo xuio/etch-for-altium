@@ -65,6 +65,7 @@ which always share one version number.
 - `project.documents.compare` (physical mode) refuses two documents that share no object unique id with 409
   `COMPARE_DOCUMENTS_NOT_CORRESPONDING` before Altium's comparator runs; before, Altium opened a modal Confirm
   inside `DoCompare` (for example TOP.SchDoc vs MCU.SchDoc) and the job failed on the blocking dialog.
+- `project.documents.compare` (physical mode) now reports its unique-id precheck: a job progress line and a `precheck` result object give the first/second id counts and the shared count, or the skip reason when a native document was not loaded (`first_doc_not_loaded`, `second_iterator_null`, ...); the 409 details carry `skipped: null`.
 - Dialog incident `message_text` of a TMessageForm (F25A-FIX): UIA names unnamed VCL controls by their class
   (`XPPanels.TXPExtPanel`), and that name was reported as the message. VCL class names are now skipped, the
   windowed children's own texts (WM_GETTEXT) are a second source, and a form whose label UIA cannot see yields null.

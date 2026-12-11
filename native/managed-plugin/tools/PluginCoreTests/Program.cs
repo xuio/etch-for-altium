@@ -852,6 +852,31 @@ Case("compare_accepts_documents_with_a_shared_unique_id", () =>
     DocumentCompareCore.RequireCorresponding("SCH", ["A1", "S1"], ["S1", "B2"], "a.SchDoc", "b.SchDoc") == 1
     && DocumentCompareCore.RequireCorresponding("SCH", ["A1", "A2"], ["a1", "A2"], "a.SchDoc", "b.SchDoc") == 1
     && DocumentCompareCore.RequireCorresponding("PCB", ["X", "Y"], ["X", "Y", "X"], "a.PcbDoc", "b.PcbDoc") == 2);
+// --- F25D: the precheck reports its id counts and why it was skipped (a null id list = document not loaded) ---
+Case("compare_check_reports_counts_and_shared", () =>
+{
+    var check = DocumentCompareCore.Check("SCH", ["A1", "S1", ""], ["S1", "B2", "B3"], "first_doc_not_loaded", null, "a.SchDoc", "b.SchDoc");
+    return check.FirstIds == 2 && check.SecondIds == 3 && check.Shared == 1 && check.Skipped is null
+        && DocumentCompareCore.ProgressText(check) == "Compare precheck: first 2 ids, second 3 ids, shared 1";
+});
+Case("compare_check_skips_when_an_id_list_is_null", () =>
+{
+    var first = DocumentCompareCore.Check("SCH", null, ["B1"], "first_doc_not_loaded", null, "a.SchDoc", "b.SchDoc");
+    var both = DocumentCompareCore.Check("PCB", null, null, "first_board_not_loaded", "second_iterator_null", "a.PcbDoc", "b.PcbDoc");
+    return first.FirstIds == -1 && first.SecondIds == 1 && first.Shared == -1 && first.Skipped == "first_doc_not_loaded"
+        && both.Skipped == "first_board_not_loaded+second_iterator_null"
+        && DocumentCompareCore.ProgressText(first) == "Compare precheck skipped (first_doc_not_loaded): first - ids, second 1 ids";
+});
+Case("compare_check_refusal_details_carry_skip_and_counts", () =>
+{
+    try { DocumentCompareCore.Check("SCH", ["A1"], ["B1", "B2"], null, null, "a.SchDoc", "b.SchDoc"); return false; }
+    catch (ApiException error)
+    {
+        var details = JsonSerializer.Serialize(error.Details);
+        return error.HttpStatus == 409 && error.Code == "COMPARE_DOCUMENTS_NOT_CORRESPONDING" && details.Contains("\"first_unique_ids\":1")
+            && details.Contains("\"second_unique_ids\":2") && details.Contains("\"skipped\":null");
+    }
+});
 
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;

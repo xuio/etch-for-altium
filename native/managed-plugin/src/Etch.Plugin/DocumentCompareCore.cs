@@ -15,6 +15,36 @@ internal static class DocumentCompareCore
 {
     internal const string NotCorrespondingCode = "COMPARE_DOCUMENTS_NOT_CORRESPONDING";
 
+    /// <summary>Outcome of the precheck: id counts (-1 = id list unavailable), shared count (-1 = not
+    /// evaluated) and the skip reason (null = the check ran).</summary>
+    internal sealed record CompareIdCheck(int FirstIds, int SecondIds, int Shared, string? Skipped);
+
+    /// <summary>F25D: runs the precheck when both id lists exist (409 when nothing is shared), else
+    /// reports the skip reasons, so a job always says whether the check ran or why it did not.</summary>
+    internal static CompareIdCheck Check(string kind, IEnumerable<string?>? firstIds, IEnumerable<string?>? secondIds, string? firstSkip, string? secondSkip, string firstPath, string secondPath)
+    {
+        if (firstIds is null || secondIds is null)
+        {
+            var reasons = new List<string>();
+            if (firstIds is null)
+                reasons.Add(string.IsNullOrWhiteSpace(firstSkip) ? "first_ids_null" : firstSkip!);
+            if (secondIds is null)
+                reasons.Add(string.IsNullOrWhiteSpace(secondSkip) ? "second_ids_null" : secondSkip!);
+            return new CompareIdCheck(firstIds is null ? -1 : Clean(firstIds).Count, secondIds is null ? -1 : Clean(secondIds).Count, -1, string.Join("+", reasons));
+        }
+        var first = Clean(firstIds);
+        var second = Clean(secondIds);
+        var shared = RequireCorresponding(kind, first, second, firstPath, secondPath);
+        return new CompareIdCheck(first.Count, second.Count, shared, null);
+    }
+
+    /// <summary>One-line job progress text for a precheck outcome.</summary>
+    internal static string ProgressText(CompareIdCheck check) => check.Skipped is null
+        ? $"Compare precheck: first {check.FirstIds} ids, second {check.SecondIds} ids, shared {check.Shared}"
+        : $"Compare precheck skipped ({check.Skipped}): first {Count(check.FirstIds)} ids, second {Count(check.SecondIds)} ids";
+
+    private static string Count(int value) => value < 0 ? "-" : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>Returns the number of shared object unique ids (ordinal, exact); 0 = 409 refusal.</summary>
     internal static int RequireCorresponding(string kind, IEnumerable<string?> firstIds, IEnumerable<string?> secondIds, string firstPath, string secondPath)
     {
@@ -24,7 +54,7 @@ internal static class DocumentCompareCore
         if (shared == 0)
             throw new ApiException(409, NotCorrespondingCode,
                 "The two documents share no object unique id, so Altium's comparator would open a modal Confirm (it does not treat them as versions of one document). Compare two versions of the same document (for example a copied project folder).",
-                new { document_kind = kind, first_path = firstPath, second_path = secondPath, first_unique_ids = first.Count, second_unique_ids = second.Count, shared_unique_ids = 0 });
+                new { document_kind = kind, first_path = firstPath, second_path = secondPath, first_unique_ids = first.Count, second_unique_ids = second.Count, shared_unique_ids = 0, skipped = (string?)null });
         return shared;
     }
 

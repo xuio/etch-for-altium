@@ -89,8 +89,15 @@ internal static class DocumentCompareActions
             // Live (Altium 26, par7, F25B/F25C): in physical mode DoCompare opens a modal "Confirm" when the
             // two documents share no object unique id (TOP vs MCU; a TOP.SchDoc holding MCU content), and two
             // copies of one sheet compare without it. Refuse that case here so the modal never opens.
-            if (physical && UniqueIds(kind, firstPath) is { } firstIds && UniqueIds(kind, secondPath) is { } secondIds)
-                DocumentCompareCore.RequireCorresponding(kind, firstIds, secondIds, firstPath, secondPath);
+            // F25D: the outcome (id counts or the skip reason) goes to the job progress line and the result.
+            DocumentCompareCore.CompareIdCheck? precheck = null;
+            if (physical)
+            {
+                var firstIds = UniqueIds(kind, firstPath, "first", out var firstSkip);
+                var secondIds = UniqueIds(kind, secondPath, "second", out var secondSkip);
+                precheck = DocumentCompareCore.Check(kind, firstIds, secondIds, firstSkip, secondSkip, firstPath, secondPath);
+                JobProgress.Phase(DocumentCompareCore.ProgressText(precheck));
+            }
             IDifferenceService service = DifferenceServiceFactory.DifferenceService;
             var differences = service.CreateDocumentDifferenceManager();
             Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
@@ -133,6 +140,7 @@ internal static class DocumentCompareActions
                 second_project_path = secondProjectPath,
                 first_sha256 = before[firstPath],
                 second_sha256 = before[secondPath],
+                precheck = precheck is null ? null : new { first_unique_ids = precheck.FirstIds, second_unique_ids = precheck.SecondIds, shared_unique_ids = precheck.Shared, skipped = precheck.Skipped },
                 compare_mode = mode,
                 identical = differenceCount == 0,
                 difference_count = differenceCount,
@@ -185,17 +193,24 @@ internal static class DocumentCompareActions
 
     /// <summary>Top-level object unique ids of a loaded document; null when the native document is not
     /// available (the precheck is then skipped, never guessed).</summary>
-    private static List<string>? UniqueIds(string kind, string path)
+    private static List<string>? UniqueIds(string kind, string path, string side, out string? skip)
     {
+        skip = null;
         var ids = new List<string>();
         if (kind == "SCH")
         {
             var document = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(SCH.GlobalVars.SchServer!, path);
             if (document is null)
+            {
+                skip = side + "_doc_not_loaded";
                 return null;
+            }
             var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(document);
             if (iterator is null)
+            {
+                skip = side + "_iterator_null";
                 return null;
+            }
             try
             {
                 for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
@@ -206,10 +221,16 @@ internal static class DocumentCompareActions
         }
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path);
         if (board is null)
+        {
+            skip = side + "_board_not_loaded";
             return null;
+        }
         var boardIterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board);
         if (boardIterator is null)
+        {
+            skip = side + "_iterator_null";
             return null;
+        }
         try
         {
             boardIterator.SetState_FilterAll();
