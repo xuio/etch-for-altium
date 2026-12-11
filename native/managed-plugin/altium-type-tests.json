@@ -76,10 +76,6 @@
       "count": 1,
       "category": "single-kind-source"
     },
-    "Etch.Plugin/DesignPcbStateActions.cs|is|PCB.IPCB_LayerObject": {
-      "count": 1,
-      "category": "single-kind-source"
-    },
     "Etch.Plugin/EnclosureActions.cs|as|PCB.IPCB_ComponentBody": {
       "count": 1,
       "category": "single-kind-source"
@@ -393,6 +389,14 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/PcbRuleSystem.cs|is|RT_Workspace.IProjectProperties": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbStackTopology.cs|as|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbStackTopology.cs|is|PCB.IPCB_LayerObject": {
       "count": 1,
       "category": "single-kind-source"
     },
