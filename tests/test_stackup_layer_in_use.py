@@ -200,3 +200,11 @@ def test_plan_twins_word_the_plane_connection_warning_the_same():
         assert needle in (ROOT / path).read_text(), path
     assert drops_plane_connections_message("GND", 39, [{"net": "GND", "vias": 3, "pads": 2}]) == \
         "Removing layer GND (layer_id 39) drops the plane connection of 1 net(s): GND (3 via(s), 2 pad(s))."
+
+
+def test_plane_connection_warning_is_a_declared_warning_code():
+    from pathlib import Path
+    from etch_for_altium import etch_errors
+    assert etch_errors.CODES["LAYER_REMOVE_DROPS_PLANE_CONNECTIONS"][0] is False
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "ERROR-CODES.md").read_text(encoding="utf-8")
+    assert "`LAYER_REMOVE_DROPS_PLANE_CONNECTIONS`" in doc

@@ -3779,6 +3779,12 @@ plus blind/buried vias that start or stop on it; Altium's derived split plane of
 so an empty plane is removable (H215). The pull records the users per layer as
 `altium.properties.layer_users` (`{"<layer_id>": [...]}`, only when there are any; readback, never a change), and
 `design.pcb.plan` turns removing such a layer into a plan blocker with code `LAYER_IN_USE` and the same message.
+Removing an internal plane layer deletes its split planes first (STACK-APPLY8; RemovePCBObject, then
+RemoveFromStack). The pull records per plane layer `altium.properties.layer_removal` (split-plane nets with the vias
+whose span crosses the plane and the Multi-Layer pads on each net; readback, ignored in diffs). `design.pcb.plan`
+lists them in `operation.layer_removals` (`layer_id`, `name`, `split_plane_count`, `split_plane_nets`) and adds a
+plan warning `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` (`plan.warnings[]` with `nets[{net, vias, pads}]`,
+`summary.warning_codes`): a warning, not a blocker. All three are absent when no split plane is removed.
 Apply re-checks the live board: `pcb.stackup.apply` refuses before any change; `design.pcb.apply` refuses during
 the apply and rolls back (`DESIGN_PCB_APPLY_ROLLED_BACK`, rollback verified, file hash unchanged). The native stack is changed with
 `IPCB_LayerStack_V7Helper` RemoveFromStack / InsertLayer / InsertInStackBelow, then names, copper and

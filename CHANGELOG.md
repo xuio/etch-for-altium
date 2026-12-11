@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Removing an internal plane layer that still had split planes failed natively: the apply now deletes the layer's
+  split planes before RemoveFromStack. The pull records them as `altium.properties.layer_removal` (nets, via/pad
+  counts), and `design.pcb.plan` lists them (`operation.layer_removals`) with the warning
+  `LAYER_REMOVE_DROPS_PLANE_CONNECTIONS` (nets whose vias/pads lose their plane connection; a warning, not a
+  blocker). A pour on a signal layer still blocks with `LAYER_IN_USE` (STACK-APPLY8).
 - Removing an internal plane layer (design.pcb.apply / pcb.stackup.apply) was always refused with `LAYER_IN_USE`,
   even for an empty plane: the in-use check counted Altium's derived split plane and its fill (the "Polygon Track"
   pullback border along the board outline and the "Polygon Region", both InPolygon). It now counts real objects
