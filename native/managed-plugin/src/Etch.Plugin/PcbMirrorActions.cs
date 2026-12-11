@@ -22,6 +22,8 @@ internal static class PcbMirrorActions
         var output = config.RequireAllowedPath(Required(parameters, "output_directory"));
         if (File.Exists(output))
             throw new ApiException(400, "BUNDLE_OUTPUT_NOT_DIRECTORY", output);
+        if (MirrorBundleTarget.Check(output, path, "pcbdoc") is { } unsafeTarget)
+            throw new ApiException(409, "BUNDLE_OUTPUT_UNSAFE", "Refused output_directory: " + unsafeTarget.Hint, MirrorBundleTarget.Details(unsafeTarget));
         var policyHash = JsonFields.String(parameters, "policy_hash") ?? PcbMirrorCodec.DefaultPolicyHash;
         RequireQualifiedHash(policyHash, "policy_hash");
         var copperSelect = CopperSelect(parameters);

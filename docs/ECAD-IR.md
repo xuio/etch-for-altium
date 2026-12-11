@@ -167,7 +167,10 @@ document through one serial board iterator and emits verified IR-v2 Merkle
 roots with per-resource loss, stable component/net correlation, explicit
 connection and route resources, dirty-address accounting, and a native-file
 hash cache hit that does not touch Altium. `etch pull Board.PcbDoc --bundle
-observed.bundle` is the operator surface. Route geometry and component XY are
+observed.bundle` is the operator surface. The bundle folder is replaced on
+each pull, so pull refuses (`BUNDLE_OUTPUT_UNSAFE`) a folder that is or holds
+the board's own folder, or a non-empty folder that is not an earlier bundle of
+the same kind. Route geometry and component XY are
 observed only: neither may be adopted or written. Incomplete or ambiguous
 topology remains queryable with an addressed blocker; the provider never
 invents an endpoint.
