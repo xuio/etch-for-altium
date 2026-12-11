@@ -306,8 +306,12 @@ internal static class TuneClick
         if (net.Length == 0 || net.Any(c => c is '\'' or '|' || char.IsControl(c)))
             throw new ApiException(400, "TUNE_TOOL_NET_INVALID", net);
         var transport = JsonFields.String(spec, "transport", "cursor") ?? "cursor";
-        if (transport is not ("cursor" or "system"))
+        // TUNE-INPUT1 (H225): "post" = posted window messages only (no cursor move); "hook" = posted messages plus the
+        // in-process cursor/button reads (TuneInputHook); "cursor" = SetCursorPos + posted; "system" = SendInput (foreground).
+        if (transport is not ("cursor" or "system" or "post" or "hook"))
             throw new ApiException(400, "TUNE_TOOL_TRANSPORT_INVALID", transport);
+        var calibrateOnly = spec.TryGetProperty("calibrate_only", out var co) && co.ValueKind == JsonValueKind.True;
+        var watchdogMs = spec.TryGetProperty("watchdog_ms", out var wdv) ? wdv.GetInt32() : 25000;
         var processArgs = JsonFields.String(spec, "process_args", "Action=DynamicallyTuneNet") ?? "";
         var errors = new List<string>();
         void T(string what, Action act) { try { act(); } catch (Exception error) { errors.Add(what + ": " + error.GetType().Name + ": " + error.Message); } }
@@ -321,7 +325,7 @@ internal static class TuneClick
         var report = new Dictionary<string, object?> { ["net"] = net, ["transport"] = transport, ["process_args"] = processArgs, ["tracks_before"] = Rows(before) };
         try
         {
-            if (spec.TryGetProperty("rule", out var rs) && rs.ValueKind == JsonValueKind.Object)
+            if (!calibrateOnly && spec.TryGetProperty("rule", out var rs) && rs.ValueKind == JsonValueKind.Object)
             {
                 var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
                 var made = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinLength"))
@@ -352,8 +356,14 @@ internal static class TuneClick
             report["fg_before_input"] = Fg();
             var modalsBefore = VisibleTopLevels();
             using var input = new CanvasInput(main, canvas, transport == "system" ? CanvasTransport.SystemInput : CanvasTransport.WindowMessages);
-            void Put(int cx, int cy)
+            (int X, int Y) Screen(int cx, int cy) { var sp = new Pt { X = cx, Y = cy }; _ = TcClientToScreen(canvas.Handle, ref sp); return (sp.X, sp.Y); }
+            using var hook = transport == "hook" ? new TuneInputHook(Screen(canvas.Width / 2, canvas.Height / 2).X, Screen(canvas.Width / 2, canvas.Height / 2).Y) : null;
+            if (hook is not null)
+                report["hook"] = new { patched = hook.PatchedByModule, errors = hook.Errors.Take(6).ToArray() };
+            JobProgress.Phase("tune: calibrating (" + transport + ")");
+            void Put(int cx, int cy, int buttons = 0)
             {
+                if (transport == "hook") { var sp = Screen(cx, cy); TuneInputHook.Set(sp.X, sp.Y, buttons); return; }
                 if (transport != "cursor") return;
                 var p = new Pt { X = cx, Y = cy };
                 if (!TcClientToScreen(canvas.Handle, ref p) || !TcSetCursorPos(p.X, p.Y))
@@ -391,6 +401,14 @@ internal static class TuneClick
             var check = Probe(steps[0].X, steps[0].Y);
             report["first_point_check"] = new { want = new[] { Math.Round(steps[0].Bx), Math.Round(steps[0].By) }, got = new[] { check.X, check.Y } };
             report["steps"] = steps.Select(s => new { s.Op, client = new[] { s.X, s.Y }, board = new[] { Math.Round(s.Bx), Math.Round(s.By) }, s.Ms }).ToArray();
+            if (calibrateOnly)
+            {
+                report["fg_after_input"] = Fg();
+                report["restoration"] = input.Restoration();
+                report["hook_reads"] = TuneInputHook.Reads();
+                report["errors"] = errors.Take(8).ToArray();
+                throw new ApiException(422, "TUNE_TOOL_CALIBRATE_ONLY", "Calibration only (no dispatch).", report);
+            }
             Exception? inputError = null;
             var done = new List<string>();
             var startDelay = spec.TryGetProperty("start_delay_ms", out var sd) ? sd.GetInt32() : 1500;
@@ -399,11 +417,13 @@ internal static class TuneClick
                 try
                 {
                     Thread.Sleep(startDelay);
+                    var n = 0;
                     foreach (var s in steps)
                     {
-                        Put(s.X, s.Y);
+                        JobProgress.Phase("tune: input " + ++n + "/" + steps.Count + " " + s.Op);
+                        Put(s.X, s.Y, s.Op == "click" ? 1 : s.Op == "right" ? 2 : 0);
                         if (s.Op == "move") input.Move(s.X, s.Y);
-                        else input.Click(s.X, s.Y, s.Op == "right");
+                        else { input.Click(s.X, s.Y, s.Op == "right"); Thread.Sleep(60); Put(s.X, s.Y); }
                         lock (done) done.Add(s.Op + "@" + Environment.TickCount64 % 100000);
                         Thread.Sleep(s.Ms);
                     }
@@ -411,10 +431,38 @@ internal static class TuneClick
                 catch (Exception error) { inputError = error; }
             }) { IsBackground = true, Name = "etch-tune-tool" };
             var watch = System.Diagnostics.Stopwatch.StartNew();
+            // Watchdog (TUNE-INPUT1): a blocked dispatch still reports through the job's progress record, then gets
+            // a posted Escape and a right-click (never a real key press); the log goes into the report.
+            using var dispatchDone = new ManualResetEventSlim(false);
+            var watchLog = new List<string>();
+            void Wd(string m) { lock (watchLog) watchLog.Add(watch.ElapsedMilliseconds + ": " + m); JobProgress.Phase("tune watchdog: " + m); }
+            var dog = new Thread(() =>
+            {
+                try
+                {
+                    if (dispatchDone.Wait(watchdogMs)) return;
+                    Wd("dispatch blocked after " + watchdogMs + " ms; input done " + done.Count + "/" + steps.Count + "; posting Escape");
+                    int mx = canvas.Width / 2, my = canvas.Height / 2;
+                    Put(mx, my, 4); input.Key(0x1B, force: true); Thread.Sleep(100); Put(mx, my);
+                    if (dispatchDone.Wait(8000)) { Wd("dispatch returned after Escape"); return; }
+                    Wd("still blocked; posting right-click");
+                    Put(mx, my, 2); input.Click(mx, my, true); Thread.Sleep(60); Put(mx, my);
+                    if (dispatchDone.Wait(8000)) { Wd("dispatch returned after right-click"); return; }
+                    Wd("still blocked after Escape and right-click; hook reads " + System.Text.Json.JsonSerializer.Serialize(TuneInputHook.Reads()));
+                }
+                catch (Exception error) { Wd("watchdog error " + error.GetType().Name + ": " + error.Message); }
+            }) { IsBackground = true, Name = "etch-tune-watchdog" };
             thread.Start();
+            dog.Start();
             var args = processArgs;
+            JobProgress.Phase("tune: dispatch PCB:EqualizeNetLengths (" + transport + ")");
             T("dispatch", () => NativeProcessPolicy.Dispatch(client, "PCB:EqualizeNetLengths", ref args, IClientHelper.GetCurrentView(client)));
+            dispatchDone.Set();
             var dispatchMs = watch.ElapsedMilliseconds;
+            JobProgress.Phase("tune: dispatch returned after " + dispatchMs + " ms");
+            dog.Join(2000);
+            lock (watchLog) report["watchdog"] = watchLog.ToArray();
+            report["hook_reads"] = TuneInputHook.Reads();
             while (thread.IsAlive && watch.ElapsedMilliseconds < 60000) Pump(100);
             Pump(800);
             var added = VisibleTopLevels().Where(h => !modalsBefore.Contains(h)).ToArray();

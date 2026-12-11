@@ -237,6 +237,7 @@
     <Compile Include="..\Etch.Plugin\PcbBoardFinishActions.cs" Link="PcbBoardFinishActions.cs" />
     <Compile Include="..\Etch.Plugin\TuneProbe.cs" Link="TuneProbe.cs" />
     <Compile Include="..\Etch.Plugin\TuneClick.cs" Link="TuneClick.cs" />
+    <Compile Include="..\Etch.Plugin\TuneInputHook.cs" Link="TuneInputHook.cs" />
     <Compile Include="..\Etch.Plugin\PanelActions.cs" Link="PanelActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbDiffPairActions.cs" Link="PcbDiffPairActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbXSignalActions.cs" Link="PcbXSignalActions.cs" />
