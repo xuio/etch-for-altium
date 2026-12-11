@@ -12,7 +12,7 @@ internal static class TuneProbe
 {
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "select", "foreground_lock", "no_show_document", "pre_settings", "pre_rule", "pre_target", "tool", "amplitude_text", "miter_ratio", "amplitude_increment_nm", "clip_to_target", "hook", "hook_at", "hook_commit", "hook_edit");
+        JsonFields.Only(parameters, "dev.tune_probe params", "path", "expected_sha256", "stable_id", "route", "amplitude_nm", "gap_nm", "add_nm", "style", "mode", "save", "register", "rebuild", "seed", "refresh", "ensure_settings", "preview", "rule", "target_mode", "range", "pattern", "set_valid", "serialized", "process", "process_args", "dump_chars", "union_kind", "consume_seed", "pair_stable_id", "union_index", "show", "click_mode", "select", "foreground_lock", "no_show_document", "pre_settings", "pre_rule", "pre_target", "tool", "amplitude_text", "miter_ratio", "amplitude_increment_nm", "clip_to_target", "hook", "hook_at", "hook_commit", "hook_calc", "hook_rebuild", "hook_edit");
         if (JsonFields.String(parameters, "route", "union") == "scan")
             return Scan(client, parameters);
         if (JsonFields.String(parameters, "route", "union") == "click")
@@ -316,11 +316,25 @@ internal static class TuneProbe
                                     return new { hresult = "0x" + result.ToString("x8"), x = px, y = py, length = acc2?.GetState_AccordionLength(), prims = acc2?.PrimListCount(), valid = acc2?.GetState_Valid() };
                                 });
                             }
-                            Hook("PrepareTracks", TuneHook.SlotPrepareTracks, 1); // body 0x486ff80 takes a Delphi Boolean in dl (TUNE-HOOK6)
+                            Step("Hook.Fields.before", () => TuneHook.Fields(hookRoute));
+                            // True is the native argument: Rebuild (0x28f91c0) calls [vmt+0x8d0] with dl = 1 (TUNE-HOOK7).
+                            Hook("PrepareTracks", TuneHook.SlotPrepareTracks, 1);
                             Hook("OnStart", TuneHook.SlotOnStart);
                             Hook("SetX", TuneHook.SlotSetX, hx);
                             Hook("SetY", TuneHook.SlotSetY, hy);
                             Hook("UpdateObject", TuneHook.SlotUpdateObject);
+                            Step("Hook.Fields.afterUpdate", () => TuneHook.Fields(hookRoute));
+                            // Native Rebuild runs CalculateAccordion between PrepareTracks and CommitTracksChange; it calls impl+0x1a0 without a nil check.
+                            void Native(string name, int slot)
+                            {
+                                if (!TuneHook.HasSink(hookRoute)) { stop = true; trace.Add(new { step = "Hook." + name, ok = false, error = "impl+0x1a0 is nil; not called" }); return; }
+                                Hook(name, slot);
+                            }
+                            if (parameters.TryGetProperty("hook_rebuild", out var hrb) && hrb.GetBoolean())
+                                Native("Rebuild", TuneHook.SlotRebuild);
+                            else if (!parameters.TryGetProperty("hook_calc", out var hcl) || hcl.GetBoolean())
+                                Native("CalculateAccordion", TuneHook.SlotCalculateAccordion);
+                            Step("Hook.Fields.afterCalculate", () => TuneHook.Fields(hookRoute));
                             Step("Hook.NetState.afterUpdate", () => NetState(context.Board, netName));
                             if (hookCommit)
                             {

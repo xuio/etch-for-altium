@@ -28,8 +28,9 @@ internal sealed class TuneOptionalReAttribute(string surface) : Attribute
 internal static class TuneHook
 {
     internal const int SlotSetX = 0xfa0, SlotSetY = 0xfb0, SlotPrepareTracks = 0x10a0, SlotCommitTracksChange = 0x10a8,
-        SlotOnStart = 0x11d0, SlotCommitChanges = 0x11d8, SlotUpdateObject = 0x11e8;
-    static readonly int[] Slots = [SlotSetX, SlotSetY, SlotPrepareTracks, SlotCommitTracksChange, SlotOnStart, SlotCommitChanges, SlotUpdateObject];
+        SlotOnStart = 0x11d0, SlotCommitChanges = 0x11d8, SlotUpdateObject = 0x11e8, SlotRebuild = 0x1108, SlotCalculateAccordion = 0x11b8;
+    static readonly int[] Slots = [SlotSetX, SlotSetY, SlotPrepareTracks, SlotCommitTracksChange, SlotOnStart, SlotCommitChanges, SlotUpdateObject,
+        SlotRebuild, SlotCalculateAccordion];
     static readonly Guid AccordionIid = new("ca18f5e3-3da1-4608-9042-ec1ab243eea8");
 
     /// <summary>Static jmp target RVAs of the mapped slots in Advpcb 26.12.2 (same bodies in the c9dd54e4 IMT at +0x70 and the
@@ -39,6 +40,9 @@ internal static class TuneHook
     {
         [SlotSetX] = 0x486ea90, [SlotSetY] = 0x486ebd0, [SlotPrepareTracks] = 0x486ff80, [SlotCommitTracksChange] = 0x4870020,
         [SlotOnStart] = 0x48719e0, [SlotCommitChanges] = 0x4871a70, [SlotUpdateObject] = 0x4871bb0,
+        // TUNE-HOOK7: slot names from the TAccordionObject wrappers (0x2b3e730 Rebuild -> 0x1108, 0x2b3f100 CalculateAccordion -> 0x11b8).
+        // Native Rebuild (0x28f91c0): if impl+0x30 != nil: PrepareTracks(True); CalculateAccordion (0x28f71b0); CommitTracksChange.
+        [SlotRebuild] = 0x4870810, [SlotCalculateAccordion] = 0x4871820,
     };
 
     internal sealed record Route(IntPtr Intf, IntPtr Vtable, long Offset, object Evidence);
@@ -245,6 +249,17 @@ internal static class TuneHook
             ? ((delegate* unmanaged<IntPtr, int, int>)target)(route.Intf, v)
             : ((delegate* unmanaged<IntPtr, int>)target)(route.Intf);
     }
+
+    /// <summary>Pointer fields the native Rebuild/CalculateAccordion path reads (TUNE-HOOK7, Advpcb 26.12.2): +0x30 Rebuild gate,
+    /// +0xd0 PrepareTracks source, +0x1a0 interface CalculateAccordion calls without a nil check, +0x148 primitive list, +0x1e0 track list.</summary>
+    internal static object Fields(Route route)
+    {
+        var impl = Ptr(route.Intf - (nint)route.Offset + 0x28);
+        string P(int o) => "0x" + ((long)Ptr(impl + o)).ToString("x");
+        return new { gate_30 = P(0x30), source_d0 = P(0xd0), sink_1a0 = P(0x1a0), prims_148 = P(0x148), tracks_1e0 = P(0x1e0), prepared_204 = Bytes(impl + 0x204, 1)[0] };
+    }
+
+    internal static bool HasSink(Route route) => Ptr(Ptr(route.Intf - (nint)route.Offset + 0x28) + 0x1a0) != IntPtr.Zero;
 
     /// <summary>Current X/Y in the implementation (fields +0x1b0/+0x1b4, written by SetX/SetY).</summary>
     internal static (int X, int Y) Point(Route route)
