@@ -6,7 +6,8 @@ writers. ``apply`` reads the board again, compares section by section and calls 
 whose section changed:
 
 * stackup -> ``pcb.stackup.apply`` (materials/thicknesses; a different layer count adds/removes copper layers)
-* rules -> ``pcb.rules.apply`` (changed/new rules replaced, rules missing from the file removed)
+* rules -> ``pcb.rules.apply`` (changed/new rules replaced, rules missing from a present ``rules`` list removed,
+  except the last rule of a kind Altium re-creates: BOARD_RULE_KEPT_NATIVE)
 * classes -> ``pcb.connectivity.plan``/``apply`` (upserts; classes are never deleted)
 * impedance profiles -> ``pcb.impedance.apply`` (upserts; profiles are never deleted)
 * drill pairs -> ``pcb.drill_pairs.apply`` (replace)
@@ -278,9 +279,46 @@ def _profile(row: dict) -> dict:
     return {key: value for key, value in row.items() if key != "uniform" and value is not None}
 
 
+#: Altium's default rule per kind (writer kind -> the name it gives it). A kind left with no rule gets this rule
+#: back on save/reopen (BOARD-RULES-KEEP1 probe, par5), so etch never removes the last rule of these kinds.
+NATIVE_DEFAULT_RULES = {
+    "assembly-testpoint-style": "AssemblyTestpoint", "assembly-testpoint-usage": "AssemblyTestPointUsage",
+    "clearance": "Clearance", "component-clearance": "ComponentClearance",
+    "differential-pairs-routing": "DiffPairsRouting", "testpoint-style": "FabricationTestpoint",
+    "testpoint-usage": "FabricationTestPointUsage", "max-min-height": "Height", "max-min-hole-size": "HoleSize",
+    "hole-to-hole-clearance": "HoleToHoleClearance", "minimum-solder-mask-sliver": "MinimumSolderMaskSliver",
+    "net-antennae": "NetAntennae", "plane-clearance": "PlaneClearance", "plane-connect": "PlaneConnect",
+    "polygon-connect": "PolygonConnect", "routing-via-style": "RoutingVias", "short-circuit": "ShortCircuit",
+    "silk-to-silk-clearance": "SilkToSilkClearance", "silk-to-solder-mask-clearance": "SilkToSolderMaskClearance",
+    "un-routed-net": "UnRoutedNet", "width": "Width",
+}
+
+
+def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings: list[str]) -> list[str]:
+    """Board rules missing from the file, minus one rule per default kind the file leaves without a rule: Altium
+    re-creates its default rule there on save/reopen, so that rule stays (its default-named one if present) and
+    a BOARD_RULE_KEPT_NATIVE warning names it."""
+    remove = set(old_rules) - set(new_rules)
+    wanted_kinds = {rule_kind(rule.get("kind")) for rule in new_rules.values()}
+    kept = []
+    for kind, default in NATIVE_DEFAULT_RULES.items():
+        if kind in wanted_kinds:
+            continue
+        names = sorted(name for name in remove if rule_kind(old_rules[name].get("kind")) == kind)
+        if names and len(names) == sum(rule_kind(rule.get("kind")) == kind for rule in old_rules.values()):
+            keep = default if default in names else names[0]
+            remove.discard(keep)
+            kept.append(keep)
+    if kept:
+        warnings.append(f"BOARD_RULE_KEPT_NATIVE: Altium re-creates its default rule of a kind left without rules, "
+                        f"so these are kept: {', '.join(sorted(kept))}")
+    return sorted(remove)
+
+
 def plan(current: dict, desired: dict) -> dict:
     """Per-section writer calls that turn ``current`` into ``desired`` (any accepted file form; compared and
-    sent in the writers' shape)."""
+    sent in the writers' shape). A section absent from the file is left alone; an empty list removes what etch
+    may remove (rules only; classes and impedance profiles are upserted)."""
     desired = expand(desired, current)
     changes: dict = {"warnings": []}
     if desired.get("stackup") and not same(desired["stackup"], current.get("stackup")):
@@ -292,7 +330,7 @@ def plan(current: dict, desired: dict) -> dict:
         changes["stackup"] = desired["stackup"]
     old_rules, new_rules = _by(current.get("rules") or []), _by(desired.get("rules") or [])
     write = [rule for name, rule in new_rules.items() if not same(old_rules.get(name), rule)]
-    remove = sorted(set(old_rules) - set(new_rules))
+    remove = _removable(old_rules, new_rules, changes["warnings"]) if "rules" in desired else []
     if write or remove:
         changes["rules"] = {"write": write, "remove": remove}
     old_classes = _by(current.get("classes") or [])
@@ -300,14 +338,14 @@ def plan(current: dict, desired: dict) -> dict:
     if upserts:
         changes["classes"] = upserts
     dropped = sorted(set(old_classes) - set(_by(desired.get("classes") or [])))
-    if dropped:
+    if dropped and "classes" in desired:
         changes["warnings"].append(f"classes are not deleted by etch board apply: {', '.join(dropped)}")
     old_profiles = {name: _profile(row) for name, row in _by(current.get("impedance_profiles") or []).items()}
     profiles = [_profile(row) for row in desired.get("impedance_profiles") or [] if not same(old_profiles.get(row["name"]), _profile(row))]
     if profiles:
         changes["impedance_profiles"] = profiles
     dropped = sorted(set(old_profiles) - set(_by(desired.get("impedance_profiles") or [])))
-    if dropped:
+    if dropped and "impedance_profiles" in desired:
         changes["warnings"].append(f"impedance profiles are not deleted by etch board apply: {', '.join(dropped)}")
     if "drill_pairs" in desired and not same(desired["drill_pairs"], current.get("drill_pairs")):
         changes["drill_pairs"] = desired["drill_pairs"]

@@ -180,6 +180,10 @@ which always share one version number.
   (a 45-arc Bench1 route: Clearance 47 -> 11, ShortCircuit 35 -> 8 rows, as many as distinct pairs).
 
 ### Fixed
+- `etch board apply`: a section absent from the board-setup file (no `rules` key) no longer plans removing every
+  rule of the board; it leaves that section untouched, and an explicit `[]` removes what etch may remove. The last
+  rule of a kind Altium re-creates on save/reopen (its default rules, e.g. NetAntennae) is never planned for removal
+  (that rolled back with RULE_READBACK_MISMATCH); it is kept with a `BOARD_RULE_KEPT_NATIVE` warning.
 - The board-setup emitter (`<board>.board.json`) writes rule scopes with the IR's unit-suffixed lengths instead
   of Altium's stored bare mil, which `etch board apply` -> `pcb.rules.apply` refused with
   `RULE_SCOPE_UNIT_REQUIRED`; the writer converts. A `Rule` scope with no Altium encoding is `RULE_SCOPE_INVALID`
