@@ -88,6 +88,13 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `copper check` plane connections with `--rules`: each via/through-hole pad of a plane net takes its `PlaneConnect`
+  rule (`InRegion` at its centre); `NoConnect` no longer joins the plane, relief values are reported in
+  `coverage.plane_connect` (not judged). `PlaneConnect` is no longer listed as a native-only pour kind.
+- `copper check` truncated context: a context reply cut by paging (or a block with `total` above its rows) is listed in
+  `coverage.truncated` and the report is never clean (`ok` false, exit 1).
+- `copper check` mask coverage: `coverage.mask_expansion` labels each kind `flag`, `context` or `assumed default`,
+  counts `objects_flag` apart and states `per_object_mode: not read` (a pad/via's own mask mode is judged by the rule).
 - `copper check` pad shapes (OFFCHK2A): `pcb.routing.context` with `obstacles` lists every pad overlapping the obstacle
   area in its pads block (any net), with `corner_radius_mm` (rounded rectangle) and `layers` (copper layers whose pad
   differs from top, incl. removed pads); the check judges rounded corners and each differing layer by its own shape,
