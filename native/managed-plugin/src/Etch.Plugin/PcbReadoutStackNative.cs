@@ -38,8 +38,8 @@ internal static class PcbReadoutStackNative
         var profiles = new JsonArray();
         var lines = new JsonArray();
         _ = Step("start_server", () => client.StartServer("LayerStackManager"))
-            && Step("module", () => lsm = IClientHelper.GetServerModuleByName(client, "LayerStackManager") as PCB.ILayerStackManager
-                ?? throw new InvalidOperationException("module null or not PCB.ILayerStackManager"))
+            && Step("module", () => lsm = (PCB.ILayerStackManager)(object)(IClientHelper.GetServerModuleByName(client, "LayerStackManager")
+                ?? throw new InvalidOperationException("module null")))
             && Step("open_from_pcb", () => document = PCB.ILayerStackManagerHelper.OpenDocumentFromPcb(lsm!, board)
                 ?? throw new InvalidOperationException("document null"))
             && Step("compute_impedance", () => document!.ComputeImpedance())
@@ -69,18 +69,21 @@ internal static class PcbReadoutStackNative
     /// position; the core names transmission line rows by this id join (RO-STACK5).</summary>
     static void LsmLayers(PCB.ILsmSdkStackup stackup, JsonArray rows)
     {
-        if (stackup.Internal_GetState_Stacks() is not PCB.ILsmSdkLayerStackCollection stacks)
-            throw new InvalidOperationException("layer stack collection null");
+        var stacks = (PCB.ILsmSdkLayerStackCollection)(stackup.Internal_GetState_Stacks() ?? throw new InvalidOperationException("layer stack collection null"));
         for (var s = 0; s < stacks.GetCount(); s++)
         {
-            if (stacks.Internal_GetItem(s) is not PCB.ILsmSdkLayerStack stack
-                || stack.Internal_GetState_Layers() is not PCB.ILsmSdkLayerCollection layers)
+            if (stacks.Internal_GetItem(s) is not { } stackItem)
                 continue;
+            var stack = (PCB.ILsmSdkLayerStack)stackItem;
+            if (stack.Internal_GetState_Layers() is not { } layersItem)
+                continue;
+            var layers = (PCB.ILsmSdkLayerCollection)layersItem;
             var stackId = stack.GetState_ID();
             for (var i = 0; i < layers.GetCount(); i++)
             {
-                if (layers.Internal_GetItem(i) is not PCB.ILsmSdkLayer layer)
+                if (layers.Internal_GetItem(i) is not { } layerItem)
                     continue;
+                var layer = (PCB.ILsmSdkLayer)layerItem;
                 var row = new JsonObject { ["stack_id"] = stackId };
                 Read(row, "id", () => layer.GetState_Id());
                 Read(row, "name", () => layer.GetState_Name());
@@ -93,12 +96,12 @@ internal static class PcbReadoutStackNative
 
     static void Profiles(PCB.ILsmSdkStackup stackup, JsonArray rows)
     {
-        if (stackup.Internal_GetState_ImpedanceProfiles() is not PCB.ILsmSdkImpedanceProfileCollection collection)
-            throw new InvalidOperationException("impedance profile collection null");
+        var collection = (PCB.ILsmSdkImpedanceProfileCollection)(stackup.Internal_GetState_ImpedanceProfiles() ?? throw new InvalidOperationException("impedance profile collection null"));
         for (var i = 0; i < collection.GetCount(); i++)
         {
-            if (collection.Internal_GetItem(i) is not PCB.ILsmSdkImpedanceProfile profile)
+            if (collection.Internal_GetItem(i) is not { } profileItem)
                 continue;
+            var profile = (PCB.ILsmSdkImpedanceProfile)profileItem;
             var row = new JsonObject();
             Read(row, "id", () => profile.GetState_ID());
             Read(row, "custom_name", () => profile.GetState_CustomName());
@@ -111,12 +114,12 @@ internal static class PcbReadoutStackNative
 
     static void Lines(PCB.ILsmSdkStackup stackup, JsonArray rows)
     {
-        if (stackup.Internal_GetState_TransmissionLines() is not PCB.ILsmSdkTransmissionLineCollection collection)
-            throw new InvalidOperationException("transmission line collection null");
+        var collection = (PCB.ILsmSdkTransmissionLineCollection)(stackup.Internal_GetState_TransmissionLines() ?? throw new InvalidOperationException("transmission line collection null"));
         for (var i = 0; i < collection.GetCount(); i++)
         {
-            if (collection.Internal_GetItem(i) is not PCB.ILsmSdkTransmissionLine line)
+            if (collection.Internal_GetItem(i) is not { } lineItem)
                 continue;
+            var line = (PCB.ILsmSdkTransmissionLine)lineItem;
             var row = new JsonObject();
             var id = line.Internal_GetState_ID();
             Read(row, "profile_id", () => id?.GetProfileId());
@@ -151,7 +154,10 @@ internal static class PcbReadoutStackNative
         : null;
 
     static double? Nullable(object? raw) =>
-        raw is PCB.ILsmSdkNullableDouble value && value.GetHasValue() ? value.GetValue() : null;
+        raw is not null && ((PCB.ILsmSdkNullableDouble)raw).GetHasValue() ? ((PCB.ILsmSdkNullableDouble)raw).GetValue() : null;
+
+    static bool IsSignal(int id) => AltiumKinds.Layer(id) is string kind
+        && (kind is "eV6_TopLayer" or "eV6_BottomLayer" || kind.StartsWith("eV6_MidLayer", StringComparison.Ordinal));
 
     /// <summary>Non-plane copper layers top to bottom, each with GetSignalDelayPerMeter (s/m) on its first netted track.</summary>
     static JsonArray SignalLayers(PCB.IPCB_Board board, IReadOnlyList<PCB.IPCB_Primitive> objects)
@@ -167,11 +173,11 @@ internal static class PcbReadoutStackNative
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new InvalidOperationException("layer stack null");
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
         {
-            if (layer is not PCB.IPCB_ElectricalLayer || layer is not PCB.IPCB_LayerObject value)
-                continue;
+            // Kind from the layer id (Altium answers every interface type test with yes): signal copper only.
             var v6 = (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
-            if (v6 >= planeFirst && v6 <= planeLast)
+            if (v6 >= planeFirst && v6 <= planeLast || !IsSignal(v6))
                 continue;
+            var value = (PCB.IPCB_LayerObject)(object)layer;
             var row = new JsonObject { ["name"] = value.GetState_LayerName() };
             var first = objects.FirstOrDefault(o => o.Internal_GetState_ObjectID() == track
                 && (int)PCB.IPCB_PrimitiveHelper.GetState_Layer(o) == v6 && ConnectivityActions.NetName(o) is not null);
