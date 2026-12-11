@@ -20,12 +20,13 @@ moves every route anchored to it, and emits ``{"resources": [copper IR net resou
 and ``etch copper check``. Widths come from the width rule rows (net row, preferred) or the route default."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
 from typing import Any, Iterable
 
-from ..copper_ir import net_resource
+from ..copper_ir import net_resource, summary
 from ..etch_lengths import Length, LengthError, parse_length
 from ..etch_routing_paths import ARC_STYLES, DIRECTIONS, legs, segments
 from .core import DesignError
@@ -620,7 +621,7 @@ def _verify(routes: Routes, path_out: list[list[dict[str, Any]]], field: Any,
 def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any] | None = None,
                    context: dict[str, Any] | None = None, copper: Iterable[dict[str, Any]] = (),
                    grid: Any = "0.05mm", margin: Any = "5mm", lock: Any = None, frozen: bool = False,
-                   relock: bool = False) -> dict[str, Any]:
+                   relock: bool = False, keep_input_copper: bool = False) -> dict[str, Any]:
     """Resolve every path against ``placement`` and return ``{"resources": [...], "notes": [...], "nets": n}``.
 
     ``.auto()`` legs are solved against ``context`` (a ``pcb.routing.context`` reply: pads, keepout rows, clearance
@@ -635,6 +636,11 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
     Input copper (ROUTE-DSL1B5): the copper of every net that has an ``.auto()`` leg is dropped from the field for
     ALL paths, because this run solves those nets again; the reply replaces their copper, so the caller applies it
     as a replacement of those nets. Copper of every other net stays an obstacle and is never returned.
+
+    ``keep_input_copper`` (ROUTE-KEEP1, default off) keeps the input copper of the solved nets instead: it stays in
+    the field (an obstacle for other nets, joinable by its own net, judged by the verify pass) and each solved net's
+    resource lists it first, unchanged, then the new legs, so applying the reply as a replacement keeps it in place.
+    A new leg that clashes with kept copper is refused per edge, never emitted as a short.
 
     Verify (ROUTE-VERIFY1): whenever ``context`` is given (hand-only sources too), every emitted member of path n is
     judged against pads, keepouts, kept input copper and the paths before n that were not refused, with the exact
@@ -662,7 +668,9 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
         from . import resolve
         from .resolve import Field, member_items
         solved_nets = sorted({p.net for p in routes.paths if any(op[0] == "auto" for op in p.ops)})
-        field = Field(context, copper, notes if has_auto else [], replaced=solved_nets)
+        if keep_input_copper:
+            copper = list(copper)
+        field = Field(context, copper, notes if has_auto else [], replaced=[] if keep_input_copper else solved_nets)
         step, reach = length(grid, "grid"), length(margin, "margin")
     # shove (ROUTE-DSL1D-A): a path is shovable when the resolver owns all of its copper (auto legs between pinned
     # anchors, marks, vias; no hand-drawn segments) and it is not fixed; a via is pushable when declared push=True
@@ -1172,16 +1180,26 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
             field.add(items_of(n, out))
     refused = _verify(routes, path_out, field, notes) if field is not None else []
     members: dict[str, list[dict[str, Any]]] = {}
+    kept: dict[str, list[dict[str, Any]]] = {}
+    if keep_input_copper and field is not None and solved_nets:  # ROUTE-KEEP1: kept copper first, unchanged
+        kept = _input_members(copper, solved_nets)
+        for net in solved_nets:
+            members.setdefault(net, [])
+        notes.append("keep_input_copper: " + ", ".join(f"{net} {len(kept.get(net, []))} kept" for net in solved_nets))
     gone = {r["path"] for r in refused}
     for k, (p, out) in enumerate(zip(routes.paths, path_out)):
         if k not in gone:
             members.setdefault(p.net, []).extend(out)
     resources = [net_resource(net, ms) for net, ms in sorted(members.items())]
+    for res in resources:  # kept members are not merged with the new legs: they stay the objects already on the board
+        if res["net"] in kept:
+            res["members"] = copy.deepcopy(kept[res["net"]]) + res["members"]
+            res["summary"] = summary(res["members"])
     reply = {"resources": resources, "notes": notes, "nets": len(resources)}
     if refused:
         reply["refused"] = refused
     if has_auto:
-        open_ = field.open_nets(members, solved_nets)
+        open_ = field.open_nets({net: kept.get(net, []) + ms for net, ms in members.items()}, solved_nets)
         if open_:
             reply["open"] = open_
             notes.append("resolver: " + "; ".join(f"{o['net']} open ({len(o['islands'])} pad islands)" for o in open_))
@@ -1190,6 +1208,16 @@ def compile_routes(routes: Routes, placement: Placement, *, rules: dict[str, Any
     if locker is not None:
         reply["lock"] = locker.finish()
     return reply
+
+
+def _input_members(copper: Iterable[dict[str, Any]], nets: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
+    """Input copper members of ``nets`` per net, in input order (IR docs or bare resources, as ``Field`` reads them)."""
+    want, out = set(nets), {}
+    for doc in copper:
+        for res in (doc.get("resources") if isinstance(doc, dict) and "resources" in doc else [doc]):
+            if res["net"] in want:
+                out.setdefault(res["net"], []).extend(res.get("members") or [])
+    return out
 
 
 def _length(members: Iterable[dict[str, Any]]) -> float:
