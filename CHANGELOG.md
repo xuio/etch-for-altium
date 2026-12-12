@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch status` and `etch selftest` report `loaded_build`: the build stamp of the worker the host actually
+  loaded (from `/v1/health` `worker.build`), or `null` with a reason, plus `worker_generation` and the rule
+  behind it (worker loads per Altium process; an Altium restart starts again at 1). Every CLI error envelope
+  carries `error.http_status` (the host reply's HTTP status, also on failed job records; `null` without one).
 - `etch copper check` joins a via or through-hole pad to a plane layer only where a `PlaneConnect` rule covers it
   (highest priority, scope as the rule matcher, style Direct or Relief), as Altium does: with `--rules`, a plane-net
   drilled object that no `PlaneConnect` rule covers gets no plane join (its pour joins stay) and its group shows as

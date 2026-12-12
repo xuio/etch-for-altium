@@ -661,6 +661,16 @@ How to explore an existing design step by step: the etch-review skill ([SKILL.md
 - `GET /v1/jobs/{id}` and `POST /v1/jobs/{id}/cancel`
 - `GET /v1/jobs/{id}/artifacts` and `/v1/jobs/{id}/artifacts/{opaque-id}`
 
+`etch status` (`value.loaded_build`) and `etch selftest` (`loaded_build`) report the worker build the
+host actually loaded, read from `/v1/health` `worker.build` (the loaded assembly's build stamp, not the
+install folder): `stamp` (`commit`, `dirty`, `kind`, `built_at`, `source`, `worker_version`,
+`host_version`, `sha256`, `loaded_utc`) or `null` with a `reason` (health unreachable, no worker block,
+worker not ready, no build stamp, commit unknown), plus `worker_generation` and `generation_rule`. The
+generation counts worker loads per Altium process: 1 at startup, +1 per hot reload (a candidate that
+fails validation included); an Altium restart (instance restart, host install) starts again at 1, so a
+lower number than before means Altium restarted. Error envelopes carry `error.http_status`
+([ERROR-CODES.md](ERROR-CODES.md)).
+
 With `etch`, use `etch doctor` / `etch status` for health and readiness,
 `etch actions` / `etch describe` for capabilities, and `etch call` / `etch job`
 for jobs. From Python, `etch_for_altium.managed_bridge.ManagedBridge` is the one
