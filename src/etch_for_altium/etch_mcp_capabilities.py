@@ -1841,7 +1841,9 @@ TOOLS: dict[str, dict] = {
     }),
     'etch_doctor': _d('read', {}),
     'etch_clean': _d('destructive', {
-        "force": "restricted-flag", "older_than_days": "value", "yes": "value",
+        "backups": {"role": "restricted-flag", "step": "clean"}, "force": "restricted-flag", "keep": "value",
+        "older_than_days": "value",
+        "protect": "input-path", "yes": "value",
     }, restricted='clean-force'),
     'etch_board': _d('write-design', {
         "dry_run": "value", "expected_plan_hash": "handle", "file": "output-path", "mode": "value", "pcb": "value", "placement": "input-path",

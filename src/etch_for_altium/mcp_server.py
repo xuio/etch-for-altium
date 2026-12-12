@@ -151,9 +151,17 @@ DAILY_TOOLS = [
     {"name": "etch_clean", "description": (
         "Like `etch clean`: list host work-root slots untouched for older_than_days (default 14) that are safe to remove; "
         "yes=true removes them. Slots with documents open in Altium, or (unless force) design files that differ from what "
-        "this machine last synced, are kept with a reason."),
+        "this machine last synced, are kept with a reason. backups (like `etch clean --backups`): instead list older "
+        ".etch-backups copies beside this host design file or folder, keeping the newest keep (default 1) per document; "
+        "yes=true deletes them. Backups a sidecar receipt/journal or a protect file (receipt JSON or copper state, its "
+        "checkpoint index too) names are always kept."),
      "inputSchema": _schema({"older_than_days": {"type": "number", "minimum": 0}, "yes": {},
-                             "force": {}})},
+                             "force": {},
+                             "backups": {"description": "Host design file or folder (work.backups.run); a user step "
+                                                        "(clean) in restricted mode"},
+                             "keep": {"description": "With backups: newest backups kept per document (default 1, minimum 1)"},
+                             "protect": {"description": "With backups: receipt JSON or copper state files whose backups "
+                                                        "must stay"}})},
     {"name": "etch_board", "description": (
         "Like `etch board pull|apply`: a PcbDoc's board setup (stackup materials, design rules, net/component classes, "
         "impedance profiles, drill pairs) as <PcbDoc stem>.board-setup.json beside the PcbDoc. mode=pull writes the file; "
@@ -1254,6 +1262,14 @@ def _daily_doctor(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
 
 
 def _daily_clean(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    if arguments.get("backups"):
+        try:
+            summary = etch_ops.clean_backups(bridge, str(arguments["backups"]), keep=int(arguments.get("keep", 1)),
+                                             yes=bool(arguments.get("yes")), protect=list(arguments.get("protect") or []))
+        except ValueError as exc:
+            raise etch_daily.InputError("ARGUMENT_INVALID", str(exc)) from exc
+        return {**summary, "lines": etch_ops.format_clean_backups(summary),
+                "exit_code": 0 if not summary.get("failed") else 3}
     summary = etch_ops.clean(bridge, _stager(bridge, log), older_than_days=float(arguments.get("older_than_days", 14.0)),
                              yes=bool(arguments.get("yes")), force=bool(arguments.get("force")))
     return {**summary, "exit_code": 0}

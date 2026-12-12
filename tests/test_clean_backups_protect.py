@@ -42,3 +42,18 @@ def test_no_protect_sends_no_list_and_bad_json_refuses(tmp_path):
     with pytest.raises(ValueError, match="--protect"):
         etch_ops.clean_backups(bridge, "C:\\W", protect=[str(bad)])
     assert len(bridge.calls) == 1
+
+
+def test_mcp_etch_clean_backups_keep_protect_match_the_cli(tmp_path):
+    """DOCSTATE1D: the MCP twin takes backups / keep / protect like `etch clean --backups --keep --protect`."""
+    from etch_for_altium import etch_daily, mcp_server
+    receipt = tmp_path / "apply.receipt.json"
+    receipt.write_text(json.dumps({"native": {"backup": "C:\\W\\.etch-backups\\A.PcbDoc.1.bak"}}))
+    bridge = Bridge()
+    reply = mcp_server._daily_clean(bridge, {"backups": "C:\\W\\A.PcbDoc", "keep": 2, "yes": True,
+                                             "protect": [str(receipt)]}, None)
+    action, params = bridge.calls[0]
+    assert action == "work.backups.run" and params["keep"] == 2 and params["delete"] is True
+    assert params["protect"] == ["C:\\W\\.etch-backups\\A.PcbDoc.1.bak"] and reply["exit_code"] == 0 and reply["lines"]
+    with pytest.raises(etch_daily.InputError):
+        mcp_server._daily_clean(Bridge(), {"backups": "C:\\W\\A.PcbDoc", "keep": 0}, None)
