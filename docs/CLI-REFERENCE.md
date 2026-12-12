@@ -119,7 +119,8 @@ etch pull libs/work/mylib.PcbLib         # host-observed bundle + models -> myli
                                          # a SchLib of the same name in that folder needs --bundle mylib.SchLib.observed.json
 etch fetch libs/work/mylib.PcbLib        # host working copy -> local (after --detach / Ctrl-C)
 etch new libs/work/mylib.SchLib          # empty SchLib made by Altium (native API), downloaded; --overwrite replaces
-                                         # a relative path resolves against the caller's folder (ETCH_CALLER_CWD, else cwd)
+                                         # a relative path resolves against the caller's folder (ETCH_CALLER_CWD, else cwd);
+                                         # so does a relative --out of every command (host paths stay as given)
                                          # (Altium 26 keeps one default symbol, Component_1; the first etch apply that adds a symbol removes it)
 etch new libs/work/mylib.PcbLib --template C:\Etch\templates\seed.PcbLib   # a PcbLib is copied from a native template and cleared
 etch check path/to/project.PrjPcb [--drc]              # compile/ERC (+ native DRC) table; exit 3 on errors/violations

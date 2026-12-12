@@ -19,7 +19,10 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
    `etch_plan_copper`). The plan lists per net `add`, `update`, `remove`, `drift` or `blocked`; it is applicable only
    when every drift has a resolution (`adopt` or `revert`). `blocked` (`reason: route_refused`, `codes`, counted under
    `blocked`) marks a net whose route the desired route compile refused (its `refused` rows, e.g.
-   `ROUTE_VERIFY_SHORT`): apply writes nothing for that net and its state keeps the last applied copper. Refusal is
+   `ROUTE_VERIFY_SHORT`): apply writes nothing for that net and its state keeps the last applied copper. The apply
+   receipt lists each such net under `blocked_nets` (`address`, `reason`, `codes`; also under `unchanged_nets`, since
+   its copper is unchanged) and `etch apply-copper` prints one `blocked <address> (<reason>: <codes>)` line per net on
+   stderr. Refusal is
    per path, but one refused path blocks the whole net, so the net's other (kept) paths are not written either; fix
    the refused path and compile again. A `--resolve` for a blocked address is ignored. Pass the compile reply as
    written (with its `refused` key). A desired file with a track lying inside a longer track of the
