@@ -99,6 +99,9 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `etch board place` reads the board outline from the collection a pull writes it to (`board-geometrys`); it read
+  `resources`, so on a real pull the off-board check never ran and a move 1 m off the board was applied. Without a
+  readable outline the reply now carries the warning `BOARD_OUTLINE_UNAVAILABLE` (off-board check skipped).
 - `etch board place` refuses a move whose part origin lies outside the board outline (`BOARD_PLACE_OFF_BOARD`; part
   extents and board cutouts are not checked) or, without an outline, whose origin is more than 100 in from 0 on either
   axis (`BOARD_PLACE_OUT_OF_RANGE`, a sanity limit), and a read-only PcbDoc (`PCBDOC_READ_ONLY`) before any Altium

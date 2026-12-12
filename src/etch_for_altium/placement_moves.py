@@ -23,10 +23,20 @@ MAX_EXTENT_NM = 2_540_000_000
 OUTLINE_ADDRESS = "pcb/board-geometry/main"
 
 
+#: The pull files a resource under its ``resource_type`` + "s" (pcb_mirror.project, PcbMirrorCodec.Collection).
+OUTLINE_COLLECTION = "board-geometrys"
+#: Warning code when the pulled bundle has no readable outline: the off-board check is skipped, visibly (BOARDFIX6).
+OUTLINE_UNAVAILABLE = "BOARD_OUTLINE_UNAVAILABLE"
+
+
 def board_outline(collections: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]] | None:
-    """The pulled board outline (``vertex_nm`` segments of ``pcb/board-geometry/main``), or None when not known."""
-    for row in collections.get("resources") or []:
-        if row.get("address") == OUTLINE_ADDRESS:
+    """The pulled board outline (``vertex_nm`` segments of ``pcb/board-geometry/main``), or None when not known.
+
+    BOARDFIX6: the row lives in the collection :data:`OUTLINE_COLLECTION`; up to BOARDFIX5 only ``resources`` was
+    read, so a live pull never had an outline. Any other collection is searched too (address is the identity)."""
+    names = [OUTLINE_COLLECTION] + sorted(name for name in collections if name != OUTLINE_COLLECTION)
+    for row in (row for name in names for row in collections.get(name) or []):
+        if isinstance(row, dict) and row.get("address") == OUTLINE_ADDRESS:
             outline = (row.get("spec") or {}).get("outline")
             if isinstance(outline, list) and len(outline) >= 3 and all(isinstance(s, dict) and s.get("vertex_nm") for s in outline):
                 return outline
@@ -54,9 +64,11 @@ def _on_board(outline: list[dict[str, Any]], x: int, y: int) -> bool:
     return inside
 
 
-def check_on_board(collections: dict[str, list[dict[str, Any]]], moves: list[dict[str, Any]]) -> None:
+def check_on_board(collections: dict[str, list[dict[str, Any]]], moves: list[dict[str, Any]]) -> list[str]:
     """Refuse moves whose part origin ends outside the pulled board outline (BOARD_PLACE_OFF_BOARD), or, with no
-    outline known, beyond Altium's workspace (BOARD_PLACE_OUT_OF_RANGE). Runs before plan and apply (AUTH1LIVE)."""
+    outline known, beyond Altium's workspace (BOARD_PLACE_OUT_OF_RANGE). Runs before plan and apply (AUTH1LIVE).
+    Returns the warnings for the reply: with moves but no readable outline, one :data:`OUTLINE_UNAVAILABLE` (the
+    off-board check was skipped; never a quiet skip, BOARDFIX6)."""
     outline = board_outline(collections)
     for move in moves:
         x, y = (int(v) for v in move["to"]["at_nm"])
@@ -66,6 +78,10 @@ def check_on_board(collections: dict[str, list[dict[str, Any]]], moves: list[dic
         if outline is not None and not _on_board(outline, x, y):
             raise ValueError(f"BOARD_PLACE_OFF_BOARD: component {move['designator']!r} at_nm [{x}, {y}] is outside the "
                              "board outline; fix the placement")
+    if outline is None and moves:
+        return [f"{OUTLINE_UNAVAILABLE}: the pulled bundle has no readable board outline ({OUTLINE_ADDRESS}); the "
+                "off-board check was skipped (only the 100 in range check ran)"]
+    return []
 
 
 def _components(collections: dict[str, list[dict[str, Any]]]) -> dict[str, list[dict[str, Any]]]:

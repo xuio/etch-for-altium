@@ -47,12 +47,14 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
     summary: dict[str, Any] = {"pcb": native_pcb, "dry_run": dry_run, "moves": [],
                                "rooms": {"create": [], "update": []}, "classes": {"create": [], "update": []},
                                "pours": {"create": [], "update": [], "adopt": [], "remove": [], "move": []}, "pour_order_changed": False,
-                               "plan": None, "applied": False}
+                               "plan": None, "applied": False, "warnings": []}
     desired = copy.deepcopy(collections)
     state_moves: list[dict[str, str]] = []
     if declared_moves is not None:
         bound = bind_declared(collections, declared_moves)
-        check_on_board(collections, bound["moves"])
+        summary["warnings"] += check_on_board(collections, bound["moves"])
+        for warning in summary["warnings"]:
+            log("warning: " + warning)
         if bound["moves"]:
             summary["moves"] = apply_placement_moves(desired, bound)
     if declared_rooms is not None:
@@ -171,6 +173,7 @@ def _n(count: int, word: str) -> str:
 
 
 def format_place(summary: dict[str, Any]) -> list[str]:
+    warnings = ["warning: " + warning for warning in summary.get("warnings") or []]
     parts = [_n(len(summary["moves"]), "move")] if summary["moves"] else []
     if (summary.get("pours") or {}).get("move"):
         parts.append(f"{_n(len(summary['pours']['move']), 'pour')} moved (state only)")
@@ -182,8 +185,8 @@ def format_place(summary: dict[str, Any]) -> list[str]:
     if summary.get("pour_order_changed"):
         parts.append("pour order updated")
     if not parts:
-        return ["placement, rooms and pours already match"]
-    lines = [("would change: " if summary["dry_run"] else "changed: ") + ", ".join(parts)]
+        return warnings + ["placement, rooms and pours already match"]
+    lines = warnings + [("would change: " if summary["dry_run"] else "changed: ") + ", ".join(parts)]
     if summary["moves"]:
         lines.append("moved: " + ", ".join(summary["moves"]))
     plan = summary.get("plan") or {}
