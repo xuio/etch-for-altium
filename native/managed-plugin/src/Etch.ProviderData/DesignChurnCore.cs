@@ -221,6 +221,23 @@ public static class DesignChurnCore
         return new PadNetChange(address, netName, Math.Max(0, reidentified), added.Count, removed.Count, collinear, awayRemoved.Count, deviation);
     }
 
+    /// <summary>H256 readback: the largest deviation (nm) between a route update's remove and add members when the
+    /// add side is the same copper within <see cref="DragToleranceNm"/> (collinear re-split merged first, then the
+    /// one-to-one drag matching, then the n:m union form); 0 when the merged sides are equal; null when they differ
+    /// beyond tolerance. Used by DesignPlanCore.ConvergedAfterCreate for a written route's second plan.</summary>
+    public static long? RouteDeltaDeviation(JsonArray removeMembers, JsonArray addMembers)
+    {
+        static List<(string Key, JsonObject Segment)> Rows(JsonArray members) =>
+            members.OfType<JsonObject>().Select(segment => (GeometryKey(segment), segment)).ToList();
+        var mergedOld = MergeCollinear(Rows(removeMembers));
+        var mergedNow = MergeCollinear(Rows(addMembers));
+        var removed = Subtract(mergedOld, mergedNow);
+        var added = Subtract(mergedNow, mergedOld);
+        if (removed.Count == 0 && added.Count == 0)
+            return 0;
+        return DragDeviation(removed, added) ?? UnionDeviation(removed, added, out _);
+    }
+
     /// <summary>Geometry fields compared with <see cref="DragToleranceNm"/>; every other field must match exactly.</summary>
     private static readonly string[] DragGeometryFields = ["id", "union_id", "start_nm", "end_nm", "at_nm", "center_nm", "radius_nm", "start_angle_udeg", "end_angle_udeg"];
 

@@ -306,7 +306,7 @@ internal static class PcbCopperApplyActions
         return rows;
     }
 
-    private static Dictionary<string, PCB.IPCB_Net> NetsOf(PCB.IPCB_Primitive[] objects)
+    internal static Dictionary<string, PCB.IPCB_Net> NetsOf(PCB.IPCB_Primitive[] objects)
         => objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToDictionary(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>BATCH-FIX6G: run one native step of the write; a non-API failure comes back as COPPER_APPLY_STEP_FAILED
@@ -328,10 +328,10 @@ internal static class PcbCopperApplyActions
             throw new ApiException(403, "COPPER_APPLY_CANDIDATE_ONLY", "design.pcb.copper.apply writes only candidate (canary or daily work root) boards.", new { path });
     }
 
-    private static bool IsRoute(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "eTrackObject" or "eArcObject" or "eViaObject";
+    internal static bool IsRoute(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "eTrackObject" or "eArcObject" or "eViaObject";
 
     /// <summary>The net's board copper (tracks, arcs, plain vias; no footprint-owned primitive) with its pull record.</summary>
-    private static List<(PCB.IPCB_Primitive Primitive, JsonObject Record)> Board(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, string net) =>
+    internal static List<(PCB.IPCB_Primitive Primitive, JsonObject Record)> Board(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, string net) =>
         objects.Where(value => IsRoute(value) && string.Equals(RoomActions.NetName(value), net, StringComparison.OrdinalIgnoreCase))
             .Select(value => (value, PcbMirrorActions.RouteSegment(board, value, net)))
             .Where(row => row.Item2["altium"] is null && (row.Item2["kind"]?.GetValue<string>() is "track" or "arc" or "via"))
@@ -360,7 +360,7 @@ internal static class PcbCopperApplyActions
 
     private static string? Kind(JsonElement member) => member.ValueKind == JsonValueKind.Object && member.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String ? kind.GetString() : null;
 
-    private static JsonElement Props(JsonElement member, string net)
+    internal static JsonElement Props(JsonElement member, string net)
     {
         var node = JsonNode.Parse(member.GetRawText())!.AsObject();
         node.Remove("kind");
