@@ -89,7 +89,13 @@ def test_close_documents_discards_forced_modified_documents_without_a_save_promp
     close = close[close.index("internal static object CloseDocuments("):close.index("internal static object CloseProject(")]
     loop = close[close.index("foreach (var path in requested.OrderBy("):]
     assert 'if (decision == "discard")' in loop
-    assert loop.index('if (decision == "discard")') < loop.index("ProjectScaffoldActions.CloseDiscarding(client, document)") < loop.index("ForegroundLease.CloseDocument(client, document)")
+    # DIRTYFIX4: the discard runs through ForceModifiedClose (shared with the closed-case rollback probe).
+    assert loop.index('if (decision == "discard")') < loop.index("ForceModifiedClose(client, document, path)") < loop.index("ForegroundLease.CloseDocument(client, document)")
+    src = (PLUGIN / "WorkspaceActions.cs").read_text()
+    force = src[src.index("internal static ForceCloseFailure? ForceModifiedClose("):]
+    force = force[:force.index("\n    internal static ", 1)]
+    assert "ProjectScaffoldActions.CloseDiscarding(client, document)" in force
+    assert "SaveDocument" not in force and "DoFileSave" not in force
     assert '"DOCUMENT_DISCARD_FAILED"' in loop
     assert "discarded_modified = discardedModified" in close
     assert "SaveDocument" not in close and "DoFileSave" not in close
