@@ -147,7 +147,7 @@ def test_board_migration_admits_the_error_only_after_the_constraint_manager_docu
     # The receipt reaches both the result and the rollback details; the rollback runs under the same declaration.
     assert body.count("dialog_absorbed = Absorbed.ToArray()") == 2
     rollback = _between(body, "catch (Exception error)", '"CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK"')
-    assert rollback.index("ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, AdvancedKeyErrorOnly") < rollback.index("Restore(client, folder, backup, filesBefore, path, project);")
+    assert rollback.index("ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, AdvancedKeyErrorOnly") < rollback.index("Restore(client, folder, backup, filesBefore, path, project, priorBoard);")
     assert "finally { _admitAdvancedKeyError = false; }" in rollback
 
 
@@ -159,7 +159,7 @@ def test_board_migration_reads_back_from_a_fresh_open_and_restores_on_mismatch()
     for check in ("after.RuleSystem != PcbRuleSystem.ConstraintManager", "after.Data.Length == 0",
                   "after.RulesSha256 != before.RulesSha256", "advanced.Except(after.RuleNames"):
         assert reopen < body.index(check), check
-    assert '"CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK"' in body and "Restore(client, folder, backup, filesBefore, path, project);" in body
+    assert '"CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK"' in body and "Restore(client, folder, backup, filesBefore, path, project, priorBoard);" in body
     restore = _between(BOARD, "internal static void Restore(", "internal static object Describe(")
     assert "File.Copy(Path.Combine(backup, file), Path.Combine(folder, file), true);" in restore
 
