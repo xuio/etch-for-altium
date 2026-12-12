@@ -24,4 +24,18 @@ public static class LifecycleRecovery
     /// <summary>True when the preflight finding refuses this action; false for the recovery actions on stale documents.</summary>
     public static bool Blocks(string finding, string action) =>
         !(finding == StaleFinding && Actions.Contains(action, StringComparer.Ordinal));
+
+    /// <summary>DIRTYFIX2 (DIRTYFIXLIVE1: closed-case replies said rollback_verified=true while the lifecycle probe found
+    /// the project-held SchDoc modified): a rollback is verified only when the reload succeeded, no document the server
+    /// modules hold at the path is modified (<paramref name="heldModified"/> = the probe's own walk), and the client open
+    /// state is what the operator had: open and clean when it was open before, not open when the job opened it.
+    /// <paramref name="clientModified"/> null = the client lists no document at the path.</summary>
+    public static bool RollbackVerified(bool reloaded, bool wasOpen, bool? clientModified, IReadOnlyList<bool> heldModified) =>
+        reloaded && !heldModified.Contains(true) && (wasOpen ? clientModified == false : clientModified is null);
+
+    /// <summary>DIRTYFIX3 (DIRTYFIXLIVE2: closed-case replies still said true while the next job's open found the SchDoc
+    /// modified): the closed case also needs the rollback's own reopen at the path to have come back clean
+    /// (<paramref name="reopenModified"/> false; null = no reopen ran = not proven). The open case ignores it.</summary>
+    public static bool RollbackVerified(bool reloaded, bool wasOpen, bool? clientModified, IReadOnlyList<bool> heldModified, bool? reopenModified) =>
+        RollbackVerified(reloaded, wasOpen, clientModified, heldModified) && (wasOpen || reopenModified == false);
 }

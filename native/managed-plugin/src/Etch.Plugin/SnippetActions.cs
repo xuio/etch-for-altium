@@ -175,14 +175,24 @@ internal static class SnippetActions
         var snippetSha = Hash(request.Snippet);
         var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, request.Path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var snippetWasOpen = IClientHelper.GetDocumentByPath(client, request.Snippet) is not null;
-        var target = Open(client, request.Kind, request.Path);
-        if (target.GetModified())
+        // DIRTYFIX1 (CLOSELIVE5 132e1709): check the operator's loaded document before the job opens it; opening a closed
+        // SchDoc sets Altium's load-time modified flag, so the former check after Open refused a clean document.
+        if (IClientHelper.GetDocumentByPath(client, request.Path) is { } preexisting && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", request.Path);
+        var target = Open(client, request.Kind, request.Path);
+        // A refusal before any change closes a document the job opened, without its load-time flag (nothing to save).
+        void ReleaseJobOpened() { if (!priorDoc.WasOpen) CloseUnmodified(client, request.Path); }
         var plan = ComputePlace(client, request);
         if (plan.Blockers.Count > 0)
+        {
+            ReleaseJobOpened();
             throw new ApiException(409, "SNIPPET_PLACE_PLAN_BLOCKED", "The plan has blockers; nothing was changed.", new { blockers = plan.Blockers });
+        }
         if (plan.AlreadyPlaced)
+        {
+            ReleaseJobOpened();
             return new { status = "noop", path = request.Path, output_sha256 = expected, change_count = 0 };
+        }
         var backup = Backup(request.Path);
         var phase = "copy";
         int copied;
@@ -212,6 +222,7 @@ internal static class SnippetActions
         catch (Exception error)
         {
             int unplaced;
+            bool reloaded, verified;
             try
             {
                 // The server keeps a project document loaded after its client close, so restoring the bytes alone leaves the
@@ -222,10 +233,12 @@ internal static class SnippetActions
                 File.Copy(backup, request.Path, true);
                 if (!FileSha256.Matches(expected, Hash(request.Path)))
                     throw new IOException("restored hash mismatch");
+                reloaded = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file (CLOSELIVE5 0157059e)
                 priorDoc.Settle(client);
+                verified = priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Snippet place failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup, copies_added = added.Count }); }
-            throw new ApiException(422, "SNIPPET_PLACE_ROLLED_BACK", "Snippet place failed; the original document was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup, copies_removed = unplaced });
+            throw new ApiException(422, "SNIPPET_PLACE_ROLLED_BACK", "Snippet place failed; the original document was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup, copies_removed = unplaced, rollback_verified = verified, reloaded, rollback_diag = priorDoc.RollbackDiag(client) });
         }
         finally
         {

@@ -555,6 +555,7 @@ internal static class PcbActions
                     if (!HashFile(path).Equals(HashFile(backup), StringComparison.OrdinalIgnoreCase))
                         throw new IOException("restored hash mismatch");
                 }
+                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "PcbDoc initialization failed and rollback could not be verified.", new { backup, initialize_error = initializeError.Message, rollback_error = rollbackError.Message }); }
@@ -749,6 +750,7 @@ internal static class PcbActions
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(HashFile(backup), StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
             }
             catch (Exception rollbackError)
@@ -968,6 +970,7 @@ internal static class PcbActions
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(HashFile(backup), StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "Board-shape apply failed and rollback could not be verified.", new { backup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }

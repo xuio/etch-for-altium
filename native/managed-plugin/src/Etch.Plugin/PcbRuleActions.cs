@@ -958,6 +958,76 @@ internal static class PcbRuleActions
             RestoreFocus(client);
         }
 
+        /// <summary>DIRTYFIX1 (CLOSELIVE5, par8 gen 5: union d3cd0512/d5105089, snippet 0157059e): the server keeps a
+        /// project SchDoc loaded after its client close, so copying the backup over the file restores the bytes but leaves
+        /// the rolled-back content in memory, flagged modified (open and closed alike, and a later force close did not
+        /// clear it). A rollback calls this after the restored hash matched and before Settle: an SCH document is reloaded
+        /// from the restored file (WorkspaceActions.ReloadFromDisk). True = memory equals disk and not modified. Other
+        /// kinds return true unchanged (not measured; CLOSELIVE6 census).
+        /// DIRTYFIX2 (DIRTYFIXLIVE1, closed case of union/schematic.apply/snippet/block): a document the job opened is then
+        /// closed here through the force_modified discard path (reload from the file, clear the flag, close) for the client
+        /// copy and every modified copy the server modules still hold (WorkspaceActions.DiscardHeldDocument); Settle then
+        /// finds it closed. False = that could not be proven.</summary>
+        internal bool ReloadRestored(IClient client)
+        {
+            if (!Kind.Equals("SCH", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!WorkspaceActions.ReloadFromDisk(client, Kind, Path))
+                return false;
+            if (WasOpen)
+                return true;
+            var discarded = WorkspaceActions.DiscardHeldDocument(client, Path, Trace, out var reopen);   // DIRTYFIX3: + reopen probe
+            ReopenModified = reopen;
+            return discarded;
+        }
+
+        /// <summary>DIRTYFIX1/DIRTYFIX2: rollback_verified, read after Settle through the lifecycle probe's own walk
+        /// (ServerModuleDocumentWalk.At: project-held copies included, not only the client lookup): the
+        /// reload succeeded, no held copy at the path is modified, and the client open state is the operator's (open and
+        /// clean when it was open, not open when the job opened it) -> LifecycleRecovery.RollbackVerified. Any read
+        /// failure = false (never true on a reload return code alone).</summary>
+        internal bool RollbackVerified(IClient client, bool reloaded)
+        {
+            try
+            {
+                var held = ServerModuleDocumentWalk.At(client, Path).Select(document => document.GetModified()).ToArray();
+                var clientModified = IClientHelper.GetDocumentByPath(client, Path)?.GetModified();
+                // DIRTYFIX3: a closed SchDoc also needs its reopen probe clean (null = never reopened = not proven).
+                var reopen = Kind.Equals("SCH", StringComparison.OrdinalIgnoreCase) ? ReopenModified : false;
+                return Etch.ProviderData.LifecycleRecovery.RollbackVerified(reloaded, WasOpen, clientModified, held, reopen);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>DIRTYFIX3: the closed-case reopen probe result (null = not run) and the discard steps, for rollback_diag.</summary>
+        internal bool? ReopenModified { get; private set; }
+        internal List<string> Trace { get; } = new();
+
+        /// <summary>DIRTYFIX3 rollback_diag, read right before the reply: every copy the server modules hold at the path
+        /// (module, key, modified, open = the client lists it), the client copy, the reopen probe and the discard trace,
+        /// so a live run tells a copy the walk misses from a late re-dirty. Never throws.</summary>
+        internal object RollbackDiag(IClient client)
+        {
+            try
+            {
+                var full = System.IO.Path.GetFullPath(Path);
+                var visible = IClientHelper.GetDocumentByPath(client, Path);
+                var copies = ServerModuleDocumentWalk.All(client)
+                    .Where(row => row.Document.GetFileName() is { } name && ServerModuleDocumentWalk.IsFileBackedPath(name)
+                        && string.Equals(System.IO.Path.GetFullPath(name), full, StringComparison.OrdinalIgnoreCase))
+                    .Select(row => new { module = row.Server, key = System.IO.Path.GetFullPath(row.Document.GetFileName()!), modified = row.Document.GetModified(), open = visible is not null && ReferenceEquals(row.Document, visible) })
+                    .ToArray();
+                return new { kind = Kind, was_open = WasOpen, client = visible is null ? "absent" : visible.GetModified() ? "modified" : "clean", copies, reopen_modified = ReopenModified, trace = Trace.ToArray() };
+            }
+            catch (Exception error)
+            {
+                return new { error = error.Message, reopen_modified = ReopenModified, trace = Trace.ToArray() };
+            }
+        }
+
         /// <summary>RULESFOCUS1 (RULESIMP2LIVE R5: board open in the background, a SchDoc focused -> focus None after the
         /// import). No focus at job start: no call. Focus unchanged (R4: the focused board is shown again): no call.
         /// Otherwise the operator's document, if still open, is shown through the lease (never a bare client call).</summary>

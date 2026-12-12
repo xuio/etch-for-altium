@@ -588,23 +588,24 @@ internal sealed class DocumentLifecycleSession
     private static Dictionary<string, NativeDocumentState> NativeDocuments(IClient client)
     {
         var result = new Dictionary<string, NativeDocumentState>(StringComparer.OrdinalIgnoreCase);
-        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+        foreach (var (document, server) in ServerModuleDocuments(client))
         {
-            var module = client.GetServerModule(moduleIndex);
-            if (module is null)
-                continue;
-            var server = module.GetModuleName() ?? "unknown";
-            for (var documentIndex = 0; documentIndex < module.GetDocumentCount(); documentIndex++)
-            {
-                var document = module.GetDocuments(documentIndex);
-                if (document is null)
-                    continue;
-                var state = State(document, server);
-                result.TryAdd(state.Key, state);
-            }
+            var state = State(document, server);
+            result.TryAdd(state.Key, state);
         }
         return result;
     }
+
+    /// <summary>Every document Altium's server modules hold, with its module name: the walk the lifecycle probe reads
+    /// (NativeDocuments). DIRTYFIX2: it also lists a project-held document the client no longer shows.</summary>
+    internal static IEnumerable<(IServerDocument Document, string Server)> ServerModuleDocuments(IClient client) =>
+        ServerModuleDocumentWalk.All(client);
+
+    /// <summary>DIRTYFIX2: the server-module documents at one file path, keyed as the probe keys them (full path,
+    /// case-insensitive). A rollback reads these, not the client lookup, to prove that no held copy stays modified.
+    /// DIRTYFIX2B: forwards to ServerModuleDocumentWalk (compiled by the Worker too).</summary>
+    internal static List<IServerDocument> ServerDocumentsAt(IClient client, string path) =>
+        ServerModuleDocumentWalk.At(client, path);
     private static NativeDocumentState State(IServerDocument document, string server)
     {
         var path = document.GetFileName() ?? "";

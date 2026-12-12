@@ -1,0 +1,84 @@
+"""DIRTYFIX1: a rolled-back SCH job leaves the document clean in memory, not only on disk.
+
+CLOSELIVE5 (par8 gen 5): SchematicUnion.Apply (closed d3cd0512, open d5105089) and SnippetPlace (open 0157059e) restored
+the file bytes (95c23d3f) but left MCU.SchDoc modified in memory: the server keeps a project document loaded after its
+client close. close_documents force_modified (ebc2e9b6) did not clear it; the snippet closed path (132e1709) refused
+UNSAVED_DOCUMENT_CHANGES on a clean document because its check ran after its own open (load-time flag).
+Source-level pins; the in-memory effect is live-only (CLOSELIVE5 drivers run5a/run5c/run5e)."""
+from pathlib import Path
+
+from test_prior_document_focus import FIXED2, PLUGIN, RULES, STATE, WORKSPACE, _body
+
+RELOAD = _body(WORKSPACE, "internal static bool ReloadFromDisk(")
+UNION = _body((PLUGIN / "SchematicUnionActions.cs").read_text(encoding="utf-8"), "internal static object Apply(")
+SNIPPET = _body((PLUGIN / "SnippetActions.cs").read_text(encoding="utf-8"), "internal static object PlaceApply(")
+CLOSE_DOCUMENTS = WORKSPACE[WORKSPACE.index("\"workspace.close_documents params\""):]
+
+
+def test_reload_clears_the_flag_reloads_from_the_file_and_never_saves():
+    assert RELOAD.index("File.Exists(path)") < RELOAD.index("GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, kind, path)")
+    first_clear = RELOAD.index("document.SetModified(false)")
+    load = RELOAD.index("document.DoFileLoad()")
+    assert first_clear < load < RELOAD.index("document.SetModified(false)", load) < RELOAD.index("return !document.GetModified()")
+    assert "DoSafeFileSave" not in RELOAD and "DoFileSave" not in RELOAD
+
+
+def test_prior_document_state_reloads_only_sch_and_verifies_after_settle():
+    reload = STATE[STATE.index("internal bool ReloadRestored("):]
+    reload = reload[:reload.index("\n        }\n")]
+    # DIRTYFIX2: non-SCH kinds unchanged; SCH reloads first (closed case continues in test_rollback_closed_dirty.py).
+    assert reload.index("if (!Kind.Equals(\"SCH\", StringComparison.OrdinalIgnoreCase))") < reload.index("return true;")
+    assert reload.index("return true;") < reload.index("WorkspaceActions.ReloadFromDisk(client, Kind, Path)")
+    verified = STATE[STATE.index("internal bool RollbackVerified("):]
+    assert "LifecycleRecovery.RollbackVerified(reloaded," in verified[:verified.index("\n        }\n")]
+
+
+def test_every_closeaudit2_rollback_reloads_between_restore_and_settle():
+    for name, signature, path, error_catch, rollback_catch in FIXED2:
+        body = _body((PLUGIN / name).read_text(encoding="utf-8"), signature)
+        rollback = body[body.rindex(error_catch):]
+        copy = rollback.index(f"File.Copy(backup, {path}, true)")
+        reload = rollback.index("priorDoc.ReloadRestored(client)")
+        assert copy < reload < rollback.index("priorDoc.Settle(client)") < rollback.index(rollback_catch), (name, signature)
+
+
+def test_union_and_snippet_rollback_replies_carry_rollback_verified():
+    for name, body, code in (("union", UNION, "SCH_UNION_APPLY_ROLLED_BACK"), ("snippet", SNIPPET, "SNIPPET_PLACE_ROLLED_BACK")):
+        rollback = body[body.rindex("catch (Exception error)"):]
+        settle = rollback.index("priorDoc.Settle(client)")
+        assert settle < rollback.index("priorDoc.RollbackVerified(client, reloaded)"), name
+        reply = rollback[rollback.index(code):].split("\n")[0]
+        assert "rollback_verified" in reply, name
+
+
+def test_reusable_block_rollback_reply_carries_rollback_verified():
+    # CLOSELIVE6 (ops 2da4406b4): ReusableBlock.Apply fault_after=save left MCU dirty, open and closed.
+    body = _body((PLUGIN / "ReusableBlockActions.cs").read_text(encoding="utf-8"), "internal static object Apply(")
+    rollback = body[body.rindex("catch (Exception applyError)"):]
+    copy = rollback.index("File.Copy(backup, path, true)")
+    reload = rollback.index("reloaded = priorDoc.ReloadRestored(client)")
+    settle = rollback.index("priorDoc.Settle(client)")
+    assert copy < reload < settle < rollback.index("verified = priorDoc.RollbackVerified(client, reloaded)")
+    reply = rollback[rollback.index("SCHEMATIC_BLOCK_APPLY_ROLLED_BACK"):]
+    assert "rollback_verified = verified" in reply[:reply.index("});")]
+
+
+def test_snippet_checks_unsaved_changes_before_its_own_open():
+    unsaved = SNIPPET.index("\"UNSAVED_DOCUMENT_CHANGES\"")
+    assert SNIPPET.index("GetDocumentByPath(client, request.Path)") < unsaved
+    assert unsaved < SNIPPET.index("Open(client, request.Kind, request.Path)")
+    assert "target.GetModified()" not in SNIPPET[:SNIPPET.index("var backup = Backup(")]
+
+
+def test_snippet_early_returns_close_a_document_the_job_opened():
+    for marker in ("\"SNIPPET_PLACE_PLAN_BLOCKED\"", "status = \"noop\""):
+        before = SNIPPET[:SNIPPET.index(marker)]
+        assert "ReleaseJobOpened();" in before[-160:], marker
+    assert "if (!priorDoc.WasOpen)" in SNIPPET[SNIPPET.index("void ReleaseJobOpened()"):][:200]
+
+
+def test_force_modified_reloads_a_schdoc_before_the_discarding_close_and_warns_when_it_stays_dirty():
+    discard = CLOSE_DOCUMENTS[CLOSE_DOCUMENTS.index("if (decision == \"discard\")"):]
+    assert discard.index("ReloadFromDisk(client, \"SCH\", path)") < discard.index("ProjectScaffoldActions.CloseDiscarding(client, document)")
+    assert "discardWarnings.Add(" in discard[:discard.index("ProjectScaffoldActions.CloseDiscarding(client, document)")]
+    assert "discard_warnings = discardWarnings" in CLOSE_DOCUMENTS
