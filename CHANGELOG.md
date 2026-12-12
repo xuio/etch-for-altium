@@ -5,6 +5,7 @@ which always share one version number.
 
 ## Unreleased
 
+- `etch copper check` reads members pull copper (absolute) in the context's board frame (`board_origin_nm`): on boards with a non-zero origin every pad looked unconnected (CALIB17 S: 1482 false `UnRoutedNet`, now 0 = native). The reply states `frame` and `board_origin_mm` (`frame_assumed` for a context without frame); a board frame without origin is `COPPER_FRAME_UNKNOWN`, two origins `COPPER_FRAME_MISMATCH` (ORIGIN1).
 - `design.show` and `workspace.show_document` now open and focus a Harness wiring diagram (`.WirDoc`) through the native show path (`design.show` target `{"kind": "document"}`, no selection); `.LdrDoc` and other unknown kinds are still refused (SHOWWIR1).
 
 - `etch selftest` catalog parity counts test-flag actions (`test.host.*`, `available-test-only`) as test-only, not live-only; the `loaded_build` stamp fills `built_at` (commit time, deterministic) and `loaded_utc` (from `system.worker.status`) instead of null (OBS2).
