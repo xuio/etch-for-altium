@@ -949,22 +949,27 @@ def test_board_context_is_read_complete_and_a_cut_one_is_still_refused(tmp_path,
     assert v["ok"] is False and v["coverage"]["truncated"] and v["inputs"]["context"][0]["path"] == "host:b.PcbDoc"
 
 
-# ---------------------------------------------------------------- PLANECLR1: a foreign PlaneClearance void refuses a join
+# ---------------------------------------------------------------- PLANECLR1 fixtures (C2 shape)
 PLANE_CLEARANCE_REC = ("|RULEKIND=PlaneClearance|NETSCOPE=AnyNet|LAYERKIND=SameLayer|SCOPE1EXPRESSION=All"
                        "|SCOPE2EXPRESSION=All|NAME=PlaneClearance|ENABLED=TRUE|PRIORITY=1|CLEARANCE=7.874mil\r\n")
 
 
-def _c2_rules(tmp_path, name, record=True, board_rule=False):
-    """calib C1 rules; C2 lacks the board PlaneConnect rule (All, Relief): only PlaneConnect_U1_EP remains."""
+def _c2_rules(tmp_path, name, record=True, board_rule=False, style=None):
+    """calib C1 rules; C2 lacks the board PlaneConnect rule (All, Relief): only PlaneConnect_U1_EP remains.
+    ``style``: the board rule's PLANECONNECTSTYLE (CALIB8 D: Direct)."""
     lines = open(CALIB_C1_RUL, "rb").read().split(b"\r\n")
+    board = lambda x: b"RULEKIND=PlaneConnect|" in x and b"|NAME=PlaneConnect|" in x
     if not board_rule:
-        lines = [x for x in lines if not (b"RULEKIND=PlaneConnect|" in x and b"|NAME=PlaneConnect|" in x)]
+        lines = [x for x in lines if not board(x)]
+    elif style:
+        lines = [x.replace(b"PLANECONNECTSTYLE=Relief", b"PLANECONNECTSTYLE=" + style.encode()) if board(x) else x
+                 for x in lines]
     rul = tmp_path / f"{name}.rul"
     rul.write_bytes(b"\r\n".join(lines) + (PLANE_CLEARANCE_REC.encode("latin-1") if record else b""))
     return str(rul)
 
 
-def _c2_shaped(tmp_path, v33_x, record=True, board_rule=False):
+def _c2_shaped(tmp_path, v33_x, record=True, board_rule=False, style=None):
     """PLANECONN1 (native C2): GND via (34.85, 18.00) whose Top track stops short of U1.35; a +3V3 through via whose
     plane void (copper r 0.30 + PlaneClearance 0.2 mm) on GND1/GND2 cuts the GND via's land; planes GND1+GND2 = GND."""
     nets = {"GND": [via(34.85, 18.0), tr((34.85, 18.0), (34.85, 17.6)), via(33.0, 15.0), tr((33.0, 15.0), (34.85, 17.2)),
@@ -974,53 +979,38 @@ def _c2_shaped(tmp_path, v33_x, record=True, board_rule=False):
     _ctx_extra(xp, layers={"columns": ["name", "kind", "layer_id", "net"],
                            "rows": [[TOP, "signal", 1, None], ["GND1", "plane", 39, "GND"], ["GND2", "plane", 40, "GND"],
                                     [BOT, "signal", 32, None]]})
-    rul = _c2_rules(tmp_path, f"c2-{v33_x}-{record}-{board_rule}", record, board_rule)
+    rul = _c2_rules(tmp_path, f"c2-{v33_x}-{record}-{board_rule}-{style}", record, board_rule, style)
     return copper_check.check_files([cp], [xp], top=50, rules=rul, net=["GND"])
 
 
-def test_c2_shaped_via_inside_a_foreign_plane_void_gets_no_join(tmp_path):
-    """PLANECLR1: gap 0.1906 mm < PlaneClearance 0.2 mm -> no join on GND1 or GND2; the via + its short track are an
-    island (native C2: UnRoutedNet). The reply names each refused join (object, layer, blocking object, gap)."""
-    v = _c2_shaped(tmp_path, 34.10)
-    assert v["counts"].get("UnRoutedNet") == 1
+# ---------------------------------------------------------------- PLANERULE1: a plane join needs a PlaneConnect rule
+@pytest.mark.parametrize("v33_x", [34.10, 34.04])
+def test_via_without_a_plane_connect_rule_gets_no_plane_join(tmp_path, v33_x):
+    """PLANERULE1 (native CALIB7): C2's only PlaneConnect rule is scoped to the U1 EP vias; a GND via outside it gets
+    NO plane join, whatever its gap to a foreign PlaneClearance void (0.1906 or 0.21 mm): its group is UnRoutedNet."""
+    v = _c2_shaped(tmp_path, v33_x)
     pc = v["coverage"]["plane_connect"]
-    assert [(r["object"], r["layer"], r["blocking"], r["gap_mm"], r["clearance_mm"], r["rule"]) for r in pc["refused"]] == [
-        ("GND:via@34.850,18.000", L, "+3V3:via@34.100,18.250", 0.1906, 0.2, "PlaneClearance") for L in ("GND1", "GND2")]
-    assert pc["plane_clearance"] == {"PlaneClearance": 2} and "2 plane join(s) refused" in pc["summary"]
-    assert "PlaneClearance" not in {r["kind"] for r in v["coverage"]["native_only"]}
+    assert pc["source"] == "none" and pc["objects_unruled"] == 3 and "refused" not in pc
+    assert pc["unruled"] == ["GND:via@20.000,10.000", "GND:via@33.000,15.000", "GND:via@34.850,18.000"]
+    assert "3 with no PlaneConnect rule: not joined to a plane" in pc["summary"]
+    assert v["counts"].get("UnRoutedNet") == 2
 
 
-def test_c2_shaped_via_outside_the_void_joins(tmp_path):
-    v = _c2_shaped(tmp_path, 34.04)  # centres 0.81 mm apart: gap 0.21 mm >= 0.2 mm
-    assert "UnRoutedNet" not in v["counts"] and v["coverage"]["plane_connect"]["refused"] == []
-
-
-def test_plane_clearance_without_a_rule_takes_the_default_and_says_so(tmp_path):
-    v = _c2_shaped(tmp_path, 34.10, record=False)
+@pytest.mark.parametrize("style", [None, "Direct"])
+def test_rule_covered_via_joins_inside_a_foreign_plane_clearance(tmp_path, style):
+    """PLANERULE1 (native CALIB8 A2 Relief / D Direct): under a PlaneConnect rule the via joins at an edge gap of
+    0.1906 mm < PlaneClearance 0.2 mm: no UnRoutedNet, no refusal."""
+    v = _c2_shaped(tmp_path, 34.10, board_rule=True, style=style)
     pc = v["coverage"]["plane_connect"]
-    assert v["counts"].get("UnRoutedNet") == 1 and pc["plane_clearance"] == {"default 0.2 mm (no PlaneClearance rule)": 2}
+    assert "UnRoutedNet" not in v["counts"] and pc["source"] == "rule" and pc["objects_unruled"] == 0
+    assert pc["styles"] == {style or "Relief": 3} and "refused" not in pc
 
 
-def test_plane_void_refuses_only_the_layers_the_foreign_object_passes(tmp_path):
-    """A blind +3V3 via (Top..GND1) voids GND1 only: the GND via still joins GND2, so the net stays routed."""
-    nets = {"GND": [via(34.85, 18.0), via(20.0, 10.0)], "+3V3": [via(34.10, 18.25, stop_layer="GND1")]}
-    cp, xp = write(tmp_path, nets, [])
-    _ctx_extra(xp, layers={"columns": ["name", "kind", "layer_id", "net"],
-                           "rows": [[TOP, "signal", 1, None], ["GND1", "plane", 39, "GND"], ["GND2", "plane", 40, "GND"],
-                                    [BOT, "signal", 32, None]]})
-    v = copper_check.check_files([cp], [xp], top=50, net=["GND"], rules=_c2_rules(tmp_path, "blind"))
-    assert "UnRoutedNet" not in v["counts"]
-    assert [r["layer"] for r in v["coverage"]["plane_connect"]["refused"]] == ["GND1"]
-
-
-def test_c1_shaped_board_plane_connect_rule_keeps_the_join(tmp_path):
-    """Native C1 = C2 copper plus the board PlaneConnect rule (All, Relief): UnRoutedNet 0. A ruled object keeps its
-    join; without a rules file nothing is refused (rules unknown)."""
-    v = _c2_shaped(tmp_path, 34.10, board_rule=True)
-    assert "UnRoutedNet" not in v["counts"] and v["coverage"]["plane_connect"]["refused"] == []
+def test_plane_connect_without_a_rules_file_joins_and_says_rules_unknown(tmp_path):
     nets = {"GND": [via(34.85, 18.0), via(20.0, 10.0)], "+3V3": [via(34.10, 18.25)]}
     cp, xp = write(tmp_path, nets, [], name="norules")
     _ctx_extra(xp, layers={"columns": ["name", "kind", "layer_id", "net"],
                            "rows": [[TOP, "signal", 1, None], ["GND1", "plane", 39, "GND"], [BOT, "signal", 32, None]]})
     d = copper_check.check_files([cp], [xp], top=50, net=["GND"])
-    assert "UnRoutedNet" not in d["counts"] and "refused" not in d["coverage"]["plane_connect"]
+    assert "UnRoutedNet" not in d["counts"] and d["coverage"]["plane_connect"]["source"] == "assumed"
+    assert any(n.startswith("plane connect rules unknown (no rules file)") for n in d["notes"])
