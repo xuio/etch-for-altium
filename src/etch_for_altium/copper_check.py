@@ -534,7 +534,6 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     plane_layers = frozenset(ctx["plane_layers"])
     for it in allx:  # OFFCHK3: the plane layers a drilled object reaches (None: no plane layers named, assumed)
         it["plane_reach"] = _plane_reach(it, ctx["stack"], plane_layers) if plane_layers else None
-        it["plane_pass"] = it["plane_reach"]  # PLANECLR1: the plane layers it passes (its void), before the net filter
         if it["net"] in derived and (it["kind"] == "via" or it.get("layer") == "Multi-Layer"):
             # PLANEAUTO1: a derived plane net joins only its own plane layers (in reach) and its pours (on its layers)
             own = frozenset(ctx["plane_nets"].get(it["net"], ()))
@@ -621,23 +620,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                 rows += [dict(x, **_named(r)) for x in
                          _sliver(a, b, layers, dict(rules, mask_sliver_nm=r.nm("MINSOLDERMASKWIDTH")), tented)]
     rows = _merge_samples(rows)  # arcs are checked as chords that share one label: one row per (rule, pair)
-    others = []  # PLANECLR1: drilled objects of nets outside the check (--net) still cut their plane voids
-    if plane_layers:
-        full = _copper(list(copper), None) if nets else by_net
-        others = [it for it in _items({n: m for n, m in full.items() if n not in by_net}, layers) if it["kind"] == "via"]
-        others += [dict(v) for v in ctx["vias"] if v["net"] not in full]
-        for it in others:
-            it["L"] = _layers_of(it, layers)
-            it["o"] = {"net": it["net"], "kind": "via", "layers": it["L"], "in_polygon": False, "component": None,
-                       "at": tuple(round(c) for c in _centre(it))}
-            it["plane_pass"] = _plane_reach(it, ctx["stack"], plane_layers)
-    refused, pc_src = _plane_clearance(allx, rule_set, planes, plane_layers, others)
-    plane_cov = _plane_connect(allx, rule_set, planes)
-    if plane_cov is not None and refused is not None:
-        plane_cov["plane_clearance"] = pc_src; plane_cov["refused"] = refused
-        if refused:
-            plane_cov["summary"] += (f"; {len(refused)} plane join(s) refused (copper inside another net's "
-                                     f"PlaneClearance void)")
+    plane_cov = _plane_connect(allx, rule_set, planes, plane_layers)
     if plane_cov is not None:
         plane_cov["plane_layers"] = sorted(plane_layers)
         if not plane_layers:
@@ -661,6 +644,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": sum(1 for p in pads if not p.get("part_of")),
              "pairs_measured": n_pairs}
     notes = list(ctx["notes"])
+    if plane_cov is not None and plane_cov["source"] == "assumed":  # PLANERULE1: no rules file
+        notes.append("plane connect rules unknown (no rules file): every via/TH pad of a plane net was joined to the "
+                     "plane layers it reaches; pass --rules (the board's exported rules) to join only where a "
+                     "PlaneConnect rule (Direct/Relief) covers it")
     if ctx["pour_unknown"]:  # POURJOIN1: no poured shapes read -> a via/TH pad spanning the pour layer is joined unverified
         notes.append("pour coverage unknown (no region shapes: older context, unread contour or hatched pour) for "
                      + ", ".join(f"{n} {L}" for n, L in sorted(ctx["pour_unknown"]))
@@ -791,79 +778,42 @@ def _mask_coverage(src, rules, with_rules, flags=(False, False)):
                 + (f"; {src['rule']} pads/vias from SolderMaskExpansion rules" if src["rule"] else ""))
 
 
-def _plane_clearance(allx, rule_set, planes, plane_layers, others=()):
-    """PLANECLR1 (PLANECONN1, native C2): Altium cuts a void of PlaneClearance (the dominant rule of the passing
-    object; none: 0.2 mm, reported) around every drilled object that passes a plane layer. A drilled object of a plane
-    net that NO PlaneConnect rule covers (default style) and whose copper reaches into another net's void on that
-    layer (edge gap < clearance) gets no join there; it may still join another plane layer or a pour. An object under
-    a PlaneConnect rule keeps its join: native C1 (board rule Relief) joins the very via C2 (no board rule) leaves
-    off. Returns (refused joins, clearance source); (None, None) when no plane layers are named (reach assumed) or no
-    rules file (rules unknown: nothing refused). ``others``: vias of nets outside the check (--net) and context via
-    obstacles of nets without copper (their box: a wider void)."""
-    if not plane_layers or rule_set is None:
-        return None, None
-    drilled = [it for it in allx if (it["kind"] == "via" or it.get("layer") == "Multi-Layer") and not it.get("part_of")
-               and it.get("plane_pass")] + [it for it in others if it.get("plane_pass")]
-    mine = [it for it in drilled if it["net"] in planes and it.get("plane_reach")
-            and rule_set.pick("PlaneConnect", it["o"]) is None]
-    if not mine:
-        return [], None
-    src: dict[str, int] = {}; cache: dict[int, tuple[int, str]] = {}
-
-    def clearance(b):
-        if id(b) not in cache:
-            r = rule_set.pick("PlaneClearance", b["o"])
-            cache[id(b)] = ((r.nm("CLEARANCE"), r.name) if r is not None and "CLEARANCE" in r.values
-                            else (DEFAULTS_NM["plane_clearance"], "default 0.2 mm (no PlaneClearance rule)"))
-        return cache[id(b)]
-    refused = []
-    for it in mine:
-        lost = set()
-        for layer in sorted(it["plane_reach"] & plane_layers):
-            for b in drilled:
-                if b["net"] == it["net"] or layer not in b["plane_pass"]:
-                    continue
-                need, name = clearance(b)
-                gap, _ = _gap(it, b)
-                if gap < need - TOUCH_NM:
-                    src[name] = src.get(name, 0) + 1; lost.add(layer)
-                    refused.append({"object": it["label"], "net": it["net"], "layer": layer, "blocking": b["label"],
-                                    "blocking_net": b["net"], "gap_mm": round(gap / NM, 4),
-                                    "clearance_mm": round(need / NM, 4), "rule": name})
-                    break
-        if lost:
-            it["plane_reach"] = it["plane_reach"] - lost
-    return refused, src
-
-
-def _plane_connect(allx, rule_set, planes):
-    """OFFCHK2B M3: each via/through-hole pad of a plane net takes its PlaneConnect rule (highest priority, scope
-    subset + InRegion at its centre) from the board's exported rules: style Direct/Relief joins the plane, NoConnect
-    does not (it["plane_style"]). Relief values (conductor width, air gap, expansion, entries) are read and reported,
-    not judged. No rules file: every drilled item joins (assumed); no judging rule: joined, left to native."""
+def _plane_connect(allx, rule_set, planes, plane_layers=frozenset()):
+    """OFFCHK2B M3 + PLANERULE1 (native CALIB7/CALIB8): each via/through-hole pad of a plane net takes its PlaneConnect
+    rule (highest priority, scope subset + InRegion at its centre) from the board's exported rules. It joins a plane
+    layer ONLY under a rule with style Direct/Relief, whatever the PlaneClearance (native C2 copy: joined at an edge
+    gap of 0.1906 mm < 0.2 mm); NoConnect or NO matching rule leaves it off every plane layer (native: UnRoutedNet).
+    Its pour joins stay (PolygonConnect). Relief values are read and reported, not judged; dead copper or islands
+    from relief rings are not modelled. No rules file: every drilled item joins (rules unknown, said in a note)."""
     drilled = [it for it in allx if it["net"] in planes and (it["kind"] == "via" or it.get("layer") == "Multi-Layer")
                and not it.get("part_of")]
     if not drilled:
         return None
     if rule_set is None:
-        return {"source": "assumed", "objects": len(drilled), "summary": f"plane connect assumed for {len(drilled)} "
-                "drilled objects of plane nets (no rules file)"}
-    styles: dict[str, int] = {}; used: dict[str, dict[str, Any]] = {}; native = 0
+        return {"source": "assumed", "objects": len(drilled), "summary": f"plane connect rules unknown (no rules "
+                f"file): {len(drilled)} drilled objects of plane nets joined, assumed"}
+    styles: dict[str, int] = {}; used: dict[str, dict[str, Any]] = {}; unruled: list[str] = []
     for it in drilled:
         r = rule_set.pick("PlaneConnect", it["o"])
-        if r is None:
-            native += 1; continue
+        if r is None:  # PLANERULE1: no PlaneConnect rule = no plane join (its pour joins stay)
+            unruled.append(it["label"])
+            if it.get("plane_reach") is None:  # no plane layers named: off every plane
+                it["plane_style"] = "NoRule"
+            else:
+                it["plane_reach"] = it["plane_reach"] - plane_layers
+            continue
         style = r.values.get("PLANECONNECTSTYLE", "Relief")
         it["plane_style"] = style; styles[style] = styles.get(style, 0) + 1
         mm = lambda k: round(r.nm(k) / NM, 4) if k in r.values else None
         used[r.name] = {"style": style, "conductor_width_mm": mm("RELIEFCONDUCTORWIDTH"),
                         "air_gap_mm": mm("RELIEFAIRGAP"), "expansion_mm": mm("RELIEFEXPANSION"),
                         "entries": int(r.values["RELIEFENTRIES"]) if r.values.get("RELIEFENTRIES") else None}
-    nc = styles.get("NoConnect", 0)
-    return {"source": "rule" if not native else "mixed" if styles else "native", "objects_rule": len(drilled) - native,
-            "objects_native": native, "no_connect": nc, "styles": styles, "rules": used,
-            "summary": f"plane connect from PlaneConnect rules ({len(drilled) - native} drilled objects"
-            + (f", {nc} NoConnect" if nc else "") + (f"; {native} left to native, joined" if native else "") + ")"}
+    nc = styles.get("NoConnect", 0); n = len(unruled)
+    return {"source": "rule" if not n else "mixed" if styles else "none", "objects_rule": len(drilled) - n,
+            "objects_unruled": n, "unruled": sorted(unruled)[:12], "no_connect": nc, "styles": styles, "rules": used,
+            "summary": f"plane connect from PlaneConnect rules ({len(drilled) - n} drilled objects"
+            + (f", {nc} NoConnect" if nc else "")
+            + (f"; {n} with no PlaneConnect rule: not joined to a plane" if n else "") + ")"}
 
 
 def _sliver(a, b, layers, rules, tented):
@@ -915,7 +865,7 @@ def _connectivity(by_net, allx, edges, planes, layers):
         on_plane = set()
         if net in planes:
             drilled = [k for k in idx if (allx[k]["kind"] == "via" or allx[k].get("layer") == "Multi-Layer")
-                       and allx[k].get("plane_style") != "NoConnect"  # OFFCHK2B M3: NoConnect stays off the plane
+                       and allx[k].get("plane_style") not in ("NoConnect", "NoRule")  # M3 + PLANERULE1: off the plane
                        and allx[k].get("plane_reach") != frozenset()]
             on_plane = set(drilled)  # OFFCHK3: only objects whose span reaches a plane layer (none named: all)
             for k in drilled[1:]:

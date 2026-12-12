@@ -6,11 +6,12 @@ which always share one version number.
 ## Unreleased
 
 ### Added
-- `etch copper check` refuses plane joins cut by another net's `PlaneClearance` void: with `--rules`, a plane-net
-  via or through-hole pad that no `PlaneConnect` rule covers and whose copper is closer than `PlaneClearance`
-  (default 0.2 mm) to an other-net drilled object crossing the plane is not joined there. The reply lists them
-  under `coverage.plane_connect.refused` with the gap, clearance and rule; `PlaneClearance` is now read from the
-  rules file (no longer native-only).
+- `etch copper check` joins a via or through-hole pad to a plane layer only where a `PlaneConnect` rule covers it
+  (highest priority, scope as the rule matcher, style Direct or Relief), as Altium does: with `--rules`, a plane-net
+  drilled object that no `PlaneConnect` rule covers gets no plane join (its pour joins stay) and its group shows as
+  `UnRoutedNet`; a covered one joins whatever the `PlaneClearance` to other-net copper. The reply lists the
+  uncovered objects under `coverage.plane_connect.unruled` (`objects_unruled`); without a rules file every one
+  joins and a note says plane connect rules are unknown. `PlaneClearance` stays native-only.
 - `etch copper check` derives plane nets from the board: `pcb.routing.context` `layers` gains a `net` column (the
   plane layer's net) and a `pours` table (`net`, `layer`, `pieces`; the net of the owning polygon, so region pieces
   read back without a net still count). Without `--plane-net` (now an override) these nets join drilled objects;
