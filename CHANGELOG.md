@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- `design.show` and `workspace.show_document` now open and focus a Harness wiring diagram (`.WirDoc`) through the native show path (`design.show` target `{"kind": "document"}`, no selection); `.LdrDoc` and other unknown kinds are still refused (SHOWWIR1).
+
 - `etch selftest` catalog parity counts test-flag actions (`test.host.*`, `available-test-only`) as test-only, not live-only; the `loaded_build` stamp fills `built_at` (commit time, deterministic) and `loaded_utc` (from `system.worker.status`) instead of null (OBS2).
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
@@ -19,6 +21,12 @@ which always share one version number.
   (default 0.2 mm) to an other-net drilled object crossing the plane is not joined there. The reply lists them
   under `coverage.plane_connect.refused` with the gap, clearance and rule; `PlaneClearance` is now read from the
   rules file (no longer native-only).
+- `pcb.routing.context` carries the board's user net classes with their members (`net_classes`, default include;
+  native class objects, All Nets superclass skipped), so `etch copper check` resolves `InNetClass` scopes from the
+  context alone; `--net-classes` stays as a per-class override (CLSNATIVE1).
+- `etch copper check --net-classes FILE` (MCP `net_classes`; also a context `net_classes` block or a pull reply's
+  `classes`) resolves `InNetClass` rule scopes; a pair a higher-priority Clearance rule with an unresolved scope may
+  judge is reported under `undecided` and keeps `ok` false (CLSCTX1, PRIOOPEN1; CALIB11 A/B, CALIB12 B2 = native).
 - `etch copper check` with `--rules` judges via antennae and via necks as native DRC does (VIAROWS1 live S/T/U/V/K):
   a `NetAntennae` row for a via with no own-net track/arc end inside it (a pad or another via does not end it; an
   own-net pour/plane under it does: `coverage.net_antennae.pour_plane_silent`, pour vs plane unresolved), and a `Width` row (`neck: true`, objects `[via, track]`) when a
@@ -192,6 +200,18 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `pcb.query`, `pcb.rules.apply`, `design.pcb.apply` and `pcb.mcad.apply` now recover once from a stale PCB board
+  (E_UNEXPECTED 0x8000FFFF at the expression manager's first call, step `validate` or `expression_probe`): when the
+  board document is not modified and a loaded project owns it, etch closes and reopens that project, re-acquires the
+  board and retries the step once. The reply carries `recovered: true` and `recovery: "project_reopen"`. A modified
+  document is never reopened (the refusal names `recovery_skipped`); a failed reopen or retry returns the original
+  refusal plus `recovery_failed`.
+- `view_restored` now reports whether the focus is back on the view that was current at job start (true also when
+  the queried document was that view); it is null only when no view was current. Native-failure refusals add
+  `view_now` and `modified` to their context.
+- `etch copper check`: a pour joins per copper island and per layer (POURJOIN1B): separate islands of one pour and
+  the same net's pours on other layers no longer join each other except through a via/TH pad reaching both, abutting
+  region pieces count as one island, and an own-net track/arc lying in a poured island joins it (it was an island).
 - `copper check`: an SMD pad inside an own-net poured piece on its layer is joined to the pour (a false offline
   `UnRoutedNet` on a 2-layer pour board where Altium reports the pad connected; CALIB13 P2D).
 - `schematic.component_links.apply` no longer rolls back a non-canonical `library_path` / `footprint_library_path`

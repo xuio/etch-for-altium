@@ -48,20 +48,47 @@ internal static class QueryActions
         // hidden free-document open. Mirror sch.query: show + focus the target (operator tabs kept), require its view to
         // be current, resolve the board fresh by path, and hand the focus back to the operator's view afterwards.
         // Every native fault names its step and HRESULT (PcbBoardLookup.NativeFailed).
-        var step = "open";
+        // QFAULT3 (QFAULTDIAG1 try c): a stale board at step 'validate' (0x8000FFFF) on an unmodified document reopens
+        // the owning project and retries ONCE (PcbBoardLookup.ProjectReopen); never more than one recovery per job.
         var viewBefore = WorkspaceActions.CurrentViewDocumentPath(client);
+        try { return PcbAttempt(client, path, expression, limit, viewBefore, recoverable: true, recovery: null); }
+        catch (PcbBoardLookup.StaleBoardFault fault)
+        {
+            var recovery = PcbBoardLookup.ProjectReopen(client, fault);
+            try { return PcbAttempt(client, path, expression, limit, viewBefore, recoverable: false, recovery); }
+            catch (Exception retry) { throw PcbBoardLookup.RetryFailed(fault, recovery, retry); }
+        }
+    }
+
+    /// <summary>One pcb.query attempt (QFAULT3: the retry after a project reopen is a full second attempt, so the
+    /// document, guard and board are all re-acquired).</summary>
+    private static object PcbAttempt(IClient client, string path, string expression, int limit, string? viewBefore, bool recoverable, PcbBoardLookup.Recovery? recovery)
+    {
+        var step = "open";
         var loadedBefore = IClientHelper.GetDocumentByPath(client, path);
         // Read the flag before show/focus can touch it; a document opened here starts clean.
         var modified = loadedBefore?.GetModified() ?? false;
         bool? viewRestored = null;
+        var restoreTried = false;
+        // QFAULT3: view_restored = the focus is back on view_before (compared with view_now after the attempt), not
+        // RestoreCurrentView's return (QFAULTDIAG1: false on every free-doc query although X had the focus again).
         void RestoreView()
         {
-            if (viewRestored is not null || viewBefore is null || PcbBoardLookup.SamePath(viewBefore, path))
+            if (restoreTried || viewBefore is null)
                 return;
-            try { viewRestored = WorkspaceActions.RestoreCurrentView(client, viewBefore); }
-            catch (Exception error) when (error is not ApiException) { viewRestored = false; }
+            restoreTried = true;
+            if (!PcbBoardLookup.SamePath(viewBefore, path))
+            {
+                try { _ = WorkspaceActions.RestoreCurrentView(client, viewBefore); }
+                catch (Exception error) when (error is not ApiException) { }
+            }
+            viewRestored = PcbBoardLookup.ViewBack(viewBefore, PcbBoardLookup.ViewNow(client));
         }
-        object Context() => new { document_loaded_before = loadedBefore is not null, view_before = viewBefore, view_now = TryString(() => WorkspaceActions.CurrentViewDocumentPath(client)) };
+        object Context()
+        {
+            RestoreView();
+            return new { document_loaded_before = loadedBefore is not null, view_before = viewBefore, view_now = PcbBoardLookup.ViewNow(client), view_restored = viewRestored, modified = PcbBoardLookup.DocumentModified(client, path) };
+        }
         try
         {
             var document = WorkspaceActions.OpenShownDocument(client, "PCB", path, hideOthers: false);
@@ -176,6 +203,9 @@ internal static class QueryActions
                 unresolved,
                 selection_restored = true,
                 view_restored = viewRestored,
+                recovered = recovery is not null,
+                recovery = recovery?.Kind,
+                recovery_project = recovery?.Project,
                 units = NativeUnits.Contract(),
                 read_only = true,
                 authority = "RT_PCB.IPCB_BoardEx.GetExpressionManager: IsExpressionValid, HighlightByExpression(eHighlight_Select); selection snapshot restored"
@@ -183,7 +213,7 @@ internal static class QueryActions
         }
         catch (Exception error) when (error is not ApiException)
         {
-            throw PcbBoardLookup.NativeFailed("pcb.query", step, path, error, Context());
+            throw PcbBoardLookup.Fault("pcb.query", step, path, error, Context(), recoverable);
         }
         finally { RestoreView(); }
     }

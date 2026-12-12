@@ -143,7 +143,38 @@ def _rows(block: Any) -> list[dict[str, Any]]:
 
 
 #: top-level keys _context reads; a context with none of them is refused (never read as an empty context)
-CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "rules", "mask", "planes", "diff_pairs", "pours"}
+CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "rules", "mask", "planes", "diff_pairs", "pours",
+                "net_classes"}
+
+
+def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
+    """CLSCTX1: net class -> member nets from context replies or a --net-classes file. Accepted: ``net_classes`` as
+    {class: [nets]} (what pcb.routing.context carries natively, CLSNATIVE1), a [class, nets] table or [{name, members}]
+    rows; a design.pcb.pull reply's ``classes``
+    (class_kind "net"; generated empty "All ..." classes skipped); each also inside an `etch job` envelope."""
+    out: dict[str, list[str]] = {}
+
+    def add(name: Any, members: Any) -> None:
+        if isinstance(name, str) and name and isinstance(members, (list, tuple)):
+            have = out.setdefault(name, [])
+            have += [m for m in members if isinstance(m, str) and m and m not in have]
+
+    for value in values:
+        if not isinstance(value, dict):
+            continue
+        if isinstance(value.get("result"), dict):
+            value = value["result"]
+        block = value.get("net_classes")
+        if isinstance(block, dict) and "columns" not in block:
+            for name, members in block.items():
+                add(name, members)
+        elif block is not None:
+            for row in _rows(block):
+                add(row.get("class", row.get("name")), row.get("nets", row.get("members")))
+        for row in value.get("classes") or [] if isinstance(value.get("classes"), list) else []:
+            if isinstance(row, dict) and row.get("class_kind") == "net" and not row.get("generated"):
+                add(row.get("name"), row.get("members"))
+    return out
 
 
 def _context(values: list[Any]) -> dict[str, Any]:
@@ -239,7 +270,10 @@ def _context(values: list[Any]) -> dict[str, Any]:
         for row in _rows(value.get("pours")):  # PLANEAUTO1: poured polygon copper per net and layer
             if row.get("net") and row.get("layer"):
                 out["pour_layers"].setdefault(row["net"], set()).add(row["layer"])
-                out["pour_shapes"][(row["net"], row["layer"])] = _pour_shapes(row)
+                # POURJOIN1B: several pours of one net on one layer add their pieces (unknown if any is unknown)
+                key, got = (row["net"], row["layer"]), _pour_shapes(row)
+                old = out["pour_shapes"].get(key, [])
+                out["pour_shapes"][key] = None if got is None or old is None else old + got
         out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
     return out
 
@@ -273,13 +307,67 @@ def _ring_gap(p, ring):
 def _pour_covers(shapes, p, r):
     """POURJOIN1: a poured piece covers the via/pad centre p (outside its holes), or its edge comes within the
     object's radius r (the copper overlaps the piece): the pour connects it there."""
-    for outers, holes in shapes:
+    return bool(_pour_pieces(shapes, p, p, r))
+
+
+def _seg_ring_gap(a, b, ring):
+    return min(_seg_seg(a, b, c, d)[0] for c, d in zip(ring, ring[1:] + ring[:1]))
+
+
+def _inside_piece(p, piece):
+    outers, holes = piece
+    return any(_in_ring(p, ring) for ring in outers) and not any(_in_ring(p, h) for h in holes)
+
+
+def _piece_groups(shapes):
+    """POURJOIN1B: the host lists a pour as region pieces that may abut (CALIB9A C2 Bottom: 29 pieces, many sharing an
+    edge); one copper island = the pieces that touch or overlap. Returns the island id of each piece."""
+    group = list(range(len(shapes)))
+
+    def find(k):
+        while group[k] != k:
+            group[k] = group[group[k]]; k = group[k]
+        return k
+    boxes = []
+    for outers, _ in shapes:
+        pts = [q for ring in outers for q in ring]
+        boxes.append((min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts))
+                     if pts else None)
+    for i in range(len(shapes)):
+        for j in range(i + 1, len(shapes)):
+            A, B = boxes[i], boxes[j]
+            if A is None or B is None or A[2] + TOUCH_NM < B[0] or B[2] + TOUCH_NM < A[0] \
+                    or A[3] + TOUCH_NM < B[1] or B[3] + TOUCH_NM < A[1] or find(i) == find(j):
+                continue
+            if any(min(_seg_seg(p, q, u, w)[0] for u, w in zip(rb, rb[1:] + rb[:1])) <= TOUCH_NM
+                   for ra in shapes[i][0] for rb in shapes[j][0] for p, q in zip(ra, ra[1:] + ra[:1])) \
+                    or _inside_piece(shapes[i][0][0][0], shapes[j]) or _inside_piece(shapes[j][0][0][0], shapes[i]):
+                group[find(j)] = find(i)
+    return [find(k) for k in range(len(shapes))]
+
+
+def _island(cache, key, shapes, i):
+    if key not in cache:
+        cache[key] = _piece_groups(shapes)
+    return cache[key][i]
+
+
+def _pour_pieces(shapes, a, b, r):
+    """POURJOIN1B: indices of the poured pieces the copper segment a-b (half-width r; a point for a via/pad) touches:
+    a piece edge within r, or an end inside the piece and not deep inside one of its holes."""
+    lo = (min(a[0], b[0]) - r, min(a[1], b[1]) - r); hi = (max(a[0], b[0]) + r, max(a[1], b[1]) + r)
+    out = set()
+    for k, (outers, holes) in enumerate(shapes):
         for ring in outers:
-            if _ring_gap(p, ring) <= r:
-                return True
-            if _in_ring(p, ring) and not any(_in_ring(p, h) and _ring_gap(p, h) > r for h in holes):
-                return True
-    return False
+            xs = [q[0] for q in ring]; ys = [q[1] for q in ring]
+            if max(xs) < lo[0] or min(xs) > hi[0] or max(ys) < lo[1] or min(ys) > hi[1]:
+                continue
+            if _seg_ring_gap(a, b, ring) <= r or any(
+                    _in_ring(p, ring) and not any(_in_ring(p, h) and _seg_ring_gap(a, b, h) > r for h in holes)
+                    for p in (a, b)):
+                out.add(k)
+                break
+    return out
 
 
 def _pad_hole(row, x, y):
@@ -524,17 +612,25 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     ends = _pair_ends(pair_end)
     gap_of = lambda n: ctx["gaps"].get(n, rules["clearance_default_nm"]) if clearance is None else clearance
 
+    member = {}  # CLSCTX1: net -> the net classes it belongs to (rule_set.net_classes; InNetClass scopes)
+    for cls, nets in (rule_set.net_classes if rule_set is not None else {}).items():
+        for n in nets:
+            member.setdefault(n, []).append(cls)
+    classes_of = lambda n: sorted(member.get(n, ()))
     items = _items(by_net, layers)
     pads = list(ctx["pads"].values())
     for it in items + pads:
         it["L"] = _layers_of(it, layers)
         it["o"] = {"net": it["net"], "kind": it["kind"], "layers": it["L"], "in_polygon": it.get("in_polygon", False),
-                   "component": it["label"].split(".")[0] if it["kind"] == "pad" else None}
+                   "component": it["label"].split(".")[0] if it["kind"] == "pad" else None,
+                   "net_classes": classes_of(it["net"])}
         if it["kind"] in ("via", "pad"):  # InRegion of a point-region kind (PlaneConnect) judges the centre
             it["o"]["at"] = tuple(round(c) for c in _centre(it))
+    undecided = []  # PRIOOPEN1: pairs a higher-priority unresolved rule may judge instead (native decides)
     pick = (lambda kind, a, b=None: rule_set.pick(kind, a["o"], None if b is None else b["o"])) if rule_set else None
     allx = items + pads
     plane_layers = frozenset(ctx["plane_layers"])
+    groups: dict[tuple[str, str], list[int]] = {}  # POURJOIN1B: island id per poured piece, per (net, layer)
     for it in allx:  # OFFCHK3: the plane layers a drilled object reaches (None: no plane layers named, assumed)
         it["plane_reach"] = _plane_reach(it, ctx["stack"], plane_layers) if plane_layers else None
         smd = it["kind"] == "pad" and it.get("smd") and not it.get("part_of")
@@ -548,8 +644,19 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             # POURJOIN1: a pour joins it only where a poured piece covers it (the pour's shapes); unknown shapes join (note)
             known = {L: ctx["pour_shapes"].get((it["net"], L)) for L in pours}
             ctx["pour_unknown"].update((it["net"], L) for L in pours if known[L] is None)
-            pours = frozenset(L for L in pours if known[L] is None or _pour_covers(known[L], _centre(it), it["r"]))
+            # POURJOIN1B: per layer, the poured pieces that cover it ("?" = shapes unknown: one node per layer)
+            it["pour_join"] = {L: {"?"} if known[L] is None else {
+                _island(groups, (it["net"], L), known[L], i) for i in _pour_pieces(known[L], _centre(it), _centre(it), it["r"])}
+                for L in pours}
+            pours = frozenset(L for L, got in it["pour_join"].items() if got)
             it["plane_reach"] = reach | pours
+        elif it["net"] in derived and it["kind"] in ("track", "arc"):
+            # POURJOIN1B: an own-net track/arc touching a poured piece on its layer joins that piece (known shapes only)
+            shapes = ctx["pour_shapes"].get((it["net"], it.get("layer")))
+            if shapes:
+                got = _pour_pieces(shapes, it["core"][1], it["core"][2], it["r"])
+                if got:
+                    it["pour_join"] = {it["layer"]: {_island(groups, (it["net"], it["layer"]), shapes, i) for i in got}}
     mask_src = _mask_rules(allx, rule_set, pad_flag=mask_expansion is not None,
                            via_flag=via_mask_expansion is not None)
     rows: list[dict[str, Any]] = []
@@ -597,7 +704,16 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             elif a.get("boxed") or b.get("boxed"):
                 boxed.update(x["label"] for x in (a, b) if x.get("boxed"))
             else:
-                r = pick("Clearance", a, b) if pick else None
+                r, blocker = rule_set.pick_open("Clearance", a["o"], b["o"]) if pick else (None, None)
+                if blocker is not None:  # PRIOOPEN1: not silenced, not a violation: undecided when either rule flags it
+                    need = r.nm("GAP") if r and "GAP" in r.values else None
+                    other = _gap_of_rule(blocker)
+                    if (need is not None and gap < need) or (other is not None and gap < other):
+                        undecided.append(_row("Clearance", [a["net"], b["net"]], [a["label"], b["label"]], at, gap,
+                                              need, **_named(r), unresolved_rule=blocker.name,
+                                              unresolved_required_mm=None if other is None else round(other / NM, 4),
+                                              unresolved_reason=blocker.reason))
+                    r = None
                 need = max(gap_of(a["net"]), gap_of(b["net"])) if pick is None else \
                     r.nm("GAP") if r and "GAP" in r.values else None
                 if need is not None and gap < need:
@@ -625,6 +741,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             elif r and "MINSOLDERMASKWIDTH" in r.values:
                 rows += [dict(x, **_named(r)) for x in
                          _sliver(a, b, layers, dict(rules, mask_sliver_nm=r.nm("MINSOLDERMASKWIDTH")), tented)]
+    undecided = _merge_samples(undecided)
     rows = _merge_samples(rows)  # arcs are checked as chords that share one label: one row per (rule, pair)
     plane_cov = _plane_connect(allx, rule_set, planes, plane_layers)
     if plane_cov is not None:
@@ -635,7 +752,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     if rule_set is not None:  # UnRoutedNet rows only for nets a rule judges (DanglingVia: _dangle_severity)
         named = {}
         for n in {r["nets"][0] for r in unrouted if r["class"] == "UnRoutedNet" and r["nets"]}:
-            named[n] = rule_set.pick("UnRoutedNet", {"net": n, "kind": "net"})
+            named[n] = rule_set.pick("UnRoutedNet", {"net": n, "kind": "net", "net_classes": classes_of(n)})
         unrouted = [r if r["class"] != "UnRoutedNet" else dict(r, **_named(named.get((r["nets"] or [None])[0])))
                     for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
     unrouted, dangle_cov = _dangle_severity(unrouted)
@@ -691,7 +808,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         coverage["summary"] += ("; context truncated (" + ", ".join(sorted(ctx["truncated"])) + "): result incomplete, "
                                 "never clean; read every page or narrow the context")
     return {"rules": rules, "tented": tented, "planes": sorted(planes), "plane_sources": plane_sources, "layers": layers, "stats": stats, "rows": rows,
-            "disabled": disabled, "coverage": coverage, "notes": notes}
+            "undecided": undecided, "disabled": disabled, "coverage": coverage, "notes": notes}
 
 
 def _layer_key(layer, layers, ids=None):
@@ -845,6 +962,14 @@ def _via_antennae(by_net, allx, edges, rule_set, planes):
     return rows, cov
 
 
+def _gap_of_rule(rule):
+    """The GAP (nm) of an unresolved rule, None when unreadable (an undecided pair then rests on the other rule)."""
+    try:
+        return rule.nm("GAP") if "GAP" in rule.values else None
+    except (drc_rules.RulesError, ValueError):
+        return None
+
+
 def _named(rule):
     return {"rule": rule.name} if rule is not None else {}
 
@@ -963,6 +1088,19 @@ def _sliver(a, b, layers, rules, tented):
     return out
 
 
+def _join_nodes(it):
+    """POURJOIN1B: the plane/pour nodes an object joins: ("pour", layer, piece) per covering piece ("?" unknown
+    shapes), ("plane", layer) per other reached layer of a derived net, ("plane", "*") when reach is not per layer."""
+    pj = it.get("pour_join")
+    if pj is None:  # not a derived plane/pour net object: one common plane node (reach unknown or any plane layer)
+        return [("plane", "*")] if it.get("plane_reach") is None or it["plane_reach"] else []
+    reach = it.get("plane_reach")
+    nodes = [("pour", L, i) for L, got in sorted(pj.items()) for i in sorted(got, key=str)]
+    if reach is None:
+        return nodes + [("plane", "*")]
+    return nodes + [("plane", L) for L in sorted(reach) if L not in pj]
+
+
 def _connectivity(by_net, allx, edges, planes, layers):
     rows = []
     for net in sorted(by_net):
@@ -983,8 +1121,16 @@ def _connectivity(by_net, allx, edges, planes, layers):
                        or allx[k]["kind"] == "pad" and allx[k].get("smd") and not allx[k].get("part_of")
                        and allx[k].get("plane_reach")]  # CALFIX1: an SMD pad its own-net pour covers
             on_plane = set(drilled)  # OFFCHK3: only objects whose span reaches a plane layer (none named: all)
-            for k in drilled[1:]:
-                parent[find(k)] = find(drilled[0])
+            # POURJOIN1B: objects join through a shared node: one plane layer, or one poured piece on one layer
+            # (separate pieces and other layers only through a via/TH pad reaching both); no plane layers named or
+            # a non-derived plane net (--plane-net, context planes): one common plane node as before
+            owner: dict[Any, int] = {}
+            for k in drilled + [k for k in idx if k not in on_plane and allx[k].get("pour_join")]:
+                for node in _join_nodes(allx[k]):
+                    if node in owner:
+                        parent[find(k)] = find(owner[node])
+                    else:
+                        owner[node] = k
         groups: dict[int, list[int]] = {}
         for k in idx:
             groups.setdefault(find(k), []).append(k)
@@ -1327,7 +1473,9 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
     ranked = sorted((r for r in rows if _blocking(r)), key=lambda r: (CLASSES.index(r["class"]), -_severity(r)))
     top = max(0, min(int(top), TOP_MAX))
     cut = bool((result.get("coverage") or {}).get("truncated"))  # OFFCHK2B T1: an incomplete context is never clean
-    value = {"schema": SCHEMA, "version": VERSION, "units": "mm", "ok": blocking == 0 and not cut, "blocking": blocking,
+    undecided = result.get("undecided") or []  # PRIOOPEN1: native may judge these by an unresolved rule: never clean
+    value = {"schema": SCHEMA, "version": VERSION, "units": "mm", "ok": blocking == 0 and not cut and not undecided,
+             "blocking": blocking,
              "counts": {k: v for k, v in counts.items() if v}, "checked": result["stats"],
              "rules_mm": {k.removesuffix("_nm"): round(v / NM, 4) for k, v in result["rules"].items() if k.endswith("_nm")},
              "tented": result["tented"], "top": ranked[:top], "truncated": len(ranked) > top}
@@ -1335,6 +1483,11 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
         value["plane_nets"] = result["plane_sources"]
     if result.get("coverage"):
         value["coverage"] = result["coverage"]
+    if undecided:
+        value["undecided"] = {"count": len(undecided), "rows": undecided[:top],
+                              "why": "a higher-priority rule etch cannot resolve offline (unknown net class or "
+                                     "expression) may judge these pairs; the rule shown would flag them. Pass the "
+                                     "class members (a routing context with net_classes, or --net-classes) or read native DRC"}
     if result.get("disabled"):
         value["disabled_classes"] = result["disabled"]
     if result.get("notes"):
@@ -1353,6 +1506,8 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
         value["inputs"] = sources
     if out:
         full = dict(value, top=None, rows=rows, layers=result["layers"], planes=result["planes"])
+        if undecided:
+            full["undecided"] = dict(value["undecided"], rows=undecided)
         full.pop("top"); full.pop("more", None); full["truncated"] = False
         Path(out).write_text(json.dumps(full, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         value["out"] = str(Path(out))
@@ -1398,13 +1553,27 @@ def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int 
         raw = json.dumps(reply, sort_keys=True).encode("utf-8")
         ctx.append((reply, hashlib.sha256(raw).hexdigest()))
         sources["context"].append({"path": f"host:{board}", "sha256": ctx[-1][1]})
+    classes_path = options.pop("net_classes", None)
+    # CLSNATIVE1 precedence: the context's net_classes (routing.context reads them natively) first; a class named in
+    # --net-classes replaces that class's members (override); classes only in the context stay.
+    classes = net_classes_of(v for v, _ in ctx)  # CLSCTX1: class members the context carries
+    if classes_path:
+        cls_file = _load(classes_path, "net classes")
+        extra = net_classes_of([cls_file[0]])
+        if not extra:
+            raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "--net-classes: no net class found (pass "
+                                   "{\"net_classes\": {CLASS: [NET, ...]}} or a copper pull reply (etch pull))")
+        classes.update(extra)
+        sources["net_classes"] = {"path": classes_path, "sha256": cls_file[1]}
+    if classes_path and not rules_path:
+        raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "--net-classes needs --rules (classes scope rules)")
     rule_set = None
     if rules_path:
         if not Path(rules_path).is_file():
             raise CopperCheckError("PATH_NOT_FOUND", f"rules: file not found: {Path(rules_path).resolve()}")
         drc = _load(drc_path, "drc options") if drc_path else None
         try:
-            rule_set = drc_rules.load(rules_path, drc[0] if drc else None)
+            rule_set = drc_rules.load(rules_path, drc[0] if drc else None, classes)
         except drc_rules.RulesError as exc:
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", str(exc)) from exc
         sources["rules"] = {"path": rules_path, "sha256": hashlib.sha256(Path(rules_path).read_bytes()).hexdigest()}

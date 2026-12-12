@@ -325,6 +325,20 @@ native batch rule kinds: rules whose kind the batch DRC does not run give no row
 `--clearance`, `--hole-gap` and `--mask-sliver` (the rules set those limits). Every reply carries `coverage`
 (`checked_classes`, `native_only`, `summary`; without `--rules` `source: defaults`), and the CLI prints the summary
 line to stderr (`coverage: checked 6 rule classes (7 rules); 14 rules native only; ...`).
+Net classes (CLSCTX1): an `InNetClass('X')` scope needs the members of class X. They come from a `net_classes`
+block in any `--context` reply, the `classes` of a `design.pcb.pull` reply, or `--net-classes FILE` (MCP `net_classes`):
+`{"net_classes": {"X": ["NET_A", "NET_B"]}}` or a pull reply; all sources are merged and the file is listed under
+`inputs`. Since CLSNATIVE1 `pcb.routing.context` carries them natively (`net_classes`, on by default; Altium's
+built-in All Nets class skipped, classes made from schematic directives kept), so `--board` or a saved context needs
+no class file. Precedence: the context's classes first; a class named in `--net-classes` (or a pull reply) replaces
+that class's members, classes only in the context stay. Undecided rows
+(PRIOOPEN1): a Clearance rule whose scope cannot be resolved offline (unknown class, scope outside the subset) and that
+outranks the rule that would judge a pair makes that pair undecided when either the lower rule or the unresolved rule's
+own gap would flag it (fail closed: a stricter unresolved rule never passes silently). Undecided pairs are listed under
+`undecided` (`count`, capped `rows` with `unresolved_reason`; `--out` has every row), are not counted as violations, and
+keep `ok` false until the classes are supplied. Known limit: only Clearance emits undecided rows; other binary kinds
+(Width, ShortCircuit, HoleToHoleClearance, mask sliver, NetAntennae) stay silent when an unresolved rule may decide
+(left to native DRC, no row and no undecided entry). Live replays (CALIB11 A/B, CALIB12 B2 with the class file) match native.
 With `--rules` each pad and via opens its mask by the highest-priority `SolderMaskExpansion` rule that matches it
 (`EXPANSION`; vias tented by `ISTENTINGTOP`/`ISTENTINGBOTTOM`), per the rule: a pad/via's own manual mask mode is
 not read, so such objects are judged by the rule (`coverage.mask_expansion.per_object_mode` `not read`).
@@ -341,7 +355,12 @@ where a poured piece covers them: the `pours` row's `shapes` column (the poured 
 `hole` flag) must contain the via/pad centre (outside a hole) or come within its radius. A via that spans the pour
 layer but sits outside every piece (or in a void) is not joined and shows up as an island. An SMD pad of the net
 joins the same way through a pour on its own layer (CALIB13 P2D, native connected); a pour on another layer
-only does not join it. Without shapes (a context
+only does not join it. The join is per copper island and per layer (POURJOIN1B): pieces that touch or overlap
+are one island (the host lists one pour as several abutting region pieces); objects join through the island they
+touch on that layer only, so separate islands of one pour, or the net's pours on two layers, join each other only
+through a via or TH pad (or other copper) that reaches both. An own-net track or arc lying in or touching an island
+on its layer joins it too (edge within its half width, or an end inside the island and not in a void); this needs
+the shapes column (no shapes: tracks are not joined). Without shapes (a context
 from before the column, a contour the host could not read, a hatched pour of track pieces) the join is unverified
 and `notes` says `pour coverage unknown`; the voids the pour cuts are only known through its pieces.
 Counting: offline `UnRoutedNet` has one row per ratsnest line, as native: the minimum spanning tree over the net's

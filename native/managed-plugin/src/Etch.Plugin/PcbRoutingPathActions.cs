@@ -30,7 +30,7 @@ internal static partial class PcbRoutingPathActions
         JsonFields.Only(parameters, "pcb.routing.context params", "path", "nets", "net_class", "component", "components", "area_mm", "include", "include_pours", "max_rows");
         var (path, document, guard, server, board) = OpenReadOnly(client, parameters, "pcb.routing.context");
         var include = parameters.TryGetProperty("include", out _) ? JsonFields.Strings(parameters, "include").ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(["connections", "rules", "layers", "obstacles", "pads"], StringComparer.OrdinalIgnoreCase);
+            : new HashSet<string>(["connections", "rules", "layers", "obstacles", "pads", "net_classes"], StringComparer.OrdinalIgnoreCase);
         var maxRows = JsonFields.Int(parameters, "max_rows", 400);
         var origin = RoomActions.BoardOriginNm(board);
         var objects = PcbTopologyActions.Objects(board);
@@ -156,6 +156,8 @@ internal static partial class PcbRoutingPathActions
         }
         if (include.Contains("rules"))
             result["rules"] = Rules(server, board, nets, selected, layers.Where(l => !l.Plane).ToArray());
+        if (include.Contains("net_classes"))
+            result["net_classes"] = NetClasses(objects);
         if (include.Contains("obstacles"))
         {
             var box = obstacleBox;
@@ -637,6 +639,30 @@ internal static partial class PcbRoutingPathActions
             if (PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance") && rule.GetState_DRCEnabled())
                 best = Math.Max(best, Nm(((PCB.IPCB_ClearanceConstraint)rule).GetState_Gap()));
         return best;
+    }
+
+    /// <summary>CLSNATIVE1: the board's user net classes -> member net names, read from the board's class objects
+    /// (IPCB_ObjectClass of eClassMemberKind_Net, IPCB_ObjectClass2.GetState_MembersCount/GetState_MemberName). Altium's
+    /// built-in "All Nets" superclass (GetState_SuperClass) is skipped; classes Altium made from schematic directives stay.
+    /// The whole board, not the selection: a rule may name a class whose members lie outside the routed area.</summary>
+    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects)
+    {
+        var netKind = (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net");
+        var block = new JsonObject();
+        var classes = objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>()
+            .Where(c => (int)PCB.IPCB_ObjectClassHelper.GetState_MemberKind(c) == netKind && !c.GetState_SuperClass())
+            .OrderBy(c => c.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase);
+        foreach (var c in classes)
+        {
+            var name = c.GetState_Name() ?? "";
+            if (name.Length == 0 || block.ContainsKey(name))
+                continue;
+            var count = ((PCB.IPCB_ObjectClass2)c).GetState_MembersCount();
+            var members = Enumerable.Range(0, count).Select(c.GetState_MemberName).Where(m => !string.IsNullOrEmpty(m))
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(m => m, StringComparer.OrdinalIgnoreCase);
+            block[name] = new JsonArray(members.Select(m => (JsonNode?)JsonValue.Create(m)).ToArray());
+        }
+        return block;
     }
 
     static JsonObject Table(string[] columns, IEnumerable<object?[]> rows, int? total = null)

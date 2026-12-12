@@ -357,17 +357,26 @@ class RuleSet:
     def pick(self, kind: str, a: dict[str, Any], b: dict[str, Any] | None = None) -> Rule | None:
         """Highest-priority enabled, supported rule of the kind whose scopes match (None: nothing judges it offline).
         A higher-priority rule outside the scope subset that may match the object (pair) leaves it to native DRC."""
+        rule, blocker = self.pick_open(kind, a, b)
+        return None if blocker is not None else rule
+
+    def pick_open(self, kind: str, a: dict[str, Any], b: dict[str, Any] | None = None) -> tuple[Rule | None, Rule | None]:
+        """PRIOOPEN1: (rule, blocker). rule: the highest-priority supported rule whose scopes match; blocker: an
+        unresolved rule (unknown net class or expression) of HIGHER priority that may match the object (pair), so
+        native DRC may judge it by that rule instead (native: highest-priority matching rule wins, CALIB11/CALIB12).
+        A blocker never hides pairs its scope rules out; an unresolved rule of lower priority has no effect."""
+        blocker = None
         for r in self.rules:
             if r.kind != kind or not r.enabled:
                 continue
             if r.reason is not None:
-                if r.partial is not None and (r.may_match(a, b) if kind in BINARY_KINDS else
-                                              r.may_match(a) or (b is not None and r.may_match(b))):
-                    return None
+                if blocker is None and r.partial is not None and (
+                        r.may_match(a, b) if kind in BINARY_KINDS else r.may_match(a) or (b is not None and r.may_match(b))):
+                    blocker = r
                 continue
             if r.match(a, b if kind in BINARY_KINDS else None) or (kind not in BINARY_KINDS and b is not None and r.match(b)):
-                return r
-        return None
+                return r, blocker
+        return None, blocker
 
     def pick_width(self, obj: dict[str, Any], box: tuple[int, int, int, int]) -> list[Rule] | None:
         """The Width rule judging a segment box, as a one-item list: the highest-priority rule whose scope matches it,
@@ -408,7 +417,8 @@ class RuleSet:
 
 def load(path: str, drc_options: Any = None, net_classes: dict[str, list[str]] | None = None) -> RuleSet:
     """A .RUL file (+ optionally a pcb.drc reply whose options_census.batch_rule_kinds says which kinds the native
-    batch DRC runs) -> RuleSet."""
+    batch DRC runs) -> RuleSet. ``net_classes`` (class -> member nets, CLSCTX1): InNetClass scopes of those classes
+    are judged offline; a class missing from it stays native only."""
     try:
         text = Path(path).read_bytes().decode("latin-1")
     except OSError as exc:

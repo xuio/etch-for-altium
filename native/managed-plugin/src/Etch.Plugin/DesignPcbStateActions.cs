@@ -545,6 +545,8 @@ internal static class DesignPcbStateActions
             {
                 status = "converged",
                 path = input.Path,
+                recovered = focus?.Recovered ?? false,
+                recovery = focus?.Recovery?.Kind,
                 plan_hash = expectedPlanHash,
                 native_sha256 = QualifiedFileHash(input.Path),
                 second_plan_hash = secondPlan["content_hash"]?.GetValue<string>(),
