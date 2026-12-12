@@ -406,9 +406,10 @@ internal static class DesignPcbStateActions
             var profSave = Prof.Span("design_pcb.save_reopen");
             TraceStep("save", null, "IServerDocument.SetModified");
             document.SetModified(true);
-            TraceStep("save", null, "PcbPreSave.Clear");
+            // One step: the save scans need PcbPreSave.Clear directly above the save line; error_site tells the two apart.
+            TraceStep("save", null, "PcbPreSave.Clear + IServerDocument.DoSafeFileSave");
             PcbPreSave.Clear(document);
-            { TraceStep("save", null, "IServerDocument.DoSafeFileSave"); document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             TraceStep("save", null, "IClient.CloseDocument");
             Close(client, input.Path);
             TraceStep("save", null, "IClient.OpenDocument");
