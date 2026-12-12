@@ -42,6 +42,10 @@ which always share one version number.
   members are in) inside BeginModify/EndModify, falling back to the primitive's direct enabled flag; a
   `CONNECTIVITY_READBACK_MISMATCH` now names the `field`, the `expected` value and the `actual` value read, and for
   a class state also every enabled-family state, after the save and in memory before it.
+- `pcb.routing.context` 1.1.0: exact integer IU columns (`iu_nm`; pad `x_iu`/`y_iu`/`size_x_iu`/`size_y_iu`/`hole_iu`/
+  `hole_width_iu`/`corner_radius_iu`/`layers_iu`, obstacle `l_iu`..`t_iu`, pour `points_iu`) next to the unchanged 4-decimal
+  mm columns. `etch copper check`, `copper digest` and `copper preview` read them first and report `pad_resolution_nm`
+  (2.54 exact, 100 for a 1.0.0 context), so a 1 IU pad gap is no longer rounded away (PADNM1B).
 - `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
   cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
   with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or
