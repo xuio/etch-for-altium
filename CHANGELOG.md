@@ -112,6 +112,10 @@ which always share one version number.
   given back at the end (reopened, shown again if it was shown), on success and on the restore path, so the job
   ends without `OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED`; a board the job opened is still closed. `pcb.enclosure.apply`
   and `pcb.mcad.apply` reopen an operator-open board after a rollback the same way.
+- Pour convergence (POURCONV1/2/3): a pour created from an off-grid outline (8000000 nm reads back 7999999 nm) now binds
+  its state row, so the re-plan no longer blocks on `/ownership observe -> managed`; pour fingerprints count *_nm on the
+  2.54 nm grid. Rows keyed by the old raw-outline fingerprint still bind (before grid-keyed rows, so each keeps its own
+  pour) and every state write re-keys all of them, untouched pours too; the apply receipt reports `state.rekeyed_rows`.
 - `pcb.query` (RECOVER1): AD26's modal "Error" box (TMessageForm, TXPBitBtn "OK") is now answered through UI Automation
   Invoke; BM_CLICK left it open (ACTION_DIALOG_REMAINED_OPEN) instead of the structured `PCB_QUERY_ALTIUM_ERROR` reply.
 - `project.documents.compare` (RECOVER1): the read-only compare no longer leaves changed files or a blocking prompt.

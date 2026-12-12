@@ -2352,8 +2352,8 @@ static int Run(string[] args)
                     ? DesignPlanCore.ReadIndex(Required(options, "desired-manifest"), Required(options, "desired-objects")) : null;
                 var before = options.ContainsKey("before-manifest")
                     ? DesignPlanCore.ReadIndex(Required(options, "before-manifest"), Required(options, "before-objects")) : null;
-                var hash = ProjectStateCore.Write(Required(options, "output"), ProjectStateCore.AfterApply(state, plan, after, desired, before));
-                Console.WriteLine(new JsonObject { ["status"] = "written", ["state_hash"] = hash }.ToJsonString());
+                var hash = ProjectStateCore.Write(Required(options, "output"), ProjectStateCore.AfterApply(state, plan, after, desired, before, out var rekeyed));
+                Console.WriteLine(new JsonObject { ["status"] = "written", ["state_hash"] = hash, ["rekeyed_rows"] = rekeyed }.ToJsonString());
                 return 0;
             }
             case "verify-approval-inputs":
