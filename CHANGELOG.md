@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
+
 ### Added
 - `etch copper check` joins a via or through-hole pad to a plane layer only where a `PlaneConnect` rule covers it
   (highest priority, scope as the rule matcher, style Direct or Relief), as Altium does: with `--rules`, a plane-net
