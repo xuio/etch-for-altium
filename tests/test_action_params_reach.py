@@ -470,3 +470,23 @@ def test_a_bool_handler_parameter_bound_by_a_dispatch_literal_resolves_a_local_c
     action_params.bind_literals(apply, signature, ["client", "parameters", "true"])
     assert apply["expected_sha256"] == {"type": "string", "required": True}
     assert apply["other"]["required_if"] == 'mode is "x"'
+
+
+def test_a_dispatcher_read_survives_its_helpers_accepted_list(tmp_path: Path) -> None:
+    """CLOSEAUDIT6C: library.apply reads fault_after itself (SchLib branch) before the PcbLib helper's Only list; a
+    helper-call string argument (FaultAfter(parameters, "write")) is no field read."""
+    params = _describe(tmp_path, '''
+    internal static object Apply(JsonElement parameters)
+    {
+        var faultAfter = JsonFields.String(parameters, "fault_after");
+        var fault = Faults.FaultAfter(parameters, "write");
+        return Parse(parameters);
+    }
+
+    static string Parse(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "demo params", "path");
+        return JsonFields.String(parameters, "path");
+    }
+''', method="Apply")
+    assert sorted(params) == ["fault_after", "path"]

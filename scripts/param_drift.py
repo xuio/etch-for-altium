@@ -122,8 +122,6 @@ def rows() -> list[tuple[str, str, str]]:
 # Rows the static scan reports but the source shows are not drift (file:line of the reason). Each entry must still
 # match a row (a stale entry fails --check), and any row not listed here fails --check.
 EXPLAINED: dict[tuple[str, str, str], str] = {
-    ("catalogue-only", "library.apply", "fault_after"):
-        "test-only SchLib hook (CLOSEAUDIT6): read by the dispatcher (LibraryMutationActions.cs Apply) and SchLibMutationActions.Apply",
     ("listed-rejected", "design.pcb.copper.apply", "drc_allowed_new"):
         "accepted in gate mode (PcbCopperApplyActions.cs:24); refused only with drc_mode report (:55, COPPER_DRC_MODE_CONFLICT)",
     ("listed-rejected", "library.inspect", "footprint"):

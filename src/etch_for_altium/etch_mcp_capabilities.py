@@ -743,8 +743,8 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.exchange.discover': _d('read', {"probe_paths": "input-path"}),
     'pcb.export': _d('read', {
-        "format": "value", "outjob_path": "design-doc", "output_directory": "output-path",
-        "output_kind": "value", "output_medium": "value", "project_path": "design-doc",
+        "format": "value", "origin": "value", "outjob_path": "design-doc", "output_directory": "output-path",
+        "output_kind": "value", "output_medium": "value", "project_path": "design-doc", "units": "value",
         "variant_name": "value",
     }),
     'schematic.export': _d('read', {

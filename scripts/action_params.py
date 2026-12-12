@@ -836,6 +836,7 @@ def describe(source: Source, cls: str, method: str, follow: Follow | None = None
     if not scope:
         return {"derived": "unresolved"}
     allowed: list[str] | None = None
+    own_reads: list[str] = []   # fields the handler body itself reads through a JsonFields getter (depth 0)
     fields: dict[str, dict[str, object]] = {}
     errors: dict[str, int] = {}
     for (_, signature, body), depth, owner, inherited in scope:
@@ -862,6 +863,8 @@ def describe(source: Source, cls: str, method: str, follow: Follow | None = None
             errors.setdefault("FIELD_REQUIRED", 400)
         for read in _reads(body, variables, source.throwing):
             field, fn, rest, position = str(read["field"]), str(read["fn"]), str(read["rest"]), int(read["pos"])
+            if depth == 0 and body.startswith("JsonFields.", position) and field not in own_reads:
+                own_reads.append(field)
             row = fields.setdefault(field, {})
             kind = _type(fn, source) if fn != "Require" else None
             if kind and "type" not in row:
@@ -955,7 +958,9 @@ def describe(source: Source, cls: str, method: str, follow: Follow | None = None
         elif "required_if" in row:
             row["required_if"] = " || ".join(row["required_if"])
     if allowed is not None:
-        fields = {name: fields.get(name, {}) for name in allowed}
+        # a dispatcher reads a branch-only field before its helpers' accepted list (library.apply fault_after on the
+        # SchLib branch, CLOSEAUDIT6C): the handler's own reads are accepted too
+        fields = {name: fields.get(name, {}) for name in allowed + [f for f in own_reads if f not in allowed]}
     result: dict[str, object] = {"derived": f"{scope[0][0][0]}:{method}", "params": fields,
                                  "errors": dict(sorted(errors.items())), "_helpers": helpers,
                                  "_followed": (sorted(reached), problems), "_follow_added": follow_added}
