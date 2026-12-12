@@ -12,7 +12,7 @@ internal static class PcbConnectionLines
 {
     /// <summary>IPCB_Board.AnalyzeNet (what pcb.maintenance.run reanalyze-nets does for every net) for each net on a pad
     /// of a changed component; returns the analysed net names, sorted.</summary>
-    internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, Func<PCB.IPCB_Component, bool> changed, List<JsonObject>? geometry = null)
+    internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, Func<PCB.IPCB_Component, bool> changed, List<JsonObject> geometry)
     {
         var nets = new SortedDictionary<string, PCB.IPCB_Net>(StringComparer.Ordinal);
         foreach (var primitive in PcbRuleActions.Objects(board))
@@ -31,7 +31,7 @@ internal static class PcbConnectionLines
 
     /// <summary>IPCB_Board.AnalyzeNet for each named net that is on the board (names not found are skipped); returns the
     /// analysed net names, sorted. For writes that move a primitive from one net to another without moving a component.</summary>
-    internal static string[] ReanalyzeNetsNamed(PCB.IPCB_Board board, IEnumerable<string> names, List<JsonObject>? geometry = null)
+    internal static string[] ReanalyzeNetsNamed(PCB.IPCB_Board board, IEnumerable<string> names, List<JsonObject> geometry)
     {
         var wanted = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
         if (wanted.Count == 0)
@@ -61,9 +61,9 @@ internal static class PcbConnectionLines
     /// <summary>The only way a PcbDoc writer may call IPCB_Board.ConnectivelyValidateNets before its save: validates, then
     /// runs AnalyzeNet on the touched nets plus every net that owns a connection object (NetsWithConnectionLines), so the
     /// saved file holds no connection object that the next open's refresh would replace (which sets the modified flag and
-    /// fails the next read-only inspection). Returns the analysed net names, sorted. The read-only refresh in
-    /// ConnectivityActions.RefreshConnectivity never saves and is the one other caller.</summary>
-    internal static string[] ValidateNetsForSave(PCB.IPCB_Board board, IEnumerable<string> touchedNets, List<JsonObject>? geometry = null)
+    /// fails the next read-only inspection). Returns the analysed net names, sorted; the guard's report goes into
+    /// <paramref name="geometry"/> (required: the caller's reply carries it).</summary>
+    internal static string[] ValidateNetsForSave(PCB.IPCB_Board board, IEnumerable<string> touchedNets, List<JsonObject> geometry)
     {
         board.ConnectivelyValidateNets();
         return ReanalyzeNetsNamed(board, touchedNets.Concat(NetsWithConnectionLines(board)), geometry);
@@ -71,7 +71,7 @@ internal static class PcbConnectionLines
 
     /// <summary>pcb.maintenance.run reanalyze-nets (REANALYZE1B): every net on the board, through the same geometry guard
     /// as every write, so re-analysing never moves copper as a side effect. Returns the analysed net names, sorted.</summary>
-    internal static string[] ReanalyzeAllNets(PCB.IPCB_Board board, List<JsonObject>? geometry = null)
+    internal static string[] ReanalyzeAllNets(PCB.IPCB_Board board, List<JsonObject> geometry)
     {
         var nets = new SortedDictionary<string, PCB.IPCB_Net>(StringComparer.Ordinal);
         foreach (var primitive in PcbRuleActions.Objects(board))
@@ -85,8 +85,13 @@ internal static class PcbConnectionLines
     internal static string[] Warnings(IEnumerable<JsonObject> geometry) =>
         geometry.Select(entry => entry["warning"]?.GetValue<string>()).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
 
+    /// <summary>The reply's <c>reanalyze_geometry</c> array (copies of the entries). Every writer that runs the guard puts
+    /// this and <see cref="Warnings"/> into its reply (REANALYZE1D H1), so unrestored copper is never silent.</summary>
+    internal static JsonArray GeometryJson(IEnumerable<JsonObject> geometry) =>
+        new(geometry.Select(value => (JsonNode?)value.DeepClone()).ToArray());
+
     /// <summary>ReanalyzeNetsOf for the components with these designators (none: nothing analysed).</summary>
-    internal static string[] ReanalyzeNetsOfDesignators(PCB.IPCB_Board board, IEnumerable<string> designators, List<JsonObject>? geometry = null)
+    internal static string[] ReanalyzeNetsOfDesignators(PCB.IPCB_Board board, IEnumerable<string> designators, List<JsonObject> geometry)
     {
         var listed = new HashSet<string>(designators, StringComparer.OrdinalIgnoreCase);
         return listed.Count == 0
@@ -98,59 +103,64 @@ internal static class PcbConnectionLines
     /// but also re-fits track/arc joints across the whole net and splits tracks at T-junctions (DRAGPROBE2: LED_G track
     /// ends moved ~142 nm next to R10, +3V3 arc angles changed 21 mm from C1). A write leaves every primitive it does not
     /// own unchanged, so the tracks, arcs and vias of the analysed nets are read before AnalyzeNet and put back exactly
-    /// after (AnalyzeNetGeometryCore pairs them): changed ones get their old state, pieces AnalyzeNet added are removed,
-    /// tracks/arcs it removed are created again. The connection lines AnalyzeNet built stay. Every restore is logged
-    /// into <paramref name="geometry"/> (one object per call) when the caller reports it.</summary>
-    private static void AnalyzeKeepingGeometry(PCB.IPCB_Board board, SortedDictionary<string, PCB.IPCB_Net> nets, List<JsonObject>? geometry)
+    /// after (AnalyzeNetGeometryCore pairs them, by unique id first): changed ones get their old state, pieces AnalyzeNet
+    /// added are removed, tracks/arcs it removed are created again with their old unique id, union and lock. The copper
+    /// is then read again and AnalyzeNetGeometryCore.Report compares it with the snapshot: counts are verified results,
+    /// and anything not back (vias AnalyzeNet removed, failed re-creations, a setter Altium re-normalised) is listed as
+    /// unrestored with REANALYZE_COPPER_NOT_RESTORED. One object per call goes into <paramref name="geometry"/>, which
+    /// every caller must pass and put into its reply (REANALYZE1D H1). The connection lines AnalyzeNet built stay.</summary>
+    private static void AnalyzeKeepingGeometry(PCB.IPCB_Board board, SortedDictionary<string, PCB.IPCB_Net> nets, List<JsonObject> geometry)
     {
         if (nets.Count == 0)
             return;
-        var (_, before) = Copper(board, nets);
+        var before = Copper(board, nets);
         var snapshot = before.Select(entry => entry.Row).ToArray();
         foreach (var net in nets.Values)
             board.AnalyzeNet(net);
-        var (afterObjects, after) = Copper(board, nets);
+        var after = Copper(board, nets);
         var plan = AnalyzeNetGeometryCore.Match(snapshot, [.. after.Select(entry => entry.Row)]);
-        var unrestored = new JsonArray();
-        foreach (var (a, b) in plan.Restore)
-            Restore(afterObjects[a], snapshot[b]);
-        foreach (var a in plan.Remove)
-            board.RemovePCBObject(afterObjects[a]);
-        var recreated = 0;
-        foreach (var b in plan.Recreate)
+        var notRecreated = new HashSet<int>();
+        var entry = new JsonObject { ["nets"] = new JsonArray(nets.Keys.Select(value => (JsonNode?)value).ToArray()), ["copper_checked"] = snapshot.Length };
+        try
         {
-            if (Recreate(board, before[b].Primitive, before[b].Net, snapshot[b]))
-                recreated++;
-            else
-            {
-                // Vias AnalyzeNet removed are reported by net + location, not created again (ruling REANALYZE1B).
-                var lost = AnalyzeNetGeometryCore.Describe(snapshot[b]);
-                unrestored.Add(new JsonObject { ["kind"] = lost.Kind, ["net"] = lost.Net, ["layer"] = lost.Layer, ["x"] = lost.X, ["y"] = lost.Y });
-            }
+            foreach (var (a, b) in plan.Restore)
+                Restore(after[a].Primitive, snapshot[b]);
+            foreach (var a in plan.Remove)
+                board.RemovePCBObject(after[a].Primitive);
+            foreach (var b in plan.Recreate)
+                if (!Recreate(board, before[b]))
+                    notRecreated.Add(b);
         }
-        geometry?.Add(new JsonObject
+        catch (Exception error)
         {
-            ["nets"] = new JsonArray(nets.Keys.Select(value => (JsonNode?)value).ToArray()),
-            ["copper_checked"] = snapshot.Length,
-            ["restored"] = plan.Restore.Length,
-            ["removed_added"] = plan.Remove.Length,
-            ["recreated"] = recreated,
-            ["unrestored"] = unrestored,
-            ["warning"] = unrestored.Count > 0 ? AnalyzeNetGeometryCore.UnrestoredWarning : null
-        });
+            // Review L2: the caller rolls back (nothing half-restored is saved); the partial entry says how far it got.
+            entry["error"] = error.Message;
+            entry["warning"] = AnalyzeNetGeometryCore.UnrestoredWarning;
+            geometry.Add(entry);
+            throw;
+        }
+        // REANALYZE1D M3: verify against a fresh read, never count actions.
+        var outcome = AnalyzeNetGeometryCore.Report(snapshot, plan, notRecreated, [.. Copper(board, nets).Select(value => value.Row)]);
+        entry["restored"] = outcome.Restored;
+        entry["removed_added"] = outcome.RemovedAdded;
+        entry["recreated"] = outcome.Recreated;
+        entry["unrestored"] = new JsonArray(outcome.Lost.Select(lost => (JsonNode?)new JsonObject { ["kind"] = lost.Kind, ["net"] = lost.Net, ["layer"] = lost.Layer, ["x"] = lost.X, ["y"] = lost.Y, ["reason"] = lost.Reason }).ToArray());
+        entry["warning"] = outcome.Warning;
+        geometry.Add(entry);
     }
 
-    private sealed record CopperEntry(PCB.IPCB_Primitive Primitive, PCB.IPCB_Net Net, AnalyzeNetGeometryCore.Row Row);
+    /// <summary>One copper primitive with what a re-creation needs, read while the object is alive (review M1: a removed
+    /// object is never touched again): layer, unique id, union index, lock and keepout.</summary>
+    private sealed record CopperEntry(PCB.IPCB_Primitive Primitive, PCB.IPCB_Net Net, int Layer, int Union, bool Moveable, bool Keepout, AnalyzeNetGeometryCore.Row Row);
 
     /// <summary>Tracks, arcs and vias on the given nets, in board-iterator order, with their exact state (fresh walk).</summary>
-    private static (PCB.IPCB_Primitive[] Objects, CopperEntry[] Rows) Copper(PCB.IPCB_Board board, SortedDictionary<string, PCB.IPCB_Net> nets)
+    private static CopperEntry[] Copper(PCB.IPCB_Board board, SortedDictionary<string, PCB.IPCB_Net> nets)
     {
         var rows = new List<CopperEntry>();
         foreach (var primitive in PcbRuleActions.Objects(board))
         {
             if (RoomActions.NetName(primitive) is not { Length: > 0 } name || !nets.TryGetValue(name, out var net))
                 continue;
-            var layer = primitive.Internal_GetState_Layer().ToString();
             (string Kind, double[] State)? row = AltiumCast.Pcb<PCB.IPCB_Track>(primitive, "eTrackObject") is { } t
                     ? ("track", [t.GetState_X1(), t.GetState_Y1(), t.GetState_X2(), t.GetState_Y2(), t.GetState_Width()])
                 : AltiumCast.Pcb<PCB.IPCB_Arc>(primitive, "eArcObject") is { } a
@@ -158,16 +168,18 @@ internal static class PcbConnectionLines
                 : AltiumCast.Pcb<PCB.IPCB_Via>(primitive, "eViaObject") is { } v
                     ? ("via", [v.GetState_XLocation(), v.GetState_YLocation(), v.GetState_Size(), v.GetState_HoleSize()])
                 : null;
-            if (row is { } value)
-                rows.Add(new(primitive, net, new(value.Kind, value.Kind + "|" + name + "|" + layer, value.State)));
+            if (row is not { } value)
+                continue;
+            var layer = primitive.Internal_GetState_Layer();
+            rows.Add(new(primitive, net, layer, primitive.GetState_UnionIndex(), primitive.GetState_Moveable(), primitive.GetState_IsKeepout(),
+                new(value.Kind, value.Kind + "|" + name + "|" + layer, value.State, primitive.GetState_UniqueId())));
         }
-        return ([.. rows.Select(entry => entry.Primitive)], [.. rows]);
+        return [.. rows];
     }
 
-    private static void Restore(PCB.IPCB_Primitive primitive, AnalyzeNetGeometryCore.Row row)
+    private static void SetState(PCB.IPCB_Primitive primitive, AnalyzeNetGeometryCore.Row row)
     {
         var s = row.State;
-        primitive.BeginModify();
         switch (row.Kind)
         {
             case "track":
@@ -184,24 +196,42 @@ internal static class PcbConnectionLines
                 v.SetState_XLocation((int)s[0]); v.SetState_YLocation((int)s[1]); v.SetState_Size((int)s[2]); v.SetState_HoleSize((int)s[3]);
                 break;
         }
-        primitive.EndModify();
+    }
+
+    private static void Restore(PCB.IPCB_Primitive primitive, AnalyzeNetGeometryCore.Row row)
+    {
+        primitive.BeginModify();
+        try
+        {
+            SetState(primitive, row);
+        }
+        finally
+        {
+            primitive.EndModify();
+        }
         primitive.GraphicallyInvalidate();
     }
 
-    /// <summary>A track or arc AnalyzeNet removed: a new object with the old layer, net and state (vias: not recreated,
-    /// reported as unrestored).</summary>
-    private static bool Recreate(PCB.IPCB_Board board, PCB.IPCB_Primitive old, PCB.IPCB_Net net, AnalyzeNetGeometryCore.Row row)
+    /// <summary>A track or arc AnalyzeNet removed: a new object built like RoomActions.CreateGeometry (review M4: unique id,
+    /// layer, geometry and net set before AddPCBObject, union after), all from the snapshot (M1, M2). Vias: not created
+    /// again (false; reported as unrestored).</summary>
+    private static bool Recreate(PCB.IPCB_Board board, CopperEntry old)
     {
-        if (!AnalyzeNetGeometryCore.Recreatable(row))
+        if (!AnalyzeNetGeometryCore.Recreatable(old.Row))
             return false;
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
-        var value = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, row.Kind == "track" ? AltiumEnum.Value<PCB.TObjectId>("eTrackObject") : AltiumEnum.Value<PCB.TObjectId>("eArcObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default"));
+        var value = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, old.Row.Kind == "track" ? AltiumEnum.Value<PCB.TObjectId>("eTrackObject") : AltiumEnum.Value<PCB.TObjectId>("eArcObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default"));
         if (value is null)
             return false;
-        value.SetState_Layer(old.Internal_GetState_Layer());
+        if (old.Row.Id is { Length: > 0 } id)
+            value.SetState_UniqueID(id);
+        value.SetState_Layer(old.Layer);
+        SetState(value, old.Row);
+        value.SetState_Net(old.Net);
+        value.SetState_Moveable(old.Moveable);
+        value.SetState_IsKeepout(old.Keepout);
         board.AddPCBObject(value);
-        Restore(value, row);
-        value.SetState_Net(net);
+        value.SetState_UnionIndex(old.Union);
         return true;
     }
 }

@@ -49,7 +49,7 @@ def test_assign_makes_the_primitive_a_net_member():
 def test_touched_nets_are_reanalysed_before_the_save():
     source = (PLUGIN / "ConnectivityActions.cs").read_text(encoding="utf-8")
     body = _section(source, "internal static object Apply(", "private static object[] Classes(")
-    analyse = body.index("reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets);")
+    analyse = body.index("reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets, reanalyzeGeometry);")
     post = body.index("server.PostProcess();", analyse)
     save = body.index('document.DoSafeFileSave("");', post)
     assert analyse < post < save

@@ -107,6 +107,9 @@ which always share one version number.
 - `pcb.maintenance.run` `reanalyze-nets` keeps unowned copper the same way (all nets, restore reported in
   `reanalyze_geometry`). Vias that could not be put back are listed (`kind`, `net`, `layer`, `x`, `y`) with the
   warning `REANALYZE_COPPER_NOT_RESTORED` in the `warnings` of `design.pcb.apply` and `pcb.maintenance.run`.
+- Every PCB writer that re-analyses nets now reports `reanalyze_geometry` (not only `design.pcb.apply`). The
+  restore also keeps each primitive's unique id, union, lock and keepout state, and the reported counts are
+  checked against the copper read back after the restore.
 - `copper check` plane connections with `--rules`: each via/through-hole pad of a plane net takes its `PlaneConnect`
   rule (`InRegion` at its centre); `NoConnect` no longer joins the plane, relief values are reported in
   `coverage.plane_connect` (not judged). `PlaneConnect` is no longer listed as a native-only pour kind.

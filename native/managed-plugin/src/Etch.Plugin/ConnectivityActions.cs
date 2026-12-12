@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -374,6 +375,7 @@ internal static class ConnectivityActions
             var reanalyzedNets = Array.Empty<string>();
             var renetted = new List<Renetted>();
             var memory = Array.Empty<object>();
+            var reanalyzeGeometry = new List<JsonObject>(); // REANALYZE1D H1: the guard reports into the reply
             var preprocessed = false;
             try
             {
@@ -397,7 +399,7 @@ internal static class ConnectivityActions
                 // The save would write both and the next open's connectivity refresh would set the modified flag
                 // (PcbConnectionLines.ValidateNetsForSave analyses the touched nets and every net that owns a connection object).
                 phase = "connectivity";
-                reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets);
+                reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets, reanalyzeGeometry);
                 // In-memory readback before the save (B11-FIX3): does each re-netted primitive still carry its net here?
                 memory = MemoryReadback(board, renetted);
                 phase = "postprocess";
@@ -421,6 +423,8 @@ internal static class ConnectivityActions
             }
             return new
             {
+                reanalyze_geometry = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
+                warnings = PcbConnectionLines.Warnings(reanalyzeGeometry),
                 status = "applied",
                 path,
                 backup,

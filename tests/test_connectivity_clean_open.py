@@ -33,7 +33,7 @@ def _source() -> str:
 
 def test_apply_analyses_every_net_with_a_connection_object_before_the_save():
     body = _section(_source(), "internal static object Apply(", "private static object[] Classes(")
-    analyse = body.index("reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets);")
+    analyse = body.index("reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets, reanalyzeGeometry);")
     post = body.index("server.PostProcess();", analyse)
     save = body.index('document.DoSafeFileSave("");', post)
     assert analyse < post < save
@@ -139,9 +139,9 @@ def test_every_pcbdoc_writer_that_validates_connectivity_goes_through_the_shared
     body = _section(room, "internal static object Apply(", "internal static object ApplyCutouts(")
     order = [body.index(step) for step in (
         "if (topologyChanged)",
-        "reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, []);",
+        "reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, [], reanalyzeGeometry);",
         "server.PostProcess();",
-        "reanalyzedNets.Union(PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed), StringComparer.Ordinal)",
+        "reanalyzedNets.Union(PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed, reanalyzeGeometry), StringComparer.Ordinal)",
         'document.DoSafeFileSave("");',
         "reanalyzed_nets = reanalyzedNets,",
     )]
@@ -153,7 +153,7 @@ def test_every_pcbdoc_writer_that_validates_connectivity_goes_through_the_shared
     body = _section(topology, "internal static object TeardropsApply(", "internal static object TestpointsInspect(")
     order = [body.index(step) for step in (
         'string[] reanalyzedNets = [];',
-        "reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(context.Board, []);",
+        "reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(context.Board, [], reanalyzeGeometry);",
         "finally { context.Server.PostProcess(); }",
         "SaveReopen(client, context);",
         "reanalyzed_nets = reanalyzedNets,",

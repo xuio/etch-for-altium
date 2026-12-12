@@ -100,21 +100,33 @@ static int Run(string[] args)
             }
             case "analyze-net-geometry":
             {
-                // AnalyzeNetGeometryCore.Match (REANALYZE1) over {before, after}: rows {kind, group, state}.
+                // AnalyzeNetGeometryCore (REANALYZE1/1D) over {before, after, final?, recreate_failed?}: rows {kind, group,
+                // state, id?}. The report is the plugin's own step (Report): final = the plugin's re-read, here the
+                // simulated guard result (Simulate) unless given; not re-created = vias + recreate_failed indices.
                 using var spec = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "input")));
                 static AnalyzeNetGeometryCore.Row[] Rows(System.Text.Json.JsonElement list) => [.. list.EnumerateArray().Select(row => new AnalyzeNetGeometryCore.Row(
-                    row.GetProperty("kind").GetString()!, row.GetProperty("group").GetString()!, [.. row.GetProperty("state").EnumerateArray().Select(v => v.GetDouble())]))];
+                    row.GetProperty("kind").GetString()!, row.GetProperty("group").GetString()!, [.. row.GetProperty("state").EnumerateArray().Select(v => v.GetDouble())],
+                    row.TryGetProperty("id", out var id) ? id.GetString() : null))];
                 var before = Rows(spec.RootElement.GetProperty("before"));
-                var plan = AnalyzeNetGeometryCore.Match(before, Rows(spec.RootElement.GetProperty("after")));
-                var notRecreated = plan.Recreate.Select(i => before[i]).Where(row => !AnalyzeNetGeometryCore.Recreatable(row)).Select(AnalyzeNetGeometryCore.Describe).ToArray();
+                var after = Rows(spec.RootElement.GetProperty("after"));
+                var plan = AnalyzeNetGeometryCore.Match(before, after);
+                var notRecreated = new HashSet<int>(plan.Recreate.Where(i => !AnalyzeNetGeometryCore.Recreatable(before[i])));
+                if (spec.RootElement.TryGetProperty("recreate_failed", out var failed))
+                    notRecreated.UnionWith(failed.EnumerateArray().Select(v => v.GetInt32()));
+                var final = spec.RootElement.TryGetProperty("final", out var given) ? Rows(given) : AnalyzeNetGeometryCore.Simulate(before, after, plan, notRecreated);
+                var outcome = AnalyzeNetGeometryCore.Report(before, plan, notRecreated, final);
                 Console.WriteLine(new JsonObject
                 {
                     ["restore"] = new JsonArray([.. plan.Restore.Select(p => (JsonNode?)new JsonArray(p.After, p.Before))]),
                     ["remove"] = new JsonArray([.. plan.Remove.Select(v => (JsonNode?)v)]),
                     ["recreate"] = new JsonArray([.. plan.Recreate.Select(v => (JsonNode?)v)]),
                     ["unchanged"] = plan.Unchanged,
-                    ["not_recreated"] = new JsonArray([.. notRecreated.Select(u => (JsonNode?)new JsonObject { ["kind"] = u.Kind, ["net"] = u.Net, ["layer"] = u.Layer, ["x"] = u.X, ["y"] = u.Y })]),
-                    ["warning"] = notRecreated.Length > 0 ? AnalyzeNetGeometryCore.UnrestoredWarning : null
+                    ["copper_checked"] = outcome.Checked,
+                    ["restored"] = outcome.Restored,
+                    ["removed_added"] = outcome.RemovedAdded,
+                    ["recreated"] = outcome.Recreated,
+                    ["unrestored"] = new JsonArray([.. outcome.Lost.Select(u => (JsonNode?)new JsonObject { ["kind"] = u.Kind, ["net"] = u.Net, ["layer"] = u.Layer, ["x"] = u.X, ["y"] = u.Y, ["reason"] = u.Reason })]),
+                    ["warning"] = outcome.Warning
                 }.ToJsonString()); return 0;
             }
             case "copper-nets-hash":

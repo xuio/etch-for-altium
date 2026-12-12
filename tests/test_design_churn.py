@@ -221,7 +221,7 @@ def test_room_and_footprint_movers_analyse_their_components_nets_before_the_save
     body = _section(room, "internal static object Apply(", "catch (Exception applyError)")
     placed = body.index('placed.Add(RequiredString(properties, "designator"));')
     post = body.index("catch { if (preprocessed) server.PostProcess(); throw; }", placed)
-    analyse = body.index("PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed)", post)
+    analyse = body.index("PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed, reanalyzeGeometry)", post)
     save = body.index('document.DoSafeFileSave("");', analyse)
     assert placed < post < analyse < save
     assert "reanalyzed_nets = reanalyzedNets," in body[save:]
@@ -229,7 +229,7 @@ def test_room_and_footprint_movers_analyse_their_components_nets_before_the_save
     update = (NATIVE / "Etch.Plugin/LibraryUpdateActions.cs").read_text(encoding="utf-8")
     body = _section(update, "ReplaceFootprint(board, component, footprint);", "catch (Exception error)")
     restored = body.index("PCB.IPCB_PrimitiveHelper.SetState_Net(pad, native);")
-    analyse = body.index("var reanalyzedNets = PcbConnectionLines.ReanalyzeNetsOfDesignators(board, listed);", restored)
+    analyse = body.index("var reanalyzedNets = PcbConnectionLines.ReanalyzeNetsOfDesignators(board, listed, reanalyzeGeometry);", restored)
     save = body.index('document.DoSafeFileSave("")', analyse)
     assert restored < analyse < save
     assert "reanalyzed_nets = reanalyzedNets," in body[save:]

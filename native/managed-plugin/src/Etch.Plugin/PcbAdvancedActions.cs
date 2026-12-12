@@ -173,10 +173,10 @@ internal static class PcbAdvancedActions
                 changed = !before.Equals(after, StringComparison.OrdinalIgnoreCase),
                 selected_unique_ids = selected,
                 removed_violation_count = removedViolations,
-                reanalyze_geometry = reanalyzeGeometry is null ? null : new JsonArray(reanalyzeGeometry.Select(value => (JsonNode?)value.DeepClone()).ToArray()),
+                reanalyze_geometry = reanalyzeGeometry is null ? null : PcbConnectionLines.GeometryJson(reanalyzeGeometry),
                 warnings = reanalyzeGeometry is null ? [] : PcbConnectionLines.Warnings(reanalyzeGeometry),
                 remaining_violation_count = operation == "reset-error-markers" ? PcbRuleActions.ObjectsOfKind(PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path), AltiumEnum.Value<PCB.TObjectId>("eViolationObject")).Length : (int?)null,
-                authority = operation == "reset-error-markers" ? "AD26 PCB:ResetAllErrorMarkers (removes every eViolationObject), safe-save/close/reopen, violation count re-read" : operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : operation == "reanalyze-nets" ? "AD26 IPCB_Board.AnalyzeNet for every net plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
+                authority = operation == "reset-error-markers" ? "AD26 PCB:ResetAllErrorMarkers (removes every eViolationObject), safe-save/close/reopen, violation count re-read" : operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : operation == "reanalyze-nets" ? "AD26 IPCB_Board.AnalyzeNet for every net under the copper geometry guard (restore + re-read) plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
             };
         }
         catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB maintenance failed and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_MAINTENANCE_ROLLED_BACK", "PCB maintenance failed; original file restored.", new { operation, error = error.Message, backup }); }

@@ -227,6 +227,7 @@ internal static class PcbPrimitiveActions
         try
         {
             var nets = PcbTopologyActions.Nets(context.Board);
+            var reanalyzeGeometry = new List<JsonObject>(); // REANALYZE1D H1: the guard reports into the reply
             context.Server.PreProcess();
             try
             {
@@ -241,7 +242,7 @@ internal static class PcbPrimitiveActions
                     created.SetState_UnionIndex(spec.Index);
                 }
                 // Net-bound copper changes connectivity: materialise the connection objects now so the saved file reopens unmodified.
-                PcbConnectionLines.ValidateNetsForSave(context.Board, []);
+                PcbConnectionLines.ValidateNetsForSave(context.Board, [], reanalyzeGeometry);
             }
             finally { context.Server.PostProcess(); }
             // Same-kind count in memory before save: tells "never added" from "lost on save" in a readback mismatch.
@@ -285,6 +286,8 @@ internal static class PcbPrimitiveActions
             WriteLedger(ledgerPath, ProviderData.PrimitiveKeyLedger.Update(ledger, toCreate.Select(spec => (spec.Index, spec.Key, spec.Kind)), removedIndexes));
             return new
             {
+                reanalyze_geometry = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
+                warnings = PcbConnectionLines.Warnings(reanalyzeGeometry),
                 status = "applied",
                 path = context.Path,
                 backup,

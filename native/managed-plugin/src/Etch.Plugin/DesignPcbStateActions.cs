@@ -446,7 +446,7 @@ internal static class DesignPcbStateActions
                 ["rollback_exercised"] = false,
                 ["native_polygon_repour_count"] = polygonRepourCount,
                 ["reanalyzed_nets"] = new JsonArray(reanalyzedNets.Select(value => (JsonNode?)value).ToArray()),
-                ["reanalyze_geometry"] = new JsonArray(reanalyzeGeometry.Select(value => (JsonNode?)value.DeepClone()).ToArray()),
+                ["reanalyze_geometry"] = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
                 ["warnings"] = new JsonArray(PcbConnectionLines.Warnings(reanalyzeGeometry).Select(value => (JsonNode?)value).ToArray()),
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
@@ -477,7 +477,7 @@ internal static class DesignPcbStateActions
                 receipt_path = receiptPath,
                 native_polygon_repour_count = polygonRepourCount,
                 reanalyzed_nets = reanalyzedNets,
-                reanalyze_geometry = new JsonArray(reanalyzeGeometry.Select(value => (JsonNode?)value.DeepClone()).ToArray()),
+                reanalyze_geometry = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
                 warnings = PcbConnectionLines.Warnings(reanalyzeGeometry),
                 journal_path = journalPath,
                 backup_path = backup,
@@ -1214,7 +1214,7 @@ internal static class DesignPcbStateActions
         }
     }
 
-    internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, HashSet<string> componentKeys, List<JsonObject>? geometry = null)
+    internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, HashSet<string> componentKeys, List<JsonObject> geometry)
         => PcbConnectionLines.ReanalyzeNetsOf(board, owner => componentKeys.Contains(PcbMirrorActions.ComponentKey(owner)), geometry);
 
     private static void DeleteRooms(PCB.IPCB_Board board, string[] addresses, Dictionary<string, JsonObject> observed, Action setter)
