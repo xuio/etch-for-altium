@@ -357,6 +357,7 @@ internal static class ConnectivityActions
             };
         var backup = Backup(path);
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new
@@ -447,6 +448,7 @@ internal static class ConnectivityActions
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Connectivity apply failed and rollback verification failed.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
             throw new ApiException(422, "CONNECTIVITY_APPLY_ROLLED_BACK", "Connectivity apply failed; original PcbDoc restored.", new

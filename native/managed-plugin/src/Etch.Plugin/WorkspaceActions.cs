@@ -318,14 +318,18 @@ internal static class WorkspaceActions
         return owner?.GetFileName();
     }
 
-    private static string DocumentKind(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    private static string DocumentKind(string path) => KnownDocumentKind(path) ?? throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path);
+
+    /// <summary>The Altium document kind for an extension, or null when etch does not open that kind by path
+    /// (CLOSEAUDIT2: PriorDocumentState reopens an operator document as its own kind).</summary>
+    internal static string? KnownDocumentKind(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".schdoc" => "SCH",
         ".schlib" => "SCHLIB",
         ".pcbdoc" => "PCB",
         ".pcblib" => "PCBLIB",
         ".outjob" => "OUTPUTJOB",
-        _ => throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path)
+        _ => null
     };
 
     /// <summary>Open documents (every server module) whose file no longer exists on disk: the lifecycle's

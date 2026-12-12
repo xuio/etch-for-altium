@@ -58,6 +58,7 @@ internal static class SchematicPinSwapGroupActions
                     throw new ApiException(400, "PIN_SWAP_GROUP_PIN_REPEATED", $"{uid}/{key.Item2}");
             }
         }
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
@@ -119,6 +120,7 @@ internal static class SchematicPinSwapGroupActions
                 File.Copy(backup, path, true);
                 if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Pin swap group apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
             throw new ApiException(422, "PIN_SWAP_GROUP_APPLY_ROLLED_BACK", "Pin swap group apply failed; the original SchDoc was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });

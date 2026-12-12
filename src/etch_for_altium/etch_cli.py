@@ -132,6 +132,16 @@ def _caller_path(path: Path) -> Path:
     return (Path(base) if base else Path.cwd()) / path
 
 
+def _caller_out(args: Any) -> Any:
+    """RECEIPTFIX1: a relative local ``--out`` (any command) resolves against the caller's directory like
+    ``_caller_path``; absolute and host (Windows-looking) paths stay as given; the value keeps its str/Path type."""
+    out = getattr(args, "out", None)
+    if isinstance(out, (str, Path)) and str(out) and not etch_daily.is_host_path(str(out)):
+        resolved = _caller_path(Path(out).expanduser())
+        args.out = resolved if isinstance(out, Path) else str(resolved)
+    return args
+
+
 def _pull_kind(path: str) -> str:
     lower = path.lower()
     if lower.endswith((".pcblib", ".schlib")):
@@ -659,7 +669,7 @@ def _profile_command(args: argparse.Namespace) -> int:
         value = bridge.profile_status(top=top, jobs=args.job)
         _emit(value, report_lines(value, top=top) if action == "report" else report_lines(value, top=top)[:2], args)
     elif action == "trace":
-        out = write_trace(args.out or Path("etch-profile-trace.json"), bridge.profile_trace(jobs=args.job))
+        out = write_trace(args.out or _caller_path(Path("etch-profile-trace.json")), bridge.profile_trace(jobs=args.job))
         value = {"trace": str(out), "events": len(json.loads(out.read_text(encoding="utf-8")).get("traceEvents") or [])}
         _emit(value, [f"wrote {out} ({value['events']} trace events; open in https://ui.perfetto.dev or speedscope)"], args)
     else:
@@ -2484,7 +2494,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     previous_block = parser.command_block
     parser.command_block = ux.command_block(sub, include_hidden=help_all)
     try:
-        args = parser.parse_args(effective_argv)
+        args = _caller_out(parser.parse_args(effective_argv))
         if getattr(args, "command", None) == "pull" and isinstance(getattr(args, "only", None), Path):
             args.only = _caller_path(args.only)
         # CLI-PATH1: a relative local `etch new` path resolves against the caller too (a host path stays as given).
@@ -3092,7 +3102,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 if args.command == "outputs" and args.package:
                     stem = Path(args.project.replace("\\", "/")).stem
                     value = etch_ops.output_package(bridge, stager, args.project, args.package,
-                                                    destination=args.out or Path("etch-outputs") / stem,
+                                                    destination=args.out or _caller_path(Path("etch-outputs") / stem),
                                                     log=lambda line: print(line, file=sys.stderr),
                                                     allow_project_changes=args.allow_project_changes,
                                                     templates=args.templates, strict=args.strict_outputs)
@@ -3107,11 +3117,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         parser.error("etch outputs needs --package fab|assembly|manufacturing|docs|all or --outjob NAME [--medium M]")
                     stem = Path(args.project.replace("\\", "/")).stem
                     _print(etch_ops.outputs(bridge, stager, args.project, args.outjob, medium=args.medium, kind=args.kind,
-                                            destination=args.out or Path("etch-outputs") / stem,
+                                            destination=args.out or _caller_path(Path("etch-outputs") / stem),
                                             strict=args.strict_outputs, log=lambda line: print(line, file=sys.stderr)))
                 else:
                     stem = Path(args.inputs[0].replace("\\", "/")).stem
-                    _print(etch_ops.ipc(bridge, stager, args.inputs, destination=args.out or Path("etch-ipc") / stem,
+                    _print(etch_ops.ipc(bridge, stager, args.inputs, destination=args.out or _caller_path(Path("etch-ipc") / stem),
                                         per_footprint=args.per_footprint, no_3d=args.no_3d, probe=args.probe,
                                         pad_shape=args.pad_shape, log=lambda line: print(line, file=sys.stderr)))
                 return 0
@@ -3298,6 +3308,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             except copper_apply.CopperApplyError as exc:
                 ux.emit_error({"error": {"code": exc.code, "message": str(exc), "details": exc.details}})
                 return 2
+            for line in copper_apply.blocked_text(value):  # RECEIPTFIX1: name each blocked net in the text too
+                print(line, file=sys.stderr)
             _print(value)
             return 0
         if args.command == "rollback-copper":

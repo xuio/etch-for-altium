@@ -28,7 +28,7 @@ STATE = _body(RULES, "internal sealed record PriorDocumentState(")
 
 
 def test_capture_records_the_operators_focused_document():
-    assert "internal sealed record PriorDocumentState(string Path, bool WasOpen, bool WasShown, string? FocusedPath)" in RULES
+    assert "internal sealed record PriorDocumentState(string Path, bool WasOpen, bool WasShown, string? FocusedPath, string Kind)" in RULES
     capture = _body(STATE, "internal static PriorDocumentState Capture(")
     assert "WorkspaceActions.FocusedDocumentPath()" in capture
     helper = WORKSPACE[WORKSPACE.index("internal static string? FocusedDocumentPath()"):]
@@ -39,7 +39,7 @@ def test_capture_records_the_operators_focused_document():
 def test_settle_restores_focus_after_every_branch():
     settle = _body(STATE, "internal void Settle(")
     assert "return;" not in settle  # no branch skips the focus restore (before: each branch returned early)
-    for branch in ("Close(client, Path);", "OpenShownDocument(client, \"PCB\", Path, hideOthers: false);", "throw new IOException("):
+    for branch in ("Close(client, Path);", "OpenShownDocument(client, Kind, Path, hideOthers: false);", "throw new IOException("):
         assert settle.index(branch) < settle.index("RestoreFocus(client);")
 
 
@@ -67,6 +67,7 @@ def test_every_settle_path_uses_the_shared_capture():
 
 _CLOSE = _re.compile(r"(?<![\w.])(?:\w+\.)?(?:Close|CloseDocument|ClosePath|ClosePcbPath|CloseDiscarding|CloseSheet)\s*\(\s*\w*[cC]lient\b")
 _GIVEN_BACK = _re.compile(r"\.Settle\s*\(|OpenDocument\s*\(|OpenShownDocument\s*\(|Reopen\w*\s*\(")
+_JOB_OPENED_ONLY = _re.compile(r"\bwhen\s*\(\s*\w+\s+is\s+null\s*\)")
 _MEMBER = _re.compile(r"^ {4,8}(?:(?:internal|private|public|protected|static|async)\s+)+[\w<>\[\],?. ]+\s+(\w+)\s*\(", _re.M)
 
 
@@ -85,6 +86,8 @@ def bare_rollback_closes() -> dict[str, int]:
         text = _re.sub(r"//[^\n]*", "", source.read_text(encoding="utf-8"))
         members = [(m.start(), m.group(1)) for m in _MEMBER.finditer(text)]
         for catch in _re.finditer(r"\bcatch\b\s*(?:\([^)]*\))?\s*(?:when\s*\([^)]*\)\s*)?\{", text):
+            if _JOB_OPENED_ONLY.search(catch.group(0)):
+                continue  # CLOSEAUDIT2: `catch ... when (preexisting is null)` closes only a document the job opened
             end = _block_end(text, catch.end() - 1)
             block = text[catch.end():end]
             for call in _CLOSE.finditer(block):
@@ -101,11 +104,9 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'BomActions.Apply': 1,
     'ChangeSetActions.Apply': 1,
     'ChannelActions.Apply': 1,
-    'ConnectivityActions.Apply': 1,
     'DbLibCreateActions.Create': 1,
     'DraftsmanDrawingActions.Apply': 1,
     'ForegroundLease.CloseDocument': 1,
-    'HarnessWiringActions.Apply': 1,
     'LibraryModelActions.ApplyRaw': 1,
     'LibraryMutationActions.Apply': 1,
     'LibraryMutationActions.Initialize': 1,
@@ -123,30 +124,15 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'OutJobOutputsActions.Apply': 1,
     'PadViaLibraryActions.PvLibExport': 1,
     'PanelActions.Apply': 1,
-    'PcbActions.ApplyBoardShape': 1,
-    'PcbActions.ApplyImpedance': 1,
-    'PcbActions.Initialize': 1,
     'PcbBoardConstraintMigration.Restore': 1,
-    'PcbEcoActions.Apply': 1,
     'PcbTopologyActions.PlanesApply': 1,
     'ProjectScaffoldActions.Apply': 1,
-    'ReusableBlockActions.Apply': 1,
     'ReusableBlockHierarchy.SheetFromSymbolCore': 1,
     'ReusableBlockHierarchy.SyncCore': 2,
-    'RoomActions.Apply': 1,
     'SchLibMutationActions.Apply': 1,
-    'SchematicActions.Apply': 1,
-    'SchematicComponentLinkActions.Apply': 1,
-    'SchematicCoordRoundActions.Apply': 1,
-    'SchematicDocumentActions.ApplyTitleBlock': 1,
     'SchematicDocumentActions.PortCrossRefsApply': 1,
-    'SchematicDocumentActions.SetSheet': 1,
     'SchematicDocumentActions.SheetsApply': 1,
-    'SchematicJunctionCrossActions.Apply': 1,
-    'SchematicPinSwapGroupActions.Apply': 1,
-    'SchematicUnionActions.Apply': 1,
     'SheetDrawingBookActions.Apply': 1,
-    'SnippetActions.PlaceApply': 1,
 }
 
 
@@ -172,3 +158,69 @@ def test_fixed_pcb_rollbacks_capture_before_open_and_settle_after_restore():
         rollback = body[body.rindex("catch (Exception error)"):]
         assert rollback.index(f"File.Copy(backup, {path}, true)") < rollback.index("priorDoc.Settle(client)") < rollback.index("catch (Exception rollback)"), name
         assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), name
+
+
+def test_prior_document_state_records_its_kind_and_settle_reopens_that_kind():
+    """CLOSEAUDIT2: Settle reopened every document as "PCB"; a SchDoc/library/OutJob rollback needs its own kind."""
+    assert "internal sealed record PriorDocumentState(string Path, bool WasOpen, bool WasShown, string? FocusedPath, string Kind)" in RULES
+    capture = _body(STATE, "internal static PriorDocumentState Capture(")
+    assert "string? kind = null" in capture and "WorkspaceActions.KnownDocumentKind(path)" in capture
+    settle = _body(STATE, "internal void Settle(")
+    assert '"PCB"' not in settle
+    assert "OpenShownDocument(client, Kind, Path" in settle and "OpenDocument(client, Kind, Path)" in settle
+    helper = WORKSPACE[WORKSPACE.index("internal static string? KnownDocumentKind(string path)"):]
+    helper = helper[:helper.index("};") + 2]
+    for extension, kind in {".schdoc": "SCH", ".schlib": "SCHLIB", ".pcbdoc": "PCB", ".pcblib": "PCBLIB", ".outjob": "OUTPUTJOB"}.items():
+        assert f'"{extension}" => "{kind}"' in helper, extension
+    assert "_ => null" in helper
+
+
+def test_the_pin_is_exact_so_every_fix_lowers_it():
+    found = bare_rollback_closes()
+    stale = {key: (count, found.get(key, 0)) for key, count in PINNED_BARE_ROLLBACK_CLOSES.items() if found.get(key, 0) < count}
+    assert not stale, f"fixed rollback rows: lower PINNED_BARE_ROLLBACK_CLOSES (pinned, found): {stale}"
+
+
+FIXED2 = [  # CLOSEAUDIT2: (file, method, path variable, error catch, rollback catch)
+    ("PcbActions.cs", "internal static object Initialize(", "path", "catch (Exception initializeError)", "catch (Exception rollbackError)"),
+    ("PcbActions.cs", "internal static object ApplyImpedance(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("PcbActions.cs", "internal static object ApplyBoardShape(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("PcbEcoActions.cs", "internal static object Apply(", "pcbPath", "catch (Exception error)", "catch (Exception rollback)"),
+    ("SchematicActions.cs", "internal static object Apply(", "request.Path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("SchematicUnionActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("SchematicPinSwapGroupActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("SchematicComponentLinkActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("RoomActions.cs", "internal static object Apply(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("SchematicDocumentActions.cs", "internal static object SetSheet(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("SchematicDocumentActions.cs", "internal static object ApplyTitleBlock(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("HarnessWiringActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("ConnectivityActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("ReusableBlockActions.cs", "internal static object Apply(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("SnippetActions.cs", "internal static object PlaceApply(", "request.Path", "catch (Exception error)", "catch (Exception rollback)"),
+]
+
+
+def test_job_opened_only_catch_filters_are_not_bare_rollback_closes():
+    for name in ("SchematicJunctionCrossActions.cs", "SchematicCoordRoundActions.cs"):
+        text = (PLUGIN / name).read_text(encoding="utf-8")
+        assert "catch (Exception) when (preexisting is null)" in text, name
+        assert f"{name[:-3]}.Apply" not in bare_rollback_closes(), name
+    assert _JOB_OPENED_ONLY.search("catch (Exception) when (preexisting is null)")
+    assert not _JOB_OPENED_ONLY.search("catch (Exception error) when (error is not ApiException)")
+
+
+def test_closeaudit2_rollbacks_capture_before_the_lookup_and_settle_after_restore():
+    for name, signature, path, error_catch, rollback_catch in FIXED2:
+        body = _body((PLUGIN / name).read_text(encoding="utf-8"), signature)
+        capture = body.index(f"PriorDocumentState.Capture(client, {path}")
+        assert capture < body.index(f"GetDocumentByPath(client, {path})"), (name, signature)
+        assert capture < body.index("\n        try\n"), (name, signature)  # method level, before the guarded work
+        rollback = body[body.rindex(error_catch):]
+        assert rollback.index(f"File.Copy(backup, {path}, true)") < rollback.index("priorDoc.Settle(client)") < rollback.index(rollback_catch), (name, signature)
+        assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), (name, signature)
+
+
+def test_harness_wiring_rollback_reopens_its_own_kind():
+    body = _body((PLUGIN / "HarnessWiringActions.cs").read_text(encoding="utf-8"), "internal static object Apply(")
+    assert 'PriorDocumentState.Capture(client, path, "HarnessWiringDiagram")' in body
+    assert 'OpenDocument(client, "HarnessWiringDiagram", path)' in body  # the kind the action itself opens

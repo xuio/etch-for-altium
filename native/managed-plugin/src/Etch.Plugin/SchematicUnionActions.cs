@@ -97,6 +97,7 @@ internal static class SchematicUnionActions
         var actual = Hash(path);
         if (!actual.Equals(expected, StringComparison.Ordinal))
             throw new ApiException(409, "SHA256_MISMATCH", path, new { expected, actual });
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
@@ -160,6 +161,7 @@ internal static class SchematicUnionActions
                 File.Copy(backup, path, true);
                 if (!Hash(path).Equals(expected, StringComparison.Ordinal))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Union apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
             throw new ApiException(422, "SCH_UNION_APPLY_ROLLED_BACK", "Union apply failed; the original SchDoc was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });

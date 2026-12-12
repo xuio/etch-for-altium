@@ -33,6 +33,7 @@ internal static class SchematicDocumentActions
             throw new ApiException(400, "CUSTOM_SHEET_STYLE_REQUIRED", "use_custom requires style=custom.");
         if (!useCustom && styleName is "custom")
             throw new ApiException(400, "STANDARD_SHEET_STYLE_REQUIRED", "style=custom requires use_custom=true.");
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified SchDoc.", new
@@ -77,6 +78,7 @@ internal static class SchematicDocumentActions
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollbackError)
             {
@@ -122,6 +124,7 @@ internal static class SchematicDocumentActions
         var actual = HashFile(path);
         if (!FileSha256.Matches(expectedSha256, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "SchDoc changed after inspection.", new { expected = expectedSha256, actual });
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified SchDoc.", new { path });
@@ -227,6 +230,7 @@ internal static class SchematicDocumentActions
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollbackError)
             {

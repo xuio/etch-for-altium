@@ -105,6 +105,19 @@ def write_ops(plan: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str
     return sorted(nets, key=lambda row: row["address"]), adopted
 
 
+def blocked_nets(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """RECEIPTFIX1: the plan's blocked ops as receipt rows {address, reason, codes}, sorted by address."""
+    return sorted(({"address": op["address"], "reason": op.get("reason"), "codes": list(op.get("codes") or [])}
+                   for op in plan.get("ops") or [] if op.get("op") == "blocked"), key=lambda row: row["address"])
+
+
+def blocked_text(receipt: dict[str, Any]) -> list[str]:
+    """RECEIPTFIX1: one human line per blocked net of a receipt (the CLI prints them to stderr)."""
+    return [f"blocked {row['address']} ({row.get('reason') or 'blocked'}"
+            f"{': ' + ', '.join(row['codes']) if row.get('codes') else ''}); its copper and state are unchanged"
+            for row in receipt.get("blocked_nets") or []]
+
+
 def _grid(*indexes: dict[str, dict[str, Any]]) -> int:
     grids = {r.get("grid_nm", copper_ir.DEFAULT_GRID_NM) for index in indexes for r in index.values()}
     if len(grids) > 1:
@@ -625,6 +638,9 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
         # BATCH-FIX6: pours the native write repoured (outline box overlaps the changed copper) before its DRC.
         "repoured": native.get("repoured") or [],
         "unchanged_nets": sorted(set(fresh) - written - {r["address"] for r in adopted} - {f["address"] for f in failed}),
+        # RECEIPTFIX1: each net the plan blocked (e.g. a refused route) by name, with its reason and codes; its copper and
+        # last-applied state are kept, so it also stays in unchanged_nets.
+        "blocked_nets": blocked_nets(plan),
         **({"partial": True, "failed_nets": failed} if partial else {}),
     }
     if state_path:
