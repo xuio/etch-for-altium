@@ -153,6 +153,12 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `pcb.query` no longer fails with a bare "Catastrophic failure" on a PCB that was loaded before another PCB was
+  opened as a free document: it now shows the target (your tabs stay), requires its view to be current, looks the
+  board up fresh by path (`PCB_BOARD_PATH_MISMATCH` if Altium returns another board) and hands the focus back to
+  your view afterwards (`view_restored`). A native fault reports the step, exception type and HRESULT.
+  `pcb.rules.apply`, `design.pcb.apply` (rule resources) and `pcb.mcad.apply` (height zones) run the same check
+  before their first write, so a stale board refuses cleanly instead of failing mid-write.
 - Jobs that load a closed schematic sheet of an open project (schematic inspect, component links plan/apply,
   unions, cross-probe and 37 other load sites) no longer refuse it as modified before the job: Altium flags every
   member sheet modified on load, so these opens are now recorded as job-opened and closed unsaved afterwards. A held

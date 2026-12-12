@@ -323,7 +323,10 @@ internal static class DesignPcbStateActions
             var document = open ?? IClientHelper.OpenDocument(client, "PCB", input.Path)
                 ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", input.Path);
             var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
-            var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, input.Path)
+            // QFAULT2B: with rule resources, focus + fresh board + expression-manager probe before the scope check
+            // and the first native mutation (a stale handle refuses here, never mid-write).
+            using var focus = ruleResources.Length > 0 ? PcbBoardLookup.ScopeFocus.Begin(client, input.Path, "design.pcb.apply") : null;
+            var board = focus?.Board ?? PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, input.Path)
                 ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", input.Path);
             if (ruleResources.Length > 0)
                 PcbRuleSystem.RequireClassic(board, "design.pcb.apply", input.Path);

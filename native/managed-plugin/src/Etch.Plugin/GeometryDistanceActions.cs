@@ -58,8 +58,8 @@ internal static class GeometryDistanceActions
         var guard = ReadOnlyDocumentGuard.Begin(document, path, "pcb.geometry.distance", static (message, details) => new ApiException(500, "DISTANCE_MUTATED_FILE", message, details));
         var sha = guard.HashBefore; // one full-file hash per call: the guard's pre-read hash is the source hash
         {
-            var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable."), path)
-                ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
+            // QFAULT2: fresh per-call lookup, path-checked; a native fault names step board_lookup + HRESULT.
+            var board = PcbBoardLookup.Resolve(path, "pcb.geometry.distance");
             List<PCB.IPCB_Primitive>? objects = null;
             List<PCB.IPCB_Primitive> Objects() => objects ??= ObjectRecords.PcbObjects(board);
             var a = pointA is null ? Resolve(client, board, path, sha, "first", first, Objects) : null;

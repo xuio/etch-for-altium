@@ -135,7 +135,9 @@ internal static class PcbRuleActions
         if (document is not null && document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         document ??= IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
-        var board = Board(path);
+        // QFAULT2B: focus + fresh board + expression-manager probe before the scope check and any write.
+        using var focus = PcbBoardLookup.ScopeFocus.Begin(client, path, "pcb.rules.apply");
+        var board = focus.Board;
         PcbRuleSystem.RequireClassic(board, "pcb.rules.apply", path);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
         var existing = Rules(board).ToDictionary(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase);
@@ -334,8 +336,15 @@ internal static class PcbRuleActions
         var name = JsonFields.String(spec, "name") ?? "";
         var unit = BoardUnit(board);
         var raw = (RT_PCB.IPCB_Board)(object)board;
-        var manager = ((RT_PCB.IPCB_BoardEx)(object)board).GetExpressionManager()
+        // QFAULT2B: callers pass the board of PcbBoardLookup.ScopeFocus (target view current, fresh lookup, probed);
+        // a native fault still names its step (rule_scope_manager / rule_scope_validate) instead of a bare COM error.
+        var manager = Native("rule_scope_manager", () => ((RT_PCB.IPCB_BoardEx)(object)board).GetExpressionManager())
             ?? throw new ApiException(422, "PCB_EXPRESSION_MANAGER_UNAVAILABLE", name);
+        T Native<T>(string step, Func<T> call)
+        {
+            try { return call(); }
+            catch (Exception error) when (error is not ApiException) { throw PcbBoardLookup.NativeFailed("pcb.rule_scope", step, board.GetState_FileName() ?? "", error, new { rule = name }); }
+        }
         var node = System.Text.Json.Nodes.JsonNode.Parse(spec.GetRawText())!.AsObject();
         var echo = new Dictionary<string, object> { ["board_unit"] = unit };
         var warnings = new List<object>();
@@ -348,7 +357,9 @@ internal static class PcbRuleActions
             var stored = normalized.Stored!;
             if (Etch.ProviderData.PcbQueryPrecheckCore.Check(stored) is { } lexical)
                 throw new ApiException(400, "RULE_SCOPE_INVALID", lexical.Message, new { rule = name, field, scope = input, stored, line = 0, @char = lexical.Position, message = lexical.Message, reason = lexical.Reason });
-            if (!manager.IsExpressionValid(stored, raw, out var line, out var character, out var message))
+            int line = 0, character = 0;
+            string message = "";
+            if (!Native("rule_scope_validate", () => manager.IsExpressionValid(stored, raw, out line, out character, out message)))
                 throw new ApiException(400, "RULE_SCOPE_INVALID", $"AD26 rejects {field} of rule '{name}': {message}", new { rule = name, field, scope = input, stored, line, @char = character, message });
             node[field] = stored;
             echo[field] = new { input, stored, display = normalized.Display, rounding_nm = normalized.RoundingNm };
