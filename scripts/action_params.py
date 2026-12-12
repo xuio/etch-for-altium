@@ -679,7 +679,43 @@ def _helper_calls(source: Source, scope: list) -> tuple[list[tuple[str, tuple]],
         visit(entry[2], owner, True)
     for key, target in list(followed):
         visit(target[2], key.split(".")[0], False)       # allow-listed helpers one more level down
+    for listed, target in _common_reach(source, scope):
+        if target not in seen:
+            seen.add(target)
+            allowed.append((listed, target))
     return followed, allowed
+
+
+#: How deep :func:`_common_reach` follows private helpers of the handler's own class.
+COMMON_HOPS = 3
+
+
+def _common_reach(source: Source, scope: list) -> list[tuple[str, tuple]]:
+    """:data:`COMMON_HELPERS` called from a non-public method of the caller's own class that the handler scope
+    reaches through bare ``Method(`` calls (depth <= :data:`COMMON_HOPS`, any arguments), e.g. a handler calling
+    ``RequireClean`` or ``ApplyCore`` which calls the precondition. Static over-approximation: a conditional call
+    still counts (the group text says the error applies only when the action writes)."""
+    found: list[tuple[str, tuple]] = []
+    visited: set[tuple] = set()
+    frontier = [(entry[2], owner, 0) for entry, _depth, owner, _guards in scope]
+    while frontier:
+        body, owner, depth = frontier.pop(0)
+        for call in CALL.finditer(body):
+            cls, name = call.group("cls"), call.group("name")
+            listed = next((h for h in COMMON_HELPERS if h == f"{cls}.{name}" or (cls is None and h.endswith("." + name))), None)
+            if listed:
+                for target in source.methods.get(tuple(listed.split(".")), [])[:1]:
+                    if all(target != t for _l, t in found):
+                        found.append((listed, target))
+                continue
+            if depth >= COMMON_HOPS or cls not in (None, owner):
+                continue
+            for target in source.methods.get((owner, name), [])[:1]:
+                if target in visited or target in source.public or target[0] == "ManagedActions.cs":
+                    continue
+                visited.add(target)
+                frontier.append((target[2], owner, depth + 1))
+    return found
 
 
 def _codes(body: str) -> dict[str, int]:

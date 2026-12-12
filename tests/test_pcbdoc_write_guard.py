@@ -25,6 +25,9 @@ LISTED = (
     "pcb.footprints_update.apply", "pcb.maintenance.run", "pcb.construction.apply", "pcb.import", "pcb.room.apply",
     "pcb.stackup.apply", "pcb.mcad.apply", "pcb.constraints.schematic.apply", "project.constraint_manager.migrate",
 )
+#: BOARDFIX5: writers that reach the precondition only through a private helper of their own class
+#: (PcbEcoStateActions.RequireClean, PcbConstraintRuleWrite.ApplyCore); the generator follows such helpers.
+VIA_PRIVATE_HELPER = ("pcb.eco_from_schematic", "pcb.constraints.clearance.apply", "pcb.constraints.rule.apply")
 
 
 def _source(name: str) -> str:
@@ -59,3 +62,12 @@ def test_writer_actions_reference_the_common_group_without_per_action_growth():
         value = etch_actions.describe(action)
         assert GROUP in (value.get("common_errors") or {}), action
         assert "PCBDOC_READ_ONLY" not in value["errors"], action
+
+
+def test_writers_reaching_the_precondition_through_a_private_helper_list_the_group():
+    for action in VIA_PRIVATE_HELPER:
+        value = etch_actions.describe(action)
+        assert GROUP in (value.get("common_errors") or {}), action
+        assert "PCBDOC_READ_ONLY" not in value["errors"], action
+        line = next(l for l in etch_actions.describe_lines(value) if l.startswith("common errors via " + GROUP))
+        assert "only when the action writes" in line, action
