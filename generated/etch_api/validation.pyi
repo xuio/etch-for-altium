@@ -16,6 +16,7 @@ def pcb_drc(
     collision_check: bool = True,
     collision_max_violations: int = ...,
     collision_rule_policy: str = ...,
+    enable_kinds: list[Any] = ...,
     path: str = ...,
     report_path: str = ...,
 ) -> dict[str, Any]:

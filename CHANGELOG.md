@@ -28,6 +28,9 @@ which always share one version number.
   the pour edge on an arc's centre side as tangent edges whose vertices stand out); the allowance is the pour's own
   `arc_approximation_nm` when the context lists it, else 12.7 um (Altium's default), named per row in
   `arc_approx_nm` / `arc_approx_source` (POURSTALE1C/1D).
+- `pcb.drc` takes `enable_kinds` (rule kind names): adds them to the batch DRC rule set for the main pass only,
+  typed and read back, then restores and re-reads the board's own set; nothing is saved. `main_pass` reports
+  `board_batch_rule_kinds`, `enabled_kinds` and `batch_rule_kinds_after` (DRCKINDS1).
 - `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
   cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
   with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or

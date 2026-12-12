@@ -22,7 +22,7 @@ RUN_DRC = between(PCB, "internal static object RunDrc(", "private static object 
 
 
 def test_pcb_drc_params_defaults_and_errors():
-    assert 'JsonFields.Only(parameters, "pcb.drc params", "path", "report_path", "collision_check", "collision_max_violations", "collision_rule_policy")' in RUN_DRC
+    assert 'JsonFields.Only(parameters, "pcb.drc params", "path", "report_path", "collision_check", "collision_max_violations", "collision_rule_policy", "enable_kinds")' in RUN_DRC
     assert 'JsonFields.Bool(parameters, "collision_check", true)' in RUN_DRC
     assert "PcbCollisionActions.DefaultCollisionMaxViolations" in RUN_DRC and "DefaultCollisionMaxViolations = 10000" in SOURCE
     assert '?? "as-authored"' in RUN_DRC and 'RulePolicies = ["as-authored", "enforce-body"]' in SOURCE
@@ -36,7 +36,8 @@ def test_pcb_drc_params_defaults_and_errors():
 
 
 def test_pcb_drc_result_shape_and_ordering():
-    for field in ["drc_passed = passed && collisionPassed != false", "native_pass_result = passed", "main_pass = new", "checked_kinds = census.batch_rule_kinds",
+    for field in ["drc_passed = passed && collisionPassed != false", "native_pass_result = passed", "main_pass = new", "checked_kinds = mainKinds", "board_batch_rule_kinds = census.batch_rule_kinds", "enabled_kinds = enableAdded",
+                  "batch_rule_kinds_after = batchKindsAfter",
                   "component_clearance_in_batch =", "truncated = violations.Length >= effectiveMax", "options_census = census", "collision,"]:
         assert field in RUN_DRC, field
     # prior markers cleared (remove-only, REMOVE-RESET2D) → census → collision pass → main pass (its markers stay for design.show); the passes are
@@ -51,6 +52,35 @@ def test_pcb_drc_result_shape_and_ordering():
     assert "DRC_POLYGON_STATE_REQUIRES_OPERATOR_DECISION" in RUN_DRC[:order[0]]
     # A failing collision pass still restores the document's clean flag.
     assert "catch\n            {\n                if (!initiallyModified)\n                    document.SetModified(false);\n                throw;" in RUN_DRC
+
+
+ENABLE = between(PCB, "private static string[] ParseEnableKinds(", "private static object ViolationDetails(")
+MAIN = between(RUN_DRC, "(bool Passed, PCB.IPCB_Primitive[] Violations) RunMainPass()", "/// <summary>Sets the board's DRC violation limit")
+
+
+def test_pcb_drc_enable_kinds_is_transient_typed_and_restored():
+    # Names come from the pcb.rules.apply kind map (canonical spelling); unknown kinds and kind 24 are refused.
+    assert "PcbRuleActions.Kinds.Keys.FirstOrDefault(key => key.Equals(name, StringComparison.OrdinalIgnoreCase))" in ENABLE
+    for code in ["DRC_ENABLE_KINDS_INVALID", "RULE_KIND_UNSUPPORTED", "DRC_ENABLE_KIND_COLLISION_PASS"]:
+        assert f'"{code}"' in ENABLE, code
+    assert "valid_values = PcbRuleActions.Kinds.Keys.Order(StringComparer.Ordinal).ToArray()" in ENABLE
+    assert 'canonical == "component-clearance"' in ENABLE
+    # Only kinds missing from the board's set are added; the main pass checks the union.
+    assert ".Distinct().Except(census.batch_rule_kinds).Order().ToArray()" in RUN_DRC
+    assert "var mainKinds = census.batch_rule_kinds.Concat(enableAdded).Order().ToArray();" in RUN_DRC
+    # Typed write inside PreProcess/PostProcess with readback; set before the main pass, restored after it (and best effort on failure).
+    setter = between(PCB, "private static void SetBatchRuleKinds(", "private static object ViolationDetails(")
+    assert "server.PreProcess();" in setter and "finally { server.PostProcess(); }" in setter
+    assert "options.SetState_RuleSetToCheck(ref set);" in setter and "PcbCollisionActions.Census(options).batch_rule_kinds" in setter
+    adopt = MAIN.index('SetBatchRuleKinds(options!, mainKinds, "DRC_ENABLE_KINDS_NOT_ADOPTED");')
+    run = MAIN.index("RunBatchDesignRuleCheck(board, report, format")
+    best_effort = MAIN.index("try { SetBatchRuleKinds(options!, census.batch_rule_kinds, null); } catch (ApiException) { }")
+    restore = MAIN.index('SetBatchRuleKinds(options!, census.batch_rule_kinds, "DRC_ENABLE_KINDS_NOT_RESTORED");')
+    assert adopt < run < best_effort < restore
+    assert restore < MAIN.index("if (!File.Exists(report))")
+    # No save: the PcbDoc hash guard still applies, and the set is read again for the result.
+    assert "document.DoSafeFileSave" not in RUN_DRC and '"DRC_MUTATED_NATIVE_FILE"' in RUN_DRC
+    assert "var batchKindsAfter = PcbCollisionActions.Census(PcbCollisionActions.Options(board)).batch_rule_kinds;" in RUN_DRC
 
 
 def test_collision_pass_is_kind24_in_memory_with_adoption_and_count_guards():
