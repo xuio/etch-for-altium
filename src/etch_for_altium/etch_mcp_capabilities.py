@@ -1599,7 +1599,7 @@ VERBS: dict[str, dict] = {
         "max_bytes": "value", "nets": "value", "out": "output-path", "page": "value", "parts": "value", "region_nm": "value",
     }),
     'copper check': _d('read', {
-        "clearance": "value", "context": "input-path", "copper": "input-path", "hole_gap": "value",
+        "board": "design-doc", "clearance": "value", "context": "input-path", "copper": "input-path", "hole_gap": "value",
         "mask_expansion": "value", "mask_sliver": "value", "net": "value", "out": "output-path", "pad_pairs": "value",
         "pair": "value", "pair_end": "value", "pair_gap": "value", "pair_max_uncoupled": "value", "pair_total": "value",
         "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
