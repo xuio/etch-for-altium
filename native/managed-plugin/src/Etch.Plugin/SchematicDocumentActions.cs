@@ -237,21 +237,27 @@ internal static class SchematicDocumentActions
         }
         catch (Exception applyError)
         {
+            var rollbackVerified = false;   // CLOSEAUDIT7: ROLLBACKVERIFY pattern
             try
             {
                 Close(client, path);
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
+                var reloaded = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
+                rollbackVerified = priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError)
             {
                 throw new ApiException(500, "ROLLBACK_FAILED", "Title-block apply failed and rollback could not be verified.", new { backup, apply_error = applyError.Message, rollback_error = rollbackError.Message });
             }
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup); /* CLOSEAUDIT7 */
             throw new ApiException(422, "TITLE_BLOCK_ROLLED_BACK", "Title-block apply failed; the original file was restored.", new
             {
+                backup_cleanup = backupCleanup,
+                backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
+                rollback_verified = rollbackVerified,
                 backup,
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,
@@ -907,8 +913,11 @@ internal static class SchematicDocumentActions
             }
             if (rollbackErrors.Count > 0)
                 throw new ApiException(500, "ROLLBACK_FAILED", "Sheet change failed and rollback could not be verified.", new { backups = backups.Values, apply_error = applyError.Message, rollback_errors = rollbackErrors });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(verified.Values.All(value => value), backups.Values); /* CLOSEAUDIT7 */
             throw new ApiException(422, "SHEETS_ROLLED_BACK", "Sheet change failed; the original sheets were restored.", new
             {
+                backup_cleanup = backupCleanup,
+                backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                 backups = backups.Values,
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,
