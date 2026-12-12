@@ -858,6 +858,10 @@ def reference_markdown() -> str:
         "against it, check the plan still holds, and never pass the refused value back. Exit codes are unchanged.",
         "A host reply that already sets `retryable` keeps its own fields.",
         "",
+        "The CLI error envelope also carries `error.http_status`: the HTTP status of the host reply that failed",
+        "(a failed job takes the `http_status` of its job record's `error`). It is `null` when no HTTP reply",
+        "carried the error (connection lost, timeout, a client-side check, a job failure outside the API layer).",
+        "",
         "Successful `pull`, `release plan` and `release review` replies carry `next` too (pull -> plan -> review ->",
         "apply): " + ", ".join(f"{step}: `{value['mcp']}` / `{value['cli']}`" for step, value in SUCCESS_NEXT.items())
         + ".",

@@ -9,6 +9,10 @@ using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
+/// <summary><c>generation</c> (OBS1): a per-Altium-process counter of worker load attempts, 1 for the first load at
+/// startup, +1 per hot reload (a candidate that fails validation consumes a number too). It is a static of the host
+/// plugin, so an Altium restart (instance restart, host install) starts again at 1: a lower number than an earlier
+/// reply means Altium restarted in between, not a lost reload.</summary>
 internal sealed record WorkerBriefStatus(bool ready, long generation, string? sha256, string? version, bool restart_required, int retained_context_count, int reload_budget, bool reload_ceiling_disabled, bool reload_enabled, WorkerBuild? build = null);
 
 /// <summary>Which build the loaded worker is (/v1/health <c>worker.build</c>): its version, the host plugin's
