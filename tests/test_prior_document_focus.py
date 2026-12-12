@@ -103,7 +103,6 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'ActiveBomActions.Apply': 1,
     'BomActions.Apply': 1,
     'ChangeSetActions.Apply': 1,
-    'ChannelActions.Apply': 1,
     'DbLibCreateActions.Create': 1,
     'DraftsmanDrawingActions.Apply': 1,
     'ForegroundLease.CloseDocument': 1,
@@ -122,8 +121,6 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'PcbBoardConstraintMigration.Restore': 1,
     'PcbTopologyActions.PlanesApply': 1,
     'ProjectScaffoldActions.Apply': 1,
-    'ReusableBlockHierarchy.SheetFromSymbolCore': 1,
-    'ReusableBlockHierarchy.SyncCore': 2,
     'SheetDrawingBookActions.Apply': 1,
 }
 
@@ -254,3 +251,24 @@ def test_closeaudit3_multi_document_rollbacks_settle_every_captured_path_after_t
         assert rollback.rindex(last_restore, 0, settle) < settle < rollback.index("priorDoc.Settle(client)"), (name, signature)
         assert "settleError" in rollback[settle:], (name, signature)  # a failed reopen is a rollback error, never swallowed
         assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), (name, signature)
+
+
+FIXED3_SETTLE = [  # CLOSEAUDIT3: (file, method, text the capture precedes, last restore in the rollback, rollback catch)
+    ("ChannelActions.cs", "internal static object Apply(", "foreach (var path in documents)", "DM_CloseProject(projectPath)", "catch (Exception rollback)"),
+    ("ReusableBlockHierarchy.cs", "private static object SheetFromSymbolCore(", "ReadPorts(sheets, childPath", "File.Copy(projectBackup, projectPath, true)", "catch (Exception rollbackError)"),
+    ("ReusableBlockHierarchy.cs", "private static object SyncCore(", "var read = ReadSync(client", "File.Copy(parentBackup, path, true)", "catch (Exception rollbackError)"),
+]
+
+
+def test_closeaudit3_rollbacks_capture_before_the_job_opens_and_settle_after_the_last_restore():
+    for name, signature, opens, last_restore, rollback_catch in FIXED3_SETTLE:
+        text = (PLUGIN / name).read_text(encoding="utf-8")
+        body = _body(text, signature)
+        capture = body.index("PriorDocumentState.Capture(client,")
+        assert capture < body.index(opens), (name, signature)
+        rollback = body[body.rindex("catch (Exception applyError)" if "Hierarchy" in name else "catch (Exception error)"):]
+        assert rollback.index(last_restore) < rollback.index(".Settle(client)") < rollback.index(rollback_catch), (name, signature)
+        assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), (name, signature)
+    sync = (PLUGIN / "ReusableBlockHierarchy.cs").read_text(encoding="utf-8")
+    sync = _body(sync, "private static object SyncCore(")
+    assert sync.index("priorChild = PcbRuleActions.PriorDocumentState.Capture(client, childPath") < sync.index("var childHash"), "child captured in beforeChildOpen"

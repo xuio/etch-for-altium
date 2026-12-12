@@ -130,6 +130,7 @@ internal static partial class ReusableBlockActions
             throw new ApiException(422, "SHEET_SYMBOL_FILE_NAME_INVALID", detail.file_name);
         var childPath = ServerConfig.Load().RequireAllowedPath(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, detail.file_name)));
         var ports = SheetHierarchyPlan.PortsFromEntries(detail.entries);
+        var priorChild = PcbRuleActions.PriorDocumentState.Capture(client, childPath, "SCH");   // CLOSEAUDIT3: before ReadPorts opens it
         var inProject = project.DM_IndexOfSourceDocument(childPath) >= 0;
         List<object>? differences = File.Exists(childPath) ? SheetHierarchyPlan.PortDifferences(ports, ReadPorts(sheets, childPath, "schematic.block.sheet_from_symbol", out _)) : null;
         var state = differences is null ? "create" : differences.Count > 0 ? "conflict" : inProject ? "unchanged" : "add_to_project";
@@ -216,6 +217,7 @@ internal static partial class ReusableBlockActions
                 if (state == "create" && File.Exists(childPath))
                     File.Delete(childPath);
                 File.Copy(projectBackup, projectPath, true);
+                priorChild.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "sheet_from_symbol failed and rollback could not be completed.", new { projectBackup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
             throw new ApiException(422, "SHEET_FROM_SYMBOL_ROLLED_BACK", "sheet_from_symbol failed; the new sheet was removed and the project file restored.", new { error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
@@ -301,8 +303,14 @@ internal static partial class ReusableBlockActions
         var parentHash = HashFile(path);
         // Read before this call opens anything: opening a hidden sheet can set the modified flag without an edit.
         var parentModified = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true;
+        var priorParent = PcbRuleActions.PriorDocumentState.Capture(client, path, "SCH");   // CLOSEAUDIT3: both sheets, before the job opens them
+        PcbRuleActions.PriorDocumentState? priorChild = null;
         var childModified = false;
-        var read = ReadSync(client, sheets, path, stableId, childPath => childModified = IClientHelper.GetDocumentByPath(client, childPath)?.GetModified() == true);
+        var read = ReadSync(client, sheets, path, stableId, childPath =>
+        {
+            childModified = IClientHelper.GetDocumentByPath(client, childPath)?.GetModified() == true;
+            priorChild = PcbRuleActions.PriorDocumentState.Capture(client, childPath, "SCH");
+        });
         var childHash = HashFile(read.ChildPath);
         var result = SheetHierarchyPlan.SyncPlan(read.Detail, read.PortRows, direction, ioFrom, renames);
         var plan = new
@@ -433,6 +441,8 @@ internal static partial class ReusableBlockActions
                     File.Copy(childBackup, read.ChildPath, true);
                 if (parentBackup is not null)
                     File.Copy(parentBackup, path, true);
+                priorChild?.Settle(client);
+                priorParent.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "sync failed and rollback could not be completed.", new { parentBackup, childBackup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
             throw new ApiException(422, "BLOCK_SYNC_ROLLED_BACK", "sync failed; both sheets were restored from their backups.", new { error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
