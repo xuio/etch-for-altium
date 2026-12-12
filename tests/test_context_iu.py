@@ -18,7 +18,7 @@ R62_IU = [25078740, 3937008, 393700, 374015, None, None, None, None]
 def _ctx(new: bool, **extra):
     pads = {"columns": PAD_COLS + (IU_COLS if new else []), "rows": [R62_MM + (R62_IU if new else [])]}
     value = {"schema": "org.etch.pcb-routing-context", "version": "1.1.0" if new else "1.0.0", "units": "mm",
-             "frame": "board", "layers": {"columns": ["name", "kind"], "rows": [["Top Layer", "signal"]]}, "pads": pads}
+             "frame": "board", "board_origin_nm": [0, 0], "layers": {"columns": ["name", "kind"], "rows": [["Top Layer", "signal"]]}, "pads": pads}
     if new:
         value["iu_nm"] = IU_NM
     value.update(extra)
@@ -117,7 +117,7 @@ def _short_rows(tmp_path, start_x):
     xp = tmp_path / "ctx.json"; xp.write_text(json.dumps(ctx))
     cp = tmp_path / "copper.json"
     cp.write_text(json.dumps({"resources": [{"schema": "org.etch.pcb-copper-net", "version": 1,
-                  "address": copper_ir.address("LEDG_A"), "net": "LEDG_A", "grid_nm": 10, "members": [
+                  "address": copper_ir.address("LEDG_A"), "net": "LEDG_A", "grid_nm": 1, "members": [
                       {"kind": "track", "layer": "Top Layer", "start_nm": [start_x, 10000001],
                        "end_nm": [start_x + 50000, 10000001], "width_nm": 200000}]}]}))
     rows = copper_check.check_files([str(cp)], [str(xp)], top=50)["top"]

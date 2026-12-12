@@ -41,6 +41,7 @@ RULE_ONLY = ("Width", "NetAntennae", "BoardOutlineClearance")  # judged only wit
 WIDTH_TOL_NM = 3  # Altium stores lengths in 1/10000 mil (2.54 nm)
 DEFAULTS_NM = {"clearance": 254_000, "hole_gap": 254_000, "mask_sliver": 254_000, "mask_expansion": 101_600, "plane_clearance": 200_000}
 TOUCH_NM = 10  # copper closer than one IR grid step is connected
+IU_NM = 2.54  # MIXGAPS1: Altium's internal unit (1/10000 mil); shorts and clearance compare whole units
 SAGITTA_NM = 100
 TOP_MAX = 50
 LENGTH_OPTIONS = ("clearance", "hole_gap", "mask_sliver", "mask_expansion", "via_mask_expansion", "pair_gap",
@@ -147,6 +148,31 @@ def _core_dist(x, y):
     return math.hypot(dx, dy), at
 
 
+def _iu(nm):
+    """MIXGAPS1 (CALIB17B live): a gap in whole internal units (2.54 nm); native shorts only at <= 0 units (a +2 nm
+    gap = 1 unit is no short) and judges clearance on the same grid, so float noise never decides a row."""
+    return round(nm / IU_NM)
+
+
+def _units(nm, grid):
+    """MIXGAPS1B (main ruling): a gap in whole steps of the coarser of the internal unit and the pull grid; a pull
+    rounded to 10 nm cannot tell a +2 nm gap from a touch, so there the step is the pull grid (no tolerance)."""
+    return _iu(nm) if grid <= IU_NM else round(nm / grid)
+
+
+def _pull_grid(values):
+    """The coarsest coordinate grid of the copper pulls (copper_ir DEFAULT_GRID_NM when a resource has none)."""
+    grids = [r.get("grid_nm") or copper_ir.DEFAULT_GRID_NM for v in values for r in copper_ir._rows(v, "copper")
+             if isinstance(r, dict)]
+    return max(grids, default=copper_ir.DEFAULT_GRID_NM)
+
+
+def _np_pad(a, b):
+    """MIXGAPS1 (CALIB17B live, MixSig4L X3): a no-net Multi-Layer pad (NP pad with land) shorts every netted pad
+    its copper overlaps (native "Pad on MultiLayer And Pad on TopLayer")."""
+    return a["kind"] == "pad" and not a["net"] and not a["smd"] and b["kind"] == "pad" and bool(b["net"])
+
+
 def _gap(i, j):
     dist, at = _core_dist(i["core"], j["core"])
     return dist - i["r"] - j["r"], at
@@ -228,7 +254,7 @@ def _rows(block: Any) -> list[dict[str, Any]]:
 
 #: top-level keys _context reads; a context with none of them is refused (never read as an empty context)
 CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "rules", "mask", "planes", "diff_pairs", "pours",
-                "net_classes", "board_outline"}
+                "net_classes", "board_outline", "splits"}
 
 
 def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
@@ -261,11 +287,35 @@ def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
     return out
 
 
+def net_class_states_of(values: Iterable[Any]) -> dict[str, bool]:
+    """NETCLASSEN1: net class -> enabled, where the input says: routing.context ``net_classes_enabled`` {class: bool},
+    ``enabled`` on [{name, members, enabled}] rows or a [class, nets, enabled] table, and design.pcb.pull ``classes``
+    rows. A class with no stated (or a null) state is left out (read as enabled)."""
+    out: dict[str, bool] = {}
+    for value in values:
+        if not isinstance(value, dict):
+            continue
+        if isinstance(value.get("result"), dict):
+            value = value["result"]
+        states = value.get("net_classes_enabled")
+        if isinstance(states, dict):
+            out.update({k: v for k, v in states.items() if isinstance(k, str) and isinstance(v, bool)})
+        block = value.get("net_classes")
+        rows = list(_rows(block)) if block is not None and not (isinstance(block, dict) and "columns" not in block) else []
+        rows += [r for r in (value.get("classes") if isinstance(value.get("classes"), list) else [])
+                 if isinstance(r, dict) and r.get("class_kind") == "net"]
+        for row in rows:
+            name = row.get("class", row.get("name")) if isinstance(row, dict) else None
+            if isinstance(name, str) and isinstance(row.get("enabled"), bool):
+                out[name] = row["enabled"]
+    return out
+
+
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
                            "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}, "stack": [],
                            "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_arc_dev": {}, "pour_unknown": set(), "vias": [],
-                           "outline": None, "pad_resolution_nm": None}
+                           "outline": None, "pad_resolution_nm": None, "frames": [], "splits": {}}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
@@ -292,6 +342,7 @@ def _context(values: list[Any]) -> dict[str, Any]:
         unit = value.get("units", "mm")
         if unit != "mm":
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"context units {unit!r}: only mm contexts are read")
+        _context_frame(out, n, value)
         for row in _rows(value.get("layers")):
             if row.get("kind") in ("signal", "plane") and row["name"] not in out["stack"]:
                 out["stack"].append(row["name"])  # OFFCHK3: stack order, planes included (via span reach)
@@ -371,9 +422,23 @@ def _context(values: list[Any]) -> dict[str, Any]:
                 dev = row.get("arc_approximation_nm")
                 out["pour_arc_dev"].setdefault(key, []).append(
                     int(dev) if isinstance(dev, (int, float)) and not isinstance(dev, bool) and dev > 0 else None)
+        for row in _rows(value.get("splits")):  # SPLITPLANE1: split-plane regions (net + outline) per plane layer
+            ring = [(_mm(x), _mm(y)) for x, y in row.get("points") or []]
+            if row.get("layer") and len(ring) >= 3:
+                area = abs(sum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]))) / 2
+                out["splits"].setdefault(row["layer"], []).append((row.get("net") or None, ring, area))
         out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
         if isinstance(value.get("board_outline"), dict):  # OUTLINECTX1: a later context's outline wins
             out["outline"] = _outline(value["board_outline"])
+    stated = {(f, o) for f, o in out["frames"] if f is not None}
+    if len({o for _, o in stated} | ({(0, 0)} if any(f is None for f, _ in out["frames"]) else set())) > 1:
+        raise CopperCheckError("COPPER_FRAME_MISMATCH", "context files place pads in different frames (board origins "
+                               + ", ".join(sorted(f"{f} {o[0] / NM:g},{o[1] / NM:g} mm" for f, o in stated))
+                               + "); pass contexts of one board read in one frame")
+    board = sorted(o for f, o in stated if f == "board")
+    out["origin"] = board[0] if board else (0, 0)  # pull copper minus this = the context's frame
+    out["frame"] = "board" if board else "absolute"
+    out["frame_assumed"] = not stated and bool(out["frames"])
     return out
 
 
@@ -518,6 +583,46 @@ def _outline_rows(allx, shapes, outline, rule_set, dev_of=None):
         else:
             rows.append(row)
     return _merge_samples(rows), _merge_samples(undecided)
+
+
+GEOMETRY_KEYS = ("pads", "obstacles", "connections", "pours")
+
+
+def _context_frame(out, n, value):
+    """ORIGIN1: the frame of a context's geometry. pcb.routing.context is in the board frame (frame "board",
+    board_origin_nm); members pull copper is absolute nm. A board frame without its origin cannot be reconciled."""
+    if not any(_rows(value.get(k)) for k in GEOMETRY_KEYS):
+        return  # rules/mask only (via-sites): no coordinates read
+    frame = value.get("frame")
+    if frame is None:
+        out["frames"].append((None, (0, 0)))  # older or hand-made context: read in the copper frame (frame_assumed)
+        return
+    origin = value.get("board_origin_nm")
+    if frame == "absolute":  # already absolute: no shift, whatever origin it names
+        out["frames"].append(("absolute", (0, 0)))
+        return
+    if frame != "board" or not (isinstance(origin, (list, tuple)) and len(origin) == 2
+                                and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in origin)):
+        raise CopperCheckError("COPPER_FRAME_UNKNOWN", f"context {n}: frame {frame!r} with board_origin_nm "
+                               f"{origin!r}; the pull copper is absolute, so a board-frame context needs its "
+                               "board_origin_nm [x, y] (pcb.routing.context carries it)")
+    out["frames"].append(("board", (round(origin[0]), round(origin[1]))))
+
+
+def _to_frame(m, origin):
+    """ORIGIN1: one pull member moved from absolute nm into the context frame (origin subtracted)."""
+    if origin == (0, 0):
+        return m
+    m = dict(m)
+    for key in ("start_nm", "end_nm", "at_nm", "center_nm"):
+        if isinstance(m.get(key), (list, tuple)) and len(m[key]) == 2:
+            m[key] = [m[key][0] - origin[0], m[key][1] - origin[1]]
+    return m
+def _split_at(regions, p):
+    """SPLITPLANE1: index of the smallest split region (outline) containing point p, None when none does (native: the
+    region a drilled object sits in decides its plane net on that layer; regions nest, the remainder region is larger)."""
+    got = [(area, k) for k, (_net, ring, area) in enumerate(regions) if _in_ring(p, ring)]
+    return min(got)[1] if got else None
 
 
 def _pour_shapes(row, iu_nm=None):
@@ -791,7 +896,7 @@ def _pad(ref, net, layer, x, y, sx, sy, shape, corner=0, own=None, rot=0.0, box=
             "size": (sx, sy), "shape": shape}
 
 
-def _copper(values: list[Any], nets: set[str] | None) -> dict[str, list[dict[str, Any]]]:
+def _copper(values: list[Any], nets: set[str] | None, origin=(0, 0)) -> dict[str, list[dict[str, Any]]]:
     by_net: dict[str, list[dict[str, Any]]] = {}
     for value in values:
         try:
@@ -803,7 +908,7 @@ def _copper(values: list[Any], nets: set[str] | None) -> dict[str, list[dict[str
                 raise CopperCheckError("COPPER_PULL_SUMMARY_ONLY", f"copper resource {res.get('net')} has no members; "
                                        "pull again with --members")
             if nets is None or res["net"] in nets:
-                by_net[res["net"]] = res["members"]
+                by_net[res["net"]] = [_to_frame(m, origin) for m in res["members"]]
     return by_net
 
 
@@ -923,13 +1028,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     exported rules) Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver and UnRoutedNet are judged
     by the highest-priority matching rule (no matching rule: no row; each row names its rule)."""
     ctx = _context(list(context))
-    # PADGEOM1C (u-r1128): in an exact IU context (pad_resolution_nm = iu_nm) copper touches for a short only within
-    # half an IU (a 1 IU gap is native Clearance, not ShortCircuit); mm contexts keep the 10 nm grid band
-    res = ctx["pad_resolution_nm"]
-    short_touch = res / 2 if res and res < TOUCH_NM else TOUCH_NM
     layers = ctx["layers"] or ["Top Layer", "Bottom Layer"]
     nets = set(net) or None
-    by_net = _copper(list(copper), nets)
+    by_net = _copper(list(copper), nets, ctx["origin"])
+    grid = _pull_grid(list(copper))
     bare = sorted({p["net"] for p in ctx["pads"].values() if p["net"] and p["net"] not in by_net
                    and (nets is None or p["net"] in nets)})  # nets without copper: unrouted from context pads
     if not by_net and not bare:
@@ -953,14 +1055,24 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                      mask_sliver_nm=rule_set.max_nm("MinimumSolderMaskSliver", "MINSOLDERMASKWIDTH"))
     tented = bool(mask.get("tented")) if tented is None else tented
     plane_net = list(plane_net)  # PLANEAUTO1: --plane-net overrides; else plane nets come from the board data
-    derived = {} if plane_net else {n: sorted(ctx["plane_nets"].get(n, set()) | ctx["pour_layers"].get(n, set()))
-                                    for n in sorted(set(ctx["plane_nets"]) | set(ctx["pour_layers"]))}
+    # SPLITPLANE1: a plane layer with split regions joins per region (its net, its outline), not by its whole-layer net
+    splits = {L: rs for L, rs in ctx["splits"].items() if L in ctx["plane_layers"]}
+    ctx["plane_nets"] = {n: Ls - set(splits) for n, Ls in ctx["plane_nets"].items() if Ls - set(splits)}
+    split_nets: dict[str, set[str]] = {}
+    for L, rs in splits.items():
+        for net, _ring, _area in rs:
+            if net:
+                split_nets.setdefault(net, set()).add(L)
+    derived = {} if plane_net else {n: sorted(ctx["plane_nets"].get(n, set()) | ctx["pour_layers"].get(n, set())
+                                              | split_nets.get(n, set()))
+                                    for n in sorted(set(ctx["plane_nets"]) | set(ctx["pour_layers"]) | set(split_nets))}
     planes = set(plane_net) | ctx["planes"] | set(derived)
     plane_sources = {n: "--plane-net" for n in plane_net}
     plane_sources.update({n: "context planes" for n in ctx["planes"] if n not in plane_sources})
     for n in derived:
         plane_sources.setdefault(n, ", ".join(
             [f"plane layer {L}" for L in sorted(ctx["plane_nets"].get(n, ()))]
+            + [f"split {L}" for L in sorted(split_nets.get(n, ()))]
             + [f"pour {L}" for L in sorted(ctx["pour_layers"].get(n, ()))]))
     pad_ok = set(via_in_pad_ok)
     ends = _pair_ends(pair_end)
@@ -1003,6 +1115,14 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                 _island(groups, (it["net"], L), known[L], i) for i in _pour_pieces_core(known[L], it["core"], it["r"]
                                                                           + (TOUCH_NM if it["kind"] == "pad" else 0))}
                 for L in pours}
+            # SPLITPLANE1: on a split plane layer it reaches, it joins the region holding its centre if that region is
+            # its net's (a pad of another net inside a split is not joined); PlaneConnect style decides later
+            if not smd:
+                raw = it["plane_reach"] if it["plane_reach"] is not None else frozenset(plane_layers)
+                for L in sorted(raw & frozenset(splits)):
+                    k = _split_at(splits[L], _centre(it))
+                    if k is not None and splits[L][k][0] == it["net"]:
+                        it["pour_join"][L] = {f"split{k}"}
             pours = frozenset(L for L, got in it["pour_join"].items() if got)
             it["plane_reach"] = reach | pours
         elif it["net"] in derived and it["kind"] in ("track", "arc"):
@@ -1034,9 +1154,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         judged = not both_pads or pad_pairs or a["net"] == b["net"] or _pad_pair_judged(a, b, pick)
         if shared and judged:
             gap, at = _gap(a, b); n_pairs += 1
-        elif shared and a["net"] and b["net"]:  # pad/pad of two nets: measured for shorts only
+        elif shared and ((a["net"] and b["net"]) or _np_pad(a, b) or _np_pad(b, a)):  # measured for shorts only
             gap, at = _gap(a, b)
-        short = gap is not None and gap <= short_touch and a["net"] and b["net"] and a["net"] != b["net"]
+        short = gap is not None and _units(gap, grid) <= 0 and (
+            (a["net"] and b["net"] and a["net"] != b["net"]) or _np_pad(a, b) or _np_pad(b, a))
         if short and (a.get("boxed") or b.get("boxed")):
             # OFFCHK1-M1: an obstacle box is not the copper (a Multi-Layer box spans every layer's pad and can be far
             # larger: X1.5 shield pad 0.9x2.0 mm, box 2.1x3.2 mm): no ShortCircuit from it, like Clearance (note)
@@ -1044,8 +1165,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         if short:
             r = pick("ShortCircuit", a, b) if pick else None
             if pick is None or (r and r.values.get("ALLOWED", "FALSE").upper() != "TRUE"):
+                # MIXGAPS1B: an overlap under one pull step may be a real gap below the pull's resolution
+                limited = {"grid_limited": True, "grid_nm": grid} if grid > IU_NM and gap > -grid else {}
                 rows.append(_row("ShortCircuit", [a["net"], b["net"]], [a["label"], b["label"]], at, gap, 0,
-                                 **_named(r)))
+                                 **limited, **_named(r)))
         if gap is not None and judged:
             if a["net"] == b["net"] and a["net"]:
                 if gap <= TOUCH_NM:
@@ -1071,7 +1194,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                     r = None
                 need = max(gap_of(a["net"]), gap_of(b["net"])) if pick is None else \
                     r.nm("GAP") if r and "GAP" in r.values else None
-                if need is not None and gap < need:
+                if need is not None and _iu(gap) < _iu(need):
                     rows.append(_row("Clearance", [a["net"], b["net"]], [a["label"], b["label"]], at, gap, need,
                                      **_named(r)))
         ha, hb = _hole(a), _hole(b)
@@ -1116,7 +1239,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     if rule_set is not None:
         rows += _widths(by_net, rule_set, layers, ctx.get("layer_ids") or {})
         rows += _via_necks(allx, rule_set, layers, ctx.get("layer_ids") or {})
-        ant, ant_cov = _via_antennae(by_net, allx, edges, rule_set, planes)
+        ant, ant_cov = _via_antennae(by_net, allx, edges, rule_set, planes, ctx)
         rows += ant
     outline_active = rule_set is not None and bool(rule_set.active("BoardOutlineClearance"))
     if outline_active and ctx["outline"] is not None:
@@ -1183,7 +1306,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         coverage["truncated"] = ctx["truncated"]
         coverage["summary"] += ("; context truncated (" + ", ".join(sorted(ctx["truncated"])) + "): result incomplete, "
                                 "never clean; read every page or narrow the context")
-    return {"rules": rules, "tented": tented, "planes": sorted(planes), "plane_sources": plane_sources, "layers": layers, "stats": stats, "rows": rows,
+    return {"frame": ctx["frame"], "origin": ctx["origin"], "frame_assumed": ctx["frame_assumed"],
+            "rules": rules, "tented": tented, "planes": sorted(planes), "plane_sources": plane_sources, "layers": layers, "stats": stats, "rows": rows,
             "undecided": undecided, "disabled": disabled, "coverage": coverage, "notes": notes,
             "pad_resolution_nm": ctx["pad_resolution_nm"]}
 
@@ -1273,6 +1397,10 @@ def _via_necks(allx, rule_set, layers=(), ids=None):
             depth = rv + t["r"] - d
             if d <= rv or depth < -TOUCH_NM:  # centreline enters the via (an end or a pass) or a gap
                 continue
+            if min(math.dist(q, a), math.dist(q, b)) <= TOUCH_NM:
+                # MIXGAPS1B (CALIB17B live, MixSig4L X: 7 rows, native 0): the track ENDS just outside the via (its end
+                # cap overlaps it): no neck; VIAROWS1 S/T/U/V necks are mid-track side touches (nearest point inside)
+                continue
             edge = max(d - t["r"], 0.0)
             neck = 2 * math.sqrt(max(rv * rv - edge * edge, 0.0)) if depth > 0 else 0.0
             pts = [p["core"][k] for p in parts for k in (1, 2)]
@@ -1291,7 +1419,7 @@ def _via_necks(allx, rule_set, layers=(), ids=None):
     return rows
 
 
-def _via_antennae(by_net, allx, edges, rule_set, planes):
+def _via_antennae(by_net, allx, edges, rule_set, planes, ctx=None):
     """ANTVIA1 (VIAROWS1 S/T/U/V/K live): the NetAntennae rule picked for a via flags it when no own-net track/arc
     ENDS (centreline end) within the via radius + the rule's NETANTENNAETOLERANCE; a side contact, a tangent or no
     contact all flag, a track ending at the via (C1's 3 DanglingVias) does not. CALIB12 live: a pad (PA) or another
@@ -1329,14 +1457,47 @@ def _via_antennae(by_net, allx, edges, rule_set, planes):
             silent.append(v["label"]); continue
         tol_vias += tol > 0
         rows.append(_row("NetAntennae", [v["net"]], [v["label"]], c, None, tol, span=list(v["span"]), **_named(r)))
-    cov = {"vias_flagged": len(rows), "pour_plane_silent": len(silent), "pour_plane_vias": sorted(silent)[:12],
+    via_rows = len(rows)
+    rows += _track_antennae(allx, nb, rule_set, ctx or {})
+    cov = {"vias_flagged": via_rows, "tracks_flagged": len(rows) - via_rows, "pour_plane_silent": len(silent), "pour_plane_vias": sorted(silent)[:12],
            "unresolved": "pour vs plane (CALIB12 PB: a via under both cannot be told apart live)",
            "tolerance_unproven": tol_vias,
-           "summary": f"NetAntennae: vias only ({len(rows)} rows; a via with no own-net track/arc end inside, pads "
-                      f"and vias do not end it); {len(silent)} vias ended by an own-net pour/plane (silent; pour vs "
-                      "plane unresolved); track antennae native only"
+           "summary": f"NetAntennae: {via_rows} via rows (no own-net track/arc end inside; pads and vias do not end "
+                      f"it); {len(silent)} vias ended by an own-net pour/plane (silent; pour vs plane unresolved); "
+                      f"{len(rows) - via_rows} track/arc ends touching no own-net copper"
                       + (f"; {tol_vias} rows under a tolerance > 0 (not live-proven)" if tol_vias else "")}
     return rows, cov
+
+
+def _track_antennae(allx, nb, rule_set, ctx):
+    """MIXGAPS1B (CALIB17B live, MixSig4L X: +3V3 track from a via, far end free in the GND pour clearance): a
+    track/arc END whose copper touches no own-net object (track, arc, via, pad, pour piece) is a NetAntennae row,
+    even when its other end sits on a via. Searched among the item's touching neighbours (TOUCH_NM), so a rule
+    tolerance > 0 is not applied to tracks (counted with the via rows' tolerance note). An own-net pour on the
+    track's layer covering the end ends it (X: 3 GND ends native-silent). MIXGAPS1C (main ruling): only KNOWN pour
+    geometry ends it; a pour whose shapes are unknown never hides a free end (no silent suppression)."""
+    segs: dict[str, list[int]] = {}
+    for k, it in enumerate(allx):
+        if it["kind"] in ("track", "arc") and it["net"] and not it.get("in_polygon"):
+            segs.setdefault(it["label"], []).append(k)
+    rows = []
+    for label, ks in segs.items():
+        first = allx[ks[0]]
+        r = rule_set.pick("NetAntennae", first["o"])
+        if r is None:
+            continue
+        for k, end in ((ks[0], first["core"][1]), (ks[-1], allx[ks[-1]]["core"][2])):
+            cap = ("seg", end, end)
+            net, layer = first["net"], first.get("layer")
+            if layer in (ctx.get("pour_layers") or {}).get(net, ()):
+                shapes = (ctx.get("pour_shapes") or {}).get((net, layer))
+                if shapes is not None and _pour_covers(shapes, end, allx[k]["r"]):
+                    continue
+            if not any(allx[j]["label"] != label and allx[j]["net"] == first["net"]
+                       and _core_dist(cap, allx[j]["core"])[0] - allx[k]["r"] - allx[j]["r"] <= TOUCH_NM
+                       for j in nb.get(k, ())):
+                rows.append(_row("NetAntennae", [first["net"]], [label], end, None, 0, end="free", **_named(r)))
+    return rows
 
 
 def _gap_of_rule(rule):
@@ -1432,6 +1593,7 @@ def _plane_connect(allx, rule_set, planes, plane_layers=frozenset()):
         r = rule_set.pick("PlaneConnect", it["o"])
         if r is None:  # PLANERULE1: no PlaneConnect rule = no plane join (its pour joins stay)
             unruled.append(it["label"])
+            _off_splits(it, plane_layers)
             if it.get("plane_reach") is None:  # no plane layers named: off every plane
                 it["plane_style"] = "NoRule"
             else:
@@ -1439,6 +1601,8 @@ def _plane_connect(allx, rule_set, planes, plane_layers=frozenset()):
             continue
         style = r.values.get("PLANECONNECTSTYLE", "Relief")
         it["plane_style"] = style; styles[style] = styles.get(style, 0) + 1
+        if style == "NoConnect":
+            _off_splits(it, plane_layers)
         mm = lambda k: round(r.nm(k) / NM, 4) if k in r.values else None
         used[r.name] = {"style": style, "conductor_width_mm": mm("RELIEFCONDUCTORWIDTH"),
                         "air_gap_mm": mm("RELIEFAIRGAP"), "expansion_mm": mm("RELIEFEXPANSION"),
@@ -1482,7 +1646,17 @@ def _sliver(a, b, layers, rules, tented):
             blocking = pad is not None and any(x["kind"] == "via" and x["net"] != pad["net"] for x in (a, b))  # H177
             out.append(_row("MinimumSolderMaskSliver", [a["net"], b["net"]], [a["label"], b["label"]], at, g,
                             rules["mask_sliver_nm"], layer=layer, blocking=blocking))
+    if len(out) == 2 and a["kind"] == "via" and b["kind"] == "via":
+        # MIXGAPS1B (CALIB17B live, MixSig4L X: 9 via-via pairs): native names a via-via sliver ONCE per pair,
+        # "MultiLayer vs MultiLayer", not once per mask side; the smaller web is kept (pads stay per side, unproven)
+        out = [dict(min(out, key=lambda row: row["measured_mm"]), layer="Multi-Layer")]
     return out
+
+
+def _off_splits(it, plane_layers):
+    """SPLITPLANE1: a NoConnect / unruled drilled object joins no split region (its pour joins stay)."""
+    if it.get("pour_join"):
+        it["pour_join"] = {L: g for L, g in it["pour_join"].items() if L not in plane_layers}
 
 
 def _join_nodes(it):
@@ -1981,6 +2155,8 @@ def _hint(row):
         return f"move {b} by >= {_up(need - m)} mm from {a} (gap {m:g} < {need:g} mm)"
     if cls == "Width" and row.get("neck") and m is not None and need is not None:
         return f"end {b} inside via {a} (side contact {m:g} < {need:g} mm) or move it clear"
+    if cls == "NetAntennae" and row.get("end") == "free":
+        return f"extend {a} to own-net copper or delete it (free end)"
     if cls == "NetAntennae":
         return f"end a track of {row['nets'][0] if row['nets'] else ''} inside via {a} or delete the via"
     if cls == "Width" and m is not None and need is not None:
@@ -2033,6 +2209,12 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
              "tented": result["tented"], "top": ranked[:top], "truncated": len(ranked) > top}
     if result.get("pad_resolution_nm") is not None:  # PADNM1B: 2.54 = exact IU context (1.1.0), 100 = 4-decimal mm columns
         value["pad_resolution_nm"] = result["pad_resolution_nm"]
+    if result.get("frame"):  # ORIGIN1: at_mm and labels are in this frame (board = as Altium shows them)
+        value["frame"] = result["frame"]
+        if result["frame"] == "board":
+            value["board_origin_mm"] = [round(c / NM, 6) for c in result["origin"]]
+        if result.get("frame_assumed"):
+            value["frame_assumed"] = "a context states no frame: its pads are read in the copper (absolute) frame"
     if result.get("plane_sources"):  # PLANEAUTO1: each plane net and where it came from (board data or --plane-net)
         value["plane_nets"] = result["plane_sources"]
     if result.get("coverage"):
@@ -2111,9 +2293,11 @@ def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int 
     # CLSNATIVE1 precedence: the context's net_classes (routing.context reads them natively) first; a class named in
     # --net-classes replaces that class's members (override); classes only in the context stay.
     classes = net_classes_of(v for v, _ in ctx)  # CLSCTX1: class members the context carries
+    states = net_class_states_of(v for v, _ in ctx)  # NETCLASSEN1: enabled state per class (the file's wins below)
     if classes_path:
         cls_file = _load(classes_path, "net classes")
         extra = net_classes_of([cls_file[0]])
+        states.update(net_class_states_of([cls_file[0]]))
         if not extra:
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "--net-classes: no net class found (pass "
                                    "{\"net_classes\": {CLASS: [NET, ...]}} or a copper pull reply (etch pull))")
@@ -2127,7 +2311,8 @@ def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int 
             raise CopperCheckError("PATH_NOT_FOUND", f"rules: file not found: {Path(rules_path).resolve()}")
         drc = _load(drc_path, "drc options") if drc_path else None
         try:
-            rule_set = drc_rules.load(rules_path, drc[0] if drc else None, classes)
+            rule_set = drc_rules.load(rules_path, drc[0] if drc else None, classes,
+                                      disabled_net_classes={k for k, on in states.items() if on is False})
         except drc_rules.RulesError as exc:
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", str(exc)) from exc
         sources["rules"] = {"path": rules_path, "sha256": hashlib.sha256(Path(rules_path).read_bytes()).hexdigest()}

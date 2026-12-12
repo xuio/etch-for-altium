@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 - `pcb.rules.apply` accepts a rule kind in any case (`Clearance` -> `clearance`, reported in `kind_normalized`) instead of failing with an `UNKNOWN_FIELD` that listed no valid fields; an unknown kind (`rules[].kind`, `batch_check`) refuses `RULE_KIND_UNSUPPORTED` listing the valid kinds, a case-only clash `RULE_KIND_AMBIGUOUS` (RULESKIND1).
+- `etch copper check` reads members pull copper (absolute) in the context's board frame (`board_origin_nm`): on boards with a non-zero origin every pad looked unconnected (CALIB17 S: 1482 false `UnRoutedNet`, now 0 = native). The reply states `frame` and `board_origin_mm` (`frame_assumed` for a context without frame); a board frame without origin is `COPPER_FRAME_UNKNOWN`, two origins `COPPER_FRAME_MISMATCH` (ORIGIN1).
+- Copper check closes the MixSig4L DRC gaps (MIXGAPS1): no-net Multi-Layer pads short the netted SMD pads they overlap; shorts are judged in whole internal units, rows within one pull-grid step carry `grid_limited`/`grid_nm`; a via/via mask sliver is one `Multi-Layer` row; a free track/arc end is a NetAntennae row (`end: "free"`, `tracks_flagged`; only known pour shapes end it); a track whose end cap only overlaps a via is no Width neck.
+
 - `design.show` and `workspace.show_document` now open and focus a Harness wiring diagram (`.WirDoc`) through the native show path (`design.show` target `{"kind": "document"}`, no selection); `.LdrDoc` and other unknown kinds are still refused (SHOWWIR1).
 
 - `etch selftest` catalog parity counts test-flag actions (`test.host.*`, `available-test-only`) as test-only, not live-only; the `loaded_build` stamp fills `built_at` (commit time, deterministic) and `loaded_utc` (from `system.worker.status`) instead of null (OBS2).
@@ -38,6 +41,17 @@ which always share one version number.
   the box), and a pad joins a pour piece by area (a spoke reaching its edge), not only at its centre (PADGEOM1).
 - `etch copper check` with an exact IU context puts pad edges on whole IU (centre +- size // 2, as Altium does) and
   reports a ShortCircuit only for copper closer than half an IU, so a 1 IU pad gap is a Clearance row, not a short.
+- `pcb.drc` takes `enable_kinds` (rule kind names): adds them to the batch DRC rule set for the main pass only,
+  typed and read back, then restores and re-reads the board's own set; nothing is saved. `main_pass` reports
+  `board_batch_rule_kinds`, `enabled_kinds` and `batch_rule_kinds_after` (DRCKINDS1).
+- `pcb.connectivity.apply` `upsert-net-class` takes an optional `enabled` (the class object's own state; plan
+  effect and readback show it; `etch board pull` writes `enabled: false` for a disabled net class), and
+  `pcb.routing.context` reports `net_classes_enabled` {class: bool} beside `net_classes`. `etch copper check` keeps a
+  rule that names a disabled class native only until the native behaviour is measured (NETCLASSEN1).
+- `pcb.connectivity.apply` `upsert-net-class` sets `enabled` last (after the class is added to the board and its
+  members are in) inside BeginModify/EndModify, falling back to the primitive's direct enabled flag; a
+  `CONNECTIVITY_READBACK_MISMATCH` now names the `field`, the `expected` value and the `actual` value read, and for
+  a class state also every enabled-family state, after the save and in memory before it.
 - `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
   cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
   with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or
@@ -265,6 +279,10 @@ which always share one version number.
   (CALIB5 C2: offline 0 before, now 1 island = 3 native connection lines). `UnRoutedNet` rows list the isolated
   group (`island`, up to 8 objects); without shapes (older context, hatched pour) the join is kept and `notes`
   says `pour coverage unknown`.
+- `etch copper check` joins a via or through-hole pad on a split plane to the net of the split region that holds
+  it (SPLITPLANE1, CALIB18 B: a +1V0 via on a +1V0 split of a +3V3 plane was an antenna offline, native joined):
+  `pcb.routing.context` now lists the plane splits (`splits` table: `net`, `layer`, `points` = outline in board
+  mm). The smallest region holding the centre wins; a layer without split rows keeps its whole-layer net.
 - `pcb.query` no longer fails with a bare "Catastrophic failure" on a PCB that was loaded before another PCB was
   opened as a free document: it now shows the target (your tabs stay), requires its view to be current, looks the
   board up fresh by path (`PCB_BOARD_PATH_MISMATCH` if Altium returns another board) and hands the focus back to

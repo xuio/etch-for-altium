@@ -312,6 +312,13 @@ def parse_rul(text: str) -> list[Rule]:
     return rules
 
 
+#: NETCLASSEN1: how an InNetClass scope treats a DISABLED net class (routing.context ``net_classes_enabled``).
+#: Native DRC behaviour is not measured yet (NETCLASSLIVE1 on F3 decides): "undecided" = a rule that names a disabled
+#: class stays native only (no offline guess); "empty" = the class matches no net; "members" = enabled or not, the
+#: class matches its members.
+DISABLED_NET_CLASS_SCOPE = "undecided"
+
+
 @dataclass
 class RuleSet:
     rules: list[Rule]
@@ -320,8 +327,11 @@ class RuleSet:
     native_only: list[dict[str, str]] = field(default_factory=list)
     batch_off: list[str] = field(default_factory=list)
     disabled: list[str] = field(default_factory=list)
+    disabled_net_classes: set[str] = field(default_factory=set)  # NETCLASSEN1: classes whose enabled state is false
 
     def __post_init__(self) -> None:
+        if DISABLED_NET_CLASS_SCOPE == "empty":
+            self.net_classes = {k: ([] if k in self.disabled_net_classes else v) for k, v in self.net_classes.items()}
         for r in self.rules:
             if not r.enabled:
                 self.disabled.append(r.name); continue
@@ -342,9 +352,14 @@ class RuleSet:
                 r.partial = (parse_scope(r.scope1_text, True, region), parse_scope(r.scope2_text, True, region))
                 self._native(r, str(exc)); continue
             missing = sorted((_classes(r.scope1) | _classes(r.scope2)) - set(self.net_classes))
+            off = sorted((_classes(r.scope1) | _classes(r.scope2)) & self.disabled_net_classes) \
+                if DISABLED_NET_CLASS_SCOPE == "undecided" else []
             if missing:
                 r.partial = (_unknown_classes(r.scope1, set(missing)), _unknown_classes(r.scope2, set(missing)))
                 self._native(r, f"net class {missing[0]!r} not in the context")
+            elif off:
+                r.partial = (_unknown_classes(r.scope1, set(off)), _unknown_classes(r.scope2, set(off)))
+                self._native(r, f"net class {off[0]!r} is disabled: native InNetClass behaviour undecided")
         self.rules.sort(key=lambda r: (r.kind, r.priority))
 
     def _native(self, rule: Rule, reason: str) -> None:
@@ -415,10 +430,12 @@ class RuleSet:
         return value
 
 
-def load(path: str, drc_options: Any = None, net_classes: dict[str, list[str]] | None = None) -> RuleSet:
+def load(path: str, drc_options: Any = None, net_classes: dict[str, list[str]] | None = None,
+         disabled_net_classes: Iterable[str] | None = None) -> RuleSet:
     """A .RUL file (+ optionally a pcb.drc reply whose options_census.batch_rule_kinds says which kinds the native
     batch DRC runs) -> RuleSet. ``net_classes`` (class -> member nets, CLSCTX1): InNetClass scopes of those classes
-    are judged offline; a class missing from it stays native only."""
+    are judged offline; a class missing from it stays native only. ``disabled_net_classes`` (NETCLASSEN1): classes
+    whose enabled state is false, handled per DISABLED_NET_CLASS_SCOPE."""
     try:
         text = Path(path).read_bytes().decode("latin-1")
     except OSError as exc:
@@ -429,7 +446,7 @@ def load(path: str, drc_options: Any = None, net_classes: dict[str, list[str]] |
         if "batch_rule_kinds" not in census:
             raise RulesError("drc options file has no options_census.batch_rule_kinds (pass a pcb.drc reply)")
         batch = {int(k) for k in census["batch_rule_kinds"]}
-    return RuleSet(parse_rul(text), batch, dict(net_classes or {}))
+    return RuleSet(parse_rul(text), batch, dict(net_classes or {}), disabled_net_classes=set(disabled_net_classes or ()))
 
 
 def defaults_coverage(classes: Iterable[str]) -> dict[str, Any]:

@@ -69,7 +69,7 @@ internal static class PcbActions
     {
         using var profSpan = Prof.Span("pcb.drc");
         JobProgress.Phase("Running design rule check");
-        JsonFields.Only(parameters, "pcb.drc params", "path", "report_path", "collision_check", "collision_max_violations", "collision_rule_policy");
+        JsonFields.Only(parameters, "pcb.drc params", "path", "report_path", "collision_check", "collision_max_violations", "collision_rule_policy", "enable_kinds");
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("path", out var pathValue) || pathValue.ValueKind != JsonValueKind.String)
             throw new ApiException(400, "PATH_REQUIRED", "pcb.drc requires string params.path.");
         // C3 §3a: a dedicated kind-24 (Component Clearance) pass by default, so the board's batch
@@ -81,6 +81,10 @@ internal static class PcbActions
         var collisionRulePolicy = JsonFields.String(parameters, "collision_rule_policy") ?? "as-authored";
         if (!PcbCollisionActions.RulePolicies.Contains(collisionRulePolicy))
             throw new ApiException(400, "DRC_COLLISION_RULE_POLICY_UNSUPPORTED", "collision_rule_policy must be as-authored or enforce-body.", new { collision_rule_policy = collisionRulePolicy });
+        // enable_kinds: rule kinds (names as in pcb.rules.apply) added to the batch rule set for the main pass only
+        // (typed IPCB_DesignRuleCheckerOptions.SetState_RuleSetToCheck, read back), then the board's own set is restored
+        // and read back. Nothing is saved; a persistent change is pcb.rules.apply batch_check.
+        var enableKindNames = ParseEnableKinds(parameters);
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(pathValue.GetString() ?? "");
         if (!File.Exists(path))
@@ -128,6 +132,8 @@ internal static class PcbActions
         // and clears its own markers, so the main pass below runs on the board's own options and
         // its transient violations are the ones left for design.show.
         var census = PcbCollisionActions.Census(PcbCollisionActions.Options(board));
+        var enableAdded = enableKindNames.Select(name => (int)PcbRuleActions.Kinds[name]).Distinct().Except(census.batch_rule_kinds).Order().ToArray();
+        var mainKinds = census.batch_rule_kinds.Concat(enableAdded).Order().ToArray();
         var liftedMax = mainMaxViolations is { } wantedMax && wantedMax > census.max_violations ? wantedMax : (int?)null;
         var effectiveMax = liftedMax ?? census.max_violations;
         var format = Path.GetExtension(report).Equals(".txt", StringComparison.OrdinalIgnoreCase) ? AltiumEnum.Value<PCB.TDRCReportFileFormat>("eDRC_Text") : AltiumEnum.Value<PCB.TDRCReportFileFormat>("eDRC_HTML");
@@ -173,6 +179,7 @@ internal static class PcbActions
                 document.SetModified(false);
             nativeHashAfter = HashFile(path);
         }
+        var batchKindsAfter = PcbCollisionActions.Census(PcbCollisionActions.Options(board)).batch_rule_kinds;
         if (nativeHashAfter != nativeHashBefore)
             throw new ApiException(500, "DRC_MUTATED_NATIVE_FILE", "Native DRC changed the PcbDoc bytes.", new
             {
@@ -189,7 +196,11 @@ internal static class PcbActions
             native_pass_result = passed,
             main_pass = new
             {
-                checked_kinds = census.batch_rule_kinds,
+                checked_kinds = mainKinds,
+                board_batch_rule_kinds = census.batch_rule_kinds,
+                enabled_kinds = enableAdded,
+                enabled_kind_names = enableKindNames,
+                batch_rule_kinds_after = batchKindsAfter,
                 component_clearance_in_batch = census.batch_rule_kinds.Contains((int)AltiumEnum.Value<PCB.TRuleKind>("eRule_ComponentClearance")),
                 max_violations = effectiveMax,
                 board_max_violations = census.max_violations,
@@ -229,25 +240,31 @@ internal static class PcbActions
         (bool Passed, PCB.IPCB_Primitive[] Violations) RunMainPass()
         {
             bool mainPassed;
-            var options = liftedMax is null ? null : PcbCollisionActions.Options(board);
+            var options = liftedMax is null && enableAdded.Length == 0 ? null : PcbCollisionActions.Options(board);
             try
             {
-                if (options is not null)
-                    SetMaxViolations(options, liftedMax!.Value, "DRC_MAX_VIOLATIONS_NOT_ADOPTED");
+                if (liftedMax is not null)
+                    SetMaxViolations(options!, liftedMax.Value, "DRC_MAX_VIOLATIONS_NOT_ADOPTED");
+                if (enableAdded.Length > 0)
+                    SetBatchRuleKinds(options!, mainKinds, "DRC_ENABLE_KINDS_NOT_ADOPTED");
                 using (Prof.Span("drc.main"))
                     mainPassed = PCB.IPCB_BoardHelper.RunBatchDesignRuleCheck(board, report, format, false, false);
             }
             catch
             {
-                if (options is not null)
-                    try { SetMaxViolations(options, census.max_violations, null); } catch (ApiException) { }
+                if (liftedMax is not null)
+                    try { SetMaxViolations(options!, census.max_violations, null); } catch (ApiException) { }
+                if (enableAdded.Length > 0)
+                    try { SetBatchRuleKinds(options!, census.batch_rule_kinds, null); } catch (ApiException) { }
                 if (!initiallyModified)
                     document.SetModified(false);
                 throw;
             }
             // The board keeps its own limit: restored and read back before anything else reads the board.
-            if (options is not null)
-                SetMaxViolations(options, census.max_violations, "DRC_MAX_VIOLATIONS_NOT_RESTORED");
+            if (liftedMax is not null)
+                SetMaxViolations(options!, census.max_violations, "DRC_MAX_VIOLATIONS_NOT_RESTORED");
+            if (enableAdded.Length > 0)
+                SetBatchRuleKinds(options!, census.batch_rule_kinds, "DRC_ENABLE_KINDS_NOT_RESTORED");
             if (!File.Exists(report))
                 throw new ApiException(422, "DRC_EXECUTION_FAILED", "Native batch DRC did not produce its report.", new
                 {
@@ -271,6 +288,52 @@ internal static class PcbActions
         var adopted = options.GetState_MaxViolationCount();
         if (adopted != count && code is not null)
             throw new ApiException(422, code, "The DRC violation limit did not read back as set.", new { requested = count, adopted });
+    }
+
+    /// <summary>pcb.drc enable_kinds: an array of rule kind names from PcbRuleActions.Kinds (case-insensitive, returned
+    /// in their canonical spelling). Component Clearance is refused: the collision pass already checks it.</summary>
+    private static string[] ParseEnableKinds(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("enable_kinds", out var values) || values.ValueKind == JsonValueKind.Null)
+            return [];
+        if (values.ValueKind != JsonValueKind.Array || values.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.String))
+            throw new ApiException(400, "DRC_ENABLE_KINDS_INVALID", "enable_kinds must be an array of rule kind names.");
+        var names = new List<string>();
+        foreach (var value in values.EnumerateArray())
+        {
+            var name = value.GetString() ?? "";
+            var canonical = PcbRuleActions.Kinds.Keys.FirstOrDefault(key => key.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (canonical is null)
+                throw new ApiException(400, "RULE_KIND_UNSUPPORTED", "enable_kinds names an unknown rule kind.", new
+                {
+                    kind = name,
+                    valid_values = PcbRuleActions.Kinds.Keys.Order(StringComparer.Ordinal).ToArray()
+                });
+            if (canonical == "component-clearance")
+                throw new ApiException(400, "DRC_ENABLE_KIND_COLLISION_PASS", "component-clearance is checked by the collision pass (collision_check); it cannot be enabled through enable_kinds.", new { kind = name });
+            if (!names.Contains(canonical))
+                names.Add(canonical);
+        }
+        return names.ToArray();
+    }
+
+    /// <summary>Sets the board's batch DRC rule set (typed option inside PreProcess/PostProcess, the set built from enums
+    /// and passed by ref as in PcbCollisionActions.Restore) and reads it back; a readback other than
+    /// <paramref name="kinds"/> throws <paramref name="code"/> (null: best effort, no throw).</summary>
+    private static void SetBatchRuleKinds(RT_PCB.IPCB_DesignRuleCheckerOptions options, int[] kinds, string? code)
+    {
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
+        var wanted = kinds.Distinct().Order().ToArray();
+        server.PreProcess();
+        try
+        {
+            var set = new RT_PCB.TRuleSet(wanted.Select(kind => (RT_PCB.TRuleKind)kind).ToArray());
+            options.SetState_RuleSetToCheck(ref set);
+        }
+        finally { server.PostProcess(); }
+        var adopted = PcbCollisionActions.Census(options).batch_rule_kinds;
+        if (!adopted.SequenceEqual(wanted) && code is not null)
+            throw new ApiException(422, code, "The batch DRC rule set did not read back as set.", new { requested = wanted, adopted });
     }
 
     private static object ViolationDetails(PCB.IPCB_Primitive violation)

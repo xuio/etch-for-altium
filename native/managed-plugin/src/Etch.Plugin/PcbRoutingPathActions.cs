@@ -135,6 +135,18 @@ internal static partial class PcbRoutingPathActions
             // POURJOIN1: shapes = the poured region pieces (rings in board mm, hole flag): the offline check joins a pour-net
             // via/TH pad to a pour only where a piece covers it; [] = no region piece (hatched or unpoured), null = a contour not read: coverage unknown.
             result["pours"] = Table(["net", "layer", "pieces", "shapes"], poured);
+            // SPLITPLANE1 (CALIB18B): every split-plane region (IPCB_SplitPlane) with its net, plane layer and outline
+            // vertices (board mm). With split lines Altium derives one region per area, the layer-net remainder too; the
+            // offline check joins a drilled object to the net of the smallest region containing its centre. A plane
+            // layer with no row here keeps its whole-layer net (layers.net).
+            var splitId = (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject");
+            var splits = objects.Where(p => p.Internal_GetState_ObjectID() == splitId)
+                .Select(p => AltiumCast.Pcb<PCB.IPCB_SplitPlane>(p, "eSplitPlaneObject")).OfType<PCB.IPCB_SplitPlane>()
+                .Select(s => new object?[] { RoomActions.NetName(s), RoomActions.LayerName(board, s), new JsonArray(Enumerable.Range(0, s.GetState_PointCount())
+                    .Select(i => { var seg = PCB.IPCB_SplitPlaneHelper.GetState_Segments(s, i); return (JsonNode)new JsonArray(R(NativeUnits.CoordToNanometers(seg.Vx) - origin[0]), R(NativeUnits.CoordToNanometers(seg.Vy) - origin[1])); }).ToArray()) })
+                .Where(r => r[1] is not null)
+                .OrderBy(r => (string)r[1]!, StringComparer.Ordinal).ThenBy(r => r[0] as string ?? "", StringComparer.Ordinal).ToArray();
+            result["splits"] = Table(["net", "layer", "points"], splits);
         }
         if (include.Contains("connections"))
             result["connections"] = Table(["net", "from", "x1", "y1", "to", "x2", "y2", "length"], connections.Take(maxRows), connections.Count);
@@ -169,7 +181,10 @@ internal static partial class PcbRoutingPathActions
         if (include.Contains("rules"))
             result["rules"] = Rules(server, board, nets, selected, layers.Where(l => !l.Plane).ToArray());
         if (include.Contains("net_classes"))
-            result["net_classes"] = NetClasses(objects);
+        {
+            result["net_classes"] = NetClasses(objects, out var classEnabled);
+            result["net_classes_enabled"] = classEnabled;   // NETCLASSEN1: class -> its enabled state (net_classes keeps its shape)
+        }
         if (include.Contains("obstacles"))
         {
             var box = obstacleBox;
@@ -721,10 +736,14 @@ internal static partial class PcbRoutingPathActions
     /// (IPCB_ObjectClass of eClassMemberKind_Net, IPCB_ObjectClass2.GetState_MembersCount/GetState_MemberName). Altium's
     /// built-in "All Nets" superclass (GetState_SuperClass) is skipped; classes Altium made from schematic directives stay.
     /// The whole board, not the selection: a rule may name a class whose members lie outside the routed area.</summary>
-    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects)
+    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects) => NetClasses(objects, out _);
+
+    /// <summary>NETCLASSEN1: also each listed class's enabled state (IPCB_ObjectClass GetState_Enabled; null if unreadable).</summary>
+    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects, out JsonObject enabled)
     {
         var netKind = (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net");
         var block = new JsonObject();
+        enabled = new JsonObject();
         var classes = objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>()
             .Where(c => (int)PCB.IPCB_ObjectClassHelper.GetState_MemberKind(c) == netKind && !c.GetState_SuperClass())
             .OrderBy(c => c.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase);
@@ -737,6 +756,10 @@ internal static partial class PcbRoutingPathActions
             var members = Enumerable.Range(0, count).Select(c.GetState_MemberName).Where(m => !string.IsNullOrEmpty(m))
                 .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(m => m, StringComparer.OrdinalIgnoreCase);
             block[name] = new JsonArray(members.Select(m => (JsonNode?)JsonValue.Create(m)).ToArray());
+            bool? on;
+            try { on = c.GetState_Enabled(); }
+            catch (System.Runtime.InteropServices.COMException) { on = null; }
+            enabled[name] = on is bool value ? JsonValue.Create(value) : null;
         }
         return block;
     }
