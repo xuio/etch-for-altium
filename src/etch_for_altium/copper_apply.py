@@ -95,6 +95,8 @@ def write_ops(plan: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str
             delta = op["revert"]
         elif op["op"] == "drift" and op.get("resolution") == "adopt":
             adopted.append({"address": op["address"], "members_hash": op["desired_update"]["members_hash"]}); continue
+        elif op["op"] == "blocked":
+            continue  # R2: a refused route keeps the net's copper and its last-applied state
         else:
             raise CopperApplyError("PLAN_OP_UNSUPPORTED", f"{op.get('address')}: op {op.get('op')} cannot be applied")
         if delta["add_members"] or delta["remove_members"]:
@@ -110,10 +112,34 @@ def _grid(*indexes: dict[str, dict[str, Any]]) -> int:
     return grids.pop() if grids else copper_ir.DEFAULT_GRID_NM
 
 
-def _pull(bridge: Bridge, path: str, bundle: str, scope: list[str], grid: int) -> tuple[dict[str, dict[str, Any]], str]:
+def _pull(bridge: Bridge, path: str, bundle: str, scope: list[str], grid: int,
+          placements: list[Any] | None = None) -> tuple[dict[str, dict[str, Any]], str]:
+    """Scoped pull -> (indexed copper, native sha). ``placements`` (MOVEPADS3), when given, receives the host's
+    ``copper_components`` rows (absent on an older host: left empty)."""
     value = bridge.call("design.pcb.pull", {"path": path, "output_directory": bundle, "select": scope})
     reply = copper_ir.pull_reply(value, scope, members=True, grid_nm=grid)
+    if placements is not None and isinstance(reply["copper"].get("components"), list):
+        placements.extend(reply["copper"]["components"])
     return copper_ir._index(reply["copper"]), str(value.get("native_sha256", "")).removeprefix("sha256:")
+
+
+def state_components(placements: list[Any], state: dict[str, dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """MOVEPADS3 (H255): the copper state's ``components`` section: the pulled placement rows of the parts that own a
+    pad on a managed net (a net in the new state), sorted by part. None when the pull carried no rows (older host):
+    the state then has no section and plan-copper reports source none, as before."""
+    if not placements:
+        return None
+    nets = {str(r.get("net")) for r in state.values() if isinstance(r, dict) and r.get("net")}
+    rows = [row for row in placements if isinstance(row, dict) and isinstance(row.get("part"), str)
+            and any(isinstance(p, dict) and p.get("net") in nets for p in row.get("pads") or [])]
+    return sorted(rows, key=lambda row: row["part"])
+
+
+def prior_components(last_applied: Any) -> list[dict[str, Any]] | None:
+    """MOVEPADS6 (review LOW-2): the prior state's ``components`` rows, carried forward when this apply pulled no
+    placements (empty scope), so the next plan can still derive moved parts. None when the prior had no section."""
+    rows = copper_ir._placements(last_applied) if last_applied is not None else None
+    return None if rows is None else [rows[part] for part in sorted(rows)]
 
 
 def member_diff(want: list[dict[str, Any]], got: list[dict[str, Any]], limit: int = DIFF_LIMIT) -> dict[str, Any]:
@@ -167,8 +193,8 @@ def member_id(address: str, member: dict[str, Any]) -> str:
 
 def accepted_list(desired: Any) -> list[dict[str, Any]]:
     """The IR's accepted-violations list (``accepted_drc`` beside ``resources`` in the desired bundle). Each entry:
-    ``rule`` + ``reason`` + one of ``address`` (net address or member id) / ``object`` (descriptor substring, or
-    ``"*"`` for every row of the rule)."""
+    ``rule`` + ``reason`` + one of ``address`` (net address or member id) / ``object`` (exact component, whole
+    descriptor token or full descriptor, or ``"*"`` for every row of the rule; see accepted_object_matches)."""
     rows = desired.get("accepted_drc", []) if isinstance(desired, dict) else []
     if not isinstance(rows, list):
         raise CopperApplyError("COPPER_ACCEPTED_INVALID", "accepted_drc must be a list")
@@ -263,10 +289,17 @@ def map_drc_row(row: dict[str, Any], written: list[tuple[str, dict[str, Any], st
 
 def accepted_object_matches(obj: str, descriptor: str | None, components: list[str]) -> bool:
     """The object half of an accepted {rule, object} entry (COPPER-MAP2 B26; the native twin is
-    RouteApplyGuard.AcceptedObjectMatches, same rule): ``*`` matches every row; else the row's primitives name that
-    component (the primitive is the component or is owned by it), else the descriptor text contains it. A room row
-    ("Room Definition Between Component on TopLayer ...") names its component only in the primitive."""
-    return obj == "*" or obj in components or obj in str(descriptor or "")
+    RouteApplyGuard.AcceptedObjectMatches, same rule): ``*`` matches every row; the whole descriptor (the full
+    violation key) matches its row; else a row whose primitives name components matches only an exact component
+    (the primitive is the component or is owned by it: ``R1`` never matches ``R10``); a row without component
+    primitives matches the object as a whole descriptor token (``R1`` in "Pad R1-1", not in "Pad R10-1"). A room row
+    ("Room Definition Between Component on TopLayer ...") names its component only in the primitive. (BATCHA R3)"""
+    text = str(descriptor or "")
+    if obj == "*" or obj == text:
+        return True
+    if components:
+        return obj in components
+    return bool(obj) and re.search(r"(?<![A-Za-z0-9_])" + re.escape(obj) + r"(?![A-Za-z0-9_])", text) is not None
 
 
 def _row_components(native_row: dict[str, Any]) -> list[str]:
@@ -283,7 +316,7 @@ def _accepts(entry: dict[str, Any], row: dict[str, Any], components: list[str] =
 
 def accepted_wire(accepted: list[dict[str, Any]]) -> list[dict[str, str]]:
     """The object entries sent to the native write (``drc_accepted``): it counts the rows of the after-write DRC each
-    matches (rule, then ``*``, a row primitive of that component or a descriptor substring), so an entry for a row the board already had is not reported stale.
+    matches (rule, then ``*``, the full descriptor, an exact row component or a whole descriptor token), so an entry for a row the board already had is not reported stale.
     Address entries name IR members and match new rows only."""
     return [{"rule": e["rule"], "object": e["object"]} for e in accepted if e.get("object")]
 
@@ -363,13 +396,20 @@ def drc_report(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]], ac
                for rule, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
     added = int(native_drc.get("added_count", len(rows)))
     complete = not native_drc.get("capped") and len(rows) >= added
+    # R5: the absolute unrouted count survives a 52 -> 52 delta; `status` stays the delta verdict unless unrouted > 0.
+    # `clean` follows `status`: a native reply without unrouted_total (an older worker) reports unrouted None and
+    # status/clean from the delta alone, so a caller looping until clean always stops.
+    total = native_drc.get("unrouted_total")
+    total = [int(v) for v in total] if isinstance(total, (list, tuple)) and len(total) == 2 else None
+    unrouted = total[1] if total else None
+    status = "new_violations" if added else "unrouted" if unrouted else "clean"
     return {"mode": mode, "before": native_drc.get("before"), "after": native_drc.get("after"), "added_count": added,
             "by_rule": by_rule, "unaccepted_count": len(unaccepted) + (added - len(rows)),
             "blocking_count": sum(1 for r in unaccepted if r["blocks"]) + (added - len(rows)), "complete": complete,
             "capped": bool(native_drc.get("capped")),
             "accepted": [{**entry, "matched": n, "present": p} for entry, n, p in zip(accepted, matched, present)],
             "accepted_unmatched": [entry for entry, n, p in zip(accepted, matched, present) if n == 0 and not p],
-            "status": "clean" if added == 0 else "new_violations"}
+            "unrouted_total": total, "unrouted": unrouted, "clean": status == "clean", "status": status}
 
 
 def drc_blame(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]],
@@ -465,6 +505,9 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
         raise CopperApplyError("PLAN_STALE", "the desired bundle changed after planning")
     if _inputs_hash(last) != plan["inputs"]["last_applied"]:
         raise CopperApplyError("PLAN_STALE", "the last-applied state changed after planning")
+    if copper_ir.accepted_hash(desired) != plan["inputs"].get("accepted_drc"):
+        raise CopperApplyError("PLAN_STALE", "the accepted_drc waiver set changed after planning; re-plan and review it",
+                               {"reason": "accepted_drc_changed"})
     nets, adopted = write_ops(plan)
     # Every net the write touches is re-pulled, also from a plan written before actual_scope listed added nets (B16).
     scope = sorted(set(plan["actual_scope"]) | {row["address"] for row in nets})
@@ -478,7 +521,8 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
         # Host allowed-path + candidate rule first (403 COPPER_APPLY_CANDIDATE_ONLY): the re-pull below opens the
         # document and writes a bundle beside it, so a refused board must stop before it.
         bridge.call(NATIVE_ACTION, {"path": path, "preflight": True})
-    fresh, sha = _pull(bridge, path, bundle, scope, grid) if scope else ({}, "")
+    placements: list[Any] = []  # MOVEPADS3: placements from the pre-write pull (a copper write moves no part)
+    fresh, sha = _pull(bridge, path, bundle, scope, grid, placements) if scope else ({}, "")
     if _inputs_hash(fresh) != plan["inputs"]["actual"]:
         raise CopperApplyError("PLAN_STALE", "Altium copper changed since planning; pull and re-plan",
                                {"expected": plan["inputs"]["actual"], "actual": _inputs_hash(fresh)})
@@ -585,7 +629,9 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
     }
     if state_path:
         _write_json(Path(state_path), {"schema": STATE_SCHEMA, "version": copper_ir.VERSION, "scope": copper_ir.SCOPE,
-                                       "plan_hash": plan_hash, "resources": [state[k] for k in sorted(state)]})
+                                       "plan_hash": plan_hash, "resources": [state[k] for k in sorted(state)],
+                                       **({"components": comps} if (comps := state_components(placements, state)
+                                                                       if placements else prior_components(last_applied)) is not None else {})})
         receipt["state_path"] = state_path
     from . import copper_checkpoint
     receipt["checkpoint"] = copper_checkpoint.record(receipt, state_path, keep=checkpoint_keep)

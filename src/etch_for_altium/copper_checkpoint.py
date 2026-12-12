@@ -60,6 +60,8 @@ def clean_reason(receipt: dict[str, Any]) -> str | None:
     if receipt.get("status") not in ("applied", "partial", "ir-only"):
         return "status"
     report = receipt.get("drc")
+    if not isinstance(report, dict) and receipt.get("status") != "ir-only":
+        return "no_drc"  # R5: a board write without a DRC report is not a verified checkpoint (ir-only writes no board)
     if isinstance(report, dict) and (not report.get("complete", True) or report.get("blocking_count", 0) > 0):
         return "blocking_drc"
     if not receipt.get("output_sha256"):

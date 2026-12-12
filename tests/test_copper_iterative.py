@@ -55,6 +55,8 @@ def drc_setup(tmp_path, desired_board=DESIRED, **kw):
 
 
 def run(bridge, desired, last, p, tmp_path, **kw):
+    if copper_ir.accepted_hash(desired) != p["inputs"].get("accepted_drc"):
+        p = plan(desired, last, last)       # BATCHA R3: the waiver set is reviewed with the plan (actual == last here)
     return copper_apply.apply(bridge, PATH, p, p["plan_hash"], desired, last_applied=last,
                               state_path=str(tmp_path / "state.json"), work_dir=str(tmp_path / "work"), **kw)
 

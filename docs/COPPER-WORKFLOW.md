@@ -16,8 +16,13 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
    resolve against the working directory; a missing or malformed input is `COPPER_INPUT_NOT_FOUND` /
    `COPPER_INPUT_INVALID`.
 2. Plan: `etch plan-copper --desired D.json --actual A.json --prior-state L.json --output P.json` (MCP
-   `etch_plan_copper`). The plan lists per net `add`, `update`, `remove` or `drift`; it is applicable only when every
-   drift has a resolution (`adopt` or `revert`). A desired file with a track lying inside a longer track of the
+   `etch_plan_copper`). The plan lists per net `add`, `update`, `remove`, `drift` or `blocked`; it is applicable only
+   when every drift has a resolution (`adopt` or `revert`). `blocked` (`reason: route_refused`, `codes`, counted under
+   `blocked`) marks a net whose route the desired route compile refused (its `refused` rows, e.g.
+   `ROUTE_VERIFY_SHORT`): apply writes nothing for that net and its state keeps the last applied copper. Refusal is
+   per path, but one refused path blocks the whole net, so the net's other (kept) paths are not written either; fix
+   the refused path and compile again. A `--resolve` for a blocked address is ignored. Pass the compile reply as
+   written (with its `refused` key). A desired file with a track lying inside a longer track of the
    same net, layer and width is refused with `COPPER_TRACK_CONTAINED` (Altium keeps only one of the two, so the
    readback could never match); the message names both member ids: delete the inner one and plan again.
 3. Apply: `etch apply-copper <board> --plan P.json --plan-hash <hash> --desired D.json --state L.json` (MCP
@@ -27,7 +32,11 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
    unshelved pour whose bounding box overlaps a removed or created track, arc or via on the pour's layer (a via
    counts on every layer); the reply and the receipt list them in `repoured` (`[{name, net, layer}]`, `[]` when
    none), so the DRC delta judges the repoured board, not stale pour copper.
-4. Read `drc` in the reply. `status: clean` ends the loop. `status: new_violations` lists the new rows per rule.
+4. Read `drc` in the reply. `clean: true` (no new rows and `unrouted` 0) ends the loop. `status: new_violations` lists
+   the new rows per rule; `status: unrouted` means no new rows but `unrouted_total` `[before, after]` is still above 0
+   (the absolute count, also when the delta is 52 -> 52). `unrouted_total` is board-wide, so while you route net by
+   net `status: unrouted` is expected until the board is complete. `clean` always equals `status == "clean"`; an older
+   worker without `unrouted_total` reports `unrouted: null` and the delta alone decides.
 5. Fix the IR members the rows name (or accept the rows, below) and go back to 1. The next plan contains only the
    members you changed; an apply of an empty plan writes nothing.
 
@@ -120,8 +129,12 @@ row classes above; a cross-net mask sliver row does until accepted):
 ```
 
 Each entry needs `rule`, `reason` and either `address` (a net address or a member id) or `object` (`"*"` for every row of the rule;
-else a component designator the row's objects are or belong to, so `X1` matches the room row "Room Definition Between
-Component on TopLayer ..."; else a substring of the row's descriptor; native count and host match share this rule); otherwise `COPPER_ACCEPTED_INVALID`. Accepted rows
+else the row's full descriptor; else, on a row whose objects are or belong to components, an exact designator of one
+of them, so `X1` matches the room row "Room Definition Between Component on TopLayer ..." and `R1` never matches a row
+of `R10`; on a row without component objects, a whole token of the descriptor (`R1` in "Pad R1-1", not in
+"Pad R10-1"); a partial descriptor such as `Pad R1-1` or a net name no longer matches a component row; native count
+and host match share this rule); otherwise `COPPER_ACCEPTED_INVALID`. The waiver set is part of the plan hash: adding,
+removing or editing `accepted_drc` means re-plan (apply refuses with `PLAN_STALE`, reason `accepted_drc_changed`). Accepted rows
 are counted per rule in both modes. Each entry in `drc.accepted` reports `matched` (new rows it accepts) and
 `present` (rows of the after-write DRC it matches, including rows the board already had; `null` for address entries,
 which match new rows only). `drc.accepted_unmatched` lists entries with no new and no present row: those are stale
@@ -145,8 +158,8 @@ difference, or restore the later receipt first. A receipt without a backup is `C
 
 ## Checkpoints and rollback (H182)
 
-With `--state`, every clean copper step (an apply or partial apply that lands with no blocking DRC row and a complete
-DRC delta) keeps a checkpoint beside the state file in `<state>.checkpoints/`: the board sha256, a byte copy of the
+With `--state`, every clean copper step (an apply or partial apply that lands with a DRC report, no blocking DRC row and
+a complete DRC delta; a board write without a DRC report is `no_drc`, never a checkpoint) keeps a checkpoint beside the state file in `<state>.checkpoints/`: the board sha256, a byte copy of the
 state file with its sha256, the step, the plan hash and the time. The last 10 are kept (`--checkpoint-keep N`, MCP
 `checkpoint_keep`; 0 keeps none). The apply reply carries `checkpoint`: `{status: "written", id, board_sha256,
 state_sha256, ...}` or `{status: "skipped", reason}` (`blocking_drc`, `no_state`, `disabled`). Nothing goes into
@@ -181,6 +194,26 @@ When the agent is stuck, the user may open the board and move, add or delete cop
 needed: the next pull + plan shows each hand-edited net as `drift` (`out-of-band`) with exactly the hand-made delta.
 Resolve it with `adopt` (the IR takes the hand edit; the apply then changes only the IR and state) or `revert`
 (Altium returns to the IR), then apply as usual.
+
+After a place (H255), the board wins on the pad nets of a moved part: plan-copper adopts what the board has.
+It never writes the IR's old copper back to the board. When desired is unchanged on such a net since the last
+apply, the drift plans as a `drift` with `resolution: adopt` and `board_wins: true` (IR-only: the state takes the
+board's copper, no board write; the pads in `adopted_pad_nets`) with no `--resolve`. When desired changed that
+net too, both sides changed: the drift stays a conflict that needs `--resolve` and names the moved pads in
+`board_wins_candidate`, so hand edits elsewhere on GND or a supply are never reverted silently. Only the pad net
+membership of the moved parts follows the board. A part that is in the pull but not in the prior state was placed:
+it is listed in `moved_pads.added_parts` and its pads count like a move's; parts gone from the board are listed in
+`removed_parts`. A placement field missing on either side is unknown (not a move); rotation compares modulo 360
+degrees. When a moved pad changes net, the net it left also drifts and needs `--resolve` (only the new net is
+adopted). An apply whose pull carried no placements keeps the prior state's `components`. plan-copper
+finds the moved parts itself when the pull and the prior state carry `components` (`{part, at_nm, rotation_udeg, side,
+pads: [{pad, net}]}`; `moved_pads.source: derived`); without them `moved_pads.source` is `none` and names the missing
+input. The scoped pull reply carries them as `copper_components` (every part with a pad on a pulled net) and
+`apply-copper` writes them into the state file as `components`, so the next plan after a place has both sides.
+Pad names arrive lower-cased (they travel inside net endpoint addresses), so the pad match ignores case; a pad
+name that contains `~` cannot be recovered exactly and needs `--moved-pads`.
+`--moved-pads FILE` (rows `{part, pad, net}`) overrides the derivation. A desired `pad_nets` row that names
+another net for a moved pad keeps the conflict (`pad_net_disagreement`).
 
 ## Copper check
 
