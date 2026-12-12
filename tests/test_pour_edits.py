@@ -245,7 +245,10 @@ def _after_apply_both(tmp: Path, state: dict, plan: dict, after, desired, before
                               "--desired-manifest", desired / "manifest.json", "--desired-objects", desired,
                               "--before-manifest", before / "manifest.json", "--before-objects", before, "--output", out)
     csharp = project_state.validate(json.loads(out.read_text()))
-    assert csharp == python
+    # The C# twin writes the state file, which carries content_hash (AUTH2C); it must be the hash of its own body,
+    # and the canonical bytes (hash included) must match the Python after_apply's.
+    assert csharp["content_hash"] == project_state.state_hash(csharp)
+    assert out.read_text() == project_state.canonical(python)
     return python
 
 
