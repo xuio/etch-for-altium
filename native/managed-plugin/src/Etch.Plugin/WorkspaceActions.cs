@@ -353,9 +353,19 @@ internal static class WorkspaceActions
     /// proves the discard (<paramref name="reopenModified"/> false); a modified one gets the force_modified steps (clear,
     /// reload from the restored file, clear, close) and is reopened again, up to 3 times. Never saves.
     /// <paramref name="trace"/> records each step for rollback_diag.</summary>
-    internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified)
+    internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified) =>
+        DiscardHeldDocument(client, path, trace, out reopenModified, out _);
+
+    /// <summary>DIRTYFIX4B (DIRTYDIAG1, ruling B): after the discard passes and BEFORE any reopen (a reopen blocks
+    /// close_project until a force close), the open project holding the path is closed and reopened, which releases the
+    /// SCH server's held sheet (nothing else does while the project stays open; ISch_ServerInterface has no release).
+    /// LifecycleRecovery.HeldReleaseDecision: another modified member or a modified project file -> nothing is closed,
+    /// not verified; else close, reopen (project-file load flag cleared as OpenProject does), the members that were
+    /// open opened again, then one reopen probe. <paramref name="heldRelease"/> = rollback_diag.held_release. Never saves.</summary>
+    internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified, out object? heldRelease)
     {
         reopenModified = null;
+        heldRelease = null;
         if (!File.Exists(path))
             return false;
         var discarded = false;
@@ -384,6 +394,11 @@ internal static class WorkspaceActions
         }
         if (!discarded)
             return false;
+        // DIRTYFIX4B: release the held sheet by a project cycle before the probe reopens it.
+        var release = ReleaseHeldSheet(client, path, trace);
+        heldRelease = release.Diag;
+        if (release.Decision != "no-project" && release.Decision != "cycle-project" || release.Failed)
+            return false;
         // DIRTYFIX4 (DIRTYFIXLIVE3: reopen 0/1/2 all modified=true; a close_documents force_modified close after the
         // reopen cleared it): a modified reopen is closed by that same routine (ForceModifiedClose on the document the
         // client lists at the path, as close_documents looks it up), then the path is reopened to verify.
@@ -403,8 +418,100 @@ internal static class WorkspaceActions
                 return failure is null ? null : failure.Code + (failure.Note is null ? "" : ": " + failure.Note);
             },
             probe => ProjectScaffoldActions.CloseDiscarding(client, reopened!) is null && IClientHelper.GetDocumentByPath(client, path) is null,
-            trace, out reopenModified);
+            trace, out reopenModified, tries: release.Decision == "cycle-project" ? 1 : 3);
         return verified && !ServerModuleDocumentWalk.At(client, path).Any(held => held.GetModified());
+    }
+
+    /// <summary>DIRTYFIX4B: the held-sheet release of <see cref="DiscardHeldDocument(IClient, string, List{string}?, out bool?, out object?)"/>.
+    /// Failed = the cycle did not complete (close, reopen or a member reopen failed, or a reopened member stayed
+    /// modified); the reason is in Diag. Never saves, never throws.</summary>
+    private static (string Decision, bool Failed, object Diag) ReleaseHeldSheet(IClient client, string path, List<string>? trace)
+    {
+        var decision = "no-project";
+        string? projectPath = null;
+        try
+        {
+            var full = Path.GetFullPath(path);
+            var workspace = GetWorkspace();
+            IProject? holder = null;
+            for (var index = 0; holder is null && index < workspace.DM_ProjectCount(); index++)
+            {
+                var project = IWorkspaceHelper.DM_Projects(workspace, index);
+                for (var documentIndex = 0; project is not null && documentIndex < project.DM_LogicalDocumentCount(); documentIndex++)
+                {
+                    var memberPath = IProjectHelper.DM_LogicalDocuments(project, documentIndex)?.DM_FullPath();
+                    if (!string.IsNullOrWhiteSpace(memberPath) && string.Equals(Path.GetFullPath(memberPath), full, StringComparison.OrdinalIgnoreCase))
+                    {
+                        holder = project;
+                        break;
+                    }
+                }
+            }
+            // The members open in the client before the cycle (as close_project reads them), with their shown state.
+            var members = new List<(string Path, string Kind, bool Shown, bool Modified)>();
+            for (var documentIndex = 0; holder is not null && documentIndex < holder.DM_LogicalDocumentCount(); documentIndex++)
+            {
+                var logical = IProjectHelper.DM_LogicalDocuments(holder, documentIndex);
+                var memberPath = logical?.DM_FullPath();
+                if (string.IsNullOrWhiteSpace(memberPath) || IClientHelper.GetDocumentByPath(client, memberPath) is not { } open)
+                    continue;
+                members.Add((memberPath, logical!.DM_DocumentKind(), open.GetIsShown(), open.GetModified()));
+            }
+            projectPath = holder?.DM_ProjectFullPath();
+            var projectModified = projectPath is not null && IClientHelper.GetDocumentByPath(client, projectPath)?.GetModified() == true;
+            decision = LifecycleRecovery.HeldReleaseDecision(false, holder is not null, projectModified, [.. members.Select(member => member.Modified)]);
+            trace?.Add($"held release: {decision}");
+            if (decision == "no-project")
+                return (decision, false, new { action = decision });
+            if (decision == "skip-other-modified")
+                return (decision, false, new
+                {
+                    action = decision,
+                    skipped = "other_modified",
+                    project = projectPath,
+                    documents = DocumentLifecycleCore.ProjectCloseModified(projectPath!, projectModified, members.Select(member => (member.Path, member.Modified))),
+                    hint = LifecycleRecovery.HeldReleaseSkipHint
+                });
+            object Failure(string code, object? detail = null) => new { action = decision, project = projectPath, failed = code, detail };
+            var projectHash = DocumentLifecycleCore.TryFileSha256(projectPath!);
+            var memberHashes = members.ToDictionary(member => member.Path, member => DocumentLifecycleCore.TryFileSha256(member.Path), StringComparer.OrdinalIgnoreCase);
+            workspace.DM_CloseProject(projectPath!);
+            for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+                if (string.Equals(IWorkspaceHelper.DM_Projects(workspace, index)?.DM_ProjectFullPath(), projectPath, StringComparison.OrdinalIgnoreCase))
+                    return (decision, true, Failure("PROJECT_CLOSE_FAILED"));
+            trace?.Add("held release: project closed");
+            var reopenedProject = workspace.DM_OpenProject(projectPath!, true);
+            if (reopenedProject is null)
+                return (decision, true, Failure("PROJECT_REOPEN_FAILED"));
+            // As OpenProject: Altium's own load may mark an older project file modified; cleared only when its bytes are unchanged.
+            var projectTransient = new List<object?> { ProjectLoadTransient.Clear(client, reopenedProject, projectPath!, false, projectHash, "held-release-open") };
+            var reopenedMembers = new List<object>();
+            var stillModified = new List<string>();
+            foreach (var member in members)
+            {
+                var document = IClientHelper.GetDocumentByPath(client, member.Path)
+                    ?? (member.Shown ? OpenShownDocument(client, member.Kind, member.Path, hideOthers: false) : IClientHelper.OpenDocument(client, member.Kind, member.Path));
+                if (document is null)
+                    return (decision, true, Failure("MEMBER_REOPEN_FAILED", member.Path));
+                // DRYRUN-CLEAN1 (as OpenProject): a load may set the flag without an edit; cleared only for unchanged bytes.
+                var fingerprintAtLoad = OpenedModifiedDocuments.InMemoryFingerprint(member.Path);
+                if (document.GetModified() && DocumentLifecycleCore.OpenedModifiedRefusal(false, false, memberHashes[member.Path],
+                        DocumentLifecycleCore.TryFileSha256(member.Path), fingerprintAtLoad, OpenedModifiedDocuments.InMemoryFingerprint(member.Path)) is null)
+                    document.SetModified(false);
+                if (document.GetModified())
+                    stillModified.Add(member.Path);
+                reopenedMembers.Add(new { path = member.Path, kind = member.Kind, shown = member.Shown, modified = document.GetModified() });
+            }
+            projectTransient.Add(ProjectLoadTransient.Clear(client, reopenedProject, projectPath!, false, projectHash, "held-release-members"));
+            trace?.Add($"held release: project reopened, members {reopenedMembers.Count}, modified {stillModified.Count}");
+            var diag = new { action = decision, project = projectPath, members = reopenedMembers, project_load_transient = projectTransient.Where(step => step is not null).ToArray(), failed = stillModified.Count > 0 ? "MEMBER_REOPENED_MODIFIED" : null };
+            return (decision, stillModified.Count > 0, diag);
+        }
+        catch (Exception error)
+        {
+            trace?.Add($"held release: {error.GetType().Name}");
+            return (decision, true, new { action = decision, project = projectPath, failed = "HELD_RELEASE_ERROR", detail = error.Message });
+        }
     }
 
     /// <summary>Why <see cref="ForceModifiedClose"/> left a document open: SCHDOC_RELOAD_FAILED, DOCUMENT_DISCARD_FAILED

@@ -45,7 +45,7 @@ def test_the_open_case_ignores_the_reopen_probe():
 
 
 def test_discard_reopens_the_path_and_proves_it_clean():
-    discard = _body(WORKSPACE, "internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified)")
+    discard = _body(WORKSPACE, "internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified, out object? heldRelease)")
     probe = discard.index("IClientHelper.OpenDocument(client, \"SCH\", path)")
     assert discard.index("ServerModuleDocumentWalk.At(client, path)") < probe
     after = discard[probe:]
@@ -58,7 +58,7 @@ def test_discard_reopens_the_path_and_proves_it_clean():
 def test_rollback_verified_requires_a_clean_reopen_for_a_closed_schdoc():
     reload = STATE[STATE.index("internal bool ReloadRestored("):]
     reload = reload[:reload.index("\n        }\n")]
-    assert "WorkspaceActions.DiscardHeldDocument(client, Path, Trace, out var reopen)" in reload
+    assert "WorkspaceActions.DiscardHeldDocument(client, Path, Trace, out var reopen, out var release)" in reload
     assert "ReopenModified = reopen" in reload
     verified = STATE[STATE.index("internal bool RollbackVerified("):]
     verified = verified[:verified.index("\n        }\n")]
@@ -117,7 +117,7 @@ def test_a_clean_first_reopen_needs_no_force_close():
 
 
 def test_discard_uses_the_close_documents_force_modified_routine_on_the_reopened_sheet():
-    discard = _body(WORKSPACE, "internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified)")
+    discard = _body(WORKSPACE, "internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified, out object? heldRelease)")
     assert "LifecycleRecovery.ReopenProbe(" in discard
     assert "ForceModifiedClose(client," in discard
     close = WORKSPACE[WORKSPACE.index("JsonFields.Only(parameters, \"workspace.close_documents params\""):]

@@ -65,8 +65,8 @@ def test_closed_case_discards_the_held_document_like_force_modified():
     reload = STATE[STATE.index("internal bool ReloadRestored("):]
     reload = reload[:reload.index("\n        }\n")]
     assert reload.index("WorkspaceActions.ReloadFromDisk(client, Kind, Path)") < reload.index("if (WasOpen)")
-    assert reload.index("if (WasOpen)") < reload.index("WorkspaceActions.DiscardHeldDocument(client, Path, Trace, out var reopen)")
-    discard = _body(WORKSPACE, "internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified)")
+    assert reload.index("if (WasOpen)") < reload.index("WorkspaceActions.DiscardHeldDocument(client, Path, Trace, out var reopen, out var release)")
+    discard = _body(WORKSPACE, "internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified, out object? heldRelease)")
     assert "ServerModuleDocumentWalk.At(client, path)" in discard
     load = discard.index("document.DoFileLoad()")
     assert discard.index("document.SetModified(false)") < load < discard.index("ProjectScaffoldActions.CloseDiscarding(client, document)")

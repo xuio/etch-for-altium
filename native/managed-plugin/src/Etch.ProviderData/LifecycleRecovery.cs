@@ -74,4 +74,20 @@ public static class LifecycleRecovery
         }
         return false;
     }
+
+    /// <summary>DIRTYFIX4B (DIRTYDIAG1: within an open project nothing clears the SCH server's held sheet; close_project
+    /// does, and a reopen before it blocks close_project until a force close; ruling B): what the closed-case rollback
+    /// does after its discard passes and before any reopen. "not-closed-case" = the job document was open (the rollback
+    /// reloads it in place); "no-project" = no open project holds the path (the reopen probe alone); "skip-other-modified"
+    /// = the project file or another open member is modified, so closing the project would lose or prompt for edits:
+    /// nothing is closed and the rollback is not verified; "cycle-project" = close the project, reopen it and the members
+    /// that were open, then the reopen probe.</summary>
+    public static string HeldReleaseDecision(bool documentOpen, bool projectFound, bool projectModified, IReadOnlyList<bool> membersModified) =>
+        documentOpen ? "not-closed-case"
+        : !projectFound ? "no-project"
+        : projectModified || membersModified.Contains(true) ? "skip-other-modified"
+        : "cycle-project";
+
+    /// <summary>DIRTYFIX4B: the hint rollback_diag.held_release carries for a skipped release.</summary>
+    public const string HeldReleaseSkipHint = "save, then close_project releases it";
 }

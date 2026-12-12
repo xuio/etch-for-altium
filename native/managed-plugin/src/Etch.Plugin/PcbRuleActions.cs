@@ -975,9 +975,14 @@ internal static class PcbRuleActions
             if (!WorkspaceActions.ReloadFromDisk(client, Kind, Path))
                 return false;
             if (WasOpen)
+            {
+                HeldRelease = new { action = Etch.ProviderData.LifecycleRecovery.HeldReleaseDecision(true, false, false, []) };
                 return true;
-            var discarded = WorkspaceActions.DiscardHeldDocument(client, Path, Trace, out var reopen);   // DIRTYFIX3: + reopen probe
+            }
+            // DIRTYFIX3: + reopen probe; DIRTYFIX4B: + project cycle (held_release)
+            var discarded = WorkspaceActions.DiscardHeldDocument(client, Path, Trace, out var reopen, out var release);
             ReopenModified = reopen;
+            HeldRelease = release;
             return discarded;
         }
 
@@ -1006,6 +1011,10 @@ internal static class PcbRuleActions
         internal bool? ReopenModified { get; private set; }
         internal List<string> Trace { get; } = new();
 
+        /// <summary>DIRTYFIX4B: rollback_diag.held_release (action, and for a cycle the project and members; for a skip the
+        /// modified documents and hint). "not-run" = the closed-case discard stopped before the release.</summary>
+        internal object? HeldRelease { get; private set; }
+
         /// <summary>DIRTYFIX3 rollback_diag, read right before the reply: every copy the server modules hold at the path
         /// (module, key, modified, open = the client lists it), the client copy, the reopen probe and the discard trace,
         /// so a live run tells a copy the walk misses from a late re-dirty. Never throws.</summary>
@@ -1020,11 +1029,11 @@ internal static class PcbRuleActions
                         && string.Equals(System.IO.Path.GetFullPath(name), full, StringComparison.OrdinalIgnoreCase))
                     .Select(row => new { module = row.Server, key = System.IO.Path.GetFullPath(row.Document.GetFileName()!), modified = row.Document.GetModified(), open = visible is not null && ReferenceEquals(row.Document, visible) })
                     .ToArray();
-                return new { kind = Kind, was_open = WasOpen, client = visible is null ? "absent" : visible.GetModified() ? "modified" : "clean", copies, reopen_modified = ReopenModified, trace = Trace.ToArray() };
+                return new { kind = Kind, was_open = WasOpen, client = visible is null ? "absent" : visible.GetModified() ? "modified" : "clean", copies, reopen_modified = ReopenModified, held_release = HeldRelease ?? new { action = "not-run" }, trace = Trace.ToArray() };
             }
             catch (Exception error)
             {
-                return new { error = error.Message, reopen_modified = ReopenModified, trace = Trace.ToArray() };
+                return new { error = error.Message, reopen_modified = ReopenModified, held_release = HeldRelease, trace = Trace.ToArray() };
             }
         }
 

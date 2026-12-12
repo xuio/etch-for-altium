@@ -417,6 +417,18 @@ static int Run(string[] args)
                 }.ToJsonString());
                 return 0;
             }
+            case "held-release-decision":
+            {
+                // DIRTYFIX4B: LifecycleRecovery.HeldReleaseDecision. --doc-open, --project (an open project holds the path),
+                // --project-modified (true|false), --member true|false (each other open member's modified flag, repeatable).
+                bool Flag(string name) => Required(options, name) switch { "true" => true, "false" => false, var other => throw new ArgumentException(name + ": " + other) };
+                var membersModified = Values(options, "member").Select(value => value switch { "true" => true, "false" => false, var other => throw new ArgumentException("member: " + other) }).ToArray();
+                Console.WriteLine(new JsonObject
+                {
+                    ["held_release"] = LifecycleRecovery.HeldReleaseDecision(Flag("doc-open"), Flag("project"), Flag("project-modified"), membersModified)
+                }.ToJsonString());
+                return 0;
+            }
             case "drill-pair-removal":
             {
                 // DrillPairRemovalCore.UsedRemovals: --existing start|stop|kind|platform, --requested start|stop|kind, --used start|stop|count (each repeatable).
