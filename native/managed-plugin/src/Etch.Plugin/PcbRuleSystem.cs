@@ -975,6 +975,7 @@ internal static class PcbRuleSystem
         // or reconciliation fails a committed write with UNEXPECTED_DOCUMENT_OPENED (CSTRSCH12, live 26.12).
         var constraintsXml = Path.Combine(folder, SchematicConstraintsXml);
         AutomationModule.LeaseDocumentPaths([projectPath, path, constraintsXml, .. pcbs]);
+        foreach (var writable in pcbs) DesignPcbStateActions.RequireWritablePcbDoc(client, writable);
         foreach (var pcb in pcbs)
             if (IClientHelper.GetDocumentByPath(client, pcb) is { } open && open.GetModified())
                 throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", pcb);
@@ -1172,6 +1173,7 @@ internal static class PcbRuleSystem
         var constraintsXml = Path.Combine(Path.GetDirectoryName(projectPath)!, SchematicConstraintsXml);
         if (lease)
             AutomationModule.LeaseDocumentPaths([projectPath, path, constraintsXml, .. pcbs]);
+        if (lease) foreach (var writable in pcbs) DesignPcbStateActions.RequireWritablePcbDoc(client, writable);
         foreach (var pcb in pcbs)
             if (IClientHelper.GetDocumentByPath(client, pcb) is { } open && open.GetModified())
                 throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", pcb);
@@ -1397,6 +1399,7 @@ internal static class PcbRuleSystem
         var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
         var pcbs = PcbPaths(project);
         AutomationModule.LeaseDocumentPaths([projectPath, .. pcbs]);
+        foreach (var writable in pcbs) DesignPcbStateActions.RequireWritablePcbDoc(client, writable);
         foreach (var path in pcbs)
             if (IClientHelper.GetDocumentByPath(client, path) is { } open && open.GetModified())
                 throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);

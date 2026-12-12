@@ -19,6 +19,7 @@ internal static class PcbGridActions
     {
         JsonFields.Only(parameters, "pcb.grids.apply params", "path", "expected_sha256", "units", "snap_grid_nm", "visible_grid_nm", "track_grid_nm", "via_grid_nm", "component_grid_nm", "custom_grids", "remove_custom_grids");
         var context = Open(client, parameters);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, context.Path);
         if (context.Document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.");
         var expected = Required(parameters, "expected_sha256");

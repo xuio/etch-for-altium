@@ -28,6 +28,7 @@ internal static class PcbStackupActions
         if (!parameters.TryGetProperty("layers", out var requested) || requested.ValueKind != JsonValueKind.Array || requested.GetArrayLength() == 0)
             throw new ApiException(400, "LAYERS_REQUIRED", "layers must be a non-empty array matching the existing native topology.");
         var specs = requested.EnumerateArray().ToArray();
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
