@@ -21,7 +21,8 @@ NM_PER_MM = 1_000_000
 #: native rule kind (.RUL RULEKIND) -> the copper check class it drives
 CHECKED_KINDS = {"Clearance": "Clearance", "HoleToHoleClearance": "HoleToHoleClearance",
                  "MinimumSolderMaskSliver": "MinimumSolderMaskSliver", "ViasUnderSMD": "ViasUnderSMD",
-                 "UnRoutedNet": "UnRoutedNet", "Width": "Width", "ShortCircuit": "ShortCircuit"}
+                 "UnRoutedNet": "UnRoutedNet", "Width": "Width", "ShortCircuit": "ShortCircuit",
+                 "NetAntennae": "DanglingVia"}  # OFFCHK3B: Net Antennae makes a DanglingVia row blocking
 #: kinds that give the check a per-object value, not rows of their own (OFFCHK1B M2: the board's mask expansion)
 VALUE_KINDS = {"SolderMaskExpansion", "PlaneConnect"}  # PlaneConnect: OFFCHK2B M3 (plane joins by style)
 BINARY_KINDS = {"Clearance", "HoleToHoleClearance", "MinimumSolderMaskSliver", "ShortCircuit"}

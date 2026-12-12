@@ -6,7 +6,8 @@ or a resource list; a later file wins per net) plus optional context files: a ro
 block: expansion, sliver, tenting). Geometry is integer nm; arcs become chords with at most 100 nm sagitta.
 
 Classes are named after the native DRC rule kinds so rows compare with a DRC export: Clearance, ViasUnderSMD,
-HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting; DanglingVia has no native twin.
+HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting; DanglingVia's twin is NetAntennae
+(OFFCHK3B: blocking only under an enabled NetAntennae rule whose scope covers the via, else advisory).
 Pad-to-pad clearance (OFFCHK3): pads of two components are judged by default; pads of one component follow the
 picked Clearance rule's IGNOREPADTOPADCLEARANCEINFOOTPRINT (no rules file: skipped); pad_pairs judges every pad pair
 (pad/pad mask slivers are always checked, as natively). Plane reach (OFFCHK3): with plane layers in the context
@@ -556,12 +557,13 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         if not plane_layers:
             plane_cov["summary"] += "; plane reach assumed (the context names no plane layers)"
     unrouted = _connectivity(by_net, allx, edges, planes, layers) + _bare_nets(bare, allx, ctx["connections"])
-    if rule_set is not None:  # UnRoutedNet rows only for nets a rule judges (DanglingVia has no native rule)
+    if rule_set is not None:  # UnRoutedNet rows only for nets a rule judges (DanglingVia: _dangle_severity)
         named = {}
         for n in {r["nets"][0] for r in unrouted if r["class"] == "UnRoutedNet" and r["nets"]}:
             named[n] = rule_set.pick("UnRoutedNet", {"net": n, "kind": "net"})
         unrouted = [r if r["class"] != "UnRoutedNet" else dict(r, **_named(named.get((r["nets"] or [None])[0])))
                     for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
+    unrouted, dangle_cov = _dangle_severity(unrouted, allx, rule_set, ctx["enabled"].get("NetAntennae"))
     rows += unrouted
     if rule_set is not None:
         rows += _widths(by_net, rule_set, layers, ctx.get("layer_ids") or {})
@@ -589,6 +591,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                                                 (mask_expansion is not None, via_mask_expansion is not None))
     coverage["summary"] += "; " + coverage["mask_expansion"]["summary"]
     coverage["boxed"] = {"pads": len(boxed), "sliver_pairs_skipped": sliver_boxed}
+    coverage["dangling_via"] = dangle_cov
+    coverage["summary"] += "; " + dangle_cov["summary"]
     if plane_cov:
         coverage["plane_connect"] = plane_cov
         coverage["summary"] += "; " + plane_cov["summary"]
@@ -804,6 +808,30 @@ def _connectivity(by_net, allx, edges, planes, layers):
                     rows.append(_row("DanglingVia", [net], [it["label"]], it["core"][1], None, None,
                                      layers_touched=len(touched & it["L"])))
     return rows
+
+
+def _dangle_severity(rows, allx, rule_set, ctx_on):
+    """OFFCHK3B (ruling 01:47, H183 rules-driven): DanglingVia's native twin is the Net Antennae rule (NetAntennae).
+    A DanglingVia row is blocking only when an enabled NetAntennae rule's scope covers the via (the row names it);
+    else advisory (blocking False): no rules file, no such rule, or the via outside every rule's scope.
+    -> (rows, coverage block naming the mapping)."""
+    vias = {x["label"]: x for x in allx if x["kind"] == "via"}
+    n = {"blocking": 0, "advisory": 0}
+    out = []
+    for r in rows:
+        if r["class"] == "DanglingVia":
+            it = vias.get((r["objects"] or [None])[0])
+            rule = rule_set.pick("NetAntennae", it["o"]) if rule_set is not None and it is not None else None
+            r = dict(r, blocking=rule is not None, **_named(rule))
+            n["blocking" if rule is not None else "advisory"] += 1
+        out.append(r)
+    source = "no rules file" if rule_set is None else \
+        f"{len(rule_set.active('NetAntennae'))} enabled NetAntennae rules"
+    cov = {"native_rule": "NetAntennae", "source": source, **n,
+           "summary": f"DanglingVia = native NetAntennae ({source}): {n['blocking']} blocking, {n['advisory']} advisory"}
+    if rule_set is None and ctx_on:
+        cov["summary"] += " (context: NetAntennae enabled, scope unknown without a rules file)"
+    return out, cov
 
 
 def _bare_nets(nets, allx, connections):

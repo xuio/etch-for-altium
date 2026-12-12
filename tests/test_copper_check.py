@@ -147,8 +147,41 @@ def test_unrouted_net(tmp_path):
 def test_dangling_via(tmp_path):
     nets = clean_nets()
     nets["A"] += [via(1, 0, d=0.2, h=0.1)]
-    v = run(tmp_path, nets, CLEAN_PADS)
-    assert v["counts"] == {"DanglingVia": 1} and v["top"][0]["objects"] == ["A:via@1.000,0.000"]
+    v = run(tmp_path, nets, CLEAN_PADS)  # OFFCHK3B: no rules file -> advisory (counted, not blocking, not in top)
+    assert v["counts"] == {"DanglingVia": 1} and v["non_blocking"] == {"DanglingVia": 1} and v["ok"] is True
+    assert v["top"] == [] and v["coverage"]["dangling_via"]["advisory"] == 1
+
+
+def _antennae(tmp_path, scope="All", enabled="TRUE", name="Ant"):
+    rul = tmp_path / f"ant-{name}.rul"
+    rul.write_bytes(open(CALIB_C1_RUL, "rb").read() + (
+        f"|RULEKIND=NetAntennae|SCOPE1EXPRESSION={scope}|SCOPE2EXPRESSION=All|NAME={name}|ENABLED={enabled}"
+        "|PRIORITY=1|NETANTENNAETOLERANCE=0mil\r\n").encode("latin-1"))
+    return str(rul)
+
+
+def _dangle(tmp_path, rules):
+    nets = clean_nets()
+    nets["A"] += [via(1, 0, d=0.2, h=0.1)]
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    v = copper_check.check_files([cp], [xp], top=50, rules=rules)
+    return [r for r in v["top"] if r["class"] == "DanglingVia"], v
+
+
+def test_dangling_via_blocking_under_an_enabled_net_antennae_rule(tmp_path):
+    """OFFCHK3B ruling: an enabled NetAntennae rule whose scope covers the via's net -> blocking, rule named."""
+    top, v = _dangle(tmp_path, _antennae(tmp_path, "InNet('A')"))
+    assert [(r["objects"], r["rule"], r["blocking"]) for r in top] == [(["A:via@1.000,0.000"], "Ant", True)]
+    assert v["coverage"]["dangling_via"]["blocking"] == 1 and "DanglingVia" in v["coverage"]["checked_classes"]
+    assert "NetAntennae" in v["coverage"]["dangling_via"]["summary"]
+
+
+def test_dangling_via_advisory_without_rule_disabled_rule_or_scope_miss(tmp_path):
+    for rules in (CALIB_C1_RUL, _antennae(tmp_path, enabled="FALSE", name="Off"),
+                  _antennae(tmp_path, "InNet('B')", name="Miss")):
+        top, v = _dangle(tmp_path, rules)
+        assert top == [] and v["non_blocking"].get("DanglingVia") == 1, rules
+        assert v["coverage"]["dangling_via"] == dict(v["coverage"]["dangling_via"], blocking=0, advisory=1)
 
 
 PAIR_PADS = [pad("P1", "P", 0, 0, 0.3), pad("P2", "P", 10, 0, 0.3), pad("N1", "N", 0, 0.45, 0.3),
@@ -681,7 +714,7 @@ def test_plane_reach_joins_only_vias_whose_span_covers_a_plane_layer(tmp_path):
     _plane_stack(xp)
     v = copper_check.check_files([cp], [xp], top=50, plane_net=["GND"])
     assert v["counts"] == {"DanglingVia": 1, "UnRoutedNet": 1}
-    assert [r["objects"] for r in v["top"] if r["class"] == "DanglingVia"] == [["GND:via@29.000,14.000"]]
+    assert v["non_blocking"] == {"DanglingVia": 1} and v["coverage"]["dangling_via"]["advisory"] == 1  # OFFCHK3B
     assert v["coverage"]["plane_connect"]["plane_layers"] == ["GND1"]
     reach = copper_check.check_files([cp], [xp], top=50, plane_net=["GND"], net=["GND"])
     assert reach["counts"] == v["counts"]

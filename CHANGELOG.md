@@ -80,6 +80,9 @@ which always share one version number.
 - `etch copper check`: pad-to-pad clearance between two components is judged by default (within one component it
   follows the Clearance rule's in-footprint flag); with plane layers in the context, a `--plane-net` via joins the
   plane only when its span covers a plane layer, else it can be a DanglingVia.
+- `etch copper check` DanglingVia follows the native Net Antennae rule: a row is blocking only when an enabled
+  `NetAntennae` rule's scope covers the via (the row names the rule), else it is advisory (`non_blocking`); the
+  reply's `coverage.dangling_via` names the mapping and the counts.
 - `plan-copper` (H255): after a place, the board wins on a moved part's pad nets: when desired is unchanged on
   that net, the drift is adopted into the state (`resolution: adopt`, `board_wins: true`, no board write, reported
   in `adopted_pad_nets`) instead of a conflict that needed `--resolve`; when desired changed it too, it stays a
