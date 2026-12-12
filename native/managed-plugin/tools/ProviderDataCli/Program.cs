@@ -379,6 +379,15 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["decision"] = LifecycleRecovery.CloseDecision(B("modified"), B("stale"), B("force")) }.ToJsonString());
                 return 0;
             }
+            case "rollback-verified":
+            {
+                // LifecycleRecovery.RollbackVerified: --reloaded, --was-open (true/false), --client absent|clean|modified, --held true|false (repeat).
+                bool B(string name) => Required(options, name) == "true";
+                bool? client = Required(options, "client") switch { "absent" => null, "clean" => false, "modified" => true, var other => throw new ArgumentException("client: " + other) };
+                var held = Values(options, "held").Select(value => value == "true").ToArray();
+                Console.WriteLine(new JsonObject { ["rollback_verified"] = LifecycleRecovery.RollbackVerified(B("reloaded"), B("was-open"), client, held) }.ToJsonString());
+                return 0;
+            }
             case "drill-pair-removal":
             {
                 // DrillPairRemovalCore.UsedRemovals: --existing start|stop|kind|platform, --requested start|stop|kind, --used start|stop|count (each repeatable).

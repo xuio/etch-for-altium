@@ -963,14 +963,40 @@ internal static class PcbRuleActions
         /// the rolled-back content in memory, flagged modified (open and closed alike, and a later force close did not
         /// clear it). A rollback calls this after the restored hash matched and before Settle: an SCH document is reloaded
         /// from the restored file (WorkspaceActions.ReloadFromDisk). True = memory equals disk and not modified. Other
-        /// kinds return true unchanged (not measured; CLOSELIVE6 census).</summary>
-        internal bool ReloadRestored(IClient client) =>
-            !Kind.Equals("SCH", StringComparison.OrdinalIgnoreCase) || WorkspaceActions.ReloadFromDisk(client, Kind, Path);
+        /// kinds return true unchanged (not measured; CLOSELIVE6 census).
+        /// DIRTYFIX2 (DIRTYFIXLIVE1, closed case of union/schematic.apply/snippet/block): a document the job opened is then
+        /// closed here through the force_modified discard path (reload from the file, clear the flag, close) for the client
+        /// copy and every modified copy the server modules still hold (WorkspaceActions.DiscardHeldDocument); Settle then
+        /// finds it closed. False = that could not be proven.</summary>
+        internal bool ReloadRestored(IClient client)
+        {
+            if (!Kind.Equals("SCH", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!WorkspaceActions.ReloadFromDisk(client, Kind, Path))
+                return false;
+            if (WasOpen)
+                return true;
+            return WorkspaceActions.DiscardHeldDocument(client, Path);
+        }
 
-        /// <summary>DIRTYFIX1: rollback_verified = the restored hash matched (the caller throws before this otherwise), the
-        /// reload succeeded and, after Settle, the document is not modified (null = unloaded by the client).</summary>
-        internal bool RollbackVerified(IClient client, bool reloaded) =>
-            reloaded && IClientHelper.GetDocumentByPath(client, Path)?.GetModified() != true;
+        /// <summary>DIRTYFIX1/DIRTYFIX2: rollback_verified, read after Settle through the lifecycle probe's own walk
+        /// (DocumentLifecycleSession.ServerDocumentsAt: project-held copies included, not only the client lookup): the
+        /// reload succeeded, no held copy at the path is modified, and the client open state is the operator's (open and
+        /// clean when it was open, not open when the job opened it) -> LifecycleRecovery.RollbackVerified. Any read
+        /// failure = false (never true on a reload return code alone).</summary>
+        internal bool RollbackVerified(IClient client, bool reloaded)
+        {
+            try
+            {
+                var held = DocumentLifecycleSession.ServerDocumentsAt(client, Path).Select(document => document.GetModified()).ToArray();
+                var clientModified = IClientHelper.GetDocumentByPath(client, Path)?.GetModified();
+                return Etch.ProviderData.LifecycleRecovery.RollbackVerified(reloaded, WasOpen, clientModified, held);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
 
         /// <summary>RULESFOCUS1 (RULESIMP2LIVE R5: board open in the background, a SchDoc focused -> focus None after the
         /// import). No focus at job start: no call. Focus unchanged (R4: the focused board is shown again): no call.

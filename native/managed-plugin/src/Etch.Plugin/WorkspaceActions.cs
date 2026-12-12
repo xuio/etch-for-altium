@@ -339,6 +339,37 @@ internal static class WorkspaceActions
         return !document.GetModified();
     }
 
+    /// <summary>DIRTYFIX2 (DIRTYFIXLIVE1: a rollback whose SchDoc was closed before left the project holding a modified
+    /// copy; close_documents force_modified cleared it): the same discard for a document the job opened, with the file
+    /// already restored. Up to 3 passes: the client copy and every modified copy the server modules hold at the path
+    /// (the lifecycle probe's walk) are cleared, reloaded from the file, cleared again and closed (CloseDiscarding).
+    /// True only when the client lists no document there and no held copy is modified; never saves.</summary>
+    internal static bool DiscardHeldDocument(IClient client, string path)
+    {
+        if (!File.Exists(path))
+            return false;
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var visible = IClientHelper.GetDocumentByPath(client, path);
+            var dirty = DocumentLifecycleSession.ServerDocumentsAt(client, path).Where(held => held.GetModified()).ToList();
+            if (visible is null && dirty.Count == 0)
+                return true;
+            if (visible is not null)
+                dirty.Insert(0, visible);
+            foreach (var document in dirty)
+            {
+                document.SetModified(false);
+                if (!document.DoFileLoad())
+                    return false;
+                document.SetModified(false);
+                if (ProjectScaffoldActions.CloseDiscarding(client, document) is not null)
+                    return false;
+            }
+            Thread.Sleep(50);
+        }
+        return false;
+    }
+
     /// <summary>The Altium document kind for an extension, or null when etch does not open that kind by path
     /// (CLOSEAUDIT2: PriorDocumentState reopens an operator document as its own kind).</summary>
     internal static string? KnownDocumentKind(string path) => Path.GetExtension(path).ToLowerInvariant() switch
