@@ -304,6 +304,10 @@ internal static class DesignPcbStateActions
         var movedComponentKeys = new HashSet<string>(StringComparer.Ordinal);
         // CHURN-1: the moved components' pads at their old and new positions (pad-net churn classification).
         var movedPads = new List<DesignChurnCore.PadArea>();
+        // REPOURMOVE1: boxes of the copper the component and route writes moved, removed or created (the copper path's
+        // overlap selection), and the pours repoured for them.
+        var changedCopper = new List<(int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2)>();
+        JsonArray repoured = [];
         // POURCONV5: the step running when the apply fails goes into the journal and the error.
         var trace = new Etch.ProviderData.ApplyStepTrace();
         currentTrace = trace;
@@ -340,9 +344,9 @@ internal static class DesignPcbStateActions
                 TraceStep("ApplyXSignals", null, "ApplyXSignals");
                 ApplyXSignals(board, server, xsignalResources, desiredIndex, () => Fault(ref setters, faultAfter));
                 TraceStep("ApplyComponents", null, "ApplyComponents");
-                movedComponentKeys = ApplyComponents(board, componentResources, observedIndex, movedPads, () => Fault(ref setters, faultAfter));
+                movedComponentKeys = ApplyComponents(board, componentResources, observedIndex, movedPads, changedCopper, () => Fault(ref setters, faultAfter));
                 TraceStep("ApplyRoutes", null, "ApplyRoutes");
-                ApplyRoutes(board, server, routeOperations, desiredIndex, () => Fault(ref setters, faultAfter));
+                ApplyRoutes(board, server, routeOperations, desiredIndex, changedCopper, () => Fault(ref setters, faultAfter));
                 TraceStep("DeleteRooms", null, "DeleteRooms");
                 DeleteRooms(board, roomDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
                 TraceStep("DeleteClasses", null, "DeleteClasses");
@@ -395,6 +399,20 @@ internal static class DesignPcbStateActions
                 TraceStep("transaction", null, "PCBServer.PostProcess");
             }
             finally { server.PostProcess(); }
+            // REPOURMOVE1: a plan without polygon ops never reached the repour above, so a copper-carrying component or
+            // route change left the overlapping pours stale (REPOURPROBE1: DRC 0 -> 3). Repour the pours that overlap the
+            // changed copper with the copper path's own selection; a failure here rolls back like any other step.
+            if (polygonResources.Length == 0 && polygonDeleteAddresses.Length == 0 && !polygonManagerAffected && changedCopper.Count != 0)
+            {
+                TraceStep("repour_overlap", null, "PcbCopperApplyActions.RepourOverlapping");
+                var pours = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject"))
+                    .Cast<PCB.IPCB_Polygon>().ToList();
+                repoured = PcbCopperApplyActions.RepourOverlapping(board, pours, changedCopper);
+                if (repoured.Count != 0)
+                    polygonRepourCount++;
+                journal["repoured"] = repoured.DeepClone();
+                Fault(ref setters, faultAfter);
+            }
             // A component moved through its X/Y state keeps (and the save writes) its nets' connection lines at the old
             // pad positions. The next open then finds them stale, and the first connectivity refresh rebuilds them and
             // sets the document's modified flag, so every read-only inspection of the saved board failed its guard.
@@ -490,6 +508,7 @@ internal static class DesignPcbStateActions
                 ["dependent_changes"] = new JsonArray(padNetChanges.Select(change => (JsonNode?)change.DependentJson()).ToArray()),
                 ["rollback_exercised"] = false,
                 ["native_polygon_repour_count"] = polygonRepourCount,
+                ["repoured"] = repoured.DeepClone(),
                 ["reanalyzed_nets"] = new JsonArray(reanalyzedNets.Select(value => (JsonNode?)value).ToArray()),
                 ["reanalyze_geometry"] = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
                 ["warnings"] = new JsonArray(PcbConnectionLines.Warnings(reanalyzeGeometry).Select(value => (JsonNode?)value).ToArray()),
@@ -521,6 +540,7 @@ internal static class DesignPcbStateActions
                 dependent_changes = new JsonArray(padNetChanges.Select(change => (JsonNode?)change.DependentJson()).ToArray()),
                 receipt_path = receiptPath,
                 native_polygon_repour_count = polygonRepourCount,
+                repoured = repoured.DeepClone(),
                 reanalyzed_nets = reanalyzedNets,
                 reanalyze_geometry = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
                 warnings = PcbConnectionLines.Warnings(reanalyzeGeometry),
@@ -1178,7 +1198,7 @@ internal static class DesignPcbStateActions
 
     /// <summary>Moves the components and returns their correlation keys (the moved set whose nets need analysing).</summary>
     private static HashSet<string> ApplyComponents(PCB.IPCB_Board board, JsonObject[] resources, Dictionary<string, JsonObject> observed,
-        List<DesignChurnCore.PadArea> movedPads, Action setter)
+        List<DesignChurnCore.PadArea> movedPads, List<(int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2)> changed, Action setter)
     {
         var moved = new HashSet<string>(StringComparer.Ordinal);
         if (resources.Length == 0)
@@ -1226,6 +1246,7 @@ internal static class DesignPcbStateActions
             var at = spec["at_nm"]!.AsArray();
             var bottom = spec["side"]!.GetValue<string>() == "bottom";
             CaptureMovedPads(board, component, key, movedPads);
+            CaptureMovedCopper(component, changed);
             primitive.BeginModify();
             try
             {
@@ -1239,6 +1260,7 @@ internal static class DesignPcbStateActions
             }
             finally { primitive.EndModify(); }
             CaptureMovedPads(board, component, key, movedPads);
+            CaptureMovedCopper(component, changed);
             group.SetState_PrimitiveLock(primitiveLock);
             primitive.SetState_Moveable(!locked);
             moved.Add(key);
@@ -1250,6 +1272,13 @@ internal static class DesignPcbStateActions
     /// <summary>The moved components' nets analysed before the save (PcbConnectionLines); returns the net names, sorted.</summary>
     /// <summary>CHURN-1: the netted pads of a component being moved (bounding size over its layer stack, board
     /// rotation), so the churn guard can accept the board tracks Altium drags with them.</summary>
+    /// <summary>REPOURMOVE1: every pad of the component (netted or not) as a changed-copper box, old and new position.</summary>
+    private static void CaptureMovedCopper(PCB.IPCB_Component component, List<(int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2)> changed)
+    {
+        foreach (var pad in GeometryDistanceActions.ComponentPads(component))
+            changed.Add(PcbCopperApplyActions.ChangedBox((PCB.IPCB_Primitive)pad));
+    }
+
     private static void CaptureMovedPads(PCB.IPCB_Board board, PCB.IPCB_Component component, string key, List<DesignChurnCore.PadArea> sink)
     {
         foreach (var pad in GeometryDistanceActions.ComponentPads(component))
@@ -1849,7 +1878,7 @@ internal static class DesignPcbStateActions
     /// means the board is not what the plan saw: ROUTE_MEMBER_NOT_FOUND, and the journal rollback restores move and
     /// copper together. Added members are created with the copper writer's props.</summary>
     private static void ApplyRoutes(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] operations,
-        Dictionary<string, JsonObject> desired, Action fault)
+        Dictionary<string, JsonObject> desired, List<(int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2)> changed, Action fault)
     {
         if (operations.Length == 0)
             return;
@@ -1886,6 +1915,7 @@ internal static class DesignPcbStateActions
                 foreach (var primitive in matches.SelectMany(match => match).Select(index => rows[index].Primitive))
                 {
                     removed.Add(primitive);
+                    changed.Add(PcbCopperApplyActions.ChangedBox(primitive));
                     board.RemovePCBObject(primitive);
                     fault();
                 }
@@ -1898,6 +1928,7 @@ internal static class DesignPcbStateActions
                 var created = RoomActions.CreateGeometry(server, board, family, Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
                     PcbCopperApplyActions.Props(member, net), nets);
                 board.AddPCBObject(created);
+                changed.Add(PcbCopperApplyActions.ChangedBox(created));
                 if (family == "via")
                     RoomActions.ReassertViaTenting((PCB.IPCB_Via)created, member.TryGetProperty("tent_top", out var top) && top.ValueKind == JsonValueKind.True,
                         member.TryGetProperty("tent_bottom", out var bottom) && bottom.ValueKind == JsonValueKind.True);

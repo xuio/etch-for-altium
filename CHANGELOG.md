@@ -135,6 +135,11 @@ which always share one version number.
   again at the end through the foreground lease (a board open in the background next to a focused schematic no longer
   ends with no focused document). Unchanged focus or no focus at job start: no extra focus call.
 - `etch board place --pours`: a re-declared pour whose outline reads back on the native 2.54 nm grid is no longer counted as "1 pour updated" when the plan has 0 operations; the pour binder compares `*_nm` lengths within half a native unit, as the planner does.
+- `design.pcb.apply` repours the pours that overlap the copper a component move or route change touched (same
+  selection as `design.pcb.copper.apply`: same layer, vias and through-hole pads on every layer, box overlap,
+  shelved pours left alone). Before, only plans with polygon operations repoured, so a move left stale pour copper
+  and new clearance violations. The receipt and reply list the pours in `repoured`; an apply with no copper change
+  repours nothing.
 - Writes that re-analyse nets before their save (`design.pcb.apply` with moved components, room and library updates,
   connectivity, primitive, topology and convert writes) no longer change copper they do not own. Altium's
   `AnalyzeNet` re-fits track/arc joints across the whole net and splits tracks at T-junctions; the tracks, arcs and
