@@ -87,10 +87,53 @@ def _inside(p, r):
     return r[0] <= p[0] <= r[2] and r[1] <= p[1] <= r[3]
 
 
+def _core_edges(core):
+    """PADGEOM1: outline segments of a core: ('seg', a, b) itself, a 'rect' box (l, b, r, t), a 'poly' ring (a pad at a
+    non-orthogonal rotation: its own rectangle turned by the pad rotation)."""
+    if core[0] == "seg":
+        return [(core[1], core[2])]
+    if core[0] == "rect":
+        return _rect_edges(core[1])
+    pts = core[1]
+    return [(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
+
+
+def _core_box(core):
+    if core[0] == "rect":
+        return core[1]
+    pts = (core[1], core[2]) if core[0] == "seg" else core[1]
+    xs = [q[0] for q in pts]; ys = [q[1] for q in pts]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _core_centre(c):
+    if c[0] == "seg":
+        return ((c[1][0] + c[2][0]) / 2, (c[1][1] + c[2][1]) / 2)
+    if c[0] == "rect":
+        return ((c[1][0] + c[1][2]) / 2, (c[1][1] + c[1][3]) / 2)
+    return (sum(q[0] for q in c[1]) / len(c[1]), sum(q[1] for q in c[1]) / len(c[1]))
+
+
+def _core_has(core, p):
+    """PADGEOM1: p inside the area of a rect or poly core (a seg core has no area)."""
+    if core[0] == "rect":
+        return _inside(p, core[1])
+    return core[0] == "poly" and _in_ring(p, list(core[1]))
+
+
+def _core_verts(core):
+    return [s for s, _e in _core_edges(core)] + ([core[2]] if core[0] == "seg" else [])
+
+
 def _core_dist(x, y):
     """Distance between two cores: ('seg', a, b) or ('rect', (l, b, r, t))."""
     if x[0] == "seg" and y[0] == "seg":
         return _seg_seg(x[1], x[2], y[1], y[2])
+    if x[0] == "poly" or y[0] == "poly":  # PADGEOM1: a vertex/end inside the other's area, else edge to edge
+        for p, other in [(p, y) for p in _core_verts(x)] + [(p, x) for p in _core_verts(y)]:
+            if _core_has(other, p):
+                return 0.0, p
+        return min((_seg_seg(s, e, c, d) for s, e in _core_edges(x) for c, d in _core_edges(y)), key=lambda v: v[0])
     if x[0] == "rect" and y[0] == "seg":
         x, y = y, x
     if x[0] == "seg":
@@ -222,11 +265,13 @@ def _context(values: list[Any]) -> dict[str, Any]:
         for row in _rows(value.get("pads")):
             sx, sy = _mm(row["size_x"]), _mm(row["size_y"]); x, y = _mm(row["x"]), _mm(row["y"])
             corner = _mm(row["corner_radius_mm"]) if row.get("corner_radius_mm") else 0
-            out["pads"][row["pad"]] = _pad(row["pad"], row.get("net"), row["layer"], x, y, sx, sy, row.get("shape"), corner)
+            out["pads"][row["pad"]] = _pad(row["pad"], row.get("net"), row["layer"], x, y, sx, sy, row.get("shape"), corner,
+                                           *_row_frame(row, sx, sy))
             if "hole_mm" in row and row["layer"] == "Multi-Layer" and row["hole_mm"]:
                 out["pads"][row["pad"]]["drill"] = _pad_hole(row, x, y)
             _pad_layers(out["pads"], row, x, y)
         sizes = {(ref.split(".")[0], p["size"]): p["shape"] for ref, p in out["pads"].items()}
+        skewed = {(ref.split(".")[0], p["size"]) for ref, p in out["pads"].items() if _skew(p.get("rotation"))}
         obstacles = [row for row in _rows(value.get("obstacles")) if row.get("kind") == "pad"]
         seen: dict[str, int] = {}
         for row in obstacles:
@@ -241,7 +286,8 @@ def _context(values: list[Any]) -> dict[str, Any]:
             l, b, r, t = (_mm(row[k]) for k in ("l", "b", "r", "t"))
             out["pads"][ref] = _pad(ref, row.get("net"), row["layer"], (l + r) // 2, (b + t) // 2, r - l, t - b,
                                     _obstacle_shape(row, ref, r - l, t - b, sizes))
-            if not _box_is_copper(row, ref, r - l, t - b, sizes):
+            if not _box_is_copper(row, ref, r - l, t - b, sizes) or (ref.split(".")[0], (r - l, t - b)) in skewed \
+                    or (ref.split(".")[0], (t - b, r - l)) in skewed:  # PADGEOM1: a rotated pad's box is not its copper
                 out["pads"][ref]["boxed"] = True  # only a bounding box: no Clearance or ShortCircuit rows from it (note)
         for row in _rows(value.get("obstacles")):  # PLANECLR1: other nets' vias (box only) for plane voids
             if row.get("kind") == "via" and row.get("net"):
@@ -412,8 +458,7 @@ def _outline_rows(allx, shapes, outline, rule_set, dev_of=None):
                     best = (rad, best[1], best[2])
                     arc_extra = {"arc_approx_nm": it["arc_dev"][0], "arc_approx_source": it["arc_dev"][1]}
         c = it["core"]
-        centre = ((c[1][0] + c[2][0]) / 2, (c[1][1] + c[2][1]) / 2) if c[0] == "seg" else \
-            ((c[1][0] + c[1][2]) / 2, (c[1][1] + c[1][3]) / 2)
+        centre = _core_centre(c)
         if outer and not any(_in_ring(centre, ring) for ring in outer):
             best = (0, centre, "outside board outline")
         elif any(_in_ring(centre, ring) for ring in cuts):
@@ -521,6 +566,30 @@ def _pour_pieces(shapes, a, b, r):
     return out
 
 
+def _pour_pieces_core(shapes, core, r):
+    """PADGEOM1 (POURJOIN by area, FINEPULLX2): the poured pieces a pad's or via's copper (core + radius r) touches: a
+    core edge within r of a piece outline (a thermal spoke reaching the pad's edge), a core point inside the piece and
+    not inside a hole the core keeps clear of by more than r, or a piece lying inside the pad. Before, a pad joined
+    only where a piece covered its centre point (a spoke-only joined SMD rect pad stayed an island)."""
+    if core[0] == "seg":
+        return _pour_pieces(shapes, core[1], core[2], r)
+    lo, hi = _core_box(core)[:2], _core_box(core)[2:]
+    edges = _core_edges(core); pts = _core_points(core)
+    out = set()
+    for k, (outers, holes) in enumerate(shapes):
+        for ring in outers:
+            xs = [q[0] for q in ring]; ys = [q[1] for q in ring]
+            if max(xs) < lo[0] - r or min(xs) > hi[0] + r or max(ys) < lo[1] - r or min(ys) > hi[1] + r:
+                continue
+            if min(_seg_ring_gap(s, e, ring) for s, e in edges) <= r or _core_has(core, ring[0]) or any(
+                    _in_ring(p, ring) and not any(
+                        _in_ring(p, h) and min(_seg_ring_gap(s, e, h) for s, e in edges) > r for h in holes)
+                    for p in pts):
+                out.add(k)
+                break
+    return out
+
+
 def _pad_hole(row, x, y):
     """The drilled hole of a through-hole pad row as a core + radius (nm): a point for a round (or square) hole, a
     segment for a slot (hole_width_mm its length, along pad rotation + hole_rotation_deg)."""
@@ -561,22 +630,75 @@ def _box_is_copper(row, ref, sx, sy, sizes):
     return bool(row.get("shape") or sizes.get((comp, (sx, sy))) or sizes.get((comp, (sy, sx))))
 
 
+def _row_frame(row, sx, sy):
+    """PADGEOM1: (own size nm, rotation) of a pads-block row: pad_size_x/pad_size_y (routing context 1.1.0), else
+    solved from the board-axis box (_own_size); None for an orthogonal pad (its box is its copper)."""
+    rot = row.get("rotation") or 0
+    if not _skew(rot):
+        return None, rot
+    if row.get("pad_size_x") and row.get("pad_size_y"):
+        return (_mm(row["pad_size_x"]), _mm(row["pad_size_y"])), rot
+    return _own_size(sx, sy, rot, row.get("shape")), rot
+
+
 def _pad_layers(pads, row, x, y):
     """OFFCHK2A: a pad row's `layers` column lists the copper layers whose pad differs from the top columns
     ([layer, size_x, size_y, shape, corner_radius_mm, removed]): the base item leaves those layers out ("except") and each
     differing layer that has copper gets its own item (same label, no drill; joined to the base pad for connectivity)."""
     ref = row["pad"]; base = pads[ref]
     for entry in row.get("layers") or ():
-        layer, sx, sy, shape, corner, removed = entry
+        layer, sx, sy, shape, corner, removed = entry[:6]
         base.setdefault("except", set()).add(layer)
         if removed:
             continue
-        item = _pad(ref, row.get("net"), layer, x, y, _mm(sx), _mm(sy), shape, _mm(corner) if corner else 0)
+        own = (_mm(entry[6]), _mm(entry[7])) if len(entry) >= 8 and entry[6] and entry[7] else \
+            _own_size(_mm(sx), _mm(sy), row.get("rotation"), shape)  # PADGEOM1: own size from 1.1.0 entries
+        item = _pad(ref, row.get("net"), layer, x, y, _mm(sx), _mm(sy), shape, _mm(corner) if corner else 0, own,
+                    row.get("rotation") or 0)
         item["smd"] = base["smd"]; item["part_of"] = ref
         pads[f"{ref}@{layer}"] = item
 
 
-def _pad(ref, net, layer, x, y, sx, sy, shape, corner=0):
+def _skew(rot):
+    """PADGEOM1: a pad rotation that is not a multiple of 90 deg (its board-axis box is not its copper)."""
+    m = (rot or 0) % 90
+    return min(m, 90 - m) > 1e-6
+
+
+def _own_size(sx, sy, rot, shape):
+    """PADGEOM1: the pad's own (unrotated) size (nm) for a context row without pad_size_x/pad_size_y (routing context
+    < 1.1.0 lists only the rotated pad's board-axis box). A rect box w x h at angle t solves w = a|cos| + b|sin|,
+    h = a|sin| + b|cos|; a near-square box at ~45 deg (or any square box) reads as a square pad; a round pad is its
+    box when square; else None (ambiguous: the box stays)."""
+    t = math.radians(rot or 0); c, s = abs(math.cos(t)), abs(math.sin(t))
+    if shape in ("round", "oval", "rounded"):
+        return (sx, sy) if abs(sx - sy) <= 200 else None
+    det = c * c - s * s
+    if abs(det) > 0.2:
+        a, b = (sx * c - sy * s) / det, (sy * c - sx * s) / det
+        if a > 0 and b > 0:
+            return (round(a), round(b))
+    if abs(sx - sy) <= 200:
+        side = round((sx + sy) / 2 / (c + s))
+        return (side, side)
+    return None
+
+
+def _pad(ref, net, layer, x, y, sx, sy, shape, corner=0, own=None, rot=0.0):
+    if own and _skew(rot):  # PADGEOM1: the pad's own shape turned by its rotation, not its board-axis box
+        t = math.radians(rot); c, s = math.cos(t), math.sin(t); ox, oy = own
+        if shape in ("round", "oval", "rounded"):  # a stadium along its own long side
+            r = min(ox, oy) / 2; h = max(0, max(ox, oy) - min(ox, oy)) / 2
+            ux, uy = (c, s) if ox >= oy else (-s, c)
+            core = ("seg", (round(x - h * ux), round(y - h * uy)), (round(x + h * ux), round(y + h * uy)))
+        else:
+            r = float(min(corner, min(ox, oy) / 2)) if corner and corner > 0 else 0.0
+            hx, hy = ox / 2 - r, oy / 2 - r
+            core = ("poly", tuple((x + c * px - s * py, y + s * px + c * py)
+                                  for px, py in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))))
+            shape = "roundrect" if r else shape
+        return {"kind": "pad", "net": net, "layer": layer, "core": core, "r": r, "label": ref,
+                "smd": layer != "Multi-Layer", "size": (sx, sy), "shape": shape, "rotation": rot}
     if shape in ("round", "oval", "rounded") :  # board-frame sizes: a stadium along the long side
         r = min(sx, sy) / 2; dx = max(0, sx - sy) // 2; dy = max(0, sy - sx) // 2
         core = ("seg", (x - dx, y - dy), (x + dx, y + dy))
@@ -670,10 +792,8 @@ def _layers_of(item, layers):
 
 
 def _bbox(item):
-    c = item["core"]; r = item["r"]
-    if c[0] == "seg":
-        return (min(c[1][0], c[2][0]) - r, min(c[1][1], c[2][1]) - r, max(c[1][0], c[2][0]) + r, max(c[1][1], c[2][1]) + r)
-    return (c[1][0] - r, c[1][1] - r, c[1][2] + r, c[1][3] + r)
+    r = item["r"]; l, b, rr, t = _core_box(item["core"])
+    return (l - r, b - r, rr + r, t + r)
 
 
 def _near_pairs(items, reach):
@@ -797,7 +917,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             ctx["pour_unknown"].update((it["net"], L) for L in pours if known[L] is None)
             # POURJOIN1B: per layer, the poured pieces that cover it ("?" = shapes unknown: one node per layer)
             it["pour_join"] = {L: {"?"} if known[L] is None else {
-                _island(groups, (it["net"], L), known[L], i) for i in _pour_pieces(known[L], _centre(it), _centre(it), it["r"])}
+                _island(groups, (it["net"], L), known[L], i) for i in _pour_pieces_core(known[L], it["core"], it["r"]
+                                                                          + (TOUCH_NM if it["kind"] == "pad" else 0))}
                 for L in pours}
             pours = frozenset(L for L, got in it["pour_join"].items() if got)
             it["plane_reach"] = reach | pours
@@ -1427,7 +1548,7 @@ def _core_ring_gap(core, ring, r, arc_gap=None):
     via's clearance circle: CALIB9A NRST via 0.1377 < 0.15 mm by chords, native clean). A ring edge reaching into
     the object itself (chord distance <= 0: copper moved into the pour) is an overlap (gap from the chords)."""
     edges = list(zip(ring, ring[1:] + ring[:1]))
-    segs = [(core[1], core[2])] if core[0] == "seg" else _rect_edges(core[1])
+    segs = _core_edges(core)
     chord = min(_seg_seg(s, e, c, d)[0] for s, e in segs for c, d in edges) - r
     if chord <= 0:
         return chord
@@ -1439,6 +1560,8 @@ def _core_ring_gap(core, ring, r, arc_gap=None):
 def _core_points(core):
     if core[0] == "seg":
         return [core[1], core[2]]
+    if core[0] == "poly":
+        return list(core[1]) + [_core_centre(core)]
     l, b, r, t = core[1]
     return [(l, b), (r, t), ((l + r) / 2, (b + t) / 2)]
 
@@ -1595,8 +1718,7 @@ def _mst_rows(net, groups, island_list=True):
 
 
 def _centre(it):
-    c = it["core"]
-    return ((c[1][0] + c[2][0]) / 2, (c[1][1] + c[2][1]) / 2) if c[0] == "seg" else ((c[1][0] + c[1][2]) / 2, (c[1][1] + c[1][3]) / 2)
+    return _core_centre(it["core"])
 
 
 def _pair_ends(specs):

@@ -1350,3 +1350,71 @@ def test_stale_pour_uses_the_pours_own_arc_approximation(tmp_path):
     assert rows[0]["measured_mm"] < 0.15 - 0.000254
     v, rows = _arc_stale_case(tmp_path, 0.152, "arc-own-null", arc_approx_nm=0)  # 0/absent -> fallback
     assert len(rows) == 1 and rows[0]["arc_approx_nm"] == 12_700
+
+
+# ---------------------------------------------------------------- PADGEOM1: rotated pads as their own shape + pour join by area
+def _rot_pad(ref, net, x, y, box, rot, own=None, corner=None):
+    """A pads-block row as the routing context writes it: size_x/size_y = the board-axis box; 1.1.0 adds the own size."""
+    row = [ref, net, x, y, TOP, box[0], box[1], rot, "rect", None, None, None, None, None, corner, None]
+    return row + ([own[0], own[1]] if own else [])
+
+
+_ROT_COLS = ["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm",
+             "hole_rotation_deg", "plated", "hole_shape", "corner_radius_mm", "layers"]
+
+
+def _rot_case(tmp_path, nets, rows, own_cols=False, name="rot"):
+    cp, xp = write(tmp_path, nets, [], name=name)
+    _ctx_extra(xp, pads={"columns": _ROT_COLS + (["pad_size_x", "pad_size_y"] if own_cols else []), "rows": rows})
+    return copper_check.check_files([cp], [xp], top=50)
+
+
+def test_rotated_pad_is_its_own_shape_not_its_box(tmp_path):
+    """PADGEOM1 (CALIB19 Flag 2: 74 offline ShortCircuit FPs, all at non-orthogonal pad rotations): size_x/size_y are
+    the rotated pad's board-axis box (R514.2 rot 70 3.3242 x 3.9816 = a 3.40 x 2.30 pad; X600.2 rot 315). A track
+    inside the box corner but clear of the pad is no short; a track through the pad still is."""
+    corner = {"N": [tr((0.55, 0.65), (3, 0.65), w=0.1)]}
+    for own_cols, rows in ((False, [_rot_pad("P1.1", "P", 0, 0, (1.4142, 1.4142), 45)]),
+                           (True, [_rot_pad("P1.1", "P", 0, 0, (1.4142, 1.4142), 45, own=(1.0, 1.0))])):
+        v = _rot_case(tmp_path, corner, rows, own_cols, name=f"c{own_cols}")
+        assert "ShortCircuit" not in v["counts"] and "Clearance" not in v["counts"], v["counts"]
+    through = _rot_case(tmp_path, {"N": [tr((0.3, 0), (3, 0), w=0.1)]},
+                        [_rot_pad("P1.1", "P", 0, 0, (1.4142, 1.4142), 45)], name="through")
+    assert through["counts"].get("ShortCircuit") == 1
+    # R514.2 (rot 70): solved own size 3.40 x 2.30; a track 0.2 mm off the box corner region is clear of the pad
+    box = (3.3242, 3.9816)
+    assert copper_check._own_size(round(box[0] * MM), round(box[1] * MM), 70, "rect") == pytest.approx(
+        (3.4 * MM, 2.3 * MM), abs=0.01 * MM)
+    r514 = _rot_case(tmp_path, {"N": [tr((1.55, 1.9), (4, 1.9), w=0.1)]}, [_rot_pad("R514.2", "P", 0, 0, box, 70)],
+                     name="r514")
+    assert "ShortCircuit" not in r514["counts"]
+
+
+def test_rotated_pad_pair_at_225_deg_is_not_a_short(tmp_path):
+    """PADGEOM1: ANT300.1/.2 (rot 225, box 1.0253 = a 0.725 mm square pad) 0.95 mm apart along their diagonal: the
+    boxes overlap (offline ShortCircuit), the pads keep 0.225 mm."""
+    rows = [_rot_pad("ANT300.1", "A", -6.5455, 33.7828, (1.0253, 1.0253), 225, corner=0.065),
+            _rot_pad("ANT300.2", "GND", -7.2172, 34.4545, (1.0253, 1.0253), 225)]
+    far = {"Z": [tr((50, 50), (51, 50))]}
+    v = _rot_case(tmp_path, far, rows)
+    assert "ShortCircuit" not in v["counts"] and "Clearance" not in v["counts"], v["counts"]
+    near = [r[:5] + [1.0253 * 1.5, 1.0253 * 1.5] + r[7:] for r in rows]  # 1.5x the pads: they overlap
+    assert _rot_case(tmp_path, far, near, name="near")["counts"].get("ShortCircuit") == 1
+
+
+def _spoke_case(tmp_path, reach, name):
+    """FINEPULLX2 (GND X3.SH2-C10.1): sharp SMD rect U1.2 (0.6 mm at 12,12) reached by its Top pour piece only as a
+    0.12 mm spoke ending at x = reach (pad edge 11.7); the GND vias sit in the piece."""
+    ring = [[0, 0], [10, 0], [10, 11.94], [reach, 11.94], [reach, 12.06], [0, 12.06]]
+    cp, xp = write(tmp_path, {"GND": [via(5, 5), via(9, 9), tr((12, 12), (14, 12))]}, [pad("U1.2", "GND", 12, 12)],
+                   name=name)
+    _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces", "shapes"],
+                          "rows": [["GND", TOP, 1, [[{"hole": False, "points": ring}]]]]})
+    return copper_check.check_files([cp], [xp], top=50)
+
+
+def test_pad_joins_a_pour_piece_by_area_not_centre(tmp_path):
+    """PADGEOM1 (POURJOIN by area): a pad joins a poured piece its copper touches (a thermal spoke at its edge), not
+    only a piece covering its centre point; a spoke stopping 50 um short does not join."""
+    assert "UnRoutedNet" not in _spoke_case(tmp_path, 11.7, "spoke")["counts"]
+    assert _spoke_case(tmp_path, 11.65, "short")["counts"].get("UnRoutedNet") == 1
