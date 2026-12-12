@@ -275,7 +275,8 @@ def test_bad_rules_file_refused(tmp_path):
 def test_clearance_limit_comes_from_the_rule(tmp_path):
     nets = {"A": [tr((0, 0), (5, 0))], "B": [tr((0, 0.7), (5, 0.7))]}  # pad/track 0.3 mm, track/track 0.5 mm
     pads = [pad("A1", "A", 0, 0), pad("A2", "A", 5, 0), pad("B1", "B", 0, 0.7), pad("B2", "B", 5, 0.7)]
-    assert "Clearance" not in run(tmp_path, nets, pads, BASE)["counts"]  # 0.15 mm rule
+    # 0.15 mm rule: only the two pad/pad pairs (A1/B1, A2/B2: two components, 0.1 mm; OFFCHK3 on by default)
+    assert run(tmp_path, nets, pads, BASE)["counts"].get("Clearance") == 2
     tight = [rec("Clearance", "Wide", "InNet('B')", GAP="0.4mm")] + BASE
     v = run(tmp_path, nets, pads, tight, out=str(tmp_path / "all.json"))
     assert v["counts"]["Clearance"] >= 1

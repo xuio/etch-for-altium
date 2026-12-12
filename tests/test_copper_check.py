@@ -191,7 +191,8 @@ def test_lengths_need_units(tmp_path, value, code):
 
 def test_clearance_option_with_unit(tmp_path):
     v = run(tmp_path, clean_nets(), CLEAN_PADS, clearance="2mm")
-    assert v["rules_mm"]["clearance_default"] == 2.0 and v["counts"] == {"Clearance": 5}  # track-track + 4 track-pad at 1.7-1.8 mm
+    assert v["rules_mm"]["clearance_default"] == 2.0 and v["counts"] == {"Clearance": 7}  # track-track + 4 track-pad at 1.7-1.8 mm
+    # + 2 pad-pad (A1/B1, A2/B2: two components, 1.4 mm; OFFCHK3 inter-component pad pairs on by default)
 
 
 def test_truncation_and_out_file(tmp_path):
@@ -321,8 +322,27 @@ def test_mask_sliver_pad_pairs_on_by_default(tmp_path):
     pads = CLEAN_PADS + [pad("C1", "C", 0, 4), pad("D1", "D", 0.7, 4)]  # 0.1 mm apart: sliver 0.06 at 0.02 exp
     nets = clean_nets() | {"C": [tr((0, 4), (0, 5))], "D": [tr((0.7, 4), (0.7, 5))]}
     v = run(tmp_path, nets, pads, mask_expansion="0.02mm", top=20)
-    assert v["non_blocking"] == {"MinimumSolderMaskSliver": 1} and "Clearance" not in v["counts"]
+    # OFFCHK3 (u-r855): pads of two components (C1, D1) are judged for clearance by default
+    assert v["non_blocking"] == {"MinimumSolderMaskSliver": 1} and v["counts"].get("Clearance") == 1
     assert run(tmp_path, nets, pads, mask_expansion="0.02mm", pad_pairs=True)["counts"].get("Clearance") == 1
+
+
+def test_pad_pairs_within_one_component_follow_the_rule_scope(tmp_path):
+    """OFFCHK3: U1.1/U1.2 (one footprint, two nets, 0.1 mm apart): no rules file -> skipped; the real export
+    (IGNOREPADTOPADCLEARANCEINFOOTPRINT=FALSE) -> judged; the flag TRUE -> skipped; pad_pairs -> always judged."""
+    pads = CLEAN_PADS + [pad("U1.1", "C", 0, 4), pad("U1.2", "D", 0.7, 4)]
+    nets = clean_nets() | {"C": [tr((0, 4), (0, 5))], "D": [tr((0.7, 4), (0.7, 5))]}
+    assert "Clearance" not in run(tmp_path, nets, pads)["counts"]
+    assert run(tmp_path, nets, pads, pad_pairs=True)["counts"].get("Clearance") == 1
+    cp, xp = write(tmp_path, nets, pads)
+    for flag, want in (("FALSE", [["U1.1", "U1.2"]]), ("TRUE", [])):  # the board Clearance record of calib C4
+        rul = tmp_path / f"ignore-{flag}.rul"
+        rul.write_bytes(open(CALIB_C1_RUL, "rb").read() + (
+            "|RULEKIND=Clearance|NETSCOPE=DifferentNets|LAYERKIND=SameLayer|SCOPE1EXPRESSION=All|SCOPE2EXPRESSION=All"
+            "|NAME=Clearance|ENABLED=TRUE|PRIORITY=1|GAP=5.9055mil|GENERICCLEARANCE=5.9055mil"
+            f"|IGNOREPADTOPADCLEARANCEINFOOTPRINT={flag}\r\n").encode("latin-1"))
+        v = copper_check.check_files([cp], [xp], top=50, rules=str(rul))
+        assert [r["objects"] for r in v["top"] if r["class"] == "Clearance"] == want, flag
 
 
 def test_via_in_smd_follows_context_rule_enable(tmp_path):
@@ -644,6 +664,30 @@ def test_plane_connect_no_connect_leaves_the_via_off_the_plane(tmp_path):
     assert v["counts"] == {"UnRoutedNet": 1} and v["coverage"]["plane_connect"]["no_connect"] == 2
     d = copper_check.check_files([cp], [xp], top=50, plane_net=["GND"])  # no rules: joined, coverage says so
     assert d["counts"] == {} and d["coverage"]["plane_connect"]["source"] == "assumed"
+
+
+def _plane_stack(xp):
+    _ctx_extra(xp, layers={"columns": ["name", "kind", "layer_id"], "rows": [[TOP, "signal", 1], ["Mid", "signal", 2],
+                                                                           ["GND1", "plane", 39], [BOT, "signal", 32]]})
+
+
+def test_plane_reach_joins_only_vias_whose_span_covers_a_plane_layer(tmp_path):
+    """OFFCHK3 (u-r855): the context names plane layers; a GND via Top..Bottom reaches GND1 and is connected, a GND
+    via Top..Mid does not: it stays dangling and off the plane (an island). No plane layers named: assumed joined."""
+    nets = {"GND": [via(5, 5), via(9, 9), via(29, 14, stop_layer="Mid")]}
+    cp, xp = write(tmp_path, nets, [])
+    legacy = copper_check.check_files([cp], [xp], top=50, plane_net=["GND"])
+    assert legacy["counts"] == {} and "plane reach assumed" in legacy["coverage"]["plane_connect"]["summary"]
+    _plane_stack(xp)
+    v = copper_check.check_files([cp], [xp], top=50, plane_net=["GND"])
+    assert v["counts"] == {"DanglingVia": 1, "UnRoutedNet": 1}
+    assert [r["objects"] for r in v["top"] if r["class"] == "DanglingVia"] == [["GND:via@29.000,14.000"]]
+    assert v["coverage"]["plane_connect"]["plane_layers"] == ["GND1"]
+    reach = copper_check.check_files([cp], [xp], top=50, plane_net=["GND"], net=["GND"])
+    assert reach["counts"] == v["counts"]
+    full = {"GND": [via(5, 5), via(9, 9), via(29, 14)]}
+    cp2, xp2 = write(tmp_path, full, [], name="full"); _plane_stack(xp2)
+    assert copper_check.check_files([cp2], [xp2], top=50, plane_net=["GND"])["counts"] == {}
 
 
 def _truncated_ctx(tmp_path, **block):

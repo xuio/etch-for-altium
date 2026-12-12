@@ -233,8 +233,8 @@ without it the read is refused with `SELECTION_REQUIRED`.
 | `ViasUnderSMD` | via inside an SMD pad; pads named by `--via-in-pad-ok` (EP via arrays) are listed under `non_blocking` | yes, unless allowed |
 | `HoleToHoleClearance` | drilled holes (vias, and through-hole pads whose context row has `hole_mm`; slots as segments) closer than `--hole-gap` (default 0.254 mm) | yes |
 | `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver` (via/via, via/pad and pad/pad, as the native rule); tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | via vs pad of another net; pad/pad and same-net rows are `non_blocking` |
-| `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected. A context net with pads but no copper gets one row per context `connections` row (the native ratsnest), else one per pad island beyond the first | yes |
-| `DanglingVia` | via touching no copper of its net | yes |
+| `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected (with plane layers in the context stack: only objects whose span covers a plane layer). A context net with pads but no copper gets one row per context `connections` row (the native ratsnest), else one per pad island beyond the first | yes |
+| `DanglingVia` | via touching no copper of its net; a `--plane-net` via counts as connected when its span covers a context plane layer | yes |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
 
 Rows are one per (class, rule, object pair). An arc is measured as chords of at most 100 nm sagitta under one label
@@ -249,7 +249,9 @@ MinimumSolderMaskSliver `move B by >= d mm from A ..., or tent the via`, UnRoute
 DanglingVia `connect via V ... or delete it`, DiffPairsRouting `couple P/N: cut uncoupled length by >= d mm`. A pair
 within its limit has no hint. The hint is advice for the next plan-copper edit; the numbers in the row stay the contract.
 
-`--pad-pairs` adds pad-to-pad clearance (placement, off by default); pad/pad mask slivers are always checked. Context
+Pad-to-pad clearance: pads of two components are judged by default; pads of one component follow the picked
+Clearance rule's `IGNOREPADTOPADCLEARANCEINFOOTPRINT` (no `--rules`: skipped); `--pad-pairs` judges every pad pair.
+Pad/pad mask slivers are always checked. Context
 obstacle rows are bounding boxes: an obstacle pad takes the row's `shape`, else the shape of a same-size pad of the same
 footprint, else round for a square no-net drilled pad (an NPTH hole); two obstacle rows with one name (`X1.NP`) become
 `X1.NP#1`/`X1.NP#2`. A box is the pad's copper only for a single-layer pad whose shape is known (the row's `shape` or a

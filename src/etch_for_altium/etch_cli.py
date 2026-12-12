@@ -1634,12 +1634,12 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     check_p.add_argument("--tented", action=argparse.BooleanOptionalAction, default=None,
                          help="Treat every via as tented (default: the context's mask.tented; per-via tent_top/bottom)")
     check_p.add_argument("--plane-net", action="append", default=[], metavar="NET",
-                         help="Net joined by a plane: its drilled objects count as connected; repeatable")
+                         help="Plane net: drilled objects reaching a context plane layer join it; repeatable")
     check_p.add_argument("--pair", action="append", default=[], metavar="P,N", help="Diff pair to measure; repeatable")
     check_p.add_argument("--pair-end", action="append", default=[], metavar="NET=PAD_A,PAD_B",
                          help="Through-path end pads of a pair net (default: the farthest pad pair); repeatable")
     check_p.add_argument("--pair-total", action="store_true", help="Also report uncoupled over the total length")
-    check_p.add_argument("--pad-pairs", action="store_true", help="Also check pad-to-pad clearance (pad/pad mask slivers always)")
+    check_p.add_argument("--pad-pairs", action="store_true", help="Also judge pad pairs within one component (two components: always)")
     check_p.add_argument("--via-in-pad-ok", action="append", default=[], metavar="PAD",
                          help="Pad whose vias are intended (EP via array): ViasUnderSMD rows non-blocking; repeatable")
     check_p.add_argument("--net", action="append", default=[], metavar="NET", help="Only these nets; repeatable")
