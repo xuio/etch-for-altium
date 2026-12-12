@@ -372,8 +372,9 @@ def test_sheets_and_project_pull_adapters(env, monkeypatch, tmp_path):
     seen = {}
 
     def fake_sheets(bridge, stager, book, *, project, target, library, library_hashes, template, apply, log,
-                    links=None, footprint_libraries=None):
-        seen["sheets"] = dict(book=book, project=project, target=target, apply=apply, stager_bridge=stager.bridge)
+                    links=None, footprint_libraries=None, expected_plan_hash=None):
+        seen["sheets"] = dict(book=book, project=project, target=target, apply=apply, stager_bridge=stager.bridge,
+                              expected_plan_hash=expected_plan_hash)
         return {"pages": {"DIGITAL": {"update": 1}}, "empty": False, "applied": False,
                 "blockers": [{"code": "PLAN_STALE", "message": "Native SchDoc changed after managed apply: DIGITAL."}]}
 
@@ -388,7 +389,11 @@ def test_sheets_and_project_pull_adapters(env, monkeypatch, tmp_path):
     value = call(server, "etch_sheets", {"book": "C:\\w\\b.json", "project": "C:\\w\\p\\Book.PrjPcb", "library": "C:\\l.SchLib",
                                          "library_hashes": "C:\\h.json", "template": "C:\\t.SchDoc", "apply": True})["value"]
     assert value["exit_code"] == 3 and seen["sheets"]["apply"] is True and seen["sheets"]["target"] == "Top.SchDoc"
-    assert seen["sheets"]["stager_bridge"] is daily
+    assert seen["sheets"]["stager_bridge"] is daily and seen["sheets"]["expected_plan_hash"] is None
+    # SHEETPLAN2: the reviewed plan hash reaches etch_ops.sheets (the server then refuses a changed book: PLAN_STALE)
+    call(server, "etch_sheets", {"book": "C:\\w\\b.json", "project": "C:\\w\\p\\Book.PrjPcb", "library": "C:\\l.SchLib",
+                                 "library_hashes": "C:\\h.json", "mode": "apply", "expected_plan_hash": "sha256:r"})
+    assert seen["sheets"]["expected_plan_hash"] == "sha256:r"
     value = call(server, "etch_project_pull", {"project": str(tmp_path / "Book.PrjPcb"), "overwrite_local": True})["value"]
     assert value["exit_code"] == 0 and value["downloaded"] == ["A.SchDoc"] and seen["pull"]["overwrite_local"] is True
     assert not legacy.mock_calls

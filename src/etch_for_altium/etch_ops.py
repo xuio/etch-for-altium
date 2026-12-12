@@ -2006,8 +2006,13 @@ def _apply_links(bridge: ManagedBridge, stager: etch_daily.Stager, pages: list[t
 def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, project: str, target: str,
            library: str, library_hashes: str, template: str | None, apply: bool, log: Callable[[str], None],
            allow_warnings: list[str] | None = None, links: str | None = None,
-           footprint_libraries: list[str] | None = None) -> dict:
+           footprint_libraries: list[str] | None = None, expected_plan_hash: str | None = None) -> dict:
     """Plan (and with ``apply`` apply) an sch-layout sheet book into a project, then pull changes back.
+
+    An apply always re-plans. With ``expected_plan_hash`` (the hash a reviewed ``etch sheets plan`` printed) the
+    server compares that hash, not the fresh one, so a book, library or sheet changed since the review refuses
+    PLAN_STALE. The plan hash also covers the host paths (target, project, staged inputs): a plan made for
+    another folder never matches.
 
     With ``links`` (``<board>.links.json`` from ``etch design compile``) an apply also writes each placed
     component's footprint library link (schematic.component_links, per page, hash-bound) in the same run,
@@ -2040,15 +2045,24 @@ def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, proje
             continue
         counts = pages.setdefault(str(operation.get("page_key") or "?"), {})
         counts[action] = counts.get(action, 0) + 1
+    operation_count = sum(sum(counts.values()) for counts in pages.values())
+    book_changes = _sheet_book_changes(plan)
+    change_count = (plan.get("summary") or {}).get("change_count")
+    if not isinstance(change_count, int):
+        change_count = operation_count + len(book_changes)
+    reviewed = expected_plan_hash.strip().lower() if expected_plan_hash else None
     summary = {"project": native_project, "book": native_book, "plan_hash": planned.get("plan_hash") or plan.get("content_hash"),
                "empty": bool(planned.get("empty")), "pages": pages, "blockers": plan.get("blockers") or [],
-               "applied": False,
+               # Server total = object operations + page entries + book flags (SheetDrawingBookPlanCore change_count).
+               "change_count": change_count, "operation_count": operation_count, "book_changes": book_changes,
+               "expected_plan_hash": reviewed, "applied": False,
                # What a regenerated book must bind to (bindings.prior_project_state / prior_sheet_state /
                # prior_children) so it is not stale against the current managed state.
                "state_hashes": {"project": plan.get("project_state_hash"), "pages": plan.get("page_state_hashes")}}
     if apply and not summary["blockers"] and not summary["empty"]:
         applied = bridge.call("schematic.sheet_book.apply", {
-            **params, "expected_plan_hash": summary["plan_hash"],
+            # The reviewed hash when given, so a change since `etch sheets plan` is refused (PLAN_STALE).
+            **params, "expected_plan_hash": reviewed or summary["plan_hash"],
             # Compile WARNING kinds this book accepts (errors never); the receipt records them.
             **({"allowed_compile_warnings": sorted(set(allow_warnings))} if allow_warnings else {}),
             # One receipt per apply: a fixed name would block the next incremental apply (BOOK_RECEIPT_EXISTS).
@@ -2071,10 +2085,33 @@ def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, proje
     return summary
 
 
+_SHEET_BOOK_FLAGS = (("project_changed", "project"), ("order_changed", "apply order"),
+                     ("harness_definitions_changed", "harness definitions"), ("expected_netlist_changed", "expected netlist"))
+_SHEET_PAGE_FLAGS = (("identity_changed", "identity"), ("sheet_options_changed", "sheet options"),
+                     ("provisional_changed", "provisional"))
+
+
+def _sheet_book_changes(plan: dict) -> list[str]:
+    """Book-level items the server counts in change_count beside object operations (page entries + book flags)."""
+    items = []
+    for document in plan.get("documents") or []:
+        changed = [label for key, label in _SHEET_PAGE_FLAGS if document.get(key)]
+        if changed:
+            items.append(f"{document.get('page_key') or '?'} " + ("created" if document.get("created") else "+".join(changed)))
+    return items + [label for key, label in _SHEET_BOOK_FLAGS if plan.get(key)]
+
+
 def format_sheets(summary: dict) -> list[str]:
-    lines = [f"sheets: {'no changes' if summary['empty'] else str(sum(sum(c.values()) for c in summary['pages'].values())) + ' change(s)'}"]
+    operations = summary.get("operation_count", sum(sum(c.values()) for c in summary["pages"].values()))
+    book = summary.get("book_changes") or []
+    total = summary.get("change_count", operations + len(book))
+    lines = [f"sheets: {'no changes' if summary['empty'] else f'{total} change(s) ({operations} object op(s) + {total - operations} book-level)'}"]
     for page, counts in sorted(summary["pages"].items()):
         lines.append(f"  {page:<20} " + ", ".join(f"{count} {action}" for action, count in sorted(counts.items())))
+    if book:
+        lines.append("  book-level: " + ", ".join(book))
+    if not summary["empty"] and summary.get("plan_hash") and not summary.get("applied"):
+        lines.append(f"  plan hash {summary['plan_hash']}")
     for blocker in summary["blockers"]:
         lines.append(f"  BLOCKED {blocker.get('code')}: {blocker.get('message')}")
     if summary["blockers"]:
@@ -2085,6 +2122,9 @@ def format_sheets(summary: dict) -> list[str]:
                                                      for page, row in summary["links"]["pages"].items()))
     if summary.get("applied"):
         lines.append(f"applied: netlist match {summary.get('netlist_match')}, compile violations {summary.get('compile_violations')}")
+        lines.append(f"  applied plan hash {summary.get('plan_hash')}")
+        lines.append(f"  reviewed plan hash {summary['expected_plan_hash']} checked" if summary.get("expected_plan_hash") else
+                     "  note: no reviewed plan hash checked (pass --expected-plan-hash from `etch sheets plan`)")
         pulled = summary.get("pulled")
         if pulled:
             lines.append(f"pulled back: {len(pulled['downloaded'])} file(s); conflicts {pulled['conflicts'] or 'none'}")
