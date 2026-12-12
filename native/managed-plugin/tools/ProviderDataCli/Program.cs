@@ -431,12 +431,38 @@ static int Run(string[] args)
             }
             case "held-sheet-release":
             {
-                // DIRTYFIX5C: LifecycleRecovery.HeldSheetRelease + HeldSheetForceCycle. --check true|false (repeatable, in
-                // order: after the first project cycle, then after each force cycle), optional --force-close-failure CODE.
-                var checks = Values(options, "check").Select(value => value switch { "true" => true, "false" => false, var other => throw new ArgumentException("check: " + other) }).ToList();
-                var failure = Values(options, "force-close-failure").FirstOrDefault();
-                var (step, failed) = LifecycleRecovery.HeldSheetRelease(checks, failure);
-                Console.WriteLine(new JsonObject { ["step"] = step, ["failed"] = failed, ["force_cycle"] = LifecycleRecovery.HeldSheetForceCycle(checks, failure) }.ToJsonString());
+                // DIRTYFIX6: LifecycleRecovery.HeldSheetCheck (single check, no project cycle). --check true|false (optional,
+                // the sheet's raw modified flag; absent = not checked).
+                var checks = Values(options, "check");
+                bool? check = checks.Count == 0 ? null : checks[0] switch { "true" => true, "false" => false, var other => throw new ArgumentException("check: " + other) };
+                Console.WriteLine(new JsonObject { ["step"] = "single-check", ["failed"] = LifecycleRecovery.HeldSheetCheck(check), ["pending"] = check == true }.ToJsonString());
+                return 0;
+            }
+            case "held-release-ledger":
+            {
+                // DIRTYFIX6: HeldReleaseLedger + LifecycleRecovery.HeldReleaseMatch on a fresh ledger. --entry path|sha|job|project
+                // (repeatable, recorded in order), --consume path|sha (repeatable: match, remove the entry on "consume"),
+                // optional --close-fails true (a consume's project close fails: the entry stays).
+                var ledger = new HeldReleaseLedger();
+                foreach (var value in Values(options, "entry"))
+                {
+                    var p = value.Split('|');
+                    ledger.Record(new HeldReleaseEntry(p[0], p[1], p[2], p.Length > 3 && p[3].Length > 0 ? p[3] : null));
+                }
+                var closeFails = BoolOption(options, "close-fails");
+                var matches = new JsonArray();
+                foreach (var value in Values(options, "consume"))
+                {
+                    var p = value.Split('|');
+                    var match = LifecycleRecovery.HeldReleaseMatch(ledger.Entries, p[0], p.Length > 1 && p[1].Length > 0 ? p[1] : null);
+                    var removed = match == "consume" && !closeFails && ledger.Remove(p[0]);
+                    matches.Add((JsonNode)new JsonObject { ["path"] = p[0], ["match"] = match, ["removed"] = removed });
+                }
+                var remaining = new JsonArray([.. ledger.Entries.Select(entry => (JsonNode?)new JsonObject
+                {
+                    ["path"] = entry.SheetPath, ["sha256"] = entry.Sha256, ["job"] = entry.JobId, ["project"] = entry.Project
+                })]);
+                Console.WriteLine(new JsonObject { ["matches"] = matches, ["remaining"] = remaining }.ToJsonString());
                 return 0;
             }
             case "drill-pair-removal":

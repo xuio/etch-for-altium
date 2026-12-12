@@ -136,20 +136,18 @@ which always share one version number.
 
 ### Fixed
 - SCH rollbacks of a SchDoc that was closed before the job: Altium kept the rolled-back sheet modified in memory while
-  its project stayed open, so the next open found it modified and `workspace.close_project` refused. After the restore
-  the rollback now closes and reopens the project that holds the sheet (the documents that were open are opened again;
-  nothing is saved), then reopens the sheet once to prove it clean. If the project file or another open document has
-  unsaved changes, nothing is closed, `rollback_verified` is false and `rollback_diag.held_release` names those
-  documents (save them, then `workspace.close_project` releases the sheet). `rollback_diag.held_release` reports the
-  outcome of every SCH rollback.
-- The project close alone did not release that sheet: the schematic server kept it loaded and modified, and the
-  reopen bound it again. After the project cycle the rollback now opens the sheet and checks it; if it is modified,
-  it closes the sheet without saving (as `close_documents` `force_modified` does), closes and reopens the project
-  with its open documents, and checks the sheet again (at most two such cycles). `rollback_verified` is true only
-  when the last check shows the sheet unmodified; otherwise it is false and `rollback_diag.held_release.sheet` names
-  the step and failure (`HELD_SHEET_STILL_MODIFIED` or `HELD_SHEET_FORCE_CLOSE_FAILED`) with a hint: in the next
-  job, `workspace.close_documents` `force_modified` on the sheet, then `workspace.close_project`, releases it.
-  `SHEET_FORMAT_ROLLED_BACK` and `PIN_SWAP_GROUP_APPLY_ROLLED_BACK` now carry `rollback_diag`.
+  its project stayed open, so the next open found it modified and `workspace.close_project` refused. Altium releases
+  that sheet only after the rollback job has ended, so the release is now deferred. After the restore the rollback
+  checks the sheet once (no project close, nothing saved): clean, it reopens the sheet once to prove it; still
+  modified, `rollback_verified` is false and `rollback_diag.held_release.sheet` reports `HELD_SHEET_STILL_MODIFIED`,
+  `pending: true` and the recorded entry (sheet path, sha256 of the restored file, rollback job id, project). The next
+  job on that instance, or `workspace.close_project`, then closes the sheet without saving and closes (and for a job,
+  reopens) its project, but only while the file on disk still has the restored sha256; a changed file, another path or
+  no entry is refused as before and nothing is discarded. Their replies list `held_release` and
+  `held_release_completed` (the rollback job ids); `workspace.close_project` removes the entry only after its project
+  close succeeded. If the project file or another open document has unsaved changes, nothing is closed and
+  `rollback_diag.held_release` names those documents. `rollback_diag.held_release` reports the outcome of every SCH
+  rollback; `SHEET_FORMAT_ROLLED_BACK` and `PIN_SWAP_GROUP_APPLY_ROLLED_BACK` now carry `rollback_diag`.
 - Rollback replies of PCB construction, PCB maintenance, rule apply, native import, BOM apply, port cross reference, PvLib export and Constraint Manager board migration now carry `rollback_verified` and `reloaded` (per document for BOM and sheets); `library.apply` on a .SchLib takes a test-only `fault_after: "save"`; `pcb.impedance.apply` no longer runs PostProcess twice when it throws.
 - `library.apply` now lists its test-only `fault_after` in the generated action params and schemas (the derivation keeps the handler's own reads next to a helper's accepted-field list); `pcb.export` declares `origin` and `units` for the native export formats.
 - `SHEET_FORMAT_ROLLED_BACK`, `PIN_SWAP_GROUP_APPLY_ROLLED_BACK`, `IMPEDANCE_APPLY_ROLLED_BACK`,

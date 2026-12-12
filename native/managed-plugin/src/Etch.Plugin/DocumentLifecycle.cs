@@ -66,8 +66,13 @@ internal sealed class DocumentLifecycleSession
         });
     }
 
+    /// <summary>DIRTYFIX6: the id of the job whose lifecycle session is active on this thread (the pending-release ledger
+    /// records the rollback job), or null outside a session.</summary>
+    internal static string? CurrentJobId => _current?._job.Id;
+
     internal static DocumentLifecycleSession Begin(ManagedJob job, IClient client)
     {
+        Etch.ProviderData.HeldReleaseLedger.CurrentJobId = () => CurrentJobId;   // DIRTYFIX6B: Worker-linked rollback code reads it
         var timer = Stopwatch.StartNew();
         var budget = job.ResourceBudget;
         var config = ServerConfig.Load();
@@ -75,6 +80,12 @@ internal sealed class DocumentLifecycleSession
         WarmDocuments.Refresh(client);
         DocumentHandoff.Refresh(client, job, declared);
         var initial = NativeDocuments(client);
+        // DIRTYFIX6 (ruling 08:52): a sheet a closed-case rollback left held and modified is released here, before any
+        // finding, only with a matching pending-release entry (same path, unchanged on-disk sha256): force close ->
+        // project close -> reopen. Mismatch or no entry: nothing is discarded; the job is refused as before.
+        var heldRelease = WorkspaceActions.ConsumeHeldReleases(client, initial.Values.Where(value => value.Modified).Select(value => value.Path), reopenProject: true);
+        if (heldRelease.Completed.Count > 0)
+            initial = NativeDocuments(client);
         job.TimingsMs["lifecycle_initial_census"] = Math.Round(timer.Elapsed.TotalMilliseconds, 3);
         timer.Restart();
         var memory = PrivateMemory();
@@ -139,7 +150,9 @@ internal sealed class DocumentLifecycleSession
             reload_enabled = ReloadableWorkerHost.ReloadEnabled,
             reload_ceiling_disabled = ReloadableWorkerHost.ReloadCeilingDisabled,
             findings,
-            notices
+            notices,
+            held_release_completed = heldRelease.Completed.ToArray(),
+            held_release = heldRelease.Results.ToArray()
         };
         job.LifecyclePreflight = preflight;
         DocumentLifecycle.Publish("health.lifecycle.preflight", job.Id, preflight);
