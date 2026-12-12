@@ -256,17 +256,18 @@ internal static class PcbBoardConstraintMigration
         {
             // The rollback closes the board (and any Constraint Manager view) again: same single declared dialog.
             _phase = "rollback";
+            var restored = (Reloaded: false, Verified: false);   // CLOSEAUDIT6
             try
             {
                 using var rollback = ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, AdvancedKeyErrorOnly, TimeSpan.FromSeconds(120));
-                Restore(client, folder, backup, filesBefore, path, project, priorBoard);
+                restored = Restore(client, folder, backup, filesBefore, path, project, priorBoard);
                 Pump(500, rollback);
                 rollback.Complete(TimeSpan.FromSeconds(1));
             }
             finally { _admitAdvancedKeyError = false; }
             var api = error as ApiException;
             throw new ApiException(422, "CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK", "Board migration to the Constraint Manager failed; the project folder was restored from the backup.",
-                new { error = error.Message, code = api?.Code, details = api?.Details, phase, project_modified = trail, dialogs = events.Select(Describe).ToArray(), dialog_absorbed = Absorbed.ToArray(), backup });
+                new { rollback_verified = restored.Verified, reloaded = restored.Reloaded, error = error.Message, code = api?.Code, details = api?.Details, phase, project_modified = trail, dialogs = events.Select(Describe).ToArray(), dialog_absorbed = Absorbed.ToArray(), backup });
         }
         _admitAdvancedKeyError = false;
         var filesAfter = Files(folder);
@@ -422,7 +423,7 @@ internal static class PcbBoardConstraintMigration
 
     /// <summary>Discards Altium's in-memory state of the board and its Constraint Manager view and restores every
     /// file of the project folder byte-exact.</summary>
-    internal static void Restore(IClient client, string folder, string backup, Dictionary<string, string> before, string path, IProject project, PcbRuleActions.PriorDocumentState? prior = null)
+    internal static (bool Reloaded, bool Verified) Restore(IClient client, string folder, string backup, Dictionary<string, string> before, string path, IProject project, PcbRuleActions.PriorDocumentState? prior = null)
     {
         if (IClientHelper.GetDocumentByPath(client, path) is { } open) open.SetModified(false);
         var viewsClosed = false;
@@ -437,11 +438,11 @@ internal static class PcbBoardConstraintMigration
                 File.Delete(file);
         foreach (var file in before.Keys)
             File.Copy(Path.Combine(backup, file), Path.Combine(folder, file), true);
-        if (prior is not null)
-        {
-            _ = prior.ReloadRestored(client);   // CLOSEAUDIT4: give the operator's board back
-            prior.Settle(client);
-        }
+        if (prior is null)
+            return (true, false);   // CLOSEAUDIT6: nothing captured = not proven
+        var reloaded = prior.ReloadRestored(client);   // CLOSEAUDIT4: give the operator's board back
+        prior.Settle(client);
+        return (reloaded, prior.RollbackVerified(client, reloaded));   // CLOSEAUDIT6: ROLLBACKVERIFY pattern
     }
 
     internal static object Describe(ActionDialogPolicy.Event value) => new

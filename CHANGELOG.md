@@ -135,6 +135,7 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Rollback replies of PCB construction, PCB maintenance, rule apply, native import, BOM apply, port cross reference, PvLib export and Constraint Manager board migration now carry `rollback_verified` and `reloaded` (per document for BOM and sheets); `library.apply` on a .SchLib takes a test-only `fault_after: "save"`; `pcb.impedance.apply` no longer runs PostProcess twice when it throws.
 - `SHEET_FORMAT_ROLLED_BACK`, `PIN_SWAP_GROUP_APPLY_ROLLED_BACK`, `IMPEDANCE_APPLY_ROLLED_BACK`,
   `CONNECTIVITY_APPLY_ROLLED_BACK` and `OUTJOB_APPLY_ROLLED_BACK` now carry `rollback_verified` and `reloaded`, like the
   other rollback replies. `pcb.impedance.apply` checks every profile (fields, signal/reference layer names, a reference

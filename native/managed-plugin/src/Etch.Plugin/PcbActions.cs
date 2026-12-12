@@ -710,9 +710,10 @@ internal static class PcbActions
             preprocessed = true;
             foreach (var profile in profiles.EnumerateArray())
                 applied.Add(ApplyStackProfile(board, profile)!);
+            // CLOSEAUDIT6 (CLOSEAUDIT5 Flag 1): cleared BEFORE the call, so a throwing PostProcess is never run a second time by the catch.
+            preprocessed = false;
             try { server.PostProcess(); }
             catch (Exception postError) { throw ConnectivityActions.PostProcessFailed(postError); }   // CLOSEAUDIT5: type + HRESULT
-            preprocessed = false;
             document.SetModified(true);
             PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }

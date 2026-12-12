@@ -1402,6 +1402,7 @@
       "params": {
         "allow_delete": "value",
         "expected_sha256": "handle",
+        "fault_after": "test-only",
         "operations": "value",
         "path": "design-doc"
       }

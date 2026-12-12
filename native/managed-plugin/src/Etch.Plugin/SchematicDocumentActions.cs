@@ -569,15 +569,18 @@ internal static class SchematicDocumentActions
             {
                 rollbackErrors.Add(projectPath + ": " + rollbackError.Message);
             }
+            var verified = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);   // CLOSEAUDIT6: ROLLBACKVERIFY per sheet (SCH reload from disk)
             foreach (var priorDoc in priorDocs)   // CLOSEAUDIT3: reopen/re-show what the operator had open, after every restore
             {
-                try { _ = priorDoc.ReloadRestored(client); priorDoc.Settle(client); }
-                catch (Exception settleError) { rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
+                try { var reloaded = priorDoc.ReloadRestored(client); priorDoc.Settle(client); verified[priorDoc.Path] = priorDoc.RollbackVerified(client, reloaded); }
+                catch (Exception settleError) { verified[priorDoc.Path] = false; rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
             }
             if (rollbackErrors.Count > 0)
                 throw new ApiException(500, "ROLLBACK_FAILED", "Port cross reference change failed and rollback could not be verified.", new { backups = backups.Values, project_backup = projectBackup, apply_error = applyError.Message, rollback_errors = rollbackErrors });
             throw new ApiException(422, "PORT_CROSS_REF_ROLLED_BACK", "Port cross reference change failed; the original sheets and project file were restored.", new
             {
+                rollback_verified = verified.Values.All(value => value),
+                sheets_verified = verified,
                 backups = backups.Values,
                 project_backup = projectBackup,
                 error = applyError.Message,

@@ -116,7 +116,7 @@ def test_export_adds_templates_natively_saves_sealed_and_reads_back():
     assert 'IClientHelper.OpenDocument(client, "PVLIB", target)' in body and "Templates(reread)" in body
     assert '"PVLIB_EXPORT_READBACK_MISMATCH"' in body
     rollback = body[body.index("catch"):]
-    assert "File.Delete(target)" in rollback and "throw;" in rollback
+    assert "File.Delete(target)" in rollback and "throw new ApiException(api?.HttpStatus" in rollback  # CLOSEAUDIT6: rethrown with the rollback verdict
 
 
 def test_export_if_hash_accepts_both_printed_forms():

@@ -394,7 +394,7 @@ ACTIONS: dict[str, dict] = {
     }),
     'ipc_footprint.status': _d('read', {"session_id": "handle"}),
     'library.apply': _d('write-design', {
-        "allow_delete": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+        "allow_delete": "value", "expected_sha256": "handle", "fault_after": "test-only", "operations": "value", "path": "design-doc",
     }),
     'library.component_rule_check': _d('read', {"mode": "value", "path": "design-doc"}),
     'library.make_from_board': _d('write-design', {"mode": "value", "overwrite": "value", "path": "design-doc"}),
