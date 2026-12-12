@@ -119,7 +119,8 @@ def test_dispatcher_keeps_the_result_after_a_post_job_failure() -> None:
     # The declared files are stat'ed (no hashing) when a writing job starts, after its lease.
     assert source.index("DocumentLease.Acquire(job, capability.Mutating);") < source.index("filesAtStart = PostJobEvidence.Snapshot(job.Params, job.Action);")
     # The success path is unchanged; the preserved result goes only to a failed post-job outcome of a writing action.
-    assert 'var result = finalOutcome == "succeeded" ? nativeResult : null;' in source
+    # (HELDREPLY1: the success result additionally carries the preflight held_release walk.)
+    assert 'var result = finalOutcome == "succeeded" ? WithPreflightHeldRelease(job, nativeResult) : null;' in source
     assert 'var preserved = finalOutcome != "succeeded" && Etch.ProviderData.PostJobOutcomeCore.Applies(capability?.Mutating, actionReturned) ? nativeResult : null;' in source
     # The Messages error no longer claims a preserved result it dropped.
     assert "result_preserved = true" not in source

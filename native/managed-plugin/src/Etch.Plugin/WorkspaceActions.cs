@@ -571,8 +571,13 @@ internal static class WorkspaceActions
                     results.Add(new { path = item.SheetPath, rollback_job_id = item.JobId, outcome = "dropped-sheet-missing", removed = HeldReleaseLedger.Shared.Remove(item.SheetPath, ledgerScope) });
                     break;
                 case "keep":
-                    results.Add(new { path = item.SheetPath, rollback_job_id = item.JobId, outcome = "kept", reason = diskSha is null ? "hash-unreadable" : "hash-mismatch" });
+                {
+                    // HELDREPLY1: "kept" + code + project, the same record wherever the entry is met
+                    var reason = diskSha is null ? "hash-unreadable" : "hash-mismatch";
+                    var (outcome, code) = LifecycleRecovery.HeldEntryKept(reason);
+                    results.Add(new { path = item.SheetPath, rollback_job_id = item.JobId, outcome, code, reason, project = item.Project, sheet_modified = looked });
                     break;
+                }
             }
         }
         var candidates = LifecycleRecovery.HeldReleaseCandidates(modifiedList, entryStates);
@@ -582,11 +587,14 @@ internal static class WorkspaceActions
             if (match is "no-entry" or "path-mismatch")
                 continue;
             var entry = ledgerEntries.First(item => LifecycleRecovery.SamePath(item.SheetPath, path));
+            // HELDREPLY1 (DIRTYFIXLIVE10 Flag 5): an entry that stays is "kept" + code + project everywhere; whether a
+            // job is refused is that job's own error (HeldReleaseTouches), not this outcome.
             object Refused(string reason, object? detail = null)
             {
                 if (match == "consume")
                     failed.Add((path, entry.Project));   // DIRTYFIX6E: a sha-matching release failed: entry kept, HeldCode
-                return new { path, rollback_job_id = entry.JobId, outcome = "refused", code = match == "consume" ? HeldCode : null, reason, detail };
+                var (outcome, code) = LifecycleRecovery.HeldEntryKept(match == "consume" ? reason : match);
+                return new { path, rollback_job_id = entry.JobId, outcome, code, reason, project = entry.Project, sheet_modified = true, detail };
             }
             if (match != "consume")
             {
