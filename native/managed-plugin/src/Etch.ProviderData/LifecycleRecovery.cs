@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 namespace Etch.ProviderData;
 
 /// <summary>
@@ -102,6 +103,43 @@ public static class LifecycleRecovery
     /// <summary>DIRTYFIX6 (ruling 08:52, deferred release): the hint rollback_diag.held_release.sheet carries with
     /// pending true. The hold only ends after the rollback job ends (DIRTYFIXLIVE6 c8a7d4a1 + 7b8d2a74).</summary>
     public const string HeldReleasePendingHint = "pending: the next job (or workspace.close_project) force-closes the sheet and closes/reopens its project, only while the file on disk still has the restored sha256";
+
+    /// <summary>HELDREPLY1 (DIRTYFIXLIVE10 Flag 5): one outcome vocabulary for a ledger entry that stays: always
+    /// "kept" plus a code. A changed or unreadable file ("hash-mismatch", "hash-unreadable") = HELD_SHEET_HASH_MISMATCH,
+    /// a sha-matching release that failed (any other reason) = HELD_SHEET_RELEASE_REFUSED. Whether a job is refused is
+    /// said by that job's own error, never by an entry outcome (a job in another project is not refused).</summary>
+    public static (string Outcome, string Code) HeldEntryKept(string reason) =>
+        ("kept", reason is "hash-mismatch" or "hash-unreadable" ? "HELD_SHEET_HASH_MISMATCH" : "HELD_SHEET_RELEASE_REFUSED");
+
+    /// <summary>HELDREPLY1 (DIRTYFIXLIVE11 Flag 1: close_project's held_release was null although its own job preflight
+    /// had completed a release; the preflight runs in the Plugin, the close in the Worker). The host merges the job's
+    /// preflight walk (<paramref name="preflight"/> = job held_release) into the reply's held_release (same shape:
+    /// ledger_files, completed, entries, failed; each distinct, preflight first) and its held_release_completed /
+    /// held_release_entries mirrors when present. No preflight walk: the reply is returned unchanged.</summary>
+    public static JsonObject MergeHeldReleaseReply(JsonObject reply, JsonNode? preflight)
+    {
+        if (preflight is not JsonObject pre)
+            return reply;
+        var own = reply["held_release"] as JsonObject;
+        var merged = new JsonObject();
+        foreach (var key in new[] { "ledger_files", "completed", "entries", "failed" })
+        {
+            var items = new JsonArray();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var source in new[] { pre, own })
+                if (source?[key] is JsonArray array)
+                    foreach (var item in array)
+                        if (seen.Add(item?.ToJsonString() ?? "null"))
+                            items.Add(item?.DeepClone());
+            merged[key] = items;
+        }
+        reply["held_release"] = merged;
+        if (reply.ContainsKey("held_release_completed"))
+            reply["held_release_completed"] = merged["completed"]!.DeepClone();
+        if (reply.ContainsKey("held_release_entries"))
+            reply["held_release_entries"] = merged["entries"]!.DeepClone();
+        return reply;
+    }
 
     /// <summary>DIRTYFIX6: what a job does with one modified sheet against the pending-release ledger:
     /// "consume" (an entry for the same full path AND the on-disk sha256 still equals the entry's), else

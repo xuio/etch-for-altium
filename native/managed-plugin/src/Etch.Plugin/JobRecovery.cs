@@ -119,6 +119,7 @@ internal static class JobJournal
             result_bytes = job.ResultBytes,
             result_sha256 = resultBytes is null ? null : Hash(resultBytes),
             error = job.Error,
+            held_release = job.HeldRelease,   // HELDREPLY1 (DIRTYFIXLIVE11B Flag 2): the stored record = the direct reply
             message_summary = messages is null ? null : new
             {
                 before = messages.Before.TotalCount,
@@ -193,6 +194,7 @@ internal static class JobJournal
             startedUtc = Optional("started_utc"),
             completedUtc = Optional("completed_utc"),
             error = Optional("error"),
+            held_release = Optional("held_release"),   // HELDREPLY1: as PublicJob/CompactJob of a live job
             lifecycleReport = Optional("lifecycle_report"),
             recoveryReason = Optional("recovery_reason"),
             // JOB-RB-VIEW1: the restart-rollback outcome of an interrupted job ({status, reason, restored_paths}), as /v1/recovery lists it.

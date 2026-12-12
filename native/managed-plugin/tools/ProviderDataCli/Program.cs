@@ -494,6 +494,21 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["step"] = LifecycleRecovery.HeldReleaseEntryStep(entrySha, diskSha, looked, exists) }.ToJsonString());
                 return 0;
             }
+            case "held-entry-kept":
+            {
+                // HELDREPLY1: LifecycleRecovery.HeldEntryKept. --reason (hash-mismatch, hash-unreadable, still-modified, ...).
+                var (outcome, code) = LifecycleRecovery.HeldEntryKept(Values(options, "reason").LastOrDefault() ?? "");
+                Console.WriteLine(new JsonObject { ["outcome"] = outcome, ["code"] = code }.ToJsonString());
+                return 0;
+            }
+            case "held-release-merge":
+            {
+                // HELDREPLY1: LifecycleRecovery.MergeHeldReleaseReply. --reply <json object>, --preflight <json> (absent = none).
+                var reply = JsonNode.Parse(Values(options, "reply").LastOrDefault() ?? "{}")!.AsObject();
+                var pre = Values(options, "preflight").LastOrDefault();
+                Console.WriteLine(LifecycleRecovery.MergeHeldReleaseReply(reply, pre is null ? null : JsonNode.Parse(pre)).ToJsonString());
+                return 0;
+            }
             case "held-release-reopen-transient":
             {
                 // DIRTYFIX6F: LifecycleRecovery.HeldReleaseReopenTransient. --modified, --clean-before true/false,

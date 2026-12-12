@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DXP;
 using EDP;
 using System.Diagnostics;
@@ -579,7 +580,7 @@ internal sealed class MainThreadDispatcher
                 // A renamed or removed Altium enum member (AltiumEnum lookup by name) means this action does not fit the
                 // running Altium: report it like the surface probe does, not as a generic operation failure.
                 job.Error = ex is ApiException api
-                    ? new ApiError(api.Code, api.Message, api.Details)
+                    ? new ApiError(api.Code, api.Message, WithPreflightHeldRelease(job, api.Details))
                     : AltiumEnum.FindMissing(ex) is { } missing
                         ? new ApiError(AltiumEnumMemberMissingException.Code, missing.Message, missing.Details)
                         : new ApiError("ALTIUM_OPERATION_FAILED", ex.Message);
@@ -644,7 +645,7 @@ internal sealed class MainThreadDispatcher
                 var mutating = capability?.Mutating == true;
                 var finalOutcome = outcome;
                 job.Progress?.Trail?.End(finalOutcome);
-                var result = finalOutcome == "succeeded" ? nativeResult : null;
+                var result = finalOutcome == "succeeded" ? WithPreflightHeldRelease(job, nativeResult) : null;
                 // A post-job check failed after a writing action returned: the result is kept in the error, not dropped.
                 var preserved = finalOutcome != "succeeded" && Etch.ProviderData.PostJobOutcomeCore.Applies(capability?.Mutating, actionReturned) ? nativeResult : null;
                 var starts = filesAtStart;
@@ -658,6 +659,25 @@ internal sealed class MainThreadDispatcher
     /// <summary>Completion lane (one ordered background consumer): result bytes and spill file, terminal journal before
     /// the terminal state, the event, the access-log row, then the coalesced followers. Output bytes are the ones the
     /// UI thread produced before 1.8 (same serializer, same object).</summary>
+    /// <summary>HELDREPLY1 (DIRTYFIXLIVE11 Flag 1): workspace.close_project's reply (result and error.details) carries
+    /// the held_release walk its own job preflight ran, merged with the close's own walk; never null when the
+    /// preflight read or changed the ledger. Other actions and a failed merge: unchanged.</summary>
+    internal static object? WithPreflightHeldRelease(ManagedJob job, object? value)
+    {
+        if (job.Action != "workspace.close_project" || job.HeldRelease is null || value is null)
+            return value;
+        try
+        {
+            if ((value as JsonNode ?? JsonSerializer.SerializeToNode(value)) is not JsonObject reply)
+                return value;
+            return Etch.ProviderData.LifecycleRecovery.MergeHeldReleaseReply(reply, JsonSerializer.SerializeToNode(job.HeldRelease));
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or JsonException)
+        {
+            return value;
+        }
+    }
+
     private void Complete(ManagedJob job, ManagedJob[] followers, string outcome, object? result, bool mutating, double milliseconds, object? preserved = null, Etch.ProviderData.PostJobOutcomeCore.FileAtStart[]? filesAtStart = null)
     {
         // "job.complete" (completion lane): what used to be the end of the UI thread's "job.finalize";
