@@ -2764,8 +2764,31 @@ widen what a request may do.
   document), `second` of object2. Compact rows `[id, kind, first, second,
   descriptor]` with `by_kind` counts and `max_rows` (default 200, `truncated`
   when cut); `detail=true` gives the typed records of `pcb.eco.preview`.
-  Read-only: every document and project file is hashed before and after
-  (`COMPARE_MUTATED_FILE`). Which tool for which question: two documents ->
+  Read-only: every logical document of both projects and the four inputs are
+  hashed before and after; a changed file fails the call
+  (`COMPARE_MUTATED_FILE`). Exception: compile rewrites the project side
+  files (.PrjPcbStructure/.PrjPcbVariants/.PrjPcbSettings); they are
+  snapshotted, restored (or removed if created) without an error and listed
+  in `restored_project_files`. Projects the action loaded itself are closed
+  unsaved before the restore and listed in `closed_projects` (and in
+  `resource_actuals.document_paths`); projects open before the call are never
+  closed or saved; a failed close ends with `COMPARE_PROJECT_CLOSE_FAILED`.
+  Dialogs: `DoCompare` can raise Altium's Yes/No "Confirm" box even with no
+  modified document. Any Yes/No "Confirm" of audited structure `60f9e9ff`
+  raised inside `DoCompare` is answered No (never Yes); the call succeeds only
+  if every answered box had the audited content fingerprint `9c89d78d`. Any
+  other dialog is answered No or closed with WM_CLOSE and fails the call with
+  `COMPARE_UNEXPECTED_DIALOG` (class, title, fingerprint and action; the
+  displayed text is not captured); a failed dialog policy fails it with
+  `COMPARE_DIALOG_POLICY_FAILED`. Both still report the file check
+  (`file_check`), `closed_projects` and `close_failures`. The policy lives as
+  long as the compare; if its observer dies, new modal windows are closed with
+  WM_CLOSE (nothing pressed) and the job fails with
+  `COMPARE_DIALOG_POLICY_FAILED`, listing each closed window (`closed_windows`:
+  class, title, fingerprint); never success after such a close.
+  Duration: on a real project the compare can take several minutes (compile +
+  compare); callers wait on the job (`etch job <id>`), not on a fixed short
+  timeout. Which tool for which question: two documents ->
   this action; project vs its PCB -> `design.sync.check` / `pcb.eco.preview`;
   one project over time from etch snapshots -> `project.semantic_diff`.
 - `project.compile_incremental`: hashes logical documents against a prior

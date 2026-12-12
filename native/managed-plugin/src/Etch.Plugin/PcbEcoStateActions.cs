@@ -529,6 +529,7 @@ internal static class PcbEcoStateActions
     private static void RequireClean(IClient client, IEnumerable<string> resources, PcbEcoActions.SchematicSourcesLoaded sheets, object[] loadTransient)
     {
         var dirty = resources.Where(path => IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true).ToArray();
+        foreach (var writable in resources.Where(item => item.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))) DesignPcbStateActions.RequireWritablePcbDoc(client, writable);
         if (dirty.Length != 0)
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "ECO transaction resources contain unsaved changes.", new
             {

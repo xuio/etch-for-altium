@@ -28,11 +28,19 @@ def test_native_comparator_compare_only_and_no_eco():
 
 
 def test_read_only_hash_guard_covers_documents_and_projects():
-    assert "new[] { firstPath, secondPath, firstProjectPath, secondProjectPath }.Distinct(" in SOURCE
-    guard_before = SOURCE.index("var before = guarded.ToDictionary(")
+    capture = SOURCE.index("ProjectFileGuard.Capture([firstPath, secondPath, firstProjectPath, secondProjectPath], [firstProjectPath, secondProjectPath])")
+    logical = SOURCE.index("guard.Guard(LogicalPaths(projectA).Concat(LogicalPaths(projectB)))")
+    compile_ = SOURCE.index('Compile(projectA, "first_project_path")')
     compare = SOURCE.index("new ProjectHelper().DoCompare(")
-    guard_after = SOURCE.index("var changed = guarded.Where(")
-    assert guard_before < compare < guard_after
+    # RECOVER1: compile rewrote c\B Bench1R.PrjPcbStructure; side files are restored in a finally, then checked.
+    settle = SOURCE.index("settled = guard.Settle();")
+    assert capture < logical < compile_ < compare < settle
+    assert SOURCE.rindex("finally", 0, settle) > compare
+    refusal = SOURCE.index('"COMPARE_MUTATED_FILE"')
+    assert settle < refusal and "if (!settled.Clean)" in SOURCE
+    assert 'reply["restored_project_files"]' in SOURCE
+    core = (ROOT / "native/managed-plugin/src/Etch.Plugin/ProjectFileGuard.cs").read_text()
+    assert '[".PrjPcbStructure", ".PrjPcbVariants", ".PrjPcbSettings"]' in core
     assert "OutputFolderCore.RefuseDesignFile(reportPath, \"report_path\")" in SOURCE
 
 
@@ -104,3 +112,19 @@ def test_mode_documented_in_catalog():
     catalog = (PLUGIN / "CapabilityCatalog.cs").read_text()
     line = next(row for row in catalog.splitlines() if 'new("project.documents.compare"' in row)
     assert "eCompareOnlyPhysical" in line and "mode=logical" in line and "COMPARE_REPORT_MISSING" in line
+
+
+def test_closes_only_projects_it_opened_before_settle():
+    # RECOVER1C (par8): the job lifecycle closed the compiled, modified project through Altium's save prompt and
+    # PrjPcbStructure was rewritten after Settle. The action closes the projects it loaded itself, unsaved, before Settle.
+    opened = SOURCE.index("ProjectFileGuard.OpenedByAction([firstProjectPath, secondProjectPath], RegisteredProjects())")
+    resolve = SOURCE.index("WorkspaceActions.ResolveProject(")
+    close = SOURCE.index("CloseUnsaved(client, path)")
+    settle = SOURCE.index("settled = guard.Settle();")
+    assert opened < resolve < close < settle
+    assert SOURCE.rindex("finally", 0, close) > resolve
+    assert SOURCE.index('"COMPARE_PROJECT_CLOSE_FAILED"') > settle
+    body = SOURCE[SOURCE.index("private static string[]? CloseUnsaved("):]
+    assert body.index("open.SetModified(false)") < body.index("WorkspaceActions.CloseProject(client,")
+    assert "DoFileSave" not in body and "SaveDocument" not in body
+    assert 'reply["closed_projects"]' in SOURCE and 'reply["resource_actuals"]' in SOURCE

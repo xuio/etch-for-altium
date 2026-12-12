@@ -35,6 +35,10 @@ def core_cases():
 
 
 @pytest.mark.parametrize("case", [
+    "compare_guard_hashes_all_project_files", "compare_guard_restores_rewritten_structure",
+    "compare_guard_removes_created_side_file", "compare_guard_other_changed_file_fails",
+    "compare_guard_two_projects_sidecars_by_stem",
+    "compare_closes_only_projects_it_opened", "compare_opened_by_action_distinct_same_project",
     "ipc_begin_run_takes_lease_before_empty_check", "ipc_begin_run_empty_directory_keeps_lease",
     "ipc_begin_run_probe_only_skips_empty_check", "ipc_failed_run_output_removed",
     "ipc_retry_precondition_satisfied_after_cleanup", "ipc_foreign_entries_kept_and_listed",
@@ -58,6 +62,9 @@ def core_cases():
     "reopen_never_lists_the_project_file",
     "schdoc_content_hash_equal_across_volatile_ids", "schdoc_content_hash_sees_real_changes",
     "schdoc_content_hash_not_cfb_is_null",
+    "route_removal_duplicates_take_one_native_each", "route_removal_kept_overlap_survives",
+    "route_removal_overlapping_pair_both_removed", "route_removal_merged_member_takes_its_pieces",
+    "route_removal_missing_member_is_empty",
     "harness_type_label_default_sits_above_top_left_with_autoposition", "harness_type_label_default_gap_is_100_mil",
     "harness_type_label_explicit_ir_location_wins", "harness_type_label_update_keeps_offset_and_autoposition",
     "harness_type_label_update_repairs_factory_origin_label",

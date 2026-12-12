@@ -58,6 +58,13 @@ CODES: dict[str, Entry] = {
     "ROUTE_LOCK_INVALID": (False, None, "the route lock file is unreadable or not etch.routes.lock v1; delete it or relock"),
     "ROUTE_LOCK_MODE": (False, None, "frozen and relock exclude each other and need a lock= path"),
     "ROUTE_MODE": (False, None, "the resolver mode is walkaround (default) or shove; fix the mode= / modes= value"),
+    "ROUTE_CHANGE_UNRELATED": (False, None, "a declared or carried route changed on a net no moved pad touches; move it in its own change set"),
+    "ROUTE_MEMBER_INVALID": (False, None, "a route member is not writable (kind, per-kind fields, integer *_nm, [x, y] "
+                             "points, boolean tenting, the route's own net); fix the member in the route file"),
+    "ROUTE_MEMBER_NET_UNKNOWN": (False, None, "the route's net is no pcb/net/* resource of the desired bundle; pull "
+                                 "again or fix the route address"),
+    "ROUTE_OPERATION_UNSUPPORTED": (False, None, "a route applies only as an update of observed copper; pull first, "
+                                    "then change the observed route"),
     "ROUTE_SHOVE_LIMIT": (False, None, "shove_limits takes max_routes (int >= 0), max_displacement (a length) and "
                           "max_depth (int 1..8); fix the value"),
     # route DSL verify pass (ROUTE-VERIFY1): reply["refused"] rows, not raised
@@ -80,6 +87,9 @@ CODES: dict[str, Entry] = {
     "POUR_MOVED_DECLARED": (False, None, "the moved block's from pour is still declared in pours(); drop that pour or the moved entry"),
     "POUR_MOVED_INVALID": (False, None, "moved() must return Moved(from_, to) with two different pour names, each from once"),
     "POUR_MOVED_UNKNOWN": (False, None, "the moved block's to is not a declared pour, or the project state has no row at its from address"),
+    "BOARD_PLACE_OFF_BOARD": (False, None, "a placement move puts the part outside the board outline; fix its at_nm"),
+    "BOARD_PLACE_OUT_OF_RANGE": (False, None, "a placement move is beyond Altium's 100 in workspace; fix its at_nm"),
+    "PCBDOC_READ_ONLY": (False, None, "the target PcbDoc is read-only; clear the read-only attribute, then apply again"),
     "POUR_PLAN_INVALID": (False, None, "--pours takes the compiled <board>.pours.json (org.etch.pcb-pour-plan); recompile"),
     "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "

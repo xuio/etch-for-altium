@@ -129,6 +129,7 @@ internal static class PcbRuleActions
             _ = WantedPriority(spec);
         foreach (var spec in specs.Where(value => JsonFields.String(value, "kind") == "component-clearance"))
             RequireCollisionMode(spec.TryGetProperty("properties", out var properties) ? properties : default, RequiredString(spec, "name"));
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var document = IClientHelper.GetDocumentByPath(client, path);
         if (document is not null && document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);

@@ -6,6 +6,15 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Route writer (H256): a part move carries its dependent copper as one change set. `design.pcb.apply` applies
+  `pcb/route/<net>` updates (`route_delta` add/remove members) after the component moves under one journal rollback;
+  C# twin `RouteWriterCore` plans the same operation and member order as Python (n:m re-cut segments converge,
+  readback checks route deviation); `route_writer.declared_copper` takes the moved nets' copper from the placement
+  file (`ROUTE_CHANGE_UNRELATED`, `ROUTE_DECLARED_INVALID`, `ROUTE_SEGMENT_KIND_INVALID`).
+- Route writer plan blockers (review routew1): anything `design.pcb.apply` would refuse for a route is a plan
+  blocker in both twins: `ROUTE_MEMBER_INVALID` (member fields, units, points, tenting, net),
+  `ROUTE_OPERATION_UNSUPPORTED` (route create), `ROUTE_MEMBER_NET_UNKNOWN` (route net absent from a desired bundle
+  that carries nets); a removed member matches one exact copper piece and never a kept member's copper.
 - `pcb.readouts.inspect` stack group layer naming (RO-STACK5): each impedance row is named by Altium's own key, the row's
   `ILsmSdkTLId.GetLayerId()` = the LSM layer's `IXLibEntity.GetState_Id()`, so signal layers used as planes no longer leave
   every row unnamed; profiles list `board_layers_without_row` (with `used_as_reference`); 0 profiles = naming `not_applicable`.
@@ -110,6 +119,32 @@ which always share one version number.
 - Every PCB writer that re-analyses nets now reports `reanalyze_geometry` (not only `design.pcb.apply`). The
   restore also keeps each primitive's unique id, union, lock and keepout state, and the reported counts are
   checked against the copper read back after the restore.
+- `pcb.query` (RECOVER1): AD26's modal "Error" box (TMessageForm, TXPBitBtn "OK") is now answered through UI Automation
+  Invoke; BM_CLICK left it open (ACTION_DIALOG_REMAINED_OPEN) instead of the structured `PCB_QUERY_ALTIUM_ERROR` reply.
+- `project.documents.compare` (RECOVER1): the read-only compare no longer leaves changed files or a blocking prompt.
+  Compile rewrote `<stem>.PrjPcbStructure`: project side files (.PrjPcbStructure/.PrjPcbVariants/.PrjPcbSettings) are
+  snapshotted and restored (or removed if created) and listed in `restored_project_files`; every logical document of both
+  projects is hash-guarded and any other changed file fails with `COMPARE_MUTATED_FILE`. Projects the action loaded itself
+  are closed unsaved inside the action (`closed_projects`, `resource_actuals.document_paths`); projects open before the
+  call are never closed or saved; a failed close ends with `COMPARE_PROJECT_CLOSE_FAILED`. `DoCompare` can raise Altium's
+  Yes/No "Confirm" box even with no modified document: any Yes/No "Confirm" of the audited structure (`60f9e9ff`) raised
+  inside `DoCompare` is answered No (never Yes), and the call succeeds only if every answered box had the audited content
+  fingerprint (`9c89d78d`). Any other dialog is answered No or closed with WM_CLOSE and fails the call with
+  `COMPARE_UNEXPECTED_DIALOG` (class, title, fingerprint, action taken; the displayed text is not captured); a failed
+  dialog policy fails it with `COMPARE_DIALOG_POLICY_FAILED`. Both errors still report the file check, restores and
+  closes. The dialog policy lives as long as the compare (no fixed 10 min); if its observer dies, new modal windows are
+  closed with WM_CLOSE (nothing pressed) and the job fails with `COMPARE_DIALOG_POLICY_FAILED`, listing each closed
+  window (class, title, fingerprint), never success after such a close. A compare on a real project can take minutes (4 min 21 s
+  live): wait on the job, not on a short client timeout.
+- `etch board place` reads the board outline from the collection a pull writes it to (`board-geometrys`); it read
+  `resources`, so on a real pull the off-board check never ran and a move 1 m off the board was applied. Without a
+  readable outline the reply now carries the warning `BOARD_OUTLINE_UNAVAILABLE` (off-board check skipped).
+- `etch board place` refuses a move whose part origin lies outside the board outline (`BOARD_PLACE_OFF_BOARD`; part
+  extents and board cutouts are not checked) or, without an outline, whose origin is more than 100 in from 0 on either
+  axis (`BOARD_PLACE_OUT_OF_RANGE`, a sanity limit), and a read-only PcbDoc (`PCBDOC_READ_ONLY`) before any Altium
+  write; writing a read-only PcbDoc raised an Altium modal that blocked the host. Every action that writes a PcbDoc
+  now refuses a read-only file the same way (one shared precondition, listed once in `common_errors`; actions that reach it
+  through an internal helper, such as `pcb.eco_from_schematic` and `pcb.constraints.clearance.apply`, list it too).
 - `copper check` plane connections with `--rules`: each via/through-hole pad of a plane net takes its `PlaneConnect`
   rule (`InRegion` at its centre); `NoConnect` no longer joins the plane, relief values are reported in
   `coverage.plane_connect` (not judged). `PlaneConnect` is no longer listed as a native-only pour kind.

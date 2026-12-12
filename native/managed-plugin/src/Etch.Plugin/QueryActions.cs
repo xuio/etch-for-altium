@@ -72,8 +72,10 @@ internal static class QueryActions
                 ExceptionDispatchInfo? nativeFailure = null;
                 // AD26 can raise its modal 'Error' TMessageForm from the evaluator on expressions the validator
                 // accepted (job fbc6aaeb, H88): the only declared answer is that box's OK; anything else fails closed.
+                // TXPBitBtn ignores BM_CLICK, so OK is pressed through UI Automation Invoke (job 96359276 left the box
+                // open 10 s -> REMAINED_OPEN; same box/button as pcb.stitching.apply's Information box).
                 using (var policy = ActionDialogPolicy.Start("pcb.query",
-                    [new ActionDialogPolicy.Allow(PcbErrorBoxAlias, "TMessageForm", "Error", "TXPBitBtn", "OK")], TimeSpan.FromSeconds(60)))
+                    [new ActionDialogPolicy.Allow(PcbErrorBoxAlias, "TMessageForm", "Error", "TXPBitBtn", "OK", ActionDialogPolicy.ControlActivation.UiaInvoke)], TimeSpan.FromSeconds(60)))
                 {
                     try
                     {

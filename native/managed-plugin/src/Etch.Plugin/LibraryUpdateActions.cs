@@ -556,6 +556,7 @@ internal static class LibraryUpdateActions
         var (path, library) = PcbPaths(parameters);
         var expected = Required(parameters, "expected_sha256");
         RequireHash(path, expected);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to update an already-modified PcbDoc.", new { path });

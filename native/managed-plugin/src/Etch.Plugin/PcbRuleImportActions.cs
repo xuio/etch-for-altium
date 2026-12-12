@@ -76,6 +76,7 @@ internal static class PcbRuleImportActions
         if (!Etch.ProviderData.FileSha256.Matches(expectedRules, rulesHash)) throw new ApiException(409, "RULES_FILE_STALE", rulesFile, new { expected = expectedRules, actual = rulesHash });
         // The selector's expected rows come from the input file itself (read-only projection).
         var projection = RulFileProjection.Read(rulesFile);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var existing = IClientHelper.GetDocumentByPath(client, path);
         if (existing is not null && existing.GetModified()) throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         AutomationModule.LeaseDocumentPaths([path]);

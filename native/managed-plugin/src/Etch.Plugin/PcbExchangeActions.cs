@@ -136,6 +136,7 @@ internal static class PcbExchangeActions
         // backed up, so a host without one refuses without touching the document.
         var nativeCommand = format == "dxf" ? default((string Process, string Server, string Command, IReadOnlyDictionary<string, string> DefaultParameters)?) : ResolveImportCommand(client, format, aliases);
         var document = IClientHelper.GetDocumentByPath(client, boardPath) ?? IClientHelper.OpenDocument(client, "PCB", boardPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", boardPath);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, boardPath);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", boardPath);
         ForegroundLease.ShowDocument(client, document);
