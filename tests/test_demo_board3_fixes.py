@@ -107,7 +107,7 @@ def test_reanalyze_nets_needs_no_selection_and_runs_before_the_save():
     advanced = (PLUGIN / "PcbAdvancedActions.cs").read_text(encoding="utf-8")
     body = advanced[advanced.index("internal static object Maintain("):advanced.index("internal static object Inspect(")]
     assert 'operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers" or "gloss-selected")' in body
-    assert body.index("board.AnalyzeNet(net);") < body.index("DoSafeFileSave")
+    assert body.index("PcbConnectionLines.ReanalyzeAllNets(board, reanalyzeGeometry);") < body.index("DoSafeFileSave")   # REANALYZE1B guard
     selection = (ROOT / "native/managed-plugin/src/Etch.ProviderData/MaintenanceSelection.cs").read_text(encoding="utf-8")
     assert 'operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers")' in selection
 

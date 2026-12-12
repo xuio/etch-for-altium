@@ -115,6 +115,17 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Writes that re-analyse nets before their save (`design.pcb.apply` with moved components, room and library updates,
+  connectivity, primitive, topology and convert writes) no longer change copper they do not own. Altium's
+  `AnalyzeNet` re-fits track/arc joints across the whole net and splits tracks at T-junctions; the tracks, arcs and
+  vias of the analysed nets are now read before it and restored exactly after. `design.pcb.apply` reports the
+  restore in `reanalyze_geometry`.
+- `pcb.maintenance.run` `reanalyze-nets` keeps unowned copper the same way (all nets, restore reported in
+  `reanalyze_geometry`). Vias that could not be put back are listed (`kind`, `net`, `layer`, `x`, `y`) with the
+  warning `REANALYZE_COPPER_NOT_RESTORED` in the `warnings` of `design.pcb.apply` and `pcb.maintenance.run`.
+- Every PCB writer that re-analyses nets now reports `reanalyze_geometry` (not only `design.pcb.apply`). The
+  restore also keeps each primitive's unique id, union, lock and keepout state, and the reported counts are
+  checked against the copper read back after the restore.
 - Pour convergence (POURCONV1/2/3): a pour created from an off-grid outline (8000000 nm reads back 7999999 nm) now binds
   its state row, so the re-plan no longer blocks on `/ownership observe -> managed`; pour fingerprints count *_nm on the
   2.54 nm grid. Rows keyed by the old raw-outline fingerprint still bind (before grid-keyed rows, so each keeps its own

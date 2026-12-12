@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -90,6 +91,7 @@ internal static class PcbConvertActions
             var freeBefore = FreeKeyCounts(ConnectivityActions.Objects(board), freedKeys);
             var preprocessed = false;
             // Route probe (C06): free-primitives-unwrapped runs the explode outside PreProcess/PostProcess.
+            var reanalyzeGeometry = new List<JsonObject>(); // REANALYZE1D H1: the guard reports into the reply
             var wrap = route != "free-primitives-unwrapped";
             try
             {
@@ -100,7 +102,7 @@ internal static class PcbConvertActions
                     Execute(server, board, operations[i], effects[i], touchedNets, route, ref phase);
                 }
                 phase = "connectivity";
-                PcbConnectionLines.ValidateNetsForSave(board, touchedNets);
+                PcbConnectionLines.ValidateNetsForSave(board, touchedNets, reanalyzeGeometry);
                 if (wrap) server.PostProcess();
                 preprocessed = false;
             }
@@ -153,6 +155,8 @@ internal static class PcbConvertActions
             }
             return new
             {
+                reanalyze_geometry = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
+                warnings = PcbConnectionLines.Warnings(reanalyzeGeometry),
                 status = "applied",
                 path,
                 backup,

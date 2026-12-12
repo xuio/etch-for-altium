@@ -49,7 +49,7 @@ def test_assign_makes_the_primitive_a_net_member():
 def test_touched_nets_are_reanalysed_before_the_save():
     source = (PLUGIN / "ConnectivityActions.cs").read_text(encoding="utf-8")
     body = _section(source, "internal static object Apply(", "private static object[] Classes(")
-    analyse = body.index("reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets);")
+    analyse = body.index("reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets, reanalyzeGeometry);")
     post = body.index("server.PostProcess();", analyse)
     save = body.index('document.DoSafeFileSave("");', post)
     assert analyse < post < save
@@ -61,7 +61,7 @@ def test_touched_nets_are_reanalysed_before_the_save():
     shared = (PLUGIN / "PcbConnectionLines.cs").read_text(encoding="utf-8")
     helper = _section(shared, "internal static string[] ReanalyzeNetsNamed(", "/// <summary>ReanalyzeNetsOf for the components")
     assert 'AltiumCast.Pcb<PCB.IPCB_Net>(primitive, "eNetObject")' in helper
-    assert "board.AnalyzeNet(net);" in helper and "if (wanted.Count == 0)" in helper
+    assert "AnalyzeKeepingGeometry(board, nets, geometry);" in helper and "if (wanted.Count == 0)" in helper
 
 
 def test_readback_mismatch_reports_expected_and_actual_net():
