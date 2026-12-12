@@ -311,7 +311,12 @@ where a poured piece covers them: the `pours` row's `shapes` column (the poured 
 `hole` flag) must contain the via/pad centre (outside a hole) or come within its radius. A via that spans the pour
 layer but sits outside every piece (or in a void) is not joined and shows up as an island. An SMD pad of the net
 joins the same way through a pour on its own layer (CALIB13 P2D, native connected); a pour on another layer
-only does not join it. Without shapes (a context
+only does not join it. The join is per copper island and per layer (POURJOIN1B): pieces that touch or overlap
+are one island (the host lists one pour as several abutting region pieces); objects join through the island they
+touch on that layer only, so separate islands of one pour, or the net's pours on two layers, join each other only
+through a via or TH pad (or other copper) that reaches both. An own-net track or arc lying in or touching an island
+on its layer joins it too (edge within its half width, or an end inside the island and not in a void); this needs
+the shapes column (no shapes: tracks are not joined). Without shapes (a context
 from before the column, a contour the host could not read, a hatched pour of track pieces) the join is unverified
 and `notes` says `pour coverage unknown`; the voids the pour cuts are only known through its pieces.
 Counting: offline `UnRoutedNet` has one row per ratsnest line, as native: the minimum spanning tree over the net's

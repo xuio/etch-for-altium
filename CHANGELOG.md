@@ -181,6 +181,9 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `etch copper check`: a pour joins per copper island and per layer (POURJOIN1B): separate islands of one pour and
+  the same net's pours on other layers no longer join each other except through a via/TH pad reaching both, abutting
+  region pieces count as one island, and an own-net track/arc lying in a poured island joins it (it was an island).
 - `copper check`: an SMD pad inside an own-net poured piece on its layer is joined to the pour (a false offline
   `UnRoutedNet` on a 2-layer pour board where Altium reports the pad connected; CALIB13 P2D).
 - `schematic.component_links.apply` no longer rolls back a non-canonical `library_path` / `footprint_library_path`
