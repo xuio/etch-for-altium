@@ -332,6 +332,18 @@ class InputError(ValueError):
         self.code = code
 
 
+def caller_path(path: Path) -> Path:
+    """CHURN-1/CALLERPATH1: a relative path resolves against the caller's directory, not the process cwd of a wrapper
+    that changed directory: ``ETCH_CALLER_CWD`` (an absolute directory a wrapper exports before its ``cd``) when set,
+    else the cwd. A relative ETCH_CALLER_CWD is refused."""
+    if path.is_absolute():
+        return path
+    base = os.environ.get("ETCH_CALLER_CWD")
+    if base and not Path(base).is_absolute():
+        raise InputError("CALLER_CWD_INVALID", f"ETCH_CALLER_CWD must be an absolute directory: {base}")
+    return (Path(base) if base else Path.cwd()) / path
+
+
 def unsupported_path(path: str, what: str, suffixes: tuple[str, ...]) -> InputError:
     """PATH_TYPE_UNSUPPORTED with the whole path (quoted, so a cut or padded path shows) and a hint.
 

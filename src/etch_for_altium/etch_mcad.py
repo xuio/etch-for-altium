@@ -265,7 +265,7 @@ def export(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pc
            log: Callable[[str], None] = lambda _line: None) -> dict:
     """Write ``<PcbDoc stem>.mcad.json`` (and the board STEP) for the mechanical side."""
     local, local_pcb, native_pcb = _resolve(stager, project, pcb)
-    destination = destination or Path.cwd() / "etch-outputs" / local.stem / "MCAD"
+    destination = destination or etch_daily.caller_path(Path("etch-outputs") / local.stem / "MCAD")
     destination.mkdir(parents=True, exist_ok=True)
     native = _result(bridge.call("pcb.mcad.inspect", {"path": native_pcb, "include_vias": include_vias}))
     exchange = to_exchange(native, local_pcb.name)

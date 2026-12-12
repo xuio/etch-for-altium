@@ -129,8 +129,8 @@ CODES: dict[str, Entry] = {
     "PATH_TYPE_UNSUPPORTED": (False, None, "pass a design file path with one of the listed suffixes; a path cut short "
                               "by a shell echo (backslash-c) has no suffix: build it with printf '%s'"),
     # COPPER-MAP2 (B28): plan-copper inputs named, never a traceback
-    "COPPER_INPUT_NOT_FOUND": (False, None, "no file at the resolved path (relative paths resolve against the working "
-                               "directory); pass an absolute path"),
+    "COPPER_INPUT_NOT_FOUND": (False, None, "no file at the resolved path (relative paths resolve against the caller's "
+                               "folder, ETCH_CALLER_CWD, else the working directory); pass an absolute path"),
     # etch copper digest / freemap (DIGEST-1): offline board context, refused before any output
     # etch copper check (CHECK-1B): offline copper checker inputs
     # (HINTS-1: a missing copper/context/rules file is PATH_NOT_FOUND, as on the CLI; COPPER_CHECK_INPUT_NOT_FOUND is gone)

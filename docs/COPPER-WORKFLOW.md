@@ -13,7 +13,7 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
    (scoped pull). A pull without `--members` has per-net summaries only; plan-copper refuses it at input with
    `COPPER_PULL_SUMMARY_ONLY`. A host-path pull needs `--bundle <host bundle path>` (`BUNDLE_REQUIRED` before any
    bridge call). The pull reply can be passed to plan-copper as written (`copper.resources` is read); relative paths
-   resolve against the working directory; a missing or malformed input is `COPPER_INPUT_NOT_FOUND` /
+   resolve against the caller's folder (`ETCH_CALLER_CWD` from a wrapper, else the working directory); a missing or malformed input is `COPPER_INPUT_NOT_FOUND` /
    `COPPER_INPUT_INVALID`.
 2. Plan: `etch plan-copper --desired D.json --actual A.json --prior-state L.json --output P.json` (MCP
    `etch_plan_copper`). The plan lists per net `add`, `update`, `remove`, `drift` or `blocked`; it is applicable only
