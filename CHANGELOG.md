@@ -111,6 +111,22 @@ which always share one version number.
 ### Fixed
 - Project state file: the Windows host's writer (`ProjectStateCore.Write`) now stores `content_hash` in the file
   like the Python CLI, so both write the same bytes and the Python reader finds the hash in a host-written file.
+- `copper check` plane connections with `--rules`: each via/through-hole pad of a plane net takes its `PlaneConnect`
+  rule (`InRegion` at its centre); `NoConnect` no longer joins the plane, relief values are reported in
+  `coverage.plane_connect` (not judged). `PlaneConnect` is no longer listed as a native-only pour kind.
+- `copper check` truncated context: a context reply cut by paging (or a block with `total` above its rows) is listed in
+  `coverage.truncated` and the report is never clean (`ok` false, exit 1).
+- `copper check` mask coverage: `coverage.mask_expansion` labels each kind `flag`, `context` or `assumed default`,
+  counts `objects_flag` apart and states `per_object_mode: not read` (a pad/via's own mask mode is judged by the rule).
+- `copper check` pad shapes (OFFCHK2A): `pcb.routing.context` with `obstacles` lists every pad overlapping the obstacle
+  area in its pads block (any net), with `corner_radius_mm` (rounded rectangle) and `layers` (copper layers whose pad
+  differs from top, incl. removed pads); the check judges rounded corners and each differing layer by its own shape,
+  and box-only pads give no MinimumSolderMaskSliver rows (`coverage.boxed` counts them).
+- `copper check` mask slivers with `--rules` (OFFCHK1B): each pad/via takes its mask expansion and via tenting from
+  the board's `SolderMaskExpansion` rule (highest-priority match) instead of the assumed 0.1016 mm, so a board with
+  `EXPANSION=0` no longer gets false MinimumSolderMaskSliver rows; `coverage.mask_expansion` names the source.
+- `copper check` (OFFCHK1): through-hole pads known only as obstacle bounding boxes (box incl. relief ring) give no
+  ShortCircuit rows (as for Clearance; the note names them), and a truncated context adds a note.
 - `etch board apply` keeps Altium's default-named rules (catch-all `PlaneConnect`, `PolygonConnect`, ...) when the file
   declares other rules of their kind; a new top-level `remove_rules` list names a default rule to remove explicitly.
   A `remove_rules` name that is no longer on the board is a reported no-op (a second apply of the same file changes
