@@ -980,7 +980,7 @@ internal static class PcbRuleActions
         }
 
         /// <summary>DIRTYFIX1/DIRTYFIX2: rollback_verified, read after Settle through the lifecycle probe's own walk
-        /// (DocumentLifecycleSession.ServerDocumentsAt: project-held copies included, not only the client lookup): the
+        /// (ServerModuleDocumentWalk.At: project-held copies included, not only the client lookup): the
         /// reload succeeded, no held copy at the path is modified, and the client open state is the operator's (open and
         /// clean when it was open, not open when the job opened it) -> LifecycleRecovery.RollbackVerified. Any read
         /// failure = false (never true on a reload return code alone).</summary>
@@ -988,7 +988,7 @@ internal static class PcbRuleActions
         {
             try
             {
-                var held = DocumentLifecycleSession.ServerDocumentsAt(client, Path).Select(document => document.GetModified()).ToArray();
+                var held = ServerModuleDocumentWalk.At(client, Path).Select(document => document.GetModified()).ToArray();
                 var clientModified = IClientHelper.GetDocumentByPath(client, Path)?.GetModified();
                 return Etch.ProviderData.LifecycleRecovery.RollbackVerified(reloaded, WasOpen, clientModified, held);
             }

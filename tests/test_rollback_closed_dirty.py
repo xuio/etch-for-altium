@@ -47,11 +47,16 @@ def test_a_reload_return_code_alone_proves_nothing_and_open_state_must_match():
 def test_the_rollback_check_walks_the_same_server_module_list_as_the_lifecycle_probe():
     native = _body(LIFECYCLE, "private static Dictionary<string, NativeDocumentState> NativeDocuments(")
     assert "ServerModuleDocuments(client)" in native
-    at = _body(LIFECYCLE, "internal static List<IServerDocument> ServerDocumentsAt(")
-    assert "ServerModuleDocuments(client)" in at and "Path.GetFullPath(" in at
+    # DIRTYFIX2B: the walk lives in WorkspaceActions.cs (linked by Etch.Worker too); the probe forwards to it
+    forward = _body(LIFECYCLE, "internal static IEnumerable<(IServerDocument Document, string Server)> ServerModuleDocuments(")
+    assert "ServerModuleDocumentWalk.All(client)" in forward
+    forward_at = _body(LIFECYCLE, "internal static List<IServerDocument> ServerDocumentsAt(")
+    assert "ServerModuleDocumentWalk.At(client, path)" in forward_at
+    at = _body(WORKSPACE, "internal static List<IServerDocument> At(")
+    assert "All(client)" in at and "Path.GetFullPath(" in at
     verified = STATE[STATE.index("internal bool RollbackVerified("):]
     verified = verified[:verified.index("\n        }\n")]
-    assert "DocumentLifecycleSession.ServerDocumentsAt(client, Path)" in verified
+    assert "ServerModuleDocumentWalk.At(client, Path)" in verified
     assert "LifecycleRecovery.RollbackVerified(" in verified and "WasOpen" in verified
     assert "catch" in verified  # cannot prove -> false
 
@@ -62,7 +67,7 @@ def test_closed_case_discards_the_held_document_like_force_modified():
     assert reload.index("WorkspaceActions.ReloadFromDisk(client, Kind, Path)") < reload.index("if (WasOpen)")
     assert reload.index("if (WasOpen)") < reload.index("WorkspaceActions.DiscardHeldDocument(client, Path)")
     discard = _body(WORKSPACE, "internal static bool DiscardHeldDocument(")
-    assert "DocumentLifecycleSession.ServerDocumentsAt(client, path)" in discard
+    assert "ServerModuleDocumentWalk.At(client, path)" in discard
     load = discard.index("document.DoFileLoad()")
     assert discard.index("document.SetModified(false)") < load < discard.index("ProjectScaffoldActions.CloseDiscarding(client, document)")
     assert "DoSafeFileSave" not in discard and "DoFileSave" not in discard
@@ -78,3 +83,13 @@ def test_schematic_apply_rollback_reply_carries_rollback_verified_and_reloaded()
     reply = rollback[rollback.index("\"SCHEMATIC_APPLY_ROLLED_BACK\""):]
     reply = reply[:reply.index("});")]
     assert "rollback_verified = verified" in reply and "reloaded" in reply
+
+
+def test_the_shared_walk_is_compiled_by_the_worker():
+    # DIRTYFIX2B: Etch.Worker links PcbRuleActions.cs + WorkspaceActions.cs but not DocumentLifecycle.cs
+    worker = (PLUGIN.parent / "Etch.Worker" / "Etch.Worker.csproj").read_text(encoding="utf-8")
+    assert "Etch.Plugin\\WorkspaceActions.cs" in worker and "Etch.Plugin\\DocumentLifecycle.cs" not in worker
+    assert "internal static class ServerModuleDocumentWalk" in WORKSPACE
+    for text in (STATE, WORKSPACE):
+        assert "DocumentLifecycleSession.ServerDocumentsAt(" not in text
+        assert "DocumentLifecycleSession.ServerModuleDocuments(" not in text

@@ -351,7 +351,7 @@ internal static class WorkspaceActions
         for (var pass = 0; pass < 3; pass++)
         {
             var visible = IClientHelper.GetDocumentByPath(client, path);
-            var dirty = DocumentLifecycleSession.ServerDocumentsAt(client, path).Where(held => held.GetModified()).ToList();
+            var dirty = ServerModuleDocumentWalk.At(client, path).Where(held => held.GetModified()).ToList();
             if (visible is null && dirty.Count == 0)
                 return true;
             if (visible is not null)
@@ -1679,4 +1679,39 @@ internal static class ProjectLoadTransient
     private static IServerDocument[] Documents(IClient? client, IProject project, string path) =>
         new[] { IProjectHelper.DM_ServerDocument(project), client is null ? null : IClientHelper.GetDocumentByPath(client, path) }
             .OfType<IServerDocument>().Distinct().ToArray();
+}
+
+/// <summary>DIRTYFIX2B: the server-module document walk shared by Etch.Plugin and Etch.Worker (this file is linked
+/// by both; DocumentLifecycle.cs is Plugin-only). DocumentLifecycleSession forwards here, so the probe walk and the
+/// rollback walk stay one code path.</summary>
+internal static class ServerModuleDocumentWalk
+{
+    /// <summary>Every document Altium's server modules hold, with its module name (also a project-held document
+    /// the client no longer shows).</summary>
+    internal static IEnumerable<(IServerDocument Document, string Server)> All(IClient client)
+    {
+        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+        {
+            var module = client.GetServerModule(moduleIndex);
+            if (module is null)
+                continue;
+            var server = module.GetModuleName() ?? "unknown";
+            for (var documentIndex = 0; documentIndex < module.GetDocumentCount(); documentIndex++)
+                if (module.GetDocuments(documentIndex) is { } document)
+                    yield return (document, server);
+        }
+    }
+
+    /// <summary>The server-module documents at one file path, keyed as the lifecycle probe keys them (full path,
+    /// case-insensitive).</summary>
+    internal static List<IServerDocument> At(IClient client, string path)
+    {
+        var full = Path.GetFullPath(path);
+        return All(client).Select(row => row.Document)
+            .Where(document => document.GetFileName() is { } name && IsFileBackedPath(name)
+                && string.Equals(Path.GetFullPath(name), full, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    internal static bool IsFileBackedPath(string path) => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path);
 }

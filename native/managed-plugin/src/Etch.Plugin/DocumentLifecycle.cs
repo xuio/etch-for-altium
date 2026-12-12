@@ -598,30 +598,14 @@ internal sealed class DocumentLifecycleSession
 
     /// <summary>Every document Altium's server modules hold, with its module name: the walk the lifecycle probe reads
     /// (NativeDocuments). DIRTYFIX2: it also lists a project-held document the client no longer shows.</summary>
-    internal static IEnumerable<(IServerDocument Document, string Server)> ServerModuleDocuments(IClient client)
-    {
-        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
-        {
-            var module = client.GetServerModule(moduleIndex);
-            if (module is null)
-                continue;
-            var server = module.GetModuleName() ?? "unknown";
-            for (var documentIndex = 0; documentIndex < module.GetDocumentCount(); documentIndex++)
-                if (module.GetDocuments(documentIndex) is { } document)
-                    yield return (document, server);
-        }
-    }
+    internal static IEnumerable<(IServerDocument Document, string Server)> ServerModuleDocuments(IClient client) =>
+        ServerModuleDocumentWalk.All(client);
 
     /// <summary>DIRTYFIX2: the server-module documents at one file path, keyed as the probe keys them (full path,
-    /// case-insensitive). A rollback reads these, not the client lookup, to prove that no held copy stays modified.</summary>
-    internal static List<IServerDocument> ServerDocumentsAt(IClient client, string path)
-    {
-        var full = Path.GetFullPath(path);
-        return ServerModuleDocuments(client).Select(row => row.Document)
-            .Where(document => document.GetFileName() is { } name && IsFileBackedPath(name)
-                && string.Equals(Path.GetFullPath(name), full, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-    }
+    /// case-insensitive). A rollback reads these, not the client lookup, to prove that no held copy stays modified.
+    /// DIRTYFIX2B: forwards to ServerModuleDocumentWalk (compiled by the Worker too).</summary>
+    internal static List<IServerDocument> ServerDocumentsAt(IClient client, string path) =>
+        ServerModuleDocumentWalk.At(client, path);
     private static NativeDocumentState State(IServerDocument document, string server)
     {
         var path = document.GetFileName() ?? "";
