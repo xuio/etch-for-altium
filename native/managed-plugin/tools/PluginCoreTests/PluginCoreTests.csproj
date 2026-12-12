@@ -33,6 +33,8 @@
     <Compile Include="..\..\src\Etch.Plugin\StackupTopologyPlan.cs" Link="StackupTopologyPlan.cs" />
     <Compile Include="..\..\src\Etch.Plugin\HarnessTypeLabelPlan.cs" Link="HarnessTypeLabelPlan.cs" />
     <Compile Include="..\..\src\Etch.Plugin\ProjectFileGuard.cs" Link="ProjectFileGuard.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\BackupPrune.cs" Link="BackupPrune.cs" />
+    <Compile Include="..\..\src\Etch.ProviderData\EtchSidecars.cs" Link="EtchSidecars.cs" />
   </ItemGroup>
   <Import Project="..\..\src\BuildIdentity.targets" />
 </Project>

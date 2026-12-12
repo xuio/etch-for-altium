@@ -1075,6 +1075,23 @@ def test_own_net_track_in_a_poured_piece_joins(tmp_path):
         assert v["counts"].get("UnRoutedNet") == 1, name
 
 
+def test_track_in_an_isolated_pour_island_is_unrouted(tmp_path):
+    """POURISLAND1 (CALIB15 TWO/BR live: native 2 / 1 UnRoutedNet, offline 0 / 0): a track joins only the poured
+    piece it lies in; with no plane layers in the context it does not also join the net-wide plane node. Two
+    isolated own-net islands with one track each = 2 rows; a track bridging the two islands = 1 row."""
+    rows = [["GND", TOP, 3, [[_sq(0, 10, 40, 30)], [_sq(11.5, 0.7, 14.5, 3.7)], [_sq(16.5, 0.7, 19.5, 3.7)]]]]
+    vias = [via(5, 20), via(30, 20)]
+    one = vias + [tr((12.5, 2.2), (13.5, 2.2))]
+    v = _pieces_case(tmp_path, {"GND": one}, [], rows, "one")
+    assert v["counts"].get("UnRoutedNet") == 1
+    two = one + [tr((17.5, 2.2), (18.5, 2.2))]
+    assert _pieces_case(tmp_path, {"GND": two}, [], rows, "two")["counts"].get("UnRoutedNet") == 2
+    br = two + [tr((13.5, 2.2), (17.5, 2.2))]
+    assert _pieces_case(tmp_path, {"GND": br}, [], rows, "br")["counts"].get("UnRoutedNet") == 1
+    main = vias + [tr((12, 20), (14, 20))]  # a track in the main piece still joins the vias there (CALIB15 TP: 0)
+    assert "UnRoutedNet" not in _pieces_case(tmp_path, {"GND": main}, [], rows, "tp")["counts"]
+
+
 def test_blind_via_ends_an_antenna_only_on_a_plane_in_its_span(tmp_path):
     """CALFIX1 (CALIB13 PL1 live: blind Top->GND1 on the GND1 plane = silent): a blind via that does not span the
     plane layer (Top->Mid) is not ended by it: NetAntennae row."""
