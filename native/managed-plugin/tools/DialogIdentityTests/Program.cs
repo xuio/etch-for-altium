@@ -352,6 +352,24 @@ Check("import_wizard_declares_no_confirm", !wizardConfirmDeclared);
 var compareConfirm = DialogStructuralIdentity.Require("sha256:9c89d78d164305fe592fc79ef41139a5c96196bb4de79b4bf6d12b09eb485ea5");
 Check("compare_confirm_profile", compareConfirm.ClassName == "TMessageForm" && compareConfirm.NormalizedTitle == "Confirm" &&
     compareConfirm.Sha256 == "sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb");
+// RECOVER1J LOW1: the captured Delphi Confirm content (XP panel with &No/&Yes) derives exactly the audited
+// structure and matches; one more button (&Cancel) is another dialog and does not match.
+JsonElement CompareConfirm(bool cancel = false)
+{
+    var controls = new List<object> {
+        new { path = "0", className = "TXPExtPanel", text = "" },
+        new { path = "0/0", className = "TXPBitBtn", text = "&No" },
+        new { path = "0/1", className = "TXPBitBtn", text = "&Yes" } };
+    if (cancel) controls.Add(new { path = "0/2", className = "TXPBitBtn", text = "&Cancel" });
+    var automation = new object[] {
+        new { className = "TXPBitBtn", automationId = "WinXPButtons.TXPBitBtn", frameworkId = "Win32", controlType = "ControlType.Button" },
+        new { className = "TXPExtPanel", automationId = "XPPanels.TXPExtPanel", frameworkId = "Win32", controlType = "ControlType.Pane" } };
+    return JsonSerializer.SerializeToElement(new { className = "TMessageForm", title = "Confirm", controls, automationElements = automation });
+}
+Check("compare_confirm_content_derives_audited_structure",
+    DialogStructuralIdentity.FromContent(CompareConfirm()).Sha256 == "sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb");
+Check("compare_confirm_content_matches", DialogStructuralIdentity.Matches(compareConfirm, CompareConfirm()));
+Check("compare_confirm_extra_cancel_does_not_match", !DialogStructuralIdentity.Matches(compareConfirm, CompareConfirm(cancel: true)));
 // WinForms forms (KiCad Import Wizard): the app-domain suffix of every class is dropped, the designer
 // control names are stable-name rows, and the structure is used only after two equal captures >= 250 ms apart.
 JsonElement KiCad(string suffix = "0.1320344_r3_ad1", bool settled = true, string form = "ImporterWizardForm_KiCad", bool extraButton = false, string title = "KiCad Import Wizard")

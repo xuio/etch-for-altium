@@ -45,3 +45,36 @@ def test_compare_declares_only_the_confirm_and_answers_no():
 def test_no_other_action_names_the_compare_confirm():
     users = [p.name for p in PLUGIN.glob("*.cs") if ALIAS in p.read_text(encoding="utf-8")]
     assert users == ["DocumentCompareActions.cs"]
+
+
+POLICY = PLUGIN / "ActionDialogPolicy.cs"
+
+
+def _method(text: str, signature: str) -> str:
+    start = text.index(signature)
+    end = text.index("\n    }\n", start)
+    return text[start:end]
+
+
+def test_fallback_close_always_fails_with_policy_failed_listing_each_window():
+    """RECOVER1J M2 ruling: after the policy thread died, windows closed with WM_CLOSE fail the job with
+    COMPARE_DIALOG_POLICY_FAILED naming each one (class, title, fingerprint); never success after a WM_CLOSE."""
+    body = _method(SOURCE.read_text(encoding="utf-8"), "internal static ApiException? DialogOutcome(")
+    fallback = body.index('"observer-failed-closed"')
+    assert fallback < body.index('"COMPARE_UNEXPECTED_DIALOG"')
+    first_return = body[fallback:body.index("return", fallback) + 200]
+    assert '"COMPARE_DIALOG_POLICY_FAILED"' in first_return
+    for field in ("closed_windows", "dialog_class", "dialog_title", "fingerprint_sha256"):
+        assert field in body[fallback:body.index('"COMPARE_UNEXPECTED_DIALOG"')]
+    # Every non-audited event (any WM_CLOSE included) is "other": the only success path is all-audited-No.
+    assert 'value.Status == "handled" && value.FingerprintSha256 == SaveConfirmAlias' in body
+    assert body.rstrip().endswith("return null;")
+
+
+def test_fallback_close_records_fingerprint_before_wm_close_and_never_presses():
+    text = POLICY.read_text(encoding="utf-8")
+    body = text[text.index("private void CloseUntilStopped()"):]
+    body = body[:body.index("\n        }\n")]
+    assert body.index("HashFingerprint(CaptureFingerprint(window.Handle))") < body.index("PostMessage(window.Handle, WmClose")
+    assert '"observer-failed-closed", fingerprintHash' in body
+    assert "Invoke" not in body and "BM_CLICK" not in body and "Yes" not in body

@@ -101,20 +101,21 @@ which always share one version number.
 ### Fixed
 - `pcb.query` (RECOVER1): AD26's modal "Error" box (TMessageForm, TXPBitBtn "OK") is now answered through UI Automation
   Invoke; BM_CLICK left it open (ACTION_DIALOG_REMAINED_OPEN) instead of the structured `PCB_QUERY_ALTIUM_ERROR` reply.
-- `project.documents.compare` 1.2.0 (RECOVER1): compile rewrote `<stem>.PrjPcbStructure`, which the read-only hash check
-  missed. Project side files (.PrjPcbStructure/.PrjPcbVariants/.PrjPcbSettings) are now snapshotted and restored (or removed
-  if created) and listed in `restored_project_files`; every logical document of both projects is hash-guarded; any other
-  changed file fails with `COMPARE_MUTATED_FILE`.
-- `project.documents.compare` 1.3.0 (RECOVER1C): a project the comparison loaded itself stayed open and modified after
-  compile; the job lifecycle closed it through Altium's save prompt and `<stem>.PrjPcbStructure` was rewritten after the
-  restore. Such projects are now closed unsaved inside the action (modified flag cleared, then `workspace.close_project`)
-  before the side files are restored and listed in `closed_projects`; projects open before the call are never closed or
-  saved. A failed close ends with `COMPARE_PROJECT_CLOSE_FAILED`.
-- `project.documents.compare` 1.4.0 (RECOVER1F): `DoCompare` can raise Altium's save "Confirm" box (TMessageForm,
-  &No/&Yes) even when no open document is modified, which blocked the job. The action now declares that one dialog
-  (content fingerprint `9c89d78d`, structure in `config/dialog-structural-identities.json`) and always answers No
-  through UI Automation Invoke; any other dialog still fails the call. Live: the box closed in 10 s, all hashes equal.
-  A compare on a real project can take minutes (4 min 21 s live): wait on the job, not on a short client timeout.
+- `project.documents.compare` (RECOVER1): the read-only compare no longer leaves changed files or a blocking prompt.
+  Compile rewrote `<stem>.PrjPcbStructure`: project side files (.PrjPcbStructure/.PrjPcbVariants/.PrjPcbSettings) are
+  snapshotted and restored (or removed if created) and listed in `restored_project_files`; every logical document of both
+  projects is hash-guarded and any other changed file fails with `COMPARE_MUTATED_FILE`. Projects the action loaded itself
+  are closed unsaved inside the action (`closed_projects`, `resource_actuals.document_paths`); projects open before the
+  call are never closed or saved; a failed close ends with `COMPARE_PROJECT_CLOSE_FAILED`. `DoCompare` can raise Altium's
+  Yes/No "Confirm" box even with no modified document: any Yes/No "Confirm" of the audited structure (`60f9e9ff`) raised
+  inside `DoCompare` is answered No (never Yes), and the call succeeds only if every answered box had the audited content
+  fingerprint (`9c89d78d`). Any other dialog is answered No or closed with WM_CLOSE and fails the call with
+  `COMPARE_UNEXPECTED_DIALOG` (class, title, fingerprint, action taken; the displayed text is not captured); a failed
+  dialog policy fails it with `COMPARE_DIALOG_POLICY_FAILED`. Both errors still report the file check, restores and
+  closes. The dialog policy lives as long as the compare (no fixed 10 min); if its observer dies, new modal windows are
+  closed with WM_CLOSE (nothing pressed) and the job fails with `COMPARE_DIALOG_POLICY_FAILED`, listing each closed
+  window (class, title, fingerprint), never success after such a close. A compare on a real project can take minutes (4 min 21 s
+  live): wait on the job, not on a short client timeout.
 - `etch board apply` keeps Altium's default-named rules (catch-all `PlaneConnect`, `PolygonConnect`, ...) when the file
   declares other rules of their kind; a new top-level `remove_rules` list names a default rule to remove explicitly.
   A `remove_rules` name that is no longer on the board is a reported no-op (a second apply of the same file changes

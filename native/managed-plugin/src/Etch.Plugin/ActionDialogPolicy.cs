@@ -299,7 +299,40 @@ internal static class ActionDialogPolicy
                 }
             }
             catch (OperationCanceledException) { }
-            catch (Exception error) { Failure ??= error; }
+            catch (Exception error)
+            {
+                Failure ??= error;
+                CloseUntilStopped();
+            }
+        }
+
+        /// <summary>RECOVER1I M2: an observer that died must not leave the action blocked behind a dialog the global
+        /// monitor delegated to this session. Until the action stops the session, every new modal window of this
+        /// process (owner disabled) is closed with WM_CLOSE: nothing is pressed, never Yes. The action then fails
+        /// with <see cref="Failure"/>.</summary>
+        private void CloseUntilStopped()
+        {
+            try
+            {
+                while (!Stop.IsCancellationRequested && DateTimeOffset.UtcNow < Deadline)
+                {
+                    foreach (var window in Windows().Where(value => value.Visible && !Baseline.Contains(value.Handle)))
+                    {
+                        var owner = GetWindow(window.Handle, 4); // GW_OWNER
+                        if (owner == 0 || IsWindowEnabled(owner)) continue;
+                        Baseline.Add(window.Handle);
+                        var observed = DateTimeOffset.UtcNow;
+                        // Fingerprint before the close so the failure names the window's content; never blocks the close.
+                        var fingerprintHash = "";
+                        try { fingerprintHash = "sha256:" + HashFingerprint(CaptureFingerprint(window.Handle)); } catch { }
+                        var posted = PostMessage(window.Handle, WmClose, 0, 0);
+                        Events.Enqueue(new("observer-failed-closed", fingerprintHash, DialogPrivacy.PublicText(ClassName(window.Handle)), DialogPrivacy.PublicText(WindowText(window.Handle)),
+                            null, null, null, posted ? "WM_CLOSE" : "WM_CLOSE_REJECTED", observed, DateTimeOffset.UtcNow));
+                    }
+                    Stop.Token.WaitHandle.WaitOne(50);
+                }
+            }
+            catch { }
         }
 
         private async Task HandleSafe(nint window)

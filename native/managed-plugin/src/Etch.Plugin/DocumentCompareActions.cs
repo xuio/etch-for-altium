@@ -23,21 +23,26 @@ namespace Etch.Plugin;
 /// two documents, so a floating net label or an overlay text gives 0 differences). <c>identical</c> comes
 /// only from the difference count: DoCompare returns true only after edit/ECO steps. Read-only: both
 /// projects are compiled (as design.sync.check does), no ECO is created or executed, and every
-/// document and project file is hashed before and after (a change fails the call with
-/// COMPARE_MUTATED_FILE). Compact by default: one row per difference; <c>detail=true</c> returns the
+/// logical document is hashed before and after (a change fails the call with COMPARE_MUTATED_FILE;
+/// project side files are restored, see MANAGED-API.md). Compact by default: one row per difference; <c>detail=true</c> returns the
 /// full typed records of <see cref="PcbEcoActions.Describe"/>. Project vs PCB stays design.sync.check.
 /// </summary>
 internal static class DocumentCompareActions
 {
     internal const string Schema = "org.etch.project-documents-compare";
-    internal const string Version = "1.4.0";
+    internal const string Version = "1.5.0";
     private const int DefaultMaxRows = 200;
     /// <summary>Altium's "Confirm" message box (TMessageForm, &amp;No/&amp;Yes) raised inside DoCompare (live par8,
-    /// RECOVER1E: ~1 s into DoCompare with no open document modified). Declared for this action only and
-    /// always answered No (do not save): the compare is read-only. Granted by main under H88 (RECOVER1F);
-    /// content fingerprint alias, audited structure in config/dialog-structural-identities.json.</summary>
+    /// RECOVER1E: ~1 s into DoCompare with no open document modified). Declared for this action only. The policy
+    /// leases any Yes/No "Confirm" of audited structure 60f9e9ff and answers it No (never Yes); the compare then
+    /// succeeds only if every answered dialog had exactly this content fingerprint (RECOVER1I M1). Any other dialog
+    /// (same structure with other content, or another window) is answered No / closed with WM_CLOSE and fails the
+    /// call with COMPARE_UNEXPECTED_DIALOG. Granted by main under H88 (RECOVER1F).</summary>
     internal const string SaveConfirmAlias = "sha256:9c89d78d164305fe592fc79ef41139a5c96196bb4de79b4bf6d12b09eb485ea5";
     private const int MaxRowsCeiling = 5000;
+    /// <summary>Upper bound of the dialog policy session. The session really ends when DoCompare returns and the
+    /// driver is disposed, so it lives as long as the compare job (RECOVER1I M2; the live compare took 4-5 min).</summary>
+    internal static readonly TimeSpan PolicyLifetime = TimeSpan.FromHours(12);
 
     internal static object Compare(IClient client, JsonElement parameters)
     {
@@ -82,6 +87,9 @@ internal static class DocumentCompareActions
         var releasedDocuments = new List<string>();
         var closeFailures = new List<object>();
         object result;
+        ApiException? dialogFailure = null;
+        try
+        {
         try
         {
         AutomationModule.LeaseDocumentPaths([firstPath, secondPath]);
@@ -119,12 +127,18 @@ internal static class DocumentCompareActions
             bool returned;
             using (var dialogs = ActionDialogPolicy.Start("project.documents.compare",
                 [new ActionDialogPolicy.Allow(SaveConfirmAlias, "TMessageForm", "Confirm", "TXPBitBtn", "No", ActionDialogPolicy.ControlActivation.UiaInvoke)],
-                TimeSpan.FromMinutes(10)))
+                PolicyLifetime))
             {
                 returned = new ProjectHelper().DoCompare((RT_Workspace.IDocument)documentA, (RT_Workspace.IDocument)documentB,
                     physical ? null : (RT_Workspace.IProject)projectA, physical ? null : (RT_Workspace.IProject)projectB, compareMode, reportPath, string.Empty, differences);
-                dialogs.Complete(TimeSpan.FromMilliseconds(300));
+                ActionDialogPolicy.Event[] events;
+                Exception? policyFailure = null;
+                try { events = dialogs.Complete(TimeSpan.FromMilliseconds(300)); }
+                catch (Exception error) { policyFailure = error; events = dialogs.Snapshot(); }
+                dialogFailure = DialogOutcome(events, policyFailure);
             }
+            if (dialogFailure is not null)
+                throw dialogFailure;
             var compareMs = timer.Elapsed.TotalMilliseconds;
             var items = PcbEcoActions.Describe(differences, service);
             var records = JsonSerializer.SerializeToElement(items, JsonOptions.Default).EnumerateArray().ToArray();
@@ -195,6 +209,18 @@ internal static class DocumentCompareActions
             }
             settled = guard.Settle();
         }
+        }
+        catch (ApiException error) when (ReferenceEquals(error, dialogFailure))
+        {
+            // RECOVER1I LOW 2: a dialog failure still reports the file check, the restore and the project closes.
+            throw new ApiException(error.HttpStatus, error.Code, error.Message, new
+            {
+                dialog = error.Details,
+                file_check = settled is null ? null : new { clean = settled.Clean, changed = settled.Changed, unrestorable = settled.Unrestorable, restored = settled.Restored, removed = settled.Removed },
+                closed_projects = closedProjects,
+                close_failures = closeFailures
+            }, error.InnerException);
+        }
         if (!settled.Clean)
             throw new ApiException(500, "COMPARE_MUTATED_FILE", "Compare-only document comparison changed project file bytes.",
                 new { changed = settled.Changed, unrestorable = settled.Unrestorable, restored = settled.Restored, removed = settled.Removed });
@@ -210,6 +236,46 @@ internal static class DocumentCompareActions
             ["document_paths"] = JsonSerializer.SerializeToNode(releasedDocuments.Concat(closedProjects).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray(), JsonOptions.Default)
         };
         return reply;
+    }
+
+    /// <summary>RECOVER1I M1/M2: null when every dialog the policy answered was the audited save Confirm (content
+    /// fingerprint <see cref="SaveConfirmAlias"/>, pressed No). Another dialog = COMPARE_UNEXPECTED_DIALOG (it was
+    /// answered No or closed with WM_CLOSE, never Yes); a policy failure without one = COMPARE_DIALOG_POLICY_FAILED.
+    /// Displayed message text is not captured by the policy (text_withheld), so the error names title, class,
+    /// content fingerprint and the action taken.</summary>
+    internal static ApiException? DialogOutcome(IReadOnlyList<ActionDialogPolicy.Event> events, Exception? policyFailure)
+    {
+        object? failure = policyFailure switch
+        {
+            null => null,
+            ApiException api => new { code = api.Code, message = api.Message, details = api.Details },
+            _ => new { code = policyFailure.GetType().Name, message = policyFailure.Message, details = (object?)null }
+        };
+        // RECOVER1J M2 ruling: windows closed by the fallback after the policy thread died always fail the job
+        // with COMPARE_DIALOG_POLICY_FAILED naming each closed window; never success after a WM_CLOSE.
+        var fallbackClosed = events.Where(value => value.Status == "observer-failed-closed").ToArray();
+        if (fallbackClosed.Length > 0)
+            return new ApiException(500, "COMPARE_DIALOG_POLICY_FAILED",
+                $"The compare's dialog policy failed and {fallbackClosed.Length} window(s) were closed with WM_CLOSE (never Yes): {fallbackClosed[0].DialogClass} \"{fallbackClosed[0].DialogTitle}\".",
+                new
+                {
+                    policy_failure = failure,
+                    closed_windows = fallbackClosed.Select(value => new { dialog_class = value.DialogClass, dialog_title = value.DialogTitle, fingerprint_sha256 = value.FingerprintSha256, action = value.Action }).ToArray()
+                }, policyFailure);
+        var others = events.Where(value => !(value.Status == "handled" && value.FingerprintSha256 == SaveConfirmAlias)).ToArray();
+        if (others.Length > 0)
+            return new ApiException(422, "COMPARE_UNEXPECTED_DIALOG",
+                $"A dialog other than the audited save Confirm appeared during the compare and was answered No or closed (never Yes): {others[0].DialogClass} \"{others[0].DialogTitle}\".",
+                new
+                {
+                    dialogs = others.Select(value => new { status = value.Status, dialog_class = value.DialogClass, dialog_title = value.DialogTitle, fingerprint_sha256 = value.FingerprintSha256, control = value.ControlText, action = value.Action }).ToArray(),
+                    message_text = (string?)null,
+                    message_text_status = "withheld: the action dialog policy does not capture displayed text",
+                    policy_failure = failure
+                }, policyFailure);
+        if (policyFailure is not null)
+            return new ApiException(500, "COMPARE_DIALOG_POLICY_FAILED", "The compare's dialog policy failed; no dialog was answered Yes.", new { policy_failure = failure }, policyFailure);
+        return null;
     }
 
     private static IEnumerable<string> RegisteredProjects()
