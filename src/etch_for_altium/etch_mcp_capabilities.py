@@ -1603,7 +1603,7 @@ VERBS: dict[str, dict] = {
         "mask_expansion": "value", "mask_sliver": "value", "net": "value", "out": "output-path", "pad_pairs": "value",
         "pair": "value", "pair_end": "value", "pair_gap": "value", "pair_max_uncoupled": "value", "pair_total": "value",
         "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
-        "rules": "input-path", "drc_options": "input-path",
+        "rules": "input-path", "drc_options": "input-path", "net_classes": "input-path",
     }),
     'copper feasibility': _d('read', {
         "budget": "value", "context": "input-path", "copper": "input-path", "edge": "value", "escape": "value",
@@ -1988,7 +1988,7 @@ TOOLS: dict[str, dict] = {
         "mask_expansion": "value", "mask_sliver": "value", "net": "value", "out": "output-path", "pad_pairs": "value",
         "pair": "value", "pair_end": "value", "pair_gap": "value", "pair_max_uncoupled": "value", "pair_total": "value",
         "plane_net": "value", "tented": "value", "top": "value", "via_in_pad_ok": "value", "via_mask_expansion": "value",
-        "rules": "input-path", "drc_options": "input-path",
+        "rules": "input-path", "drc_options": "input-path", "net_classes": "input-path",
     }),
     'etch_copper_fanout': _d('read', {
         "arc_radius": "value", "clearance": "value", "context": "input-path", "copper": "input-path", "ep_pitch": "value",
