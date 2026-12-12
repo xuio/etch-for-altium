@@ -138,5 +138,11 @@ internal sealed class ManagedJob
     }
 }
 
-internal sealed record ApiError(string Code, string Message, object? Details = null);
+/// <summary>An error reply body. <c>http_status</c> (OBS1): the HTTP status the bridge answers this error with on a
+/// synchronous reply; on a job record, the status the failing action raised (an <see cref="ApiException"/>), null
+/// when the failure carried none (a non-API exception). Omitted when null, so older readers see the same body.</summary>
+internal sealed record ApiError(string Code, string Message, object? Details = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("http_status"),
+               System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    int? HttpStatus = null);
 internal sealed record EventRecord(long Sequence, DateTimeOffset TimestampUtc, string Kind, string? JobId, object Payload);

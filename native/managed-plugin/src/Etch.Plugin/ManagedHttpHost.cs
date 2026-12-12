@@ -517,7 +517,7 @@ internal sealed class ManagedHttpHost : IDisposable
             refusedStatus = ex.HttpStatus;
             await Write(context, ex.HttpStatus, new
             {
-                error = new ApiError(ex.Code, ex.Message, ex.Details)
+                error = new ApiError(ex.Code, ex.Message, ex.Details, ex.HttpStatus)
             });
         }
         catch (Exception ex)
@@ -527,7 +527,7 @@ internal sealed class ManagedHttpHost : IDisposable
             AutomationModule.WriteDiagnostic("http-request-error", ex.ToString());
             await Write(context, 500, new
             {
-                error = new ApiError("INTERNAL_ERROR", "The request failed inside the extension.")
+                error = new ApiError("INTERNAL_ERROR", "The request failed inside the extension.", null, 500)
             });
         }
         finally
