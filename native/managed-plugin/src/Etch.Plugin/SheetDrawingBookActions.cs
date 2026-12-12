@@ -287,6 +287,9 @@ internal static class SheetDrawingBookActions
             ["pages"] = new JsonArray(),
             ["provisional"] = ProvisionalReport(desired)
         };
+        // CLOSEAUDIT4B: every page's open state and the operator's focus, captured before the job opens a page; the
+        // rollback gives each back after the restore (an operator page reopens, a job-opened page stays closed).
+        var priorDocs = pagePaths.Values.Select(path => PcbRuleActions.PriorDocumentState.Capture(client, path, "SCH")).ToList();
         try
         {
             if (newBook)
@@ -588,6 +591,18 @@ internal static class SheetDrawingBookActions
                 if (!destinationExisted && Directory.Exists(destination) || destinationExisted && (!Directory.Exists(destination) || Directory.EnumerateFileSystemEntries(destination).Any()))
                     rollbackErrors.Add("candidate directory differs from its pre-apply empty/absent state");
             }
+            var rollbackVerified = true;
+            foreach (var priorDoc in priorDocs)
+            {
+                try
+                {
+                    var reloaded = IClientHelper.GetDocumentByPath(client, priorDoc.Path) is null || priorDoc.ReloadRestored(client);
+                    priorDoc.Settle(client);
+                    rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
+                }
+                catch (Exception settleError) { rollbackVerified = false; rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
+            }
+            journal["rollback_verified"] = rollbackVerified && rollbackErrors.Count == 0;
             journal["phase"] = "rolled-back";
             journal["status"] = rollbackErrors.Count == 0 ? "rolled-back" : "rollback-failed";
             journal["error"] = new JsonObject

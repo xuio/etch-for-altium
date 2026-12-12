@@ -114,8 +114,6 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'OutJobActions.CreateActiveBom': 1,
     'PanelActions.Apply': 1,
     'PcbTopologyActions.PlanesApply': 1,
-    'ProjectScaffoldActions.Apply': 1,
-    'SheetDrawingBookActions.Apply': 1,
 }
 
 

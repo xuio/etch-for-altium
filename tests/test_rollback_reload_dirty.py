@@ -135,3 +135,24 @@ def test_sheets_apply_reloads_and_verifies_every_restored_sheet():
     assert reload < rollback.index("priorDoc.Settle(client);", reload) < rollback.index("priorDoc.RollbackVerified(client, reloaded)", reload)
     ok = rollback[rollback.index("\"SHEETS_ROLLED_BACK\""):]
     assert "rollback_verified = verified.Values.All(value => value)" in ok and "sheets_verified = verified" in ok
+
+
+def test_closeaudit4b_scaffold_and_book_rollbacks_settle_every_page_and_report_rollback_verified():
+    # CLOSEAUDIT4B: the last two B rows. Each page is captured before the try; the rollback reloads a still-loaded page,
+    # gives it back (Settle closes a job-opened page, reopens an operator page, restores focus) and reports verified.
+    for name, signature, catch, last_step, code in (
+        ("ProjectScaffoldActions.cs", "internal static object Apply(", "catch (Exception applyError)", "Directory.Delete(destination, true)", "\"SCAFFOLD_APPLY_ROLLED_BACK\""),
+        ("SheetDrawingBookActions.cs", "internal static object Apply(", "catch (Exception error)", "RestoreCandidateDirectory(destination, snapshot)", "\"BOOK_APPLY_ROLLED_BACK\""),
+    ):
+        body = _body((PLUGIN / name).read_text(encoding="utf-8"), signature)
+        assert body.index("PcbRuleActions.PriorDocumentState.Capture(client,") < body.index("\n        try\n"), name
+        rollback = body[body.rindex(catch):]
+        loop = rollback.index("foreach (var priorDoc in priorDocs)")
+        reload = rollback.index("priorDoc.ReloadRestored(client)", loop)
+        settle = rollback.index("priorDoc.Settle(client);", reload)
+        assert settle < rollback.index("priorDoc.RollbackVerified(client, reloaded)", settle), name
+        if "Book" in name:
+            assert rollback.index(last_step) < loop, name  # pages come back after the snapshot restore
+        else:
+            assert settle < rollback.index(last_step), name  # job-created pages close before their folder goes
+        assert "rollback_verified" in rollback[settle:rollback.index(code) + 400], name
