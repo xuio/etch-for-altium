@@ -580,7 +580,7 @@ internal sealed class MainThreadDispatcher
                 // A renamed or removed Altium enum member (AltiumEnum lookup by name) means this action does not fit the
                 // running Altium: report it like the surface probe does, not as a generic operation failure.
                 job.Error = ex is ApiException api
-                    ? new ApiError(api.Code, api.Message, WithPreflightHeldRelease(job, api.Details))
+                    ? new ApiError(api.Code, api.Message, WithPreflightHeldRelease(job, api.Details), api.HttpStatus)
                     : AltiumEnum.FindMissing(ex) is { } missing
                         ? new ApiError(AltiumEnumMemberMissingException.Code, missing.Message, missing.Details)
                         : new ApiError("ALTIUM_OPERATION_FAILED", ex.Message);

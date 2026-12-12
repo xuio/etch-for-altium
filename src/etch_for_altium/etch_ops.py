@@ -481,6 +481,60 @@ def _dev_deploy_local(script: str, host_incoming: str, instance_id: str, *, prev
     return result
 
 
+#: OBS1: how /v1/health worker.generation counts (reply field description of ``loaded_build.worker_generation``).
+WORKER_GENERATION_RULE = (
+    "per Altium process: the host plugin counts worker load attempts from 1 (first load at startup, then +1 per hot "
+    "reload, a candidate that fails validation included); the counter lives in the Altium process, so an Altium "
+    "restart (instance restart, host install) starts again at 1. A lower number than before means Altium restarted.")
+
+
+def loaded_build(health: dict | None, error: str | None = None) -> dict:
+    """OBS1: which Plugin build Altium has loaded, read from /v1/health ``worker`` (the host reads it from the loaded
+    worker assembly's BuildIdentity metadata, never from the install folder). ``stamp`` is null with ``reason`` set
+    when it cannot be read; nothing is inferred."""
+    out: dict = {"stamp": None, "worker_generation": None, "reason": None, "generation_rule": WORKER_GENERATION_RULE}
+    worker = health.get("worker") if isinstance(health, dict) else None
+    if not isinstance(health, dict):
+        out["reason"] = f"health unreachable: {error or 'no reply'}"
+        return out
+    if not isinstance(worker, dict):
+        out["reason"] = "the health reply has no worker block (plugin older than the reloadable worker)"
+        return out
+    generation = worker.get("generation")
+    out["worker_generation"] = generation if isinstance(generation, int) and not isinstance(generation, bool) else None
+    build = worker.get("build")
+    if not worker.get("ready"):
+        out["reason"] = "no worker is loaded (worker.ready false)"
+    elif not isinstance(build, dict):
+        out["reason"] = "the health reply has no worker.build (plugin older than WORKER-BUILD-SHA)"
+    elif build.get("commit") in (None, "", "unknown"):
+        out["reason"] = "the loaded worker carries no build commit (built without EtchBuildCommit)"
+    else:
+        out["stamp"] = {"commit": build.get("commit"), "dirty": build.get("dirty"), "kind": build.get("kind"),
+                        "built_at": build.get("built_at"), "source": build.get("source"),
+                        "worker_version": build.get("worker_version"), "host_version": build.get("host_version"),
+                        "sha256": worker.get("sha256"), "loaded_utc": worker.get("loaded_utc")}
+    return out
+
+
+def loaded_build_of(bridge: ManagedBridge) -> dict:
+    """loaded_build() of a live health read; an unreachable host is a reason, never an exception."""
+    try:
+        return loaded_build(bridge.health())
+    except Exception as exc:  # noqa: BLE001 - reported as the reason
+        return loaded_build(None, f"{type(exc).__name__}: {exc}")
+
+
+def loaded_build_line(value: dict) -> str:
+    stamp = value.get("stamp")
+    generation = value.get("worker_generation")
+    if isinstance(stamp, dict):
+        dirty = "+dirty" if stamp.get("dirty") else ""
+        return (f"loaded build: {stamp.get('commit')}{dirty} ({stamp.get('kind')}, {stamp.get('source')}), "
+                f"worker generation {generation}")
+    return f"loaded build: unknown ({value.get('reason')}), worker generation {generation}"
+
+
 def selftest(bridge: ManagedBridge, settings: etch_daily.EtchSettings,
              log: Callable[[str], None]) -> dict:
     """Live host smoke test standing in for C# unit tests.
@@ -562,7 +616,7 @@ def selftest(bridge: ManagedBridge, settings: etch_daily.EtchSettings,
     step("refresh", refresh)
     step("no-op converge", converge)
     step("render", render)
-    return {"passed": all(entry["ok"] for entry in steps), "steps": steps}
+    return {"passed": all(entry["ok"] for entry in steps), "steps": steps, "loaded_build": loaded_build_of(bridge)}
 
 
 # --------------------------------------------------------------------------- daily project verbs

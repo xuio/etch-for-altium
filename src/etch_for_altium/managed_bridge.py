@@ -126,8 +126,11 @@ def plan_id_apply_action(plan_id: str) -> str:
 
 
 class ManagedBridgeError(RuntimeError):
-    def __init__(self, status: int, payload: dict):
+    def __init__(self, status: int, payload: dict, *, http_status: int | None = None):
         self.status = status
+        #: The HTTP status the bridge actually answered with (OBS1); None when no bridge reply carried one
+        #: (connection error, a client-side refusal, a job whose record has no http_status).
+        self.http_status = http_status
         # An older host's unknown-dialog error carries the window's whole capture: keep structure only.
         self.payload = scrub_dialog_text(payload) if isinstance(payload, dict) else payload
         error = payload.get("error", payload)
@@ -629,7 +632,7 @@ class ManagedBridge:
         except HTTPError as exc:
             try: body = json.loads(exc.read())
             except Exception: body = {"error": {"code": "HTTP_ERROR", "message": str(exc)}}
-            raise ManagedBridgeError(exc.code, body) from exc
+            raise ManagedBridgeError(exc.code, body, http_status=exc.code) from exc
         except URLError as exc:
             raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR",
                                      "message": str(exc.reason)}}) from exc
@@ -649,7 +652,7 @@ class ManagedBridge:
         except HTTPError as exc:
             try: body = json.loads(exc.read())
             except Exception: body = {"error": {"code": "HTTP_ERROR", "message": str(exc)}}
-            raise ManagedBridgeError(exc.code, body) from exc
+            raise ManagedBridgeError(exc.code, body, http_status=exc.code) from exc
         except URLError as exc:
             raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR",
                                      "message": str(exc.reason)}}) from exc
@@ -690,7 +693,7 @@ class ManagedBridge:
         except HTTPError as exc:
             try: body = json.loads(exc.read())
             except Exception: body = {"error": {"code": "HTTP_ERROR", "message": str(exc)}}
-            raise ManagedBridgeError(exc.code, body) from exc
+            raise ManagedBridgeError(exc.code, body, http_status=exc.code) from exc
         except URLError as exc:
             raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR",
                                      "message": str(exc.reason)}}) from exc
@@ -736,7 +739,8 @@ class ManagedBridge:
                 return json.loads(response.read())
         except HTTPError as exc:
             try: return json.loads(exc.read())
-            except Exception: raise ManagedBridgeError(exc.code, {"error": {"code": "HTTP_ERROR", "message": str(exc)}}) from exc
+            except Exception: raise ManagedBridgeError(exc.code, {"error": {"code": "HTTP_ERROR", "message": str(exc)}},
+                                                        http_status=exc.code) from exc
         except URLError as exc:
             raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR",
                                      "message": str(exc.reason)}}) from exc
@@ -873,7 +877,7 @@ class ManagedBridge:
         except HTTPError as exc:
             try:body=json.loads(exc.read())
             except Exception:body={"error":{"code":"HTTP_ERROR","message":str(exc)}}
-            raise ManagedBridgeError(exc.code,body) from exc
+            raise ManagedBridgeError(exc.code, body, http_status=exc.code) from exc
         except URLError as exc:
             raise ManagedBridgeError(0,{"error":{"code":"CONNECTION_ERROR","message":str(exc.reason)}}) from exc
 
@@ -978,13 +982,14 @@ class ManagedBridge:
                 raise ManagedBridgeError(exc.status, {"error": dict(error, message=(
                     "Request signature is invalid. A self-test write of `etch upgrade check` is signed with "
                     f"{JOB_SIGNATURE_TAG}, which needs the etch plugin 1.8.1 or newer; upgrade the plugin "
-                    "(or check ETCH_HMAC_SECRET)."))}) from exc
+                    "(or check ETCH_HMAC_SECRET)."))}, http_status=exc.http_status) from exc
             if self.dialog_handler is None or not isinstance(error, dict) or error.get("code") != "DIALOG_OPERATOR_ATTENTION":
                 raise
             if SIGN_IN_CODE in json.dumps(error, default=str):
                 # A sign-in window stopped the host: never dismiss-and-retry around it (OWNER H240: fail, no resubmit).
                 raise ManagedBridgeError(exc.status, {"error": {"code": SIGN_IN_CODE, "message": SIGN_IN_MESSAGE,
-                                                                "details": error.get("details")}}) from exc
+                                                                "details": error.get("details")}},
+                                         http_status=exc.http_status) from exc
             self.dialog_handler(True)
             job = self._request("POST", "/v1/jobs", request, idempotency_key=idempotency_key)
         _note_profiled_job(job)
@@ -1182,8 +1187,11 @@ class ManagedBridge:
             raise JobDetached(job)
         job = self.wait_job(job["id"])
         if job["status"] != "succeeded":
-            raise ManagedBridgeError(500, {"error": job.get("error") or {
-                "code": "JOB_NOT_SUCCEEDED", "message": f"job ended as {job['status']}"}})
+            job_error = job.get("error") if isinstance(job.get("error"), dict) else None
+            recorded = job_error.get("http_status") if job_error else None
+            raise ManagedBridgeError(500, {"error": job_error or {
+                "code": "JOB_NOT_SUCCEEDED", "message": f"job ended as {job['status']}"}},
+                http_status=recorded if isinstance(recorded, int) and not isinstance(recorded, bool) else None)
         job = self._expand_spilled(job)
         if designator_profile is not None and isinstance(job.get("result"), dict):
             job = {**job, "result": {**job["result"], "designator_profile": designator_profile}}   # H188 receipt
