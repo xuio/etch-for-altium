@@ -149,7 +149,8 @@ CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "r
 
 def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
     """CLSCTX1: net class -> member nets from context replies or a --net-classes file. Accepted: ``net_classes`` as
-    {class: [nets]}, a [class, nets] table or [{name, members}] rows; a design.pcb.pull reply's ``classes``
+    {class: [nets]} (what pcb.routing.context carries natively, CLSNATIVE1), a [class, nets] table or [{name, members}]
+    rows; a design.pcb.pull reply's ``classes``
     (class_kind "net"; generated empty "All ..." classes skipped); each also inside an `etch job` envelope."""
     out: dict[str, list[str]] = {}
 
@@ -1396,7 +1397,7 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
         value["undecided"] = {"count": len(undecided), "rows": undecided[:top],
                               "why": "a higher-priority rule etch cannot resolve offline (unknown net class or "
                                      "expression) may judge these pairs; the rule shown would flag them. Pass the "
-                                     "class members (--net-classes) or read native DRC"}
+                                     "class members (a routing context with net_classes, or --net-classes) or read native DRC"}
     if result.get("disabled"):
         value["disabled_classes"] = result["disabled"]
     if result.get("notes"):
@@ -1463,13 +1464,15 @@ def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int 
         ctx.append((reply, hashlib.sha256(raw).hexdigest()))
         sources["context"].append({"path": f"host:{board}", "sha256": ctx[-1][1]})
     classes_path = options.pop("net_classes", None)
+    # CLSNATIVE1 precedence: the context's net_classes (routing.context reads them natively) first; a class named in
+    # --net-classes replaces that class's members (override); classes only in the context stay.
     classes = net_classes_of(v for v, _ in ctx)  # CLSCTX1: class members the context carries
     if classes_path:
         cls_file = _load(classes_path, "net classes")
         extra = net_classes_of([cls_file[0]])
         if not extra:
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "--net-classes: no net class found (pass "
-                                   "{\"net_classes\": {CLASS: [NET, ...]}} or a design.pcb.pull reply)")
+                                   "{\"net_classes\": {CLASS: [NET, ...]}} or a copper pull reply (etch pull))")
         classes.update(extra)
         sources["net_classes"] = {"path": classes_path, "sha256": cls_file[1]}
     if classes_path and not rules_path:

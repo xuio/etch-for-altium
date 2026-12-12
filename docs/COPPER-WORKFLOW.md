@@ -298,7 +298,10 @@ line to stderr (`coverage: checked 6 rule classes (7 rules); 14 rules native onl
 Net classes (CLSCTX1): an `InNetClass('X')` scope needs the members of class X. They come from a `net_classes`
 block in any `--context` reply, the `classes` of a `design.pcb.pull` reply, or `--net-classes FILE` (MCP `net_classes`):
 `{"net_classes": {"X": ["NET_A", "NET_B"]}}` or a pull reply; all sources are merged and the file is listed under
-`inputs`. `routing.context` itself does not carry class members yet, so the agent supplies them. Undecided rows
+`inputs`. Since CLSNATIVE1 `pcb.routing.context` carries them natively (`net_classes`, on by default; Altium's
+built-in All Nets class skipped, classes made from schematic directives kept), so `--board` or a saved context needs
+no class file. Precedence: the context's classes first; a class named in `--net-classes` (or a pull reply) replaces
+that class's members, classes only in the context stay. Undecided rows
 (PRIOOPEN1): a Clearance rule whose scope cannot be resolved offline (unknown class, scope outside the subset) and that
 outranks the rule that would judge a pair makes that pair undecided when either the lower rule or the unresolved rule's
 own gap would flag it (fail closed: a stricter unresolved rule never passes silently). Undecided pairs are listed under

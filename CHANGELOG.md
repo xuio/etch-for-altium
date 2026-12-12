@@ -8,6 +8,9 @@ which always share one version number.
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added
+- `pcb.routing.context` carries the board's user net classes with their members (`net_classes`, default include;
+  native class objects, All Nets superclass skipped), so `etch copper check` resolves `InNetClass` scopes from the
+  context alone; `--net-classes` stays as a per-class override (CLSNATIVE1).
 - `etch copper check --net-classes FILE` (MCP `net_classes`; also a context `net_classes` block or a pull reply's
   `classes`) resolves `InNetClass` rule scopes; a pair a higher-priority Clearance rule with an unresolved scope may
   judge is reported under `undecided` and keeps `ok` false (CLSCTX1, PRIOOPEN1; CALIB11 A/B, CALIB12 B2 = native).

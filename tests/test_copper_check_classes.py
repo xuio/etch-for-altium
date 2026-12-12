@@ -111,3 +111,36 @@ def test_net_classes_input_checks(tmp_path):
         copper_check.check_files([cp], [xp], net_classes=classes_file(tmp_path, LED))
     with pytest.raises(copper_check.CopperCheckError, match="no net class"):
         copper_check.check_files([cp], [xp], rules=rul(tmp_path, *B), net_classes=classes_file(tmp_path, {"x": 1}))
+
+
+# CLSNATIVE1: pcb.routing.context carries the board's user net classes natively as {"net_classes": {CLASS: [NETS]}}
+# (class objects of net kind, Altium's "All Nets" superclass skipped); no class file needed.
+NATIVE = {"LED": ["LED_G", "LED_R"], "PWR": ["V3", "V5"]}
+
+
+def test_native_context_classes_calib11_a_one_row_without_class_file(tmp_path):
+    v, rows, und = run(tmp_path, A, context_classes=NATIVE)
+    assert pairs(rows) == [("LED_G", "LED_R")] and und == [] and "net_classes" not in v.get("inputs", {})
+
+
+def test_native_context_classes_calib11_b_one_row_without_class_file(tmp_path):
+    _, rows, und = run(tmp_path, B, context_classes=NATIVE)
+    assert pairs(rows) == [("USB_N", "USB_P")] and und == []
+
+
+def test_rule_class_absent_from_native_context_stays_undecided(tmp_path):
+    v, rows, und = run(tmp_path, A, context_classes={"PWR": ["V3", "V5"]})
+    assert rows == [] and und and v["ok"] is False
+
+
+def test_class_file_overrides_the_context_class(tmp_path):  # precedence: --net-classes replaces the class it names
+    moved = {"net_classes": {"LED": ["USB_N", "USB_P"]}}
+    _, rows, und = run(tmp_path, A, classes=moved, context_classes=NATIVE)
+    assert pairs(rows) == [("USB_N", "USB_P")] and und == []
+
+
+def test_empty_class_file_error_names_no_internal_action(tmp_path):
+    cp, xp = write(tmp_path, NETS, [])
+    with pytest.raises(copper_check.CopperCheckError) as err:
+        copper_check.check_files([cp], [xp], rules=rul(tmp_path, *B), net_classes=classes_file(tmp_path, {"x": 1}))
+    assert "design.pcb.pull" not in str(err.value) and "etch pull" in str(err.value)

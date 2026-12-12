@@ -1719,7 +1719,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     check_p.add_argument("--drc-options", metavar="PCB_DRC_JSON", help="Native DRC reply (JSON): rules off in the "
                          "native batch DRC give no rows (needs --rules)")
     check_p.add_argument("--net-classes", metavar="JSON", help="Net class members for InNetClass rule scopes "
-                         "(needs --rules): {\"net_classes\": {CLASS: [NET, ...]}} or a copper pull reply (etch pull)")
+                         "(needs --rules): {\"net_classes\": {CLASS: [NET, ...]}} or a copper pull reply (etch pull); "
+                         "overrides the context's classes per class")
     check_p.add_argument("--top", type=int, default=5, help="Rows in the reply (default 5, max 50); cut marked")
     check_p.add_argument("--out", metavar="FILE", help="Also write every row here (JSON)")
     feas_p = copper_sub.add_parser("feasibility", help="Routability report (offline, advisory): gap capacity, pin "
