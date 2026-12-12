@@ -150,13 +150,12 @@ internal static class PcbConnectionLines
         {
             if (RoomActions.NetName(primitive) is not { Length: > 0 } name || !nets.TryGetValue(name, out var net))
                 continue;
-            var id = primitive.Internal_GetState_ObjectID();
             var layer = primitive.Internal_GetState_Layer().ToString();
-            (string Kind, double[] State)? row = id == (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject") && primitive is PCB.IPCB_Track t
+            (string Kind, double[] State)? row = AltiumCast.Pcb<PCB.IPCB_Track>(primitive, "eTrackObject") is { } t
                     ? ("track", [t.GetState_X1(), t.GetState_Y1(), t.GetState_X2(), t.GetState_Y2(), t.GetState_Width()])
-                : id == (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject") && primitive is PCB.IPCB_Arc a
+                : AltiumCast.Pcb<PCB.IPCB_Arc>(primitive, "eArcObject") is { } a
                     ? ("arc", [a.GetState_CenterX(), a.GetState_CenterY(), a.GetState_Radius(), a.GetState_LineWidth(), a.GetState_StartAngle(), a.GetState_EndAngle()])
-                : id == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject") && primitive is PCB.IPCB_Via v
+                : AltiumCast.Pcb<PCB.IPCB_Via>(primitive, "eViaObject") is { } v
                     ? ("via", [v.GetState_XLocation(), v.GetState_YLocation(), v.GetState_Size(), v.GetState_HoleSize()])
                 : null;
             if (row is { } value)
