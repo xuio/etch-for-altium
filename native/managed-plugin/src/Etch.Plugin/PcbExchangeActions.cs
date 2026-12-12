@@ -203,7 +203,7 @@ internal static class PcbExchangeActions
                 authority = "installed AD26 Altium.Dxf parser or native exchange process plus typed IPCB mutation, safe-save and close/reopen readback"
             };
         }
-        catch (Exception error) { try { Close(client, boardPath); File.Copy(backup, boardPath, true); priorDoc.Settle(client); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB import and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_IMPORT_ROLLED_BACK", "Native import failed; original PcbDoc restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
+        catch (Exception error) { try { Close(client, boardPath); File.Copy(backup, boardPath, true); _ = priorDoc.ReloadRestored(client); priorDoc.Settle(client); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB import and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_IMPORT_ROLLED_BACK", "Native import failed; original PcbDoc restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
     }
 
     internal static object Export(IClient client, JsonElement parameters)

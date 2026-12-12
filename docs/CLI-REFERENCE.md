@@ -133,6 +133,8 @@ etch clean [--older-than 14] [--yes]                   # list (then remove) stal
 etch sync path/to/project.PrjPcb [--drc] [--apply-eco] [--outputs fab]   # daily round trip: pull host edits, ECO, compile/DRC, outputs; one summary
 etch eco path/to/project.PrjPcb [--apply] [--only ID]   # schematic -> PCB differences; --apply updates the PCB and pulls it back
 etch eco path/to/project.PrjPcb --to schematic [--apply]   # back-annotate PCB changes (footprints, re-annotation, swaps) into the schematics
+etch eco path/to/project.PrjPcb --apply --expected-plan-hash HASH   # HASH = plan hash a reviewed `etch eco` printed;
+                                                       # a design changed since then refuses ECO_PLAN_STALE
 # ECO apply: the release plugin applies ECOs; a plugin built from this source shows and plans them (--apply,
 # sync --apply-eco: 501 OPTIONAL_RE_NOT_IN_BUILD). Other release-only actions: docs/CAPABILITY-MATRIX.md.
 etch outputs path/to/project.PrjPcb --package fab|assembly|manufacturing|docs|all [--allow-project-changes] [--strict-outputs]  # Gerber/drill/ODB++/IPC-2581 (+ copper-layer check), pick&place/STEP/assembly BOM (CSV + Excel, Simple BOM fallback; BOM_REPORT_MISSING warning without it), PDFs -> ./etch-outputs/<stem>/<medium>/; a missing Fabrication/Assembly OutJob is made through Altium
@@ -153,6 +155,8 @@ etch diff path/to/project.PrjPcb [--from HEAD~3] [--to HEAD]   # semantic diff b
 etch diff path/to/project.PrjPcb --against copy/project.PrjPcb --review review/   # two projects, plus one review artifact (HTML + JSON + Altium renders)
 etch board pull path/to/project.PrjPcb                 # <PcbDoc>.board-setup.json: stackup, rules, classes, impedance, drill pairs
 etch board apply path/to/project.PrjPcb [--dry-run]    # write only the sections you changed, then pull the PcbDoc back
+etch board apply path/to/project.PrjPcb --expected-plan-hash HASH   # HASH = plan hash --dry-run printed; a PcbDoc or
+                                                       # setup file changed since then refuses BOARD_PLAN_STALE before any write
 etch board place path/to/project.PrjPcb --placement b.placement.json --rooms b.rooms.json [--dry-run]   # a compiled Board's placement + rooms
 etch mcad export path/to/project.PrjPcb                # enclosure loop: <PcbDoc>.mcad.json + board STEP (holes) for the mechanical tool
 etch mcad import path/to/project.PrjPcb from-mcad.json [--only holes] [--dry-run]   # outline/cutouts/mounting holes/keepouts back in
@@ -167,6 +171,10 @@ etch sheets apply book.json --project boards/main/Main.PrjPcb --library L.SchLib
 etch sheets apply book.json --project boards/main/Main.PrjPcb --library L.SchLib --library-hashes H.json --links board.links.json [--footprint-library F.PcbLib]   # + footprint links per page
                                                        # (designator match, page-hash bound; pages accepted as the baseline;
                                                        # runs also on an empty book plan; default PcbLib <pcblib>.PcbLib beside --library)
+etch sheets apply book.json --project boards/main/Main.PrjPcb --library L.SchLib --library-hashes H.json --links board.links.json --expected-links-digest DIGEST
+                                                       # DIGEST = links digest `sheets plan --links` printed; checked after the
+                                                       # book step, before any link write: a change refuses LINKS_PLAN_STALE
+                                                       # (no link written, book step applied); without it: "links not checked"
 etch project pull boards/main/Main.PrjPcb       # changed + newly generated documents back into the project folder
 etch project complete boards/main/board.json     # after the first book: add PcbDoc, OutJob, parameters (board.json)
 etch project complete out/B.board.json --prjpcb <PrjPcb> [--footprint-library F.PcbLib]   # emitted board-setup file:

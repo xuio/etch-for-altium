@@ -384,6 +384,7 @@ internal static class PcbConstraintRuleWrite
 
         var folder = Path.GetDirectoryName(request.ProjectPath)!;
         var filesBefore = PcbBoardConstraintMigration.Files(folder);
+        var priorBoard = PcbRuleActions.PriorDocumentState.Capture(client, request.Path);   // CLOSEAUDIT4
         var backup = Path.Combine(folder, EtchSidecars.Backups, "constraint-" + kind.Name + "-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff"));
         Directory.CreateDirectory(backup);
         foreach (var file in filesBefore.Keys)
@@ -519,7 +520,7 @@ internal static class PcbConstraintRuleWrite
         {
             _policy = null;
             PcbBoardConstraintMigration.DisarmAdvancedKeyError();
-            PcbBoardConstraintMigration.Restore(client, folder, backup, filesBefore, request.Path, project);
+            PcbBoardConstraintMigration.Restore(client, folder, backup, filesBefore, request.Path, project, priorBoard);
             var api = error as ApiException;
             throw new ApiException(422, "CONSTRAINT_WRITE_ROLLED_BACK", "The Constraint Manager write failed; the project folder was restored from the backup.",
                 new { error = error.Message, code = api?.Code, details = api?.Details, phase, model, backup, dialogs = PcbBoardConstraintMigration.DrainAbsorbed() });

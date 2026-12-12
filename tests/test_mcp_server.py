@@ -372,9 +372,9 @@ def test_sheets_and_project_pull_adapters(env, monkeypatch, tmp_path):
     seen = {}
 
     def fake_sheets(bridge, stager, book, *, project, target, library, library_hashes, template, apply, log,
-                    links=None, footprint_libraries=None, expected_plan_hash=None):
+                    links=None, footprint_libraries=None, expected_plan_hash=None, expected_links_digest=None):
         seen["sheets"] = dict(book=book, project=project, target=target, apply=apply, stager_bridge=stager.bridge,
-                              expected_plan_hash=expected_plan_hash)
+                              expected_plan_hash=expected_plan_hash, expected_links_digest=expected_links_digest)
         return {"pages": {"DIGITAL": {"update": 1}}, "empty": False, "applied": False,
                 "blockers": [{"code": "PLAN_STALE", "message": "Native SchDoc changed after managed apply: DIGITAL."}]}
 
@@ -394,6 +394,11 @@ def test_sheets_and_project_pull_adapters(env, monkeypatch, tmp_path):
     call(server, "etch_sheets", {"book": "C:\\w\\b.json", "project": "C:\\w\\p\\Book.PrjPcb", "library": "C:\\l.SchLib",
                                  "library_hashes": "C:\\h.json", "mode": "apply", "expected_plan_hash": "sha256:r"})
     assert seen["sheets"]["expected_plan_hash"] == "sha256:r"
+    # SHEETPLAN3B: the reviewed links digest reaches etch_ops.sheets (apply with links only)
+    call(server, "etch_sheets", {"book": "C:\\w\\b.json", "project": "C:\\w\\p\\Book.PrjPcb", "library": "C:\\l.SchLib",
+                                 "library_hashes": "C:\\h.json", "mode": "apply", "links": "C:\\w\\b.links.json",
+                                 "expected_links_digest": "sha256:l"})
+    assert seen["sheets"]["expected_links_digest"] == "sha256:l"
     value = call(server, "etch_project_pull", {"project": str(tmp_path / "Book.PrjPcb"), "overwrite_local": True})["value"]
     assert value["exit_code"] == 0 and value["downloaded"] == ["A.SchDoc"] and seen["pull"]["overwrite_local"] is True
     assert not legacy.mock_calls
@@ -935,3 +940,30 @@ def test_search_hides_rows_that_are_not_callable_here_and_counts_them(monkeypatc
     assert overlay not in {row["name"] for row in mcp_server.search_reply({"query": overlay, "limit": 500})["results"]}
     full = mcp_server.search_reply({"limit": 100000})
     assert len(json.dumps(full, separators=(",", ":")).encode()) < 32 * 1024 and full["truncated_by"]
+
+
+def test_eco_and_board_forward_the_reviewed_plan_hash_and_refuse_it_outside_apply(monkeypatch):
+    from etch_for_altium import etch_board
+    seen = {}
+
+    def fake_eco(bridge, stager, project, *, pcb=None, apply=False, only=None, deny_kinds=None, to="pcb", log=None,
+                 expected_plan_hash=None):
+        seen["eco"] = expected_plan_hash
+        return {"operations": [], "blockers": [], "selected": 0, "applied": False}
+
+    def fake_board(bridge, stager, project, *, pcb=None, setup=None, dry_run=False, log=None, expected_plan_hash=None):
+        seen["board"] = expected_plan_hash
+        return {"changes": {}, "applied": []}
+
+    monkeypatch.setattr(etch_ops, "eco", fake_eco)
+    monkeypatch.setattr(etch_board, "apply", fake_board)
+    monkeypatch.setattr(etch_ops, "require_resolvable", lambda project: None)
+    server, _ = daily_server(Mock(name="daily"))
+    call(server, "etch_eco", {"project": "C:\\w\\p\\B.PrjPcb", "apply": True, "expected_plan_hash": "sha256:r"})
+    call(server, "etch_board", {"mode": "apply", "project": "C:\\w\\p\\B.PrjPcb", "expected_plan_hash": "h"})
+    assert seen == {"eco": "sha256:r", "board": "h"}
+    seen.clear()
+    eco = call(server, "etch_eco", {"project": "C:\\w\\p\\B.PrjPcb", "expected_plan_hash": "sha256:r"})
+    board = call(server, "etch_board", {"mode": "apply", "dry_run": True, "project": "C:\\w\\p\\B.PrjPcb",
+                                        "expected_plan_hash": "h"})
+    assert seen == {} and "ARGUMENT_NOT_ALLOWED" in json.dumps(eco) and "ARGUMENT_NOT_ALLOWED" in json.dumps(board)

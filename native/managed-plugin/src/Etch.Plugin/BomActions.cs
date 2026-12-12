@@ -336,7 +336,7 @@ internal static class BomActions
             var warnings = new List<string>();   // CLOSEAUDIT3B: a failed reopen of an operator-open sheet is reported, never swallowed
             foreach (var priorDoc in priorDocs)
             {
-                try { priorDoc.Settle(client); }
+                try { _ = priorDoc.ReloadRestored(client); priorDoc.Settle(client); }
                 catch (Exception settleError) { warnings.Add("reopen failed: " + priorDoc.Path + ": " + settleError.Message); }
             }
             if (rollbackErrors.Count > 0)

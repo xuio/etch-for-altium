@@ -707,6 +707,7 @@ internal static class LibraryStateActions
         profStage = Prof.Span("library.apply.close_backup_stage");
         var journal = new JsonObject { { "schema", "org.etch.library-transaction" }, { "version", Version }, { "transaction_id", transactionId }, { "path", path }, { "staging_path", inPlaceSchLib ? null : staging }, { "mutation_mode", inPlaceSchLib ? "hash-bound-in-place-schlib" : "staged-copy" }, { "backup_path", backup }, { "desired_hash", "sha256:" + CanonicalHash(desired) }, { "plan_hash", "sha256:" + CanonicalHash(plan) }, { "status", "starting" }, { "published", false }, { "created_utc", DateTimeOffset.UtcNow } };
         WriteJson(journalPath, journal);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT4: give the operator's library back after a rollback
         try
         {
             AutomationModule.ReportActivity("library.apply.stage", inPlaceSchLib ? "Creating hash-bound SchLib backup" : "Creating local transactional library copy", 0, changes.Length, new
@@ -893,6 +894,8 @@ internal static class LibraryStateActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             profStage.Dispose();
             profStage = default;
             using var profRollback = Prof.Span("library.apply.rollback");
@@ -916,6 +919,9 @@ internal static class LibraryStateActions
                     File.Delete(staging);
                 if (!HashFile(path).Equals(initial.NativeSha256, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                reloaded &= priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
                 journal["status"] = "rolled-back";
                 journal["completed_utc"] = DateTimeOffset.UtcNow;
                 journal["error"] = error.Message;
@@ -935,6 +941,8 @@ internal static class LibraryStateActions
                     ? "Autonomous library apply failed; published native state was restored."
                     : $"Autonomous library apply failed with {rootCode}: {error.Message} Published native state was restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 journal_path = journalPath,
                 error = error.Message,
                 code = (error as ApiException)?.Code,

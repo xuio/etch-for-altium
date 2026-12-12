@@ -1432,6 +1432,9 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     eco_p.add_argument("--apply", action="store_true", help="Apply the plan just shown (daily work root only) and pull the changed files back")
     eco_p.add_argument("--only", action="append", help="Apply only this difference id (repeatable)")
     eco_p.add_argument("--deny-kind", action="append", help="Leave differences of this kind unapplied (repeatable)")
+    eco_p.add_argument("--expected-plan-hash", metavar="HASH",
+                       help="--apply: the plan hash `etch eco` printed (same --only/--deny-kind/--to); a schematic or PCB "
+                            "changed since then refuses ECO_PLAN_STALE (without it --apply re-plans and applies the fresh plan)")
     eco_p.add_argument("--limit", type=int, default=60, help="Rows in the table")
     eco_p.add_argument("--json", action="store_true", help="Print the JSON summary")
     eco_p.add_argument("--overwrite-host", action="store_true", help="Replace host-side edits of the project with the local files")
@@ -1448,6 +1451,9 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
         if mode == "apply":
             mode_p.add_argument("--dry-run", action="store_true", help="Only show which sections would change")
             mode_p.add_argument("--json", action="store_true")
+            mode_p.add_argument("--expected-plan-hash", metavar="HASH",
+                                help="the plan hash `--dry-run` printed; a PcbDoc or setup file changed since then refuses "
+                                     "BOARD_PLAN_STALE (without it apply re-plans and applies the fresh plan)")
     place_p = board_sub.add_parser("place", help="Write a compiled Board's placement/rooms/pours: pull, bind, plan, apply")
     place_p.add_argument("project", help="Local or host .PrjPcb (host: used in place, nothing pulled back)")
     place_p.add_argument("--pcb", help="PcbDoc name when the project has several")
@@ -1944,6 +1950,9 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     sheets_p.add_argument("--expected-plan-hash", metavar="HASH",
                           help="apply: the plan hash `etch sheets plan` printed; a book, library or sheet changed since "
                                "then refuses PLAN_STALE (without it apply re-plans and applies the fresh plan)")
+    sheets_p.add_argument("--expected-links-digest", metavar="DIGEST",
+                          help="apply --links: the links digest `etch sheets plan --links` printed; links, book pages or "
+                               "PcbLibs changed since then refuse LINKS_PLAN_STALE before any link write")
     sheets_p.add_argument("--overwrite-host", action="store_true", help="Replace host files changed since the last sync")
     sheets_p.add_argument("--json", action="store_true")
     design_p = sub.add_parser("design", help="Typed Python design source: compile to IR (offline)")
@@ -2587,6 +2596,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     etch_daily.localize_args(args)
     if args.command == "sheets" and getattr(args, "expected_plan_hash", None) and args.sheets_mode != "apply":
         parser.error("--expected-plan-hash is for etch sheets apply only")
+    if args.command == "sheets" and getattr(args, "expected_links_digest", None) and (
+            args.sheets_mode != "apply" or not args.links):
+        parser.error("--expected-links-digest is for etch sheets apply --links only")
+    if args.command == "eco" and getattr(args, "expected_plan_hash", None) and not args.apply:
+        parser.error("--expected-plan-hash is for etch eco --apply only")
+    if (args.command == "board" and getattr(args, "expected_plan_hash", None)
+            and (getattr(args, "board_mode", None) != "apply" or args.dry_run)):
+        parser.error("--expected-plan-hash is for etch board apply without --dry-run only")
     if args.command in {"apply", "release plan", "release apply"}:
         if args.desired and args.desired_positional and args.desired != args.desired_positional:
             parser.error("give the desired bundle once (positional or --desired)")
@@ -3044,7 +3061,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     return 0
                 summary = etch_board.apply(bridge, stager, args.project, pcb=args.pcb,
                                            setup=_caller_path(args.file) if args.file else None, dry_run=args.dry_run,
-                                           log=lambda line: print(line, file=sys.stderr))
+                                           log=lambda line: print(line, file=sys.stderr),
+                                           expected_plan_hash=args.expected_plan_hash)
                 if args.json or not sys.stdout.isatty():
                     _print(summary)
                 etch_daily.emit_lines(etch_board.format_apply(summary))
@@ -3109,7 +3127,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.command == "eco":
                 stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
                 summary = etch_ops.eco(bridge, stager, args.project, pcb=args.pcb, apply=args.apply, only=args.only,
-                                       deny_kinds=args.deny_kind, to=args.to, log=lambda line: print(line, file=sys.stderr))
+                                       deny_kinds=args.deny_kind, to=args.to, log=lambda line: print(line, file=sys.stderr),
+                                       expected_plan_hash=args.expected_plan_hash)
                 if args.json or not sys.stdout.isatty():
                     _print(summary)
                 etch_daily.emit_lines(etch_ops.format_eco(summary, limit=args.limit))
@@ -3139,11 +3158,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                           log=lambda line: print(line, file=sys.stderr),
                                           allow_warnings=args.allow_warning, links=args.links,
                                           footprint_libraries=args.footprint_library,
-                                          expected_plan_hash=args.expected_plan_hash)
+                                          expected_plan_hash=args.expected_plan_hash,
+                                          expected_links_digest=args.expected_links_digest)
                 if args.json or not sys.stdout.isatty():
                     _print(summary)
                 etch_daily.emit_lines(etch_ops.format_sheets(summary))
-                return 3 if summary["blockers"] else 0
+                return 3 if summary["blockers"] or (summary.get("links") or {}).get("refused") else 0
             if args.command in {"outputs", "ipc"}:
                 stager = etch_daily.Stager(bridge, etch_daily.load_settings())
                 if args.command == "outputs" and args.package:

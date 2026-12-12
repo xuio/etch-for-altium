@@ -11,7 +11,10 @@ internal static class SchematicDocumentActions
 {
     internal static object SetSheet(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.document.set-sheet params", "path", "expected_sha256", "style", "orientation", "use_custom", "custom_width_nm", "custom_height_nm");
+        JsonFields.Only(parameters, "schematic.document.set-sheet params", "fault_after", "path", "expected_sha256", "style", "orientation", "use_custom", "custom_width_nm", "custom_height_nm");
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT4C: test-only rollback canary, fails right after the save
+        if (faultAfter is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) accepts only \"save\".", new { field = "fault_after", value = faultAfter });
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
         if (!path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path);
@@ -52,6 +55,7 @@ internal static class SchematicDocumentActions
             ApplySheetFormat(schematic, style, orientation, useCustom, CustomCoord(parameters, "custom_width_nm"), CustomCoord(parameters, "custom_height_nm"));
             document.SetModified(true);
             SchDocSave.Commit(document, path);
+            if (faultAfter == "save") throw new ApiException(500, "SCHEMATIC_SET_SHEET_FORCED_FAULT", "Test-only fault after the save (fault_after=save); the job rolls back.");
             Close(client, path);
             _ = IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", path);
             var readback = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(500, "SCHDOC_READBACK_FAILED", path);
@@ -72,14 +76,17 @@ internal static class SchematicDocumentActions
         }
         catch (Exception applyError)
         {
+            var reloaded = true;   // CLOSEAUDIT5: rollback_verified in the reply (ROLLBACKVERIFY pattern)
+            var rollbackVerified = true;
             try
             {
                 Close(client, path);
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
+                reloaded &= priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError)
             {
@@ -92,6 +99,8 @@ internal static class SchematicDocumentActions
             }
             throw new ApiException(422, "SHEET_FORMAT_ROLLED_BACK", "Sheet format apply failed; the original file was restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 backup,
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,
@@ -562,7 +571,7 @@ internal static class SchematicDocumentActions
             }
             foreach (var priorDoc in priorDocs)   // CLOSEAUDIT3: reopen/re-show what the operator had open, after every restore
             {
-                try { priorDoc.Settle(client); }
+                try { _ = priorDoc.ReloadRestored(client); priorDoc.Settle(client); }
                 catch (Exception settleError) { rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
             }
             if (rollbackErrors.Count > 0)
@@ -877,10 +886,16 @@ internal static class SchematicDocumentActions
                 }
                 catch (Exception rollbackError) { rollbackErrors.Add(sheet + ": " + rollbackError.Message); }
             }
+            var verified = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             foreach (var priorDoc in priorDocs)   // CLOSEAUDIT3: reopen/re-show what the operator had open, after every restore
             {
-                try { priorDoc.Settle(client); }
-                catch (Exception settleError) { rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
+                try
+                {
+                    var reloaded = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (CLOSELIVE8 34967fb12): every restored sheet, pre- and post-save
+                    priorDoc.Settle(client);
+                    verified[priorDoc.Path] = priorDoc.RollbackVerified(client, reloaded);
+                }
+                catch (Exception settleError) { verified[priorDoc.Path] = false; rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
             }
             if (rollbackErrors.Count > 0)
                 throw new ApiException(500, "ROLLBACK_FAILED", "Sheet change failed and rollback could not be verified.", new { backups = backups.Values, apply_error = applyError.Message, rollback_errors = rollbackErrors });
@@ -889,7 +904,9 @@ internal static class SchematicDocumentActions
                 backups = backups.Values,
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,
-                apply_details = (applyError as ApiException)?.Details
+                apply_details = (applyError as ApiException)?.Details,
+                rollback_verified = verified.Values.All(value => value),
+                sheets_verified = verified
             });
         }
     }

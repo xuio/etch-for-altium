@@ -149,6 +149,7 @@ internal static class PcbBoardConstraintMigration
 
         var folder = Path.GetDirectoryName(projectPath)!;
         var filesBefore = Files(folder);
+        var priorBoard = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT4
         var backup = Path.Combine(folder, EtchSidecars.Backups, "constraint-board-migration-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff"));
         Directory.CreateDirectory(backup);
         foreach (var file in filesBefore.Keys)
@@ -258,7 +259,7 @@ internal static class PcbBoardConstraintMigration
             try
             {
                 using var rollback = ActionDialogPolicy.Start(PcbRuleSystem.MigrateAction, AdvancedKeyErrorOnly, TimeSpan.FromSeconds(120));
-                Restore(client, folder, backup, filesBefore, path, project);
+                Restore(client, folder, backup, filesBefore, path, project, priorBoard);
                 Pump(500, rollback);
                 rollback.Complete(TimeSpan.FromSeconds(1));
             }
@@ -421,11 +422,14 @@ internal static class PcbBoardConstraintMigration
 
     /// <summary>Discards Altium's in-memory state of the board and its Constraint Manager view and restores every
     /// file of the project folder byte-exact.</summary>
-    internal static void Restore(IClient client, string folder, string backup, Dictionary<string, string> before, string path, IProject project)
+    internal static void Restore(IClient client, string folder, string backup, Dictionary<string, string> before, string path, IProject project, PcbRuleActions.PriorDocumentState? prior = null)
     {
         if (IClientHelper.GetDocumentByPath(client, path) is { } open) open.SetModified(false);
-        try { CloseBoardWithConstraintViews(client, path); }
-        catch (ApiException) { PcbRuleActions.Close(client, path); }
+        var viewsClosed = false;
+        try { CloseBoardWithConstraintViews(client, path); viewsClosed = true; }
+        catch (ApiException) { }   // a view that stays open: plain close below, the board is given back after the restore
+        if (!viewsClosed)
+            PcbRuleActions.Close(client, path);
         if (IProjectHelper.DM_ServerDocument(project) is { } projectDocument && projectDocument.GetModified())
             projectDocument.SetModified(false);
         foreach (var file in Directory.GetFiles(folder))
@@ -433,6 +437,11 @@ internal static class PcbBoardConstraintMigration
                 File.Delete(file);
         foreach (var file in before.Keys)
             File.Copy(Path.Combine(backup, file), Path.Combine(folder, file), true);
+        if (prior is not null)
+        {
+            _ = prior.ReloadRestored(client);   // CLOSEAUDIT4: give the operator's board back
+            prior.Settle(client);
+        }
     }
 
     internal static object Describe(ActionDialogPolicy.Event value) => new

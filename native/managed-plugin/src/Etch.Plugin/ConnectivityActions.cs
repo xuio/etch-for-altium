@@ -317,7 +317,10 @@ internal static class ConnectivityActions
 
     internal static object Apply(IClient client, JsonElement parameters, bool linksOnly = false)
     {
-        JsonFields.Only(parameters, linksOnly ? "pcb.component_links.apply params" : "pcb.connectivity.apply params", "path", "expected_sha256", "expected_plan_hash", "operations");
+        JsonFields.Only(parameters, linksOnly ? "pcb.component_links.apply params" : "pcb.connectivity.apply params", "fault_after", "path", "expected_sha256", "expected_plan_hash", "operations");
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT4C: test-only rollback canary, fails right after the save
+        if (faultAfter is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) accepts only \"save\".", new { field = "fault_after", value = faultAfter });
         var planParams = JsonSerializer.SerializeToElement(new
         {
             path = RequiredString(parameters, "path"),
@@ -405,14 +408,22 @@ internal static class ConnectivityActions
                 // In-memory readback before the save (B11-FIX3): does each re-netted primitive still carry its net here?
                 memory = MemoryReadback(board, renetted);
                 phase = "postprocess";
-                server.PostProcess();
+                // CLOSEAUDIT5 (CONNFLAKE1): cleared BEFORE the call, so a throwing PostProcess is never run a second time by the catch.
                 preprocessed = false;
+                try { server.PostProcess(); }
+                catch (Exception postError) { throw PostProcessFailed(postError); }
             }
-            catch { if (preprocessed) server.PostProcess(); throw; }
+            catch (Exception original) when (preprocessed)
+            {
+                try { server.PostProcess(); }
+                catch (Exception postError) { throw PostProcessFailed(postError, original); }
+                throw;
+            }
             phase = "save";
             document.SetModified(true);
             PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            if (faultAfter == "save") throw new ApiException(500, "CONNECTIVITY_FORCED_FAULT", "Test-only fault after the save (fault_after=save); the job rolls back.");
             phase = "close";
             Close(client, path);
             phase = "reopen";
@@ -442,18 +453,23 @@ internal static class ConnectivityActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // CLOSEAUDIT5: rollback_verified in the reply (ROLLBACKVERIFY pattern)
+            var rollbackVerified = true;
             try
             {
                 Close(client, path);
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
+                reloaded &= priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Connectivity apply failed and rollback verification failed.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
             throw new ApiException(422, "CONNECTIVITY_APPLY_ROLLED_BACK", "Connectivity apply failed; original PcbDoc restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 phase,
                 error = error.Message,
                 code = (error as ApiException)?.Code,
@@ -462,6 +478,19 @@ internal static class ConnectivityActions
             });
         }
     }
+
+    /// <summary>CLOSEAUDIT5 (CONNFLAKE1 "Catastrophic failure"): a failed PCB server PostProcess keeps the exception type and
+    /// HRESULT (and the inner exception's) in the error details; the apply error it interrupted, if any, rides along.</summary>
+    internal static ApiException PostProcessFailed(Exception error, Exception? interrupted = null) =>
+        new(500, "PCB_POSTPROCESS_FAILED", "The PCB server PostProcess failed: " + error.Message, new
+        {
+            exception_type = error.GetType().FullName,
+            hresult = $"0x{error.HResult:X8}",
+            inner_exception_type = error.InnerException?.GetType().FullName,
+            inner_hresult = error.InnerException is null ? null : $"0x{error.InnerException.HResult:X8}",
+            interrupted_error = interrupted?.Message,
+            interrupted_code = (interrupted as ApiException)?.Code
+        }, error);
 
     /// <summary>Each logical SchDoc of the project with the file names of the sheets its sheet symbols reference
     /// (IDocument.DM_ChildDocuments of the compiled project), sorted. Lives in the connectivity result because design-state

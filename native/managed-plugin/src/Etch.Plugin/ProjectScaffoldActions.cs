@@ -304,6 +304,13 @@ internal static class ProjectScaffoldActions
         var sheets = new List<object>();
         var pcbs = new List<object>();
         var outjobs = new List<object>();
+        // CLOSEAUDIT4B: the destination was empty, so every page under it is one the job opens. Captured before the try,
+        // the rollback gives each back through Settle (close + the operator's focus), never a bare close.
+        var priorDocs = desired.GetProperty("documents").EnumerateArray()
+            .Select(document => document.TryGetProperty("file", out var file) && file.ValueKind == JsonValueKind.String ? file.GetString() : null)
+            .Where(file => !string.IsNullOrWhiteSpace(file))
+            .Select(file => PcbRuleActions.PriorDocumentState.Capture(client, Path.Combine(destination, file!.Replace('/', Path.DirectorySeparatorChar))))
+            .ToList();
         try
         {
             foreach (var document in desired.GetProperty("documents").EnumerateArray())
@@ -424,14 +431,15 @@ internal static class ProjectScaffoldActions
         }
         catch (Exception applyError)
         {
+            var rollbackVerified = true;
             try
             {
-                foreach (var document in desired.GetProperty("documents").EnumerateArray())
+                foreach (var priorDoc in priorDocs)
                 {
-                    var candidate = Path.Combine(destination, Required(document, "file").Replace('/', Path.DirectorySeparatorChar));
-                    var open = IClientHelper.GetDocumentByPath(client, candidate);
-                    if (open is not null)
-                        IClientHelper.CloseDocument(client, open);
+                    // A loaded page drops its unsaved state first, so the close raises no save prompt.
+                    var reloaded = IClientHelper.GetDocumentByPath(client, priorDoc.Path) is null || priorDoc.ReloadRestored(client);
+                    priorDoc.Settle(client);
+                    rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
                 }
                 if (Directory.Exists(destination))
                     Directory.Delete(destination, true);
@@ -448,6 +456,7 @@ internal static class ProjectScaffoldActions
             throw new ApiException(422, "SCAFFOLD_APPLY_ROLLED_BACK", "Scaffold apply failed; the destination directory was removed.", new
             {
                 destination,
+                rollback_verified = rollbackVerified,
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,
                 apply_details = (applyError as ApiException)?.Details

@@ -33,7 +33,10 @@ internal static class SchematicPinSwapGroupActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.pin_swap_groups.apply params", "path", "expected_sha256", "operations");
+        JsonFields.Only(parameters, "schematic.pin_swap_groups.apply params", "fault_after", "path", "expected_sha256", "operations");
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT4C: test-only rollback canary, fails right after the save
+        if (faultAfter is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) accepts only \"save\".", new { field = "fault_after", value = faultAfter });
         var path = RequireSchDoc(parameters);
         var expected = Required(parameters, "expected_sha256").Replace("sha256:", "", StringComparison.OrdinalIgnoreCase).ToLowerInvariant();
         if (!FileSha256.Matches(expected, Hash(path)))
@@ -88,6 +91,7 @@ internal static class SchematicPinSwapGroupActions
             PcbPreSave.Clear(document);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
+            if (faultAfter == "save") throw new ApiException(500, "PIN_SWAP_GROUPS_FORCED_FAULT", "Test-only fault after the save (fault_after=save); the job rolls back.");
             phase = "close";
             Close(client, path);
             phase = "reopen";
@@ -112,6 +116,8 @@ internal static class SchematicPinSwapGroupActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // CLOSEAUDIT5: rollback_verified in the reply (ROLLBACKVERIFY pattern)
+            var rollbackVerified = true;
             try
             {
                 // Clear the flag first: closing a modified document raises Altium's save prompt.
@@ -120,11 +126,12 @@ internal static class SchematicPinSwapGroupActions
                 File.Copy(backup, path, true);
                 if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
+                reloaded &= priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Pin swap group apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
-            throw new ApiException(422, "PIN_SWAP_GROUP_APPLY_ROLLED_BACK", "Pin swap group apply failed; the original SchDoc was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
+            throw new ApiException(422, "PIN_SWAP_GROUP_APPLY_ROLLED_BACK", "Pin swap group apply failed; the original SchDoc was restored.", new { rollback_verified = rollbackVerified, reloaded, phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
         }
     }
 

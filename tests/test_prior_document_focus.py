@@ -105,7 +105,6 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'DbLibCreateActions.Create': 1,
     'DraftsmanDrawingActions.Apply': 1,
     'ForegroundLease.CloseDocument': 1,
-    'LibraryStateActions.ConvergeCoreFrozen': 2,
     'LibraryTransferActions.Apply': 1,
     'MultiBoardActions.Apply': 1,
     'MultiBoardAssemblyActions.Apply': 2,
@@ -113,12 +112,8 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'MultiBoardProjectActions.ImportChildren': 1,
     'MultiBoardSystemActions.SystemApply': 1,
     'OutJobActions.CreateActiveBom': 1,
-    'PadViaLibraryActions.PvLibExport': 1,
     'PanelActions.Apply': 1,
-    'PcbBoardConstraintMigration.Restore': 1,
     'PcbTopologyActions.PlanesApply': 1,
-    'ProjectScaffoldActions.Apply': 1,
-    'SheetDrawingBookActions.Apply': 1,
 }
 
 

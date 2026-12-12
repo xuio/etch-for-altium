@@ -658,7 +658,10 @@ internal static class OutJobActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "outjob.apply params", "project_path", "path", "expected_sha256", "target_medium", "output_path", "outputs");
+        JsonFields.Only(parameters, "outjob.apply params", "fault_after", "project_path", "path", "expected_sha256", "target_medium", "output_path", "outputs");
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT4C: test-only rollback canary, fails right after the save
+        if (faultAfter is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) accepts only \"save\".", new { field = "fault_after", value = faultAfter });
         var project = WorkspaceActions.ResolveProject(parameters);
         var path = ServerConfig.Load().RequireAllowedPath(RequiredString(parameters, "path"));
         if (!File.Exists(path) || !path.EndsWith(".OutJob", StringComparison.OrdinalIgnoreCase))
@@ -809,6 +812,7 @@ internal static class OutJobActions
             document.SetModified(true);
             PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            if (faultAfter == "save") throw new ApiException(500, "OUTJOB_APPLY_FORCED_FAULT", "Test-only fault after the save (fault_after=save); the job rolls back.");
             ForegroundLease.CloseDocument(client, document);
             var reopened = IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(422, "OUTJOB_REOPEN_FAILED", path);
             var declared = DeclaredMedia(path);
@@ -847,7 +851,7 @@ internal static class OutJobActions
                 authority = "AD26 typed IWSM_OutputJob project binding plus IWSM_OutputMedium/IWSM_Outputer mutation, safe-save, close/reopen and persisted target-medium readback"
             };
         }
-        catch (Exception error) { try { var open = IClientHelper.GetDocumentByPath(client, path); if (open is not null) ForegroundLease.CloseDocument(client, open); File.Copy(backup, path, true); priorDoc.Settle(client); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "OUTJOB_APPLY_ROLLED_BACK", "OutJob apply failed; original restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
+        catch (Exception error) { var reloaded = true; var rollbackVerified = true; /* CLOSEAUDIT5: ROLLBACKVERIFY pattern */ try { var open = IClientHelper.GetDocumentByPath(client, path); if (open is not null) ForegroundLease.CloseDocument(client, open); File.Copy(backup, path, true); reloaded &= priorDoc.ReloadRestored(client); priorDoc.Settle(client); rollbackVerified &= priorDoc.RollbackVerified(client, reloaded); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "OUTJOB_APPLY_ROLLED_BACK", "OutJob apply failed; original restored.", new { rollback_verified = rollbackVerified, reloaded, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
     }
 
     // Public native readback only. AD26 exports negative plane clearances as positive

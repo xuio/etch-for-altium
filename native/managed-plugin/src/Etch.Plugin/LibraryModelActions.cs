@@ -375,6 +375,8 @@ internal static partial class LibraryModelActions
         }
         catch (Exception applyError)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             if (preprocessed && server is not null)
                 try
                 {
@@ -388,7 +390,9 @@ internal static partial class LibraryModelActions
                 File.Copy(backup, path, true);
                 if (Hash(path) != Hash(backup))
                     throw new IOException("restored hash mismatch");
+                reloaded &= priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception error) { rollback = error; }
             if (rollback is not null)
@@ -400,6 +404,8 @@ internal static partial class LibraryModelActions
                 });
             throw new ApiException(422, "MODEL_ALIGNMENT_ROLLED_BACK", "Model alignment failed; original PcbLib restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 backup,
                 error = applyError.Message,
                 code = (applyError as ApiException)?.Code,
