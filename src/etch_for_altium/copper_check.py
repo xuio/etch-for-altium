@@ -143,7 +143,38 @@ def _rows(block: Any) -> list[dict[str, Any]]:
 
 
 #: top-level keys _context reads; a context with none of them is refused (never read as an empty context)
-CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "rules", "mask", "planes", "diff_pairs", "pours"}
+CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "rules", "mask", "planes", "diff_pairs", "pours",
+                "net_classes"}
+
+
+def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
+    """CLSCTX1: net class -> member nets from context replies or a --net-classes file. Accepted: ``net_classes`` as
+    {class: [nets]} (what pcb.routing.context carries natively, CLSNATIVE1), a [class, nets] table or [{name, members}]
+    rows; a design.pcb.pull reply's ``classes``
+    (class_kind "net"; generated empty "All ..." classes skipped); each also inside an `etch job` envelope."""
+    out: dict[str, list[str]] = {}
+
+    def add(name: Any, members: Any) -> None:
+        if isinstance(name, str) and name and isinstance(members, (list, tuple)):
+            have = out.setdefault(name, [])
+            have += [m for m in members if isinstance(m, str) and m and m not in have]
+
+    for value in values:
+        if not isinstance(value, dict):
+            continue
+        if isinstance(value.get("result"), dict):
+            value = value["result"]
+        block = value.get("net_classes")
+        if isinstance(block, dict) and "columns" not in block:
+            for name, members in block.items():
+                add(name, members)
+        elif block is not None:
+            for row in _rows(block):
+                add(row.get("class", row.get("name")), row.get("nets", row.get("members")))
+        for row in value.get("classes") or [] if isinstance(value.get("classes"), list) else []:
+            if isinstance(row, dict) and row.get("class_kind") == "net" and not row.get("generated"):
+                add(row.get("name"), row.get("members"))
+    return out
 
 
 def _context(values: list[Any]) -> dict[str, Any]:
@@ -581,14 +612,21 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     ends = _pair_ends(pair_end)
     gap_of = lambda n: ctx["gaps"].get(n, rules["clearance_default_nm"]) if clearance is None else clearance
 
+    member = {}  # CLSCTX1: net -> the net classes it belongs to (rule_set.net_classes; InNetClass scopes)
+    for cls, nets in (rule_set.net_classes if rule_set is not None else {}).items():
+        for n in nets:
+            member.setdefault(n, []).append(cls)
+    classes_of = lambda n: sorted(member.get(n, ()))
     items = _items(by_net, layers)
     pads = list(ctx["pads"].values())
     for it in items + pads:
         it["L"] = _layers_of(it, layers)
         it["o"] = {"net": it["net"], "kind": it["kind"], "layers": it["L"], "in_polygon": it.get("in_polygon", False),
-                   "component": it["label"].split(".")[0] if it["kind"] == "pad" else None}
+                   "component": it["label"].split(".")[0] if it["kind"] == "pad" else None,
+                   "net_classes": classes_of(it["net"])}
         if it["kind"] in ("via", "pad"):  # InRegion of a point-region kind (PlaneConnect) judges the centre
             it["o"]["at"] = tuple(round(c) for c in _centre(it))
+    undecided = []  # PRIOOPEN1: pairs a higher-priority unresolved rule may judge instead (native decides)
     pick = (lambda kind, a, b=None: rule_set.pick(kind, a["o"], None if b is None else b["o"])) if rule_set else None
     allx = items + pads
     plane_layers = frozenset(ctx["plane_layers"])
@@ -666,7 +704,16 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             elif a.get("boxed") or b.get("boxed"):
                 boxed.update(x["label"] for x in (a, b) if x.get("boxed"))
             else:
-                r = pick("Clearance", a, b) if pick else None
+                r, blocker = rule_set.pick_open("Clearance", a["o"], b["o"]) if pick else (None, None)
+                if blocker is not None:  # PRIOOPEN1: not silenced, not a violation: undecided when either rule flags it
+                    need = r.nm("GAP") if r and "GAP" in r.values else None
+                    other = _gap_of_rule(blocker)
+                    if (need is not None and gap < need) or (other is not None and gap < other):
+                        undecided.append(_row("Clearance", [a["net"], b["net"]], [a["label"], b["label"]], at, gap,
+                                              need, **_named(r), unresolved_rule=blocker.name,
+                                              unresolved_required_mm=None if other is None else round(other / NM, 4),
+                                              unresolved_reason=blocker.reason))
+                    r = None
                 need = max(gap_of(a["net"]), gap_of(b["net"])) if pick is None else \
                     r.nm("GAP") if r and "GAP" in r.values else None
                 if need is not None and gap < need:
@@ -694,6 +741,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             elif r and "MINSOLDERMASKWIDTH" in r.values:
                 rows += [dict(x, **_named(r)) for x in
                          _sliver(a, b, layers, dict(rules, mask_sliver_nm=r.nm("MINSOLDERMASKWIDTH")), tented)]
+    undecided = _merge_samples(undecided)
     rows = _merge_samples(rows)  # arcs are checked as chords that share one label: one row per (rule, pair)
     plane_cov = _plane_connect(allx, rule_set, planes, plane_layers)
     if plane_cov is not None:
@@ -704,7 +752,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     if rule_set is not None:  # UnRoutedNet rows only for nets a rule judges (DanglingVia: _dangle_severity)
         named = {}
         for n in {r["nets"][0] for r in unrouted if r["class"] == "UnRoutedNet" and r["nets"]}:
-            named[n] = rule_set.pick("UnRoutedNet", {"net": n, "kind": "net"})
+            named[n] = rule_set.pick("UnRoutedNet", {"net": n, "kind": "net", "net_classes": classes_of(n)})
         unrouted = [r if r["class"] != "UnRoutedNet" else dict(r, **_named(named.get((r["nets"] or [None])[0])))
                     for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
     unrouted, dangle_cov = _dangle_severity(unrouted)
@@ -760,7 +808,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         coverage["summary"] += ("; context truncated (" + ", ".join(sorted(ctx["truncated"])) + "): result incomplete, "
                                 "never clean; read every page or narrow the context")
     return {"rules": rules, "tented": tented, "planes": sorted(planes), "plane_sources": plane_sources, "layers": layers, "stats": stats, "rows": rows,
-            "disabled": disabled, "coverage": coverage, "notes": notes}
+            "undecided": undecided, "disabled": disabled, "coverage": coverage, "notes": notes}
 
 
 def _layer_key(layer, layers, ids=None):
@@ -912,6 +960,14 @@ def _via_antennae(by_net, allx, edges, rule_set, planes):
                       "plane unresolved); track antennae native only"
                       + (f"; {tol_vias} rows under a tolerance > 0 (not live-proven)" if tol_vias else "")}
     return rows, cov
+
+
+def _gap_of_rule(rule):
+    """The GAP (nm) of an unresolved rule, None when unreadable (an undecided pair then rests on the other rule)."""
+    try:
+        return rule.nm("GAP") if "GAP" in rule.values else None
+    except (drc_rules.RulesError, ValueError):
+        return None
 
 
 def _named(rule):
@@ -1417,7 +1473,9 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
     ranked = sorted((r for r in rows if _blocking(r)), key=lambda r: (CLASSES.index(r["class"]), -_severity(r)))
     top = max(0, min(int(top), TOP_MAX))
     cut = bool((result.get("coverage") or {}).get("truncated"))  # OFFCHK2B T1: an incomplete context is never clean
-    value = {"schema": SCHEMA, "version": VERSION, "units": "mm", "ok": blocking == 0 and not cut, "blocking": blocking,
+    undecided = result.get("undecided") or []  # PRIOOPEN1: native may judge these by an unresolved rule: never clean
+    value = {"schema": SCHEMA, "version": VERSION, "units": "mm", "ok": blocking == 0 and not cut and not undecided,
+             "blocking": blocking,
              "counts": {k: v for k, v in counts.items() if v}, "checked": result["stats"],
              "rules_mm": {k.removesuffix("_nm"): round(v / NM, 4) for k, v in result["rules"].items() if k.endswith("_nm")},
              "tented": result["tented"], "top": ranked[:top], "truncated": len(ranked) > top}
@@ -1425,6 +1483,11 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
         value["plane_nets"] = result["plane_sources"]
     if result.get("coverage"):
         value["coverage"] = result["coverage"]
+    if undecided:
+        value["undecided"] = {"count": len(undecided), "rows": undecided[:top],
+                              "why": "a higher-priority rule etch cannot resolve offline (unknown net class or "
+                                     "expression) may judge these pairs; the rule shown would flag them. Pass the "
+                                     "class members (a routing context with net_classes, or --net-classes) or read native DRC"}
     if result.get("disabled"):
         value["disabled_classes"] = result["disabled"]
     if result.get("notes"):
@@ -1443,6 +1506,8 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
         value["inputs"] = sources
     if out:
         full = dict(value, top=None, rows=rows, layers=result["layers"], planes=result["planes"])
+        if undecided:
+            full["undecided"] = dict(value["undecided"], rows=undecided)
         full.pop("top"); full.pop("more", None); full["truncated"] = False
         Path(out).write_text(json.dumps(full, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         value["out"] = str(Path(out))
@@ -1488,13 +1553,27 @@ def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int 
         raw = json.dumps(reply, sort_keys=True).encode("utf-8")
         ctx.append((reply, hashlib.sha256(raw).hexdigest()))
         sources["context"].append({"path": f"host:{board}", "sha256": ctx[-1][1]})
+    classes_path = options.pop("net_classes", None)
+    # CLSNATIVE1 precedence: the context's net_classes (routing.context reads them natively) first; a class named in
+    # --net-classes replaces that class's members (override); classes only in the context stay.
+    classes = net_classes_of(v for v, _ in ctx)  # CLSCTX1: class members the context carries
+    if classes_path:
+        cls_file = _load(classes_path, "net classes")
+        extra = net_classes_of([cls_file[0]])
+        if not extra:
+            raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "--net-classes: no net class found (pass "
+                                   "{\"net_classes\": {CLASS: [NET, ...]}} or a copper pull reply (etch pull))")
+        classes.update(extra)
+        sources["net_classes"] = {"path": classes_path, "sha256": cls_file[1]}
+    if classes_path and not rules_path:
+        raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "--net-classes needs --rules (classes scope rules)")
     rule_set = None
     if rules_path:
         if not Path(rules_path).is_file():
             raise CopperCheckError("PATH_NOT_FOUND", f"rules: file not found: {Path(rules_path).resolve()}")
         drc = _load(drc_path, "drc options") if drc_path else None
         try:
-            rule_set = drc_rules.load(rules_path, drc[0] if drc else None)
+            rule_set = drc_rules.load(rules_path, drc[0] if drc else None, classes)
         except drc_rules.RulesError as exc:
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", str(exc)) from exc
         sources["rules"] = {"path": rules_path, "sha256": hashlib.sha256(Path(rules_path).read_bytes()).hexdigest()}

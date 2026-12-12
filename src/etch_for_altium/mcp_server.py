@@ -517,9 +517,11 @@ TOOLS = [
      "Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting, DanglingVia, "
      "ShortCircuit, Width, NetAntennae (with rules). "
      "Lengths need units ('0.15mm'). rules: a pcb.rules.export .RUL file sets limits/scopes (coverage lists native-only "
-     "rules); drc_options: a pcb.drc reply. Reply: counts + top rows (capped, truncated marked); out writes every row.",
+     "rules); drc_options: a pcb.drc reply; net_classes: class members (JSON) for InNetClass scopes. Pairs an "
+     "unresolved higher-priority rule may judge are listed as undecided (never ok). Reply: counts + top rows (capped, truncated marked); out writes every row.",
      "inputSchema": _schema({"copper": {"type": "array", "items": {"type": "string"}}, "context": {"type": "array", "items": {"type": "string"}},
                              "rules": {"type": "string"}, "drc_options": {"type": "string"},
+                             "net_classes": {"type": "string"},
                              **{k: {"type": "string"} for k in ("clearance", "hole_gap", "mask_sliver", "mask_expansion",
                                                                 "via_mask_expansion", "pair_gap", "pair_max_uncoupled")},
                              **{k: {"type": "array", "items": {"type": "string"}} for k in ("plane_net", "pair", "pair_end", "via_in_pad_ok", "net")},
