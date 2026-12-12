@@ -180,7 +180,7 @@ def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
                            "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}, "stack": [],
-                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_unknown": set(), "vias": []}
+                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_arc_dev": {}, "pour_unknown": set(), "vias": []}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
@@ -274,6 +274,10 @@ def _context(values: list[Any]) -> dict[str, Any]:
                 key, got = (row["net"], row["layer"]), _pour_shapes(row)
                 old = out["pour_shapes"].get(key, [])
                 out["pour_shapes"][key] = None if got is None or old is None else old + got
+                # POURSTALE1D: the pour's own Arc Approximation when the context lists it (None = not listed)
+                dev = row.get("arc_approximation_nm")
+                out["pour_arc_dev"].setdefault(key, []).append(
+                    int(dev) if isinstance(dev, (int, float)) and not isinstance(dev, bool) and dev > 0 else None)
         out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
     return out
 
@@ -1183,15 +1187,27 @@ STALE_TOL_NM = 254  # POURSTALE1: 0.01 mil below the rule (vertices carry 0.1 um
 
 
 POUR_ARC_DEV_NM = 12_700  # POURSTALE1C: Altium's default polygon Arc Approximation (0.5 mil): host pour arcs deviate up to this
+# POURSTALE1D: FALLBACK only: a pours row's own arc_approximation_nm is used when the context lists it (_pour_arc_dev)
 
 
-def _arc_ring_gap(arc, ring, r):
+def _pour_arc_dev(ctx, key):
+    """POURSTALE1D: (deviation nm, source) for a pour (net, layer): the pour's own Arc Approximation when every pours
+    row of that key lists arc_approximation_nm (several pours: the largest), else the fallback POUR_ARC_DEV_NM =
+    12.7 um (Altium's default Arc Approximation, 0.5 mil; the host context table has no such column yet)."""
+    devs = ctx.get("pour_arc_dev", {}).get(key) or []
+    if devs and all(d is not None for d in devs):
+        return max(devs), "pour arc_approximation_nm (context)"
+    return POUR_ARC_DEV_NM, "default 12.7 um (Altium Arc Approximation 0.5 mil; not in context)"
+
+
+def _arc_ring_gap(arc, ring, r, dev=POUR_ARC_DEV_NM):
     """POURSTALE1C: gap (nm) from a copper arc (true arc: centre, radius, sweep; half-width r) to a pour ring. The pour
     outline around an arc is a concentric circle; the host lists it as a polygon that over-covers the true outline:
     on the arc's centre side (the pour boundary bulges toward the arc) as TANGENT edges whose vertices stick out
     (CALIB10 H SWCLK arc#6: edges 150.000 um from the centre, vertices 150.68-150.78 um, native 5.906 mil = 0.15001
     mm), elsewhere as chords with vertices on the outline. A centre-side vertex next to an edge whose foot (closest
-    point to the centre) lies in the sweep, standing at most POUR_ARC_DEV_NM beyond that foot, is measured at the
+    point to the centre) lies in the sweep, standing at most `dev` (the pour's Arc Approximation, POURSTALE1D; fallback
+    POUR_ARC_DEV_NM = 12.7 um) beyond that foot, is measured at the
     foot (the true outline); every other vertex as it is, to the true arc (not its chords)."""
     m, pts = arc
     cx, cy = m["center_nm"]; rad = m["radius_nm"]
@@ -1210,7 +1226,7 @@ def _arc_ring_gap(arc, ring, r):
     for k, q in enumerate(ring):
         rq = math.hypot(q[0] - cx, q[1] - cy)
         near = [x for x in (feet[k - 1], feet[k]) if x is not None]
-        if near and rq < rad and rq - max(near) <= POUR_ARC_DEV_NM:
+        if near and rq < rad and rq - max(near) <= dev:
             g = rad - max(near) - r
         elif in_sweep(q):
             g = abs(rq - rad) - r
@@ -1257,14 +1273,14 @@ def _stale_pours(ctx, allx, rule_set, gap_of, reach):
     rows, rule_names, judged = [], set(), 0
     memo = {}  # POURSTALE1C: an arc's chord items share one true-arc measurement per ring
 
-    def _ring_gap_of(it, ring):
+    def _ring_gap_of(it, ring, dev):
         if it.get("arc") is None:
             return _core_ring_gap(it["core"], ring, it["r"])
         key = (id(it["arc"][0]), id(ring))
 
         def arc_gap():
             if key not in memo:
-                memo[key] = _arc_ring_gap(it["arc"], ring, it["r"])
+                memo[key] = _arc_ring_gap(it["arc"], ring, it["r"], dev)
             return memo[key]
         return _core_ring_gap(it["core"], ring, it["r"], arc_gap)
     for (net, layer), shapes in sorted(ctx["pour_shapes"].items()):
@@ -1272,6 +1288,7 @@ def _stale_pours(ctx, allx, rule_set, gap_of, reach):
             continue
         judged += 1
         pour = f"{net} pour on {layer}"
+        dev, dev_src = _pour_arc_dev(ctx, (net, layer))
         po = {"net": net, "kind": "polygon", "layers": [layer], "in_polygon": True,
               "component": None, "net_classes": []}
         rings = [(ring, _ring_box(ring)) for outers, holes in shapes for ring in outers + holes]
@@ -1281,7 +1298,7 @@ def _stale_pours(ctx, allx, rule_set, gap_of, reach):
                 continue
             bx = _bbox(it)
             ins = any(_inside_piece(p, piece) for p in _core_points(it["core"]) for piece in shapes)
-            gaps = [] if ins else [_ring_gap_of(it, ring) for ring, rb in rings
+            gaps = [] if ins else [_ring_gap_of(it, ring, dev) for ring, rb in rings
                                    if not (rb[0] > bx[2] + reach or rb[2] < bx[0] - reach
                                            or rb[1] > bx[3] + reach or rb[3] < bx[1] - reach)]
             if not ins and not gaps:
@@ -1303,7 +1320,8 @@ def _stale_pours(ctx, allx, rule_set, gap_of, reach):
         if r is not None:
             rule_names.add(r.name)
         rows.append(_row("StalePour", [net], [pour, it["label"]], _centre(it), gap, need, **_named(r), pour=pour,
-                         layer=layer, objects_near=len(near), blocking=False, native_twin="Clearance (Poly)"))
+                         layer=layer, objects_near=len(near), blocking=False, native_twin="Clearance (Poly)",
+                         arc_approx_nm=dev, arc_approx_source=dev_src))
     names = sorted(rule_names)
     cov = {"native_rule": "Clearance" + (f" ({', '.join(names)})" if names else ""), "blocking": 0,
            "advisory": len(rows), "pours_judged": judged,

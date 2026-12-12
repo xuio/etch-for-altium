@@ -14,6 +14,10 @@ which always share one version number.
 - `etch copper check` lists an advisory `StalePour` row (never blocking, never a `Clearance` row) for a pour whose
   poured pieces sit closer than its `Clearance` rule to other-net copper (poured under an older rule or before the
   copper moved; native DRC reports these as `Poly` clearance rows that vanish on repour); the hint says repour.
+- `StalePour` measures a pour edge near a copper arc to the true arc outline, as native DRC does (the host lists
+  the pour edge on an arc's centre side as tangent edges whose vertices stand out); the allowance is the pour's own
+  `arc_approximation_nm` when the context lists it, else 12.7 um (Altium's default), named per row in
+  `arc_approx_nm` / `arc_approx_source` (POURSTALE1C/1D).
 - `pcb.routing.context` carries the board's user net classes with their members (`net_classes`, default include;
   native class objects, All Nets superclass skipped), so `etch copper check` resolves `InNetClass` scopes from the
   context alone; `--net-classes` stays as a per-class override (CLSNATIVE1).

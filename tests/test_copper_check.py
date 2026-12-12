@@ -1295,12 +1295,14 @@ def _tangent_disc(cx, cy, r, n=32):
                                        cy + rv * math.sin(2 * math.pi * (k + 0.3) / n)] for k in range(n)]}
 
 
-def _arc_stale_case(tmp_path, pour_r, name):
+def _arc_stale_case(tmp_path, pour_r, name, arc_approx_nm=None):
     arc = {"kind": "arc", "layer": BOT, "width_nm": round(0.2 * MM), "center_nm": _p(10, 10), "radius_nm": 4 * MM // 10,
            "start_angle_udeg": 180_000_000, "end_angle_udeg": 225_000_000}
     cp, xp = write(tmp_path, {"S": [arc], "GND": [via(3, 3)]}, [], name=name)
-    _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces", "shapes"],
-                          "rows": [["GND", BOT, 1, [[_tangent_disc(10, 10, pour_r)]]]]})
+    cols, row = ["net", "layer", "pieces", "shapes"], ["GND", BOT, 1, [[_tangent_disc(10, 10, pour_r)]]]
+    if arc_approx_nm is not None:  # POURSTALE1D: the pour's own Arc Approximation column
+        cols, row = cols + ["arc_approximation_nm"], row + [arc_approx_nm]
+    _ctx_extra(xp, pours={"columns": cols, "rows": [row]})
     out = tmp_path / f"{name}-rows.json"
     v = copper_check.check_files([cp], [xp], top=50, out=str(out))
     return v, [r for r in json.loads(out.read_text())["rows"] if r["class"] == "StalePour"]
@@ -1315,3 +1317,19 @@ def test_pour_inside_an_arc_bend_is_measured_to_its_true_outline(tmp_path):
     v, rows = _arc_stale_case(tmp_path, 0.152, "arc-stale")
     assert len(rows) == 1 and rows[0]["objects"][1].startswith("S:arc#")
     assert rows[0]["measured_mm"] == pytest.approx(0.148, abs=2e-4)
+    assert rows[0]["arc_approx_nm"] == 12_700 and rows[0]["arc_approx_source"].startswith("default 12.7 um")
+
+
+def test_stale_pour_uses_the_pours_own_arc_approximation(tmp_path):
+    """POURSTALE1D (POURSTALE1C Flag 2 ruling): the centre-side vertex allowance is the pour's own Arc Approximation
+    when the context lists arc_approximation_nm (source stated in the row); 12.7 um only as the fallback. A pour at
+    the rule whose tangent vertices stand ~0.7 um out: allowance 12.7 um (listed) -> clean; allowance 0.1 um
+    (listed) -> the vertices are measured as they are -> one StalePour row naming the context source."""
+    v, rows = _arc_stale_case(tmp_path, 0.15, "arc-own-default", arc_approx_nm=12_700)
+    assert rows == [] and "StalePour" not in v["counts"]
+    v, rows = _arc_stale_case(tmp_path, 0.15, "arc-own-fine", arc_approx_nm=100)
+    assert len(rows) == 1 and rows[0]["arc_approx_nm"] == 100
+    assert rows[0]["arc_approx_source"] == "pour arc_approximation_nm (context)"
+    assert rows[0]["measured_mm"] < 0.15 - 0.000254
+    v, rows = _arc_stale_case(tmp_path, 0.152, "arc-own-null", arc_approx_nm=0)  # 0/absent -> fallback
+    assert len(rows) == 1 and rows[0]["arc_approx_nm"] == 12_700
