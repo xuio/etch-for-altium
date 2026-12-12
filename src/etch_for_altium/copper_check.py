@@ -6,8 +6,8 @@ or a resource list; a later file wins per net) plus optional context files: a ro
 block: expansion, sliver, tenting). Geometry is integer nm; arcs become chords with at most 100 nm sagitta.
 
 Classes are named after the native DRC rule kinds so rows compare with a DRC export: Clearance, ViasUnderSMD,
-HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting; DanglingVia's twin is NetAntennae
-(OFFCHK3B: blocking only under an enabled NetAntennae rule whose scope covers the via, else advisory).
+HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting; DanglingVia is etch-only and always
+advisory (OFFCHK3C: no native twin, Altium's Net Antennae rule does not flag vias).
 Pad-to-pad clearance (OFFCHK3): pads of two components are judged by default; pads of one component follow the
 picked Clearance rule's IGNOREPADTOPADCLEARANCEINFOOTPRINT (no rules file: skipped); pad_pairs judges every pad pair
 (pad/pad mask slivers are always checked, as natively). Plane reach (OFFCHK3): with plane layers in the context
@@ -563,7 +563,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             named[n] = rule_set.pick("UnRoutedNet", {"net": n, "kind": "net"})
         unrouted = [r if r["class"] != "UnRoutedNet" else dict(r, **_named(named.get((r["nets"] or [None])[0])))
                     for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
-    unrouted, dangle_cov = _dangle_severity(unrouted, allx, rule_set, ctx["enabled"].get("NetAntennae"))
+    unrouted, dangle_cov = _dangle_severity(unrouted)
     rows += unrouted
     if rule_set is not None:
         rows += _widths(by_net, rule_set, layers, ctx.get("layer_ids") or {})
@@ -810,27 +810,21 @@ def _connectivity(by_net, allx, edges, planes, layers):
     return rows
 
 
-def _dangle_severity(rows, allx, rule_set, ctx_on):
-    """OFFCHK3B (ruling 01:47, H183 rules-driven): DanglingVia's native twin is the Net Antennae rule (NetAntennae).
-    A DanglingVia row is blocking only when an enabled NetAntennae rule's scope covers the via (the row names it);
-    else advisory (blocking False): no rules file, no such rule, or the via outside every rule's scope.
-    -> (rows, coverage block naming the mapping)."""
-    vias = {x["label"]: x for x in allx if x["kind"] == "via"}
-    n = {"blocking": 0, "advisory": 0}
+def _dangle_severity(rows):
+    """OFFCHK3C (ruling 02:09): DanglingVia is an etch-only check with no native equivalent: Altium's Net Antennae
+    rule (NetAntennae) does not flag vias (live: 0 on C1/C3/C4 where offline finds 3). A DanglingVia row is
+    therefore always advisory (blocking False, never ok=False), whatever rules the board has.
+    -> (rows, coverage block saying so)."""
+    n = 0
     out = []
     for r in rows:
         if r["class"] == "DanglingVia":
-            it = vias.get((r["objects"] or [None])[0])
-            rule = rule_set.pick("NetAntennae", it["o"]) if rule_set is not None and it is not None else None
-            r = dict(r, blocking=rule is not None, **_named(rule))
-            n["blocking" if rule is not None else "advisory"] += 1
+            r = dict(r, blocking=False, etch_only=True)
+            n += 1
         out.append(r)
-    source = "no rules file" if rule_set is None else \
-        f"{len(rule_set.active('NetAntennae'))} enabled NetAntennae rules"
-    cov = {"native_rule": "NetAntennae", "source": source, **n,
-           "summary": f"DanglingVia = native NetAntennae ({source}): {n['blocking']} blocking, {n['advisory']} advisory"}
-    if rule_set is None and ctx_on:
-        cov["summary"] += " (context: NetAntennae enabled, scope unknown without a rules file)"
+    cov = {"native_rule": None, "etch_only": True, "blocking": 0, "advisory": n,
+           "summary": f"DanglingVia = etch-only advisory check (no native twin; Altium's Net Antennae does not flag "
+                      f"vias): {n} advisory"}
     return out, cov
 
 

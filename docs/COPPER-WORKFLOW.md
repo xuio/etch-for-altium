@@ -234,7 +234,7 @@ without it the read is refused with `SELECTION_REQUIRED`.
 | `HoleToHoleClearance` | drilled holes (vias, and through-hole pads whose context row has `hole_mm`; slots as segments) closer than `--hole-gap` (default 0.254 mm) | yes |
 | `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver` (via/via, via/pad and pad/pad, as the native rule); tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | via vs pad of another net; pad/pad and same-net rows are `non_blocking` |
 | `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected (with plane layers in the context stack: only objects whose span covers a plane layer). A context net with pads but no copper gets one row per context `connections` row (the native ratsnest), else one per pad island beyond the first | yes |
-| `DanglingVia` | via touching no copper of its net; a `--plane-net` via counts as connected when its span covers a context plane layer; native twin: Net Antennae (`NetAntennae`), named in `coverage.dangling_via` | only under an enabled `NetAntennae` rule whose scope covers the via (`--rules`); else advisory (`non_blocking`) |
+| `DanglingVia` | via touching no copper of its net; a `--plane-net` via counts as connected when its span covers a context plane layer; etch-only (`etch_only: true`): no native twin, Altium's Net Antennae (`NetAntennae`) does not flag vias; `coverage.dangling_via` says so | no: always advisory (`non_blocking`), whatever the rules |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
 
 Rows are one per (class, rule, object pair). An arc is measured as chords of at most 100 nm sagitta under one label

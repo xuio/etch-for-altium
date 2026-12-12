@@ -147,7 +147,7 @@ def test_unrouted_net(tmp_path):
 def test_dangling_via(tmp_path):
     nets = clean_nets()
     nets["A"] += [via(1, 0, d=0.2, h=0.1)]
-    v = run(tmp_path, nets, CLEAN_PADS)  # OFFCHK3B: no rules file -> advisory (counted, not blocking, not in top)
+    v = run(tmp_path, nets, CLEAN_PADS)  # OFFCHK3C: always advisory (counted, not blocking, not in top)
     assert v["counts"] == {"DanglingVia": 1} and v["non_blocking"] == {"DanglingVia": 1} and v["ok"] is True
     assert v["top"] == [] and v["coverage"]["dangling_via"]["advisory"] == 1
 
@@ -168,12 +168,27 @@ def _dangle(tmp_path, rules):
     return [r for r in v["top"] if r["class"] == "DanglingVia"], v
 
 
-def test_dangling_via_blocking_under_an_enabled_net_antennae_rule(tmp_path):
-    """OFFCHK3B ruling: an enabled NetAntennae rule whose scope covers the via's net -> blocking, rule named."""
-    top, v = _dangle(tmp_path, _antennae(tmp_path, "InNet('A')"))
-    assert [(r["objects"], r["rule"], r["blocking"]) for r in top] == [(["A:via@1.000,0.000"], "Ant", True)]
-    assert v["coverage"]["dangling_via"]["blocking"] == 1 and "DanglingVia" in v["coverage"]["checked_classes"]
-    assert "NetAntennae" in v["coverage"]["dangling_via"]["summary"]
+@pytest.mark.parametrize("scope", ["All", "InNet('A')"])
+def test_dangling_via_advisory_under_an_enabled_net_antennae_rule(tmp_path, scope):
+    """OFFCHK3C ruling: native Net Antennae does not flag vias, so an enabled NetAntennae rule covering the via
+    leaves DanglingVia advisory: ok True, only DanglingVia rows, no rule named, the rule native only."""
+    top, v = _dangle(tmp_path, _antennae(tmp_path, scope))
+    assert top == [] and v["ok"] is True and v["blocking"] == 0
+    assert v["counts"] == {"DanglingVia": 1} and v["non_blocking"] == {"DanglingVia": 1}
+    cov = v["coverage"]
+    assert cov["dangling_via"] == dict(cov["dangling_via"], blocking=0, advisory=1, etch_only=True, native_rule=None)
+    assert "DanglingVia" not in cov["checked_classes"] and "etch-only" in cov["dangling_via"]["summary"]
+    assert any("Ant" in str(n) for n in cov["native_only"])
+
+
+def test_dangling_via_row_is_etch_only_and_never_blocking(tmp_path):
+    nets = clean_nets()
+    nets["A"] += [via(1, 0, d=0.2, h=0.1)]
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    out = tmp_path / "rows.json"
+    copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path), out=str(out))
+    rows = [r for r in json.loads(out.read_text())["rows"] if r["class"] == "DanglingVia"]
+    assert [(r["blocking"], r["etch_only"], "rule" in r) for r in rows] == [(False, True, False)]
 
 
 def test_dangling_via_advisory_without_rule_disabled_rule_or_scope_miss(tmp_path):
@@ -714,7 +729,7 @@ def test_plane_reach_joins_only_vias_whose_span_covers_a_plane_layer(tmp_path):
     _plane_stack(xp)
     v = copper_check.check_files([cp], [xp], top=50, plane_net=["GND"])
     assert v["counts"] == {"DanglingVia": 1, "UnRoutedNet": 1}
-    assert v["non_blocking"] == {"DanglingVia": 1} and v["coverage"]["dangling_via"]["advisory"] == 1  # OFFCHK3B
+    assert v["non_blocking"] == {"DanglingVia": 1} and v["coverage"]["dangling_via"]["advisory"] == 1  # OFFCHK3C
     assert v["coverage"]["plane_connect"]["plane_layers"] == ["GND1"]
     reach = copper_check.check_files([cp], [xp], top=50, plane_net=["GND"], net=["GND"])
     assert reach["counts"] == v["counts"]
