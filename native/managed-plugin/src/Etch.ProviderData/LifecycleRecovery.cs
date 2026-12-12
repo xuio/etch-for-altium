@@ -131,6 +131,28 @@ public static class LifecycleRecovery
         return all;
     }
 
+    /// <summary>DIRTYFIX6D (DIRTYFIXLIVE8/8B, ruling 09:37 B): whether the pre-job walk must load an entry's sheet to read
+    /// its modified flag: only when the sheet does not already look modified AND the on-disk sha256 still equals the
+    /// entry's (a changed or unreadable file is never touched).</summary>
+    public static bool HeldReleaseNeedsProbe(string entrySha256, string? diskSha256, bool lookedModified) =>
+        !lookedModified && ShaMatches(entrySha256, diskSha256);
+
+    /// <summary>DIRTYFIX6D: what the pre-job walk does with one ledger entry, given the disk sha256 and the sheet's
+    /// modified flag (already modified, or read after loading the sheet the way the job would; null = not readable):
+    /// "candidate" (sha matches, modified: force close -> project close -> reopen -> remove entry),
+    /// "drop" (sha matches, not modified: the entry would only ever discard later edits),
+    /// "refuse" (sha differs or unreadable while the sheet is modified: nothing discarded, entry kept, refused as before),
+    /// "keep" (sha differs and not modified, or the flag is unreadable: nothing discarded, entry kept).</summary>
+    public static string HeldReleaseEntryStep(string entrySha256, string? diskSha256, bool? modified)
+    {
+        if (!ShaMatches(entrySha256, diskSha256))
+            return modified == true ? "refuse" : "keep";
+        return modified switch { true => "candidate", false => "drop", null => "keep" };
+    }
+
+    private static bool ShaMatches(string entrySha256, string? diskSha256) =>
+        diskSha256 is not null && string.Equals(entrySha256, diskSha256, StringComparison.OrdinalIgnoreCase);
+
     public static bool SamePath(string left, string right)
     {
         try
@@ -168,6 +190,31 @@ public sealed class HeldReleaseLedger
     /// plugin's DocumentLifecycleSession, and (DIRTYFIX6C) in the Worker's copy by WorkerEntry.AttachJobId for the
     /// duration of each Execute.</summary>
     public static Func<string?> CurrentJobId { get; set; } = () => null;
+
+    /// <summary>DIRTYFIX6D (ruling 09:37): the reserved Execute parameter that carries the running job's id from the host
+    /// to the worker in the params JSON the worker already gets, so the rollback records the real id without the
+    /// AttachJobId reflection call (kept as the fallback for an older host).</summary>
+    public const string JobIdParam = "etch_held_release_job_id";
+
+    /// <summary>DIRTYFIX6D: host side: the params JSON with <see cref="JobIdParam"/> set (unchanged without an id or
+    /// when the params are not a JSON object).</summary>
+    public static string WithJobId(string parametersJson, string? jobId)
+    {
+        if (string.IsNullOrWhiteSpace(jobId) || System.Text.Json.Nodes.JsonNode.Parse(parametersJson) is not System.Text.Json.Nodes.JsonObject obj)
+            return parametersJson;
+        obj[JobIdParam] = jobId;
+        return obj.ToJsonString();
+    }
+
+    /// <summary>DIRTYFIX6D: worker side: (params without <see cref="JobIdParam"/>, the id or null).</summary>
+    public static (string Params, string? JobId) SplitJobId(string parametersJson)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(parametersJson) is not System.Text.Json.Nodes.JsonObject obj || !obj.ContainsKey(JobIdParam))
+            return (parametersJson, null);
+        var id = obj[JobIdParam] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text) ? text : null;
+        obj.Remove(JobIdParam);
+        return (obj.ToJsonString(), id);
+    }
 
     // One process-wide lock for every copy of this class (a per-type lock object would be one per load context).
     private const string MutexName = "Local\\Etch.HeldReleaseLedger";

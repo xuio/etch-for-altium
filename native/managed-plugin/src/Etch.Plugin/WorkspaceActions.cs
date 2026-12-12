@@ -539,7 +539,31 @@ internal static class WorkspaceActions
         var ledgerEntries = HeldReleaseLedger.Shared.EntriesIn(ledgerScope);
         if (ledgerEntries.Count == 0)
             return (completed, results, deferred);
-        var candidates = LifecycleRecovery.HeldReleaseCandidates(modifiedList, ledgerEntries.Select(item => (item.SheetPath, HeldSheetModified(client, item.SheetPath))));
+        // DIRTYFIX6D (DIRTYFIXLIVE8/8B, ruling 09:37 B): before the job the held sheet is often not loaded, so the direct
+        // check was blind and the entry skipped; the job then loaded it modified and the end check refused. Now every
+        // entry whose DISK sha256 still equals the entry's has its sheet loaded the way the job would (HeldSheetProbe)
+        // and its flag read: modified -> candidate; not modified -> entry dropped; sha differs -> never discarded (kept,
+        // refused only while the sheet is modified, as before).
+        var entryStates = new List<(string Path, bool Modified)>();
+        foreach (var item in ledgerEntries)
+        {
+            var diskSha = DocumentLifecycleCore.TryFileSha256(item.SheetPath)?.ToLowerInvariant();
+            var looked = HeldSheetModified(client, item.SheetPath);
+            bool? modified = LifecycleRecovery.HeldReleaseNeedsProbe(item.Sha256, diskSha, looked) ? HeldSheetProbe(client, item.SheetPath) : looked;
+            switch (LifecycleRecovery.HeldReleaseEntryStep(item.Sha256, diskSha, modified))
+            {
+                case "candidate" or "refuse":
+                    entryStates.Add((item.SheetPath, true));
+                    break;
+                case "drop" when HeldReleaseLedger.Shared.Remove(item.SheetPath, ledgerScope):
+                    results.Add(new { path = item.SheetPath, rollback_job_id = item.JobId, outcome = "dropped-not-modified", probed = !looked });
+                    break;
+                case "keep":
+                    results.Add(new { path = item.SheetPath, rollback_job_id = item.JobId, outcome = "kept", reason = diskSha is null ? "hash-unreadable" : modified is null ? "not-checked" : "hash-mismatch" });
+                    break;
+            }
+        }
+        var candidates = LifecycleRecovery.HeldReleaseCandidates(modifiedList, entryStates);
         foreach (var path in candidates)
         {
             var match = LifecycleRecovery.HeldReleaseMatch(ledgerEntries, path, DocumentLifecycleCore.TryFileSha256(path)?.ToLowerInvariant());
@@ -637,6 +661,9 @@ internal static class WorkspaceActions
         {
             if (deferred.Any(item => LifecycleRecovery.SamePath(item, stale.SheetPath)))
                 continue;
+            // DIRTYFIX6D: a changed (or unreadable) file keeps its entry: never dropped here either.
+            if (!string.Equals(DocumentLifecycleCore.TryFileSha256(stale.SheetPath), stale.Sha256, StringComparison.OrdinalIgnoreCase))
+                continue;
             bool modified;
             try
             {
@@ -681,6 +708,29 @@ internal static class WorkspaceActions
         catch (Exception)
         {
             return false;
+        }
+    }
+
+    /// <summary>DIRTYFIX6D: load a ledger entry's sheet the way the job (and the rollback's single check) would, by path
+    /// from the client, else IClientHelper.OpenDocument("SCH"), and read its modified flag (client copy or any modified
+    /// server-module copy). A sheet this probe opened and found NOT modified is closed again (nothing to lose); a
+    /// modified one stays for the force close. Null = could not be opened/read (then nothing is discarded). Never saves.</summary>
+    private static bool? HeldSheetProbe(IClient client, string path)
+    {
+        try
+        {
+            var existing = IClientHelper.GetDocumentByPath(client, path);
+            var document = existing ?? IClientHelper.OpenDocument(client, "SCH", path);
+            if (document is null)
+                return null;
+            var modified = document.GetModified() || ServerModuleDocumentWalk.At(client, path).Any(held => held.GetModified());
+            if (!modified && existing is null)
+                ProjectScaffoldActions.CloseDiscarding(client, document);
+            return modified;
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 

@@ -98,7 +98,7 @@ def test_host_only_list_is_the_dispatchers_own_switch() -> None:
     core = _read("Etch.Plugin/MessageCaptureCore.cs")
     listed = set(re.findall(r'"([a-z_.]+)"', core[core.index("HostOnlyActions ="):].split(";")[0]))
     assert arms == listed == {"system.worker.status", "system.worker.reload", "sync.mutation_guard.probe"}
-    assert "_ => ReloadableWorkerHost.Execute(job.Action, SelfTestCanary.WithGrant(job.Action, job.Params, job.SelfTest))" in switch
+    assert "_ => ReloadableWorkerHost.Execute(job.Action, SelfTestCanary.WithGrant(job.Action, job.Params, job.SelfTest), job.Id)" in switch
 
 
 def test_dispatcher_reads_messages_incrementally_and_fully_for_judged_actions() -> None:

@@ -148,7 +148,11 @@ which always share one version number.
   close succeeded. The pending entries live in one file per project, `<project dir>/.etch/held-releases.json`
   (path, sha256, job id, project, time; written atomically), so the plugin's pre-job step, the action worker and a
   reloaded worker share them; the pre-job step checks every entry's sheet directly, even when the document census
-  lists it closed and unmodified, and the entry records the real rollback job id.
+  lists it closed and unmodified, and the entry records the real rollback job id. When the sheet is not loaded before
+  the job and its file still has the recorded sha256, the pre-job step loads it the way the job would and reads its
+  modified flag: modified, it is released as above; not modified, the entry is dropped (`dropped-not-modified`); a
+  changed file keeps its entry (`kept`, nothing discarded). The job id reaches the action worker inside its
+  parameters, so the entry records it without a separate host-to-worker call.
   If the project file or another open document has unsaved changes, nothing is closed and
   `rollback_diag.held_release` names those documents. `rollback_diag.held_release` reports the outcome of every SCH
   rollback; `SHEET_FORMAT_ROLLED_BACK` and `PIN_SWAP_GROUP_APPLY_ROLLED_BACK` now carry `rollback_diag`.

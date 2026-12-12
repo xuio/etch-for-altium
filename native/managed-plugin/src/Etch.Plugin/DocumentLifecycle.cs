@@ -86,8 +86,8 @@ internal sealed class DocumentLifecycleSession
         // DIRTYFIX6C: the entries come from the shared ledger FILES (the Worker's rollback wrote them) and are walked
         // whatever the census says (the held sheet is census-unloaded/unmodified).
         var heldRelease = WorkspaceActions.ConsumeHeldReleases(client, initial.Values.Where(value => value.Modified).Select(value => value.Path), reopenProject: true, scope: declared);
-        if (heldRelease.Completed.Count > 0)
-            initial = NativeDocuments(client);
+        if (heldRelease.Completed.Count > 0 || heldRelease.Results.Count > 0)
+            initial = NativeDocuments(client);   // DIRTYFIX6D: a probe may have loaded a held sheet (refused case)
         job.TimingsMs["lifecycle_initial_census"] = Math.Round(timer.Elapsed.TotalMilliseconds, 3);
         timer.Restart();
         var memory = PrivateMemory();

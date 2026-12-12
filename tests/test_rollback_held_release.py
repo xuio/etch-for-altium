@@ -226,7 +226,7 @@ def test_the_ledger_is_file_backed_and_the_pre_job_walk_is_over_the_ledger():
     body = _consume()
     assert not re.search(r"HeldReleaseLedger\.Shared\.Entries\b", body) and "HeldReleaseLedger.Shared.Find(" not in body
     walk = body.index("var ledgerEntries = HeldReleaseLedger.Shared.EntriesIn(ledgerScope);")
-    candidates = body.index("LifecycleRecovery.HeldReleaseCandidates(modifiedList, ledgerEntries.Select(item => (item.SheetPath, HeldSheetModified(client, item.SheetPath))))")
+    candidates = body.index("LifecycleRecovery.HeldReleaseCandidates(modifiedList, entryStates)")   # DIRTYFIX6D: after the probe
     force = body.index("ForceModifiedClose(client, sheet, path)")
     assert walk < candidates < force
     scope = _body(WORKSPACE, "private static List<string?> HeldReleaseScope(")

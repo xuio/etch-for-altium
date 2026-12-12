@@ -101,7 +101,7 @@ internal static class ReloadableWorkerHost
         }
     }
 
-    internal static object Execute(string action, JsonElement parameters)
+    internal static object Execute(string action, JsonElement parameters, string? jobId = null)
     {
         WorkerGeneration worker;
         IClient client;
@@ -124,7 +124,9 @@ internal static class ReloadableWorkerHost
             // DIRTYFIX6C: the job id the worker's pending-release ledger records (the session runs on this thread).
             try { worker.Invoke("AttachJobId", (object?)DocumentLifecycleSession.CurrentJobId); }
             catch (Exception) { }
-            return Decode(worker.Invoke("Execute", client, dispatcher, (Action<string[]>)DocumentLifecycleSession.LeaseDocumentPaths, (Action<string[]>)DocumentLifecycleSession.RetainNativeDependencyPaths, action, parameters.GetRawText()), action);
+            return Decode(worker.Invoke("Execute", client, dispatcher, (Action<string[]>)DocumentLifecycleSession.LeaseDocumentPaths, (Action<string[]>)DocumentLifecycleSession.RetainNativeDependencyPaths, action,
+                // DIRTYFIX6D: the job id also travels in the params JSON (no callback needed; AttachJobId stays the fallback).
+                Etch.ProviderData.HeldReleaseLedger.WithJobId(parameters.GetRawText(), jobId ?? DocumentLifecycleSession.CurrentJobId)), action);
         }
         finally
         {

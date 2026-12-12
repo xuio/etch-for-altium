@@ -28,7 +28,12 @@ public sealed class WorkerEntry
                 // The host's self-test canary grant travels under a reserved key; split it off.
                 var (cleanJson, grant) = Etch.Plugin.SelfTestCanaryCore.Split(parametersJson);
                 Etch.Plugin.SelfTestCanaryCore.Current = grant;
-                var parameters = Parse(cleanJson);
+                // DIRTYFIX6D: the job id the host put in the params (pending-release ledger entries record it); without
+                // it the AttachJobId value stays (older host).
+                var (jobJson, jobId) = Etch.ProviderData.HeldReleaseLedger.SplitJobId(cleanJson);
+                if (jobId is not null)
+                    Etch.ProviderData.HeldReleaseLedger.CurrentJobId = () => jobId;
+                var parameters = Parse(jobJson);
                 // Quiet Altium for mutating batch jobs; restored before the job answers, or earlier by QuietGate
                 // before a capture or an expected dialog.
                 Etch.Plugin.QuietAltium.Begin(typedClient, action, Etch.Plugin.CapabilityCatalog.Find(action)?.Mutating == true, parameters,

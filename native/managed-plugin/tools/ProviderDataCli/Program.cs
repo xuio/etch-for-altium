@@ -479,6 +479,28 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["candidates"] = new JsonArray([.. LifecycleRecovery.HeldReleaseCandidates(Values(options, "modified"), entries).Select(path => (JsonNode?)path)]) }.ToJsonString());
                 return 0;
             }
+            case "held-release-entry-step":
+            {
+                // DIRTYFIX6D: LifecycleRecovery.HeldReleaseNeedsProbe + HeldReleaseEntryStep. --entry-sha, --disk-sha
+                // (absent = unreadable), --looked true/false (direct check before loading), --probe true/false (absent =
+                // unreadable): the flag a load would read; used only when the probe is needed.
+                static string? One(Dictionary<string, List<string>> o, string n) => Values(o, n).LastOrDefault();
+                var entrySha = One(options, "entry-sha") ?? "";
+                var diskSha = One(options, "disk-sha");
+                var looked = One(options, "looked") == "true";
+                var needs = LifecycleRecovery.HeldReleaseNeedsProbe(entrySha, diskSha, looked);
+                bool? modified = needs ? One(options, "probe") switch { "true" => true, "false" => false, _ => null } : looked;
+                Console.WriteLine(new JsonObject { ["probe"] = needs, ["step"] = LifecycleRecovery.HeldReleaseEntryStep(entrySha, diskSha, modified) }.ToJsonString());
+                return 0;
+            }
+            case "held-release-job-id":
+            {
+                // DIRTYFIX6D: HeldReleaseLedger.WithJobId (host) then SplitJobId (worker). --params json, --job id.
+                var sent = HeldReleaseLedger.WithJobId(Values(options, "params").LastOrDefault() ?? "{}", Values(options, "job").LastOrDefault());
+                var (clean, id) = HeldReleaseLedger.SplitJobId(sent);
+                Console.WriteLine(new JsonObject { ["sent"] = sent, ["params"] = clean, ["job_id"] = id }.ToJsonString());
+                return 0;
+            }
             case "drill-pair-removal":
             {
                 // DrillPairRemovalCore.UsedRemovals: --existing start|stop|kind|platform, --requested start|stop|kind, --used start|stop|count (each repeatable).
