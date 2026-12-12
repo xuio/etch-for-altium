@@ -259,6 +259,7 @@ internal static class LibrarySchemaActions
         }
         catch (Exception error)
         {
+            var rollbackVerified = false;
             try
             {
                 if (destinationBefore is null)
@@ -275,12 +276,18 @@ internal static class LibrarySchemaActions
                 }
                 else
                     File.WriteAllBytes(receiptPath, receiptBefore!);
+                // ROLLBACKSITES2: verdict = destination + receipt back to their pre-apply bytes (or absent)
+                rollbackVerified = (destinationBefore is null ? !File.Exists(destination) : File.ReadAllBytes(destination).AsSpan().SequenceEqual(destinationBefore))
+                    && (!receiptExisted ? !File.Exists(receiptPath) : File.ReadAllBytes(receiptPath).AsSpan().SequenceEqual(receiptBefore!));
             }
             catch (Exception rollback) { throw new ApiException(500, "MIGRATION_ROLLBACK_FAILED", error.Message, new { rollback_error = rollback.Message, destination, receipt_path = receiptPath }); }
             if (error is ApiException api && api.Code == "LIBRARY_JSON_APPLY_ROLLED_BACK")
                 throw;
             throw new ApiException(422, "LIBRARY_MIGRATION_APPLY_ROLLED_BACK", error.Message, new
             {
+                rollback_verified = rollbackVerified,   // in-memory byte restore: no backup file to clean up
+                reloaded = false,
+                reload_reason = "JSON library files; no Altium document is open",
                 error_code = (error as ApiException)?.Code,
                 destination,
                 receipt_path = receiptPath
@@ -764,6 +771,7 @@ internal static class LibrarySchemaActions
         }
         catch (Exception error)
         {
+            var rollbackVerified = false;
             try
             {
                 if (File.Exists(temporary))
@@ -772,10 +780,17 @@ internal static class LibrarySchemaActions
                     File.Copy(backup, output, true);
                 else if (File.Exists(output))
                     File.Delete(output);
+                // ROLLBACKSITES2: verdict = output equals its backup again (or is absent when there was none)
+                rollbackVerified = backup is null ? !File.Exists(output) : File.ReadAllBytes(output).AsSpan().SequenceEqual(File.ReadAllBytes(backup));
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", error.Message, new { rollback_error = rollback.Message, backup }); }
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // ROLLBACKSITES2
             throw new ApiException(422, "LIBRARY_JSON_APPLY_ROLLED_BACK", error.Message, new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
+                rollback_verified = rollbackVerified,
+                reloaded = false,
+                reload_reason = "JSON library files; no Altium document is open",
                 backup,
                 error_code = (error as ApiException)?.Code
             });

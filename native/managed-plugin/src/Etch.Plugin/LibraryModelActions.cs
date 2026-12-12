@@ -402,8 +402,10 @@ internal static partial class LibraryModelActions
                     apply_error = applyError.Message,
                     rollback_error = rollback.Message
                 });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // ROLLBACKSITES2
             throw new ApiException(422, "MODEL_ALIGNMENT_ROLLED_BACK", "Model alignment failed; original PcbLib restored.", new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                 rollback_verified = rollbackVerified,
                 reloaded,
                 backup,
@@ -903,22 +905,30 @@ internal static partial class LibraryModelActions
                     server.PostProcess();
                 }
                 catch { }
+            var rollbackVerified = true;   // ROLLBACKSITES2: verdict = scratch board + OutJob hashes back to their pre-probe values
+            var reloaded = false;
             try
             {
                 CloseDocument(client, outjobPath, "OUTJOB_CLOSE_FAILED");
                 File.WriteAllBytes(outjobPath, outjobBytesBefore);
                 CloseDocument(client, boardPath, "PCBDOC_CLOSE_FAILED");
                 File.Copy(backup, boardPath, true);
+                rollbackVerified &= Hash(boardPath) == boardBefore && Hash(outjobPath) == outjobBefore;
                 var restored = IClientHelper.OpenDocument(client, "PCB", boardPath);
                 if (restored is not null)
                 {
+                    reloaded = true;
                     ForegroundLease.ShowDocument(client, restored);
                     restored.Focus();
                 }
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Board export probe and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); }
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);
             throw new ApiException(422, "MA1_BOARD_EXPORT_PROBE_ROLLED_BACK", "Board export probe failed; scratch PcbDoc restored.", new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
+                rollback_verified = rollbackVerified,
+                reloaded,
                 error = error.Message,
                 error_type = error.GetType().FullName,
                 phase,

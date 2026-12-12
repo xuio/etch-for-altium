@@ -107,6 +107,14 @@ which always share one version number.
 
 ### Changed
 
+- `library.make_from_board` failures now answer `LIBRARY_MAKE_FROM_BOARD_ROLLED_BACK` (422) after restoring the
+  displaced library (hash-checked), instead of rethrowing the raw error. The rolled-back replies of
+  `library.model_transform.board_export_probe`, library transfer, `library.schema.apply` (migration and JSON) and
+  `library.release.publish` now carry `rollback_verified`; every census rolled-back reply carries `reloaded`
+  (`false` plus `reload_reason` where nothing is reopened, e.g. JSON files or release copies; `project.scaffold.apply`
+  reports `true` only when a loaded document was really reloaded). Fifteen rolled-back sites that leave a backup now
+  delete it after a verified rollback and name it (`backup_path`) when the rollback is not verified; success replies
+  keep their backup. `schematic.sheet_book.apply` keeps its own cleanup.
 - `harness.wiring.apply` failures now answer `HARNESS_WIRING_APPLY_ROLLED_BACK` (422) after restoring the WirDoc, with
   `rollback_verified`, `reloaded`, the failing `phase`, the original `code`/`details` and `backup_cleanup`/`backup_path`;
   the raw apply error is no longer rethrown and `HARNESS_WIRING_APPLY_FAILED` is gone. A verified rollback deletes its backup.
