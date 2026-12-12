@@ -30,9 +30,9 @@ def pad(ref, net, x, y, size=0.6, layer=TOP):
     return [ref, net, x, y, layer, size, size, 0, "rect"]
 
 
-def write(tmp_path, nets, pads, *, mask=None, name="c"):
+def write(tmp_path, nets, pads, *, mask=None, name="c", grid=10):
     copper = {"resources": [{"schema": "org.etch.pcb-copper-net", "version": 1, "address": copper_ir.address(n),
-                             "net": n, "grid_nm": 10, "members": m} for n, m in nets.items()]}
+                             "net": n, "grid_nm": grid, "members": m} for n, m in nets.items()]}
     ctx = {"units": "mm", "layers": {"columns": ["name", "kind"], "rows": [[TOP, "signal"], [BOT, "signal"]]},
            "pads": {"columns": ["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape"], "rows": pads},
            "rules": [{"rule": "Clearance", "gap": 0.15}], "mask": mask or {"via_expansion": 0.05, "sliver": 0.254}}
@@ -1266,3 +1266,63 @@ def test_unrouted_mst_ties_are_deterministic(tmp_path):
     a = _unrouted(run(tmp_path, nets, pads, top=50))
     b = _unrouted(run(tmp_path, nets, pads, top=50))
     assert a == b and [r["objects"] for r in a] == [["M1", "X1"], ["M1", "Y1"]]
+
+
+def _shorts(tmp_path, nets, pads, grid=10):
+    cp, xp = write(tmp_path, nets, pads, grid=grid)
+    return [r for r in copper_check.check_files([cp], [xp], top=50)["top"] if r["class"] == "ShortCircuit"]
+
+
+@pytest.mark.parametrize("layer, shorts", [(ML, 1), (TOP, 0)])
+def test_no_net_multilayer_pad_shorts_the_netted_pad_it_overlaps(tmp_path, layer, shorts):
+    """MIXGAPS1B (CALIB17B live, MixSig4L X3 NP pads over C10/C11/R6/U3): a no-net Multi-Layer pad shorts every
+    netted pad its copper overlaps (native "Pad on MultiLayer And Pad on TopLayer"); a no-net SMD pad does not."""
+    pads = CLEAN_PADS + [pad("C1.1", "A", 2.5, 1.0, size=0.3), pad("X3.NP", None, 2.5, 1.0, size=0.5, layer=layer)]
+    rows = _shorts(tmp_path, clean_nets(), pads)
+    assert len(rows) == shorts
+    if shorts:
+        assert sorted(rows[0]["objects"]) == ["C1.1", "X3.NP"] and rows[0]["nets"] == ["A"]
+
+
+@pytest.mark.parametrize("dy_nm, grid, short, limited", [(2, 1, False, False), (0, 1, True, False),
+                                                          (2, 10, True, True), (-50, 10, True, False)])
+def test_short_gap_in_whole_internal_units_and_grid_limited_rows(tmp_path, dy_nm, grid, short, limited):
+    """MIXGAPS1B (CALIB17B live LEDG_A/R6.2, main ruling): a short is a gap <= 0 whole internal units (2.54 nm): +2 nm
+    is no short on a 1 nm pull; on a coarser pull a gap under one pull step stays a short marked grid_limited."""
+    nets = clean_nets()
+    y = (200_000 + dy_nm) / MM
+    nets["B"] += [tr((1, y), (4, y))]
+    rows = _shorts(tmp_path, nets, CLEAN_PADS, grid=grid)
+    assert len(rows) == int(short)
+    if short:
+        assert rows[0].get("grid_limited", False) is limited and rows[0].get("grid_nm") == (grid if limited else None)
+
+
+def test_via_via_mask_sliver_is_one_multilayer_row_per_pair(tmp_path):
+    """MIXGAPS1B (CALIB17B live, MixSig4L X ETH_CS/LED_N): a via-via sliver is ONE native row (MultiLayer vs
+    MultiLayer), not one per mask side."""
+    nets = clean_nets()
+    nets["A"] += [via(2.5, 0)]
+    nets["B"] += [via(2.5, 0.9)]
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    res = copper_check.check([json.load(open(cp))], [json.load(open(xp))])
+    rows = [r for r in res["rows"] if r["class"] == "MinimumSolderMaskSliver"]
+    assert len(rows) == 1 and rows[0]["layer"] == "Multi-Layer" and rows[0]["measured_mm"] == pytest.approx(0.2)
+
+
+def test_track_end_touching_no_own_net_copper_is_a_net_antennae_row(tmp_path):
+    """MIXGAPS1B (CALIB17B live, MixSig4L X +3V3): a track starting on a via whose far end touches nothing of its net
+    is a NetAntennae row (the via is not: a track ends in it); tracks ending on pads give none."""
+    nets = clean_nets()
+    nets["A"] += [via(1, 1), tr((1, 1), (2, 1))]
+    ant, cov = _ant_rows(tmp_path, nets)
+    assert [(r["objects"], r["end"]) for r in ant] == [(["A:track#2"], "free")]
+    assert cov["tracks_flagged"] == 1 and cov["vias_flagged"] == 0 and "free end" in ant[0]["hint"]
+    assert _ant_rows(tmp_path, clean_nets())[0] == []
+
+
+def test_track_ending_just_outside_a_via_is_no_neck_row(tmp_path):
+    """MIXGAPS1B (CALIB17B live, MixSig4L X 7 rows, native 0): a track whose END cap overlaps a via (nearest point =
+    its end, e.g. 0.403 mm from a 0.6 mm via) is no Width neck; the same chord mid-track (VIAROWS1 V) still is."""
+    width, _, _ = _side_via(tmp_path, 0, _width_rule(tmp_path), extra=[tr((0, 0), (2.11, 0)), tr((2.5, 0), (5, 0))])
+    assert width == []
