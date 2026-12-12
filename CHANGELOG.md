@@ -106,6 +106,9 @@ which always share one version number.
   construction/maintenance/rules/import, BOM, Constraint Manager migration and rule write, SchLib) now delete the
   backup they made once the rollback is verified (`backup_cleanup.removed`); an unverified rollback keeps every
   backup and names it in `backup_path`.
+- The same backup cleanup now covers rolled-back title-block, sheet, PcbDoc initialization, board-shape and ActiveBOM
+  apply/create replies (each also reports `rollback_verified`), and a verified cleanup that leaves `.etch-backups`
+  empty removes the folder; a folder that still holds other backups stays.
 - `etch copper check`: pad-to-pad clearance between two components is judged by default (within one component it
   follows the Clearance rule's in-footprint flag); with plane layers in the context, a `--plane-net` via joins the
   plane only when its span covers a plane layer, else it can be a DanglingVia.

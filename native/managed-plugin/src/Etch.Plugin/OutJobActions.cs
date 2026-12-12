@@ -416,6 +416,7 @@ internal static class OutJobActions
         }
         catch (Exception error)
         {
+            var rollbackVerified = false;   // CLOSEAUDIT7: ROLLBACKVERIFY pattern
             try
             {
                 if (created is not null)
@@ -427,14 +428,19 @@ internal static class OutJobActions
                 File.Copy(backup, projectPath, true);
                 if (File.Exists(target))
                     File.Delete(target);
+                rollbackVerified = Etch.ProviderData.FileSha256.Matches(before, FileSha256(projectPath)) && !File.Exists(target);   // CLOSEAUDIT7
                 _ = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
                 {
                     project_path = projectPath
                 }, JsonOptions.Default));
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "ActiveBOM creation and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup, target }); }
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup); /* CLOSEAUDIT7 */
             throw new ApiException(422, "ACTIVEBOM_CREATE_ROLLED_BACK", "ActiveBOM creation failed; project and filesystem state restored.", new
             {
+                backup_cleanup = backupCleanup,
+                backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
+                rollback_verified = rollbackVerified,
                 phase,
                 error = error.ToString(),
                 code = (error as ApiException)?.Code,

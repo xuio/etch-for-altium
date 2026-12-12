@@ -132,9 +132,11 @@ internal static class ActiveBomActions
         }
         catch (Exception error)
         {
-            try { CloseDocument(client, bomPath); File.Copy(backup, bomPath, true); }
+            var rollbackVerified = false;   // CLOSEAUDIT7: restored BomDoc bytes = the planned (pre-apply) hash
+            try { CloseDocument(client, bomPath); File.Copy(backup, bomPath, true); rollbackVerified = Etch.ProviderData.FileSha256.Matches(planned.BomSha256, FileSha256(bomPath)); }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "ActiveBOM apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); }
-            throw new ApiException(422, "ACTIVEBOM_APPLY_ROLLED_BACK", "ActiveBOM apply failed; the BomDoc was restored.", new { phase, error = error.Message, exception = error.GetType().FullName, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup); /* CLOSEAUDIT7 */
+            throw new ApiException(422, "ACTIVEBOM_APPLY_ROLLED_BACK", "ActiveBOM apply failed; the BomDoc was restored.", new { backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup), rollback_verified = rollbackVerified, phase, error = error.Message, exception = error.GetType().FullName, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
         }
     }
 

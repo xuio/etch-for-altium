@@ -31,7 +31,28 @@ public static class RollbackBackupCleanup
             }
             catch (Exception error) { errors.Add(path + ": " + error.Message); }
         }
+        RemoveEmptyBackupFolders(paths);
         return new JsonObject { ["verified"] = true, ["removed"] = removed, ["cleanup_errors"] = errors };
+    }
+
+    /// <summary>CLOSEAUDIT7: after a verified cleanup, a <c>.etch-backups</c> folder that held one of the removed backups
+    /// and is now empty is removed too; a folder that still holds anything (other backups, other jobs) stays. Best effort:
+    /// a folder that cannot be removed stays and the reply shape is unchanged.</summary>
+    static void RemoveEmptyBackupFolders(IEnumerable<string> paths)
+    {
+        var folders = paths
+            .Select(path => Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path)))
+            .Where(folder => !string.IsNullOrEmpty(folder) && string.Equals(Path.GetFileName(folder), EtchSidecars.Backups, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var folder in folders)
+        {
+            try
+            {
+                if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder!).Any())
+                    Directory.Delete(folder!, recursive: false);
+            }
+            catch (Exception) { /* stays; not a cleanup error */ }
+        }
     }
 
     /// <summary>backup_path for the reply: null after a verified rollback (nothing kept), the path when one backup was
