@@ -830,6 +830,77 @@ Case("project_lookup_misnamed_project_field_named", () =>
     && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":false}").RootElement) is null
     && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{}").RootElement) is null);
 
+// --- project.documents.compare byte guard (RECOVER1: compile rewrote <stem>.PrjPcbStructure) ---
+(string Root, string[] Guarded, string Project) GuardFixture()
+{
+    var root = Fresh("guard");
+    var files = new[] { "Bench.PrjPcb", "TOP.SchDoc", "MCU.SchDoc", "Bench.PcbDoc" }.Select(name => Path.Combine(root, name)).ToArray();
+    foreach (var file in files) File.WriteAllText(file, "bytes of " + Path.GetFileName(file));
+    File.WriteAllText(Path.Combine(root, "Bench.PrjPcbStructure"), "structure v1");
+    return (root, files, files[0]);
+}
+Case("compare_guard_hashes_all_project_files", () =>
+{
+    var (root, guarded, project) = GuardFixture();
+    var guard = ProjectFileGuard.Capture(guarded.Take(2), [project]);
+    guard.Guard(guarded.Skip(2));
+    var names = guard.Files.Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
+    return names.SequenceEqual(new[] { "Bench.PcbDoc", "Bench.PrjPcb", "Bench.PrjPcbSettings", "Bench.PrjPcbStructure", "Bench.PrjPcbVariants", "MCU.SchDoc", "TOP.SchDoc" })
+        && guard.Settle() is { Clean: true, Restored.Length: 0, Removed.Length: 0 };
+});
+Case("compare_guard_restores_rewritten_structure", () =>
+{
+    var (root, guarded, project) = GuardFixture();
+    var structure = Path.Combine(root, "Bench.PrjPcbStructure");
+    var guard = ProjectFileGuard.Capture(guarded, [project]);
+    File.WriteAllText(structure, "structure rewritten by compile");
+    var outcome = guard.Settle();
+    return outcome.Clean && outcome.Restored.SequenceEqual(new[] { structure }) && File.ReadAllText(structure) == "structure v1";
+});
+Case("compare_guard_removes_created_side_file", () =>
+{
+    var (root, guarded, project) = GuardFixture();
+    var variants = Path.Combine(root, "Bench.PrjPcbVariants");
+    var guard = ProjectFileGuard.Capture(guarded, [project]);
+    File.WriteAllText(variants, "new");
+    var outcome = guard.Settle();
+    return outcome.Clean && outcome.Removed.SequenceEqual(new[] { variants }) && !File.Exists(variants);
+});
+Case("compare_guard_other_changed_file_fails", () =>
+{
+    var (root, guarded, project) = GuardFixture();
+    var guard = ProjectFileGuard.Capture(guarded.Take(2), [project]);
+    guard.Guard(guarded.Skip(2));
+    File.WriteAllText(guarded[2], "MCU changed");
+    File.Delete(guarded[3]);
+    var outcome = guard.Settle();
+    return !outcome.Clean && outcome.Changed.Order(StringComparer.Ordinal).SequenceEqual(new[] { guarded[3], guarded[2] }.Order(StringComparer.Ordinal));
+});
+Case("compare_guard_two_projects_sidecars_by_stem", () =>
+{
+    var a = GuardFixture(); var b = GuardFixture();
+    var guard = ProjectFileGuard.Capture(a.Guarded.Concat(b.Guarded), [a.Project, b.Project]);
+    File.WriteAllText(Path.Combine(b.Root, "Bench.PrjPcbStructure"), "B rewritten");
+    var outcome = guard.Settle();
+    return outcome.Clean && outcome.Restored.Length == 1 && outcome.Restored[0].StartsWith(b.Root, StringComparison.Ordinal)
+        && File.ReadAllText(Path.Combine(a.Root, "Bench.PrjPcbStructure")) == "structure v1";
+});
+
+Case("compare_closes_only_projects_it_opened", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "etch-opened-" + Guid.NewGuid().ToString("N"));
+    var a = Path.Combine(root, "A", "Bench.PrjPcb"); var b = Path.Combine(root, "B", "Bench.PrjPcb");
+    var none = ProjectFileGuard.OpenedByAction([a, b], []);
+    var one = ProjectFileGuard.OpenedByAction([a, b], [a.ToUpperInvariant(), Path.Combine(root, "Other.PrjPcb")]);
+    var both = ProjectFileGuard.OpenedByAction([a, b], [b, a]);
+    return none.SequenceEqual([a, b]) && one.SequenceEqual([b]) && both.Length == 0;
+});
+Case("compare_opened_by_action_distinct_same_project", () =>
+{
+    var a = Path.Combine(Path.GetTempPath(), "etch-same", "Bench.PrjPcb");
+    var opened = ProjectFileGuard.OpenedByAction([a, a.ToLowerInvariant()], ["", "  "]);
+    return opened.Length == 1 && opened[0] == Path.GetFullPath(a);
+});
 // ROUTEW1G (review routew1 MEDIUM-3): one native per removed member; duplicates and kept overlaps survive.
 JsonElement RmTrack(long a, long b) => JsonDocument.Parse($"{{\"kind\":\"track\",\"layer\":\"Top Layer\",\"start_nm\":[{a},0],\"end_nm\":[{b},0],\"width_nm\":250000}}").RootElement;
 System.Text.Json.Nodes.JsonObject RmNative(long a, long b) => System.Text.Json.Nodes.JsonNode.Parse($"{{\"kind\":\"track\",\"layer\":\"Top Layer\",\"start_nm\":[{a},0],\"end_nm\":[{b},0],\"width_nm\":250000}}")!.AsObject();

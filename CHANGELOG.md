@@ -110,6 +110,23 @@ which always share one version number.
 
 ### Fixed
 - `etch board place`: the CLI error code of a refused placement is the registered code its message starts with (`BOARD_PLACE_OFF_BOARD`, `BOARD_PLACE_OUT_OF_RANGE`, `PCBDOC_READ_ONLY`, `POUR_MOVED_UNKNOWN`), not `VALUEERROR`.
+- `pcb.query` (RECOVER1): AD26's modal "Error" box (TMessageForm, TXPBitBtn "OK") is now answered through UI Automation
+  Invoke; BM_CLICK left it open (ACTION_DIALOG_REMAINED_OPEN) instead of the structured `PCB_QUERY_ALTIUM_ERROR` reply.
+- `project.documents.compare` (RECOVER1): the read-only compare no longer leaves changed files or a blocking prompt.
+  Compile rewrote `<stem>.PrjPcbStructure`: project side files (.PrjPcbStructure/.PrjPcbVariants/.PrjPcbSettings) are
+  snapshotted and restored (or removed if created) and listed in `restored_project_files`; every logical document of both
+  projects is hash-guarded and any other changed file fails with `COMPARE_MUTATED_FILE`. Projects the action loaded itself
+  are closed unsaved inside the action (`closed_projects`, `resource_actuals.document_paths`); projects open before the
+  call are never closed or saved; a failed close ends with `COMPARE_PROJECT_CLOSE_FAILED`. `DoCompare` can raise Altium's
+  Yes/No "Confirm" box even with no modified document: any Yes/No "Confirm" of the audited structure (`60f9e9ff`) raised
+  inside `DoCompare` is answered No (never Yes), and the call succeeds only if every answered box had the audited content
+  fingerprint (`9c89d78d`). Any other dialog is answered No or closed with WM_CLOSE and fails the call with
+  `COMPARE_UNEXPECTED_DIALOG` (class, title, fingerprint, action taken; the displayed text is not captured); a failed
+  dialog policy fails it with `COMPARE_DIALOG_POLICY_FAILED`. Both errors still report the file check, restores and
+  closes. The dialog policy lives as long as the compare (no fixed 10 min); if its observer dies, new modal windows are
+  closed with WM_CLOSE (nothing pressed) and the job fails with `COMPARE_DIALOG_POLICY_FAILED`, listing each closed
+  window (class, title, fingerprint), never success after such a close. A compare on a real project can take minutes (4 min 21 s
+  live): wait on the job, not on a short client timeout.
 - `etch board place` reads the board outline from the collection a pull writes it to (`board-geometrys`); it read
   `resources`, so on a real pull the off-board check never ran and a move 1 m off the board was applied. Without a
   readable outline the reply now carries the warning `BOARD_OUTLINE_UNAVAILABLE` (off-board check skipped).
