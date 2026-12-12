@@ -185,6 +185,26 @@ def test_pour_write1d_owned_unchanged_pour_is_no_change(twin: Twin):
     assert summary["adopted"] == [] and summary["status"] == "no-change"
 
 
+def test_poursum1_native_grid_read_back_is_no_change_and_a_real_move_is_an_update(twin: Twin):
+    """POURSUM1: bind_pours compares *_nm lengths on the native grid like the planner (design_plan._same_native_length);
+    a sub-unit read-back difference is unchanged and keeps the observed values, a real outline change stays an update."""
+    from etch_for_altium import project_state
+    doc = _doc()
+    rows = _no_stamp(doc)
+    for row in rows:
+        row["boundary"] = project_state._snap_native_lengths(row["boundary"], False)
+        assert row["boundary"] != doc["polygons"][0]["spec"]["boundary"]
+    observed = _pull(twin, rows)
+    pulled = twin.collections(observed)
+    address = _pulled_address(twin, observed, "GND_BOTTOM")
+    out, summary = bind_pours(pulled, doc, owned={address})
+    assert summary["updated"] == [] and summary["status"] == "no-change"
+    kept = next(r for r in out["polygons"] if r["address"] == address)
+    assert kept["spec"] == next(r for r in pulled["polygons"] if r["address"] == address)["spec"]
+    _, moved = bind_pours(pulled, _doc(margin=2 * MM), owned={address})
+    assert moved["updated"] == [address]
+
+
 def test_pour_write1d_a_hand_pour_not_in_source_is_never_adopted(twin: Twin):
     observed = _pull(twin, _no_stamp(_doc()) + [_hand("HAND", "hand")])
     collections = twin.collections(observed)

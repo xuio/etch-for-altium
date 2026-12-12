@@ -294,6 +294,32 @@ def test_board_place_pours_create_then_second_run_is_a_no_op(tmp_path):
     assert [c[0] for c in host.calls] == ["pull", "owned"] and second["plan"] is None
 
 
+def test_poursum1_a_pour_read_back_on_the_native_grid_is_not_counted_as_updated(tmp_path):
+    """POURSUM1 (POURCONV7 flag 3): the second run of an applied pour whose outline reads back on the 2.54 nm native
+    grid (declared 1000000 nm -> 1000001 nm) plans 0 operations, so the summary counts 0 pours updated."""
+    from etch_for_altium import project_state
+    from etch_for_altium.design.pours import POUR_DEFAULTS, pours_document
+    data = bundle()
+    data["nets"] = [resource("pcb/net/gnd", "net", {"net_name": "GND"})]
+    data["layers"] = [resource("pcb/layer-stack/main", "layer-stack", {"layers": [
+        {"layer_id": 1, "name": "Top Layer", "role": "signal"}, {"layer_id": 32, "name": "Bottom Layer", "role": "signal"}]})]
+    pours = tmp_path / "Bench.pours.json"
+    pours.write_text(json.dumps(pours_document({"board": "Bench", "pours": [
+        {"name": "GND_BOTTOM", "net": "GND", "layer": "Bottom Layer", "order": 1,
+         "boundary_nm": [[0, 0], [MM, 0], [MM, MM]], "pour_settings": dict(POUR_DEFAULTS)}]})))
+    host = Host(data)
+    etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours)
+    for row in host.data["polygons"]:
+        if row["resource_type"] == "polygon":
+            snapped = project_state._snap_native_lengths(row["spec"]["boundary"], False)
+            assert snapped != row["spec"]["boundary"]  # the read-back really differs from the declared outline
+            row["spec"]["boundary"] = snapped
+    host.calls.clear()
+    second = etch_board_place.place(host, "C:\\E\\B.PcbDoc", pours=pours, dry_run=True)
+    assert second["pours"]["update"] == [] and second["plan"] is None
+    assert etch_board_place.format_place(second) == ["placement, rooms and pours already match"]
+
+
 def test_board_place_needs_a_file(tmp_path):
     with pytest.raises(ValueError, match="--placement"):
         etch_board_place.place(Host(bundle()), "C:\\E\\B.PcbDoc")
