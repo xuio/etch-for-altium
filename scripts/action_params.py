@@ -634,7 +634,10 @@ def _type(fn: str, source: "Source | None" = None) -> str | None:
 
 #: Helpers whose codes always reach the caller (a project/document is resolved through them), attributed even
 #: when they live in another class: ``Type.Method`` names.
-ERROR_HELPERS = ("WorkspaceActions.ResolveProject", "PcbEcoStateActions.RefuseBoardLevelAnnotation")
+#: ``QueryActions.PcbAttempt``: pcb.query's whole body, run once and again after a stale-board project reopen
+#: (QFAULT3); it is handed request locals, not a rebuilt element, so the SerializeToElement rule does not reach it.
+ERROR_HELPERS = ("WorkspaceActions.ResolveProject", "PcbEcoStateActions.RefuseBoardLevelAnnotation",
+                 "QueryActions.PcbAttempt")
 #: Shared precondition helpers (``Type.Method``, also in :data:`ERROR_HELPERS`): their codes always form a
 #: "common errors" group named for the helper, referenced by every action that calls it, whatever the user count.
 COMMON_HELPERS = ("DesignPcbStateActions.RequireWritablePcbDoc",)

@@ -13,7 +13,7 @@ def _section(start: str, end: str) -> str:
 
 def test_shows_without_hiding_through_the_foreground_lease_helper():
     calls = re.findall(r"OpenShownDocument\([^;]*;", SOURCE)
-    assert calls == ['OpenShownDocument(client, library?.ToUpperInvariant() ?? (isPcb ? "PCB" : "SCH"), path, hideOthers: false);']
+    assert calls == ['OpenShownDocument(client, library?.ToUpperInvariant() ?? (wiring ? ShowTargetKinds.WiringNativeKind : isPcb ? "PCB" : "SCH"), path, hideOthers: false);']
     assert "WorkspaceActions.RequireCurrentView(client, path);" in SOURCE
     assert "AutomationModule.LeaseDocumentPaths([path]);" in SOURCE
     # Never a direct show (that bypasses ForegroundLease), never synthesized input or focus stealing.

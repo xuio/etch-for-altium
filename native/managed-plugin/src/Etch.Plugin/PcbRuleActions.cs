@@ -164,6 +164,8 @@ internal static class PcbRuleActions
             {
                 status = "noop",
                 path,
+                recovered = focus?.Recovered ?? false,
+                recovery = focus?.Recovery?.Kind,
                 input_sha256 = input,
                 output_sha256 = input,
                 applied = names.Select(name => new { name, kind = RequiredString(specs[Array.IndexOf(names, name)], "kind"), mode = "noop" }).ToArray(),
@@ -304,6 +306,8 @@ internal static class PcbRuleActions
             {
                 status = "applied",
                 path,
+                recovered = focus?.Recovered ?? false,
+                recovery = focus?.Recovery?.Kind,
                 backup,
                 input_sha256 = input,
                 output_sha256 = Hash(path),
