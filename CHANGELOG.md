@@ -28,6 +28,10 @@ which always share one version number.
   the pour edge on an arc's centre side as tangent edges whose vertices stand out); the allowance is the pour's own
   `arc_approximation_nm` when the context lists it, else 12.7 um (Altium's default), named per row in
   `arc_approx_nm` / `arc_approx_source` (POURSTALE1C/1D).
+- `pcb.routing.context` 1.1.0: exact integer IU columns (`iu_nm`; pad `x_iu`/`y_iu`/`size_x_iu`/`size_y_iu`/`hole_iu`/
+  `hole_width_iu`/`corner_radius_iu`/`layers_iu`, obstacle `l_iu`..`t_iu`, pour `points_iu`) next to the unchanged 4-decimal
+  mm columns. `etch copper check`, `copper digest` and `copper preview` read them first and report `pad_resolution_nm`
+  (2.54 exact, 100 for a 1.0.0 context), so a 1 IU pad gap is no longer rounded away (PADNM1B).
 - `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
   cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
   with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or
