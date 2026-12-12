@@ -140,8 +140,8 @@ def _ctx_reply(rows: int, total: int) -> dict:
     return {"status": "succeeded", "result": {"obstacles": {"columns": ["kind"], "rows": [["via"]] * rows, "total": total}}}
 
 
-def test_routing_context_is_read_complete_by_default() -> None:
-    """PLANEAUTO1 (CALIB3 Flag 1): no limit asked -> a cut pcb.routing.context reply (400 of 821) is read once more
+def test_complete_rereads_a_cut_routing_context_once() -> None:
+    """PLANEAUTO1 (CALIB3 Flag 1), used only by the copper check's own read (PLANEAUTO1B): no limit asked -> a cut pcb.routing.context reply (400 of 821) is read once more
     with limit = total; an explicit limit is kept as asked (still cut, still says so)."""
     calls = []
 
@@ -159,3 +159,21 @@ def test_routing_context_is_read_complete_by_default() -> None:
     params, spec = etch_paging.to_native("pcb.query", {"expr": "IsVia"})
     assert "completed" not in etch_paging.complete(_ctx_reply(400, 821), spec, params, call)["result"]["paging"]
     assert len(calls) == 1
+
+
+def test_generic_call_stays_paged_and_only_the_copper_check_read_is_complete(monkeypatch) -> None:
+    """PLANEAUTO1B (Flag 3 ruling, H248 token focus): `etch call` / MCP etch_exec keep the paged routing context
+    (400 of 821, truncated, one call); etch_ops.read_complete (the copper check's own read) gets 821 of 821."""
+    calls = []
+
+    def fake(bridge, settings, action, params, **_):
+        calls.append(dict(params))
+        return _ctx_reply(params.get("max_rows") or 400, 821)
+    monkeypatch.setattr(etch_ops, "_call_job_file_result", fake)
+    job = etch_ops.call_job_file_result(None, None, "pcb.routing.context", {"path": "b.PcbDoc"})
+    assert len(calls) == 1 and job["result"]["paging"]["truncated"] is True
+    assert len(job["result"]["obstacles"]["rows"]) == 400
+    calls.clear()
+    full = etch_ops.read_complete(None, None, "pcb.routing.context", {"path": "b.PcbDoc"})
+    assert calls[-1]["max_rows"] == 821 and len(calls) == 2
+    assert len(full["result"]["obstacles"]["rows"]) == 821 and full["result"]["paging"]["completed"] == [400, 821]

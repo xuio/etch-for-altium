@@ -223,6 +223,7 @@ REVERSE_BASELINE: dict[str, dict[str, str]] = {
     'etch_board': {'overwrite_host': _VERB_ROUTE, 'fault_after': _TEST_ONLY},  # POURCONV1: board place --fault-after
     'etch_state': {'discard': _SPELLING, 'status': _SPELLING},  # STATERESTORE2: MCP mode=status|discard
     'etch_clean': {'older_than': _VERB_ROUTE},
+    'etch_copper_check': {'board': 'PLANEAUTO1B: CLI host read of the complete routing context; the MCP twin stays offline (files only)'},
     'etch_code': {'info': 'in-script etch_api.session.info() (a CLI session outlives the process, so it is also a flag)',
                   'reset': 'in-script etch_api.session.reset() (CLI: also forgets a session without running a script)'},
     'etch_convergence_apply': {'fault_before_member': _TEST_ONLY},

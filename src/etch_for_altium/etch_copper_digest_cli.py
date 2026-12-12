@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from typing import Any
 import sys
 
 from . import copper_digest
@@ -150,13 +151,20 @@ def whatif_main(args: argparse.Namespace) -> int:
     return 0
 
 
-def check_main(args: argparse.Namespace) -> int:
-    """`etch copper check`: exit 0 clean, 1 blocking rows, 2 refused input (twin: etch_copper_check)."""
+def check_main(args: argparse.Namespace, bridge_factory: Any = None) -> int:
+    """`etch copper check`: exit 0 clean, 1 blocking rows, 2 refused input (twin: etch_copper_check). ``--board``:
+    the routing context is read from the host here, complete (etch_ops.read_complete, PLANEAUTO1B)."""
     import json
     from . import copper_check
     from .etch_lengths import LengthError
     try:
-        value = copper_check.check_files(args.copper, args.context, top=args.top, out=args.out,
+        hosted = []
+        if getattr(args, "board", None):
+            from . import etch_daily, etch_ops
+            job = etch_ops.read_complete(bridge_factory(), etch_daily.load_settings(), "pcb.routing.context",
+                                         {"path": args.board})
+            hosted = [(args.board, {"action": "pcb.routing.context", **job} if isinstance(job, dict) else job)]
+        value = copper_check.check_files(args.copper, args.context, top=args.top, out=args.out, host_contexts=hosted,
                                          **{k: getattr(args, k) for k in CHECK_OPTIONS})
     except (copper_check.CopperCheckError, LengthError) as exc:
         ux.emit_error({"error": {"code": exc.code, "message": str(exc)}})

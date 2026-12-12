@@ -300,6 +300,18 @@ keep the context value or the assumed default 0.1016 mm. An object that a higher
 context row (`tent_top`/`tent_bottom`) stays tented whatever the rule says. `coverage.mask_expansion` (`source`
 `rule`/`mixed`/`fallback`; counts `objects_rule`, `objects_flag`, `objects_fallback`) and the summary say which, each
 kind labelled `flag`, `context` or `assumed default`.
+Plane nets: without `--plane-net` the check takes them from the context: a plane layer's `net` (the `layers`
+table) and the `pours` table (poured polygon copper per net and layer; the net is the owning polygon's). A derived
+plane net joins only drilled objects whose span covers one of its plane layers, or that sit on a layer of its pours.
+`--plane-net NET` (repeatable) overrides the derived set. The reply lists `plane_nets` (`{net: source}`, e.g.
+`plane layer GND1, pour Bottom Layer` or `--plane-net`). A context from before the `net` column/`pours` table
+derives none.
+
+Complete context: `etch copper check ... --board PCBDOC` reads `pcb.routing.context` from the host itself; a
+paged reply cut at the default limit is read once more with its reported total (at most 20000 rows) and listed
+under `inputs.context` as `host:PCBDOC`. A context saved with `etch call` stays paged (the default 400 rows) and a
+cut one is still refused (`coverage.truncated`, `ok` false).
+
 Plane connection: with `--rules` each via and through-hole pad of a `--plane-net` net takes its highest-priority
 `PlaneConnect` rule (scope subset; `InRegion` tested at the object's centre): `Direct`/`Relief` join the plane,
 `NoConnect` does not (UnRoutedNet then needs copper). Relief values are reported, not judged:

@@ -2971,6 +2971,16 @@ def _local_result_path(settings: etch_daily.EtchSettings, native: str) -> Path:
     return Path(settings.state_dir) / "results" / ntpath.basename(ntpath.dirname(native)) / ntpath.basename(native)
 
 
+def read_complete(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None) -> dict:
+    """PLANEAUTO1B: the copper check's own read of a COMPLETE_BY_DEFAULT action (etch_paging.complete: a cut reply
+    is read once more with limit = its total, up to COMPLETE_MAX rows). Generic `etch call` / MCP etch_exec replies
+    stay paged (:func:`call_job_file_result`)."""
+    from . import etch_paging
+    params, paging = etch_paging.to_native(action, params)
+    return etch_paging.complete(_call_job_file_result(bridge, settings, action, params, inline=False), paging, params,
+                                lambda again: _call_job_file_result(bridge, settings, action, again, inline=False))
+
+
 def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
                          *, idempotency_key: str | None = None, inline: bool = False,
                          warnings: list[dict] | None = None) -> dict:
@@ -2986,9 +2996,8 @@ def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSetting
         if schematic_ir.enabled():          # SCHIR: IR plan route (ETCH_SCHEMATIC_IR=1), opt-in until live-proven
             return {"action": action, "state": "succeeded", "route": "ir",
                     "result": schematic_ir.routed_apply(bridge, params or {}, settings.state_dir, action=action)}
-    job = etch_paging.complete(_call_job_file_result(bridge, settings, action, params, idempotency_key=idempotency_key,
-                                                     inline=inline), paging, params,
-                               lambda again: _call_job_file_result(bridge, settings, action, again, inline=inline))
+    job = etch_paging.annotate(_call_job_file_result(bridge, settings, action, params, idempotency_key=idempotency_key,
+                                                     inline=inline), paging)
     first = [item for item in [etch_mcp_catalog.deprecation_warning(action), *(warnings or [])] if item]
     if first and isinstance(job, dict):
         job = {**job, "warnings": [*first, *[item for item in job.get("warnings") or [] if item not in first]]}

@@ -163,8 +163,9 @@ def next_calls(spec: dict[str, Any], result: dict[str, Any], total: int) -> list
     return [{**{k: v for k, v in params.items() if k not in ("limit", native_limit)}, "limit": total}]
 
 
-#: PLANEAUTO1: reads whose default limit must not cut the reply (an offline copper check refuses a cut context): with no
+#: PLANEAUTO1B: reads the copper check makes itself (etch_ops.read_complete, `etch copper check --board`): with no
 #: limit asked, a truncated reply is read once more with limit = its reported total (up to COMPLETE_MAX rows).
+#: Generic `etch call` / MCP etch_exec replies stay paged (annotate only).
 COMPLETE_BY_DEFAULT = frozenset({"pcb.routing.context"})
 COMPLETE_MAX = 20000
 

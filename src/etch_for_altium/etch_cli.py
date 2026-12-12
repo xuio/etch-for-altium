@@ -1690,6 +1690,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     check_p.add_argument("copper", nargs="+", metavar="COPPER_JSON", help=cu_help + " or a copper IR bundle")
     check_p.add_argument("--context", action="append", default=[], metavar="JSON",
                          help="Routing context and/or via-sites reply (pads, layers, rules, mask); repeatable")
+    check_p.add_argument("--board", metavar="PCBDOC",
+                         help="Also read the routing context of this host PcbDoc, complete (not paged; max 20000 rows)")
     for flag, what in (("--clearance", "Clearance for every pair (default: per-net context rules, else 0.254mm)"),
                        ("--hole-gap", "Minimum hole-to-hole gap (default 0.254mm)"),
                        ("--mask-sliver", "Minimum solder mask sliver (default: context, else 0.254mm)"),
@@ -2802,7 +2804,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return _view(args)
         if args.command == "copper check":
             from . import etch_copper_digest_cli
-            return etch_copper_digest_cli.check_main(args)
+            return etch_copper_digest_cli.check_main(args, lambda: _bridge(args))
         if args.command == "copper feasibility":
             from . import etch_copper_digest_cli
             return etch_copper_digest_cli.feasibility_main(args)

@@ -1135,8 +1135,9 @@ def parse_options(options: dict[str, Any]) -> dict[str, Any]:
 
 
 def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int = 5, out: str | None = None,
-                **options: Any) -> dict[str, Any]:
-    """One route for `etch copper check` and etch_copper_check."""
+                host_contexts: Iterable[tuple[str, Any]] = (), **options: Any) -> dict[str, Any]:
+    """One route for `etch copper check` and etch_copper_check. ``host_contexts``: (board, reply) pairs the CLI read
+    itself (`--board`, etch_ops.read_complete: complete, never cut below COMPLETE_MAX rows); listed as ``host:<board>``."""
     copper = [copper] if isinstance(copper, str) else list(copper or [])
     context = [context] if isinstance(context, str) else list(context or [])
     if not copper:
@@ -1152,6 +1153,10 @@ def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int 
     loaded = [_load(p, "copper") for p in copper]; ctx = [_load(p, "context") for p in context]
     sources = {"copper": [{"path": p, "sha256": h} for p, (_, h) in zip(copper, loaded)],
                "context": [{"path": p, "sha256": h} for p, (_, h) in zip(context, ctx)]}
+    for board, reply in host_contexts:
+        raw = json.dumps(reply, sort_keys=True).encode("utf-8")
+        ctx.append((reply, hashlib.sha256(raw).hexdigest()))
+        sources["context"].append({"path": f"host:{board}", "sha256": ctx[-1][1]})
     rule_set = None
     if rules_path:
         if not Path(rules_path).is_file():

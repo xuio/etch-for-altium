@@ -121,10 +121,14 @@ internal static partial class PcbRoutingPathActions
             // net = the plane layer's net (null on signal layers); pours = poured polygon copper per (net, layer), pieces =
             // its InPolygon primitives: an offline check derives plane nets from both (PLANEAUTO1, no --plane-net needed).
             result["layers"] = Table(["name", "kind", "layer_id", "net"], layers.Select(l => new object?[] { l.Name, l.Plane ? "plane" : "signal", l.V6, l.Net }));
-            var poured = objects.Where(p => p.GetState_InPolygon() && RoomActions.LayerKind(p) == "copper" && !OnPlane(p))
-                .Select(p => (Net: CopperNet(p), Layer: RoomActions.LayerName(board, p))).Where(t => t.Net is not null && t.Layer is not null)
+            // PLANEAUTO1B: the net comes from the owning POLYGON (its region pieces read back with a null net); the polygon
+            // record itself also counts, so a pour is listed even when no piece is walked (pieces = InPolygon primitives).
+            var polyId = (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject");
+            var poured = objects.Where(p => (p.GetState_InPolygon() || p.Internal_GetState_ObjectID() == polyId) && RoomActions.LayerKind(p) == "copper" && !OnPlane(p))
+                .Select(p => (Net: PourNet(p, polyId), Layer: RoomActions.LayerName(board, p), Piece: p.GetState_InPolygon() ? 1 : 0))
+                .Where(t => t.Net is not null && t.Layer is not null)
                 .GroupBy(t => (Net: t.Net!, Layer: t.Layer!)).OrderBy(g => g.Key.Net, StringComparer.Ordinal).ThenBy(g => g.Key.Layer, StringComparer.Ordinal)
-                .Select(g => new object?[] { g.Key.Net, g.Key.Layer, g.Count() }).ToArray();
+                .Select(g => new object?[] { g.Key.Net, g.Key.Layer, g.Sum(t => t.Piece) }).ToArray();
             result["pours"] = Table(["net", "layer", "pieces"], poured);
         }
         if (include.Contains("connections"))
@@ -563,6 +567,17 @@ internal static partial class PcbRoutingPathActions
     /// <summary>Net of a copper primitive. Poured polygon children (InPolygon tracks, arcs, regions) carry no net of their own
     /// (live: Bluetooth_Sentinel GND pour tracks read net null while the query InNet('GND') matches them): their net is the
     /// parent polygon's.</summary>
+    /// <summary>PLANEAUTO1B: a pour's net = the owning polygon's net (a polygon record: its own); the piece's net only
+    /// when the owner cannot be read.</summary>
+    static string? PourNet(PCB.IPCB_Primitive p, int polyId)
+    {
+        if (p.Internal_GetState_ObjectID() == polyId)
+            return RoomActions.NetName(p);
+        try { if (PCB.IPCB_PrimitiveHelper.GetState_Polygon(p) is { } polygon && RoomActions.NetName(polygon) is { } net) return net; }
+        catch (COMException) { }
+        return RoomActions.NetName(p);
+    }
+
     static string? CopperNet(PCB.IPCB_Primitive p)
     {
         var net = RoomActions.NetName(p);

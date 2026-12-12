@@ -6,6 +6,12 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch copper check` derives plane nets from the board: `pcb.routing.context` `layers` gains a `net` column (the
+  plane layer's net) and a `pours` table (`net`, `layer`, `pieces`; the net of the owning polygon, so region pieces
+  read back without a net still count). Without `--plane-net` (now an override) these nets join drilled objects;
+  the reply names them under `plane_nets` with their source. `--board PCBDOC` reads the routing context from the
+  host complete (a cut reply is read once more with the reported total, max 20000 rows); `etch call` and MCP
+  `etch_exec` replies stay paged.
 - Test-only `fault_after: "save"` rollback canary on `schematic.document.set-sheet`, `schematic.pin_swap_groups.apply`,
   `pcb.impedance.apply`, `pcb.connectivity.apply` (and `pcb.component_links.apply`, same handler) and `outjob.apply`:
   the apply fails right after its save, so the job's rollback (restore, reload, `rollback_verified`) can be proven live.

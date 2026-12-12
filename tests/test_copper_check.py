@@ -839,3 +839,55 @@ def test_full_821_row_context_is_clean_and_a_cut_one_is_refused(tmp_path):
     _ctx_extra(xp, obstacles={"columns": cols, "rows": rows[:400], "total": 821})
     cut = copper_check.check_files([cp], [xp], top=5)
     assert cut["ok"] is False and list(cut["coverage"]["truncated"].values()) == [[400, 821]]
+
+
+def test_c1_shaped_planes_and_polygon_pour_need_no_plane_net(tmp_path):
+    """CALIB4 data (C1/C2/C4): planes GND1 and GND2 both GND, polygon GND_BOTTOM (net GND) on Bottom with 29 region
+    pieces. The pours row carries the polygon's net, so GND vias join without --plane-net."""
+    nets = {"GND": [via(5, 5), via(9, 9), via(29, 14)]}
+    cp, xp = write(tmp_path, nets, [])
+    _ctx_extra(xp, layers={"columns": ["name", "kind", "layer_id", "net"],
+                           "rows": [[TOP, "signal", 1, None], ["GND1", "plane", 39, "GND"], ["GND2", "plane", 40, "GND"],
+                                    [BOT, "signal", 32, None]]},
+               pours={"columns": ["net", "layer", "pieces"], "rows": [["GND", BOT, 29]]})
+    v = copper_check.check_files([cp], [xp], top=50)
+    assert "UnRoutedNet" not in v["counts"] and "DanglingVia" not in v["counts"]
+    assert v["plane_nets"] == {"GND": f"plane layer GND1, plane layer GND2, pour {BOT}"}
+
+
+def test_pours_take_the_net_of_the_owning_polygon_not_of_its_region_pieces():
+    """CALIB4: pcb.query reads the polygon's REGION pieces with a null net; only the POLYGON record carries GND. The
+    pours table must name the owner's net (PourNet: polygon record -> its net; piece -> GetState_Polygon owner's net
+    first) and count the polygon record itself, so a pour of null-net regions is never dropped."""
+    import re
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbRoutingPathActions.cs").read_text()
+    body = re.search(r"static string\? PourNet\(PCB\.IPCB_Primitive p, int polyId\)\n    \{\n(.*?)\n    \}\n", src, re.S).group(1)
+    owner = body.index("GetState_Polygon(p)")
+    assert body.index("== polyId") < owner < body.rindex("return RoomActions.NetName(p);")
+    pours = src[src.index("var poured = "):src.index('result["pours"]')]
+    assert "PourNet(p, polyId)" in pours and "CopperNet(" not in pours and "== polyId" in pours
+    assert "g.Sum(t => t.Piece)" in pours
+
+
+def test_board_context_is_read_complete_and_a_cut_one_is_still_refused(tmp_path, monkeypatch):
+    """PLANEAUTO1B: `etch copper check --board B` reads the routing context itself (etch_ops.read_complete) and lists
+    it as host:B; a reply still cut (over COMPLETE_MAX) is refused like a cut file (ok False, coverage.truncated)."""
+    import argparse
+    from etch_for_altium import etch_copper_digest_cli, etch_daily, etch_ops
+    cp, xp = write(tmp_path, {"GND": [via(5, 5)]}, [])
+    seen = []
+
+    def fake(bridge, settings, action, params):
+        seen.append((action, params))
+        return {"status": "succeeded", "result": {"layers": {"columns": ["name", "kind", "layer_id", "net"], "rows": [
+            [TOP, "signal", 1, None], [BOT, "signal", 32, None]]}, "obstacles": {"columns": ["kind"], "rows": [],
+            "total": 30000}, "paging": {"truncated": True, "returned": 20000, "total": 30000}}}
+    monkeypatch.setattr(etch_ops, "read_complete", fake)
+    monkeypatch.setattr(etch_daily, "load_settings", lambda: None)
+    args = argparse.Namespace(copper=[cp], context=[], top=5, out=None, board="b.PcbDoc",
+                              **{k: None for k in etch_copper_digest_cli.CHECK_OPTIONS})
+    rc = etch_copper_digest_cli.check_main(args, lambda: object())
+    assert rc == 1 and seen == [("pcb.routing.context", {"path": "b.PcbDoc"})]
+    v = copper_check.check_files([cp], host_contexts=[("b.PcbDoc", {"action": "pcb.routing.context", **fake(None, None, "", {})})])
+    assert v["ok"] is False and v["coverage"]["truncated"] and v["inputs"]["context"][0]["path"] == "host:b.PcbDoc"
