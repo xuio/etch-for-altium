@@ -121,11 +121,16 @@ internal static class ReloadableWorkerHost
             catch (Exception) { }
             try { worker.Invoke("AttachRollback", (object?)Etch.ProviderData.RestartRollbackCore.Current); }
             catch (Exception) { }
+            // DIRTYFIX6C: the job id the worker's pending-release ledger records (the session runs on this thread).
+            try { worker.Invoke("AttachJobId", (object?)DocumentLifecycleSession.CurrentJobId); }
+            catch (Exception) { }
             return Decode(worker.Invoke("Execute", client, dispatcher, (Action<string[]>)DocumentLifecycleSession.LeaseDocumentPaths, (Action<string[]>)DocumentLifecycleSession.RetainNativeDependencyPaths, action, parameters.GetRawText()), action);
         }
         finally
         {
             try { worker.Invoke("AttachProgress", (object?)null); }
+            catch (Exception) { }
+            try { worker.Invoke("AttachJobId", (object?)null); }
             catch (Exception) { }
             try { worker.Invoke("AttachRollback", (object?)null); }
             catch (Exception) { }

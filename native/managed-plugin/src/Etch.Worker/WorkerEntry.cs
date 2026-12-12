@@ -59,6 +59,14 @@ public sealed class WorkerEntry
     /// <summary>Attach (null: detach) the running job's restart-rollback recorder (JOURNAL-NO-RESTART-ROLLBACK); an older host
     /// never calls it and the worker then records nothing.</summary>
     public void AttachRollback(object? recorder) => Etch.ProviderData.RestartRollbackCore.Attach(recorder as Action<string, string, string?, string>);
+    /// <summary>DIRTYFIX6C: attach (null: detach) the running job's id for this worker's copy of the pending-release
+    /// ledger (DIRTYFIXLIVE7: the rollback recorded job "unknown", the host's session id never reached the worker copy);
+    /// an older host never calls it.</summary>
+    public void AttachJobId(object? jobId)
+    {
+        var id = jobId as string;
+        Etch.ProviderData.HeldReleaseLedger.CurrentJobId = () => id;
+    }
     public string SessionSummary(string id) => Envelope(() => Etch.Plugin.IpcFootprintActions.SessionSummary(id));
     public string CancelSession(string id) => Envelope(() => Etch.Plugin.IpcFootprintActions.CancelSession(id));
 

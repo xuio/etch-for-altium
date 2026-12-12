@@ -83,7 +83,9 @@ internal sealed class DocumentLifecycleSession
         // DIRTYFIX6 (ruling 08:52): a sheet a closed-case rollback left held and modified is released here, before any
         // finding, only with a matching pending-release entry (same path, unchanged on-disk sha256): force close ->
         // project close -> reopen. Mismatch or no entry: nothing is discarded; the job is refused as before.
-        var heldRelease = WorkspaceActions.ConsumeHeldReleases(client, initial.Values.Where(value => value.Modified).Select(value => value.Path), reopenProject: true);
+        // DIRTYFIX6C: the entries come from the shared ledger FILES (the Worker's rollback wrote them) and are walked
+        // whatever the census says (the held sheet is census-unloaded/unmodified).
+        var heldRelease = WorkspaceActions.ConsumeHeldReleases(client, initial.Values.Where(value => value.Modified).Select(value => value.Path), reopenProject: true, scope: declared);
         if (heldRelease.Completed.Count > 0)
             initial = NativeDocuments(client);
         job.TimingsMs["lifecycle_initial_census"] = Math.Round(timer.Elapsed.TotalMilliseconds, 3);

@@ -525,19 +525,27 @@ internal static class WorkspaceActions
     /// here: its path goes to Deferred and the caller removes it only after its own project close succeeded; a refused
     /// or failed close keeps it (the stale sweep skips deferred paths).
     /// Never saves, never discards a sheet without a matching entry, never throws.</summary>
-    internal static (List<string> Completed, List<object> Results, List<string> Deferred) ConsumeHeldReleases(IClient client, IEnumerable<string> modifiedPaths, bool reopenProject)
+    internal static (List<string> Completed, List<object> Results, List<string> Deferred) ConsumeHeldReleases(IClient client, IEnumerable<string> modifiedPaths, bool reopenProject, IEnumerable<string?>? scope = null)
     {
         var completed = new List<string>();
         var results = new List<object>();
         var deferred = new List<string>();
-        if (HeldReleaseLedger.Shared.Entries.Count == 0)
+        // DIRTYFIX6C (DIRTYFIXLIVE7: the held sheet is census-unloaded/unmodified, so a census-modified walk never saw its
+        // entry): the walk is over the LEDGER. Scope = the projects open in the workspace + the caller's paths (declared
+        // job documents, the closing project) + the census-modified paths; every entry in those ledger files whose sheet
+        // the SCH server/client still holds modified (checked directly by path, whatever the census says) is a candidate.
+        var modifiedList = modifiedPaths.ToList();
+        var ledgerScope = HeldReleaseScope(modifiedList, scope);
+        var ledgerEntries = HeldReleaseLedger.Shared.EntriesIn(ledgerScope);
+        if (ledgerEntries.Count == 0)
             return (completed, results, deferred);
-        foreach (var path in modifiedPaths.Where(item => item.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+        var candidates = LifecycleRecovery.HeldReleaseCandidates(modifiedList, ledgerEntries.Select(item => (item.SheetPath, HeldSheetModified(client, item.SheetPath))));
+        foreach (var path in candidates)
         {
-            var match = LifecycleRecovery.HeldReleaseMatch(HeldReleaseLedger.Shared.Entries, path, DocumentLifecycleCore.TryFileSha256(path)?.ToLowerInvariant());
+            var match = LifecycleRecovery.HeldReleaseMatch(ledgerEntries, path, DocumentLifecycleCore.TryFileSha256(path)?.ToLowerInvariant());
             if (match is "no-entry" or "path-mismatch")
                 continue;
-            var entry = HeldReleaseLedger.Shared.Find(path)!;
+            var entry = ledgerEntries.First(item => LifecycleRecovery.SamePath(item.SheetPath, path));
             object Refused(string reason, object? detail = null) => new { path, rollback_job_id = entry.JobId, outcome = "refused", reason, detail };
             if (match != "consume")
             {
@@ -613,7 +621,7 @@ internal static class WorkspaceActions
                     continue;
                 }
                 if (reopenProject)
-                    HeldReleaseLedger.Shared.Remove(path);
+                    HeldReleaseLedger.Shared.Remove(path, ledgerScope);
                 else
                     deferred.Add(path);   // ruling 08:57: removed by close_project only after its project close succeeded
                 completed.Add(entry.JobId);
@@ -625,7 +633,7 @@ internal static class WorkspaceActions
             }
         }
         // An entry whose sheet is no longer modified anywhere would only ever discard later operator edits: drop it.
-        foreach (var stale in HeldReleaseLedger.Shared.Entries)
+        foreach (var stale in HeldReleaseLedger.Shared.EntriesIn(ledgerScope))
         {
             if (deferred.Any(item => LifecycleRecovery.SamePath(item, stale.SheetPath)))
                 continue;
@@ -639,10 +647,41 @@ internal static class WorkspaceActions
             {
                 continue;
             }
-            if (!modified && HeldReleaseLedger.Shared.Remove(stale.SheetPath))
+            if (!modified && HeldReleaseLedger.Shared.Remove(stale.SheetPath, ledgerScope))
                 results.Add(new { path = stale.SheetPath, rollback_job_id = stale.JobId, outcome = "dropped-not-modified" });
         }
         return (completed, results, deferred);
+    }
+
+    /// <summary>DIRTYFIX6C: the paths whose ledger files <see cref="ConsumeHeldReleases"/> reads: every project open in
+    /// the workspace, the caller's scope and the census-modified paths. Never throws.</summary>
+    private static List<string?> HeldReleaseScope(IEnumerable<string> modifiedPaths, IEnumerable<string?>? scope)
+    {
+        var all = new List<string?>(modifiedPaths);
+        all.AddRange(scope ?? []);
+        try
+        {
+            var workspace = GetWorkspace();
+            for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+                all.Add(IWorkspaceHelper.DM_Projects(workspace, index)?.DM_ProjectFullPath());
+        }
+        catch (Exception) { }
+        return all;
+    }
+
+    /// <summary>DIRTYFIX6C: the sheet's own modified state, read directly by path (client copy, then any copy a server
+    /// module holds), independent of the lifecycle census. Unreadable = false (then nothing is discarded).</summary>
+    private static bool HeldSheetModified(IClient client, string path)
+    {
+        try
+        {
+            return IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true
+                || ServerModuleDocumentWalk.At(client, path).Any(held => held.GetModified());
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>DIRTYFIX5: whether the SCH server still returns a sheet for <paramref name="path"/>
@@ -894,7 +933,7 @@ internal static class WorkspaceActions
         // DIRTYFIX6: a member a closed-case rollback left held (pending-release ledger entry, same path, unchanged disk
         // sha256) is force-closed here; this close then releases it. No entry or any mismatch: refused as before.
         var heldRelease = client is null ? (Completed: new List<string>(), Results: new List<object>(), Deferred: new List<string>())
-            : ConsumeHeldReleases(client, memberStates.Where(member => member.Modified).Select(member => member.Path), reopenProject: false);
+            : ConsumeHeldReleases(client, memberStates.Where(member => member.Modified).Select(member => member.Path), reopenProject: false, scope: [path]);
         if (heldRelease.Completed.Count > 0)
             for (var index = 0; index < memberStates.Count; index++)
                 memberStates[index] = (memberStates[index].Path, IClientHelper.GetDocumentByPath(client!, memberStates[index].Path)?.GetModified() == true);
@@ -923,7 +962,7 @@ internal static class WorkspaceActions
         // DIRTYFIX6 (ruling 08:57): the pending-release entries this close consumed are removed only now, after the
         // project close succeeded; a refused (409) or failed (422) close above keeps them.
         foreach (var released in heldRelease.Deferred)
-            HeldReleaseLedger.Shared.Remove(released);
+            HeldReleaseLedger.Shared.Remove(released, [path]);
         var closed = members.Where(member => IClientHelper.GetDocumentByPath(client!, member) is null).OrderBy(member => member, StringComparer.OrdinalIgnoreCase).ToArray();
         return new
         {

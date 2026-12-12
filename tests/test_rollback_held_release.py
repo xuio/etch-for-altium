@@ -12,6 +12,7 @@ removes the entry only after its project close succeeded (a refused or failed cl
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 
 from providerdata_cli import ensure_cli
@@ -82,7 +83,7 @@ def _release() -> str:
 
 
 def _consume() -> str:
-    return _body(WORKSPACE, "internal static (List<string> Completed, List<object> Results, List<string> Deferred) ConsumeHeldReleases(IClient client, IEnumerable<string> modifiedPaths, bool reopenProject)")
+    return _body(WORKSPACE, "internal static (List<string> Completed, List<object> Results, List<string> Deferred) ConsumeHeldReleases(IClient client, IEnumerable<string> modifiedPaths, bool reopenProject, IEnumerable<string?>? scope = null)")
 
 
 def test_the_release_runs_after_the_discard_and_before_any_reopen():
@@ -112,12 +113,12 @@ def test_the_rollback_checks_once_with_no_cycle_and_writes_the_ledger_when_still
 
 def test_consume_order_force_close_then_project_close_then_reopen():
     body = _consume()
-    match = body.index("LifecycleRecovery.HeldReleaseMatch(HeldReleaseLedger.Shared.Entries, path, DocumentLifecycleCore.TryFileSha256(path)?.ToLowerInvariant())")
+    match = body.index("LifecycleRecovery.HeldReleaseMatch(ledgerEntries, path, DocumentLifecycleCore.TryFileSha256(path)?.ToLowerInvariant())")
     other = body.index("results.Add(Refused(\"other-modified\"")
     force = body.index("ForceModifiedClose(client, sheet, path)")
     close = body.index("workspace.DM_CloseProject(projectPath);")
     reopen = body.index("workspace.DM_OpenProject(projectPath, true)")
-    remove = body.index("HeldReleaseLedger.Shared.Remove(path);")
+    remove = body.index("HeldReleaseLedger.Shared.Remove(path, ledgerScope);")
     assert match < other < force < close < reopen < remove
     assert "if (match is \"no-entry\" or \"path-mismatch\")\n                continue;" in body
     assert "if (match != \"consume\")\n            {\n                results.Add(Refused(match));" in body
@@ -128,21 +129,21 @@ def test_consume_order_force_close_then_project_close_then_reopen():
 
 def test_close_project_removes_the_entry_only_after_its_close_succeeded():
     body = _consume()
-    assert "if (reopenProject)\n                    HeldReleaseLedger.Shared.Remove(path);\n                else\n                    deferred.Add(path);" in body
+    assert "if (reopenProject)\n                    HeldReleaseLedger.Shared.Remove(path, ledgerScope);\n                else\n                    deferred.Add(path);" in body
     assert "if (deferred.Any(item => LifecycleRecovery.SamePath(item, stale.SheetPath)))\n                continue;" in body
     close = _body(WORKSPACE, "internal static object CloseProject(")
-    consume = close.index("ConsumeHeldReleases(client, memberStates.Where(member => member.Modified).Select(member => member.Path), reopenProject: false)")
+    consume = close.index("ConsumeHeldReleases(client, memberStates.Where(member => member.Modified).Select(member => member.Path), reopenProject: false, scope: [path])")
     refuse = close.index("\"UNSAVED_DOCUMENT_CHANGES\"")
     closing = close.index("workspace.DM_CloseProject(path);")
     failed = close.index("\"PROJECT_CLOSE_FAILED\"")
-    remove = close.index("foreach (var released in heldRelease.Deferred)\n            HeldReleaseLedger.Shared.Remove(released);")
+    remove = close.index("foreach (var released in heldRelease.Deferred)\n            HeldReleaseLedger.Shared.Remove(released, [path]);")
     assert consume < refuse < closing < failed < remove
     assert "held_release_completed = heldRelease.Completed.ToArray()" in close[remove:]
 
 
 def test_lifecycle_preflight_consumes_with_reopen():
     lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
-    assert "WorkspaceActions.ConsumeHeldReleases(client, initial.Values.Where(value => value.Modified).Select(value => value.Path), reopenProject: true)" in lifecycle
+    assert "WorkspaceActions.ConsumeHeldReleases(client, initial.Values.Where(value => value.Modified).Select(value => value.Path), reopenProject: true, scope: declared)" in lifecycle
     assert "Etch.ProviderData.HeldReleaseLedger.CurrentJobId = () => CurrentJobId;" in lifecycle
     assert "held_release_completed = heldRelease.Completed.ToArray()" in lifecycle
 
@@ -172,3 +173,75 @@ def test_set_sheet_and_pin_swap_rollbacks_carry_rollback_diag():
     swap = (PLUGIN / "SchematicPinSwapGroupActions.cs").read_text(encoding="utf-8")
     swap = swap[swap.index("\"PIN_SWAP_GROUP_APPLY_ROLLED_BACK\""):]
     assert "rollback_diag = priorDoc.RollbackDiag(client)" in swap[:swap.index("});")]
+
+
+# DIRTYFIX6C (DIRTYFIXLIVE7/7B): two ledgers (the Worker loads its own Etch.ProviderData copy) and a census-modified
+# walk that never saw the census-unloaded held sheet. The ledger is now one file per project
+# (<project dir>/.etch/held-releases.json, atomic temp + rename) and the walk is over the ledger entries.
+
+WORKER = PLUGIN.parent / "Etch.Worker" / "WorkerEntry.cs"
+HOST = PLUGIN / "ReloadableWorkerHost.cs"
+
+
+def test_census_unloaded_sheet_with_a_matching_entry_is_a_candidate_and_released():
+    # census: nothing modified (the held sheet is unloaded/unmodified there); its direct check says modified
+    out = _cli("held-release-candidates", "--entry", f"{SHEET}|true")
+    assert out["candidates"] == [SHEET]
+    entry = ("--entry", f"{SHEET}|{SHA}|job-1|/w/p/P.PrjPcb")
+    assert _ledger(*entry, "--consume", f"{SHEET}|{SHA}")["matches"] == [{"path": SHEET, "match": "consume", "removed": True}]
+    # not modified by its direct check: no candidate (the stale sweep drops it without a hash check)
+    assert _cli("held-release-candidates", "--entry", f"{SHEET}|false")["candidates"] == []
+    # census-modified sheets stay candidates, once each, census order first; non-sheets are ignored
+    out = _cli("held-release-candidates", "--modified", "/w/p/A.SchDoc", "--modified", "/w/p/P.PrjPcb", "--entry", f"{SHEET}|true", "--entry", "/w/p/A.SchDoc|true")
+    assert out["candidates"] == ["/w/p/A.SchDoc", SHEET]
+
+
+def test_worker_written_entry_is_seen_by_the_plugin_pre_job_step(tmp_path):
+    project = tmp_path / "proj" / "P.PrjPcb"
+    sheet = tmp_path / "proj" / "Sheet1.SchDoc"
+    project.parent.mkdir()
+    # 1st ledger instance (the Worker's rollback): writes the project's ledger file
+    first = _ledger("--file-backed", "true", "--entry", f"{sheet}|{SHA.upper()}|job-w1|{project}")
+    ledger_file = project.parent / ".etch" / "held-releases.json"
+    assert first["files"] == [str(ledger_file)] and ledger_file.exists()
+    stored = json.loads(ledger_file.read_text(encoding="utf-8"))["entries"]
+    assert [(item["path"], item["sha256"], item["job_id"], item["project"]) for item in stored] == [(str(sheet), SHA, "job-w1", str(project))]
+    assert stored[0]["time"] and not list(ledger_file.parent.glob("*.tmp"))
+    # 2nd instance (the Plugin's pre-job step, scope = the open project): sees it; a changed file is refused, entry kept
+    seen = _ledger("--file-backed", "true", "--scope", str(project))
+    assert seen["remaining"] == [{"path": str(sheet), "sha256": SHA, "job": "job-w1", "project": str(project)}]
+    kept = _ledger("--file-backed", "true", "--scope", str(project), "--consume", f"{sheet}|{'cd' * 32}")
+    assert kept["matches"][0]["match"] == "hash-mismatch" and len(kept["remaining"]) == 1
+    # a sheet path alone finds its project's file (ancestor walk); consume removes the entry and the empty file
+    done = _ledger("--file-backed", "true", "--consume", f"{sheet}|{SHA}")
+    assert done["matches"] == [{"path": str(sheet), "match": "consume", "removed": True}] and done["remaining"] == []
+    assert not ledger_file.exists()
+
+
+def test_the_ledger_is_file_backed_and_the_pre_job_walk_is_over_the_ledger():
+    ledger = (PLUGIN.parent / "Etch.ProviderData" / "LifecycleRecovery.cs").read_text(encoding="utf-8")
+    assert "public static HeldReleaseLedger Shared { get; } = new(fileBacked: true);" in ledger
+    assert 'public const string FolderName = ".etch";' in ledger and 'public const string FileName = "held-releases.json";' in ledger
+    assert "File.Move(temp, file, overwrite: true);" in ledger
+    body = _consume()
+    assert not re.search(r"HeldReleaseLedger\.Shared\.Entries\b", body) and "HeldReleaseLedger.Shared.Find(" not in body
+    walk = body.index("var ledgerEntries = HeldReleaseLedger.Shared.EntriesIn(ledgerScope);")
+    candidates = body.index("LifecycleRecovery.HeldReleaseCandidates(modifiedList, ledgerEntries.Select(item => (item.SheetPath, HeldSheetModified(client, item.SheetPath))))")
+    force = body.index("ForceModifiedClose(client, sheet, path)")
+    assert walk < candidates < force
+    scope = _body(WORKSPACE, "private static List<string?> HeldReleaseScope(")
+    assert "DM_ProjectFullPath()" in scope
+    direct = _body(WORKSPACE, "private static bool HeldSheetModified(IClient client, string path)")
+    assert "ServerModuleDocumentWalk.At(client, path).Any(held => held.GetModified())" in direct
+
+
+def test_the_rollback_records_the_real_job_id_in_the_worker():
+    worker = WORKER.read_text(encoding="utf-8")
+    assert "public void AttachJobId(object? jobId)" in worker
+    assert "Etch.ProviderData.HeldReleaseLedger.CurrentJobId = () => id;" in worker
+    host = HOST.read_text(encoding="utf-8")
+    attach = host.index('worker.Invoke("AttachJobId", (object?)DocumentLifecycleSession.CurrentJobId)')
+    execute = host.index('worker.Invoke("Execute", client, dispatcher')
+    detach = host.index('worker.Invoke("AttachJobId", (object?)null)')
+    assert attach < execute < detach
+    assert 'HeldReleaseLedger.CurrentJobId() ?? "unknown"' in WORKSPACE   # only without any job context

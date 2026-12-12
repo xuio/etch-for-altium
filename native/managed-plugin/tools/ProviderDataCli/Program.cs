@@ -443,26 +443,40 @@ static int Run(string[] args)
                 // DIRTYFIX6: HeldReleaseLedger + LifecycleRecovery.HeldReleaseMatch on a fresh ledger. --entry path|sha|job|project
                 // (repeatable, recorded in order), --consume path|sha (repeatable: match, remove the entry on "consume"),
                 // optional --close-fails true (a consume's project close fails: the entry stays).
-                var ledger = new HeldReleaseLedger();
+                // DIRTYFIX6C: --file-backed true uses the shared ledger files (<project dir>/.etch/held-releases.json); each
+                // run is a separate ledger instance (process), so a 2nd run sees what a 1st one wrote. --scope path
+                // (repeatable) names the files read; --ledger-file prints the project's file path.
+                var fileBacked = BoolOption(options, "file-backed");
+                var ledger = new HeldReleaseLedger(fileBacked);
+                var scope = Values(options, "scope").Select(value => (string?)value).ToList();
                 foreach (var value in Values(options, "entry"))
                 {
                     var p = value.Split('|');
                     ledger.Record(new HeldReleaseEntry(p[0], p[1], p[2], p.Length > 3 && p[3].Length > 0 ? p[3] : null));
+                    scope.Add(p.Length > 3 && p[3].Length > 0 ? p[3] : p[0]);
                 }
                 var closeFails = BoolOption(options, "close-fails");
                 var matches = new JsonArray();
                 foreach (var value in Values(options, "consume"))
                 {
                     var p = value.Split('|');
-                    var match = LifecycleRecovery.HeldReleaseMatch(ledger.Entries, p[0], p.Length > 1 && p[1].Length > 0 ? p[1] : null);
-                    var removed = match == "consume" && !closeFails && ledger.Remove(p[0]);
+                    var match = LifecycleRecovery.HeldReleaseMatch(ledger.EntriesIn([p[0], .. scope]), p[0], p.Length > 1 && p[1].Length > 0 ? p[1] : null);
+                    var removed = match == "consume" && !closeFails && ledger.Remove(p[0], scope);
                     matches.Add((JsonNode)new JsonObject { ["path"] = p[0], ["match"] = match, ["removed"] = removed });
                 }
-                var remaining = new JsonArray([.. ledger.Entries.Select(entry => (JsonNode?)new JsonObject
+                var remaining = new JsonArray([.. ledger.EntriesIn(scope).Select(entry => (JsonNode?)new JsonObject
                 {
                     ["path"] = entry.SheetPath, ["sha256"] = entry.Sha256, ["job"] = entry.JobId, ["project"] = entry.Project
                 })]);
-                Console.WriteLine(new JsonObject { ["matches"] = matches, ["remaining"] = remaining }.ToJsonString());
+                Console.WriteLine(new JsonObject { ["matches"] = matches, ["remaining"] = remaining, ["files"] = new JsonArray([.. HeldReleaseLedger.ScopeFiles(scope).Select(file => (JsonNode?)file)]) }.ToJsonString());
+                return 0;
+            }
+            case "held-release-candidates":
+            {
+                // DIRTYFIX6C: LifecycleRecovery.HeldReleaseCandidates. --modified path (repeatable, census-modified),
+                // --entry path|true/false (repeatable: a ledger entry and its direct modified check).
+                var entries = Values(options, "entry").Select(value => value.Split('|')).Select(p => (p[0], p.Length > 1 && p[1] == "true"));
+                Console.WriteLine(new JsonObject { ["candidates"] = new JsonArray([.. LifecycleRecovery.HeldReleaseCandidates(Values(options, "modified"), entries).Select(path => (JsonNode?)path)]) }.ToJsonString());
                 return 0;
             }
             case "drill-pair-removal":
