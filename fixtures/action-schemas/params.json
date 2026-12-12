@@ -430,7 +430,7 @@
  "vcs.stage":{},
  "vcs.update":{},
  "visual.inspect":{"manifest_path":"C:\\AltiumAutomation\\canaries\\demo\\manifest.json","out_dir":"C:\\AltiumAutomation\\canaries\\demo\\out","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","semantic_artifact_path":"C:\\AltiumAutomation\\canaries\\demo\\artifact.json"},
- "work.backups.run":{},
+ "work.backups.run":{"path":"C:\\AltiumAutomation\\canaries\\demo"},
  "work.inventory":{},
  "work.remove":{},
  "workspace.close_document":{},

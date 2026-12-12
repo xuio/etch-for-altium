@@ -239,7 +239,7 @@ def project_snapshot(*, artifact_path: str = ..., compile: bool = True, project_
 
 
 # work.backups.run  effect=destructive, restricted
-def work_backups_run(*, path: str, delete: bool = False, keep: int = 1) -> dict[str, Any]:
+def work_backups_run(*, path: str, delete: bool = False, keep: int = 1, protect: list[Any] = ...) -> dict[str, Any]:
     """List (default) or delete older .etch-backups copies beside one design file or folder, keeping the newest keep..."""
 
 

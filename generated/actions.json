@@ -6609,7 +6609,8 @@
       "params": {
         "delete": "value",
         "keep": "value",
-        "path": "design-doc"
+        "path": "design-doc",
+        "protect": "value"
       },
       "restricted": "clean"
     },

@@ -1424,6 +1424,9 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                               "(work.backups.run); --yes deletes them. Never automatic")
     clean_p.add_argument("--keep", type=int, default=1, metavar="N",
                          help="With --backups: newest backups kept per document (default 1, minimum 1)")
+    clean_p.add_argument("--protect", action="append", default=[], metavar="FILE",
+                         help="With --backups: a receipt JSON or copper state whose backups (and checkpoint index) "
+                              "must stay; repeatable. Sidecar receipts/journals beside the design are always honoured")
     clean_p.add_argument("--json", action="store_true")
     doctor_p = sub.add_parser("doctor", help="Check config, network, TLS, auth/signing, Altium readiness and host hygiene")
     doctor_p.add_argument("--json", action="store_true")
@@ -3125,7 +3128,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 etch_daily.emit_lines(etch_ops.format_sync(summary))
                 return 0 if summary["passed"] else 3
             if args.command == "clean" and args.backups:
-                summary = etch_ops.clean_backups(bridge, args.backups, keep=args.keep, yes=args.yes)
+                summary = etch_ops.clean_backups(bridge, args.backups, keep=args.keep, yes=args.yes,
+                                                  protect=args.protect)
                 if args.json or not sys.stdout.isatty():
                     _print(summary)
                 etch_daily.emit_lines(etch_ops.format_clean_backups(summary))

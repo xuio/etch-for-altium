@@ -1385,7 +1385,8 @@ ACTIONS: dict[str, dict] = {
         "resource_type": "value", "selected_unique_ids": "handle", "semantic_artifact_path": "output-path",
         "symbols": "value", "target_label": "value", "views": "value", "width": "value",
     }),
-    'work.backups.run': _d('destructive', {"path": "design-doc", "keep": "value", "delete": "value"}, restricted='clean'),
+    'work.backups.run': _d('destructive', {"path": "design-doc", "keep": "value", "delete": "value", "protect": "value"},
+                            restricted='clean'),
     'work.inventory': _d('read', {}),
     'work.remove': _d('destructive', {"paths": "design-doc"}, restricted='clean'),
     'workspace.close_document': _d('write-host', {"path": "design-doc"}),
@@ -1540,7 +1541,8 @@ VERBS: dict[str, dict] = {
         "inputs": "input-path", "no_3d": "value", "out": "output-path", "pad_shape": "value", "per_footprint": "value", "probe": "value",
     }),
     'clean': _d('destructive', {
-        "force": "restricted-flag", "older_than": "value", "yes": "value",
+        "backups": {"role": "restricted-flag", "step": "clean"}, "force": "restricted-flag", "keep": "value",
+        "older_than": "value", "protect": "input-path", "yes": "value",
     }, restricted='clean-force'),
     'snapshot': _d('read', {
         "keep": "value", "list": "value", "project": "input-path", "prune": "write-flag", "refresh": "value",

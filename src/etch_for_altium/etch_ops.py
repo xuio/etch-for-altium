@@ -976,13 +976,48 @@ def clean(bridge: ManagedBridge, stager: etch_daily.Stager, *, older_than_days: 
     return summary
 
 
-def clean_backups(bridge: ManagedBridge, path: str, *, keep: int = 1, yes: bool = False) -> dict:
+def protected_backups(files: list[str] | None) -> list[str]:
+    """Backup paths named by local receipts or copper states (``<state>.checkpoints/index.json``): every string value
+    ending in ``.bak``. The host keeps those (``kept_referenced``) on top of the sidecar receipts/journals it reads."""
+    found: list[str] = []
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+        elif isinstance(node, str) and node.lower().endswith(".bak") and node not in found:
+            found.append(node)
+
+    for name in files or []:
+        sources = [Path(name)]
+        index = Path(str(name) + ".checkpoints") / "index.json"
+        if index.is_file():
+            sources.append(index)
+        for source in sources:
+            try:
+                walk(json.loads(source.read_text(encoding="utf-8")))
+            except (OSError, ValueError) as error:
+                if source == index or source.suffix.lower() == ".json":
+                    raise ValueError(f"--protect {source}: cannot read it as JSON ({error})") from error
+    return found
+
+
+def clean_backups(bridge: ManagedBridge, path: str, *, keep: int = 1, yes: bool = False,
+                  protect: list[str] | None = None) -> dict:
     """``etch clean --backups PATH``: list (or with ``yes`` delete) older ``.etch-backups`` copies beside one host
     design file or folder, keeping the newest ``keep`` per document (work.backups.run). Never automatic: a deleted
-    backup can no longer serve ``etch receipt restore`` or a checkpoint rollback that needs it."""
+    backup can no longer serve ``etch receipt restore`` or a checkpoint rollback that needs it, so a backup that a
+    sidecar receipt/journal or a ``protect`` file names is never deleted (``kept_referenced``)."""
     if keep < 1:
         raise ValueError("--keep must be 1 or more")
-    reply = bridge.call("work.backups.run", {"path": path, "keep": keep, "delete": bool(yes)})
+    params: dict = {"path": path, "keep": keep, "delete": bool(yes)}
+    names = protected_backups(protect)
+    if names:
+        params["protect"] = names
+    reply = bridge.call("work.backups.run", params)
     return reply.get("result", reply)
 
 
@@ -995,6 +1030,7 @@ def format_clean_backups(summary: dict) -> list[str]:
     for document in summary.get("documents", []):
         lines += [f"  - {row['name']}" for row in document.get("remove", [])]
         lines += [f"  = {name}" for name in document.get("kept", [])]
+        lines += [f"  = {name} (still named by a receipt/checkpoint/journal)" for name in document.get("kept_referenced", [])]
     if summary.get("other"):
         lines.append(f"  untouched (not <file>.<timestamp>.bak): {len(summary['other'])}")
     lines += [f"  ! {row['name']}: {row['error']}" for row in summary.get("failed", [])]

@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
+  cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
+  with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or
+  copper state (checkpoint index) still names (`kept_referenced`); refusals `BACKUPS_*`. Docs: MANAGED-API.md
+  retention table; COPPER-WORKFLOW.md same state file for `--prior-state` and `--state`, empty prior = drift.
 - `etch copper check` refuses plane joins cut by another net's `PlaneClearance` void: with `--rules`, a plane-net
   via or through-hole pad that no `PlaneConnect` rule covers and whose copper is closer than `PlaneClearance`
   (default 0.2 mm) to an other-net drilled object crossing the plane is not joined there. The reply lists them

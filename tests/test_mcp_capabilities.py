@@ -18,7 +18,7 @@ ROOT = Path(__file__).parents[1]
 PERSON_ONLY = {"system.script.apply", "model apply", "reuse apply", "reuse pcb-apply", "device-sheet apply", "library.model_transform.apply", "release approve", "plan.approve", "etch_approve", "release reject",
                "plan.reject", "etch_reject", "convergence apply", "project.convergence.apply",
                "etch_convergence_apply", "release batch apply", "library.release.publish", "etch_apply_release",
-               "library.converge", "etch_converge", "work.remove",
+               "library.converge", "etch_converge", "work.remove", "work.backups.run",
                # Sealed approvals are person-only in restricted mode too
                "system.upgrade_gate.accept_canary", "schematic.sheet_book.accept",
                # A manual Altium qualification approves writes on the user's word

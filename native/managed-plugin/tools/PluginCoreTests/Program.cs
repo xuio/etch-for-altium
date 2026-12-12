@@ -869,6 +869,35 @@ Case("backups_delete_keeps_newest_per_document", () =>
         && Directory.Exists(Path.Combine(root, "constraint-migration-20261201000000001"))
         && File.Exists(Path.Combine(folder, "A.PcbDoc"));
 });
+Case("backups_referenced_by_journal_receipt_or_protect_are_kept", () =>
+{
+    // DOCSTATE1B safety: a library journal (Windows path), a change-set receipt (unparsable, raw text) and a protect
+    // entry each name one older backup; none of them is deleted, all three are listed as kept_referenced.
+    var folder = BackupFixture();
+    var root = Path.Combine(folder, ".etch-backups");
+    var journals = Path.Combine(folder, ".etch-library-transactions");
+    Directory.CreateDirectory(journals);
+    File.WriteAllText(Path.Combine(journals, "tx1.json"), "{\"entries\":[{\"backup_path\":\"C:\\\\Work\\\\.etch-backups\\\\A.PcbDoc.20261201000000001.bak\"}]}");
+    var changeSets = Path.Combine(folder, ".etch-change-sets", "cs1");
+    Directory.CreateDirectory(changeSets);
+    File.WriteAllText(Path.Combine(changeSets, "receipt.json"), "{ broken backup B.SchDoc.20261101000000001.bak");
+    var dry = Etch.BackupPrune.Run(folder, 1, false, new[] { "/x/.etch-backups/A.PcbDoc.20261202000000001.bak" });
+    var result = Etch.BackupPrune.Run(folder, 1, true, new[] { "/x/.etch-backups/A.PcbDoc.20261202000000001.bak" });
+    var referenced = result["kept_referenced"]!.AsArray().Select(n => (string?)n).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+    return (int)dry["candidate_count"]! == 0 && dry["kept_referenced"]!.AsArray().Count == 3
+        && (int)result["deleted_count"]! == 0 && (int)result["reference_files_scanned"]! == 2
+        && referenced.SequenceEqual(new[] { "A.PcbDoc.20261201000000001.bak", "A.PcbDoc.20261202000000001.bak", "B.SchDoc.20261101000000001.bak" })
+        && Directory.GetFiles(root).Length == 6;
+});
+Case("backups_unreferenced_still_deleted_beside_referenced", () =>
+{
+    var folder = BackupFixture();
+    File.WriteAllText(Path.Combine(folder, ".etch-backups", "model-apply-1.json"), "{\"backup\":\"A.PcbDoc.20261201000000001.bak\"}");
+    var result = Etch.BackupPrune.Run(folder, 1, true);
+    return (int)result["deleted_count"]! == 2 && result["kept_referenced"]!.AsArray().Count == 1
+        && File.Exists(Path.Combine(folder, ".etch-backups", "A.PcbDoc.20261201000000001.bak"))
+        && !File.Exists(Path.Combine(folder, ".etch-backups", "A.PcbDoc.20261202000000001.bak"));
+});
 Case("backups_keep_two_and_other_entries_listed", () =>
 {
     var folder = BackupFixture();

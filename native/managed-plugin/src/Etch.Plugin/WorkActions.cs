@@ -56,7 +56,7 @@ internal static class WorkActions
     /// <summary>BAKPRUNE1: explicit .etch-backups cleanup (dry run unless delete=true); see <see cref="BackupPrune"/>.</summary>
     internal static object Backups(JsonElement parameters)
     {
-        JsonFields.Only(parameters, "work.backups.run params", "path", "keep", "delete");
+        JsonFields.Only(parameters, "work.backups.run params", "path", "keep", "delete", "protect");
         var supplied = JsonFields.String(parameters, "path") ?? throw JsonFields.Missing("path");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(supplied);
@@ -64,7 +64,11 @@ internal static class WorkActions
             throw new ApiException(409, "RELEASE_ROOT_PROTECTED", path);
         try
         {
-            return BackupPrune.Run(path, JsonFields.Int(parameters, "keep", 1), JsonFields.Bool(parameters, "delete", false));
+            var protect = new System.Collections.Generic.List<string>();
+            if (parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("protect", out var listed) && listed.ValueKind == JsonValueKind.Array)
+                foreach (var item in listed.EnumerateArray())
+                    protect.Add(item.ValueKind == JsonValueKind.String ? item.GetString() ?? "" : throw new ApiException(400, "INVALID_FIELD_TYPE", "protect must be a list of backup paths or names."));
+            return BackupPrune.Run(path, JsonFields.Int(parameters, "keep", 1), JsonFields.Bool(parameters, "delete", false), protect);
         }
         catch (BackupPruneRefused refused)
         {

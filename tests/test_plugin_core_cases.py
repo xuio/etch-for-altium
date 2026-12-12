@@ -74,7 +74,8 @@ def core_cases():
     "project_lookup_free_documents_is_not_a_project", "project_lookup_project_files_accepted",
     "project_lookup_misnamed_project_field_named",
     "backups_dry_run_lists_older_keeps_all_files", "backups_delete_keeps_newest_per_document",
-    "backups_keep_two_and_other_entries_listed", "backups_refusals_keep_zero_inside_backups_missing",
+    "backups_keep_two_and_other_entries_listed", "backups_referenced_by_journal_receipt_or_protect_are_kept",
+    "backups_unreferenced_still_deleted_beside_referenced", "backups_refusals_keep_zero_inside_backups_missing",
     "backups_no_folder_is_noop", "backups_link_root_refused_link_file_kept",
 ])
 def test_plugin_core_case_passed(core_cases, case):

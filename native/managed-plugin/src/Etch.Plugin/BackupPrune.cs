@@ -21,12 +21,21 @@ public sealed class BackupPruneRefused(string code, string message, string path)
 /// newest <c>keep</c> backups per document and lists (or, with <c>delete</c>, deletes) the older ones. Only plain
 /// files directly inside the target's own <c>.etch-backups</c> folder that carry that name pattern are ever touched;
 /// folders (constraint migration, annotation swap), other names and links are listed as <c>other</c> and kept.
+/// DOCSTATE1B safety: a backup that a receipt, checkpoint or journal still names is never deleted, whatever its age.
+/// The host reads every <c>*.json</c> in this folder's sidecars (<c>.etch-backups</c>, <c>.etch-change-sets</c>,
+/// <c>.etch-library-transactions</c>, <c>.etch-staging</c>); the caller adds receipts/checkpoint indexes kept elsewhere
+/// as <c>protect</c> (paths or names). Such backups are listed as <c>kept_referenced</c>. A sidecar JSON that cannot be
+/// read refuses a delete (BACKUPS_REFERENCE_SCAN_FAILED).
 /// </summary>
 public static class BackupPrune
 {
     private static readonly Regex Name = new(@"^(?<doc>.+)\.(?<stamp>\d{17})\.bak$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    public static JsonObject Run(string target, int keep, bool delete)
+    private static readonly string[] ReferenceSidecars = { EtchSidecars.Backups, EtchSidecars.ChangeSets, EtchSidecars.LibraryTransactions, EtchSidecars.Staging };
+    private const int ReferenceFileLimit = 20000;
+    private const long ReferenceFileBytes = 64L * 1024 * 1024;
+
+    public static JsonObject Run(string target, int keep, bool delete, IEnumerable<string>? protect = null)
     {
         if (keep < 1)
             throw new BackupPruneRefused("BACKUPS_KEEP_INVALID", "keep must be 1 or more (the newest backup per document always stays).", target);
@@ -52,6 +61,11 @@ public static class BackupPrune
         }
         if (IsLink(root))
             throw new BackupPruneRefused("BACKUPS_ROOT_LINK", "The .etch-backups folder is a link; refusing to follow it.", root);
+        var references = ReferencedNames(folder, protect, out var rawTexts, out var scanned, out var scanError);
+        if (scanError is not null && delete)
+            throw new BackupPruneRefused("BACKUPS_REFERENCE_SCAN_FAILED", "A receipt or journal could not be read, so no backup can be proven unreferenced: " + scanError, folder);
+        result["reference_files_scanned"] = scanned;
+        var keptReferenced = new JsonArray();
         var groups = new Dictionary<string, List<(string Name, string Stamp, long Bytes)>>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in new DirectoryInfo(root).EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
         {
@@ -70,8 +84,15 @@ public static class BackupPrune
             var ordered = list.OrderByDescending(b => b.Stamp, StringComparer.Ordinal).ThenByDescending(b => b.Name, StringComparer.Ordinal).ToList();
             var kept = new JsonArray(ordered.Take(keep).Select(b => (JsonNode?)b.Name).ToArray());
             var remove = new JsonArray();
+            var docReferenced = new JsonArray();
             foreach (var backup in ordered.Skip(keep))
             {
+                if (references.Contains(backup.Name) || rawTexts.Any(t => t.IndexOf(backup.Name, StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    docReferenced.Add((JsonNode?)backup.Name);
+                    keptReferenced.Add((JsonNode?)backup.Name);
+                    continue;
+                }
                 var path = System.IO.Path.Combine(root, backup.Name);
                 // Defence in depth: only a direct child file of this root is ever deleted.
                 if (!string.Equals(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)), System.IO.Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase))
@@ -90,8 +111,9 @@ public static class BackupPrune
                 }
                 remove.Add((JsonNode?)row);
             }
-            documents.Add((JsonNode?)new JsonObject { ["document"] = doc, ["kept"] = kept, ["remove"] = remove });
+            documents.Add((JsonNode?)new JsonObject { ["document"] = doc, ["kept"] = kept, ["kept_referenced"] = docReferenced, ["remove"] = remove });
         }
+        result["kept_referenced"] = keptReferenced;
         result["status"] = !delete ? "dry-run" : failed.Count > 0 ? "partial" : "deleted";
         Finish(result, documents, other, failed, candidates, removed, bytes);
         return result;
@@ -105,6 +127,59 @@ public static class BackupPrune
         result["candidate_bytes"] = bytes;
         result["deleted_count"] = removed;
         result["failed"] = failed;
+    }
+
+    /// <summary>File names of every backup a sidecar receipt/journal or a <c>protect</c> entry names. Strings are matched by
+    /// their last path segment (either separator); a JSON file that does not parse is kept as raw text and matched by
+    /// substring, so an odd file protects more, never less.</summary>
+    private static HashSet<string> ReferencedNames(string folder, IEnumerable<string>? protect, out List<string> rawTexts, out int scanned, out string? error)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        rawTexts = new List<string>();
+        scanned = 0;
+        error = null;
+        foreach (var entry in protect ?? Array.Empty<string>())
+            if (!string.IsNullOrWhiteSpace(entry)) names.Add(LastSegment(entry.Trim()));
+        foreach (var sidecar in ReferenceSidecars)
+        {
+            var dir = System.IO.Path.Combine(folder, sidecar);
+            if (!Directory.Exists(dir)) continue;
+            IEnumerable<string> files;
+            try { files = Directory.EnumerateFiles(dir, "*.json", SearchOption.AllDirectories).ToList(); }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { error = sidecar + ": " + failure.Message; continue; }
+            foreach (var file in files)
+            {
+                if (++scanned > ReferenceFileLimit) { error = $"more than {ReferenceFileLimit} sidecar JSON files"; return names; }
+                try
+                {
+                    if (new FileInfo(file).Length > ReferenceFileBytes) { error = file + ": larger than 64 MB"; continue; }
+                    var text = File.ReadAllText(file);
+                    JsonNode? node = null;
+                    try { node = JsonNode.Parse(text); } catch (System.Text.Json.JsonException) { rawTexts.Add(text); continue; }
+                    Collect(node, names);
+                }
+                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { error = file + ": " + failure.Message; }
+            }
+        }
+        return names;
+    }
+
+    private static void Collect(JsonNode? node, HashSet<string> names)
+    {
+        switch (node)
+        {
+            case JsonObject obj: foreach (var pair in obj) Collect(pair.Value, names); break;
+            case JsonArray array: foreach (var item in array) Collect(item, names); break;
+            case JsonValue value when value.TryGetValue<string>(out var text) && text.EndsWith(".bak", StringComparison.OrdinalIgnoreCase):
+                names.Add(LastSegment(text)); break;
+        }
+    }
+
+    private static string LastSegment(string path)
+    {
+        var trimmed = path.TrimEnd('/', '\\');
+        var cut = trimmed.LastIndexOfAny(new[] { '/', '\\' });
+        return cut < 0 ? trimmed : trimmed[(cut + 1)..];
     }
 
     private static bool IsLink(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
