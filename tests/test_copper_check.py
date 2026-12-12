@@ -780,7 +780,9 @@ def test_routing_context_lists_area_pads_with_shape_columns():
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
     src = (root / "PcbRoutingPathActions.cs").read_text()
-    assert '"hole_shape", "corner_radius_mm", "layers",' in src and '"corner_radius_iu", "layers_iu"]' in src  # PADNM1B
+    assert '"hole_shape", "corner_radius_mm", "layers",' in src and '"corner_radius_iu", "layers_iu",' in src  # PADNM1B
+    assert '"pad_size_x", "pad_size_y", "pad_size_x_iu", "pad_size_y_iu"]' in src  # PADGEOM1B (1.2.0)
+    assert "l.Removed, R(l.Own.Item1), R(l.Own.Item2))" in src and "Iu(l.Own.Item1), Iu(l.Own.Item2))" in src
     assert "Overlaps(Box(p.Native), absArea, 0)" in src and "PcbCopperActions.Pad(board, p.Native, stack)" in src
     assert "internal static JsonObject Pad(" in (root / "PcbCopperActions.cs").read_text()
 
@@ -1418,3 +1420,30 @@ def test_pad_joins_a_pour_piece_by_area_not_centre(tmp_path):
     only a piece covering its centre point; a spoke stopping 50 um short does not join."""
     assert "UnRoutedNet" not in _spoke_case(tmp_path, 11.7, "spoke")["counts"]
     assert _spoke_case(tmp_path, 11.65, "short")["counts"].get("UnRoutedNet") == 1
+
+
+def _poly_sides(pad):
+    pts = pad["core"][1]
+    return tuple(round(math.dist(pts[i], pts[i + 1])) for i in (0, 1))
+
+
+def test_own_size_columns_1_2_0_win_over_the_box_iu_first(tmp_path):
+    """PADGEOM1B: routing.context 1.2.0 writes the pad's own size (pad_size_x/_y + exact _iu twins; per-layer
+    entries append [.., own_x, own_y], layers_iu entries [.., own_x_iu, own_y_iu]). A 1.2 x 0.8 pad at 45 deg has a
+    square box (1.4142) that the box solver reads as a 1.0 square; the own size columns give the true pad, the IU
+    twin wins over the 4-decimal mm column (472440 IU * 2.54 = 1199998 nm, mm 1.2)."""
+    cols = _ROT_COLS + ["pad_size_x", "pad_size_y", "pad_size_x_iu", "pad_size_y_iu", "layers_iu"]
+    row = ["P1.1", "P", 0, 0, TOP, 1.4142, 1.4142, 45, "rect", None, None, None, None, None, None,
+           [[BOT, 1.4142, 1.4142, "rect", None, False, 1.0, 0.6]], 1.2, 0.8, 472440, 314961,
+           [[556770, 556770, None, 393701, 236220]]]
+    ctx = copper_check._context([{"iu_nm": 2.54, "pads": {"columns": cols, "rows": [row]}}])
+    assert _poly_sides(ctx["pads"]["P1.1"]) == (1199998, 800001)
+    assert _poly_sides(ctx["pads"][f"P1.1@{BOT}"]) == (1000001, 599999)
+    old = copper_check._context([{"pads": {"columns": cols[:-5], "rows": [row[:16]]}}])  # 1.0.0: box solved
+    assert _poly_sides(old["pads"]["P1.1"]) == pytest.approx((1_000_000, 1_000_000), abs=20)
+    # a track 0.44 mm off the centre on the short axis: inside the solved square, clear of the 1.2 x 0.8 pad
+    near = {"N": [tr((-0.3182, 0.3182), (-1, 1), w=0.02)]}
+    assert _rot_case(tmp_path, near, [_rot_pad("P1.1", "P", 0, 0, (1.4142, 1.4142), 45)], name="sq")[
+        "counts"].get("ShortCircuit") == 1
+    own = _rot_case(tmp_path, near, [_rot_pad("P1.1", "P", 0, 0, (1.4142, 1.4142), 45, own=(1.2, 0.8))], True, "own")
+    assert "ShortCircuit" not in own["counts"], own["counts"]

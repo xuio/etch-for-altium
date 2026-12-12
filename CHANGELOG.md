@@ -32,6 +32,10 @@ which always share one version number.
   `hole_width_iu`/`corner_radius_iu`/`layers_iu`, obstacle `l_iu`..`t_iu`, pour `points_iu`) next to the unchanged 4-decimal
   mm columns. `etch copper check`, `copper digest` and `copper preview` read them first and report `pad_resolution_nm`
   (2.54 exact, 100 for a 1.0.0 context), so a 1 IU pad gap is no longer rounded away (PADNM1B).
+- `pcb.routing.context` 1.2.0: pads carry their own (unrotated) size `pad_size_x`/`pad_size_y` (+ exact `_iu` twins),
+  per-layer `layers` entries append the layer's own size (and `layers_iu` its IU). `etch copper check` models a pad at
+  a non-orthogonal rotation as its own rotated outline, not its board-axis box (older contexts: the size is solved from
+  the box), and a pad joins a pour piece by area (a spoke reaching its edge), not only at its centre (PADGEOM1).
 - `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
   cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
   with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or

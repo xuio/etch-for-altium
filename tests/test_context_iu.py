@@ -27,8 +27,8 @@ def _ctx(new: bool, **extra):
 
 def test_writer_emits_iu_columns_and_version():
     src = (ROOT / "native/managed-plugin/src/Etch.Plugin/PcbRoutingPathActions.cs").read_text()
-    assert 'ContextVersion = "1.1.0"' in src and '["iu_nm"] = IuNm' in src
-    assert '"x_iu", "y_iu", "size_x_iu", "size_y_iu", "hole_iu", "hole_width_iu", "corner_radius_iu", "layers_iu"]' in src
+    assert 'ContextVersion = "1.2.0"' in src and '["iu_nm"] = IuNm' in src
+    assert '"x_iu", "y_iu", "size_x_iu", "size_y_iu", "hole_iu", "hole_width_iu", "corner_radius_iu", "layers_iu",' in src
     assert '"ref", "l_iu", "b_iu", "r_iu", "t_iu"]' in src and '["points_iu"]' in src
 
 
