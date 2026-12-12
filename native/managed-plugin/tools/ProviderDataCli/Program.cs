@@ -392,6 +392,15 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["rollback_verified"] = verdict }.ToJsonString());
                 return 0;
             }
+            case "rollback-backup-cleanup":
+            {
+                // CLOSEAUDIT6D: RollbackBackupCleanup.AfterRollback for --verified true|false and --backup <path> (repeat; file or folder).
+                var cleanup = RollbackBackupCleanup.AfterRollback(Required(options, "verified") == "true", Values(options, "backup"));
+                var kept = RollbackBackupCleanup.KeptPath(cleanup);
+                cleanup["backup_path"] = kept switch { null => null, string one => one, string[] many => new JsonArray(many.Select(path => (JsonNode?)path).ToArray()), _ => null };
+                Console.WriteLine(cleanup.ToJsonString());
+                return 0;
+            }
             case "reopen-probe":
             {
                 // DIRTYFIX4: LifecycleRecovery.ReopenProbe on a fake sheet. --initial modified|clean (each reopen shows it),

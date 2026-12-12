@@ -97,8 +97,10 @@ internal static class SchematicDocumentActions
                     rollback_error = rollbackError.Message
                 });
             }
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // CLOSEAUDIT6D
             throw new ApiException(422, "SHEET_FORMAT_ROLLED_BACK", "Sheet format apply failed; the original file was restored.", new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                 rollback_verified = rollbackVerified,
                 reloaded,
                 backup,
@@ -578,8 +580,10 @@ internal static class SchematicDocumentActions
             }
             if (rollbackErrors.Count > 0)
                 throw new ApiException(500, "ROLLBACK_FAILED", "Port cross reference change failed and rollback could not be verified.", new { backups = backups.Values, project_backup = projectBackup, apply_error = applyError.Message, rollback_errors = rollbackErrors });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(verified.Values.All(value => value), backups.Values.Append(projectBackup));   // CLOSEAUDIT6D
             throw new ApiException(422, "PORT_CROSS_REF_ROLLED_BACK", "Port cross reference change failed; the original sheets and project file were restored.", new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                 rollback_verified = verified.Values.All(value => value),
                 sheets_verified = verified,
                 backups = backups.Values,

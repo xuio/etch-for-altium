@@ -783,8 +783,10 @@ internal static class PcbActions
                     cleanup_exception_type = cleanupError.GetType().FullName,   // CLOSEAUDIT5
                     cleanup_hresult = $"0x{cleanupError.HResult:X8}"
                 });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // CLOSEAUDIT6D
             throw new ApiException(422, "IMPEDANCE_APPLY_ROLLED_BACK", "Impedance apply failed; original file restored.", new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                 rollback_verified = rollbackVerified,
                 reloaded,
                 backup,
