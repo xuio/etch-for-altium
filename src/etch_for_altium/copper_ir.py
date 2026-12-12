@@ -28,6 +28,27 @@ DEFAULT_GRID_NM = 10
 ANGLE_GRID_UDEG = 1000
 FULL_TURN_UDEG = 360_000_000
 RESOLUTIONS = ("adopt", "revert")
+
+#: CTXHOLE1: fixed layers a board may show under another display name (board S shows the Multi-Layer as "MultiLayer");
+#: keys are the name without spaces/hyphens, lower case (RenderLayerResolver.NameKey). Copper layers are never mapped:
+#: renamed copper (L1..L4) keeps the name the context layers and rules tables use.
+FIXED_LAYER_ALIASES = {"multilayer": "Multi-Layer"}
+
+
+def canonical_layer(name: Any) -> Any:
+    """The canonical spelling of a fixed layer name ("MultiLayer", "Multi Layer" -> "Multi-Layer"); anything else as is."""
+    if not isinstance(name, str):
+        return name
+    return FIXED_LAYER_ALIASES.get(name.replace(" ", "").replace("-", "").lower(), name)
+
+
+def canonical_layers(row: dict[str, Any]) -> dict[str, Any]:
+    """A context table row with its layer column (and a pad's per-layer ``layers`` entries) in canonical spelling."""
+    if "layer" in row:
+        row["layer"] = canonical_layer(row["layer"])
+    if isinstance(row.get("layers"), list):
+        row["layers"] = [[canonical_layer(e[0]), *e[1:]] if isinstance(e, list) and e else e for e in row["layers"]]
+    return row
 _ADDRESS = re.compile(r'^pcb\.copper\.net\[("(?:[^"\\]|\\.)*")\]$')
 
 

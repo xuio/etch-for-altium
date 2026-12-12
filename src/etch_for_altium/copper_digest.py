@@ -45,7 +45,7 @@ def _xy(x: float, y: float) -> str:
 def _table(value: dict, key: str) -> list[dict[str, Any]]:
     block = value.get(key) or {}
     columns = block.get("columns") or []
-    return [dict(zip(columns, row)) for row in block.get("rows") or []]
+    return [copper_ir.canonical_layers(dict(zip(columns, row))) for row in block.get("rows") or []]
 
 
 @dataclass

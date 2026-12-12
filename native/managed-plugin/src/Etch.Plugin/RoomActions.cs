@@ -1626,6 +1626,17 @@ internal static partial class RoomActions
         }
         catch (COMException) { return null; }
     }
+    /// <summary>CTXHOLE1: true when the primitive sits on the Multi-Layer by layer identity (V6 eV6_MultiLayer), whatever
+    /// the board calls that layer (a renamed stack shows it as e.g. "MultiLayer"); never a display-name compare.</summary>
+    internal static bool OnMultiLayer(PCB.IPCB_Primitive primitive)
+    {
+        try { return primitive.Internal_GetState_Layer() == (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer"); }
+        catch (COMException) { return false; }
+    }
+    /// <summary>CTXHOLE1: the layer name the routing readers write and compare: canonical "Multi-Layer" for the Multi-Layer
+    /// (by identity), else the board's display name (copper layers keep the names the layers and rules tables use).</summary>
+    internal static string? ContextLayerName(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive) =>
+        OnMultiLayer(primitive) ? "Multi-Layer" : LayerName(board, primitive);
     /// <summary>The native layer a requested name resolves to: a V6 layer id (fixed layers and stack layers) or a V7 mechanical
     /// layer id. Readback compares this identity, never the display name, so a board-renamed layer (Mechanical 1 shown as
     /// "Outline") still matches.</summary>
