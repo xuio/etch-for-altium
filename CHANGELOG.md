@@ -137,6 +137,8 @@ which always share one version number.
 - A failed SchLib, PcbLib, library model or library update apply, library initialize, project-wide sheet or port
   cross-reference change, channel apply, block sheet-from-symbol or sync, BOM apply or OutJob apply rollback reopens
   every document that was open before the job (shown again if it was shown).
+- A failed BOM apply rollback now reports a sheet it could not reopen as a warning and a file it could not
+  restore as `ROLLBACK_FAILED`, instead of hiding both.
 - The copper apply receipt (`etch apply-copper`, also `--json`) names each net the plan blocked in `blocked_nets` with its `reason` and `codes` (e.g. `route_refused` / `ROUTE_VERIFY_SHORT`), not only under `unchanged_nets`, and the CLI prints one stderr line per blocked net.
 - A relative `--out` of every CLI command (e.g. `etch pcb route context --out ctx.json`) and the default `etch-outputs/`, `etch-ipc/` and profile trace paths resolve against the caller's folder (`ETCH_CALLER_CWD`, else cwd), not the process cwd of a wrapper that changed directory.
 - A failed `pcb.rules.apply`, PCB maintenance, construction, stackup apply or PCB import rollback reopens the board when it was open before the job (shown again, focus restored) instead of leaving it closed.

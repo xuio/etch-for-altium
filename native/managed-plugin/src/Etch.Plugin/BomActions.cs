@@ -325,7 +325,24 @@ internal static class BomActions
                 authority = "typed SchDoc parameter rename/edit/add/remove, project variant mutation, safe-save/reopen/compile/readback with all-file rollback"
             };
         }
-        catch (Exception error) { foreach (var path in paths) { try { Close(client, path); File.Copy(backups[path], path, true); } catch { } } foreach (var priorDoc in priorDocs) { try { priorDoc.Settle(client); } catch { } } throw new ApiException(422, "BOM_APPLY_ROLLED_BACK", "BOM apply failed; native source files were restored.", new { phase, active_path = activePath, active_designator = activeDesignator, error = error.Message, exception = error.GetType().FullName, stack = error.StackTrace, code = (error as ApiException)?.Code, backups }); }
+        catch (Exception error)
+        {
+            var rollbackErrors = new List<string>();
+            foreach (var path in paths)
+            {
+                try { Close(client, path); File.Copy(backups[path], path, true); }
+                catch (Exception restoreError) { rollbackErrors.Add(path + ": " + restoreError.Message); }
+            }
+            var warnings = new List<string>();   // CLOSEAUDIT3B: a failed reopen of an operator-open sheet is reported, never swallowed
+            foreach (var priorDoc in priorDocs)
+            {
+                try { priorDoc.Settle(client); }
+                catch (Exception settleError) { warnings.Add("reopen failed: " + priorDoc.Path + ": " + settleError.Message); }
+            }
+            if (rollbackErrors.Count > 0)
+                throw new ApiException(500, "ROLLBACK_FAILED", "BOM apply failed and rollback could not be verified.", new { phase, error = error.Message, code = (error as ApiException)?.Code, backups, rollback_errors = rollbackErrors, warnings });
+            throw new ApiException(422, "BOM_APPLY_ROLLED_BACK", "BOM apply failed; native source files were restored.", new { phase, active_path = activePath, active_designator = activeDesignator, error = error.Message, exception = error.GetType().FullName, stack = error.StackTrace, code = (error as ApiException)?.Code, backups, warnings });
+        }
     }
 
     internal static object Export(IClient client, JsonElement parameters)

@@ -272,3 +272,15 @@ def test_closeaudit3_rollbacks_capture_before_the_job_opens_and_settle_after_the
     sync = (PLUGIN / "ReusableBlockHierarchy.cs").read_text(encoding="utf-8")
     sync = _body(sync, "private static object SyncCore(")
     assert sync.index("priorChild = PcbRuleActions.PriorDocumentState.Capture(client, childPath") < sync.index("var childHash"), "child captured in beforeChildOpen"
+
+
+def test_bom_rollback_reports_a_failed_reopen_or_restore_never_swallows_it():
+    # CLOSEAUDIT3B (ruling Flag 4): a failed reopen is a warning in the reply; a failed restore is a rollback error.
+    body = _body((PLUGIN / "BomActions.cs").read_text(encoding="utf-8"), "internal static object Apply(")
+    rollback = body[body.rindex("catch (Exception error)"):]
+    rollback = rollback[:rollback.index("BOM_APPLY_ROLLED_BACK") + 400]
+    assert "catch { }" not in rollback
+    settle = rollback.index("priorDoc.Settle(client)")
+    assert "catch (Exception settleError)" in rollback[settle:]
+    assert "warnings.Add(" in rollback[settle:] and "warnings" in rollback[rollback.index("BOM_APPLY_ROLLED_BACK"):]
+    assert "rollbackErrors.Add(" in rollback[:settle] and "ROLLBACK_FAILED" in rollback
