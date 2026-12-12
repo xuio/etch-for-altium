@@ -2372,6 +2372,17 @@ static int Run(string[] args)
                 Console.WriteLine(output.ToJsonString());
                 return 0;
             }
+            case "apply-step-trace":
+            {
+                // ApplyStepTrace (POURCONV5): {steps: [[phase, address, native_call]...], error, setters} -> the failed step.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var trace = new ApplyStepTrace();
+                foreach (var step in spec["steps"]!.AsArray())
+                    trace.Step(step![0]!.GetValue<string>(), step[1]?.GetValue<string>(), step[2]!.GetValue<string>());
+                var error = spec["error"]!.GetValue<string>();
+                Console.WriteLine(new JsonObject { ["failed_step"] = trace.Failure(spec["setters"]!.GetValue<int>()), ["error"] = trace.Describe(error) }.ToJsonString());
+                return 0;
+            }
             case "project-state-after-apply":
             {
                 // The project state after an apply (ProjectStateCore.AfterApply over the read-back bundle).

@@ -7,6 +7,10 @@ which always share one version number.
 
 ### Added
 - `etch board place` carries declared copper with the moves: a placement file may list `routes: [{address, segments}]` (pcb/route/* of nets on the moved parts' pads); the moves and that copper plan and apply as one change set. A placement without `routes` plans exactly as before. New registered code `ROUTE_DECLARED_INVALID`.
+- `design.pcb.apply` names the failing native step: the journal and a rolled-back error carry `failed_step`
+  (index, phase, native call, setters done) and `error_site` (exception type and method); the save block is
+  traced as SetModified, PcbPreSave.Clear + DoSafeFileSave
+  (`error_site` separates the two), CloseDocument, OpenDocument.
 - Route writer (H256): a part move carries its dependent copper as one change set. `design.pcb.apply` applies
   `pcb/route/<net>` updates (`route_delta` add/remove members) after the component moves under one journal rollback;
   C# twin `RouteWriterCore` plans the same operation and member order as Python (n:m re-cut segments converge,
