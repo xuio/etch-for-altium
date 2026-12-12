@@ -537,10 +537,13 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     plane_layers = frozenset(ctx["plane_layers"])
     for it in allx:  # OFFCHK3: the plane layers a drilled object reaches (None: no plane layers named, assumed)
         it["plane_reach"] = _plane_reach(it, ctx["stack"], plane_layers) if plane_layers else None
-        if it["net"] in derived and (it["kind"] == "via" or it.get("layer") == "Multi-Layer"):
+        smd = it["kind"] == "pad" and it.get("smd") and not it.get("part_of")
+        if it["net"] in derived and (it["kind"] == "via" or it.get("layer") == "Multi-Layer" or smd):
             # PLANEAUTO1: a derived plane net joins only its own plane layers (in reach) and its pours (on its layers)
+            # CALFIX1: an SMD pad reaches no plane layer; an own-net pour on its layer covering it joins it (native P2D)
             own = frozenset(ctx["plane_nets"].get(it["net"], ()))
-            reach = (it["plane_reach"] if it["plane_reach"] is not None else frozenset(plane_layers)) & own
+            reach = frozenset() if smd else (
+                it["plane_reach"] if it["plane_reach"] is not None else frozenset(plane_layers)) & own
             pours = frozenset(it["L"]) & frozenset(ctx["pour_layers"].get(it["net"], ()))
             # POURJOIN1: a pour joins it only where a poured piece covers it (the pour's shapes); unknown shapes join (note)
             known = {L: ctx["pour_shapes"].get((it["net"], L)) for L in pours}
@@ -976,7 +979,9 @@ def _connectivity(by_net, allx, edges, planes, layers):
         if net in planes:
             drilled = [k for k in idx if (allx[k]["kind"] == "via" or allx[k].get("layer") == "Multi-Layer")
                        and allx[k].get("plane_style") not in ("NoConnect", "NoRule")  # M3 + PLANERULE1: off the plane
-                       and allx[k].get("plane_reach") != frozenset()]
+                       and allx[k].get("plane_reach") != frozenset()
+                       or allx[k]["kind"] == "pad" and allx[k].get("smd") and not allx[k].get("part_of")
+                       and allx[k].get("plane_reach")]  # CALFIX1: an SMD pad its own-net pour covers
             on_plane = set(drilled)  # OFFCHK3: only objects whose span reaches a plane layer (none named: all)
             for k in drilled[1:]:
                 parent[find(k)] = find(drilled[0])
