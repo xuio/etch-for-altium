@@ -337,7 +337,9 @@ internal static class WorkspaceActions
         return owner?.GetFileName();
     }
 
-    private static string DocumentKind(string path) => KnownDocumentKind(path) ?? throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path);
+    // SHOWWIR1: workspace.show_document also opens a Harness wiring diagram (.WirDoc) by path; KnownDocumentKind stays
+    // unchanged (PriorDocumentState/lifecycle callers), so only this explicit show route gains the kind.
+    private static string DocumentKind(string path) => KnownDocumentKind(path) ?? ShowTargetKinds.ShowDocumentNativeKind(path) ?? throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path);
 
     /// <summary>DIRTYFIX1: discard a document's in-memory state by reloading it from its file (the server keeps project
     /// documents loaded after a client close, so a close alone discards nothing; CLOSELIVE5 rs ebc2e9b6). Gets the loaded

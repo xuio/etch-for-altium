@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- `design.show` and `workspace.show_document` now open and focus a Harness wiring diagram (`.WirDoc`) through the native show path (`design.show` target `{"kind": "document"}`, no selection); `.LdrDoc` and other unknown kinds are still refused (SHOWWIR1).
+
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added

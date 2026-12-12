@@ -585,6 +585,7 @@ static int Run(string[] args)
                     ["close"] = options.ContainsKey("modified") ? LifecycleRecovery.CloseDecision(One("modified") == "true", One("stale") == "true", One("force") == "true") : null,
                     ["show_kind"] = kind,
                     ["show_allowed"] = allowed,
+                    ["show_document_native_kind"] = One("path") is { } nativePath ? ShowTargetKinds.ShowDocumentNativeKind(nativePath) : null,
                 }.ToJsonString());
                 return 0;
             }

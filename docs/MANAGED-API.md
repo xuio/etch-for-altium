@@ -4972,7 +4972,11 @@ that is not open needs `retain_document_path` equal to `document_path`
 `.PcbLib` takes target `{"kind": "footprint", "name": ...}` and a `.SchLib` `{"kind": "symbol", "name": ...}`;
 the library is focused and the named item made current (`FOOTPRINT_NOT_FOUND`, `SYMBOL_NOT_FOUND`,
 `SHOW_LIBRARY_ITEM_NOT_CURRENT`; without `name` the library is only focused). This is the headless setup for
-`ipc_footprint.finalize_focused`. PCB: a 3D view
+`ipc_footprint.finalize_focused`. A Harness wiring diagram (`.WirDoc`) takes target `{"kind": "document"}` only:
+it is opened as `HarnessWiringDiagram` through the same native show path and focused, nothing is selected
+(result `strategy:"document"`, `native_kind`; `SHOW_DOCUMENT_KIND_MISMATCH` if the opened document is another kind).
+`workspace.show_document` opens a `.WirDoc` by path too (kind `HarnessWiringDiagram` when `kind` is omitted);
+`.LdrDoc` and other unknown kinds are still refused with `UNSUPPORTED_DOCUMENT_KIND`. PCB: a 3D view
 is switched to 2D (typed preparation, then `PCB:SwitchTo2D` at animation speed 0; no render
 profile; `PCB_SHOW_REQUIRES_2D`), the selection is cleared and the targets selected (a net:
 its members and the net object), and the union of `BoundingRectangleForSelection` (at least
