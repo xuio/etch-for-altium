@@ -8,6 +8,9 @@ which always share one version number.
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added
+- `etch copper check` `UnRoutedNet` rows follow the ratsnest: one row per minimum-spanning-tree line between a net's
+  subnets (nearest pad/via centre or track end, deterministic ties), naming the object on each side and `mst_mm`,
+  instead of every isolated group pointing at the main group's first object; the `join` hint follows the line.
 - `etch copper check` joins a via or through-hole pad to a plane layer only where a `PlaneConnect` rule covers it
   (highest priority, scope as the rule matcher, style Direct or Relief), as Altium does: with `--rules`, a plane-net
   drilled object that no `PlaneConnect` rule covers gets no plane join (its pour joins stay) and its group shows as
