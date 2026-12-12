@@ -120,10 +120,33 @@ def test_protect_config_only_runs_the_admin_root_check_first():
 
 
 def test_protected_roots_are_scanned_for_links_on_every_run():
-    # Install test finding: the walk ran only while the root was not yet right, so a junction under a locked C:\Etch passed.
+    # Install test finding: the walk ran only while the root was not yet right, so a junction under a locked admin root
+    # passed. The admin root (RX) is still walked on every run; the data root (M) only when recursive icacls follow
+    # (INSTSCAN1, test below).
     body = _function(_ps("install-plugin"), "Protect-EtchTree")
-    assert "if($plan.exists){Assert-EtchTreeOwners $Root (Get-EtchTreeEntries $Root)" in body
+    assert "$plan.tree_scan=[bool]($plan.exists -and ($UserRights -eq 'RX' -or -not $done))" in body
+    assert "if($plan.tree_scan){Assert-EtchTreeOwners $Root (Get-EtchTreeEntries $Root)" in body
     assert "(-not $done -or $Writable.Count -gt 0)){Assert-EtchTreeOwners" not in body
+
+
+def test_an_already_right_data_root_is_never_enumerated():
+    # INSTSCAN1: every install walked all of C:\Etch (instances\ > 849k entries: 35 min, 9.6 GB) although the data
+    # root was already right and nothing recursive followed. Each whole-root walk must be gated: by tree_scan (false for
+    # a right M root) or by RX; per-child walks only inside the not-yet-right branch. Never a -Recurse listing.
+    text = _ps("install-plugin")
+    body = _function(text, "Protect-EtchTree")
+    assert "-Recurse" not in body and "-Recurse" not in _function(text, "Get-EtchTreeEntries")
+    done = body.index("$done=")
+    repair = body.index("if(-not $done -and $plan.exists){")
+    for line in body.splitlines():
+        if "Get-EtchTreeEntries $Root" in line:
+            assert "if($plan.tree_scan){" in line or "if($UserRights -eq 'RX'){" in line, line
+    assert body.index("$plan.tree_scan=") > done
+    # Per-child walks (icacls /T follows links) stay, but only in the repair branch, never for a right root.
+    for at in [i for i in range(len(body)) if body.startswith("Get-EtchTreeEntries $child.FullName", i)]:
+        assert at > repair
+    # The data root has no -Writable child, so a right data root runs no recursive icacls at all.
+    assert "Protect-EtchTree -Root $DataRoot -RuntimeUser $RuntimeUser -UserRights M\n" in text
 
 
 # --------------------------------------------------------------------------- task 3: native design-file backstop (finding 6)

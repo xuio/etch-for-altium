@@ -200,6 +200,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Windows install: an install no longer walks the whole data root (`C:\Etch`) when its ACL is already right
+  (INSTSCAN1). `Protect-EtchTree` listed every entry below it on each run (`instances\` > 849k entries: 35 min and
+  9.6 GB per install, the instance down meanwhile); the data root is now walked only while its root ACL must be
+  repaired (then recursive icacls follow). The admin root is still checked on every run. ACEs are unchanged; the
+  dry-run plan reports `tree_scan`.
 - `pcb.query`, `pcb.rules.apply`, `design.pcb.apply` and `pcb.mcad.apply` now recover once from a stale PCB board
   (E_UNEXPECTED 0x8000FFFF at the expression manager's first call, step `validate` or `expression_probe`): when the
   board document is not modified and a loaded project owns it, etch closes and reopens that project, re-acquires the
