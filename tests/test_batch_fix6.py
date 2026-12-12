@@ -88,7 +88,7 @@ def test_native_apply_repours_overlapping_pours_after_the_write_and_before_save_
     assert repour < body.index('DrcRows(client, context.Path, "copper-after")')
     assert body.index("changed.Add(ChangedBox(primitive));") < body.index("RemovePCBObject(primitive)")
     assert "repoured," in body[body.index('status = "written"'):]
-    helper = source[source.index("private static JsonArray RepourOverlapping("):]
+    helper = source[source.index("internal static JsonArray RepourOverlapping("):]  # REPOURMOVE1: shared with design.pcb.apply
     helper = helper[:helper.index("\n    }\n")]
     # same layer (a via counts on every layer) and box overlap; shelved pours are left alone; the overlapping pours are
     # marked invalid (BeginModify/EndModify) and repoured through the board's RepourAllPolygons, never IPCB_Polygon.Rebuild

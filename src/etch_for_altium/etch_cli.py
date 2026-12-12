@@ -875,7 +875,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 "export": ("project",), "islands": ("project",), "ask": ("project",), "summary": ("project",),
                 "erc-config": ("project",), "trace": ("project",), "spice": ("project",),
                 "snapshot": ("project",), "find": ("document",), "show": ("document",), "open": ("project",),
-                "board": ("project",), "mcad": ("project", "exchange"), "project": ("project", "prjpcb", "footprint_library"), "diff": ("project", "against"),
+                "board": ("project",), "state": ("project",), "mcad": ("project", "exchange"), "project": ("project", "prjpcb", "footprint_library"), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
                 "pcb copper-at": ("input",), "pcb place-audit": ("source", "annotations"), "copper digest": ("context", "copper"), "copper freemap": ("context", "copper"), "copper check": ("copper", "context", "rules", "drc_options"), "copper fanout": ("context", "copper"), "copper feasibility": ("context", "copper"), "copper whatif": ("context", "copper"), "model": ("library",), "ipc": ("inputs",), "sheets": ("project", "links", "footprint_library"),
@@ -1416,6 +1416,13 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     place_p.add_argument("--dry-run", action="store_true", help="Only show what would change; write nothing")
     place_p.add_argument("--fault-after", dest="fault_after", default=None, choices=["first-setter"], help=argparse.SUPPRESS)  # test-only (POURCONV1)
     place_p.add_argument("--json", action="store_true")
+    state_p = sub.add_parser("state", help="Project state file (.etch/state.json) recovery")
+    state_sub = state_p.add_subparsers(dest="state_mode", required=True)
+    restore_p = state_sub.add_parser("restore", help="Write back the pre-apply state a failed place kept")
+    restore_p.add_argument("project", help="Local or host .PrjPcb (the one `etch board place` ran on)")
+    restore_p.add_argument("--pcb", help="PcbDoc name when the project has several")
+    restore_p.add_argument("--snapshot", help="Snapshot file (default: the one the journal names)")
+    restore_p.add_argument("--json", action="store_true")
     mcad_p = sub.add_parser("mcad", help="Enclosure loop, Altium side: export board STEP + exchange JSON; import outline/cutouts/holes/keepouts")
     mcad_sub = mcad_p.add_subparsers(dest="mcad_mode", required=True)
     mcad_export = mcad_sub.add_parser("export", help="Write <PcbDoc>.mcad.json (outline, cutouts, holes, components, keepouts) and the board STEP")
@@ -2912,7 +2919,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                    else etch_live.open_project(bridge, args.project, compile=not args.no_compile))
             return 0
         if args.command in {"dialog", "call", "run", "host", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
-                            "export", "diff", "board", "mcad", "settings", "reuse", "device-sheet apply"}:
+                            "export", "diff", "board", "state", "mcad", "settings", "reuse", "device-sheet apply"}:
             if args.command == "upgrade" and args.upgrade_action == "check":   # names every missing input, stages nothing
                 from . import etch_upgrade
                 etch_upgrade.preflight()
@@ -2953,6 +2960,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 if args.json or not sys.stdout.isatty():
                     _print(summary)
                 etch_daily.emit_lines(etch_mcad.format_import(summary))
+                return 0
+            if args.command == "state":
+                summary = etch_board_place.run_restore(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()),
+                                                       args.project, pcb=args.pcb,
+                                                       snapshot=_caller_path(args.snapshot) if args.snapshot else None)
+                if args.json or not sys.stdout.isatty():
+                    _print(summary)
+                etch_daily.emit_lines(etch_board_place.format_restore(summary))
                 return 0
             if args.command == "board":
                 stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)

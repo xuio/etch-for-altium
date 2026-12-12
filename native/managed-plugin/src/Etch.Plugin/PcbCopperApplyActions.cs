@@ -268,16 +268,20 @@ internal static class PcbCopperApplyActions
         return new { status = "rolled_back", path, backup, restored_sha256 = restored };
     }
 
-    private static (int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2) ChangedBox(PCB.IPCB_Primitive value)
+    /// <summary>The changed primitive's layer and box; a via or a multi-layer (through-hole) pad counts on every layer.
+    /// REPOURMOVE1: also used by design.pcb.apply for moved component pads and route members.</summary>
+    internal static (int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2) ChangedBox(PCB.IPCB_Primitive value)
     {
         var box = PCB.IPCB_PrimitiveHelper.BoundingRectangle(value);
-        var via = value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject");
-        return ((int)value.Internal_GetState_Layer(), via, Math.Min(box.X1, box.X2), Math.Min(box.Y1, box.Y2), Math.Max(box.X1, box.X2), Math.Max(box.Y1, box.Y2));
+        var layer = (int)value.Internal_GetState_Layer();
+        var allLayers = value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject")
+            || layer == (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer");
+        return (layer, allLayers, Math.Min(box.X1, box.X2), Math.Min(box.Y1, box.Y2), Math.Max(box.X1, box.X2), Math.Max(box.Y1, box.Y2));
     }
 
     /// <summary>BATCH-FIX6: Rebuild (native IPCB_Polygon.Rebuild = repour) each unshelved pour whose bounding box overlaps a
     /// changed primitive's box on its layer (vias count on every layer); returns one row per repoured pour.</summary>
-    private static JsonArray RepourOverlapping(PCB.IPCB_Board board, List<PCB.IPCB_Polygon> pours, List<(int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2)> changed)
+    internal static JsonArray RepourOverlapping(PCB.IPCB_Board board, List<PCB.IPCB_Polygon> pours, List<(int Layer, bool AllLayers, int X1, int Y1, int X2, int Y2)> changed)
     {
         var rows = new JsonArray();
         if (changed.Count == 0)

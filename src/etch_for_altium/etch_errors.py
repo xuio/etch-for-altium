@@ -91,6 +91,10 @@ CODES: dict[str, Entry] = {
     "BOARD_PLACE_OFF_BOARD": (False, None, "a placement move puts the part outside the board outline; fix its at_nm"),
     "BOARD_PLACE_OUT_OF_RANGE": (False, None, "a placement move is beyond Altium's 100 in workspace; fix its at_nm"),
     "PCBDOC_READ_ONLY": (False, None, "the target PcbDoc is read-only; clear the read-only attribute, then apply again"),
+    "STATE_RESTORE_NO_JOURNAL": (False, None, "no state restore journal: only a place whose state restore failed after a rollback keeps one; re-read the board (etch board place --dry-run)"),
+    "STATE_RESTORE_SNAPSHOT_MISSING": (False, None, "the kept pre-apply state file is gone; pass --snapshot <path> to a copy with the journal's snapshot_sha256"),
+    "STATE_RESTORE_SNAPSHOT_MISMATCH": (False, None, "the snapshot bytes do not hash to the journal's snapshot_sha256; pass the right file or re-read the board"),
+    "STATE_RESTORE_PCBDOC_CHANGED": (False, None, "the PcbDoc changed since the rollback the journal recorded; the snapshot no longer fits, re-read the board (etch board place --dry-run)"),
     "POUR_PLAN_INVALID": (False, None, "--pours takes the compiled <board>.pours.json (org.etch.pcb-pour-plan); recompile"),
     "COPPER_DRC_MODE_INVALID": (False, None, "drc_mode is report (default, keeps the write) or gate; fix the value"),
     "COPPER_DRC_MODE_CONFLICT": (False, None, "drc_allowed_new is a gate-only alias; pass drc_mode gate or list the "

@@ -150,6 +150,100 @@ RESTORE_FAILED_NOTE = ("state.json may still hold bytes the rolled-back or never
                        "(`etch board place --dry-run`) before the next apply")
 
 
+#: STATERESTORE1: kept beside the project state file (remote mode: beside its client working copy) when a failed
+#: write's state restore fails: the pre-apply state bytes and the journal that binds them to the rolled-back PcbDoc.
+SNAPSHOT_FILE = "state.pre-apply.json"
+JOURNAL_FILE = "state.restore-journal.json"
+JOURNAL_SCHEMA = "org.etch.state-restore-journal"
+
+
+def _sha256(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _digest(value: str | None) -> str | None:
+    """A host or local sha256 in one form: lower case with the ``sha256:`` prefix."""
+    if not value:
+        return None
+    value = value.lower()
+    return value if value.startswith("sha256:") else "sha256:" + value
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_bytes(data)
+    temporary.replace(path)
+
+
+def _error_code(error: BaseException) -> str:
+    payload = getattr(error, "payload", None)
+    detail = payload.get("error", payload) if isinstance(payload, dict) else None
+    code = detail.get("code") if isinstance(detail, dict) else None
+    return str(code) if code else type(error).__name__
+
+
+def keep_snapshot(host: Any, native_pcb: str, snapshot: bytes, error: BaseException) -> dict[str, Any]:
+    """Writes the pre-apply state bytes and the restore journal (both atomic) beside the state file; returns the
+    journal. The journal's PcbDoc hash is the rolled-back board the snapshot belongs to."""
+    folder = Path(host.recovery_dir(native_pcb))
+    folder.mkdir(parents=True, exist_ok=True)
+    snapshot_path = folder / SNAPSHOT_FILE
+    _atomic_write(snapshot_path, snapshot)
+    journal = {"schema": JOURNAL_SCHEMA, "version": "1.0.0", "pcb": native_pcb, "state": host.state_location(native_pcb),
+               "snapshot": str(snapshot_path), "snapshot_sha256": _sha256(snapshot),
+               "state_sha256": _digest(host.state_sha256(native_pcb)), "pcbdoc_sha256": _digest(host.pcb_sha256(native_pcb)),
+               "error_code": _error_code(error), "written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    _atomic_write(folder / JOURNAL_FILE, (json.dumps(journal, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+    return journal
+
+
+def restore_snapshot(host: Any, native_pcb: str, *, snapshot: Path | None = None) -> dict[str, Any]:
+    """`etch state restore`: writes the kept pre-apply state back, only when the snapshot bytes hash to the journal's
+    snapshot_sha256 and the PcbDoc still hashes to the journal's rolled-back pcbdoc_sha256; else refuses with
+    STATE_RESTORE_NO_JOURNAL / _SNAPSHOT_MISSING / _SNAPSHOT_MISMATCH / _PCBDOC_CHANGED and writes nothing."""
+    folder = Path(host.recovery_dir(native_pcb))
+    journal_path = folder / JOURNAL_FILE
+    if not journal_path.is_file():
+        raise ValueError(f"STATE_RESTORE_NO_JOURNAL: no restore journal at {journal_path}; one is kept only when a "
+                         "place's state restore failed after the PcbDoc rolled back")
+    journal = json.loads(journal_path.read_bytes())
+    if journal.get("schema") != JOURNAL_SCHEMA or not journal.get("snapshot_sha256") or not journal.get("pcbdoc_sha256"):
+        raise ValueError(f"STATE_RESTORE_NO_JOURNAL: {journal_path} is not an {JOURNAL_SCHEMA} journal with both hashes")
+    source = Path(snapshot) if snapshot is not None else Path(journal["snapshot"])
+    if not source.is_file():
+        raise ValueError(f"STATE_RESTORE_SNAPSHOT_MISSING: no snapshot file at {source}; pass --snapshot <path> "
+                         f"to a copy with {journal['snapshot_sha256']}")
+    data = source.read_bytes()
+    if _sha256(data) != journal["snapshot_sha256"]:
+        raise ValueError(f"STATE_RESTORE_SNAPSHOT_MISMATCH: {source} hashes to {_sha256(data)}, the journal "
+                         f"recorded {journal['snapshot_sha256']}; nothing written")
+    current = _digest(host.pcb_sha256(native_pcb))
+    if current != journal["pcbdoc_sha256"]:
+        raise ValueError(f"STATE_RESTORE_PCBDOC_CHANGED: the PcbDoc hashes to {current}, the journal's rolled-back "
+                         f"board was {journal['pcbdoc_sha256']}; the snapshot no longer matches it, nothing written. "
+                         "Re-read the board (`etch board place --dry-run`) instead")
+    warning = host.restore_state(native_pcb, data)
+    journal_path.unlink()
+    if source == folder / SNAPSHOT_FILE:
+        source.unlink()
+    return {"pcb": native_pcb, "restored": True, "state": journal.get("state"), "snapshot": str(source),
+            "state_sha256": _sha256(data), "pcbdoc_sha256": current, "warnings": [warning] if warning else []}
+
+
+def format_restore(summary: dict[str, Any]) -> list[str]:
+    lines = [f"restored {summary['state']} from {summary['snapshot']} ({summary['state_sha256']})",
+             f"PcbDoc unchanged since the rollback ({summary['pcbdoc_sha256']})"]
+    return lines + [f"warning: {w}" for w in summary["warnings"]]
+
+
+def run_restore(bridge: Any, stager: Any, project: str, *, pcb: str | None = None,
+                snapshot: Path | None = None) -> dict[str, Any]:
+    """CLI entry: the project resolver of ``etch board place``, then :func:`restore_snapshot`."""
+    from . import etch_board
+    _local_pcb, native_project, native_pcb = etch_board._resolve(bridge, stager, project, pcb)
+    return restore_snapshot(BridgeHost(bridge, stager.settings, native_project), native_pcb, snapshot=snapshot)
+
+
 def write_not_committed(error: BaseException) -> bool:
     """AUTH1FIX S1: True only when the failure proves the apply did not commit: a refusal before the apply call, or a
     Worker error reply (a refused or rolled-back job). Transport errors, client timeouts and Ctrl-C prove nothing."""
@@ -176,6 +270,14 @@ def _after_failed_write(host: Host, native_pcb: str, snapshot: bytes | None, err
         warning = host.restore_state(native_pcb, snapshot)
     except Exception as restore_error:   # noqa: BLE001 - reported on the original error, which raises
         note = f"project state restore failed ({type(restore_error).__name__}: {restore_error}); {RESTORE_FAILED_NOTE}"
+        if snapshot is not None and hasattr(host, "recovery_dir"):
+            # STATERESTORE1: keep the pre-apply bytes + a journal so `etch state restore` can put them back later.
+            try:
+                journal = keep_snapshot(host, native_pcb, snapshot, error)
+                note += (f"; pre-apply state kept at {journal['snapshot']} ({journal['snapshot_sha256']}); "
+                         "`etch state restore <project>` writes it back while the PcbDoc is unchanged")
+            except Exception as keep_error:   # noqa: BLE001 - the original error still raises
+                note += f"; the pre-apply state could not be kept ({type(keep_error).__name__}: {keep_error})"
         error.add_note(note)
         log(note)
         return
@@ -349,6 +451,34 @@ class BridgeHost:
             return None
         self.bridge.download_artifact(native, digest, target)
         return target.read_bytes()
+
+    def _state_paths(self, native_pcb: str) -> tuple[str | None, Path]:
+        """(host state path or None in local mode, local state file or remote working copy)."""
+        from . import project_state
+        if not self._remote() or not self.native_project:
+            return None, project_state.default_state_path(native_pcb)
+        return self._native_state(native_pcb)
+
+    def recovery_dir(self, native_pcb: str) -> Path:
+        """STATERESTORE1: the folder of the state file (remote: of its client working copy)."""
+        return self._state_paths(native_pcb)[1].parent
+
+    def state_location(self, native_pcb: str) -> str:
+        native, local = self._state_paths(native_pcb)
+        return native or str(local)
+
+    def _sha256_of(self, native: str | None, local: Path) -> str | None:
+        from . import etch_daily
+        if native is not None and self._remote():
+            return etch_daily.Stager(self.bridge, self.settings).remote_sha256(native)
+        return "sha256:" + hashlib.sha256(local.read_bytes()).hexdigest() if local.is_file() else None
+
+    def state_sha256(self, native_pcb: str) -> str | None:
+        return self._sha256_of(*self._state_paths(native_pcb))
+
+    def pcb_sha256(self, native_pcb: str) -> str | None:
+        remote = self._remote() and bool(self.native_project)
+        return self._sha256_of(native_pcb if remote else None, Path(native_pcb))
 
     def restore_state(self, native_pcb: str, snapshot: bytes | None) -> str | None:
         """Puts the snapshot bytes back (AUTH1): byte-identical, nothing written when the file already holds them;

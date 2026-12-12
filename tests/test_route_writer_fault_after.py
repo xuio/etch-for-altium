@@ -24,7 +24,8 @@ def test_routes_apply_after_the_component_moves_in_the_mutating_block():
     mutating = STATE.index('journal["status"] = "mutating";')
     pre = STATE.index("server.PreProcess();", mutating)
     components = STATE.index("movedComponentKeys = ApplyComponents(", pre)
-    routes = STATE.index("ApplyRoutes(board, server, routeOperations, desiredIndex, " + FAULT + ");", pre)
+    # REPOURMOVE1: the route write also records its changed-copper boxes.
+    routes = STATE.index("ApplyRoutes(board, server, routeOperations, desiredIndex, changedCopper, " + FAULT + ");", pre)
     post = STATE.index("finally { server.PostProcess(); }", pre)
     saved = STATE.index('journal["status"] = "saved";', pre)
     assert mutating < pre < components < routes < post < saved
