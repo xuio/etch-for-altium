@@ -53,7 +53,7 @@ internal static class DesignPcbStateActions
         // Inline (not a helper) so the action's generated error list carries the code.
         var requestedFault = JsonFields.String(parameters, "fault_after");
         if (requestedFault is not null && !FaultPoints.Contains(requestedFault, StringComparer.Ordinal))
-            throw new ApiException(400, "PCB_APPLY_FAULT_INVALID", $"fault_after accepts only {string.Join(" or ", FaultPoints.Select(value => "\"" + value + "\""))} (rollback canary).",
+            throw new ApiException(400, "PCB_APPLY_FAULT_INVALID", "fault_after accepts only " + string.Join(" or ", FaultPoints) + " (rollback canary).",
                 new { fault_after = requestedFault, accepted = FaultPoints });
         // Self-test canary rule: an `etch upgrade check` job without an approval, on a board etch staged into its own canary
         // work dir (the host's grant names it; SelfTestCanaryCore), applies without the approval chain. Nowhere else.
@@ -1976,7 +1976,7 @@ internal static class DesignPcbStateActions
     private static void AfterRepourNotReached(string? faultAfter)
     {
         if (faultAfter == "after-repour")
-            throw new ApiException(500, "PCB_APPLY_FAULT_NOT_REACHED", "fault_after \"after-repour\": repour_overlap repoured no pour, so the fault point was not reached.");
+            throw new ApiException(500, "PCB_APPLY_FAULT_NOT_REACHED", "fault_after after-repour: repour_overlap repoured no pour, so the fault point was not reached.");
     }
     private static void Fault(ref int setters, string? faultAfter)
     {
