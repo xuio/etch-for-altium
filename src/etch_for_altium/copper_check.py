@@ -36,7 +36,7 @@ SCHEMA = "org.etch.pcb-copper-check"
 VERSION = 1
 NM = 1_000_000  # nm per mm
 CLASSES = ("Clearance", "ViasUnderSMD", "HoleToHoleClearance", "MinimumSolderMaskSliver", "UnRoutedNet",
-           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width", "NetAntennae")
+           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width", "NetAntennae", "StalePour")
 RULE_ONLY = ("Width", "NetAntennae")  # judged only with a rules file (no default limit)
 WIDTH_TOL_NM = 3  # Altium stores lengths in 1/10000 mil (2.54 nm)
 DEFAULTS_NM = {"clearance": 254_000, "hole_gap": 254_000, "mask_sliver": 254_000, "mask_expansion": 101_600, "plane_clearance": 200_000}
@@ -766,6 +766,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
                    pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
                    pair_total)
+    stale_cov = None
+    if ctx["enabled"].get("Clearance") is not False:  # POURSTALE1: advisory, never a Clearance row
+        stale, stale_cov = _stale_pours(ctx, allx, rule_set, gap_of, reach)
+        rows += stale
     disabled = sorted(c for c, on in ctx["enabled"].items() if on is False and c in CLASSES)
     rows = [r for r in rows if r["class"] not in disabled]  # the native rule is off: no rows (context rule_enabled)
     stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": sum(1 for p in pads if not p.get("part_of")),
@@ -797,6 +801,9 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     coverage["boxed"] = {"pads": len(boxed), "sliver_pairs_skipped": sliver_boxed}
     coverage["dangling_via"] = dangle_cov
     coverage["summary"] += "; " + dangle_cov["summary"]
+    if stale_cov is not None and stale_cov["pours_judged"]:
+        coverage["stale_pour"] = stale_cov
+        coverage["summary"] += "; " + stale_cov["summary"]
     if ant_cov is not None:
         coverage["net_antennae"] = ant_cov
         coverage["summary"] += "; " + ant_cov["summary"]
@@ -1172,6 +1179,87 @@ def _dangle_severity(rows):
     return out, cov
 
 
+STALE_TOL_NM = 254  # POURSTALE1: 0.01 mil below the rule (vertices carry 0.1 um; CALIB16 stale pour: 1 um short)
+
+
+def _core_ring_gap(core, ring, r):
+    """POURSTALE1: gap (nm) from a copper object (core + radius r) to a pour ring, measured at the ring's VERTICES:
+    the host lists poured arcs as chords whose vertices sit on the true outline (a chord cuts up to ~12 um into a
+    via's clearance circle: CALIB9A NRST via 0.1377 < 0.15 mm by chords, native clean). A ring edge reaching into
+    the object itself (chord distance <= 0: copper moved into the pour) is an overlap (gap from the chords)."""
+    edges = list(zip(ring, ring[1:] + ring[:1]))
+    segs = [(core[1], core[2])] if core[0] == "seg" else _rect_edges(core[1])
+    chord = min(_seg_seg(s, e, c, d)[0] for s, e in segs for c, d in edges) - r
+    if chord <= 0:
+        return chord
+    return min(_pt_seg(q, s, e)[0] for q in ring for s, e in segs) - r
+
+
+def _core_points(core):
+    if core[0] == "seg":
+        return [core[1], core[2]]
+    l, b, r, t = core[1]
+    return [(l, b), (r, t), ((l + r) / 2, (b + t) / 2)]
+
+
+def _ring_box(ring):
+    xs = [q[0] for q in ring]; ys = [q[1] for q in ring]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _stale_pours(ctx, allx, rule_set, gap_of, reach):
+    """POURSTALE1: ONE advisory StalePour row per pour (net + layer; the pours table names no pour) whose poured
+    region pieces lie closer than the governing Clearance rule to other-net copper on that layer. Altium pours
+    keep the rule when poured, so such a pour was poured under an older/looser rule or before the copper moved:
+    native DRC lists Clearance rows with a "Poly on <layer>" primitive that vanish on repour (CALIB16 B: 146 -> 0).
+    These are never Clearance rows and never block; the hint says repour. Pours of unknown shapes are not judged.
+    -> (rows, coverage block)."""
+    rows, rule_names, judged = [], set(), 0
+    for (net, layer), shapes in sorted(ctx["pour_shapes"].items()):
+        if not shapes:
+            continue
+        judged += 1
+        pour = f"{net} pour on {layer}"
+        po = {"net": net, "kind": "polygon", "layers": [layer], "in_polygon": True,
+              "component": None, "net_classes": []}
+        rings = [(ring, _ring_box(ring)) for outers, holes in shapes for ring in outers + holes]
+        worst, near = None, set()
+        for it in allx:
+            if it["net"] == net or layer not in it["L"] or it.get("boxed"):
+                continue
+            bx = _bbox(it)
+            ins = any(_inside_piece(p, piece) for p in _core_points(it["core"]) for piece in shapes)
+            gaps = [] if ins else [_core_ring_gap(it["core"], ring, it["r"]) for ring, rb in rings
+                                   if not (rb[0] > bx[2] + reach or rb[2] < bx[0] - reach
+                                           or rb[1] > bx[3] + reach or rb[3] < bx[1] - reach)]
+            if not ins and not gaps:
+                continue
+            gap = -it["r"] if ins else min(gaps)
+            if rule_set is not None:
+                r = rule_set.pick_open("Clearance", po, it["o"])[0]
+                need = r.nm("GAP") if r is not None and "GAP" in r.values else None
+            else:
+                r, need = None, max(gap_of(net), gap_of(it["net"]))
+            if need is None or gap >= need - STALE_TOL_NM:
+                continue
+            near.add(it["label"].split("#")[0] if it["kind"] == "arc" else it["label"])
+            if worst is None or need - gap > worst[1] - worst[0]:
+                worst = (gap, need, r, it)
+        if worst is None:
+            continue
+        gap, need, r, it = worst
+        if r is not None:
+            rule_names.add(r.name)
+        rows.append(_row("StalePour", [net], [pour, it["label"]], _centre(it), gap, need, **_named(r), pour=pour,
+                         layer=layer, objects_near=len(near), blocking=False, native_twin="Clearance (Poly)"))
+    names = sorted(rule_names)
+    cov = {"native_rule": "Clearance" + (f" ({', '.join(names)})" if names else ""), "blocking": 0,
+           "advisory": len(rows), "pours_judged": judged,
+           "summary": f"StalePour = advisory (pour closer than its Clearance rule"
+                      + (f" {', '.join(names)}" if names else "") + f": repour): {len(rows)} of {judged} pours"}
+    return rows, cov
+
+
 def _bare_nets(nets, allx, connections):
     """UnRoutedNet for a net with pads but no copper: one row per context connection (the native ratsnest),
     else one per pad island beyond the first (pads that touch are one island)."""
@@ -1448,6 +1536,9 @@ def _hint(row):
         return f"move {b} by >= {_up(need - m)} mm from {a} (mask web {m:g} < {need:g} mm), or tent the via"
     if cls == "UnRoutedNet":
         return f"route {row['nets'][0] if row['nets'] else ''}: join {b} to {a} ({row.get('island_objects', 1)} object island)"
+    if cls == "StalePour" and m is not None and need is not None:
+        return (f"repour {row.get('pour', a)} (poured {m:g} < {need:g} mm from {b}: older rule or moved copper; "
+                f"{row.get('objects_near', 1)} objects)")
     if cls == "DanglingVia":
         return f"connect via {a} to its net on >= 2 layers (touches {row.get('layers_touched', 0)}) or delete it"
     if cls == "DiffPairsRouting" and row.get("violation"):

@@ -11,6 +11,9 @@ which always share one version number.
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added
+- `etch copper check` lists an advisory `StalePour` row (never blocking, never a `Clearance` row) for a pour whose
+  poured pieces sit closer than its `Clearance` rule to other-net copper (poured under an older rule or before the
+  copper moved; native DRC reports these as `Poly` clearance rows that vanish on repour); the hint says repour.
 - `pcb.routing.context` carries the board's user net classes with their members (`net_classes`, default include;
   native class objects, All Nets superclass skipped), so `etch copper check` resolves `InNetClass` scopes from the
   context alone; `--net-classes` stays as a per-class override (CLSNATIVE1).

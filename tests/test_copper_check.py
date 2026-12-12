@@ -1249,3 +1249,39 @@ def test_unrouted_mst_ties_are_deterministic(tmp_path):
     a = _unrouted(run(tmp_path, nets, pads, top=50))
     b = _unrouted(run(tmp_path, nets, pads, top=50))
     assert a == b and [r["objects"] for r in a] == [["M1", "X1"], ["M1", "Y1"]]
+
+
+# ---------------------------------------------------------------- POURSTALE1: pour poured under an older rule
+def _ring(cx, cy, r, n=64, hole=True):
+    """A poured hole as the host lists it: arc vertices on the true circle."""
+    return {"hole": hole, "points": [[cx + r * math.cos(2 * math.pi * k / n), cy + r * math.sin(2 * math.pi * k / n)]
+                                     for k in range(n)]}
+
+
+def _stale_case(tmp_path, hole_r, name, **blocks):
+    cp, xp = write(tmp_path, {"S": [via(10, 10)], "GND": [via(3, 3)]}, [], name=name)
+    _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces", "shapes"],
+                          "rows": [["GND", BOT, 1, [[_sq(0, 0, 20, 20), _ring(10, 10, hole_r)]]]]}, **blocks)
+    out = tmp_path / f"{name}-rows.json"
+    v = copper_check.check_files([cp], [xp], top=50, out=str(out))
+    return v, [r for r in json.loads(out.read_text())["rows"] if r["class"] == "StalePour"]
+
+
+def test_pour_hole_closer_than_the_rule_is_one_advisory_stale_pour_row(tmp_path):
+    """POURSTALE1 (CALIB16 B: native Clearance-Poly rows vanish on repour): a GND pour hole 0.4 mm around an S via
+    (radius 0.3) leaves 0.1 < 0.15 mm: ONE StalePour row, never blocking, never a Clearance row; hint says repour."""
+    v, rows = _stale_case(tmp_path, 0.4, "stale")
+    assert v["counts"].get("StalePour") == 1 and "Clearance" not in v["counts"] and len(rows) == 1
+    assert v["non_blocking"].get("StalePour") == 1 and all(r["class"] != "StalePour" for r in v["top"])
+    row = rows[0]
+    assert row["blocking"] is False and row["pour"] == f"GND pour on {BOT}" and row["layer"] == BOT
+    assert row["objects"][1].startswith("S:via") and row["measured_mm"] == pytest.approx(0.1, abs=1e-3)
+    assert row["required_mm"] == pytest.approx(0.15) and row["hint"].startswith(f"repour GND pour on {BOT}")
+    assert v["coverage"]["stale_pour"]["advisory"] == 1 and v["coverage"]["stale_pour"]["pours_judged"] == 1
+
+
+def test_pour_hole_at_the_rule_or_clearance_disabled_has_no_stale_pour(tmp_path):
+    v, rows = _stale_case(tmp_path, 0.5, "fresh")
+    assert rows == [] and "StalePour" not in v["counts"] and v["coverage"]["stale_pour"]["advisory"] == 0
+    v, rows = _stale_case(tmp_path, 0.4, "off", rule_enabled={"Clearance": False})
+    assert rows == [] and "stale_pour" not in v["coverage"]
