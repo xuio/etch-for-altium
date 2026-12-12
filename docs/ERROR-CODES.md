@@ -253,6 +253,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `ROUTER_NO_EFFECT` | no | none: the router command changed no copper (already glossed/retraced, or nothing routable); the board was rolled back unchanged, so do not repeat the same call |
 | `ROUTE_CHANGE_UNRELATED` | no | none: a declared or carried route changed on a net no moved pad touches; move it in its own change set |
+| `ROUTE_DECLARED_INVALID` | no | none: a placement file's declared route needs a unique pcb/route/* address and valid segments |
 | `ROUTE_DIRECTION` | no | none: go() takes a direction word (see the route DSL DIRECTIONS) or integer degrees; fix the route source |
 | `ROUTE_FEAS_ESCAPE_BLOCKED` | no | none: advisory: the pad reaches no free via site; free the named blockers or escape on the pad layer by hand |
 | `ROUTE_FEAS_GAP_OVER` | no | none: advisory: more open edges cross this gap than tracks fit; route some round it, on another layer or move a bounding object |

@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
+from . import route_writer
 from .placement_moves import apply_placement_moves, bind_declared, check_on_board
 from .pour_edits import bind_pours
 from .room_edits import apply_room_plan, bind_rooms
@@ -35,6 +36,15 @@ class Host(Protocol):
 
 def _load(path: Path | None) -> dict[str, Any] | None:
     return None if path is None else json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def moved_pad_nets(collections: dict[str, list[dict[str, Any]]], designators: list[str]) -> list[str]:
+    """pcb/net/* addresses with an endpoint on a pad of one of the moved components (``designators``)."""
+    wanted = set(designators)
+    pads = tuple(row["address"] + "/pad/" for row in collections.get("components", [])
+                 if row["spec"].get("designator") in wanted)
+    return sorted(row["address"] for row in collections.get("nets", [])
+                  if pads and any(str(e).startswith(pads) for e in row["spec"].get("endpoint_addresses") or []))
 
 
 def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: Path | None = None,
@@ -57,6 +67,12 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
             log("warning: " + warning)
         if bound["moves"]:
             summary["moves"] = apply_placement_moves(desired, bound)
+            if declared_moves.get("routes"):
+                # H256/ROUTEW1D: the copper declared with the moves rides in the same change set (one plan, one apply).
+                carried = route_writer.declared_copper(collections.get("routes", []), declared_moves["routes"],
+                                                       moved_pad_nets(collections, summary["moves"]))
+                desired = route_writer.carry(desired, carried)
+                summary["routes"] = [row["address"] for row in carried]
     if declared_rooms is not None:
         bound = bind_rooms(collections, declared_rooms)
         if bound["status"] == "planned":
@@ -189,6 +205,8 @@ def format_place(summary: dict[str, Any]) -> list[str]:
     lines = warnings + [("would change: " if summary["dry_run"] else "changed: ") + ", ".join(parts)]
     if summary["moves"]:
         lines.append("moved: " + ", ".join(summary["moves"]))
+    if summary.get("routes"):
+        lines.append("copper carried: " + ", ".join(summary["routes"]))
     plan = summary.get("plan") or {}
     if plan.get("plan_id"):
         lines.append(f"plan: {plan['plan_id']}" + ("" if summary["applied"] else " (apply with `etch board place` "

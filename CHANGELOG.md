@@ -6,6 +6,7 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch board place` carries declared copper with the moves: a placement file may list `routes: [{address, segments}]` (pcb/route/* of nets on the moved parts' pads); the moves and that copper plan and apply as one change set. A placement without `routes` plans exactly as before. New registered code `ROUTE_DECLARED_INVALID`.
 - Route writer (H256): a part move carries its dependent copper as one change set. `design.pcb.apply` applies
   `pcb/route/<net>` updates (`route_delta` add/remove members) after the component moves under one journal rollback;
   C# twin `RouteWriterCore` plans the same operation and member order as Python (n:m re-cut segments converge,
@@ -150,6 +151,7 @@ which always share one version number.
   adopt for updated resources as it did for created ones; any other difference still fails. Same rule in both twins.
 - Project state file: the Windows host's writer (`ProjectStateCore.Write`) now stores `content_hash` in the file
   like the Python CLI, so both write the same bytes and the Python reader finds the hash in a host-written file.
+- `etch board place`: the CLI error code of a refused placement is the registered code its message starts with (`BOARD_PLACE_OFF_BOARD`, `BOARD_PLACE_OUT_OF_RANGE`, `PCBDOC_READ_ONLY`, `POUR_MOVED_UNKNOWN`), not `VALUEERROR`.
 - Pour convergence (POURCONV1/2/3): a pour created from an off-grid outline (8000000 nm reads back 7999999 nm) now binds
   its state row, so the re-plan no longer blocks on `/ownership observe -> managed`; pour fingerprints count *_nm on the
   2.54 nm grid. Rows keyed by the old raw-outline fingerprint still bind (before grid-keyed rows, so each keeps its own
