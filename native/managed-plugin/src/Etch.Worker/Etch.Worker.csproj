@@ -152,6 +152,7 @@
     <Compile Include="..\Etch.Plugin\QueryActions.cs" Link="QueryActions.cs" />
     <Compile Include="..\Etch.Plugin\ReplyUnits.cs" Link="ReplyUnits.cs" />
     <Compile Include="..\Etch.Plugin\DocumentCompareActions.cs" Link="DocumentCompareActions.cs" />
+    <Compile Include="..\Etch.Plugin\ProjectFileGuard.cs" Link="ProjectFileGuard.cs" />
     <Compile Include="..\Etch.Plugin\GeometryDistanceActions.cs" Link="GeometryDistanceActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCollisionActions.cs" Link="PcbCollisionActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbPlacementActions.cs" Link="PcbPlacementActions.cs" />
