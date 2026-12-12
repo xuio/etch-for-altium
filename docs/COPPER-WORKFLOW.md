@@ -195,6 +195,26 @@ needed: the next pull + plan shows each hand-edited net as `drift` (`out-of-band
 Resolve it with `adopt` (the IR takes the hand edit; the apply then changes only the IR and state) or `revert`
 (Altium returns to the IR), then apply as usual.
 
+After a place (H255), the board wins on the pad nets of a moved part: plan-copper adopts what the board has.
+It never writes the IR's old copper back to the board. When desired is unchanged on such a net since the last
+apply, the drift plans as a `drift` with `resolution: adopt` and `board_wins: true` (IR-only: the state takes the
+board's copper, no board write; the pads in `adopted_pad_nets`) with no `--resolve`. When desired changed that
+net too, both sides changed: the drift stays a conflict that needs `--resolve` and names the moved pads in
+`board_wins_candidate`, so hand edits elsewhere on GND or a supply are never reverted silently. Only the pad net
+membership of the moved parts follows the board. A part that is in the pull but not in the prior state was placed:
+it is listed in `moved_pads.added_parts` and its pads count like a move's; parts gone from the board are listed in
+`removed_parts`. A placement field missing on either side is unknown (not a move); rotation compares modulo 360
+degrees. When a moved pad changes net, the net it left also drifts and needs `--resolve` (only the new net is
+adopted). An apply whose pull carried no placements keeps the prior state's `components`. plan-copper
+finds the moved parts itself when the pull and the prior state carry `components` (`{part, at_nm, rotation_udeg, side,
+pads: [{pad, net}]}`; `moved_pads.source: derived`); without them `moved_pads.source` is `none` and names the missing
+input. The scoped pull reply carries them as `copper_components` (every part with a pad on a pulled net) and
+`apply-copper` writes them into the state file as `components`, so the next plan after a place has both sides.
+Pad names arrive lower-cased (they travel inside net endpoint addresses), so the pad match ignores case; a pad
+name that contains `~` cannot be recovered exactly and needs `--moved-pads`.
+`--moved-pads FILE` (rows `{part, pad, net}`) overrides the derivation. A desired `pad_nets` row that names
+another net for a moved pad keeps the conflict (`pad_net_disagreement`).
+
 ## Copper check
 
 `etch copper check COPPER_JSON... --context CTX_JSON` (MCP twin `etch_copper_check`, same function and reply) checks

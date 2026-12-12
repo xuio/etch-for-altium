@@ -1675,8 +1675,8 @@ VERBS: dict[str, dict] = {
         "plan": "input-path", "plan_hash": "value", "state": "output-path", "work_dir": "output-path",
     }),
     'plan-copper': _d('read', {
-        "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",
-        "resolve": "value",
+        "actual": "input-path", "desired": "input-path", "full": "value", "moved_pads": "input-path",
+        "output": "output-path", "prior_state": "input-path", "resolve": "value",
     }),
     'query': _d('read', {
         "contract": "input-path", "design": "value", "index": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"]]}, "kind": "value",
@@ -1996,8 +1996,8 @@ TOOLS: dict[str, dict] = {
         "region": "value", "diff": "input-path", "html": "value", "max_move": "value",
     }),
     'etch_plan_copper': _d('read', {
-        "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",
-        "resolve": "value",
+        "actual": "input-path", "desired": "input-path", "full": "value", "moved_pads": "input-path",
+        "output": "output-path", "prior_state": "input-path", "resolve": "value",
     }),
     'etch_design_review_queue': _d('read', {
         "html_path": "output-path", "output_path": "output-path", "render_result_paths": {"role": "embedded-paths", "pointers": [["/captures/*/path", "cwd"]]},
