@@ -16,7 +16,7 @@ TWINS = {
     "etch_apply_release": "release batch apply", "etch_release": "release batch compile",
     "etch_approve": "release approve", "etch_reject": "release reject", "etch_attribution": "release attribution",
     "etch_review_plan": "release review-plan", "etch_plan": "release plan", "etch_review": "release review",
-    "etch_board": "board", "etch_dialog": "dialog", "etch_sheets": "sheets", "etch_mcad": "mcad", "etch_spatial": "pcb",
+    "etch_board": "board", "etch_dialog": "dialog", "etch_sheets": "sheets", "etch_mcad": "mcad", "etch_state": "state restore", "etch_spatial": "pcb",
     "etch_design_review_queue": "review-queue", "etch_call": "call", "etch_exec": "call", "etch_exec_read": "call",
     "etch_process_policy_inspect": "call", "etch_search": "search", "etch_code": "run",
     "etch_copper_check": "copper check", "etch_copper_fanout": "copper fanout",

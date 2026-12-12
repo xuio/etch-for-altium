@@ -23,7 +23,7 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_apply_copper", "drc"): _NEGATED,
     ("etch_apply", "approval_path"): _ROUTE, ("etch_apply", "attribution_ledger_path"): _ROUTE,
     ("etch_apply", "desired_bundle_path"): _ROUTE, ("etch_apply", "plan_path"): _ROUTE,
-    ("etch_board", "mode"): _SPELLING, ("etch_mcad", "mode"): _SPELLING, ("etch_mcad", "step"): _SPELLING,
+    ("etch_board", "mode"): _SPELLING, ("etch_mcad", "mode"): _SPELLING, ("etch_state", "mode"): _SPELLING, ("etch_mcad", "step"): _SPELLING,
     ("etch_check", "contract_path"): _ROUTE, ("etch_check", "design"): _ROUTE,
     ("etch_check", "index_path"): _ROUTE, ("etch_check", "options"): _ROUTE, ("etch_check", "previous_report_path"): _ROUTE,
     ("etch_check", "report_path"): _ROUTE, ("etch_check", "verify"): _ROUTE, ("etch_check", "verify_bundles"): _ROUTE,
@@ -56,7 +56,6 @@ CLI_ONLY: dict[str, str] = {
     "call": "twin of etch_exec / etch_exec_read / etch_call / etch_submit",
     "run": "twin of etch_code (MCP profile hybrid+code, the default)",
     "recovery": "twin of etch_recovery (also `etch host recovery`)",
-    "state restore": "operator recovery of .etch/state.json after a failed place (STATERESTORE1); no MCP twin yet",
     "host": "twin of the raw MCP host tools", "profile": "twin of etch_profile / etch_profile_control",
     "adopt": "alias of `etch import` (twin of etch_import)",
     "api stubs": "writes typed stub files on this machine; the MCP twin is etch_describe sections=[\"stub\"]",
@@ -222,6 +221,7 @@ REVERSE_BASELINE: dict[str, dict[str, str]] = {
     'etch_actions': {'live': _VERB_ROUTE},  # CAPS-LIVE1: host list; the direct tool stays offline
     'etch_apply_copper': {'no_drc': _NEGATED},
     'etch_board': {'overwrite_host': _VERB_ROUTE, 'fault_after': _TEST_ONLY},  # POURCONV1: board place --fault-after
+    'etch_state': {'discard': _SPELLING, 'status': _SPELLING},  # STATERESTORE2: MCP mode=status|discard
     'etch_clean': {'older_than': _VERB_ROUTE},
     'etch_code': {'info': 'in-script etch_api.session.info() (a CLI session outlives the process, so it is also a flag)',
                   'reset': 'in-script etch_api.session.reset() (CLI: also forgets a session without running a script)'},
