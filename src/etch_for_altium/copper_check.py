@@ -1003,7 +1003,8 @@ def _track_antennae(allx, nb, rule_set, ctx):
     track/arc END whose copper touches no own-net object (track, arc, via, pad, pour piece) is a NetAntennae row,
     even when its other end sits on a via. Searched among the item's touching neighbours (TOUCH_NM), so a rule
     tolerance > 0 is not applied to tracks (counted with the via rows' tolerance note). An own-net pour on the
-    track's layer covering the end ends it (X: 3 GND ends native-silent); unknown pour shapes end it too."""
+    track's layer covering the end ends it (X: 3 GND ends native-silent). MIXGAPS1C (main ruling): only KNOWN pour
+    geometry ends it; a pour whose shapes are unknown never hides a free end (no silent suppression)."""
     segs: dict[str, list[int]] = {}
     for k, it in enumerate(allx):
         if it["kind"] in ("track", "arc") and it["net"] and not it.get("in_polygon"):
@@ -1019,7 +1020,7 @@ def _track_antennae(allx, nb, rule_set, ctx):
             net, layer = first["net"], first.get("layer")
             if layer in (ctx.get("pour_layers") or {}).get(net, ()):
                 shapes = (ctx.get("pour_shapes") or {}).get((net, layer))
-                if shapes is None or _pour_covers(shapes, end, allx[k]["r"]):
+                if shapes is not None and _pour_covers(shapes, end, allx[k]["r"]):
                     continue
             if not any(allx[j]["label"] != label and allx[j]["net"] == first["net"]
                        and _core_dist(cap, allx[j]["core"])[0] - allx[k]["r"] - allx[j]["r"] <= TOUCH_NM

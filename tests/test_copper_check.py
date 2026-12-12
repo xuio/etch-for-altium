@@ -1326,3 +1326,27 @@ def test_track_ending_just_outside_a_via_is_no_neck_row(tmp_path):
     its end, e.g. 0.403 mm from a 0.6 mm via) is no Width neck; the same chord mid-track (VIAROWS1 V) still is."""
     width, _, _ = _side_via(tmp_path, 0, _width_rule(tmp_path), extra=[tr((0, 0), (2.11, 0)), tr((2.5, 0), (5, 0))])
     assert width == []
+
+
+@pytest.mark.parametrize("shapes,rows", [([[_sq(1.8, 0.8, 2.5, 1.5)]], 0), ([[_sq(3, 3, 4, 4)]], 1), (None, 1), (..., 1)],
+                         ids=["known-covers", "known-elsewhere", "unknown-null", "no-shapes-column"])
+def test_track_end_in_a_known_own_net_pour_only_ends_the_antenna(tmp_path, shapes, rows):
+    """MIXGAPS1C (main ruling on MIXGAPS1B Flag 2): an own-net pour on the track's layer ends a free track end only
+    where its KNOWN poured geometry covers the end; unknown shapes (null / older context) keep the row."""
+    nets = clean_nets()
+    nets["A"] += [via(1, 1), tr((1, 1), (2, 1))]
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    cols = ["net", "layer", "pieces"] + ([] if shapes is ... else ["shapes"])
+    _ctx_extra(xp, pours={"columns": cols, "rows": [["A", TOP, 1] + ([] if shapes is ... else [shapes])]})
+    v = copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path))
+    ant = [(r["objects"], r.get("end")) for r in v["top"] if r["class"] == "NetAntennae"]
+    assert ant == [(["A:track#2"], "free")] * rows
+
+
+def test_dangling_via_touched_only_by_a_track_end_is_an_antenna_not_a_neck(tmp_path):
+    """MIXGAPS1C (main ruling on MIXGAPS1B Flag 3, side effect kept; no native case yet): a via whose only contact is
+    a track END cap overlapping it (end 0.39 mm from a 0.6 mm via) gives no Width neck row; the via itself is still
+    a NetAntennae row (no centreline end inside it)."""
+    width, ant, _ = _side_via(tmp_path, 0, _width_rule(tmp_path, antennae=True),
+                              extra=[tr((0, 0), (2.11, 0))])
+    assert width == [] and [r["objects"] for r in ant] == [["A:via@2.500,0.000"]]
