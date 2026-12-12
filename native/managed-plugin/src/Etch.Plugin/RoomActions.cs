@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -120,6 +121,7 @@ internal static partial class RoomActions
         string? currentAddress = null;
         try
         {
+            var reanalyzeGeometry = new List<JsonObject>(); // REANALYZE1D H1: the guard reports into the reply
             var document = preexisting ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
             phase = "enumerate";
             var board = Board(path);
@@ -222,7 +224,7 @@ internal static partial class RoomActions
                     // The validation materialises a connection object for every unrouted connection on the board; the save
                     // would write them and the next open would come up modified (PcbConnectionLines.ValidateNetsForSave).
                     phase = "connectivity";
-                    reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, []);
+                    reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, [], reanalyzeGeometry);
                 }
                 phase = "postprocess";
                 server.PostProcess();
@@ -233,7 +235,7 @@ internal static partial class RoomActions
             // next open's connectivity refresh sets the modified flag (PcbConnectionLines). ConnectivelyValidateNets does
             // not rebuild them; AnalyzeNet on the placed components' nets does.
             phase = "reanalyze-nets";
-            reanalyzedNets = [.. reanalyzedNets.Union(PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed), StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+            reanalyzedNets = [.. reanalyzedNets.Union(PcbConnectionLines.ReanalyzeNetsOfDesignators(board, placed, reanalyzeGeometry), StringComparer.Ordinal).Order(StringComparer.Ordinal)];
             phase = "save";
             document.SetModified(true);
             PcbPreSave.Clear(document);
@@ -248,6 +250,8 @@ internal static partial class RoomActions
                 throw new ApiException(422, "ROOM_READBACK_MISMATCH", "Reusable-room postconditions did not survive save/close/reopen.", verification);
             return new
             {
+                reanalyze_geometry = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
+                warnings = PcbConnectionLines.Warnings(reanalyzeGeometry),
                 status = "applied",
                 path,
                 backup,

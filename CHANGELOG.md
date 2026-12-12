@@ -6,6 +6,7 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch board place` carries declared copper with the moves: a placement file may list `routes: [{address, segments}]` (pcb/route/* of nets on the moved parts' pads); the moves and that copper plan and apply as one change set. A placement without `routes` plans exactly as before. New registered code `ROUTE_DECLARED_INVALID`.
 - Route writer (H256): a part move carries its dependent copper as one change set. `design.pcb.apply` applies
   `pcb/route/<net>` updates (`route_delta` add/remove members) after the component moves under one journal rollback;
   C# twin `RouteWriterCore` plans the same operation and member order as Python (n:m re-cut segments converge,
@@ -85,6 +86,23 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Changed
+
+- `etch copper check`: pad-to-pad clearance between two components is judged by default (within one component it
+  follows the Clearance rule's in-footprint flag); with plane layers in the context, a `--plane-net` via joins the
+  plane only when its span covers a plane layer, else it can be a DanglingVia.
+- `etch copper check` DanglingVia is an etch-only check and always advisory (`non_blocking`, never `ok: false`):
+  Altium's Net Antennae rule does not flag vias, so it is no native twin (a `NetAntennae` rule is reported native
+  only); rows carry `etch_only: true` and the reply's `coverage.dangling_via` says so with the count.
+- `etch board apply` (AUTH2): a board rule missing from the board-setup file is removed only when etch created it
+  or the file names it under `remove_rules`; native and user-made rules stay (`BOARD_RULE_KEPT_NATIVE`). Each rule
+  `apply` creates is recorded as a `board-rule` row in `<project dir>/.etch/state.json` (remote mode: downloaded and
+  uploaded by hash); the summary carries the new `state_hash`. A state without rows for the board removes nothing by
+  omission and warns once. Docs: FORMATS.md "Project state file", DESIRED-STATE.md, CLI-REFERENCE.md.
+- Project state `version` 1.1.0 (AUTH2F): `board-rule` rows; etch reads 1.0.0 and 1.1.0 and writes 1.1.0; an older
+  etch refuses a 1.1.0 file (`PROJECT_STATE_INVALID`): the CLI and host plugin update together. Board rule names
+  compare case-insensitively; a recorded rule changed by hand is kept (`BOARD_RULE_DRIFT` warning); a failed state
+  write after the rules were applied fails `apply` with `BOARD_RULE_STATE_NOT_RECORDED`; Python and C# write
+  the same canonical bytes.
 - `plan-copper` (H255): after a place, the board wins on a moved part's pad nets: when desired is unchanged on
   that net, the drift is adopted into the state (`resolution: adopt`, `board_wins: true`, no board write, reported
   in `adopted_pad_nets`) instead of a conflict that needed `--resolve`; when desired changed it too, it stays a
@@ -112,10 +130,32 @@ which always share one version number.
   focused document at job start is recorded, and when the job's close/re-show cycle changed the focus it is focused
   again at the end through the foreground lease (a board open in the background next to a focused schematic no longer
   ends with no focused document). Unchanged focus or no focus at job start: no extra focus call.
+- Writes that re-analyse nets before their save (`design.pcb.apply` with moved components, room and library updates,
+  connectivity, primitive, topology and convert writes) no longer change copper they do not own. Altium's
+  `AnalyzeNet` re-fits track/arc joints across the whole net and splits tracks at T-junctions; the tracks, arcs and
+  vias of the analysed nets are now read before it and restored exactly after. `design.pcb.apply` reports the
+  restore in `reanalyze_geometry`.
+- `pcb.maintenance.run` `reanalyze-nets` keeps unowned copper the same way (all nets, restore reported in
+  `reanalyze_geometry`). Vias that could not be put back are listed (`kind`, `net`, `layer`, `x`, `y`) with the
+  warning `REANALYZE_COPPER_NOT_RESTORED` in the `warnings` of `design.pcb.apply` and `pcb.maintenance.run`.
+- Every PCB writer that re-analyses nets now reports `reanalyze_geometry` (not only `design.pcb.apply`). The
+  restore also keeps each primitive's unique id, union, lock and keepout state, and the reported counts are
+  checked against the copper read back after the restore.
 - `pcb.rules.import` no longer closes a PcbDoc the operator had open: the open state is recorded before the job and
   given back at the end (reopened, shown again if it was shown), on success and on the restore path, so the job
   ends without `OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED`; a board the job opened is still closed. `pcb.enclosure.apply`
   and `pcb.mcad.apply` reopen an operator-open board after a rollback the same way.
+- Route writer (H256): an approved route write whose copper reads back as the same copper (for example with swapped
+  ends) no longer fails with `DESIGN_CONVERGENCE_FAILED`. The second plan is built without the approval ledger, so
+  that route update carries its own "exact approval tuple is absent" blocker. Convergence now accepts exactly that
+  blocker (the operation's own clone); any other blocker still fails. Same rule in both twins.
+- `design.pcb.apply`: an update of a resource whose family cannot store ownership (for example the document
+  origin with ownership `managed`) no longer rolls back with `DESIGN_CONVERGENCE_FAILED`. Its re-export reads
+  `observe`, so the second plan holds only the `ADOPT_NOT_STORABLE` ownership adopt. Convergence now accepts that
+  adopt for updated resources as it did for created ones; any other difference still fails. Same rule in both twins.
+- Project state file: the Windows host's writer (`ProjectStateCore.Write`) now stores `content_hash` in the file
+  like the Python CLI, so both write the same bytes and the Python reader finds the hash in a host-written file.
+- `etch board place`: the CLI error code of a refused placement is the registered code its message starts with (`BOARD_PLACE_OFF_BOARD`, `BOARD_PLACE_OUT_OF_RANGE`, `PCBDOC_READ_ONLY`, `POUR_MOVED_UNKNOWN`), not `VALUEERROR`.
 - Pour convergence (POURCONV1/2/3): a pour created from an off-grid outline (8000000 nm reads back 7999999 nm) now binds
   its state row, so the re-plan no longer blocks on `/ownership observe -> managed`; pour fingerprints count *_nm on the
   2.54 nm grid. Rows keyed by the old raw-outline fingerprint still bind (before grid-keyed rows, so each keeps its own

@@ -59,6 +59,7 @@ CODES: dict[str, Entry] = {
     "ROUTE_LOCK_MODE": (False, None, "frozen and relock exclude each other and need a lock= path"),
     "ROUTE_MODE": (False, None, "the resolver mode is walkaround (default) or shove; fix the mode= / modes= value"),
     "ROUTE_CHANGE_UNRELATED": (False, None, "a declared or carried route changed on a net no moved pad touches; move it in its own change set"),
+    "ROUTE_DECLARED_INVALID": (False, None, "a placement file's declared route needs a unique pcb/route/* address and valid segments"),
     "ROUTE_MEMBER_INVALID": (False, None, "a route member is not writable (kind, per-kind fields, integer *_nm, [x, y] "
                              "points, boolean tenting, the route's own net); fix the member in the route file"),
     "ROUTE_MEMBER_NET_UNKNOWN": (False, None, "the route's net is no pcb/net/* resource of the desired bundle; pull "
@@ -241,6 +242,12 @@ CODES: dict[str, Entry] = {
     "BOARD_RULE_KEPT_NATIVE": (False, None, "warning only: Altium's default-named rules left out of the file are kept "
                                "(name one under remove_rules to remove it), and the last rule of a kind Altium "
                                "re-creates on save/reopen is kept (remove_rules cannot remove it); edit it instead"),
+    # AUTH2F M1: a warning in etch board apply (warnings[]), never raised as an error
+    "BOARD_RULE_DRIFT": (False, None, "warning only: a rule etch created was renamed, re-kinded or re-scoped on "
+                         "the board since, so it is kept as a user rule; name it under remove_rules to remove it"),
+    # AUTH2F M2: etch board apply summary state_error after pcb.rules.apply wrote the rules
+    "BOARD_RULE_STATE_NOT_RECORDED": (False, None, "the rules are on the board but .etch/state.json was not "
+                                      "updated; fix the cause (message) and run etch board apply again"),
     # B22-GUARD: a warning in pcb.rules.apply replies (warnings[]), never raised as an error
     "RULE_SCOPE_NOT_DRC_PROVEN": (False, None, "warning only: the scope is multi-term or uses InRegion; prove it with "
                                   "a DRC count on a copy (SCOPE-DRC)"),

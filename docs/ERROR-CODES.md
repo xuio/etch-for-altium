@@ -31,7 +31,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `BARE_LENGTH` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `BOARD_PLACE_OFF_BOARD` | no | none: a placement move puts the part outside the board outline; fix its at_nm |
 | `BOARD_PLACE_OUT_OF_RANGE` | no | none: a placement move is beyond Altium's 100 in workspace; fix its at_nm |
+| `BOARD_RULE_DRIFT` | no | none: warning only: a rule etch created was renamed, re-kinded or re-scoped on the board since, so it is kept as a user rule; name it under remove_rules to remove it |
 | `BOARD_RULE_KEPT_NATIVE` | no | none: warning only: Altium's default-named rules left out of the file are kept (name one under remove_rules to remove it), and the last rule of a kind Altium re-creates on save/reopen is kept (remove_rules cannot remove it); edit it instead |
+| `BOARD_RULE_STATE_NOT_RECORDED` | no | none: the rules are on the board but .etch/state.json was not updated; fix the cause (message) and run etch board apply again |
 | `BOM_FORMAT_UNSUPPORTED` | no | none: write the table with bom.export (format json with grouped=false, or csv) and pass that file as bom_path |
 | `BOOK_ID_IS_DESIGNATOR` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `BUNDLE_OUTPUT_UNSAFE` | no | none: output_directory is the source document's folder (or a parent of it), or a non-empty folder that is not an earlier bundle of this kind; pass a new or empty folder |
@@ -251,6 +253,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `ROUTER_NO_EFFECT` | no | none: the router command changed no copper (already glossed/retraced, or nothing routable); the board was rolled back unchanged, so do not repeat the same call |
 | `ROUTE_CHANGE_UNRELATED` | no | none: a declared or carried route changed on a net no moved pad touches; move it in its own change set |
+| `ROUTE_DECLARED_INVALID` | no | none: a placement file's declared route needs a unique pcb/route/* address and valid segments |
 | `ROUTE_DIRECTION` | no | none: go() takes a direction word (see the route DSL DIRECTIONS) or integer degrees; fix the route source |
 | `ROUTE_FEAS_ESCAPE_BLOCKED` | no | none: advisory: the pad reaches no free via site; free the named blockers or escape on the pad layer by hand |
 | `ROUTE_FEAS_GAP_OVER` | no | none: advisory: more open edges cross this gap than tracks fit; route some round it, on another layer or move a bounding object |

@@ -6,9 +6,12 @@ or a resource list; a later file wins per net) plus optional context files: a ro
 block: expansion, sliver, tenting). Geometry is integer nm; arcs become chords with at most 100 nm sagitta.
 
 Classes are named after the native DRC rule kinds so rows compare with a DRC export: Clearance, ViasUnderSMD,
-HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting; DanglingVia has no native twin.
-Pad-to-pad clearance is placement, not copper: skipped unless pad_pairs (pad/pad mask slivers are always checked,
-as natively). Nets with context pads but no copper are UnRoutedNet per context connection. A context
+HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting; DanglingVia is etch-only and always
+advisory (OFFCHK3C: no native twin, Altium's Net Antennae rule does not flag vias).
+Pad-to-pad clearance (OFFCHK3): pads of two components are judged by default; pads of one component follow the
+picked Clearance rule's IGNOREPADTOPADCLEARANCEINFOOTPRINT (no rules file: skipped); pad_pairs judges every pad pair
+(pad/pad mask slivers are always checked, as natively). Plane reach (OFFCHK3): with plane layers in the context
+stack, a drilled object of a plane net joins the plane only if its layer span covers a plane layer. Nets with context pads but no copper are UnRoutedNet per context connection. A context
 ``rule_enabled`` map (class -> bool) drops the rows of disabled classes. Hole-to-hole covers via holes and the
 holes of through-hole pads whose context row carries ``hole_mm`` (round or slot, PADHOLE-H2H); a through-hole pad
 without it (an older context, an obstacle-only pad) is not judged and a note says how many. Required clearance for a net pair is the larger of the two nets' gaps (the
@@ -142,7 +145,8 @@ CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "r
 
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
-                           "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}}
+                           "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}, "stack": [],
+                           "plane_layers": []}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
@@ -170,6 +174,10 @@ def _context(values: list[Any]) -> dict[str, Any]:
         if unit != "mm":
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"context units {unit!r}: only mm contexts are read")
         for row in _rows(value.get("layers")):
+            if row.get("kind") in ("signal", "plane") and row["name"] not in out["stack"]:
+                out["stack"].append(row["name"])  # OFFCHK3: stack order, planes included (via span reach)
+            if row.get("kind") == "plane" and row["name"] not in out["plane_layers"]:
+                out["plane_layers"].append(row["name"])
             if row.get("kind") == "signal" and row["name"] not in out["layers"]:
                 out["layers"].append(row["name"])
             if row.get("kind") == "signal" and isinstance(row.get("layer_id"), int):
@@ -325,10 +333,34 @@ def _items(by_net, layers):
             elif kind == "via":
                 at = tuple(m["at_nm"]); span = _span(layers, m.get("start_layer"), m.get("stop_layer"))
                 items.append({"kind": "via", "net": net, "layers": span, "r": m["diameter_nm"] / 2,
+                              "span": (m.get("start_layer"), m.get("stop_layer")),
                               "hole": m["hole_diameter_nm"] / 2, "core": ("seg", at, at),
                               "tent": (bool(m.get("tent_top")), bool(m.get("tent_bottom"))),
                               "label": f"{net}:via@{at[0] / NM:.3f},{at[1] / NM:.3f}"})
     return items
+
+
+def _pad_pair_judged(a, b, pick):
+    """OFFCHK3 (u-r855): pad-to-pad clearance between two components is on; within one component it follows the
+    picked Clearance rule (IGNOREPADTOPADCLEARANCEINFOOTPRINT FALSE: judged); without a rules file it is skipped."""
+    ca, cb = a["o"]["component"], b["o"]["component"]
+    if ca != cb:
+        return True
+    r = pick("Clearance", a, b) if pick else None
+    return bool(r) and r.values.get("IGNOREPADTOPADCLEARANCEINFOOTPRINT", "FALSE").upper() != "TRUE"
+
+
+def _plane_reach(it, stack, plane_layers):
+    """OFFCHK3: the plane layers a via (its start..stop span in the context stack) or a through-hole pad reaches."""
+    if it["kind"] == "via":
+        span = it.get("span")
+        if span and span[0] in stack and span[1] in stack:
+            i, j = sorted((stack.index(span[0]), stack.index(span[1])))
+            return frozenset(stack[i:j + 1]) & plane_layers
+        return plane_layers  # span not in the stack: a through via
+    if it["kind"] == "pad" and it.get("layer") == "Multi-Layer" and not it.get("part_of"):
+        return plane_layers
+    return frozenset()
 
 
 def _span(layers, start, stop):
@@ -440,6 +472,9 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             it["o"]["at"] = tuple(round(c) for c in _centre(it))
     pick = (lambda kind, a, b=None: rule_set.pick(kind, a["o"], None if b is None else b["o"])) if rule_set else None
     allx = items + pads
+    plane_layers = frozenset(ctx["plane_layers"])
+    for it in allx:  # OFFCHK3: the plane layers a drilled object reaches (None: no plane layers named, assumed)
+        it["plane_reach"] = _plane_reach(it, ctx["stack"], plane_layers) if plane_layers else None
     mask_src = _mask_rules(allx, rule_set, pad_flag=mask_expansion is not None,
                            via_flag=via_mask_expansion is not None)
     rows: list[dict[str, Any]] = []
@@ -459,7 +494,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         both_pads = a["kind"] == "pad" and b["kind"] == "pad"
         shared = a["L"] & b["L"]
         gap = at = None
-        if shared and (not both_pads or pad_pairs or a["net"] == b["net"]):
+        judged = not both_pads or pad_pairs or a["net"] == b["net"] or _pad_pair_judged(a, b, pick)
+        if shared and judged:
             gap, at = _gap(a, b); n_pairs += 1
         elif shared and a["net"] and b["net"]:  # pad/pad of two nets: measured for shorts only
             gap, at = _gap(a, b)
@@ -473,7 +509,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             if pick is None or (r and r.values.get("ALLOWED", "FALSE").upper() != "TRUE"):
                 rows.append(_row("ShortCircuit", [a["net"], b["net"]], [a["label"], b["label"]], at, gap, 0,
                                  **_named(r)))
-        if gap is not None and (not both_pads or pad_pairs or a["net"] == b["net"]):
+        if gap is not None and judged:
             if a["net"] == b["net"] and a["net"]:
                 if gap <= TOUCH_NM:
                     edges.setdefault(a["net"], []).append((i, j))
@@ -516,13 +552,18 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                          _sliver(a, b, layers, dict(rules, mask_sliver_nm=r.nm("MINSOLDERMASKWIDTH")), tented)]
     rows = _merge_samples(rows)  # arcs are checked as chords that share one label: one row per (rule, pair)
     plane_cov = _plane_connect(allx, rule_set, planes)
+    if plane_cov is not None:
+        plane_cov["plane_layers"] = sorted(plane_layers)
+        if not plane_layers:
+            plane_cov["summary"] += "; plane reach assumed (the context names no plane layers)"
     unrouted = _connectivity(by_net, allx, edges, planes, layers) + _bare_nets(bare, allx, ctx["connections"])
-    if rule_set is not None:  # UnRoutedNet rows only for nets a rule judges (DanglingVia has no native rule)
+    if rule_set is not None:  # UnRoutedNet rows only for nets a rule judges (DanglingVia: _dangle_severity)
         named = {}
         for n in {r["nets"][0] for r in unrouted if r["class"] == "UnRoutedNet" and r["nets"]}:
             named[n] = rule_set.pick("UnRoutedNet", {"net": n, "kind": "net"})
         unrouted = [r if r["class"] != "UnRoutedNet" else dict(r, **_named(named.get((r["nets"] or [None])[0])))
                     for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
+    unrouted, dangle_cov = _dangle_severity(unrouted)
     rows += unrouted
     if rule_set is not None:
         rows += _widths(by_net, rule_set, layers, ctx.get("layer_ids") or {})
@@ -550,6 +591,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                                                 (mask_expansion is not None, via_mask_expansion is not None))
     coverage["summary"] += "; " + coverage["mask_expansion"]["summary"]
     coverage["boxed"] = {"pads": len(boxed), "sliver_pairs_skipped": sliver_boxed}
+    coverage["dangling_via"] = dangle_cov
+    coverage["summary"] += "; " + dangle_cov["summary"]
     if plane_cov:
         coverage["plane_connect"] = plane_cov
         coverage["summary"] += "; " + plane_cov["summary"]
@@ -734,9 +777,12 @@ def _connectivity(by_net, allx, edges, planes, layers):
             return k
         for i, j in edges.get(net, ()):
             parent[find(i)] = find(j)
+        on_plane = set()
         if net in planes:
             drilled = [k for k in idx if (allx[k]["kind"] == "via" or allx[k].get("layer") == "Multi-Layer")
-                       and allx[k].get("plane_style") != "NoConnect"]  # OFFCHK2B M3: NoConnect stays off the plane
+                       and allx[k].get("plane_style") != "NoConnect"  # OFFCHK2B M3: NoConnect stays off the plane
+                       and allx[k].get("plane_reach") != frozenset()]
+            on_plane = set(drilled)  # OFFCHK3: only objects whose span reaches a plane layer (none named: all)
             for k in drilled[1:]:
                 parent[find(k)] = find(drilled[0])
         groups: dict[int, list[int]] = {}
@@ -748,10 +794,11 @@ def _connectivity(by_net, allx, edges, planes, layers):
                 first = allx[min(g, key=lambda k: (allx[k]["kind"] != "pad", k))]
                 rows.append(_row("UnRoutedNet", [net], [allx[min(islands[0])]["label"], first["label"]],
                                  _centre(first), None, None, island_objects=len(g)))
-        if net not in planes:
+        reach_known = any(allx[k].get("plane_reach") is not None for k in idx)
+        if net not in planes or reach_known:  # OFFCHK3: a plane net's via off every plane layer can dangle
             for k in idx:
                 it = allx[k]
-                if it["kind"] != "via":
+                if it["kind"] != "via" or k in on_plane:
                     continue
                 touched = set()
                 for i, j in edges.get(net, ()):
@@ -761,6 +808,24 @@ def _connectivity(by_net, allx, edges, planes, layers):
                     rows.append(_row("DanglingVia", [net], [it["label"]], it["core"][1], None, None,
                                      layers_touched=len(touched & it["L"])))
     return rows
+
+
+def _dangle_severity(rows):
+    """OFFCHK3C (ruling 02:09): DanglingVia is an etch-only check with no native equivalent: Altium's Net Antennae
+    rule (NetAntennae) does not flag vias (live: 0 on C1/C3/C4 where offline finds 3). A DanglingVia row is
+    therefore always advisory (blocking False, never ok=False), whatever rules the board has.
+    -> (rows, coverage block saying so)."""
+    n = 0
+    out = []
+    for r in rows:
+        if r["class"] == "DanglingVia":
+            r = dict(r, blocking=False, etch_only=True)
+            n += 1
+        out.append(r)
+    cov = {"native_rule": None, "etch_only": True, "blocking": 0, "advisory": n,
+           "summary": f"DanglingVia = etch-only advisory check (no native twin; Altium's Net Antennae does not flag "
+                      f"vias): {n} advisory"}
+    return out, cov
 
 
 def _bare_nets(nets, allx, connections):

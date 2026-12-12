@@ -3958,7 +3958,23 @@ finding that was not there before fails `DFM_FIX_READBACK_MISMATCH`. Every failu
 `pcb.maintenance.run` operation `reanalyze-nets` runs Altium's net analysis (`IPCB_Board.AnalyzeNet`) for every
 net and saves. A component moved through its X/Y state keeps its ratsnest connection objects at the old pad
 positions, and they are saved: the board shows connection lines to places where no pad is. This operation rebuilds
-them. Altium's analysis also splits tracks at T-junctions, so run it after the last managed route apply.
+them. It runs through the same copper geometry guard as every write (below), so the analysis rebuilds the connection
+lines but leaves every track, arc and via as it was; the reply carries `reanalyze_geometry` and `warnings`.
+
+Net analysis inside a write keeps the copper unchanged. `design.pcb.apply` (moved components), the room and library
+updates and every writer that validates connectivity before its save run `IPCB_Board.AnalyzeNet` on the nets they
+touched, to rebuild the connection lines. The analysis also re-fits track and arc joints across the whole net (track
+ends move by about 0.1 um, arc angles change far from the moved part) and splits tracks at T-junctions. These writes
+therefore read every track, arc and via of the analysed nets first and restore them exactly afterwards. Pieces are
+paired by unique id first, then by geometry: a changed primitive gets its old state back, a piece the analysis added
+is removed, and a track or arc it removed is created again with its old unique id, layer, net, union and lock (a
+removed via is reported, not recreated). The copper is then read again and compared with the first read, so the
+counts are verified results. The connection lines the analysis built stay. Every writer that runs the guard
+(`design.pcb.apply` result and receipt, `pcb.maintenance.run`, connectivity apply, convert, primitive and topology
+writes, room and library updates) reports it per call in `reanalyze_geometry`: `nets`, `copper_checked`, `restored`,
+`removed_added`, `recreated` and `unrestored` (objects `{kind, net, layer, x, y, reason}`; reason `via_removed`,
+`recreate_failed`, `not_verified` or `extra_piece`). Any unrestored entry adds `REANALYZE_COPPER_NOT_RESTORED` to the
+reply's `warnings`; copper is never lost silently.
 
 `pcb.maintenance.run` operation `reset-error-markers` runs Altium's marker reset (`PCB:ResetAllErrorMarkers`), which
 removes every violation object on the board itself (no explicit `RemovePCBObject` first: after a large DRC that order

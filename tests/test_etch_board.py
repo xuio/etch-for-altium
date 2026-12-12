@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from etch_for_altium import etch_board
+from etch_for_altium import etch_board, project_state
 
 CURRENT = {
     "schema": etch_board.SCHEMA,
@@ -23,6 +23,12 @@ CURRENT = {
 }
 
 
+
+def _old_row():
+    """AUTH2F M1: the row etch recorded when it created CURRENT's rule Old (fingerprint = kind + scopes)."""
+    old = next(rule for rule in CURRENT["rules"] if rule["name"] == "Old")
+    return project_state.board_rule_row("B1.PcbDoc", {**old, **etch_board.rule_identity(old)})
+
 def test_unchanged_file_plans_nothing():
     desired = copy.deepcopy(CURRENT)
     desired["impedance_profiles"][0].update(trace_width_nm=300000, target_ohms=50.0)   # save/reopen rounding
@@ -36,7 +42,7 @@ def test_changed_sections_only():
     desired["rules"] = [rule for rule in desired["rules"] if rule["name"] != "Old"]
     desired["classes"].append({"kind": "upsert-net-class", "name": "USB", "members": ["D_N", "D_P"]})
     desired["stackup"][0]["dielectric"]["dielectric_constant"] = 4.5
-    changes = etch_board.plan(CURRENT, desired)
+    changes = etch_board.plan(CURRENT, desired, {"Old": _old_row()})   # AUTH2: etch made Old
     assert [rule["name"] for rule in changes["rules"]["write"]] == ["Clearance"]
     assert changes["rules"]["remove"] == ["Old"]
     assert [row["name"] for row in changes["classes"]] == ["USB"]
@@ -335,8 +341,21 @@ def test_host_pcb_flag_takes_a_relative_or_a_host_path(tmp_path, monkeypatch):
         "C:\\Etch\\instances\\w\\B1\\Layout\\B1.PcbDoc", "D:\\Other\\X.PcbDoc"]
 
 
+def _state_host(monkeypatch, owned):
+    """AUTH2: the project state's board-rule rows without a real state file; returns the recorded writes."""
+    from etch_for_altium import etch_board_place
+    writes = []
+    monkeypatch.setattr(etch_board_place.BridgeHost, "board_rules", lambda self, native_pcb: dict(owned))
+    monkeypatch.setattr(etch_board_place.BridgeHost, "write_board_rules",
+                        lambda self, native_pcb, created, removed: writes.append(
+                            (native_pcb, [rule["name"] for rule in created], removed)) or "sha256:" + "0" * 64)
+    return writes
+
+
 def test_host_apply_writes_through_the_host_path_and_pulls_nothing(tmp_path, monkeypatch):
     stager = _host_stager(monkeypatch)
+    writes = _state_host(monkeypatch, {"Old": _old_row(),
+                                       "Gone": {"name": "Gone", "kind": "width"}})
     bridge = _HostBridge()
     desired = copy.deepcopy(CURRENT)
     desired["rules"] = desired["rules"][:1]
@@ -346,10 +365,28 @@ def test_host_apply_writes_through_the_host_path_and_pulls_nothing(tmp_path, mon
     assert summary["applied"] == ["rules"] and summary["pcb"] == HOST_PCB and "pulled" not in summary
     rules = [params for action, params in bridge.calls if action == "pcb.rules.apply"]
     assert rules[0]["path"] == HOST_PCB and rules[0]["remove"] == ["Old"]
+    # AUTH2: the removed rule's row and the row of a rule no longer on the board are dropped; nothing created
+    assert writes == [(HOST_PCB, [], ["Gone", "Old"])] and summary["state_hash"] == "sha256:" + "0" * 64
+
+
+def test_host_apply_records_a_rule_etch_created_and_keeps_a_user_rule(tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    writes = _state_host(monkeypatch, {})
+    bridge = _HostBridge()
+    desired = copy.deepcopy(CURRENT)
+    desired["rules"] = desired["rules"][:1] + [{**desired["rules"][0], "name": "New"}]
+    setup = tmp_path / "Bench.board.json"
+    setup.write_text(json.dumps(desired))
+    summary = etch_board.apply(bridge, stager, HOST_PROJECT, pcb="B1.PcbDoc", setup=setup)
+    rules = [params for action, params in bridge.calls if action == "pcb.rules.apply"]
+    assert [rule["name"] for rule in rules[0]["rules"]] == ["New"] and "remove" not in rules[0]
+    assert writes == [(HOST_PCB, ["New"], [])]
+    assert any(line.startswith("BOARD_RULE_KEPT_NATIVE") and "Old" in line for line in summary["warnings"])
 
 
 def test_host_apply_dry_run_reads_the_default_file_from_the_caller_dir(tmp_path, monkeypatch):
     stager = _host_stager(monkeypatch)
+    _state_host(monkeypatch, {})
     monkeypatch.setenv("ETCH_CALLER_CWD", str(tmp_path))
     (tmp_path / "B1.board-setup.json").write_text(json.dumps(CURRENT))
     summary = etch_board.apply(_HostBridge(), stager, HOST_PROJECT, dry_run=True)

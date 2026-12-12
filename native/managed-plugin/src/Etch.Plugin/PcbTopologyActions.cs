@@ -700,6 +700,7 @@ internal static class PcbTopologyActions
             }
             var initial = Objects(context.Board);
             var nets = Nets(context.Board);
+            var reanalyzeGeometry = new List<JsonObject>(); // REANALYZE1D H1: the guard reports into the reply
             context.Server.PreProcess();
             try
             {
@@ -751,7 +752,7 @@ internal static class PcbTopologyActions
                 // New copper regions change connectivity; the validation materialises a connection object for every
                 // unrouted connection on the board, which the save would write and the next open would replace
                 // (PcbConnectionLines.ValidateNetsForSave analyses the nets that own one).
-                reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(context.Board, []);
+                reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(context.Board, [], reanalyzeGeometry);
             }
             finally { context.Server.PostProcess(); }
             // Pours on a touched layer are repoured so the DRC sees the real clearance. Only those: a whole-board
@@ -809,6 +810,8 @@ internal static class PcbTopologyActions
             }, JsonOptions.Default));
             return new
             {
+                reanalyze_geometry = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
+                warnings = PcbConnectionLines.Warnings(reanalyzeGeometry),
                 status = "applied",
                 path = context.Path,
                 backup,

@@ -166,3 +166,62 @@ L_SHAPE = [_track([0, 0], [1_000_000, 0]), _track([1_000_000, 0], [1_000_000, 1_
 def test_a_written_route_re_cut_n_to_m_converges_in_both_twins(converged, add, expected):
     first = _plan([*FIRST["operations"], _route_update([_track([0, 0], [1_000_000, 0])], L_SHAPE)], [])
     assert converged(first, _plan([_route_update(L_SHAPE, add)], [])) is expected
+
+
+APPROVAL_ABSENT = "exact approval tuple is absent"
+
+
+def test_a_converged_route_drift_with_its_own_approval_absent_blocker_converges(converged):
+    # ROUTEWLIVE2 cf7470c4: the second plan is built without the approval ledger (it binds the pre-mutation root),
+    # so the electrical-risk route update that drifted back to the same copper carries its own approval blocker.
+    drift = _route_update([_track([0, 0], [2_000_000, 0])], [_track([2_000_000, 0], [0, 0])])
+    assert converged(ROUTED_FIRST, _plan([drift], [_blocked(drift, APPROVAL_ABSENT)])) is True
+    op, blocker = _adopt(V1)
+    assert converged(ROUTED_FIRST, _plan([drift, op], [_blocked(drift, APPROVAL_ABSENT), blocker])) is True
+
+
+def test_the_approval_absent_exemption_is_exact(converged):
+    drift = _route_update([_track([0, 0], [2_000_000, 0])], [_track([0, 0], [2_010_000, 0])])
+    far = _route_update([_track([0, 0], [2_000_000, 0])], [_track([0, 0], [2_120_000, 0])])
+    assert converged(ROUTED_FIRST, _plan([far], [_blocked(far, APPROVAL_ABSENT)])) is False  # drift not converged
+    other = _blocked(drift, APPROVAL_ABSENT)
+    other["route_delta"]["add_members"] = [_track([0, 0], [3_000_000, 0])]  # not this operation's blocker
+    assert converged(ROUTED_FIRST, _plan([drift], [other])) is False
+    twice = _blocked(drift, APPROVAL_ABSENT)
+    assert converged(ROUTED_FIRST, _plan([drift], [twice, deepcopy(twice)])) is False
+    coded = _blocked(drift, APPROVAL_ABSENT)
+    coded["code"] = "X"
+    assert converged(ROUTED_FIRST, _plan([drift], [coded])) is False
+    text = _op(TEXT, "update", [{"path": "/spec/x_nm", "before": 1, "after": 2}])
+    assert converged(ROUTED_FIRST, _plan([drift, text], [_blocked(text, APPROVAL_ABSENT)])) is False
+    op, _ = _adopt(V1)
+    assert converged(ROUTED_FIRST, _plan([drift, op], [_blocked(drift, APPROVAL_ABSENT)])) is False  # adopt unblocked
+
+
+# CONVOWN1 (ATNMLIVE1 570ee185): an UPDATE of a family that cannot store ownership (document origin, spec managed)
+# re-exports as observe, so the second plan's only residue is the ADOPT_NOT_STORABLE adopt; that converges as for a create.
+DOC = "pcb/document/main"
+DOC_NOT_STORABLE = NOT_STORABLE.replace("resource_type=via-profile", "resource_type=document")
+DOC_FIRST = _plan([_op(DOC, "update", [{"path": "/spec/coordinate_origin_nm", "before": [0, 0],
+                                        "after": [25400000, 12700000]}])], [])
+
+
+def test_an_update_whose_only_residue_is_the_not_storable_ownership_adopt_converges(converged):
+    assert converged(DOC_FIRST, _second(_adopt(DOC, reason=DOC_NOT_STORABLE))) is True
+    first = _plan([*DOC_FIRST["operations"], *FIRST["operations"][:1]], [])
+    assert converged(first, _second(_adopt(DOC, reason=DOC_NOT_STORABLE), _adopt(V1))) is True
+
+
+def test_the_updated_ownership_exemption_is_exact(converged):
+    origin = {"path": "/spec/coordinate_origin_nm", "before": [0, 0], "after": [25400000, 12700000]}
+    assert converged(DOC_FIRST, _second(_adopt(DOC, [origin], reason=DOC_NOT_STORABLE))) is False
+    op, _ = _adopt(DOC, reason=DOC_NOT_STORABLE)
+    assert converged(DOC_FIRST, _plan([op], [])) is False
+    assert converged(DOC_FIRST, _second(_adopt(DOC, reason="exact approval tuple is absent"))) is False
+    assert converged(DOC_FIRST, _second(_adopt(DOC, reason=DOC_NOT_STORABLE), _adopt(DOC, reason=DOC_NOT_STORABLE))) is False
+    adopted_first = _plan([_op(DOC, "adopt", [OWNERSHIP])], [])
+    assert converged(adopted_first, _second(_adopt(DOC, reason=DOC_NOT_STORABLE))) is False
+    coded = _blocked(op, DOC_NOT_STORABLE)
+    coded["code"] = "X"
+    assert converged(DOC_FIRST, _plan([op], [coded])) is False
+    assert converged(DOC_FIRST, _plan([_op(DOC, "update", [origin])], [])) is False

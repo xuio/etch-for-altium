@@ -300,6 +300,7 @@ internal static class DesignPcbStateActions
         var setters = 0;
         var polygonRepourCount = 0;
         string[] reanalyzedNets = [];
+        var reanalyzeGeometry = new List<JsonObject>();
         var movedComponentKeys = new HashSet<string>(StringComparer.Ordinal);
         // CHURN-1: the moved components' pads at their old and new positions (pad-net churn classification).
         var movedPads = new List<DesignChurnCore.PadArea>();
@@ -380,7 +381,7 @@ internal static class DesignPcbStateActions
             // Analysing the moved components' nets before the save writes the current connection lines.
             if (movedComponentKeys.Count != 0)
                 using (Prof.Span("design_pcb.reanalyze_nets"))
-                    reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys);
+                    reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys, reanalyzeGeometry);
             var profSave = Prof.Span("design_pcb.save_reopen");
             document.SetModified(true);
             PcbPreSave.Clear(document);
@@ -413,7 +414,7 @@ internal static class DesignPcbStateActions
             var afterIndex = Index(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
             var stateAfter = ProjectStateCore.AfterApply(input.State, freshPlan, afterIndex, Index(DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot)), observedIndex, out var rekeyedRows);
             var (secondPlan, _) = Build(input with { State = stateAfter, ImportState = false }, useApprovalLedger: false);
-            // A created resource of a family that cannot store ownership (ADOPT_NOT_STORABLE) re-exports as observe;
+            // A created or updated (CONVOWN1) resource of a family that cannot store ownership (ADOPT_NOT_STORABLE) re-exports as observe;
             // that ownership-only adopt converges, any other operation or blocker fails (F06-PVLIB-FIX1 ruling).
             if (!Etch.ProviderData.DesignPlanCore.ConvergedAfterCreate(freshPlan, secondPlan))
                 throw new ApiException(422, "DESIGN_CONVERGENCE_FAILED", "Save/reopen/re-export did not produce an empty second plan.",
@@ -462,6 +463,8 @@ internal static class DesignPcbStateActions
                 ["rollback_exercised"] = false,
                 ["native_polygon_repour_count"] = polygonRepourCount,
                 ["reanalyzed_nets"] = new JsonArray(reanalyzedNets.Select(value => (JsonNode?)value).ToArray()),
+                ["reanalyze_geometry"] = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
+                ["warnings"] = new JsonArray(PcbConnectionLines.Warnings(reanalyzeGeometry).Select(value => (JsonNode?)value).ToArray()),
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
             if (attribution is not null)
@@ -491,6 +494,8 @@ internal static class DesignPcbStateActions
                 receipt_path = receiptPath,
                 native_polygon_repour_count = polygonRepourCount,
                 reanalyzed_nets = reanalyzedNets,
+                reanalyze_geometry = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
+                warnings = PcbConnectionLines.Warnings(reanalyzeGeometry),
                 journal_path = journalPath,
                 backup_path = backup,
                 authority = "single serial PCBServer transaction, safe-save close/reopen, forced native re-export, empty second plan and exact unrelated-resource retention"
@@ -1226,8 +1231,8 @@ internal static class DesignPcbStateActions
         }
     }
 
-    internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, HashSet<string> componentKeys)
-        => PcbConnectionLines.ReanalyzeNetsOf(board, owner => componentKeys.Contains(PcbMirrorActions.ComponentKey(owner)));
+    internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, HashSet<string> componentKeys, List<JsonObject> geometry)
+        => PcbConnectionLines.ReanalyzeNetsOf(board, owner => componentKeys.Contains(PcbMirrorActions.ComponentKey(owner)), geometry);
 
     private static void DeleteRooms(PCB.IPCB_Board board, string[] addresses, Dictionary<string, JsonObject> observed, Action setter)
     {

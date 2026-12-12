@@ -6,9 +6,11 @@ writers. ``apply`` reads the board again, compares section by section and calls 
 whose section changed:
 
 * stackup -> ``pcb.stackup.apply`` (materials/thicknesses; a different layer count adds/removes copper layers)
-* rules -> ``pcb.rules.apply`` (changed/new rules replaced, rules missing from a present ``rules`` list removed,
-  except Altium's default-named rules (removed only when named under ``remove_rules``) and the last rule of a kind
-  Altium re-creates: BOARD_RULE_KEPT_NATIVE)
+* rules -> ``pcb.rules.apply`` (changed/new rules replaced; a rule missing from a present ``rules`` list is removed
+  only when etch created it (its ``board-rule`` row in the project state, AUTH2) or the file names it under
+  ``remove_rules``; native/user rules, Altium's default-named rules (unless named) and the last rule of a kind
+  Altium re-creates stay: BOARD_RULE_KEPT_NATIVE). Each rule ``apply`` creates is recorded as a ``board-rule``
+  row; the summary carries the new ``state_hash`` when the rows change.
 * classes -> ``pcb.connectivity.plan``/``apply`` (upserts; classes are never deleted)
 * impedance profiles -> ``pcb.impedance.apply`` (upserts; profiles are never deleted)
 * drill pairs -> ``pcb.drill_pairs.apply`` (replace)
@@ -28,6 +30,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import json
 import os
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any, Callable
 
@@ -468,8 +471,85 @@ NATIVE_DEFAULT_RULES = {
 }
 
 
+def rule_key(name: Any) -> Any:
+    """A rule name as Altium compares it (AUTH2F H1): case-insensitive (the host's OrdinalIgnoreCase: simple
+    per-character upper case, NFC like the state file), so ``clearance`` and ``Clearance`` are one rule."""
+    if not isinstance(name, str):
+        return name
+    return "".join(c if len(c.upper()) != 1 else c.upper() for c in unicodedata.normalize("NFC", name))
+
+
+def _keyed(names) -> dict:
+    return {rule_key(name): name for name in names}
+
+
+def rule_identity(rule: dict) -> dict:
+    """What a board-rule row fingerprints (AUTH2F M1): the writer kind and both scopes in stored form (bare mil), so
+    the file form etch wrote and the pulled board form give the same fingerprint."""
+    from .design_plan import _normalize_rule_scope
+
+    def scope(value):
+        normalized = _normalize_rule_scope(value, "mil") if isinstance(value, str) else None
+        return normalized if normalized is not None else value
+    return {"kind": rule_kind(rule.get("kind")), "scope1": scope(rule.get("scope1", "All")),
+            "scope2": scope(rule.get("scope2", "All"))}
+
+
+def _owned_names(old_rules: dict[str, dict], owned: dict[str, dict] | None,
+                 warnings: list[str] | None = None) -> frozenset[str]:
+    """Board rules etch created (AUTH2, H254): a project state row of this board with the rule's name (compared
+    case-insensitively, :func:`rule_key`), kind and fingerprint (kind + scopes, AUTH2F M1). A rule renamed,
+    re-kinded or re-scoped by hand (or deleted and made again by the user) is no longer etch's: it is kept and named
+    by a BOARD_RULE_DRIFT warning."""
+    from .project_state import board_rule_fingerprint
+    board = _keyed(old_rules)
+    mine, drift = set(), []
+    for name, row in (owned or {}).items():
+        on_board = board.get(rule_key(name))
+        if on_board is None:
+            continue
+        rule = old_rules[on_board]
+        prints = {board_rule_fingerprint(rule_identity(rule)), board_rule_fingerprint(rule)}
+        if rule_kind(row.get("kind")) == rule_kind(rule.get("kind")) and row.get("fingerprint") in prints:
+            mine.add(on_board)
+        else:
+            drift.append(on_board)
+    if drift and warnings is not None:
+        warnings.append("BOARD_RULE_DRIFT: rules etch created were changed on the board since (kind or scope), so "
+                        f"they are kept as user rules: {', '.join(sorted(drift))}")
+    return frozenset(mine)
+
+
+def _case_renames(old_rules: dict[str, dict], new_rules: dict[str, dict], mine: frozenset[str]) -> dict[str, str]:
+    """File rule name -> board rule name for names equal only up to case (AUTH2F H1: Altium matches rule names
+    case-insensitively and renames the rule in place). Allowed only for a rule etch created (``mine``); a user rule
+    or an Altium default is never adopted that way, so such a name is refused (RULE_NAME_CASE_CONFLICT)."""
+    files = {}
+    for name in new_rules:
+        if rule_key(name) in files:
+            raise ValueError(f"RULE_NAME_CASE_CONFLICT: the file declares {files[rule_key(name)]} and {name}; Altium "
+                             "compares rule names case-insensitively, so they are one rule")
+        files[rule_key(name)] = name
+    board = _keyed(old_rules)
+    renames, refused = {}, []
+    for key, name in files.items():
+        on_board = board.get(key)
+        if on_board is None or on_board == name:
+            continue
+        if on_board in mine:
+            renames[name] = on_board
+        else:
+            refused.append(f"{name} (board: {on_board})")
+    if refused:
+        raise ValueError("RULE_NAME_CASE_CONFLICT: file rules differ only in case from board rules etch did not "
+                         f"create: {', '.join(refused)}. Altium compares rule names case-insensitively; use the "
+                         "board's exact name to edit that rule, or another name for a new one")
+    return renames
+
+
 def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings: list[str],
-               named: frozenset[str] = frozenset()) -> list[str]:
+               named: frozenset[str] = frozenset(), owned: dict[str, dict] | None = None,
+               mine: frozenset[str] | None = None) -> list[str]:
     """Board rules missing from the file that etch may remove (AUTH1, authority: etch never removes a native
     default it did not create). Kept, each named by a BOARD_RULE_KEPT_NATIVE warning:
 
@@ -480,11 +560,20 @@ def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings:
       save/reopen, so that rule stays (its default-named one if present, never one named under ``remove_rules``).
 
     AUTH1FIX S4: ``remove_rules`` naming every rule of such a kind is refused (Altium would re-create the default,
-    so the removal could never settle), never dropped silently."""
+    so the removal could never settle), never dropped silently.
+
+    AUTH2 (H254 authority): a rule missing from the file is removed only when etch created it (``owned``: the project
+    state's board-rule rows) or the file names it under ``remove_rules``; every other rule is native or user-made and
+    is kept (BOARD_RULE_KEPT_NATIVE). A state without rows for this board makes nothing removable that way."""
     kind_of = {name: rule_kind(rule.get("kind")) for name, rule in old_rules.items()}
-    remove = set(old_rules) - set(new_rules)
-    kept = {name for name in remove if NATIVE_DEFAULT_RULES.get(kind_of[name]) == name and name not in named}
+    wanted = {rule_key(name) for name in new_rules}
+    remove = {name for name in old_rules if rule_key(name) not in wanted}
+    kept = {name for name in remove
+            if rule_key(NATIVE_DEFAULT_RULES.get(kind_of[name])) == rule_key(name) and name not in named}
     remove -= kept
+    mine = _owned_names(old_rules, owned) if mine is None else mine
+    foreign = {name for name in remove if name not in named and name not in mine}
+    remove -= foreign
     wanted_kinds = {rule_kind(rule.get("kind")) for rule in new_rules.values()}
     refused: list[str] = []
     for kind, default in NATIVE_DEFAULT_RULES.items():
@@ -495,7 +584,7 @@ def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings:
         if not unnamed:
             refused.append(f"{', '.join(on_board)} ({kind}; Altium re-creates {default})")
             continue
-        keep = default if default in unnamed else unnamed[0]
+        keep = next((name for name in unnamed if rule_key(name) == rule_key(default)), unnamed[0])
         remove.discard(keep)
         kept.add(keep)
     if refused:
@@ -513,6 +602,12 @@ def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings:
     if last:
         parts.append("the last rule of a kind Altium re-creates on save/reopen is kept (edit it instead; "
                      f"remove_rules cannot remove it): {', '.join(sorted(last))}")
+    if foreign:
+        parts.append("rules etch did not create are kept (native or user-made; name one under remove_rules to "
+                     f"remove it): {', '.join(sorted(foreign))}")
+        if not owned:
+            parts.append("the project state records no rule etch created on this board (state from before etch "
+                         "recorded rules, or none created yet), so nothing is removed without remove_rules")
     if parts:
         warnings.append("BOARD_RULE_KEPT_NATIVE: " + "; ".join(parts))
     return sorted(remove)
@@ -527,21 +622,23 @@ def _named_removals(desired: dict, old_rules: dict[str, dict], warnings: list[st
         return frozenset()
     if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
         raise ValueError("remove_rules must be a list of rule names")
-    declared = {rule.get("name") for rule in desired.get("rules") or [] if isinstance(rule, dict)}
-    both = sorted(set(names) & declared)
+    declared = {rule_key(rule.get("name")) for rule in desired.get("rules") or [] if isinstance(rule, dict)}
+    both = sorted(name for name in set(names) if rule_key(name) in declared)
     if both:
         raise ValueError(f"remove_rules names rules the file also declares under rules: {', '.join(both)}")
-    absent = sorted(set(names) - set(old_rules))
+    board = _keyed(old_rules)   # AUTH2F H1: a name matches the board rule case-insensitively
+    absent = sorted(name for name in set(names) if rule_key(name) not in board)
     if absent:
         warnings.append(f"remove_rules: not on the board (already removed, nothing to do): {', '.join(absent)}")
-    return frozenset(names) & frozenset(old_rules)
+    return frozenset(board[rule_key(name)] for name in names if rule_key(name) in board)
 
 
-def plan(current: dict, desired: dict) -> dict:
+def plan(current: dict, desired: dict, owned: dict[str, dict] | None = None) -> dict:
     """Per-section writer calls that turn ``current`` into ``desired`` (any accepted file form; compared and
     sent in the writers' shape). A section absent from the file is left alone; an empty list removes what etch
     may remove (rules only; classes and impedance profiles are upserted). A stated rule priority the writer would
-    refuse raises RULE_PRIORITY_INVALID here, before any write (:func:`check_priorities`)."""
+    refuse raises RULE_PRIORITY_INVALID here, before any write (:func:`check_priorities`). ``owned``: rule name ->
+    project state row of the rules etch created on this board (AUTH2); only those (and ``remove_rules``) are removed."""
     desired = expand(desired, current)
     changes: dict = {"warnings": []}
     if desired.get("rules"):
@@ -560,11 +657,24 @@ def plan(current: dict, desired: dict) -> dict:
     named = _named_removals(desired, old_rules, changes["warnings"])
     if desired.get("remove_rules") and "rules" not in desired:
         raise ValueError("remove_rules needs the rules section (the rules the board keeps)")
-    remove = _removable(old_rules, new_rules, changes["warnings"], named) if "rules" in desired else []
+    renames: dict[str, str] = {}
+    if "rules" in desired:
+        mine = _owned_names(old_rules, owned, changes["warnings"])
+        renames = _case_renames(old_rules, new_rules, mine)
+        # an etch-created rule renamed by case is the same rule (written in place, never also removed)
+        old_rules = {next((new for new, old in renames.items() if old == name), name): rule
+                     for name, rule in old_rules.items()}
+        mine = frozenset(next((new for new, old in renames.items() if old == name), name) for name in mine)
+        remove = _removable(old_rules, new_rules, changes["warnings"], named, owned, mine)
+    else:
+        remove = []
     check_priorities(old_rules, new_rules, remove)
-    write = [rule for name, rule in new_rules.items() if not same_rule(old_rules.get(name), rule, current.get("stackup"))]
+    write = [rule for name, rule in new_rules.items()
+             if name in renames or not same_rule(old_rules.get(name), rule, current.get("stackup"))]
     if write or remove:
         changes["rules"] = {"write": write, "remove": remove}
+        if renames:
+            changes["rules"]["renamed"] = {old: new for new, old in renames.items()}
     old_classes = _by(current.get("classes") or [])
     upserts = [row for row in desired.get("classes") or [] if not same(old_classes.get(row["name"]), row)]
     if upserts:
@@ -667,17 +777,26 @@ def pull(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb:
 
 def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: str | None = None,
           setup: Path | None = None, dry_run: bool = False, log: Callable[[str], None] = lambda _line: None) -> dict:
-    local_pcb, _native_project, native_pcb = _resolve(bridge, stager, project, pcb)
+    local_pcb, native_project, native_pcb = _resolve(bridge, stager, project, pcb)
     setup = setup or _setup_file(local_pcb, native_pcb)
     desired = json.loads(setup.read_text(encoding="utf-8"))
     if desired.get("schema") != SCHEMA:
         raise ValueError(f"{setup} is not an {SCHEMA} file (etch board pull writes one)")
     current = to_file(_result(bridge.call("pcb.board_setup.inspect", {"path": native_pcb})), _pcb_name(local_pcb, native_pcb))
-    changes = plan(current, desired)
+    from .etch_board_place import BridgeHost
+    host = BridgeHost(bridge, stager.settings, native_project)
+    owned = host.board_rules(native_pcb)   # AUTH2: the rules etch created here
+    changes = plan(current, desired, owned)
     summary: dict = {"file": str(setup), "pcb": native_pcb, "dry_run": dry_run, "warnings": changes.pop("warnings"),
                      "board_only": changes.pop("board_only", {}),
                      "changes": {section: _count(section, value) for section, value in changes.items()}, "applied": []}
-    if dry_run or not changes:
+    board = {rule_key(rule.get("name")) for rule in current.get("rules") or [] if isinstance(rule, dict)}
+    stale = sorted(name for name in owned if rule_key(name) not in board)   # rows whose rule is gone (M1)
+    if dry_run:
+        return summary
+    if stale and "rules" not in changes:   # every apply clears them, not only one that changes rules (AUTH2F M1)
+        _record_rules(host, native_pcb, [], stale, summary)
+    if not changes:
         return summary
 
     def sha() -> str:
@@ -696,6 +815,11 @@ def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb
             params["remove"] = changes["rules"]["remove"]
         bridge.call("pcb.rules.apply", params)
         summary["applied"].append("rules")
+        renamed = changes["rules"].get("renamed") or {}
+        created = [{**rule, **rule_identity(rule)} for rule in changes["rules"]["write"]
+                   if rule_key(rule.get("name")) not in board or rule.get("name") in renamed.values()]
+        gone = sorted(set(changes["rules"]["remove"]) | set(renamed) | set(stale))
+        _record_rules(host, native_pcb, created, gone, summary)
         log(f"rules: {len(changes['rules']['write'])} written, {len(changes['rules']['remove'])} removed")
     if "classes" in changes:
         expected = sha()
@@ -718,7 +842,27 @@ def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb
         log("drill pairs replaced")
     if local_pcb is not None:          # a host project has no local copy to pull back into
         summary["pulled"] = etch_daily.pull_project(stager, Path(project))
+    if summary.get("state_error"):
+        raise ValueError(summary["state_error"] + f" (applied: {', '.join(summary['applied']) or 'nothing'})")
     return summary
+
+
+def _record_rules(host, native_pcb: str, created: list[dict], gone: list[str], summary: dict) -> None:
+    """Writes the board-rule rows after pcb.rules.apply (AUTH2F M2). A failure never passes silently: the later
+    sections still run, then apply raises BOARD_RULE_STATE_NOT_RECORDED naming the rules and the recovery step."""
+    try:
+        state_hash = host.write_board_rules(native_pcb, created, gone)
+    except Exception as error:   # noqa: BLE001 - reported below with the rules it concerns, never swallowed
+        names = ", ".join(rule["name"] for rule in created) or "none"
+        summary["state_error"] = (
+            f"BOARD_RULE_STATE_NOT_RECORDED: the rules are on the board but the project state was not updated "
+            f"({type(error).__name__}: {error}). Created, not recorded: {names}; rows to drop: {', '.join(gone) or 'none'}. "
+            "Etch keeps unrecorded rules as user rules (never removes them). Recovery: fix the cause and apply again "
+            "(drops the stale rows); to make etch own the created rules, apply once with them under remove_rules (and "
+            "out of rules), then apply the file again: etch creates and records them")
+        return
+    if state_hash is not None:
+        summary["state_hash"] = state_hash
 
 
 def _count(section: str, value) -> int | dict:

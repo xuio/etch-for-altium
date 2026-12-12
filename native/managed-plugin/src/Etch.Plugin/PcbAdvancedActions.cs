@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
 using EDP;
@@ -96,6 +97,7 @@ internal static class PcbAdvancedActions
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
         { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         int? removedViolations = null;
+        List<JsonObject>? reanalyzeGeometry = null;
         try
         {
             if (operation == "repour-all")
@@ -108,11 +110,12 @@ internal static class PcbAdvancedActions
             {
                 // Rebuilds every net's ratsnest connections from the current pads, vias and copper. A board whose
                 // components were moved through their X/Y state keeps (and saves) connection lines at the old pad
-                // positions until its nets are analysed again.
+                // positions until its nets are analysed again. REANALYZE1B: through the same geometry guard as every
+                // write (PcbConnectionLines.AnalyzeKeepingGeometry), so re-analysing never moves copper as a side effect.
                 JobProgress.Phase("Analysing all nets");
+                reanalyzeGeometry = [];
                 using (Prof.Span("pcb.reanalyze_nets"))
-                    foreach (var net in PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToArray())
-                        board.AnalyzeNet(net);
+                    PcbConnectionLines.ReanalyzeAllNets(board, reanalyzeGeometry);
             }
             else if (operation == "reset-error-markers")
             {
@@ -171,8 +174,10 @@ internal static class PcbAdvancedActions
                 changed = !before.Equals(after, StringComparison.OrdinalIgnoreCase),
                 selected_unique_ids = selected,
                 removed_violation_count = removedViolations,
+                reanalyze_geometry = reanalyzeGeometry is null ? null : PcbConnectionLines.GeometryJson(reanalyzeGeometry),
+                warnings = reanalyzeGeometry is null ? [] : PcbConnectionLines.Warnings(reanalyzeGeometry),
                 remaining_violation_count = operation == "reset-error-markers" ? PcbRuleActions.ObjectsOfKind(PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path), AltiumEnum.Value<PCB.TObjectId>("eViolationObject")).Length : (int?)null,
-                authority = operation == "reset-error-markers" ? "AD26 PCB:ResetAllErrorMarkers (removes every eViolationObject), safe-save/close/reopen, violation count re-read" : operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : operation == "reanalyze-nets" ? "AD26 IPCB_Board.AnalyzeNet for every net plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
+                authority = operation == "reset-error-markers" ? "AD26 PCB:ResetAllErrorMarkers (removes every eViolationObject), safe-save/close/reopen, violation count re-read" : operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : operation == "reanalyze-nets" ? "AD26 IPCB_Board.AnalyzeNet for every net under the copper geometry guard (restore + re-read) plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
             };
         }
         catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB maintenance failed and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_MAINTENANCE_ROLLED_BACK", "PCB maintenance failed; original file restored.", new { operation, error = error.Message, backup }); }

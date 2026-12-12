@@ -618,8 +618,9 @@ internal static class LibraryUpdateActions
             }
             // The swapped footprints' pads would otherwise save their nets' old connection lines, and the next open's
             // connectivity refresh would set the modified flag (PcbConnectionLines).
+            var reanalyzeGeometry = new List<JsonObject>(); // REANALYZE1D H1: the guard reports into the reply
             phase = "reanalyze-nets";
-            var reanalyzedNets = PcbConnectionLines.ReanalyzeNetsOfDesignators(board, listed);
+            var reanalyzedNets = PcbConnectionLines.ReanalyzeNetsOfDesignators(board, listed, reanalyzeGeometry);
             phase = "save";
             var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN", path);
             document.SetModified(true);
@@ -651,6 +652,8 @@ internal static class LibraryUpdateActions
                 throw new ApiException(422, "FOOTPRINTS_UPDATE_UNRELATED_CHURN", "Objects outside the plan changed.", churn);
             return new
             {
+                reanalyze_geometry = PcbConnectionLines.GeometryJson(reanalyzeGeometry),
+                warnings = PcbConnectionLines.Warnings(reanalyzeGeometry),
                 status = "applied",
                 path,
                 backup,

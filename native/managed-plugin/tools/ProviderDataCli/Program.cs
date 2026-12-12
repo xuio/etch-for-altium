@@ -98,6 +98,37 @@ static int Run(string[] args)
                     results.Add((JsonNode?)SchematicUnionPlanCore.Run(item!.AsObject()));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "analyze-net-geometry":
+            {
+                // AnalyzeNetGeometryCore (REANALYZE1/1D) over {before, after, final?, recreate_failed?}: rows {kind, group,
+                // state, id?}. The report is the plugin's own step (Report): final = the plugin's re-read, here the
+                // simulated guard result (Simulate) unless given; not re-created = vias + recreate_failed indices.
+                using var spec = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "input")));
+                static AnalyzeNetGeometryCore.Row[] Rows(System.Text.Json.JsonElement list) => [.. list.EnumerateArray().Select(row => new AnalyzeNetGeometryCore.Row(
+                    row.GetProperty("kind").GetString()!, row.GetProperty("group").GetString()!, [.. row.GetProperty("state").EnumerateArray().Select(v => v.GetDouble())],
+                    row.TryGetProperty("id", out var id) ? id.GetString() : null))];
+                var before = Rows(spec.RootElement.GetProperty("before"));
+                var after = Rows(spec.RootElement.GetProperty("after"));
+                var plan = AnalyzeNetGeometryCore.Match(before, after);
+                var notRecreated = new HashSet<int>(plan.Recreate.Where(i => !AnalyzeNetGeometryCore.Recreatable(before[i])));
+                if (spec.RootElement.TryGetProperty("recreate_failed", out var failed))
+                    notRecreated.UnionWith(failed.EnumerateArray().Select(v => v.GetInt32()));
+                var final = spec.RootElement.TryGetProperty("final", out var given) ? Rows(given) : AnalyzeNetGeometryCore.Simulate(before, after, plan, notRecreated);
+                var outcome = AnalyzeNetGeometryCore.Report(before, plan, notRecreated, final);
+                Console.WriteLine(new JsonObject
+                {
+                    ["restore"] = new JsonArray([.. plan.Restore.Select(p => (JsonNode?)new JsonArray(p.After, p.Before))]),
+                    ["remove"] = new JsonArray([.. plan.Remove.Select(v => (JsonNode?)v)]),
+                    ["recreate"] = new JsonArray([.. plan.Recreate.Select(v => (JsonNode?)v)]),
+                    ["unchanged"] = plan.Unchanged,
+                    ["copper_checked"] = outcome.Checked,
+                    ["restored"] = outcome.Restored,
+                    ["removed_added"] = outcome.RemovedAdded,
+                    ["recreated"] = outcome.Recreated,
+                    ["unrestored"] = new JsonArray([.. outcome.Lost.Select(u => (JsonNode?)new JsonObject { ["kind"] = u.Kind, ["net"] = u.Net, ["layer"] = u.Layer, ["x"] = u.X, ["y"] = u.Y, ["reason"] = u.Reason })]),
+                    ["warning"] = outcome.Warning
+                }.ToJsonString()); return 0;
+            }
             case "copper-nets-hash":
             {
                 // CopperNetsHash (COPPER-PLANHASH1) over a JSON array of {nets, nets_hash}: {nets_hash, code} each.
@@ -2356,6 +2387,20 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["status"] = "written", ["state_hash"] = hash, ["rekeyed_rows"] = rekeyed }.ToJsonString());
                 return 0;
             }
+            case "project-state-board-rules":
+            {
+                // The project state after `etch board apply` wrote rules (ProjectStateCore.WithBoardRules, AUTH2):
+                // --changes is {"created": [rule, ...], "removed": [name, ...]}.
+                var state = ProjectStateCore.Load(Required(options, "state"));
+                var changes = JsonNode.Parse(File.ReadAllText(Required(options, "changes"))) as JsonObject
+                    ?? throw new InvalidDataException("Invalid board rule changes.");
+                var created = (changes["created"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+                var removed = (changes["removed"] as JsonArray ?? []).Select(node => node!.GetValue<string>()).ToList();
+                var hash = ProjectStateCore.Write(Required(options, "output"),
+                    ProjectStateCore.WithBoardRules(state, Required(options, "pcb"), created, removed));
+                Console.WriteLine(new JsonObject { ["status"] = "written", ["state_hash"] = hash }.ToJsonString());
+                return 0;
+            }
             case "verify-approval-inputs":
             {
                 // The generic approval_path channel exactly as every attributed apply runs it:
@@ -3149,6 +3194,7 @@ static int Usage(int code)
     Console.Error.WriteLine("etch plan-variant-delete --observation JSON --output JSON [--approval-request JSON] [--approval-ledger JSON]");
     Console.Error.WriteLine("etch plan-design-pcb --desired-manifest MANIFEST --desired-objects DIR --observed-manifest MANIFEST --observed-objects DIR --migration-fingerprint HASH --output PLAN [--approval-request JSON] [--approval-ledger JSON] [--state STATE] [--import-state true]");
     Console.Error.WriteLine("etch project-state-after-apply --state STATE --plan PLAN --observed-manifest MANIFEST --observed-objects DIR [--desired-manifest MANIFEST --desired-objects DIR] [--before-manifest MANIFEST --before-objects DIR] --output STATE");
+    Console.Error.WriteLine("etch project-state-board-rules --state STATE --pcb PCBDOC --changes CHANGES --output STATE");
     Console.Error.WriteLine("etch approve-design-plan --request JSON --approved-by IDENTITY --output LEDGER");
     Console.Error.WriteLine("etch verify-approval-inputs --approval JSON --ledger JSON [--plan JSON]");
     Console.Error.WriteLine("etch verify-plan-input --kind " + string.Join("|", SavedPlanInputs.Kinds) + " --plan JSON [--expected-hash HASH]");
