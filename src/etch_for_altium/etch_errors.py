@@ -59,6 +59,7 @@ CODES: dict[str, Entry] = {
     "ROUTE_LOCK_MODE": (False, None, "frozen and relock exclude each other and need a lock= path"),
     "ROUTE_MODE": (False, None, "the resolver mode is walkaround (default) or shove; fix the mode= / modes= value"),
     "ROUTE_CHANGE_UNRELATED": (False, None, "a declared or carried route changed on a net no moved pad touches; move it in its own change set"),
+    "ROUTE_DECLARED_INVALID": (False, None, "a placement file's declared route needs a unique pcb/route/* address and valid segments"),
     "ROUTE_MEMBER_INVALID": (False, None, "a route member is not writable (kind, per-kind fields, integer *_nm, [x, y] "
                              "points, boolean tenting, the route's own net); fix the member in the route file"),
     "ROUTE_MEMBER_NET_UNKNOWN": (False, None, "the route's net is no pcb/net/* resource of the desired bundle; pull "

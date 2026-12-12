@@ -851,3 +851,76 @@ def test_bridge_host_read_only_checks_the_local_file(tmp_path):
         doc.chmod(0o644)
     host._remote = lambda: True
     assert host.read_only(str(doc)) is False
+
+
+# BPCOPPER1 (ROUTEW1D Next 3): board place carries the copper a placement file declares with its moves.
+from etch_for_altium import etch_cli  # noqa: E402
+from test_route_writer import route, seg  # noqa: E402
+
+
+def copper_bundle():
+    data = bundle()
+    data["nets"] = [resource("pcb/net/n-gnd", "net", {"net_name": "GND", "endpoint_addresses": ["pcb/component/u1/pad/1"]}),
+                    resource("pcb/net/n-sig", "net", {"net_name": "SIG", "endpoint_addresses": ["pcb/component/c1/pad/2"]})]
+    data["routes"] = [route("n-gnd", seg("t1", [0, 0], [MM, 0])), route("n-sig", seg("t2", [0, MM], [MM, MM], "n-sig"))]
+    return data
+
+
+def copper_placement(tmp_path, routes=None):
+    document = declared(("U1", (2 * MM, 3 * MM), 0, "top"))
+    if routes is not None:
+        document["routes"] = routes
+    path = tmp_path / "Bench.placement.json"
+    path.write_text(json.dumps(document))
+    return path
+
+
+def test_moved_pad_nets_are_the_nets_on_the_moved_parts_pads():
+    assert etch_board_place.moved_pad_nets(copper_bundle(), ["U1"]) == ["pcb/net/n-gnd"]
+    assert etch_board_place.moved_pad_nets(copper_bundle(), []) == []
+
+
+def test_board_place_carries_declared_copper_in_the_same_change_set(tmp_path):
+    host = Host(copper_bundle())
+    moved = [seg("t1", [2 * MM, 3 * MM], [3 * MM, 3 * MM])]
+    summary = etch_board_place.place(host, "C:\\E\\B.PcbDoc", dry_run=True,
+                                     placement=copper_placement(tmp_path, [{"address": "pcb/route/n-gnd", "segments": moved}]))
+    assert [c[0] for c in host.calls] == ["pull", "plan"]  # one plan: move + copper together
+    assert summary["moves"] == ["U1"] and summary["routes"] == ["pcb/route/n-gnd"]
+    routes = {r["address"]: r for r in host.desired["routes"]}
+    assert routes["pcb/route/n-gnd"]["segments"] == moved and routes["pcb/route/n-gnd"]["ownership"] == "managed"
+    assert routes["pcb/route/n-sig"] == copper_bundle()["routes"][1]
+    component = next(r for r in host.desired["components"] if r["spec"]["designator"] == "U1")
+    assert component["spec"]["at_nm"] == [2 * MM, 3 * MM] and component["ownership"] == "managed"
+    assert "copper carried: pcb/route/n-gnd" in etch_board_place.format_place(summary)
+
+
+@pytest.mark.parametrize("routes", [None, []])
+def test_board_place_without_declared_copper_plans_byte_identical_to_before(tmp_path, routes):
+    host = Host(copper_bundle())
+    summary = etch_board_place.place(host, "C:\\E\\B.PcbDoc", dry_run=True, placement=copper_placement(tmp_path, routes))
+    expected = copy.deepcopy(copper_bundle())
+    apply_placement_moves(expected, bind_declared(copper_bundle(), declared(("U1", (2 * MM, 3 * MM), 0, "top"))))
+    assert json.dumps(host.desired, sort_keys=True) == json.dumps(expected, sort_keys=True)
+    assert "routes" not in summary
+
+
+def test_board_place_refuses_declared_copper_on_a_net_no_moved_pad_touches(tmp_path):
+    host = Host(copper_bundle())
+    other = [{"address": "pcb/route/n-sig", "segments": [seg("t2", [0, 2 * MM], [MM, 2 * MM], "n-sig")]}]
+    with pytest.raises(ValueError) as caught:
+        etch_board_place.place(host, "C:\\E\\B.PcbDoc", dry_run=True, placement=copper_placement(tmp_path, other))
+    assert etch_cli._error_code(caught.value) == "ROUTE_CHANGE_UNRELATED" and [c[0] for c in host.calls] == ["pull"]
+
+
+@pytest.mark.parametrize("message, code", [
+    ("BOARD_PLACE_OFF_BOARD: component 'C1' at_nm [1, 2] is outside", "BOARD_PLACE_OFF_BOARD"),
+    ("BOARD_PLACE_OUT_OF_RANGE: component 'C1' is beyond", "BOARD_PLACE_OUT_OF_RANGE"),
+    ("PCBDOC_READ_ONLY: C:\\B.PcbDoc is read-only", "PCBDOC_READ_ONLY"),
+    ("POUR_MOVED_UNKNOWN: no project state at x", "POUR_MOVED_UNKNOWN"),
+    ("NOT_A_REGISTERED_CODE: text", "VALUEERROR"),
+    ("component 'C1' is placed twice", "VALUEERROR"),
+])
+def test_cli_error_code_is_the_registered_code_a_value_error_starts_with(message, code):
+    assert etch_cli._error_code(ValueError(message)) == code
+    assert etch_cli._error_code(RuntimeError(message)) == "RUNTIMEERROR"  # only plain ValueErrors are read

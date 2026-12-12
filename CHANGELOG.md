@@ -6,6 +6,7 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch board place` carries declared copper with the moves: a placement file may list `routes: [{address, segments}]` (pcb/route/* of nets on the moved parts' pads); the moves and that copper plan and apply as one change set. A placement without `routes` plans exactly as before. New registered code `ROUTE_DECLARED_INVALID`.
 - Route writer (H256): a part move carries its dependent copper as one change set. `design.pcb.apply` applies
   `pcb/route/<net>` updates (`route_delta` add/remove members) after the component moves under one journal rollback;
   C# twin `RouteWriterCore` plans the same operation and member order as Python (n:m re-cut segments converge,
@@ -108,6 +109,7 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `etch board place`: the CLI error code of a refused placement is the registered code its message starts with (`BOARD_PLACE_OFF_BOARD`, `BOARD_PLACE_OUT_OF_RANGE`, `PCBDOC_READ_ONLY`, `POUR_MOVED_UNKNOWN`), not `VALUEERROR`.
 - `etch board place` reads the board outline from the collection a pull writes it to (`board-geometrys`); it read
   `resources`, so on a real pull the off-board check never ran and a move 1 m off the board was applied. Without a
   readable outline the reply now carries the warning `BOARD_OUTLINE_UNAVAILABLE` (off-board check skipped).

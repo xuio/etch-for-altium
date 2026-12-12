@@ -29,9 +29,14 @@ except ImportError:  # pragma: no cover - public package
 
 
 def _error_code(exc: BaseException) -> str:
-    """Stable error code of a client-side exception: its ``code`` attribute, else the class name."""
+    """Stable error code of a client-side exception: its ``code`` attribute, else a registered code that starts its
+    message (``"BOARD_PLACE_OFF_BOARD: ..."``, a plain ValueError), else the class name."""
     code = getattr(exc, "code", None)
-    return code if isinstance(code, str) and code else type(exc).__name__.upper()
+    if isinstance(code, str) and code:
+        return code
+    from . import etch_errors
+    head = str(exc).split(":", 1)[0] if isinstance(exc, ValueError) else ""
+    return head if head in etch_errors.CODES else type(exc).__name__.upper()
 
 class _PendingLength(NamedTuple):
     """A length option's raw text until :func:`_resolve_lengths` parses it (so a refusal carries its error code)."""
