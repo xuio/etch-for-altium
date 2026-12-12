@@ -126,6 +126,10 @@ which always share one version number.
 - Every PCB writer that re-analyses nets now reports `reanalyze_geometry` (not only `design.pcb.apply`). The
   restore also keeps each primitive's unique id, union, lock and keepout state, and the reported counts are
   checked against the copper read back after the restore.
+- `pcb.rules.import` no longer closes a PcbDoc the operator had open: the open state is recorded before the job and
+  given back at the end (reopened, shown again if it was shown), on success and on the restore path, so the job
+  ends without `OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED`; a board the job opened is still closed. `pcb.enclosure.apply`
+  and `pcb.mcad.apply` reopen an operator-open board after a rollback the same way.
 - Pour convergence (POURCONV1/2/3): a pour created from an off-grid outline (8000000 nm reads back 7999999 nm) now binds
   its state row, so the re-plan no longer blocks on `/ownership observe -> managed`; pour fingerprints count *_nm on the
   2.54 nm grid. Rows keyed by the old raw-outline fingerprint still bind (before grid-keyed rows, so each keeps its own

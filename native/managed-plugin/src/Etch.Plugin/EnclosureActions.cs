@@ -43,6 +43,7 @@ internal static class EnclosureActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.enclosure.apply params", "path", "bodies", "expected_sha256", "plan_sha256");
+        var prior = PcbRuleActions.PriorDocumentState.Capture(client, McadActions.AllowedPath(parameters, "pcb.enclosure.apply"));
         var path = McadActions.OpenPath(client, parameters, "pcb.enclosure.apply");
         var expected = JsonFields.String(parameters, "expected_sha256") ?? throw new ApiException(400, "EXPECTED_SHA256_REQUIRED", "");
         var expectedPlan = JsonFields.String(parameters, "plan_sha256") ?? throw new ApiException(400, "PLAN_SHA256_REQUIRED", "Run pcb.enclosure.plan first and send its plan_sha256.");
@@ -76,6 +77,7 @@ internal static class EnclosureActions
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             PcbRuleActions.Close(client, path);
             IClientHelper.OpenDocument(client, "PCB", path);
+            if (prior.WasOpen) prior.Settle(client);
             var output = McadActions.Sha256(path);
             var readback = Build(path, output, parameters);
             if (readback.Ops.Count != 0)
@@ -103,6 +105,7 @@ internal static class EnclosureActions
                 File.Copy(backup, path, true);
                 if (McadActions.Sha256(path) != input)
                     throw new IOException("restored hash mismatch");
+                prior.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Enclosure apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); }
             var api = error as ApiException;

@@ -330,3 +330,45 @@ def test_finish_records_the_memory_census_without_a_forced_collect() -> None:
     assert finish.index("foreach (var value in remainingOwned)") < census < finish.index("DocumentLifecycleCore.Stamp(report);")
     assert '"managed_heap_bytes", GC.GetTotalMemory(false)' in finish
     assert 'report["advisory"]!.AsObject()["memory_census"] = memoryCensus;' in finish
+
+
+def test_pcbdoc_open_before_rules_import_is_open_after_no_lifecycle_error() -> None:
+    # RULESIMP1LIVE: an operator-open PcbDoc was closed by pcb.rules.import, so DocumentLifecycle reported
+    # OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED. The open state is recorded before the job and given back at the end.
+    rules = (PLUGIN / "PcbRuleActions.cs").read_text(encoding="utf-8")
+    settle = body(rules, "internal void Settle(IClient client)")
+    # Nothing open before the job: the job's own document is still closed (unchanged behaviour).
+    assert settle.index("if (!WasOpen)") < settle.index("Close(client, Path);") < settle.index("return;")
+    # Open before: reopened, and shown again when it was shown; a failed reopen is an error, never silent.
+    assert 'WorkspaceActions.OpenShownDocument(client, "PCB", Path, hideOthers: false)' in settle
+    assert 'IClientHelper.OpenDocument(client, "PCB", Path) is null' in settle and "throw new IOException" in settle
+    capture = body(rules, "internal static PriorDocumentState Capture(IClient client, string path)")
+    assert "document is not null" in capture and "GetIsShown()" in capture
+
+    source = (PLUGIN / "PcbRuleImportActions.cs").read_text(encoding="utf-8")
+    action = body(source, "internal static object Import(IClient client, JsonElement parameters)")
+    # Captured before anything in the job opens or shows the board.
+    capture_at = action.index("PcbRuleActions.PriorDocumentState.Capture(client, path)")
+    assert capture_at < action.index("PcbRuleSystem.RequireClassicAt(") < action.index("ShowForEditor(client, path)")
+    success, rollback = action.split("catch (Exception error)", 1)
+    # The verify cycle (close + reopen) stays; the final unconditional close is gone.
+    tail = success[success.index("var output = PcbRuleActions.Hash(path);"):]
+    assert "prior.Settle(client);" in tail and "PcbRuleActions.Close(client, path)" not in tail
+    # Restore path: the file still has to be closed for the byte restore; both branches settle afterwards.
+    assert rollback.index("PcbRuleActions.Close(client, path);") < rollback.index("File.Copy(backup, path, true);")
+    assert rollback.count("prior.Settle(client);") == 2
+
+
+def test_other_save_reopen_callers_give_an_operator_open_board_back() -> None:
+    for name, signature in (("EnclosureActions.cs", '"pcb.enclosure.apply"'), ("McadActions.cs", '"pcb.mcad.apply"')):
+        source = (PLUGIN / name).read_text(encoding="utf-8")
+        start = source.index("var prior = PcbRuleActions.PriorDocumentState.Capture(client,")
+        # Recorded before OpenPath opens the board for the job.
+        assert start < source.index(f"OpenPath(client, parameters, {signature})", start)
+        _, rollback = source[start:].split("catch (Exception error)", 1)
+        rollback = rollback[:rollback.index("catch (Exception rollback)")]
+        assert rollback.index("File.Copy(backup, path, true);") < rollback.index("prior.Settle(client);")
+        assert "if (prior.WasOpen) prior.Settle(client);" in source[start:]
+    # PcbRuleSystem already closes only what its check opened; rules.export closes only when it opened.
+    assert "if (opened)\n            PcbRuleActions.Close(client, path);" in (PLUGIN / "PcbRuleSystem.cs").read_text(encoding="utf-8")
+    assert "if (opened) PcbRuleActions.Close(client, path);" in (PLUGIN / "PcbRuleExportActions.cs").read_text(encoding="utf-8")

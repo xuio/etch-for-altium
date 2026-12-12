@@ -922,11 +922,41 @@ internal static class PcbRuleActions
             var doc = IClientHelper.GetDocumentByPath(client, path);
             if (doc is null)
                 return;
-            IClientHelper.CloseDocument(client, doc);
+            ForegroundLease.CloseDocument(client, doc);   // RULESIMP3: this file re-shows operator documents (PriorDocumentState), so its closes go through the lease
             Thread.Sleep(50);
         }
         throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
     }
+
+    /// <summary>The open state a document had before a job closed it for a save/reopen cycle. An action leaves every
+    /// document it did not open as it found it: an operator-open document is open again at the end (shown again if it
+    /// was shown); only a document the job opened is closed. Capture before anything in the job opens the path.</summary>
+    internal sealed record PriorDocumentState(string Path, bool WasOpen, bool WasShown)
+    {
+        internal static PriorDocumentState Capture(IClient client, string path)
+        {
+            var document = IClientHelper.GetDocumentByPath(client, path);
+            return new(path, document is not null, document?.GetIsShown() ?? false);
+        }
+
+        /// <summary>End of the job (success or after a restore): close what the job opened, reopen what the operator had open.</summary>
+        internal void Settle(IClient client)
+        {
+            if (!WasOpen)
+            {
+                Close(client, Path);
+                return;
+            }
+            if (WasShown)
+            {
+                _ = WorkspaceActions.OpenShownDocument(client, "PCB", Path, hideOthers: false);
+                return;
+            }
+            if (IClientHelper.GetDocumentByPath(client, Path) is null && IClientHelper.OpenDocument(client, "PCB", Path) is null)
+                throw new IOException("operator document did not reopen: " + Path);
+        }
+    }
+
     private sealed record RuleDetail(string name, int kind, string scope1, string scope2, bool enabled, string comment, int priority, object properties, string summary);
 
     /// <summary>The requested priority of a rule spec (null = keep the stored order); 1 is the highest.</summary>

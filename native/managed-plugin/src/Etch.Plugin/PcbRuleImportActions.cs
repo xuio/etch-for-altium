@@ -79,6 +79,8 @@ internal static class PcbRuleImportActions
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var existing = IClientHelper.GetDocumentByPath(client, path);
         if (existing is not null && existing.GetModified()) throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
+        // Open state before the job: the verify cycle closes the board, the end restores it (operator-open stays open).
+        var prior = PcbRuleActions.PriorDocumentState.Capture(client, path);
         AutomationModule.LeaseDocumentPaths([path]);
         PcbRuleSystem.RequireClassicAt(client, path, Action);
 
@@ -134,7 +136,7 @@ internal static class PcbRuleImportActions
             after = cold;
             var oracle = Oracle(mode, cold, census, projection, expectedNames);
             var output = PcbRuleActions.Hash(path);
-            PcbRuleActions.Close(client, path);
+            prior.Settle(client);
             var result = new
             {
                 status = "imported",
@@ -173,10 +175,11 @@ internal static class PcbRuleImportActions
                     var cold = JsonSerializer.Serialize(ReadCensus(Board(path)), JsonOptions.Default);
                     var modified = IClientHelper.GetDocumentByPath(client, path)?.GetModified() ?? false;
                     PcbRuleActions.Close(client, path);
+                    prior.Settle(client);
                     if (cold != beforeJson || modified || PcbRuleActions.Hash(path) != input) throw new IOException("restored census differs from the pre-import census");
                     restored = new { bytes_exact = true, cold_census_equal = true };
                 }
-                else restored = new { bytes_exact = true, cold_census_equal = (bool?)null };
+                else { prior.Settle(client); restored = new { bytes_exact = true, cold_census_equal = (bool?)null }; }
             }
             catch (Exception rollback)
             {
