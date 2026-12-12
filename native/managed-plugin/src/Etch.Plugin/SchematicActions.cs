@@ -379,9 +379,10 @@ internal static class SchematicActions
                         rollback_error = rollbackError.Message
                     });
             }
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(verified, backup);   // LINKSBAK2 (CLOSEAUDIT6D pattern)
             throw new ApiException(422, "SCHEMATIC_APPLY_ROLLED_BACK", "Schematic apply failed; the original file was restored.",
                 new
-                {
+                { backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                     phase,
                     backup,
                     error = applyError.Message,
