@@ -76,6 +76,11 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Changed
+- `etch board apply` (AUTH2): a board rule missing from the board-setup file is removed only when etch created it
+  or the file names it under `remove_rules`; native and user-made rules stay (`BOARD_RULE_KEPT_NATIVE`). Each rule
+  `apply` creates is recorded as a `board-rule` row in `<project dir>/.etch/state.json` (remote mode: downloaded and
+  uploaded by hash); the summary carries the new `state_hash`. A state without rows for the board removes nothing by
+  omission and warns once. Docs: FORMATS.md "Project state file", DESIRED-STATE.md, CLI-REFERENCE.md.
 - `design.pcb.apply` move (CHURN-3): on a moved part's pad net, board copper away from the moved pads that Altium
   re-segments with a small drift (each changed segment matches one within 0.05 mm: ends, arc centre and radius, via
   centre; total length within 0.05 mm) is expected dependent rework, not UNRELATED_BOARD_CHURN. Receipt and reply list
@@ -88,6 +93,8 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Project state file: the Windows host's writer (`ProjectStateCore.Write`) now stores `content_hash` in the file
+  like the Python CLI, so both write the same bytes and the Python reader finds the hash in a host-written file.
 - `etch board apply` keeps Altium's default-named rules (catch-all `PlaneConnect`, `PolygonConnect`, ...) when the file
   declares other rules of their kind; a new top-level `remove_rules` list names a default rule to remove explicitly.
   A `remove_rules` name that is no longer on the board is a reported no-op (a second apply of the same file changes

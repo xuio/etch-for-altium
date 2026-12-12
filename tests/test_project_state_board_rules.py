@@ -67,10 +67,7 @@ def test_csharp_twin_writes_the_same_state_bytes(case: str, tmp_path: Path):
     py_hash = project_state.write(py_out, project_state.with_board_rules(start, PCB, created, removed))
     reply = StateTwin(tmp_path, True)._cli("project-state-board-rules", "--state", state_path, "--pcb", PCB,
                                            "--changes", changes, "--output", cs_out)
-    # ProjectStateCore.Write leaves content_hash out of the file (DesignMerkle root rule) and returns it; Python
-    # writes it into the file. Same body bytes, same hash.
-    py_text = py_out.read_text(encoding="utf-8")
-    body = {key: value for key, value in json.loads(py_text).items() if key != "content_hash"}
-    assert cs_out.read_text(encoding="utf-8") == json.dumps(body, sort_keys=True, separators=(",", ":"),
-                                                             ensure_ascii=False) + "\n"
+    # Both writers put content_hash into the file (Python reads it back from there): full byte parity.
+    assert cs_out.read_bytes() == py_out.read_bytes()
+    assert json.loads(cs_out.read_text(encoding="utf-8"))["content_hash"] == py_hash
     assert json.loads(reply.strip().splitlines()[-1])["state_hash"] == py_hash

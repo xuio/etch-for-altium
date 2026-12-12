@@ -48,6 +48,12 @@ overrides the location.
   rows plans with the markers imported in memory (`state.imported_in_memory`,
   `state.import_required: true`); apply refuses with 409
   `STATE_IMPORT_REQUIRED` until plan and apply run with `import_state: true`.
+- Board design rules: `etch board apply` records each rule it creates as a
+  `board-rule` row (name, kind, PcbDoc, scope fingerprint; a record only, not a
+  `design.pcb` resource). A rule missing from the board-setup file is removed
+  only when such a row owns it or the file names it under `remove_rules`;
+  native and user-made rules stay (`BOARD_RULE_KEPT_NATIVE`). A state with no
+  rows for the board removes nothing by omission and warns once.
 - Polygons (pours) are state-backed too (POUR-WRITE1C): a row per owned pour
   (address, name, last-applied hash as its fingerprint; never a designator or
   an in-file marker). A delete of an owned pour drops its row. `etch board place

@@ -54,3 +54,20 @@ written.
 
 Every hashed file keeps its hash over the full (expanded) form, so the readable spellings above never change
 a content hash or a plan.
+
+## Project state file
+
+`<project dir>/.etch/state.json` (see [DESIRED-STATE.md](DESIRED-STATE.md#project-state-file)) is one JSON object:
+`schema` (`org.etch.project-state`), `version`, `serial`, `resources` (rows sorted by `address`) and `content_hash`
+(`sha256:` over the object without `content_hash`). It is written in canonical form (sorted keys, no spaces, UTF-8,
+one trailing newline) through a temporary file; the Python CLI and the Windows host write the same bytes for the same
+state, and a reader takes the hash from the file.
+
+| Row `resource_type` | Written by | Meaning |
+|---|---|---|
+| `layer-stack`, `room`, `polygon` | `design.pcb.apply`, `etch board place --pours` | the board object etch manages (native id, name, last-applied spec or fingerprint) |
+| `board-rule` | `etch board apply` | a design rule etch created on that PcbDoc: `name`, `kind`, `pcb` (lower case path), `fingerprint` (kind + scopes); address `board-rule/<pcb>/<name>` |
+
+`etch board apply` removes a rule that is missing from the board-setup file only when a `board-rule` row records
+it or the file names it under `remove_rules`; every other rule is native or user-made and stays
+(`BOARD_RULE_KEPT_NATIVE`). Its summary reports the new `state_hash` when the rows changed.

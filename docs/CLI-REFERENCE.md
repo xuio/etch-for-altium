@@ -840,7 +840,11 @@ native creation covers schematic harness connectivity and graphics.
   Board classes the file does not list (the ECO's per-sheet component classes) are reported `board-only`, not as
   a change. A section absent from the file
   (no `rules` key, say) leaves that part of the board untouched; an explicit empty list `[]` means
-  "remove what etch may remove". Rules missing from a present `rules` list are removed, except
+  "remove what etch may remove". A rule missing from a present `rules` list is removed only when etch created it
+  (a `board-rule` row in the project state `<project dir>/.etch/state.json`, written by `etch board apply` for every
+  rule it creates; see [FORMATS.md](FORMATS.md#project-state-file)) or the file names it under `remove_rules`; a
+  native or user-made rule stays with a `BOARD_RULE_KEPT_NATIVE` warning (a state with no rows for the board warns
+  once that nothing is removable by omission). Even an owned rule stays when it is one of
   Altium's default-named rules (the catch-all `PlaneConnect`, `PolygonConnect`, `Clearance`, `Width`, ...: they stay
   even when the file declares other rules of their kind) and the last rule of a kind Altium re-creates on
   save/reopen (NetAntennae, ShortCircuit, ...); a `BOARD_RULE_KEPT_NATIVE` warning names each kept rule (edit it
@@ -852,7 +856,8 @@ native creation covers schematic harness connectivity and graphics.
   rule instead, or declare another rule of that kind). Classes and impedance profiles are only upserted; at the board's layer count the stackup names
   must match, a different row count adds/removes unused mid and plane layers (new rows give
   `layer_kind`; a used layer is refused with `LAYER_IN_USE`). Rule kinds the writer cannot author are
-  listed as `unmanaged_rules` and never touched.
+  listed as `unmanaged_rules` and never touched. When the recorded rows change, the summary carries the new
+  `state_hash` (the state file's `content_hash`).
   The project may also be a host `.PrjPcb` (`C:\...`, like `etch outputs` and `project complete --prjpcb`):
   it is used in place, nothing is staged or pulled back; `--pcb` takes a project-relative name or a host
   PcbDoc path (without it the one PcbDoc the project lists is used), and `--file` defaults to

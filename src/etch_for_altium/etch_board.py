@@ -6,9 +6,11 @@ writers. ``apply`` reads the board again, compares section by section and calls 
 whose section changed:
 
 * stackup -> ``pcb.stackup.apply`` (materials/thicknesses; a different layer count adds/removes copper layers)
-* rules -> ``pcb.rules.apply`` (changed/new rules replaced, rules missing from a present ``rules`` list removed,
-  except Altium's default-named rules (removed only when named under ``remove_rules``) and the last rule of a kind
-  Altium re-creates: BOARD_RULE_KEPT_NATIVE)
+* rules -> ``pcb.rules.apply`` (changed/new rules replaced; a rule missing from a present ``rules`` list is removed
+  only when etch created it (its ``board-rule`` row in the project state, AUTH2) or the file names it under
+  ``remove_rules``; native/user rules, Altium's default-named rules (unless named) and the last rule of a kind
+  Altium re-creates stay: BOARD_RULE_KEPT_NATIVE). Each rule ``apply`` creates is recorded as a ``board-rule``
+  row; the summary carries the new ``state_hash`` when the rows change.
 * classes -> ``pcb.connectivity.plan``/``apply`` (upserts; classes are never deleted)
 * impedance profiles -> ``pcb.impedance.apply`` (upserts; profiles are never deleted)
 * drill pairs -> ``pcb.drill_pairs.apply`` (replace)

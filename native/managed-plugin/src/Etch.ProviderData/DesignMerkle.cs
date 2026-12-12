@@ -62,11 +62,15 @@ public static class DesignMerkle
 
     private sealed record Entry(string Address, string KeyHash, JsonObject ObjectReference);
 
-    public static byte[] CanonicalBytes(JsonNode value)
+    public static byte[] CanonicalBytes(JsonNode value) => CanonicalBytes(value, true);
+
+    /// <summary>Canonical bytes; <paramref name="skipRootContentHash"/> false keeps a root <c>content_hash</c>
+    /// (a file that stores its own hash, e.g. the project state, AUTH2D), true is the hashing form.</summary>
+    public static byte[] CanonicalBytes(JsonNode value, bool skipRootContentHash)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream, WriterOptions))
-            WriteCanonical(writer, value, true);
+            WriteCanonical(writer, value, skipRootContentHash);
         return stream.ToArray();
     }
 

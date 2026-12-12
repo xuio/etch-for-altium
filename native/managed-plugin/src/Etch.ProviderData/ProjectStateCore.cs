@@ -94,7 +94,9 @@ public static class ProjectStateCore
 
     public static string Hash(JsonObject state) => DesignMerkle.QualifiedHash(Body(state));
 
-    /// <summary>Canonical state (sorted rows, content hash) written through a temp file + replace; returns the hash.</summary>
+    /// <summary>Canonical state (sorted rows, content hash) written through a temp file + replace; returns the hash.
+    /// The file carries <c>content_hash</c> like Python's project_state.write (its reader takes the hash from the file):
+    /// both writers produce the same bytes (AUTH2D).</summary>
     public static string Write(string path, JsonObject state)
     {
         var body = Body(Validate(state));
@@ -102,7 +104,7 @@ public static class ProjectStateCore
         body["content_hash"] = hash;
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var temporary = path + ".tmp";
-        File.WriteAllBytes(temporary, DesignMerkle.CanonicalBytes(body).Concat("\n"u8.ToArray()).ToArray());
+        File.WriteAllBytes(temporary, DesignMerkle.CanonicalBytes(body, false).Concat("\n"u8.ToArray()).ToArray());
         File.Move(temporary, path, true);
         return hash;
     }
