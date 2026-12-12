@@ -404,7 +404,8 @@ def test_pour_write1f_csharp_twin_writes_the_same_fingerprint_rows_as_python(cas
                                    "--desired-manifest", desired / "manifest.json", "--desired-objects", desired, "--output", out)
     csharp = project_state.validate(json.loads(out.read_text()))
     assert csharp["resources"] == python["resources"]
-    assert csharp == python
+    # AUTH2D: the C# writer stores content_hash like Python, so the files are byte-identical.
+    assert out.read_text(encoding="utf-8") == project_state.canonical(python)
     assert (case == "no-bind") == (python["resources"] == [])
 
 

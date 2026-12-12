@@ -14,13 +14,21 @@ from pathlib import Path
 from typing import Any
 
 from . import native_units
-from .design_merkle import qualified_hash
+from .design_merkle import canonical_bytes, qualified_hash
 
 SCHEMA = "org.etch.project-state"
-VERSION = "1.0.0"
+# 1.1.0 (AUTH2F, M3): board-rule rows. This build reads 1.0.0 and 1.1.0 and always writes 1.1.0; a build from before
+# 1.1.0 refuses a 1.1.0 file (PROJECT_STATE_INVALID), so the etch CLI and the host plugin are updated together.
+VERSION = "1.1.0"
+READABLE_VERSIONS = ("1.0.0", VERSION)
 # Kinds whose ownership is stored in the state file only (no "etch:" UniqueID marker is written for them).
 # A polygon (pour, POUR-WRITE1C / H210 P2) is keyed by its address; its row is the fingerprint (name + last-applied hash).
 STATE_BACKED = frozenset({"layer-stack", "polygon", "room"})
+# A board design rule etch created on `etch board apply` (AUTH2, H254 authority): a record only, never a design.pcb
+# resource, so it is not in STATE_BACKED (the design plan ignores it). etch removes a board rule only when its row is
+# here (or the file names it under remove_rules); a rule without a row is native or user-made and stays.
+BOARD_RULE = "board-rule"
+RECORDED_KINDS = STATE_BACKED | {BOARD_RULE}
 STATE_DIRECTORY = ".etch"
 STATE_FILE = "state.json"
 
@@ -44,8 +52,12 @@ def empty_state() -> dict[str, Any]:
 
 
 def validate(state: dict[str, Any]) -> dict[str, Any]:
-    if not isinstance(state, dict) or state.get("schema") != SCHEMA or state.get("version") != VERSION:
+    if not isinstance(state, dict) or state.get("schema") != SCHEMA:
         raise ValueError("PROJECT_STATE_INVALID: unsupported project state schema or version")
+    if state.get("version") not in READABLE_VERSIONS:
+        raise ValueError(f"PROJECT_STATE_INVALID: project state version {state.get('version')!r} is not one this etch "
+                         f"reads ({', '.join(READABLE_VERSIONS)}); a newer etch wrote it: update the etch CLI and the "
+                         "host plugin together")
     # B12: a JSON integer (bool is an int subclass in Python, never a number in JSON or in the C# twin).
     serial = state.get("serial")
     if not isinstance(serial, int) or isinstance(serial, bool) or serial < 0 or not isinstance(state.get("resources"), list):
@@ -55,10 +67,21 @@ def validate(state: dict[str, Any]) -> dict[str, Any]:
         address = row.get("address") if isinstance(row, dict) else None
         if not isinstance(address, str) or not address or address in seen:
             raise ValueError("PROJECT_STATE_INVALID: every resource row needs a unique address")
-        if row.get("resource_type") not in STATE_BACKED or row.get("ownership") != "managed":
+        if row.get("resource_type") not in RECORDED_KINDS or row.get("ownership") != "managed":
             raise ValueError(f"PROJECT_STATE_INVALID: row {address} must be a managed state-backed resource")
+        if row.get("resource_type") == BOARD_RULE:
+            _check_board_rule_row(row, address)
         seen.add(address)
     return state
+
+
+def _check_board_rule_row(row: dict[str, Any], address: str) -> None:
+    """AUTH2F L4: a board-rule row has a non-empty name and pcb, a fingerprint and the address they give."""
+    name, pcb, fingerprint = row.get("name"), row.get("pcb"), row.get("fingerprint")
+    if not (isinstance(name, str) and name and isinstance(pcb, str) and pcb and isinstance(fingerprint, str)
+            and fingerprint and address == f"{BOARD_RULE}/{pcb}/{name}"):
+        raise ValueError(f"PROJECT_STATE_INVALID: board-rule row {address} needs a name, pcb and fingerprint and "
+                         "the address board-rule/<pcb>/<name>")
 
 
 def load(path: str | Path | None) -> dict[str, Any]:
@@ -69,10 +92,13 @@ def load(path: str | Path | None) -> dict[str, Any]:
 
 
 def canonical(state: dict[str, Any]) -> str:
+    """The file text: design_merkle canonical JSON (NFC, sorted keys, the C# escapes) with the root content_hash,
+    byte-equal to the C# twin ProjectStateCore.Write (AUTH2F L1); always the current VERSION."""
     body = {key: value for key, value in state.items() if key != "content_hash"}
+    body["version"] = VERSION
     body["resources"] = sorted(body["resources"], key=lambda row: row["address"])
     body["content_hash"] = qualified_hash(body)
-    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
+    return canonical_bytes(body, keep_content_hash=True).decode("utf-8", "surrogatepass") + "\n"
 
 
 def write(path: str | Path, state: dict[str, Any]) -> str:
@@ -81,7 +107,7 @@ def write(path: str | Path, state: dict[str, Any]) -> str:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name + ".tmp")
-    temporary.write_text(text, encoding="utf-8")
+    temporary.write_bytes(text.encode("utf-8", "surrogatepass"))
     temporary.replace(target)
     return json.loads(text)["content_hash"]
 
@@ -332,3 +358,45 @@ def owned(state: dict[str, Any] | None, resource_type: str) -> set[str]:
 def rows(state: dict[str, Any] | None, resource_type: str) -> dict[str, dict[str, Any]]:
     """The managed rows of one state-backed kind by address (the input of bind_polygons)."""
     return {row["address"]: row for row in (state or {}).get("resources", []) if row.get("resource_type") == resource_type}
+
+
+def board_rule_address(pcb: str, name: str) -> str:
+    """A board rule row's address: the PcbDoc file name (base name only, lower case; one state file per project,
+    so two PcbDocs of one name in different folders share rows) plus the rule name, which Altium keeps unique per
+    board (case-insensitively). Never a designator."""
+    return f"{BOARD_RULE}/{pcb.lower()}/{name}"
+
+
+def board_rule_fingerprint(rule: dict[str, Any]) -> str:
+    """A board rule's identity beside its name: kind + both scopes as written (AUTH2)."""
+    return qualified_hash({"kind": rule.get("kind"), "scope1": rule.get("scope1", "All"), "scope2": rule.get("scope2", "All")})
+
+
+def board_rule_row(pcb: str, rule: dict[str, Any]) -> dict[str, Any]:
+    """The row etch records for a board rule it created (C# twin ProjectStateCore.BoardRuleRow)."""
+    return {"address": board_rule_address(pcb, rule["name"]), "resource_type": BOARD_RULE, "ownership": "managed",
+            "native_id": None, "name": rule["name"], "kind": rule.get("kind"), "pcb": pcb.lower(),
+            "fingerprint": board_rule_fingerprint(rule)}
+
+
+def board_rules(state: dict[str, Any] | None, pcb: str) -> dict[str, dict[str, Any]]:
+    """Rule name -> row of the board rules etch created on this PcbDoc."""
+    return {row["name"]: row for row in (state or {}).get("resources", [])
+            if row.get("resource_type") == BOARD_RULE and row.get("pcb") == pcb.lower()}
+
+
+def with_board_rules(state: dict[str, Any], pcb: str, created: list[dict[str, Any]], removed: list[str]) -> dict[str, Any]:
+    """The state after `etch board apply` wrote rules: a row for each rule etch created, the row of each removed rule
+    dropped; serial + 1 when a row changed (C# twin ProjectStateCore.WithBoardRules)."""
+    result = deepcopy(state)
+    rows = {row["address"]: row for row in result["resources"]}
+    before = deepcopy(rows)
+    for name in removed:
+        rows.pop(board_rule_address(pcb, name), None)
+    for rule in created:
+        row = board_rule_row(pcb, rule)
+        rows[row["address"]] = row
+    if rows != before:
+        result["resources"] = sorted(rows.values(), key=lambda row: row["address"])
+        result["serial"] = state.get("serial", 0) + 1
+    return result

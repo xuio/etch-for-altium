@@ -99,7 +99,10 @@ def test_board_setup_file_names_the_dfm_rule_kinds():
     changes = etch_board.plan(current, edited)
     assert [rule["name"] for rule in changes["rules"]["write"]] == ["Acid", "Holes"]
     assert changes["rules"]["write"][1]["properties"] == {"gap_nm": 250000} and changes["rules"]["write"][1]["kind"] == "hole-to-hole-clearance"
-    dropped = etch_board.plan(current, {"rules": current["rules"][:1]})
+    from etch_for_altium.project_state import board_rule_fingerprint
+    owned = {"Acid": {"name": "Acid", "kind": "acute-angle",           # AUTH2: etch created Acid (AUTH2F M1: the
+                      "fingerprint": board_rule_fingerprint(current["rules"][1])}}   # row's fingerprint must match)
+    dropped = etch_board.plan(current, {"rules": current["rules"][:1]}, owned)
     assert dropped["rules"] == {"write": [], "remove": ["Acid"]}
 
 

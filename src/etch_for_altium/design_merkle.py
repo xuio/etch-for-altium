@@ -106,9 +106,10 @@ def _canonical_text(value: Any) -> str:
     return "{" + ",".join(f"{_json_string(key)}:{_canonical_text(item)}" for key, item in items) + "}"
 
 
-def canonical_bytes(value: Any) -> bytes:
-    """Compact canonical JSON bytes, byte-equal to C# DesignMerkle.CanonicalBytes (NFC, sorted keys, same escapes)."""
-    return _canonical_text(_normalize(value, root=True)).encode("utf-8", "surrogatepass")
+def canonical_bytes(value: Any, *, keep_content_hash: bool = False) -> bytes:
+    """Compact canonical JSON bytes, byte-equal to C# DesignMerkle.CanonicalBytes (NFC, sorted keys, same escapes).
+    ``keep_content_hash`` keeps a root ``content_hash`` (a file that stores its own hash, C# skipRootContentHash false)."""
+    return _canonical_text(_normalize(value, root=not keep_content_hash)).encode("utf-8", "surrogatepass")
 
 
 def qualified_hash(value: Any) -> str:

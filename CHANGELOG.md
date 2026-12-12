@@ -92,6 +92,16 @@ which always share one version number.
 - `etch copper check` DanglingVia is an etch-only check and always advisory (`non_blocking`, never `ok: false`):
   Altium's Net Antennae rule does not flag vias, so it is no native twin (a `NetAntennae` rule is reported native
   only); rows carry `etch_only: true` and the reply's `coverage.dangling_via` says so with the count.
+- `etch board apply` (AUTH2): a board rule missing from the board-setup file is removed only when etch created it
+  or the file names it under `remove_rules`; native and user-made rules stay (`BOARD_RULE_KEPT_NATIVE`). Each rule
+  `apply` creates is recorded as a `board-rule` row in `<project dir>/.etch/state.json` (remote mode: downloaded and
+  uploaded by hash); the summary carries the new `state_hash`. A state without rows for the board removes nothing by
+  omission and warns once. Docs: FORMATS.md "Project state file", DESIRED-STATE.md, CLI-REFERENCE.md.
+- Project state `version` 1.1.0 (AUTH2F): `board-rule` rows; etch reads 1.0.0 and 1.1.0 and writes 1.1.0; an older
+  etch refuses a 1.1.0 file (`PROJECT_STATE_INVALID`): the CLI and host plugin update together. Board rule names
+  compare case-insensitively; a recorded rule changed by hand is kept (`BOARD_RULE_DRIFT` warning); a failed state
+  write after the rules were applied fails `apply` with `BOARD_RULE_STATE_NOT_RECORDED`; Python and C# write
+  the same canonical bytes.
 - `plan-copper` (H255): after a place, the board wins on a moved part's pad nets: when desired is unchanged on
   that net, the drift is adopted into the state (`resolution: adopt`, `board_wins: true`, no board write, reported
   in `adopted_pad_nets`) instead of a conflict that needed `--resolve`; when desired changed it too, it stays a
@@ -138,6 +148,8 @@ which always share one version number.
   origin with ownership `managed`) no longer rolls back with `DESIGN_CONVERGENCE_FAILED`. Its re-export reads
   `observe`, so the second plan holds only the `ADOPT_NOT_STORABLE` ownership adopt. Convergence now accepts that
   adopt for updated resources as it did for created ones; any other difference still fails. Same rule in both twins.
+- Project state file: the Windows host's writer (`ProjectStateCore.Write`) now stores `content_hash` in the file
+  like the Python CLI, so both write the same bytes and the Python reader finds the hash in a host-written file.
 - Pour convergence (POURCONV1/2/3): a pour created from an off-grid outline (8000000 nm reads back 7999999 nm) now binds
   its state row, so the re-plan no longer blocks on `/ownership observe -> managed`; pour fingerprints count *_nm on the
   2.54 nm grid. Rows keyed by the old raw-outline fingerprint still bind (before grid-keyed rows, so each keeps its own

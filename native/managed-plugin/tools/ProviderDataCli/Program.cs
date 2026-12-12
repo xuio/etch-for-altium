@@ -2387,6 +2387,20 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["status"] = "written", ["state_hash"] = hash, ["rekeyed_rows"] = rekeyed }.ToJsonString());
                 return 0;
             }
+            case "project-state-board-rules":
+            {
+                // The project state after `etch board apply` wrote rules (ProjectStateCore.WithBoardRules, AUTH2):
+                // --changes is {"created": [rule, ...], "removed": [name, ...]}.
+                var state = ProjectStateCore.Load(Required(options, "state"));
+                var changes = JsonNode.Parse(File.ReadAllText(Required(options, "changes"))) as JsonObject
+                    ?? throw new InvalidDataException("Invalid board rule changes.");
+                var created = (changes["created"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+                var removed = (changes["removed"] as JsonArray ?? []).Select(node => node!.GetValue<string>()).ToList();
+                var hash = ProjectStateCore.Write(Required(options, "output"),
+                    ProjectStateCore.WithBoardRules(state, Required(options, "pcb"), created, removed));
+                Console.WriteLine(new JsonObject { ["status"] = "written", ["state_hash"] = hash }.ToJsonString());
+                return 0;
+            }
             case "verify-approval-inputs":
             {
                 // The generic approval_path channel exactly as every attributed apply runs it:
@@ -3180,6 +3194,7 @@ static int Usage(int code)
     Console.Error.WriteLine("etch plan-variant-delete --observation JSON --output JSON [--approval-request JSON] [--approval-ledger JSON]");
     Console.Error.WriteLine("etch plan-design-pcb --desired-manifest MANIFEST --desired-objects DIR --observed-manifest MANIFEST --observed-objects DIR --migration-fingerprint HASH --output PLAN [--approval-request JSON] [--approval-ledger JSON] [--state STATE] [--import-state true]");
     Console.Error.WriteLine("etch project-state-after-apply --state STATE --plan PLAN --observed-manifest MANIFEST --observed-objects DIR [--desired-manifest MANIFEST --desired-objects DIR] [--before-manifest MANIFEST --before-objects DIR] --output STATE");
+    Console.Error.WriteLine("etch project-state-board-rules --state STATE --pcb PCBDOC --changes CHANGES --output STATE");
     Console.Error.WriteLine("etch approve-design-plan --request JSON --approved-by IDENTITY --output LEDGER");
     Console.Error.WriteLine("etch verify-approval-inputs --approval JSON --ledger JSON [--plan JSON]");
     Console.Error.WriteLine("etch verify-plan-input --kind " + string.Join("|", SavedPlanInputs.Kinds) + " --plan JSON [--expected-hash HASH]");
