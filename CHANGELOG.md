@@ -107,6 +107,9 @@ which always share one version number.
 
 ### Changed
 
+- `harness.wiring.apply` failures now answer `HARNESS_WIRING_APPLY_ROLLED_BACK` (422) after restoring the WirDoc, with
+  `rollback_verified`, `reloaded`, the failing `phase`, the original `code`/`details` and `backup_cleanup`/`backup_path`;
+  the raw apply error is no longer rethrown and `HARNESS_WIRING_APPLY_FAILED` is gone. A verified rollback deletes its backup.
 - Rolled-back applies (sheet format, port cross references, pin swap groups, impedance, connectivity, OutJob, PCB
   construction/maintenance/rules/import, BOM, Constraint Manager migration and rule write, SchLib) now delete the
   backup they made once the rollback is verified (`backup_cleanup.removed`); an unverified rollback keeps every
