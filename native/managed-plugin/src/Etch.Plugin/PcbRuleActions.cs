@@ -646,6 +646,8 @@ internal static class PcbRuleActions
         "eRule_BackDrilling" => BackDrillProperties((RT_PCB.IPCB_BackDrillingRule)(object)value),
         "eRule_SMDToCorner" => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToCornerConstraint)value).GetState_Distance()) },
         "eRule_SMDToPlane" => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToPlaneConstraint)value).GetState_Distance()) },
+        "eRule_SMDPADEntry" => (object)new { side = ((PCB.IPCB_SMDPADEntryConstraint)value).GetState_Can_Side(), corner = ((PCB.IPCB_SMDPADEntryConstraint)value).GetState_Can_Corner(),
+            any_angle = ((PCB.IPCB_SMDPADEntryConstraint)value).GetState_Can_AnyAngle(), ignore_first_corner = ((PCB.IPCB_SMDPADEntryConstraint)value).GetState_Can_IgnoreFirstCorner() },
         "eRule_MinimumSolderMaskSliver" => (object)new { min_sliver_nm = Nm(((PCB.IPCB_MinimumSolderMaskSliverRule)value).GetState_MinSolderMaskSliver()) },
         "eRule_SilkToSolderMaskClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_SilkToSolderMaskClearanceRule)value).GetState_SilkToMaskGap()), clearance_to_exposed_copper = ((PCB.IPCB_SilkToSolderMaskClearanceRule)value).GetState_IsClearanceToExposedCopper() },
         "eRule_SilkToSilkClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_SilkToSilkClearanceRule)value).GetState_SilkToSilkClearance()) },
