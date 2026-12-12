@@ -384,35 +384,45 @@ internal static class WorkspaceActions
         }
         if (!discarded)
             return false;
-        for (var probe = 0; probe < 3; probe++)
-        {
-            var reopened = IClientHelper.OpenDocument(client, "SCH", path);
-            if (reopened is null)
+        // DIRTYFIX4 (DIRTYFIXLIVE3: reopen 0/1/2 all modified=true; a close_documents force_modified close after the
+        // reopen cleared it): a modified reopen is closed by that same routine (ForceModifiedClose on the document the
+        // client lists at the path, as close_documents looks it up), then the path is reopened to verify.
+        IServerDocument? reopened = null;
+        var verified = LifecycleRecovery.ReopenProbe(
+            probe =>
             {
-                trace?.Add($"reopen {probe}: open failed");
-                reopenModified = null;
-                return false;
-            }
-            reopenModified = reopened.GetModified();
-            trace?.Add($"reopen {probe}: modified={(reopenModified == true ? "true" : "false")}");
-            if (reopenModified == false)
+                reopened = IClientHelper.OpenDocument(client, "SCH", path);
+                return reopened?.GetModified();
+            },
+            probe =>
             {
-                if (ProjectScaffoldActions.CloseDiscarding(client, reopened) is not null || IClientHelper.GetDocumentByPath(client, path) is not null)
-                {
-                    trace?.Add($"reopen {probe}: clean close failed");
-                    return false;
-                }
-                return !ServerModuleDocumentWalk.At(client, path).Any(held => held.GetModified());
-            }
-            reopened.SetModified(false);
-            if (!reopened.DoFileLoad())
-                return false;
-            reopened.SetModified(false);
-            if (ProjectScaffoldActions.CloseDiscarding(client, reopened) is not null)
-                return false;
-            Thread.Sleep(50);
-        }
-        return false;
+                var listed = IClientHelper.GetDocumentByPath(client, path);
+                trace?.Add($"force close {probe}: client lookup={(listed is null ? "absent" : ReferenceEquals(listed, reopened) ? "same" : "other")}");
+                var failure = ForceModifiedClose(client, listed ?? reopened!, path);
+                Thread.Sleep(50);
+                return failure is null ? null : failure.Code + (failure.Note is null ? "" : ": " + failure.Note);
+            },
+            probe => ProjectScaffoldActions.CloseDiscarding(client, reopened!) is null && IClientHelper.GetDocumentByPath(client, path) is null,
+            trace, out reopenModified);
+        return verified && !ServerModuleDocumentWalk.At(client, path).Any(held => held.GetModified());
+    }
+
+    /// <summary>Why <see cref="ForceModifiedClose"/> left a document open: SCHDOC_RELOAD_FAILED, DOCUMENT_DISCARD_FAILED
+    /// (the flag did not clear; <see cref="Note"/>) or DOCUMENT_CLOSE_FAILED (still listed after the close).</summary>
+    internal sealed record ForceCloseFailure(string Code, string? Note);
+
+    /// <summary>DIRTYFIX4: workspace.close_documents force_modified for one modified document, shared with the rollback's
+    /// reopen probe: a SchDoc is reloaded from its file first (ReloadFromDisk: clear, DoFileLoad, clear), then closed
+    /// without saving (CloseDiscarding) and must be gone from the client list. Null = closed. Never saves.</summary>
+    internal static ForceCloseFailure? ForceModifiedClose(IClient client, IServerDocument document, string path)
+    {
+        if (path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) && !ReloadFromDisk(client, "SCH", path))
+            return new ForceCloseFailure("SCHDOC_RELOAD_FAILED", null);
+        if (ProjectScaffoldActions.CloseDiscarding(client, document) is { } note)
+            return new ForceCloseFailure("DOCUMENT_DISCARD_FAILED", note);
+        if (IClientHelper.GetDocumentByPath(client, path) is not null)
+            return new ForceCloseFailure("DOCUMENT_CLOSE_FAILED", null);
+        return null;
     }
 
     /// <summary>The Altium document kind for an extension, or null when etch does not open that kind by path
@@ -525,15 +535,17 @@ internal static class WorkspaceActions
                 // DIRTYFIX1 (CLOSELIVE5 rs ebc2e9b6): the server keeps a project SchDoc loaded after the close, so the edits
                 // came back on the next show. A SchDoc is reloaded from its file first; one that stays modified (or whose
                 // reload fails) is left open and reported in discard_warnings instead of closed.
-                if (path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) && !ReloadFromDisk(client, "SCH", path))
+                // DIRTYFIX4: the same routine the closed-case rollback probe runs on a reopened sheet (ForceModifiedClose).
+                switch (ForceModifiedClose(client, document, path))
                 {
-                    discardWarnings.Add(new { path, reason = "SCHDOC_RELOAD_FAILED", detail = File.Exists(path) ? "reload from file failed or the document stayed modified; left open, nothing discarded or saved" : "no file on disk to reload from; left open" });
-                    continue;
+                    case { Code: "SCHDOC_RELOAD_FAILED" }:
+                        discardWarnings.Add(new { path, reason = "SCHDOC_RELOAD_FAILED", detail = File.Exists(path) ? "reload from file failed or the document stayed modified; left open, nothing discarded or saved" : "no file on disk to reload from; left open" });
+                        continue;
+                    case { Code: "DOCUMENT_DISCARD_FAILED" } failure:
+                        throw new ApiException(422, "DOCUMENT_DISCARD_FAILED", path, new { path, note = failure.Note, closed });
+                    case { } failure:
+                        throw new ApiException(422, failure.Code, path);
                 }
-                if (ProjectScaffoldActions.CloseDiscarding(client, document) is { } note)
-                    throw new ApiException(422, "DOCUMENT_DISCARD_FAILED", path, new { path, note, closed });
-                if (IClientHelper.GetDocumentByPath(client, path) is not null)
-                    throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
                 closed.Add(path);
                 discardedModified.Add(path);
                 continue;

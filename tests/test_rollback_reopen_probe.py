@@ -49,8 +49,9 @@ def test_discard_reopens_the_path_and_proves_it_clean():
     probe = discard.index("IClientHelper.OpenDocument(client, \"SCH\", path)")
     assert discard.index("ServerModuleDocumentWalk.At(client, path)") < probe
     after = discard[probe:]
-    assert "reopenModified = reopened.GetModified()" in after
-    assert after.index("reopened.DoFileLoad()") < after.rindex("ProjectScaffoldActions.CloseDiscarding(client, reopened)")
+    # DIRTYFIX4: the flag of the reopened sheet drives LifecycleRecovery.ReopenProbe; a modified one is force-closed.
+    assert "return reopened?.GetModified()" in after and "out reopenModified" in after
+    assert after.index("ForceModifiedClose(client,") < after.rindex("ProjectScaffoldActions.CloseDiscarding(client, reopened!)")
     assert "DoSafeFileSave" not in discard and "DoFileSave" not in discard
 
 
@@ -76,3 +77,52 @@ def test_every_sch_rollback_reply_carries_rollback_diag_after_the_verdict():
     for field in ("module", "key", "modified", "open", "reopen_modified", "trace"):
         assert f"{field} =" in diag or f"\"{field}\"" in diag, field
     assert "ServerModuleDocumentWalk.All(client)" in diag and "catch" in diag
+
+
+# DIRTYFIX4 (DIRTYFIXLIVE3, par4 gen 11 on 3b0c4932: closed case of all 4 SCH methods still dirty; rollback_diag
+# "reopen 0/1/2: modified=true", clear/reload/clear/close does nothing; a close_documents force_modified close AFTER
+# the probe reopened the sheet did clear it). The reopen probe now runs that same force_modified routine on the
+# reopened document and reopens once more to verify; verified only on a clean final reopen.
+
+def _probe(*args: str) -> dict:
+    run = subprocess.run(["dotnet", str(ensure_cli()), "reopen-probe", *args], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)
+
+
+def test_a_sheet_modified_until_a_force_close_is_force_closed_then_verified_by_a_clean_reopen():
+    # The live pattern: every reopen is modified until the force_modified close runs on the reopened document.
+    result = _probe("--initial", "modified", "--force-clears", "true")
+    assert result["verified"] is True and result["reopen_modified"] is False
+    assert result["force_closes"] == 1 and result["reopens"] == 2
+    assert result["trace"] == ["reopen 0: modified=true", "force close 0: ok", "reopen 1: modified=false"]
+
+
+def test_a_force_close_that_does_not_clear_is_never_verified_and_leaves_nothing_open():
+    result = _probe("--initial", "modified", "--force-clears", "false")
+    assert result["verified"] is False and result["reopen_modified"] is True
+    assert result["reopens"] == 3 and result["force_closes"] == 3
+    assert result["trace"][-1] == "force close 2: ok"
+
+
+def test_a_failed_force_close_or_open_stops_unverified():
+    failed = _probe("--initial", "modified", "--force-clears", "true", "--force-note", "SCHDOC_RELOAD_FAILED")
+    assert failed["verified"] is False and failed["trace"] == ["reopen 0: modified=true", "force close 0: SCHDOC_RELOAD_FAILED"]
+    unopened = _probe("--initial", "modified", "--open-fails", "true")
+    assert unopened["verified"] is False and unopened["reopen_modified"] is None and unopened["trace"] == ["reopen 0: open failed"]
+
+
+def test_a_clean_first_reopen_needs_no_force_close():
+    result = _probe("--initial", "clean", "--force-clears", "true")
+    assert result["verified"] is True and result["force_closes"] == 0 and result["trace"] == ["reopen 0: modified=false"]
+
+
+def test_discard_uses_the_close_documents_force_modified_routine_on_the_reopened_sheet():
+    discard = _body(WORKSPACE, "internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified)")
+    assert "LifecycleRecovery.ReopenProbe(" in discard
+    assert "ForceModifiedClose(client," in discard
+    close = WORKSPACE[WORKSPACE.index("JsonFields.Only(parameters, \"workspace.close_documents params\""):]
+    close = close[:close.index("return new")]
+    assert "ForceModifiedClose(client, document, path)" in close
+    routine = _body(WORKSPACE, "internal static ForceCloseFailure? ForceModifiedClose(IClient client, IServerDocument document, string path)")
+    assert "ReloadFromDisk(client, \"SCH\", path)" in routine and "ProjectScaffoldActions.CloseDiscarding(client, document)" in routine
+    assert "DoSafeFileSave" not in discard + routine and "DoFileSave" not in discard + routine

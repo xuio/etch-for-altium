@@ -392,6 +392,31 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["rollback_verified"] = verdict }.ToJsonString());
                 return 0;
             }
+            case "reopen-probe":
+            {
+                // DIRTYFIX4: LifecycleRecovery.ReopenProbe on a fake sheet. --initial modified|clean (each reopen shows it),
+                // --force-clears true|false (a force close makes the next reopen clean), --force-note <text> (the force
+                // close fails), --open-fails (every reopen fails).
+                var modified = Required(options, "initial") switch { "modified" => true, "clean" => false, var other => throw new ArgumentException("initial: " + other) };
+                var clears = options.ContainsKey("force-clears") && Required(options, "force-clears") == "true";
+                var forceNote = options.ContainsKey("force-note") ? Required(options, "force-note") : null;
+                var openFails = options.ContainsKey("open-fails");
+                int reopens = 0, forceCloses = 0;
+                var trace = new List<string>();
+                var verified = LifecycleRecovery.ReopenProbe(
+                    _ => { if (openFails) return null; reopens++; return modified; },
+                    _ => { forceCloses++; if (forceNote is not null) return forceNote; if (clears) modified = false; return null; },
+                    _ => true, trace, out var reopenModified);
+                Console.WriteLine(new JsonObject
+                {
+                    ["verified"] = verified,
+                    ["reopen_modified"] = reopenModified,
+                    ["reopens"] = reopens,
+                    ["force_closes"] = forceCloses,
+                    ["trace"] = new JsonArray([.. trace.Select(step => (JsonNode?)JsonValue.Create(step))])
+                }.ToJsonString());
+                return 0;
+            }
             case "drill-pair-removal":
             {
                 // DrillPairRemovalCore.UsedRemovals: --existing start|stop|kind|platform, --requested start|stop|kind, --used start|stop|count (each repeatable).

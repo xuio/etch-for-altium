@@ -79,6 +79,10 @@ def test_snippet_early_returns_close_a_document_the_job_opened():
 
 def test_force_modified_reloads_a_schdoc_before_the_discarding_close_and_warns_when_it_stays_dirty():
     discard = CLOSE_DOCUMENTS[CLOSE_DOCUMENTS.index("if (decision == \"discard\")"):]
-    assert discard.index("ReloadFromDisk(client, \"SCH\", path)") < discard.index("ProjectScaffoldActions.CloseDiscarding(client, document)")
-    assert "discardWarnings.Add(" in discard[:discard.index("ProjectScaffoldActions.CloseDiscarding(client, document)")]
+    # DIRTYFIX4: the steps live in WorkspaceActions.ForceModifiedClose (shared with the rollback reopen probe).
+    assert "switch (ForceModifiedClose(client, document, path))" in discard
+    routine = WORKSPACE[WORKSPACE.index("internal static ForceCloseFailure? ForceModifiedClose("):]
+    assert routine.index("ReloadFromDisk(client, \"SCH\", path)") < routine.index("ProjectScaffoldActions.CloseDiscarding(client, document)")
+    assert "discardWarnings.Add(" in discard[:discard.index("closed.Add(path)")]
+    assert discard.index("case { Code: \"SCHDOC_RELOAD_FAILED\" }") < discard.index("discardWarnings.Add(")
     assert "discard_warnings = discardWarnings" in CLOSE_DOCUMENTS

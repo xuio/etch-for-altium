@@ -38,4 +38,40 @@ public static class LifecycleRecovery
     /// (<paramref name="reopenModified"/> false; null = no reopen ran = not proven). The open case ignores it.</summary>
     public static bool RollbackVerified(bool reloaded, bool wasOpen, bool? clientModified, IReadOnlyList<bool> heldModified, bool? reopenModified) =>
         RollbackVerified(reloaded, wasOpen, clientModified, heldModified) && (wasOpen || reopenModified == false);
+
+    /// <summary>DIRTYFIX4 (DIRTYFIXLIVE3: in the closed case every reopen came back modified although the rollback's own
+    /// clear/reload/clear/close ran three times; a workspace.close_documents force_modified close after the reopen did
+    /// clear it): the closed-case reopen probe. Up to <paramref name="tries"/> reopens at the path. A clean reopen is
+    /// closed clean (<paramref name="closeClean"/>) and is the proof (true). A modified reopen is closed with the
+    /// force_modified routine (<paramref name="forceClose"/>, null = closed, else why not; never saves) and the path is
+    /// reopened again; the last modified reopen is still force-closed so nothing stays open. <paramref name="reopen"/>
+    /// returns the reopened document's modified flag, null = the open failed. <paramref name="reopenModified"/> = the
+    /// last reopen's flag. Each step goes to <paramref name="trace"/> (rollback_diag.trace).</summary>
+    public static bool ReopenProbe(Func<int, bool?> reopen, Func<int, string?> forceClose, Func<int, bool> closeClean,
+        List<string>? trace, out bool? reopenModified, int tries = 3)
+    {
+        reopenModified = null;
+        for (var probe = 0; probe < tries; probe++)
+        {
+            reopenModified = reopen(probe);
+            if (reopenModified is null)
+            {
+                trace?.Add($"reopen {probe}: open failed");
+                return false;
+            }
+            trace?.Add($"reopen {probe}: modified={(reopenModified == true ? "true" : "false")}");
+            if (reopenModified == false)
+            {
+                if (closeClean(probe))
+                    return true;
+                trace?.Add($"reopen {probe}: clean close failed");
+                return false;
+            }
+            var note = forceClose(probe);
+            trace?.Add($"force close {probe}: {note ?? "ok"}");
+            if (note is not null)
+                return false;
+        }
+        return false;
+    }
 }

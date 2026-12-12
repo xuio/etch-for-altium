@@ -71,7 +71,8 @@ def test_closed_case_discards_the_held_document_like_force_modified():
     load = discard.index("document.DoFileLoad()")
     assert discard.index("document.SetModified(false)") < load < discard.index("ProjectScaffoldActions.CloseDiscarding(client, document)")
     assert "DoSafeFileSave" not in discard and "DoFileSave" not in discard
-    assert discard.rstrip().endswith("return false;\n    }") or discard.rstrip().endswith("return false;")
+    # DIRTYFIX4: true only from the reopen probe's verdict plus a clean held walk (never a bare success).
+    assert discard.rstrip().endswith("return verified && !ServerModuleDocumentWalk.At(client, path).Any(held => held.GetModified());\n    }")
 
 
 def test_schematic_apply_rollback_reply_carries_rollback_verified_and_reloaded():
