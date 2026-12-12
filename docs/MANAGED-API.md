@@ -3040,7 +3040,13 @@ prefix are allocated collision-free (hashed item, next free item on a collision,
 back in one read; a read without `connections` and without `area_mm` skips the ratsnest refresh. Its `net_classes`
 block (`include` name `net_classes`, in the default set; CLSNATIVE1) maps every user net class of the whole board to
 its member nets, `{"CLASS": ["NET", ...]}` sorted by name, read from the board's class objects of net kind; Altium's
-built-in All Nets superclass is left out, classes made from schematic directives are listed. `etch pcb route plan`
+built-in All Nets superclass is left out, classes made from schematic directives are listed.
+Its `board_outline` block (`include` name `board_outline`, in the default set; OUTLINECTX1) is `{frame: "board",
+units: "nm", outer, cutouts, complete, notes, authority}`: `outer` is the `pcb.inspect` `board_outline_segments_nm`
+rows (line/arc) shifted by the board origin, `cutouts` lists every board cutout region (`eRegionKind_BoardCutout`,
+read natively) as `{unique_id, rings: [{hole, points_nm}]}`; a failed getter sets `complete` false and adds a note.
+`etch copper check` judges `BoardOutlineClearance` from it.
+`etch pcb route plan`
 reads all escape components in one call. `etch pcb route apply` sends the repour and a DRC gate into the one
 `pcb.routing.topology.apply` write (`repour`: `none` default for direct callers, `touched`, `all`; `drc`;
 `drc_allowed_new`). `touched` (the route apply default) repours only the poured, unshelved polygons whose box (plus the

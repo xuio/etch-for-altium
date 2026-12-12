@@ -12,6 +12,22 @@ which always share one version number.
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added
+- `pcb.routing.context` carries the board outline and its cutouts (`board_outline`, default include; outline segments
+  as in `pcb.inspect`, cutout regions read natively), and `etch copper check --rules` judges copper against
+  BoardOutlineClearance rules offline (tracks, arcs, vias, pads, pour edges; copper outside the board or inside a
+  cutout counts as 0); `coverage.board_outline` says when the outline is missing; silk-to-outline stays native only
+  (OUTLINECTX1).
+- BoardOutlineClearance measures a pour's clearance arc around an outline or cutout corner to the true arc, as native
+  DRC does (the host lists it as short edges that dip up to ~40 nm under the gap): the arc run is found with the
+  pour's `arc_approximation_nm` (fallback 12.7 um) and rows from it name `arc_approx_nm` / `arc_approx_source`
+  (OUTLINEARC1).
+- `etch copper check` lists an advisory `StalePour` row (never blocking, never a `Clearance` row) for a pour whose
+  poured pieces sit closer than its `Clearance` rule to other-net copper (poured under an older rule or before the
+  copper moved; native DRC reports these as `Poly` clearance rows that vanish on repour); the hint says repour.
+- `StalePour` measures a pour edge near a copper arc to the true arc outline, as native DRC does (the host lists
+  the pour edge on an arc's centre side as tangent edges whose vertices stand out); the allowance is the pour's own
+  `arc_approximation_nm` when the context lists it, else 12.7 um (Altium's default), named per row in
+  `arc_approx_nm` / `arc_approx_source` (POURSTALE1C/1D).
 - `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
   cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
   with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or

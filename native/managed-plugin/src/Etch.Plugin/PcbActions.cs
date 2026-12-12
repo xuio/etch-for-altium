@@ -1298,7 +1298,7 @@ internal static class PcbActions
         return segments;
     }
 
-    private static PCB.PolySegment[] ReadOutlineSegments(PCB.IPCB_BoardOutline outline)
+    internal static PCB.PolySegment[] ReadOutlineSegments(PCB.IPCB_BoardOutline outline)
     {
         var count = outline.GetState_PointCount();
         var segments = new PCB.PolySegment[count];
@@ -1340,12 +1340,15 @@ internal static class PcbActions
     }
 
     /// <summary>Outline segments in the segments_nm input form, so a read-back can be sent back unchanged.</summary>
-    private static object[] SegmentsNm(PCB.PolySegment[] segments) => [.. segments.Select(segment => IsArcSegment(segment)
+    private static object[] SegmentsNm(PCB.PolySegment[] segments) => SegmentsNm(segments, 0, 0);
+
+    /// <summary>The same segments_nm rows shifted by an origin (nm): pcb.routing.context board_outline uses the board frame.</summary>
+    internal static object[] SegmentsNm(PCB.PolySegment[] segments, long originX, long originY) => [.. segments.Select(segment => IsArcSegment(segment)
         ? (object)new
         {
             kind = "arc",
-            vertex_nm = new[] { NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy) },
-            center_nm = new[] { NativeUnits.CoordToNanometers(segment.Cx), NativeUnits.CoordToNanometers(segment.Cy) },
+            vertex_nm = new[] { NativeUnits.CoordToNanometers(segment.Vx) - originX, NativeUnits.CoordToNanometers(segment.Vy) - originY },
+            center_nm = new[] { NativeUnits.CoordToNanometers(segment.Cx) - originX, NativeUnits.CoordToNanometers(segment.Cy) - originY },
             radius_nm = NativeUnits.CoordToNanometers(segment.Radius),
             start_angle_udeg = (long)Math.Round(segment.Angle1 * 1_000_000d, MidpointRounding.AwayFromZero),
             end_angle_udeg = (long)Math.Round(segment.Angle2 * 1_000_000d, MidpointRounding.AwayFromZero)
@@ -1353,7 +1356,7 @@ internal static class PcbActions
         : new
         {
             kind = "line",
-            vertex_nm = new[] { NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy) }
+            vertex_nm = new[] { NativeUnits.CoordToNanometers(segment.Vx) - originX, NativeUnits.CoordToNanometers(segment.Vy) - originY }
         })];
 
     /// <summary>Warning rows for a current outline that is not simple: a vertex visited twice (zero-area spike) or crossing chords. Reported, never repaired.</summary>
