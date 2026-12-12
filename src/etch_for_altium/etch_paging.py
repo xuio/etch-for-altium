@@ -163,6 +163,29 @@ def next_calls(spec: dict[str, Any], result: dict[str, Any], total: int) -> list
     return [{**{k: v for k, v in params.items() if k not in ("limit", native_limit)}, "limit": total}]
 
 
+#: PLANEAUTO1: reads whose default limit must not cut the reply (an offline copper check refuses a cut context): with no
+#: limit asked, a truncated reply is read once more with limit = its reported total (up to COMPLETE_MAX rows).
+COMPLETE_BY_DEFAULT = frozenset({"pcb.routing.context"})
+COMPLETE_MAX = 20000
+
+
+def complete(job: Any, spec: dict[str, Any] | None, params: dict[str, Any] | None, call: Any) -> Any:
+    """``job`` as read, or (COMPLETE_BY_DEFAULT action, no limit asked, reply cut, total <= COMPLETE_MAX) the reply of
+    ``call(params with limit = total)``, annotated with ``paging.completed`` [default limit, total]. An explicit limit
+    is kept as asked (its reply stays cut and says so)."""
+    if (spec is None or spec.get("action") not in COMPLETE_BY_DEFAULT or spec.get("limit") is not None
+            or not isinstance(job, dict) or not isinstance(job.get("result"), dict) or not _truncated(job["result"])):
+        return annotate(job, spec)
+    total = _total(job["result"])
+    if total is None or total > COMPLETE_MAX:
+        return annotate(job, spec)
+    key = NATIVE[spec["action"]][0]
+    again = annotate(call({**(params or {}), key: total}), {**spec, "limit": total})
+    if isinstance(again, dict) and isinstance(again.get("result"), dict) and isinstance(again["result"].get("paging"), dict):
+        again["result"]["paging"]["completed"] = [_DEFAULT_LIMIT.get(spec["action"]), total]
+    return again
+
+
 def annotate(job: Any, spec: dict[str, Any] | None) -> Any:
     """Add ``paging`` to the job's result (a dict): the shared shape for every paged read."""
     if spec is None or not isinstance(job, dict) or not isinstance(job.get("result"), dict):

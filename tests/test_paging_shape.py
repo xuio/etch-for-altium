@@ -134,3 +134,28 @@ def test_describe_names_the_shared_paging_params() -> None:
     assert paging["params"] == {"limit": "alias of max_rows"} and "truncated" in paging["reply"]
     assert mcp_server.describe_reply({"name": "altium.selection.get"})["paging"]["params"] == {
         "limit": "alias of page_size", "page": "alias of page"}
+
+
+def _ctx_reply(rows: int, total: int) -> dict:
+    return {"status": "succeeded", "result": {"obstacles": {"columns": ["kind"], "rows": [["via"]] * rows, "total": total}}}
+
+
+def test_routing_context_is_read_complete_by_default() -> None:
+    """PLANEAUTO1 (CALIB3 Flag 1): no limit asked -> a cut pcb.routing.context reply (400 of 821) is read once more
+    with limit = total; an explicit limit is kept as asked (still cut, still says so)."""
+    calls = []
+
+    def call(params):
+        calls.append(params)
+        return _ctx_reply(params["max_rows"], 821)
+    params, spec = etch_paging.to_native("pcb.routing.context", {"path": "b.PcbDoc"})
+    job = etch_paging.complete(_ctx_reply(400, 821), spec, params, call)
+    assert calls == [{"path": "b.PcbDoc", "max_rows": 821}]
+    assert len(job["result"]["obstacles"]["rows"]) == 821
+    assert job["result"]["paging"]["truncated"] is False and job["result"]["paging"]["completed"] == [400, 821]
+    params, spec = etch_paging.to_native("pcb.routing.context", {"path": "b.PcbDoc", "limit": 400})
+    kept = etch_paging.complete(_ctx_reply(400, 821), spec, params, call)
+    assert len(calls) == 1 and kept["result"]["paging"]["truncated"] is True
+    params, spec = etch_paging.to_native("pcb.query", {"expr": "IsVia"})
+    assert "completed" not in etch_paging.complete(_ctx_reply(400, 821), spec, params, call)["result"]["paging"]
+    assert len(calls) == 1

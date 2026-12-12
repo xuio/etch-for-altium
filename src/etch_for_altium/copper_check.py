@@ -140,13 +140,13 @@ def _rows(block: Any) -> list[dict[str, Any]]:
 
 
 #: top-level keys _context reads; a context with none of them is refused (never read as an empty context)
-CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "rules", "mask", "planes", "diff_pairs"}
+CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "rules", "mask", "planes", "diff_pairs", "pours"}
 
 
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
                            "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}, "stack": [],
-                           "plane_layers": []}
+                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
@@ -178,6 +178,8 @@ def _context(values: list[Any]) -> dict[str, Any]:
                 out["stack"].append(row["name"])  # OFFCHK3: stack order, planes included (via span reach)
             if row.get("kind") == "plane" and row["name"] not in out["plane_layers"]:
                 out["plane_layers"].append(row["name"])
+            if row.get("kind") == "plane" and row.get("net"):  # PLANEAUTO1: the plane layer's own net (native readback)
+                out["plane_nets"].setdefault(row["net"], set()).add(row["name"])
             if row.get("kind") == "signal" and row["name"] not in out["layers"]:
                 out["layers"].append(row["name"])
             if row.get("kind") == "signal" and isinstance(row.get("layer_id"), int):
@@ -225,6 +227,9 @@ def _context(values: list[Any]) -> dict[str, Any]:
         if isinstance(value.get("mask"), dict):
             out["mask"].update(value["mask"])
         out["planes"].update(value.get("planes") or [])
+        for row in _rows(value.get("pours")):  # PLANEAUTO1: poured polygon copper per net and layer
+            if row.get("net") and row.get("layer"):
+                out["pour_layers"].setdefault(row["net"], set()).add(row["layer"])
         out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
     return out
 
@@ -457,7 +462,16 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                      hole_gap_nm=rule_set.max_nm("HoleToHoleClearance", "GAP"),
                      mask_sliver_nm=rule_set.max_nm("MinimumSolderMaskSliver", "MINSOLDERMASKWIDTH"))
     tented = bool(mask.get("tented")) if tented is None else tented
-    planes = set(plane_net) | ctx["planes"]
+    plane_net = list(plane_net)  # PLANEAUTO1: --plane-net overrides; else plane nets come from the board data
+    derived = {} if plane_net else {n: sorted(ctx["plane_nets"].get(n, set()) | ctx["pour_layers"].get(n, set()))
+                                    for n in sorted(set(ctx["plane_nets"]) | set(ctx["pour_layers"]))}
+    planes = set(plane_net) | ctx["planes"] | set(derived)
+    plane_sources = {n: "--plane-net" for n in plane_net}
+    plane_sources.update({n: "context planes" for n in ctx["planes"] if n not in plane_sources})
+    for n in derived:
+        plane_sources.setdefault(n, ", ".join(
+            [f"plane layer {L}" for L in sorted(ctx["plane_nets"].get(n, ()))]
+            + [f"pour {L}" for L in sorted(ctx["pour_layers"].get(n, ()))]))
     pad_ok = set(via_in_pad_ok)
     ends = _pair_ends(pair_end)
     gap_of = lambda n: ctx["gaps"].get(n, rules["clearance_default_nm"]) if clearance is None else clearance
@@ -475,6 +489,11 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     plane_layers = frozenset(ctx["plane_layers"])
     for it in allx:  # OFFCHK3: the plane layers a drilled object reaches (None: no plane layers named, assumed)
         it["plane_reach"] = _plane_reach(it, ctx["stack"], plane_layers) if plane_layers else None
+        if it["net"] in derived and (it["kind"] == "via" or it.get("layer") == "Multi-Layer"):
+            # PLANEAUTO1: a derived plane net joins only its own plane layers (in reach) and its pours (on its layers)
+            own = frozenset(ctx["plane_nets"].get(it["net"], ()))
+            reach = (it["plane_reach"] if it["plane_reach"] is not None else frozenset(plane_layers)) & own
+            it["plane_reach"] = reach | (frozenset(it["L"]) & frozenset(ctx["pour_layers"].get(it["net"], ())))
     mask_src = _mask_rules(allx, rule_set, pad_flag=mask_expansion is not None,
                            via_flag=via_mask_expansion is not None)
     rows: list[dict[str, Any]] = []
@@ -600,7 +619,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         coverage["truncated"] = ctx["truncated"]
         coverage["summary"] += ("; context truncated (" + ", ".join(sorted(ctx["truncated"])) + "): result incomplete, "
                                 "never clean; read every page or narrow the context")
-    return {"rules": rules, "tented": tented, "planes": sorted(planes), "layers": layers, "stats": stats, "rows": rows,
+    return {"rules": rules, "tented": tented, "planes": sorted(planes), "plane_sources": plane_sources, "layers": layers, "stats": stats, "rows": rows,
             "disabled": disabled, "coverage": coverage, "notes": notes}
 
 
@@ -1071,6 +1090,8 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
              "counts": {k: v for k, v in counts.items() if v}, "checked": result["stats"],
              "rules_mm": {k.removesuffix("_nm"): round(v / NM, 4) for k, v in result["rules"].items() if k.endswith("_nm")},
              "tented": result["tented"], "top": ranked[:top], "truncated": len(ranked) > top}
+    if result.get("plane_sources"):  # PLANEAUTO1: each plane net and where it came from (board data or --plane-net)
+        value["plane_nets"] = result["plane_sources"]
     if result.get("coverage"):
         value["coverage"] = result["coverage"]
     if result.get("disabled"):

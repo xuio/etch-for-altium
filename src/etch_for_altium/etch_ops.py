@@ -2986,8 +2986,9 @@ def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSetting
         if schematic_ir.enabled():          # SCHIR: IR plan route (ETCH_SCHEMATIC_IR=1), opt-in until live-proven
             return {"action": action, "state": "succeeded", "route": "ir",
                     "result": schematic_ir.routed_apply(bridge, params or {}, settings.state_dir, action=action)}
-    job = etch_paging.annotate(_call_job_file_result(bridge, settings, action, params, idempotency_key=idempotency_key,
-                                                     inline=inline), paging)
+    job = etch_paging.complete(_call_job_file_result(bridge, settings, action, params, idempotency_key=idempotency_key,
+                                                     inline=inline), paging, params,
+                               lambda again: _call_job_file_result(bridge, settings, action, again, inline=inline))
     first = [item for item in [etch_mcp_catalog.deprecation_warning(action), *(warnings or [])] if item]
     if first and isinstance(job, dict):
         job = {**job, "warnings": [*first, *[item for item in job.get("warnings") or [] if item not in first]]}

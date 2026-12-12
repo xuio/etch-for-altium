@@ -789,3 +789,53 @@ def test_mask_rule_bottom_tent_one_flag_and_negative_expansion(tmp_path):
                                          mask_expansion="0.1016mm"))
     assert row["measured_mm"] == pytest.approx(0.3 - 0.1016, abs=1e-4)
     assert sl(copper_check.check_files([cp], [xp], top=50, rules=_mask_rul(tmp_path, _mask_rec("SME", "-1mil")))) == []
+
+
+# ---------------------------------------------------------------- PLANEAUTO1: plane nets from the board, full context
+def _derived_stack(xp, net="GND"):
+    _ctx_extra(xp, layers={"columns": ["name", "kind", "layer_id", "net"],
+                           "rows": [[TOP, "signal", 1, None], ["Mid", "signal", 2, None], ["GND1", "plane", 39, net],
+                                    [BOT, "signal", 32, None]]})
+
+
+def test_plane_nets_come_from_the_plane_layer_net_without_plane_net(tmp_path):
+    """CALIB3 Flag 2: a C1/C3/C4-shaped board (GND vias on an internal GND plane) needs no --plane-net: the context's
+    plane layer names its net. --plane-net still overrides; the reply names each plane net and its source."""
+    nets = {"GND": [via(5, 5), via(9, 9), via(29, 14)]}
+    cp, xp = write(tmp_path, nets, [])
+    _plane_stack(xp)  # an older context (no net column): no plane net known -> the islands show
+    old = copper_check.check_files([cp], [xp], top=50)
+    assert old["counts"].get("UnRoutedNet") and "plane_nets" not in old
+    _derived_stack(xp)
+    v = copper_check.check_files([cp], [xp], top=50)
+    assert v["counts"] == {} and v["plane_nets"] == {"GND": "plane layer GND1"}
+    o = copper_check.check_files([cp], [xp], top=50, plane_net=["GND"])
+    assert o["counts"] == {} and o["plane_nets"] == {"GND": "--plane-net"}
+    _derived_stack(xp, net="VCC")  # the plane carries another net: GND vias do not join it
+    assert copper_check.check_files([cp], [xp], top=50)["counts"].get("UnRoutedNet")
+
+
+def test_plane_nets_come_from_poured_polygons_on_the_via_layers(tmp_path):
+    nets = {"GND": [via(5, 5), via(9, 9), via(29, 14, stop_layer="Mid")]}
+    cp, xp = write(tmp_path, nets, [])
+    _ctx_extra(xp, layers={"columns": ["name", "kind", "layer_id", "net"],
+                           "rows": [[TOP, "signal", 1, None], ["Mid", "signal", 2, None], [BOT, "signal", 32, None]]},
+               pours={"columns": ["net", "layer", "pieces"], "rows": [["GND", BOT, 12]]})
+    v = copper_check.check_files([cp], [xp], top=50)  # the Top..Mid via misses the Bottom pour: one island
+    assert v["counts"].get("UnRoutedNet") == 1 and v["plane_nets"] == {"GND": f"pour {BOT}"}
+    _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces"], "rows": [["GND", BOT, 12], ["GND", TOP, 3]]})
+    v = copper_check.check_files([cp], [xp], top=50)
+    assert "UnRoutedNet" not in v["counts"] and "DanglingVia" not in v["counts"]
+    assert v["plane_nets"] == {"GND": f"pour {BOT}, pour {TOP}"}
+
+
+def test_full_821_row_context_is_clean_and_a_cut_one_is_refused(tmp_path):
+    """CALIB3 Flag 1: 821 obstacles; the complete reply (rows = total) is judged, a 400-row cut is never clean."""
+    cp, xp = write(tmp_path, clean_nets(), CLEAN_PADS)
+    rows = [["via", "Z", "Multi-Layer", 100 + i, 100, 100.5 + i, 100.5, None] for i in range(821)]
+    cols = ["kind", "net", "layer", "l", "b", "r", "t", "ref"]
+    _ctx_extra(xp, obstacles={"columns": cols, "rows": rows, "total": 821})
+    assert copper_check.check_files([cp], [xp], top=5)["ok"] is True
+    _ctx_extra(xp, obstacles={"columns": cols, "rows": rows[:400], "total": 821})
+    cut = copper_check.check_files([cp], [xp], top=5)
+    assert cut["ok"] is False and list(cut["coverage"]["truncated"].values()) == [[400, 821]]
