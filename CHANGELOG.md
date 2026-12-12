@@ -132,6 +132,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `etch sheets plan` prints the server change count as object operations + book-level items (new or changed page entries,
+  project, apply order, harness definitions, expected netlist) and the plan hash; a plan with only book-level changes no
+  longer prints "0 change(s)". `etch sheets apply --expected-plan-hash <hash>` applies only the reviewed plan (a book,
+  library or sheet changed since then refuses PLAN_STALE); without it apply prints the applied plan hash and a note
+  that no reviewed hash was checked. The plan hash covers host paths, so a plan for another folder never matches.
 - A rolled-back schematic job (union apply, snippet place, and the other SchDoc applies that restore a backup)
   now reloads the SchDoc from the restored file, so the document is no longer left modified in memory
   after its bytes were restored; union, snippet and reusable-block rollback details carry `rollback_verified`. Snippet

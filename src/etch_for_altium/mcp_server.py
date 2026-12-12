@@ -112,7 +112,10 @@ DAILY_TOOLS = [
          "links": {"description": "apply: <board>.links.json from etch design compile; also writes each placed part's "
                                   "footprint library link (also when the book has no changes)"},
          "footprint_library": {"description": "PcbLibs the links name (matched by file stem; default <name>.PcbLib "
-                                              "beside library)"}}, ["project"])},
+                                              "beside library)"},
+         "expected_plan_hash": {"description": "apply: plan_hash of the reviewed plan; a book, library or sheet changed "
+                                               "since then refuses PLAN_STALE (without it apply applies the fresh plan)"}},
+         ["project"])},
     {"name": "etch_project_pull", "description": (
         "Like `etch project pull`: download changed and newly generated project documents from the host slot into the "
         "local project folder (git is the review gate). Local files edited since their last sync are reported as "
@@ -1174,12 +1177,15 @@ def _daily_sheets(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
     for key in ("book", "library", "library_hashes"):
         if not arguments.get(key):
             raise etch_daily.InputError("ARGUMENT_REQUIRED", f"{mode} needs {key}")
+    if arguments.get("expected_plan_hash") and mode != "apply":
+        raise etch_daily.InputError("ARGUMENT_NOT_ALLOWED", "expected_plan_hash is for mode=apply only")
     arguments = {**arguments, "apply": mode == "apply"}
     summary = etch_ops.sheets(bridge, _stager(bridge, log), arguments["book"], project=arguments["project"],
                               target=arguments.get("target") or "Top.SchDoc", library=arguments["library"],
                               library_hashes=arguments["library_hashes"], template=arguments.get("template"),
                               apply=bool(arguments.get("apply")), log=log, links=arguments.get("links"),
-                              footprint_libraries=_strings(arguments.get("footprint_library")))
+                              footprint_libraries=_strings(arguments.get("footprint_library")),
+                              expected_plan_hash=arguments.get("expected_plan_hash"))
     return {**summary, "exit_code": 3 if summary["blockers"] else 0}
 
 

@@ -1941,6 +1941,9 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     sheets_p.add_argument("--allow-warning", action="append", default=[], metavar="KIND",
                           help="apply: an Altium compile WARNING kind this book accepts (repeatable), for example "
                                "eError_NetsWithNoDrivingSource; the blocking error lists the kinds. Errors are never allowed")
+    sheets_p.add_argument("--expected-plan-hash", metavar="HASH",
+                          help="apply: the plan hash `etch sheets plan` printed; a book, library or sheet changed since "
+                               "then refuses PLAN_STALE (without it apply re-plans and applies the fresh plan)")
     sheets_p.add_argument("--overwrite-host", action="store_true", help="Replace host files changed since the last sync")
     sheets_p.add_argument("--json", action="store_true")
     design_p = sub.add_parser("design", help="Typed Python design source: compile to IR (offline)")
@@ -2582,6 +2585,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     except ValueError as exc:
         return _report_error(exc, args)
     etch_daily.localize_args(args)
+    if args.command == "sheets" and getattr(args, "expected_plan_hash", None) and args.sheets_mode != "apply":
+        parser.error("--expected-plan-hash is for etch sheets apply only")
     if args.command in {"apply", "release plan", "release apply"}:
         if args.desired and args.desired_positional and args.desired != args.desired_positional:
             parser.error("give the desired bundle once (positional or --desired)")
@@ -3133,7 +3138,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                           template=args.template, apply=args.sheets_mode == "apply",
                                           log=lambda line: print(line, file=sys.stderr),
                                           allow_warnings=args.allow_warning, links=args.links,
-                                          footprint_libraries=args.footprint_library)
+                                          footprint_libraries=args.footprint_library,
+                                          expected_plan_hash=args.expected_plan_hash)
                 if args.json or not sys.stdout.isatty():
                     _print(summary)
                 etch_daily.emit_lines(etch_ops.format_sheets(summary))
