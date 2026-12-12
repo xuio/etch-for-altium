@@ -744,3 +744,5 @@ def test_pourconv1_board_place_cli_has_a_hidden_fault_after_option():
     from etch_for_altium import etch_cli
     args = etch_cli.build_parser().parse_args(["board", "place", "B.PrjPcb", "--fault-after", "first-setter"])
     assert args.fault_after == "first-setter"
+    with pytest.raises(SystemExit):  # POURCONV3 LOW-1: a misspelt point is refused, never silently ignored
+        etch_cli.build_parser().parse_args(["board", "place", "B.PrjPcb", "--fault-after", "first-settr"])

@@ -382,6 +382,11 @@ _PARITY_CASES = {
     "off-grid": ([_pour("pcb/polygon/cef143756f96f280da51", "AUTHP", _nm_box(8_000_000)), _manager(["pcb/polygon/cef143756f96f280da51"])],
                  [_pour("pcb/polygon/cef143756f96f280da51", "AUTHP", _nm_box(7_999_999)), _manager(["pcb/polygon/cef143756f96f280da51"])],
                  ["pcb/polygon/cef143756f96f280da51"]),
+    # POURCONV3 LOW-4: negative values and the -63 -> -64 half tie round away from zero on both sides.
+    "off-grid-negative": ([_pour("pcb/polygon/n1", "N1", _nm_box(-8_000_000)), _pour("pcb/polygon/n2", "N2", _nm_box(-63), layer_id=1),
+                           _manager(["pcb/polygon/n1", "pcb/polygon/n2"])],
+                          [_pour("pcb/polygon/n1", "N1", _nm_box(-7_999_999)), _pour("pcb/polygon/n2", "N2", _nm_box(-63), layer_id=1),
+                           _manager(["pcb/polygon/n1", "pcb/polygon/n2"])], ["pcb/polygon/n1", "pcb/polygon/n2"]),
 }
 
 
@@ -435,3 +440,75 @@ def test_pourconv2_a_legacy_raw_fingerprint_row_still_binds_and_is_rekeyed(cshar
     else:
         after = project_state.after_apply(state, plan, index, desired=index, before=index)
     assert [(r["address"], r["fingerprint"]) for r in after["resources"]] == [(row_address, project_state.polygon_fingerprint(pour))]
+
+
+def _legacy_fingerprint(pour: dict) -> str:
+    spec = pour["spec"]
+    return design_merkle.qualified_hash({"net_address": spec.get("net_address"), "layer_id": spec.get("layer_id"),
+                                         "boundary": spec.get("boundary")})
+
+
+def _polygon_row(address: str, fingerprint: str, name: str = "P") -> dict:
+    return {"address": address, "resource_type": "polygon", "ownership": "managed", "native_id": None, "name": name,
+            "last_applied_hash": "sha256:" + "0" * 64, "fingerprint": fingerprint}
+
+
+def _after_apply_twin(csharp: bool, tmp_path: Path, state: dict, plan: dict, index: dict) -> tuple[dict, int]:
+    if not csharp:
+        return project_state.after_apply_counted(state, plan, index, desired=index, before=index)
+    bundle = _pour_bundle(tmp_path, "after", index)
+    state_path, plan_path, out = tmp_path / "state.json", tmp_path / "plan.json", tmp_path / "state-after.json"
+    state_path.write_text(project_state.canonical(state))
+    plan_path.write_text(json.dumps(plan))
+    stdout = StateTwin(tmp_path, True)._cli("project-state-after-apply", "--state", state_path, "--plan", plan_path,
+                                            "--observed-manifest", bundle / "manifest.json", "--observed-objects", bundle,
+                                            "--desired-manifest", bundle / "manifest.json", "--desired-objects", bundle,
+                                            "--before-manifest", bundle / "manifest.json", "--before-objects", bundle, "--output", out)
+    return project_state.validate(json.loads(out.read_text())), json.loads(stdout.strip().splitlines()[-1])["rekeyed_rows"]
+
+
+# POURCONV3 MEDIUM-1: a legacy-keyed row of a pour the apply never touches is re-keyed whenever the state is written.
+@pytest.mark.parametrize("csharp", [False, True], ids=["python", "csharp"])
+def test_pourconv3_an_untouched_legacy_row_is_rekeyed_when_the_state_is_written(csharp: bool, tmp_path: Path):
+    held, touched = _pour("pcb/polygon/held", "HELD", _nm_box(63)), _pour("pcb/polygon/touched", "T", _BOX_B, layer_id=1)
+    index = _index(held, touched, _manager([held["address"], touched["address"]]))
+    state = project_state.validate({**project_state.empty_state(), "resources": [
+        _polygon_row("pcb/polygon/held-row", _legacy_fingerprint(held), "HELD"),
+        _polygon_row(touched["address"], project_state.polygon_fingerprint(touched), "T")]})
+    after, rekeyed = _after_apply_twin(csharp, tmp_path, state, {"operations": [{"address": touched["address"], "action": "update"}]}, index)
+    assert [(r["address"], r["fingerprint"]) for r in after["resources"]] == [
+        ("pcb/polygon/held-row", project_state.polygon_fingerprint(held)), (touched["address"], project_state.polygon_fingerprint(touched))]
+    assert rekeyed == 1
+    unchanged, none = _after_apply_twin(csharp, tmp_path, after, {"operations": [{"address": touched["address"], "action": "update"}]}, index)
+    assert (unchanged["resources"], none) == (after["resources"], 0)
+
+
+# POURCONV3 LOW-3: a legacy-keyed row keeps its own pour; a grid-keyed row never takes it first. 63 nm and 64 nm
+# outlines share the grid fingerprint (63 snaps to 64); the old grid-first pass gave the 63 pour the 64 pour's row
+# and orphaned the legacy row. Identical pours pair deterministically: the legacy row wins the first pour.
+@pytest.mark.parametrize("csharp", [False, True], ids=["python", "csharp"])
+def test_pourconv3_legacy_rows_keep_their_own_pour_before_grid_rows(csharp: bool, tmp_path: Path):
+    p63, p64 = _pour("pcb/polygon/p63", "A", _nm_box(63)), _pour("pcb/polygon/p64", "B", _nm_box(64))
+    assert project_state.polygon_fingerprint(p63) == project_state.polygon_fingerprint(p64) != _legacy_fingerprint(p63)
+    index = _index(p63, p64, _manager([p63["address"], p64["address"]]))
+    rows = [_polygon_row("pcb/polygon/a-grid", project_state.polygon_fingerprint(p64), "B"),
+            _polygon_row("pcb/polygon/z-legacy", _legacy_fingerprint(p63), "A")]
+    assert project_state.bind_polygons(index, {r["address"]: r for r in rows}) == \
+        {p63["address"]: "pcb/polygon/z-legacy", p64["address"]: "pcb/polygon/a-grid"}
+    state = project_state.validate({**project_state.empty_state(), "resources": rows})
+    after, rekeyed = _after_apply_twin(csharp, tmp_path, state, {"operations": [{"address": p64["address"], "action": "update"}]}, index)
+    assert [r["address"] for r in after["resources"]] == ["pcb/polygon/a-grid", "pcb/polygon/z-legacy"]
+    assert rekeyed == 1
+    twin = _pour("pcb/polygon/p63b", "A", _nm_box(63))
+    both = _index(p63, twin, _manager([p63["address"], twin["address"]]))
+    assert project_state.bind_polygons(both, {r["address"]: r for r in rows}) == \
+        {p63["address"]: "pcb/polygon/z-legacy", twin["address"]: "pcb/polygon/a-grid"}
+
+
+# POURCONV3 LOW-2: a *_nm value beyond LengthCore.MaxNm (1e12) stays as it is, like C# (IR v2 refuses integers
+# outside int64, so the Decimal overflow near 1e28 cannot reach the fingerprint; the guard mirrors C# anyway).
+@pytest.mark.parametrize("nm", [2 * 10**12, -(2**63 - 1)])
+def test_pourconv3_a_huge_nm_value_is_left_unchanged_like_csharp(nm: int):
+    assert project_state._snap_native_lengths({"x_nm": nm}, False) == {"x_nm": nm}
+    assert project_state._snap_native_lengths(_nm_box(nm), True)[0]["vertex_nm"][0] == nm
+    assert project_state.polygon_fingerprint(_pour("pcb/polygon/huge", "H", _nm_box(nm))).startswith("sha256:")

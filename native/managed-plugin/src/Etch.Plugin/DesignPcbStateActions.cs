@@ -127,7 +127,7 @@ internal static class DesignPcbStateActions
         if (ProjectStateCore.StateOnly(freshPlan))
         {
             var observedNow = Index(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
-            var adopted = ProjectStateCore.AfterApply(input.State, freshPlan, observedNow, Index(DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot)), observedNow);
+            var adopted = ProjectStateCore.AfterApply(input.State, freshPlan, observedNow, Index(DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot)), observedNow, out var adoptedRekeyed);
             var adoptedHash = ProjectStateCore.Write(input.StatePath, adopted);
             var stateReceipt = new JsonObject
             {
@@ -139,7 +139,7 @@ internal static class DesignPcbStateActions
                 ["approval_request_hash"] = request["content_hash"]?.DeepClone(),
                 ["native_sha256_before"] = currentHash,
                 ["native_sha256_after"] = currentHash,
-                ["state"] = StateInfo(input.StatePath, adopted, adoptedHash),
+                ["state"] = StateInfo(input.StatePath, adopted, adoptedHash, adoptedRekeyed),
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
             if (attribution is not null)
@@ -394,7 +394,7 @@ internal static class DesignPcbStateActions
             // plan and proves that it needs no operations or approvals.
             // OWN-1: state-backed ownership comes from the state file; the new rows take the read-back native ids.
             var afterIndex = Index(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
-            var stateAfter = ProjectStateCore.AfterApply(input.State, freshPlan, afterIndex, Index(DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot)), observedIndex);
+            var stateAfter = ProjectStateCore.AfterApply(input.State, freshPlan, afterIndex, Index(DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot)), observedIndex, out var rekeyedRows);
             var (secondPlan, _) = Build(input with { State = stateAfter, ImportState = false }, useApprovalLedger: false);
             // A created resource of a family that cannot store ownership (ADOPT_NOT_STORABLE) re-exports as observe;
             // that ownership-only adopt converges, any other operation or blocker fails (F06-PVLIB-FIX1 ruling).
@@ -429,7 +429,7 @@ internal static class DesignPcbStateActions
                 ["schema"] = "org.etch.design-apply-receipt",
                 ["version"] = DesignMerkle.Version,
                 ["status"] = "converged",
-                ["state"] = StateInfo(input.StatePath, stateAfter, stateHash),
+                ["state"] = StateInfo(input.StatePath, stateAfter, stateHash, rekeyedRows),
                 ["path"] = input.Path,
                 ["plan_hash"] = expectedPlanHash,
                 ["approval_request_hash"] = request["content_hash"]?.DeepClone(),
@@ -1851,12 +1851,13 @@ internal static class DesignPcbStateActions
     private sealed record InputsValue(string Path, string DesiredRoot, string ObservedRoot, string PlanPath, string ApprovalRequestPath, string? ApprovalLedgerPath, string MigrationFingerprint,
         string StatePath, JsonObject State, bool ImportState);
 
-    private static JsonObject StateInfo(string path, JsonObject state, string hash) => new()
+    private static JsonObject StateInfo(string path, JsonObject state, string hash, int? rekeyedRows = null)
     {
-        ["path"] = path,
-        ["serial"] = ProjectStateCore.Serial(state),
-        ["hash"] = hash
-    };
+        var info = new JsonObject { ["path"] = path, ["serial"] = ProjectStateCore.Serial(state), ["hash"] = hash };
+        if (rekeyedRows is { } count)
+            info["rekeyed_rows"] = count;  // state rows re-keyed from a legacy raw-outline fingerprint (POURCONV3)
+        return info;
+    }
 
     /// <summary>Rollback: the state file gets its exact previous bytes back (or is removed when there was none).</summary>
     private static void RestoreState(string path, byte[]? before)
