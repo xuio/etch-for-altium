@@ -7,6 +7,7 @@ which always share one version number.
 
 - Copper check counts the kinds a `pcb.drc` run switched on with `enable_kinds` as run (`main_pass.checked_kinds`, else batch kinds plus `enabled_kinds`) (DRCKINDS2); `ViasUnderSMD` gives one row per pad like native DRC (`vias` lists every via under it) and also flags a via touching the pad (gap 0), marked `touching` and `grid_limited` because native unit rounding decides an exact touch (row kept, blocking as usual); DiffPairsRouting rules are `native_only` ("diff-pair routing not checked offline").
 
+- `pcb.rules.apply` accepts a rule kind in any case (`Clearance` -> `clearance`, reported in `kind_normalized`) instead of failing with an `UNKNOWN_FIELD` that listed no valid fields; an unknown kind (`rules[].kind`, `batch_check`) refuses `RULE_KIND_UNSUPPORTED` listing the valid kinds, a case-only clash `RULE_KIND_AMBIGUOUS` (RULESKIND1).
 - `design.show` and `workspace.show_document` now open and focus a Harness wiring diagram (`.WirDoc`) through the native show path (`design.show` target `{"kind": "document"}`, no selection); `.LdrDoc` and other unknown kinds are still refused (SHOWWIR1).
 
 - `etch selftest` catalog parity counts test-flag actions (`test.host.*`, `available-test-only`) as test-only, not live-only; the `loaded_build` stamp fills `built_at` (commit time, deterministic) and `loaded_utc` (from `system.worker.status`) instead of null (OBS2).
@@ -205,6 +206,12 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- A job no longer closes a PcbDoc it opened while another PcbDoc stays loaded, which left that other board stale
+  (QFAULTDIAG2 trigger). The close waits (lease `job-deferred-pcb-close`, advisory `PCB_CLOSE_DEFERRED` plus a job
+  warning) until a later job ends with no other PcbDoc loaded. Modified documents are never closed or reopened. The
+  stale-board recovery below stays as the safety net (QFAULT4).
+- A PcbDoc an earlier job kept open for a queued job is now closed through the same PcbDoc close deferral
+  instead of directly (QFAULT4C).
 - Windows install: an install no longer walks the whole data root (`C:\Etch`) when its ACL is already right
   (INSTSCAN1). `Protect-EtchTree` listed every entry below it on each run (`instances\` > 849k entries: 35 min and
   9.6 GB per install, the instance down meanwhile); the data root is now walked only while its root ACL must be

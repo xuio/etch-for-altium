@@ -77,6 +77,8 @@ def core_cases():
     "backups_keep_two_and_other_entries_listed", "backups_referenced_by_journal_receipt_or_protect_are_kept",
     "backups_unreferenced_still_deleted_beside_referenced", "backups_refusals_keep_zero_inside_backups_missing",
     "backups_no_folder_is_noop", "backups_link_root_refused_link_file_kept",
+    "enum_canonical_exact_and_case_insensitive", "enum_canonical_unknown_lists_valid_values",
+    "enum_canonical_case_only_clash_refused",
 ])
 def test_plugin_core_case_passed(core_cases, case):
     passed, skipped = core_cases

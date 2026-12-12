@@ -253,7 +253,10 @@ internal static class PcbBoardLookup
 
         /// <summary>QFAULT3: true when the focus is back on the operator's view (view_before vs view_now, whatever
         /// RestoreCurrentView returned); null only when there was no view at job start.</summary>
-        private static bool? Restore(IClient client, string? viewBefore, string path)
+        // QFAULT4B: when SetCurrentView alone leaves the focus on the queried doc (free-doc pcb.query, jobs
+        // d4a94a46/c7f68017: view_restored false), show the operator's doc once through the foreground lease (the
+        // lifecycle's retained-doc path) and check again.
+        internal static bool? Restore(IClient client, string? viewBefore, string path)
         {
             if (viewBefore is null)
                 return null;
@@ -261,6 +264,20 @@ internal static class PcbBoardLookup
             {
                 try { _ = WorkspaceActions.RestoreCurrentView(client, viewBefore); }
                 catch (Exception error) when (error is not ApiException) { }
+                if (ViewBack(viewBefore, ViewNow(client)) == false)
+                {
+                    try
+                    {
+                        var before = IClientHelper.GetDocumentByPath(client, viewBefore);
+                        if (before is not null)
+                        {
+                            before.SetIsShown(true);
+                            ForegroundLease.ShowDocument(client, before);
+                            _ = WorkspaceActions.RestoreCurrentView(client, viewBefore);
+                        }
+                    }
+                    catch (Exception error) when (error is not ApiException) { }
+                }
             }
             return ViewBack(viewBefore, ViewNow(client));
         }
