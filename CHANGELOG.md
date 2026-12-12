@@ -108,6 +108,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `pcb.rules.import` no longer closes a PcbDoc the operator had open: the open state is recorded before the job and
+  given back at the end (reopened, shown again if it was shown), on success and on the restore path, so the job
+  ends without `OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED`; a board the job opened is still closed. `pcb.enclosure.apply`
+  and `pcb.mcad.apply` reopen an operator-open board after a rollback the same way.
 - `pcb.query` (RECOVER1): AD26's modal "Error" box (TMessageForm, TXPBitBtn "OK") is now answered through UI Automation
   Invoke; BM_CLICK left it open (ACTION_DIALOG_REMAINED_OPEN) instead of the structured `PCB_QUERY_ALTIUM_ERROR` reply.
 - `project.documents.compare` (RECOVER1): the read-only compare no longer leaves changed files or a blocking prompt.

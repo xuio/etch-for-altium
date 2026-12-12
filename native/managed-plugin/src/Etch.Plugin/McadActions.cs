@@ -206,6 +206,7 @@ internal static class McadActions
     {
         using var profAction = Prof.Span("mcad.apply");
         JsonFields.Only(parameters, "pcb.mcad.apply params", "path", "expected_sha256", "outline", "cutouts", "holes", "keepouts", "height_zones");
+        var prior = PcbRuleActions.PriorDocumentState.Capture(client, AllowedPath(parameters, "pcb.mcad.apply"));
         var path = OpenPath(client, parameters, "pcb.mcad.apply");
         var expected = JsonFields.String(parameters, "expected_sha256") ?? throw new ApiException(400, "EXPECTED_SHA256_REQUIRED", "");
         var input = Sha256(path);
@@ -278,6 +279,7 @@ internal static class McadActions
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             PcbRuleActions.Close(client, path);
             IClientHelper.OpenDocument(client, "PCB", path);
+            if (prior.WasOpen) prior.Settle(client);
             var readback = PcbRuleActions.Objects(Board(path));
             int Owned(string kind) => readback.Count(value => IsMcad(value) && Kind(value) == kind);
             foreach (var (kind, section) in new[] { ("cutout", cutouts), ("keepout", keepouts), ("hole", holes) })
@@ -327,6 +329,7 @@ internal static class McadActions
                 File.Copy(backup, path, true);
                 if (Sha256(path) != input)
                     throw new IOException("restored hash mismatch");
+                prior.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "MCAD apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); }
             var api = error as ApiException;
@@ -579,10 +582,14 @@ internal static class McadActions
         return points;
     }
 
+    /// <summary>The allowed params.path, without opening it (so a job can record the open state first).</summary>
+    internal static string AllowedPath(JsonElement parameters, string action) =>
+        ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "path")
+            ?? throw new ApiException(400, "PATH_REQUIRED", action + " requires params.path."));
+
     internal static string OpenPath(IClient client, JsonElement parameters, string action)
     {
-        var path = ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "path")
-            ?? throw new ApiException(400, "PATH_REQUIRED", action + " requires params.path."));
+        var path = AllowedPath(parameters, action);
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
         AutomationModule.LeaseDocumentPaths([path]);
