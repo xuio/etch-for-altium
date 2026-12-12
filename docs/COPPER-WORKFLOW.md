@@ -302,7 +302,16 @@ context row (`tent_top`/`tent_bottom`) stays tented whatever the rule says. `cov
 kind labelled `flag`, `context` or `assumed default`.
 Plane nets: without `--plane-net` the check takes them from the context: a plane layer's `net` (the `layers`
 table) and the `pours` table (poured polygon copper per net and layer; the net is the owning polygon's). A derived
-plane net joins only drilled objects whose span covers one of its plane layers, or that sit on a layer of its pours.
+plane net joins only drilled objects whose span covers one of its plane layers, or that sit on a layer of its pours
+where a poured piece covers them: the `pours` row's `shapes` column (the poured REGION pieces, rings in board mm,
+`hole` flag) must contain the via/pad centre (outside a hole) or come within its radius. A via that spans the pour
+layer but sits outside every piece (or in a void) is not joined and shows up as an island. Without shapes (a context
+from before the column, a contour the host could not read, a hatched pour of track pieces) the join is unverified
+and `notes` says `pour coverage unknown`; the voids the pour cuts are only known through its pieces.
+Counting: offline `UnRoutedNet` counts islands (one row per isolated group, `island` lists up to 8 of its objects,
+`island_objects` the size), native `UnRoutedNet` counts connection lines: CALIB5 C2 is 1 offline island = 3 native
+rows (the island's lines to two plane-joined vias and to a pad). Calibration compares islands present on both
+sides, not equal counts.
 `--plane-net NET` (repeatable) overrides the derived set. The reply lists `plane_nets` (`{net: source}`, e.g.
 `plane layer GND1, pour Bottom Layer` or `--plane-net`). A context from before the `net` column/`pours` table
 derives none.

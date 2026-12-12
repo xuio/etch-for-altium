@@ -855,6 +855,62 @@ def test_c1_shaped_planes_and_polygon_pour_need_no_plane_net(tmp_path):
     assert v["plane_nets"] == {"GND": f"plane layer GND1, plane layer GND2, pour {BOT}"}
 
 
+# ---------------------------------------------------------------- POURJOIN1: a pour joins only where a piece covers
+def _sq(x0, y0, x1, y1, hole=False):
+    return {"hole": hole, "points": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]}
+
+
+def _pour_case(tmp_path, shapes, island=(29, 14)):
+    """CALIB5 C2: GND vias A/B inside the Bottom pour piece, the island via I spans Bottom but sits outside it."""
+    cp, xp = write(tmp_path, {"GND": [via(5, 5), via(9, 9), via(*island)]}, [])
+    cols = ["net", "layer", "pieces"] + ([] if shapes is ... else ["shapes"])
+    _ctx_extra(xp, pours={"columns": cols, "rows": [["GND", BOT, 1] + ([] if shapes is ... else [shapes])]})
+    return copper_check.check_files([cp], [xp], top=50)
+
+
+def test_pour_net_via_outside_the_poured_piece_is_an_island(tmp_path):
+    """POURJOIN1 (CALIB5 Flag 1): copper_check joined any pour-net via spanning the pour layer; C2 offline 0 vs native 3
+    rows. A via outside every poured piece is not joined: 1 UnRoutedNet row (offline counts islands, native lines)."""
+    v = _pour_case(tmp_path, [[_sq(0, 0, 20, 20)]])
+    assert v["counts"].get("UnRoutedNet") == 1
+    row = next(r for r in v["top"] if r["class"] == "UnRoutedNet")
+    assert row["nets"] == ["GND"] and row["island_objects"] == 1 and row["island"] == ["GND:via@29.000,14.000"]
+    assert row["at_mm"] == [29.0, 14.0]
+    assert not any("pour coverage unknown" in n for n in v.get("notes", []))
+
+
+def test_pour_net_via_covered_by_a_piece_still_joins(tmp_path):
+    """POURJOIN1: inside the piece (or overlapping its edge by the via radius) the pour joins as before."""
+    assert "UnRoutedNet" not in _pour_case(tmp_path, [[_sq(0, 0, 40, 40)]])["counts"]
+    assert "UnRoutedNet" not in _pour_case(tmp_path, [[_sq(0, 0, 20, 20)], [_sq(29.2, 10, 35, 20)]])["counts"]
+
+
+def test_pour_hole_and_unpoured_pour_do_not_join(tmp_path):
+    """POURJOIN1: a via inside a hole of the piece (a void) is not joined; a pour without pieces joins nothing."""
+    assert _pour_case(tmp_path, [[_sq(0, 0, 40, 40), _sq(25, 10, 33, 18, hole=True)]])["counts"].get("UnRoutedNet") == 1
+    cp, xp = write(tmp_path, {"GND": [via(5, 5), via(9, 9)]}, [])
+    _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces", "shapes"], "rows": [["GND", BOT, 0, []]]})
+    assert copper_check.check_files([cp], [xp], top=50)["counts"].get("UnRoutedNet") == 1
+
+
+def test_pour_without_shapes_joins_with_a_note(tmp_path):
+    """POURJOIN1: an older context (no shapes column) or a hatched pour (pieces, no region shapes): coverage unknown,
+    joined as before and said in a note."""
+    for shapes in (..., [], None):
+        v = _pour_case(tmp_path, shapes)
+        assert "UnRoutedNet" not in v["counts"]
+        assert any("pour coverage unknown" in n and "GND " + BOT in n for n in v.get("notes", []))
+
+
+def test_routing_context_pours_carry_region_shapes():
+    """POURJOIN1: pcb.routing.context's pours table has a shapes column from the poured REGION pieces (board mm)."""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbRoutingPathActions.cs").read_text()
+    assert 'Table(["net", "layer", "pieces", "shapes"], poured)' in src
+    body = src[src.index("static JsonArray? PourShapes("):src.index("static string? PourNet(")]
+    assert "RegionContours(" in body and "origin[0]" in body and "return null;" in body
+
+
 def test_pours_take_the_net_of_the_owning_polygon_not_of_its_region_pieces():
     """CALIB4: pcb.query reads the polygon's REGION pieces with a null net; only the POLYGON record carries GND. The
     pours table must name the owner's net (PourNet: polygon record -> its net; piece -> GetState_Polygon owner's net

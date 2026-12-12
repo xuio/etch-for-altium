@@ -153,6 +153,12 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `etch copper check` joins a pour-net via or through-hole pad to a pour only where a poured piece covers it
+  (POURJOIN1): `pcb.routing.context` now lists the poured region pieces per pour (`pours.shapes`, rings in board mm
+  with a `hole` flag), and a via spanning the pour layer outside every piece (or in a void) stays an island
+  (CALIB5 C2: offline 0 before, now 1 island = 3 native connection lines). `UnRoutedNet` rows list the isolated
+  group (`island`, up to 8 objects); without shapes (older context, hatched pour) the join is kept and `notes`
+  says `pour coverage unknown`.
 - Jobs that load a closed schematic sheet of an open project (schematic inspect, component links plan/apply,
   unions, cross-probe and 37 other load sites) no longer refuse it as modified before the job: Altium flags every
   member sheet modified on load, so these opens are now recorded as job-opened and closed unsaved afterwards. A held
