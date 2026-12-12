@@ -152,6 +152,9 @@ which always share one version number.
   (`NET_CLASS_ENABLED_NOT_PERSISTED`, new or existing class): Altium keeps a net class's enabled state only for the
   session and the saved PcbDoc has no field for it; use rule scope instead. `enabled: true` and omitted are unchanged;
   the apply-time readback rollback stays as a backstop (NETCLASSEN3).
+- `etch board plan` (offline) refuses a desired net class with `enabled: false` before any section is planned, with
+  the plugin's code `NET_CLASS_ENABLED_NOT_PERSISTED` and text (details: class name); `enabled: true` and omitted
+  plan as before (NETCLASSPLAN1).
 
 - `library.make_from_board` failures now answer `LIBRARY_MAKE_FROM_BOARD_ROLLED_BACK` (422) after restoring the
   displaced library (hash-checked), instead of rethrowing the raw error. The rolled-back replies of

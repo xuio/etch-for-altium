@@ -634,6 +634,21 @@ def _named_removals(desired: dict, old_rules: dict[str, dict], warnings: list[st
     return frozenset(board[rule_key(name)] for name in names if rule_key(name) in board)
 
 
+# NETCLASSPLAN1: the plugin plan's text for upsert-net-class enabled:false (ConnectivityActions.ValidateOperations)
+NET_CLASS_ENABLED_MESSAGE = ("Altium keeps a net class's enabled state only for the session; the saved PcbDoc has no "
+                             "field for it. Use rule scope instead (leave the class out of the rule's scope).")
+
+
+def _refuse_disabled_net_classes(desired: dict) -> None:
+    """NETCLASSPLAN1: a desired net class with ``enabled: false`` is refused before any section is planned, with the
+    plugin's code and text (Altium does not save the enabled state); ``enabled: true`` and omitted pass."""
+    for row in desired.get("classes") or []:
+        if isinstance(row, dict) and row.get("kind") == "upsert-net-class" and row.get("enabled") is False:
+            error = FormError("NET_CLASS_ENABLED_NOT_PERSISTED", NET_CLASS_ENABLED_MESSAGE)
+            error.details = {"name": row.get("name"), "enabled": False}
+            raise error
+
+
 def _class_view(row: Any) -> Any:
     """NETCLASSEN1: a class row as compared; a missing ``enabled`` is the default true (pull omits it)."""
     return {**row, "enabled": row.get("enabled", True)} if isinstance(row, dict) else row
@@ -646,6 +661,7 @@ def plan(current: dict, desired: dict, owned: dict[str, dict] | None = None) -> 
     refuse raises RULE_PRIORITY_INVALID here, before any write (:func:`check_priorities`). ``owned``: rule name ->
     project state row of the rules etch created on this board (AUTH2); only those (and ``remove_rules``) are removed."""
     desired = expand(desired, current)
+    _refuse_disabled_net_classes(desired)
     changes: dict = {"warnings": []}
     if desired.get("rules"):
         from .rule_lint import width_ccc_warnings

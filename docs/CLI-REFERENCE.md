@@ -862,7 +862,8 @@ native creation covers schematic harness connectivity and graphics.
   disabled (pull) and `upsert-net-class` takes an optional `enabled` (omitted = unchanged, a new class is enabled;
   the plan effect shows `enabled_before`/`enabled_changed`). A class's enabled state is session-only in Altium (the
   saved PcbDoc has no field for it), so `enabled: false` is refused at plan time with
-  `NET_CLASS_ENABLED_NOT_PERSISTED`; use rule scope instead. `enabled: true` and omitted are unchanged. For example:
+  `NET_CLASS_ENABLED_NOT_PERSISTED`, by `etch board plan` offline before any section is planned and by the plugin
+  plan alike; use rule scope instead. `enabled: true` and omitted are unchanged. For example:
 
   ```json
   {"name": "Top Layer", "copper_thickness": "0.03556mm",
