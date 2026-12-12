@@ -274,6 +274,18 @@ internal static class SheetDrawingBookActions
                 ProviderDocuments.Write(receiptPath, unchanged);
             return unchanged;
         }
+        // BOOKFIX2 (BOOKLIVE3): an open + modified target page or PrjPcb refuses the whole apply before the first
+        // write, naming every such document; a page writer's later refusal would roll back and discard the edit.
+        var unsaved = UnsavedTargets(client, pagePaths.Values, projectPath);
+        if (unsaved.Count > 0)
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Save or discard unsaved changes first: " + string.Join(", ", unsaved), new
+            {
+                documents = unsaved
+            });
+        // BOOKFIX2 backstop: pages modified at job start (none after the preflight unless one is edited concurrently
+        // before capture) are never cleared, closed or reloaded by the rollback.
+        var priorModified = new HashSet<string>(pagePaths.Values.Where(path => IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true),
+            StringComparer.OrdinalIgnoreCase);
         // BOOKFIX1: the folders this apply may create (destination and missing ancestors; the backups folder) are
         // recorded before anything is created, so a verified rollback removes exactly those that are left empty.
         var createdDirectories = MissingDirectories(destination);
@@ -551,25 +563,34 @@ internal static class SheetDrawingBookActions
             var rollbackErrors = new List<string>();
             foreach (var path in pagePaths.Values)
             {
+                // BOOKFIX2: the operator's unsaved edit stays open + modified (never cleared or closed).
+                if (priorModified.Contains(path))
+                    continue;
                 try
                 {
                     if (IClientHelper.GetDocumentByPath(client, path) is { } open)
                     {
-                        // An unsaved edit (failed save) is discarded, never saved over the restore.
+                        // An unsaved edit (failed save) of the job is discarded, never saved over the restore.
                         open.SetModified(false);
                         IClientHelper.CloseDocument(client, open);
                     }
                 }
                 catch (Exception closeError) { rollbackErrors.Add(path + ": " + closeError.Message); }
             }
-            try
+            // BOOKFIX2: closing the project would close (or refuse on) a kept modified page; it stays open then.
+            if (priorModified.Count == 0)
             {
-                WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new
+                try
                 {
-                    project_path = projectPath
-                }, JsonOptions.Default));
+                    WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new
+                    {
+                        project_path = projectPath
+                    }, JsonOptions.Default));
+                }
+                catch (Exception closeError) { rollbackErrors.Add(projectPath + ": " + closeError.Message); }
             }
-            catch (Exception closeError) { rollbackErrors.Add(projectPath + ": " + closeError.Message); }
+            else
+                journal["modified_kept"] = new JsonArray(priorModified.Select(path => (JsonNode?)JsonValue.Create(path)).ToArray());
             if (snapshot is not null)
             {
                 try
@@ -606,6 +627,13 @@ internal static class SheetDrawingBookActions
             var rollbackVerified = true;
             foreach (var priorDoc in priorDocs)
             {
+                // BOOKFIX2: a kept page is not reloaded from the restored file (that would drop the edit); verified only
+                // when it is still open + modified.
+                if (priorModified.Contains(priorDoc.Path))
+                {
+                    rollbackVerified &= IClientHelper.GetDocumentByPath(client, priorDoc.Path)?.GetModified() == true;
+                    continue;
+                }
                 try
                 {
                     var reloaded = IClientHelper.GetDocumentByPath(client, priorDoc.Path) is null || priorDoc.ReloadRestored(client);
@@ -947,6 +975,24 @@ internal static class SheetDrawingBookActions
         return new JsonObject { ["removed"] = removed, ["cleanup_errors"] = errors };
     }
 
+    /// <summary>BOOKFIX2: the target pages and the PrjPcb that are open + modified now (lookup only, nothing opened).
+    /// A page not open, or a project not open, is never unsaved.</summary>
+    internal static List<string> UnsavedTargets(IClient client, IEnumerable<string> pagePaths, string projectPath)
+    {
+        var unsaved = pagePaths.Where(path => IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true).ToList();
+        if (ProjectModified(client, projectPath))
+            unsaved.Add(projectPath);
+        return unsaved;
+    }
+
+    /// <summary>BOOKFIX2: the PrjPcb as a client document or as the open project's server document is modified.</summary>
+    private static bool ProjectModified(IClient client, string projectPath)
+    {
+        if (IClientHelper.GetDocumentByPath(client, projectPath)?.GetModified() == true)
+            return true;
+        return PriorProjectState.Find(projectPath) is { } project && IProjectHelper.DM_ServerDocument(project)?.GetModified() == true;
+    }
+
     /// <summary>BOOKFIX1 (BOOKLIVE2 flag 1): the open state of the book's project before apply. The rollback closes the
     /// project (and its pages); Reopen shows it again when the operator had it open, before the pages settle, so they
     /// reopen inside it. RollbackVerified = the open state after the rollback equals the state before apply.</summary>
@@ -954,14 +1000,17 @@ internal static class SheetDrawingBookActions
     {
         internal static PriorProjectState Capture(string path) => new(path, IsOpen(path));
 
-        internal static bool IsOpen(string path)
+        /// <summary>The open project with this path, or null; a lookup only (never opens it).</summary>
+        internal static IProject? Find(string path)
         {
             if (DXP.GlobalVars.DXPWorkSpace is not { } raw)
-                return false;
+                return null;
             var workspace = (IWorkspace)(object)raw;
             return Enumerable.Range(0, workspace.DM_ProjectCount()).Select(index => IWorkspaceHelper.DM_Projects(workspace, index))
-                .Any(project => project is not null && string.Equals(project.DM_ProjectFullPath(), path, StringComparison.OrdinalIgnoreCase));
+                .FirstOrDefault(project => project is not null && string.Equals(project.DM_ProjectFullPath(), path, StringComparison.OrdinalIgnoreCase));
         }
+
+        internal static bool IsOpen(string path) => Find(path) is not null;
 
         internal void Reopen(IClient client)
         {

@@ -138,6 +138,9 @@ which always share one version number.
 - Rolled-back stackup, MCAD, enclosure, rule import, OutJob outputs, channels, library, SchLib, parts/footprint
   update, model alignment and block hierarchy applies report `rollback_verified` and `reloaded` in their
   rollback details.
+- A sheet drawing book apply no longer discards unsaved edits: when a target page or the project file is open
+  with unsaved changes, it refuses with `UNSAVED_DOCUMENT_CHANGES` (listing every such document) before it writes
+  anything. A rollback never clears, closes or reloads a page that had unsaved changes before the job.
 - A rolled-back sheet drawing book apply reopens the book's project when it was open before the apply, so the
   pages come back inside it instead of as free documents; `rollback_project` reports the open state before and after,
   and `rollback_verified` is false when it differs. After a verified rollback the `.etch-book-backups` snapshot and
