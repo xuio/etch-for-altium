@@ -132,6 +132,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `etch sheets plan` prints the server change count as object operations + book-level items (new or changed page entries,
+  project, apply order, harness definitions, expected netlist) and the plan hash; a plan with only book-level changes no
+  longer prints "0 change(s)". `etch sheets apply --expected-plan-hash <hash>` applies only the reviewed plan (a book,
+  library or sheet changed since then refuses PLAN_STALE); without it apply prints the applied plan hash and a note
+  that no reviewed hash was checked. The plan hash covers host paths, so a plan for another folder never matches.
 - A failed PCB initialize, impedance or board-shape apply, PCB ECO apply, room apply, schematic apply (operations, unions,
   pin-swap groups, component links, sheet setup, title block), harness wiring, connectivity, reusable block or snippet place
   rollback reopens a document that was open before the job (shown again if it was shown) as its own document kind.

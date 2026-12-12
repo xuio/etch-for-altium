@@ -1103,3 +1103,88 @@ def test_sheet_book_without_a_template_takes_altiums_new_document_route():
     blank = scaffold[scaffold.index("internal static void CreateBlankSchDoc("):]
     blank = blank[:blank.index("internal static object Plan(")]
     assert "string? templatePath" in blank and 'CreateNativeDocument(client, "SCH", "SCH", output)' in blank
+
+
+def _book_plan(operations, *, change_count, documents=(), flags=None, plan_hash="sha256:p"):
+    plan = {"operations": operations, "blockers": [], "documents": list(documents),
+            "summary": {"change_count": change_count, "empty": change_count == 0},
+            **{name: False for name in ("project_changed", "order_changed", "harness_definitions_changed",
+                                        "expected_netlist_changed")}, **(flags or {})}
+    return {"plan_hash": plan_hash, "empty": change_count == 0, "plan": plan}
+
+
+def _plan_sheets(bridge, **options):
+    return etch_ops.sheets(bridge, NoStage(), "C:\\w\\in\\book.json", project="C:\\w\\p\\Book.PrjPcb", target="Top.SchDoc",
+                           library="C:\\l\\x.SchLib", library_hashes="C:\\l\\h.json", template=None,
+                           log=lambda line: None, **options)
+
+
+def test_sheets_plan_prints_the_server_change_count_with_book_level_items():
+    # SHEETPLAN2: the CLI printed object operations only (99) while the server counted 105 (2 pages + 4 book flags).
+    documents = [{"page_key": "SENSOR", "created": True, "identity_changed": True, "sheet_options_changed": True,
+                  "provisional_changed": False},
+                 {"page_key": "TOP", "created": False, "identity_changed": False, "sheet_options_changed": True,
+                  "provisional_changed": False},
+                 {"page_key": "MCU", "created": False, "identity_changed": False, "sheet_options_changed": False,
+                  "provisional_changed": False}]
+    flags = {"project_changed": True, "order_changed": True, "harness_definitions_changed": True,
+             "expected_netlist_changed": True}
+    bridge = RecordingBridge({"schematic.sheet_book.plan": _book_plan(
+        [{"action": "create", "page_key": "SENSOR"}, {"action": "no-op", "page_key": "MCU"}],
+        change_count=7, documents=documents, flags=flags)})
+    summary = _plan_sheets(bridge, apply=False)
+    assert summary["change_count"] == 7 and summary["operation_count"] == 1
+    assert summary["book_changes"] == ["SENSOR created", "TOP sheet options", "project", "apply order",
+                                       "harness definitions", "expected netlist"]
+    lines = etch_ops.format_sheets(summary)
+    assert lines[0] == "sheets: 7 change(s) (1 object op(s) + 6 book-level)"
+    assert any(line.strip().startswith("book-level: SENSOR created, TOP sheet options, project") for line in lines)
+    assert any(line.strip() == "plan hash sha256:p" for line in lines)
+
+
+def test_sheets_plan_with_only_book_level_changes_never_prints_zero_changes():
+    bridge = RecordingBridge({"schematic.sheet_book.plan": _book_plan(
+        [{"action": "no-op", "page_key": "MCU"}], change_count=1, flags={"order_changed": True})})
+    summary = _plan_sheets(bridge, apply=False)
+    lines = etch_ops.format_sheets(summary)
+    assert not summary["empty"] and lines[0] == "sheets: 1 change(s) (0 object op(s) + 1 book-level)"
+    assert "0 change(s)" not in lines[0]
+    # an older server without summary.change_count: still never "0 change(s)" while empty is false
+    old = RecordingBridge({"schematic.sheet_book.plan": {"plan_hash": "sha256:p", "empty": False,
+                                                         "plan": {"operations": [], "blockers": [], "order_changed": True}}})
+    lines = etch_ops.format_sheets(_plan_sheets(old, apply=False))
+    assert lines[0] == "sheets: 1 change(s) (0 object op(s) + 1 book-level)"
+
+
+def test_sheets_apply_passes_the_reviewed_plan_hash_not_the_fresh_one():
+    # SHEETPLAN2: `etch sheets apply` re-plans; with --expected-plan-hash the server compares the REVIEWED hash,
+    # so a book or library changed since `etch sheets plan` refuses PLAN_STALE instead of applying the new set.
+    bridge = RecordingBridge({"schematic.sheet_book.plan": _book_plan([{"action": "update", "page_key": "MCU"}],
+                                                                      change_count=1, plan_hash="sha256:fresh"),
+                              "schematic.sheet_book.apply": {"post_harness_netlist": {"match": True},
+                                                             "post_harness_compile": {"violation_count": 0}}})
+    summary = _plan_sheets(bridge, apply=True, expected_plan_hash="SHA256:REVIEWED")
+    (_, _), (apply_action, apply_params) = bridge.calls
+    assert apply_action == "schematic.sheet_book.apply" and apply_params["expected_plan_hash"] == "sha256:reviewed"
+    assert summary["expected_plan_hash"] == "sha256:reviewed"
+    lines = etch_ops.format_sheets(summary)
+    assert any("reviewed plan hash sha256:reviewed checked" in line for line in lines)
+
+
+def test_sheets_apply_without_a_reviewed_hash_keeps_behaviour_and_says_so():
+    bridge = RecordingBridge({"schematic.sheet_book.plan": _book_plan([{"action": "update", "page_key": "MCU"}],
+                                                                      change_count=1, plan_hash="sha256:fresh"),
+                              "schematic.sheet_book.apply": {"post_harness_netlist": {"match": True},
+                                                             "post_harness_compile": {"violation_count": 0}}})
+    summary = _plan_sheets(bridge, apply=True)
+    assert bridge.calls[1][1]["expected_plan_hash"] == "sha256:fresh" and summary["expected_plan_hash"] is None
+    lines = etch_ops.format_sheets(summary)
+    assert any(line.strip() == "applied plan hash sha256:fresh" for line in lines)
+    assert any("no reviewed plan hash checked" in line and "--expected-plan-hash" in line for line in lines)
+
+
+def test_sheets_cli_refuses_expected_plan_hash_outside_apply():
+    from etch_for_altium import etch_cli
+    with pytest.raises(SystemExit):
+        etch_cli.main(["sheets", "plan", "book.json", "--project", "C:\\w\\p\\Book.PrjPcb", "--library", "x",
+                       "--library-hashes", "h", "--expected-plan-hash", "sha256:p"])

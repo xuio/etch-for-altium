@@ -158,6 +158,11 @@ etch mcad export path/to/project.PrjPcb                # enclosure loop: <PcbDoc
 etch mcad import path/to/project.PrjPcb from-mcad.json [--only holes] [--dry-run]   # outline/cutouts/mounting holes/keepouts back in
 etch sheets plan|apply book.json --project boards/main/Main.PrjPcb --library L.SchLib --library-hashes H.json [--template T.SchDoc]
                                                        # sch-layout book -> sheets; a hand-edited sheet blocks (PLAN_STALE)
+etch sheets apply book.json ... --expected-plan-hash <hash from sheets plan>   # apply only the reviewed plan: a book,
+                                                       # library or sheet changed since the plan refuses PLAN_STALE; the plan
+                                                       # hash covers host paths (target, project, staged inputs), so a plan
+                                                       # for another folder never matches. plan prints N change(s) as object
+                                                       # ops + book-level items (page entries, project/order/harness/netlist)
 etch sheets apply book.json --project boards/main/Main.PrjPcb --library L.SchLib --library-hashes H.json --links board.links.json [--footprint-library F.PcbLib]   # + footprint links per page
                                                        # (designator match, page-hash bound; pages accepted as the baseline;
                                                        # runs also on an empty book plan; default PcbLib <pcblib>.PcbLib beside --library)
