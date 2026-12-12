@@ -20,6 +20,7 @@ HOOKED = [
     ("ConnectivityActions.cs", '"pcb.connectivity.apply params"', "CONNECTIVITY_APPLY_ROLLED_BACK"),
     ("OutJobActions.cs", '"outjob.apply params"', "OUTJOB_APPLY_ROLLED_BACK"),
     ("SchematicComponentLinkActions.cs", '"schematic.component_links.apply params"', "SCHEMATIC_COMPONENT_LINK_APPLY_ROLLED_BACK"),   # LINKSBAK2
+    ("HarnessWiringActions.cs", '"harness.wiring.apply params"', "HARNESS_WIRING_APPLY_ROLLED_BACK"),   # ROLLBACKSITES1
 ]
 
 

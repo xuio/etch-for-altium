@@ -35,6 +35,29 @@ def test_apply_is_hash_bound_with_backup_rollback_and_idempotence():
     assert '"HARNESS_WIRING_READBACK_MISMATCH"' in body
 
 
+def test_apply_failure_replies_rolled_back_with_verdict_instead_of_rethrowing():
+    # ROLLBACKSITES1: a fault (readback mismatch, native error) restores the WirDoc and answers
+    # HARNESS_WIRING_APPLY_ROLLED_BACK with the verdict; the raw apply error is never rethrown.
+    body = _apply_body()
+    catch = body[body.index("catch (Exception error)"):]
+    assert "if (error is ApiException) throw;" not in catch
+    assert '"HARNESS_WIRING_APPLY_FAILED"' not in body
+    clear = catch.index("IClientHelper.GetDocumentByPath(client, path)?.SetModified(false);")
+    close = catch.index("ClosePath(client, path);")
+    restore = catch.index("File.Copy(backup, path, true);")
+    hashed = catch.index('throw new IOException("restored hash mismatch")')
+    assert clear < close < restore < hashed < catch.index("reloaded &= priorDoc.ReloadRestored(client);")
+    reply = catch[catch.index('"HARNESS_WIRING_APPLY_ROLLED_BACK"'):]
+    reply = reply[:reply.index("});")]
+    for field in ("rollback_verified = rollbackVerified", "reloaded,", "phase,", "code = (error as ApiException)?.Code",
+                  "details = (error as ApiException)?.Details", "error_type =", "hresult =", "backup_cleanup = backupCleanup",
+                  "backup_path ="):
+        assert field in reply, field
+    # Success keeps its backup; only the rolled-back path runs the cleanup.
+    success = body[body.index('status = "applied"'):body.index("catch (Exception error)")]
+    assert "backup," in success and "RollbackBackupCleanup" not in success
+
+
 def test_apply_refuses_a_wiring_diagram_outside_a_harness_project_before_any_write():
     # HARNESS-WIRE-ENDPOINTS-NULL: Altium's harness engine models a WirDoc only in a .PrjHar or as a free
     # document; in a .PrjPcb its wire ends stay unconnected, so the apply refuses before it touches the file.

@@ -37,6 +37,8 @@ SITES = [
     ("SchematicUnionActions.cs", "SCH_UNION_APPLY_ROLLED_BACK", "verified", "backup"),
     ("SnippetActions.cs", "SNIPPET_PLACE_ROLLED_BACK", "verified", "backup"),
     ("ReusableBlockActions.cs", "SCHEMATIC_BLOCK_APPLY_ROLLED_BACK", "verified", "backup"),
+    # ROLLBACKSITES1: harness wiring now rolls back like the links model
+    ("HarnessWiringActions.cs", "HARNESS_WIRING_APPLY_ROLLED_BACK", "rollbackVerified", "backup"),
 ]
 
 
