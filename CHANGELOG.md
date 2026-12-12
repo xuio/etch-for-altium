@@ -191,6 +191,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Windows install: an install no longer walks the whole data root (`C:\Etch`) when its ACL is already right
+  (INSTSCAN1). `Protect-EtchTree` listed every entry below it on each run (`instances\` > 849k entries: 35 min and
+  9.6 GB per install, the instance down meanwhile); the data root is now walked only while its root ACL must be
+  repaired (then recursive icacls follow). The admin root is still checked on every run. ACEs are unchanged; the
+  dry-run plan reports `tree_scan`.
 - `pcb.query`, `pcb.rules.apply`, `design.pcb.apply` and `pcb.mcad.apply` now recover once from a stale PCB board
   (E_UNEXPECTED 0x8000FFFF at the expression manager's first call, step `validate` or `expression_probe`): when the
   board document is not modified and a loaded project owns it, etch closes and reopens that project, re-acquires the
@@ -200,6 +205,9 @@ which always share one version number.
 - `view_restored` now reports whether the focus is back on the view that was current at job start (true also when
   the queried document was that view); it is null only when no view was current. Native-failure refusals add
   `view_now` and `modified` to their context.
+- `etch copper check`: an own-net track or arc in an isolated pour island no longer joins the rest of the net when
+  the context names no plane layers (it also joined the net-wide plane node), so the island now shows as
+  `UnRoutedNet` as in Altium (CALIB15 TWO/BR: native 2 / 1 rows, offline was 0 / 0; POURISLAND1).
 - `etch copper check`: a pour joins per copper island and per layer (POURJOIN1B): separate islands of one pour and
   the same net's pours on other layers no longer join each other except through a via/TH pad reaching both, abutting
   region pieces count as one island, and an own-net track/arc lying in a poured island joins it (it was an island).
