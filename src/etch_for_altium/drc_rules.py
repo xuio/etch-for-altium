@@ -22,7 +22,8 @@ NM_PER_MM = 1_000_000
 CHECKED_KINDS = {"Clearance": "Clearance", "HoleToHoleClearance": "HoleToHoleClearance",
                  "MinimumSolderMaskSliver": "MinimumSolderMaskSliver", "ViasUnderSMD": "ViasUnderSMD",
                  "UnRoutedNet": "UnRoutedNet", "Width": "Width", "ShortCircuit": "ShortCircuit",
-                 "NetAntennae": "NetAntennae", "BoardOutlineClearance": "BoardOutlineClearance"}
+                 "NetAntennae": "NetAntennae", "BoardOutlineClearance": "BoardOutlineClearance",
+                 "HoleSize": "HoleSize"}  # HOLESIZE1B: unary, per pad/via hole (copper_check._hole_sizes)
 # ANTVIA1 (VIAROWS1): NetAntennae judges vias offline (no own-net track/arc end inside); track antennae native only.
 # DanglingVia (fewer than two layers) stays etch-only and advisory.
 #: kinds that give the check a per-object value, not rows of their own (OFFCHK1B M2: the board's mask expansion)
