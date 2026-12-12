@@ -317,6 +317,8 @@ internal static class McadActions
             {
                 status = "applied",
                 path,
+                recovered = focus?.Recovered ?? false,
+                recovery = focus?.Recovery?.Kind,
                 backup,
                 input_sha256 = input,
                 output_sha256 = Sha256(path),

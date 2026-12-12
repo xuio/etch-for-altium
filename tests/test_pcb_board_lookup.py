@@ -33,7 +33,7 @@ def test_pcb_query_names_every_step_and_restores_the_view() -> None:
     steps = ["open", "focus", "board_lookup", "expression_manager", "enumerate", "validate", "evaluate", "iterate", "records", "restore_view", "seal"]
     positions = [pcb.index(f'step = "{step}"') if step != "open" else pcb.index('var step = "open"') for step in steps]
     assert positions == sorted(positions)
-    assert 'throw PcbBoardLookup.NativeFailed("pcb.query", step, path, error, Context())' in pcb
+    assert 'throw PcbBoardLookup.Fault("pcb.query", step, path, error, Context(), recoverable)' in pcb
     assert "finally { RestoreView(); }" in pcb
     assert "view_restored = viewRestored" in pcb
 
@@ -64,7 +64,7 @@ def test_scope_focus_probes_before_returning_a_board() -> None:
     assert positions == sorted(positions)
     for step in ("focus", "board_lookup", "expression_manager", "expression_probe"):
         assert f'step = "{step}"' in begin
-    assert "throw NativeFailed(action, step, path, error" in begin
+    assert "throw Fault(action, step, path, error" in begin
     # A refusal hands the focus back; a success hands it back on Dispose.
     assert "if (restore)" in begin and "Restore(client, viewBefore, path)" in begin
     assert "RestoreCurrentView(client, viewBefore)" in lookup

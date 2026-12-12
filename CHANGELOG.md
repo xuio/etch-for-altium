@@ -157,6 +157,15 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `pcb.query`, `pcb.rules.apply`, `design.pcb.apply` and `pcb.mcad.apply` now recover once from a stale PCB board
+  (E_UNEXPECTED 0x8000FFFF at the expression manager's first call, step `validate` or `expression_probe`): when the
+  board document is not modified and a loaded project owns it, etch closes and reopens that project, re-acquires the
+  board and retries the step once. The reply carries `recovered: true` and `recovery: "project_reopen"`. A modified
+  document is never reopened (the refusal names `recovery_skipped`); a failed reopen or retry returns the original
+  refusal plus `recovery_failed`.
+- `view_restored` now reports whether the focus is back on the view that was current at job start (true also when
+  the queried document was that view); it is null only when no view was current. Native-failure refusals add
+  `view_now` and `modified` to their context.
 - `schematic.component_links.apply` no longer rolls back a non-canonical `library_path` / `footprint_library_path`
   (forward slashes, `..`): plan, apply and the post-save readback compare the same normalised path. Plan refuses a
   path whose file is not a library kind Altium accepts for the field (`LINK_LIBRARY_KIND_INVALID`; symbols: SchLib,
