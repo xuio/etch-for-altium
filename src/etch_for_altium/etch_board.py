@@ -519,8 +519,10 @@ def _removable(old_rules: dict[str, dict], new_rules: dict[str, dict], warnings:
         raise ValueError("remove_rules names the last rule of a kind Altium re-creates on save/reopen, so it cannot "
                          f"be removed: {'; '.join(refused)}. Edit it under rules instead, or declare another rule of "
                          "that kind")
+    # AUTH1FIX3 N5: "last" = every other rule of its kind is NAMED under remove_rules; a sibling removed only because
+    # the file left it out would be kept instead if this one were named, so the remove_rules advice applies there
     last = {name for name in kept if kind_of[name] not in wanted_kinds
-            and all(other in remove for other in old_rules if other != name and kind_of[other] == kind_of[name])}
+            and all(other in named for other in old_rules if other != name and kind_of[other] == kind_of[name])}
     parts = []
     if kept - last:
         parts.append("Altium's default rules left out of the file are kept (name one under remove_rules to remove "

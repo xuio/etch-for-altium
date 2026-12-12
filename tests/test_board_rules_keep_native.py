@@ -133,6 +133,17 @@ def test_auth1fix_s4_named_rule_is_honoured_when_another_of_its_kind_stays():
     assert warning.endswith("remove_rules cannot remove it): MyWidth") and "name one under" not in warning
 
 
+def test_auth1fix3_n5_unnamed_sibling_keeps_the_remove_rules_advice():
+    """AUTH1FIX3 N5: Width and MyWidth, neither named: Width is kept, and naming it under remove_rules would work
+    (MyWidth would be kept instead), so the warning gives that advice, not "cannot remove it"."""
+    current = {**CURRENT, "rules": [_rule("Width", "width"), _rule("MyWidth", "width")]}
+    changes = etch_board.plan(current, {"schema": etch_board.SCHEMA, "rules": []})
+    assert changes["rules"]["remove"] == ["MyWidth"]
+    [warning] = [line for line in changes["warnings"] if line.startswith("BOARD_RULE_KEPT_NATIVE")]
+    assert "name one under remove_rules" in warning and warning.endswith(": Width")
+    assert "cannot remove" not in warning
+
+
 def test_auth1fix_s4_warning_splits_removable_defaults_from_last_rules():
     """AUTH1FIX S4: the remove_rules advice is given only for rules remove_rules can remove."""
     desired = {"schema": etch_board.SCHEMA, "rules": [_rule("GndWidth", "width")]}
