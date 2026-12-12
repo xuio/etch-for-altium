@@ -502,9 +502,9 @@
       "id": "doc-lifecycle-census-walks-every-server-module",
       "kind": "require",
       "files": [
-        "src/Etch.Plugin/DocumentLifecycle.cs"
+        "src/Etch.Plugin/WorkspaceActions.cs"
       ],
-      "scope": "NativeDocuments",
+      "scope": "All",
       "patterns": [
         "\\.GetCount\\(\\)",
         "\\.GetServerModule\\(",
@@ -513,6 +513,19 @@
       ],
       "reason": "The job document census must enumerate every IClient server module and every document each module holds; a census of one editor kind or of the workspace project misses documents a native job opened in another server, so they are never closed and escape unexpected-document detection.",
       "source": "8e4a7679b altium: add native document lifecycle governance"
+    },
+    {
+      "id": "doc-lifecycle-census-uses-shared-server-module-walk",
+      "kind": "require",
+      "files": [
+        "src/Etch.Plugin/DocumentLifecycle.cs"
+      ],
+      "scope": "NativeDocuments",
+      "patterns": [
+        "ServerModuleDocuments\\(client\\)"
+      ],
+      "reason": "The lifecycle census reads the shared ServerModuleDocumentWalk (via ServerModuleDocuments) so the probe and the rollback check walk the same server-module document list.",
+      "source": "DIRTYFIX2B fix: share the server-module document walk with Etch.Worker"
     },
     {
       "id": "doc-lifecycle-never-closes-modified-documents",
