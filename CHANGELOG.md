@@ -5,7 +5,13 @@ which always share one version number.
 
 ## Unreleased
 
+- Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
+
 ### Added
+- `etch status` and `etch selftest` report `loaded_build`: the build stamp of the worker the host actually
+  loaded (from `/v1/health` `worker.build`), or `null` with a reason, plus `worker_generation` and the rule
+  behind it (worker loads per Altium process; an Altium restart starts again at 1). Every CLI error envelope
+  carries `error.http_status` (the host reply's HTTP status, also on failed job records; `null` without one).
 - `etch copper check` `UnRoutedNet` rows follow the ratsnest: one row per minimum-spanning-tree line between a net's
   subnets (nearest pad/via centre or track end, deterministic ties), naming the object on each side and `mst_mm`,
   instead of every isolated group pointing at the main group's first object; the `join` hint follows the line.

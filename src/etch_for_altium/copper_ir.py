@@ -180,7 +180,9 @@ def _collinear_through(p: tuple[int, int], q: tuple[int, int], r: tuple[int, int
     return distance <= tolerance and (q[0] - p[0]) * (r[0] - q[0]) + (q[1] - p[1]) * (r[1] - q[1]) > 0
 
 
-def _merge_once(members: list[dict[str, Any]], grid: int) -> bool:
+def _merge_once(members: list[dict[str, Any]], grid: int, sources: list[list[int]] | None = None) -> bool:
+    """One merge of two touching pieces. ``sources`` (PULLTINY1), when given, runs parallel to ``members``: the native
+    segment indexes each member was built from; the merged member gets the union."""
     index: dict[tuple[str, tuple[int, int]], list[int]] = defaultdict(list)
     vias = {tuple(m["at_nm"]) for m in members if m["kind"] == "via"}
     for position, member in enumerate(members):
@@ -215,6 +217,9 @@ def _merge_once(members: list[dict[str, Any]], grid: int) -> bool:
                       "end_angle_udeg": FULL_TURN_UDEG if full else second["end_angle_udeg"]}
         keep = [m for i, m in enumerate(members) if i not in positions]
         members[:] = keep + [merged]
+        if sources is not None:
+            joined = sorted(sources[positions[0]] + sources[positions[1]])
+            sources[:] = [s for i, s in enumerate(sources) if i not in positions] + [joined]
         return True
     return False
 
@@ -302,7 +307,59 @@ def _unique(members: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def normalize(segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM) -> tuple[list[dict[str, Any]], int]:
+def _native_length(segment: dict[str, Any]) -> int:
+    if segment.get("kind") == "track":
+        return int(round(math.dist(segment["start_nm"], segment["end_nm"])))
+    if segment.get("kind") == "arc":
+        sweep = (segment["end_angle_udeg"] - segment["start_angle_udeg"]) % FULL_TURN_UDEG or FULL_TURN_UDEG
+        return int(round(segment["radius_nm"] * math.radians(sweep / 1_000_000)))
+    return 0
+
+
+def _offset(member: dict[str, Any], piece: dict[str, Any]) -> int:
+    """Largest distance (nm) of a folded piece's canonical end points from the member it was folded into: 0 for arcs
+    (same circle by construction), the perpendicular/end distance for tracks."""
+    if member["kind"] != "track":
+        return 0
+    (x1, y1), (x2, y2) = member["start_nm"], member["end_nm"]
+    dx, dy = x2 - x1, y2 - y1; length2 = dx * dx + dy * dy
+    worst = 0.0
+    for px, py in (piece["start_nm"], piece["end_nm"]):
+        t = 0.0 if length2 == 0 else max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / length2))
+        worst = max(worst, math.hypot(px - (x1 + t * dx), py - (y1 + t * dy)))
+    return int(math.ceil(worst))
+
+
+#: PULLTINY1: reasons a native piece is not its own member in the pull.
+FOLD_REASONS = {"track": "folded_collinear_track", "arc": "folded_contiguous_arc"}
+
+
+def _fold_rows(net: str, segments: list[dict[str, Any]], kept: list[int], canonical: list[dict[str, Any]],
+               members: list[dict[str, Any]], sources: list[list[int]], grid: int) -> list[dict[str, Any]]:
+    """One row per native piece that the pull folded into a longer member (PULLTINY1): its native position in the
+    net's route row, kind, layer, net, native length, raw geometry, the member id it is now part of and the largest
+    offset of its end points from that member. ``covered`` is false when that offset exceeds the grid (a chain of
+    near-collinear pieces drifted); ``joint_lost`` is true when it exceeds half the member's width, i.e. a piece end
+    lies outside the member's copper and a joint the piece made may be gone."""
+    rows = []
+    for member, source in zip(members, sources):
+        if len(source) < 2:
+            continue
+        into = member_id(address(net), member)
+        for position in source:
+            native = segments[kept[position]]; piece = canonical[position]
+            offset = _offset(member, piece)
+            geometry = ({k: native[k] for k in ("start_nm", "end_nm")} if native["kind"] == "track" else
+                        {k: native[k] for k in ("center_nm", "radius_nm", "start_angle_udeg", "end_angle_udeg")})
+            rows.append({"native_index": kept[position], "kind": native["kind"], "layer": native["layer"], "net": net,
+                         "length_nm": _native_length(native), "width_nm": native.get("width_nm"), **geometry,
+                         "reason": FOLD_REASONS[native["kind"]], "into": into, "offset_nm": offset,
+                         "covered": offset <= grid, "joint_lost": offset * 2 > member["width_nm"]})
+    return sorted(rows, key=lambda r: r["native_index"])
+
+
+def normalize(segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM,
+              folded: list[dict[str, Any]] | None = None, net: str = "") -> tuple[list[dict[str, Any]], int]:
     """Canonical members of one net plus the count of footprint-owned primitives left out.
 
     Rounds coordinates to ``grid_nm``, orders track endpoints, normalizes arc angles, merges collinear touching
@@ -311,15 +368,20 @@ def normalize(segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM
     collinear neighbour)."""
     if not isinstance(grid_nm, int) or grid_nm < 1:
         raise CopperInputError("GRID_INVALID", "grid_nm must be a positive integer")
-    members: list[dict[str, Any]] = []; owned = 0
-    for segment in segments:
+    segments = list(segments)
+    members: list[dict[str, Any]] = []; owned = 0; kept: list[int] = []
+    for position, segment in enumerate(segments):
         if (segment.get("altium") or {}).get("component_key"):
             owned += 1; continue
         canonical = _canonical(segment, grid_nm)
         if canonical is not None:
-            members.append(canonical)
-    while _merge_once(members, grid_nm):
+            members.append(canonical); kept.append(position)
+    pieces = [dict(m) for m in members]
+    sources: list[list[int]] | None = [[i] for i in range(len(members))] if folded is not None else None
+    while _merge_once(members, grid_nm, sources):
         pass
+    if folded is not None and sources is not None:
+        folded.extend(_fold_rows(net, segments, kept, pieces, members, sources, grid_nm))
     return sorted(members, key=_sort_key), owned
 
 
@@ -336,8 +398,9 @@ def summary(members: list[dict[str, Any]]) -> dict[str, Any]:
             "hash": qualified_hash(sorted(members, key=_sort_key))}
 
 
-def net_resource(net: str, segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM) -> dict[str, Any]:
-    members, owned = normalize(segments, grid_nm)
+def net_resource(net: str, segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM,
+                 folded: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    members, owned = normalize(segments, grid_nm, folded, net)
     resource = {"schema": SCHEMA, "version": VERSION, "address": address(net), "net": net, "grid_nm": grid_nm,
                 "members": members, "summary": summary(members)}
     if owned:
@@ -346,14 +409,15 @@ def net_resource(net: str, segments: Iterable[dict[str, Any]], grid_nm: int = DE
 
 
 def from_route_rows(rows: Iterable[dict[str, Any]], select: Iterable[str] | str | None = None,
-                    grid_nm: int = DEFAULT_GRID_NM) -> dict[str, Any]:
-    """Copper resources from ``[{"net": name, "segments": [...]}]`` rows (scoped pull or snapshot routes)."""
+                    grid_nm: int = DEFAULT_GRID_NM, folded: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Copper resources from ``[{"net": name, "segments": [...]}]`` rows (scoped pull or snapshot routes).
+    ``folded`` (PULLTINY1), when given, receives one row per native piece folded into a longer member."""
     names = parse_select(select)
     by_net: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         by_net[row.get("net") or row.get("net_name") or ""].extend(row.get("segments") or [])
     wanted, missing = (sorted(by_net), []) if names is None else resolve_nets(names, by_net)
-    resources = [net_resource(name, by_net[name], grid_nm) for name in wanted]
+    resources = [net_resource(name, by_net[name], grid_nm, folded) for name in wanted]
     return {"scope": SCOPE, "resources": resources, "missing": [address(name) for name in missing]}
 
 
@@ -769,6 +833,24 @@ MISSING_HINT = ("the nets in missing have no copper on this board (or no such ne
                 "is planned by plan-copper as an add (all its copper new); check the net name if you expected copper")
 
 
+#: PULLTINY1: folded-piece rows listed inline in a pull reply; the count is never capped.
+FOLD_LIMIT = 200
+FOLD_HINT = ("folded_native lists native pieces (tiny or split tracks, split arcs) the pull merged into a longer member; "
+             "the board is unchanged and the member covers them within grid_nm; fold_warnings lists rows it does not cover "
+             "(COPPER_FOLD_OFFSET) or whose end lies outside the member's copper (COPPER_FOLD_JOINT_LOST): check those")
+
+
+def fold_report(folded: list[dict[str, Any]], limit: int = FOLD_LIMIT) -> dict[str, Any]:
+    """The pull reply's PULLTINY1 fields: ``folded_native_count``, ``folded_native`` (capped at ``limit``,
+    ``folded_native_truncated``) and ``fold_warnings`` (rows whose member no longer covers them, never capped)."""
+    if not folded:
+        return {"folded_native_count": 0}
+    warnings = [{"code": "COPPER_FOLD_JOINT_LOST" if row["joint_lost"] else "COPPER_FOLD_OFFSET", **row}
+                for row in folded if not row["covered"]]
+    return {"folded_native_count": len(folded), "folded_native": folded[:limit],
+            "folded_native_truncated": len(folded) > limit, "fold_warnings": warnings, "fold_hint": FOLD_HINT}
+
+
 def pull_reply(value: dict[str, Any], select: list[str] | None, members: bool = False,
                grid_nm: int = DEFAULT_GRID_NM, full: bool = False) -> dict[str, Any]:
     """Turn design.pcb.pull's raw ``copper_routes`` into normalized copper resources (summary only unless members).
@@ -779,7 +861,9 @@ def pull_reply(value: dict[str, Any], select: list[str] | None, members: bool = 
         raise CopperInputError("SCOPED_PULL_UNSUPPORTED", "the host plugin returned no copper rows; update the host plugin")
     value = dict(value)
     rows = value.pop("copper_routes"); missing = value.pop("copper_missing", []); value.pop("copper_scope", None)
-    copper = from_route_rows(rows, select, grid_nm)
+    folded: list[dict[str, Any]] = []
+    copper = from_route_rows(rows, select, grid_nm, folded)
+    copper.update(fold_report(folded))
     copper["missing"] = [address(name) for name in missing]
     components = value.pop("copper_components", None)
     if isinstance(components, list):  # MOVEPADS2: placements + pad nets for moved-part derivation in plan-copper
