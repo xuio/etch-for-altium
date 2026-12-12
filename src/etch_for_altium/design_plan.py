@@ -450,8 +450,8 @@ def converged_after_create(first_plan: dict[str, Any], second_plan: dict[str, An
     """Whether an apply's second plan (after save/reopen/re-export) proves convergence.
 
     Empty converges. Otherwise only when every operation is the ADOPT_NOT_STORABLE adopt (single change
-    /ownership observe->managed) of a resource the first plan created: that family has no native field for the
-    ownership key, so its re-export is always observe. Any other change, operation, blocker or address fails.
+    /ownership observe->managed) of a resource the first plan created or updated (CONVOWN1): that family has no
+    native field for the ownership key, so its re-export is always observe. Any other change, operation, blocker or address fails.
     H256: a route update (with route_delta) of an address the first plan updated also converges when its members are
     the same copper within DRAG_TOLERANCE_NM: collinear re-splits merged, one-to-one drag or the n:m union form
     (_route_delta_deviation). The second plan is built without the approval ledger (it binds the pre-mutation root),
@@ -462,8 +462,9 @@ def converged_after_create(first_plan: dict[str, Any], second_plan: dict[str, An
     blockers = second_plan.get("blockers") or []
     if not operations:
         return not blockers
+    # CONVOWN1: an update writes ownership managed like a create, so its non-storable re-export is observe too.
     created = {op.get("address") for op in first_plan.get("operations") or []
-               if isinstance(op, dict) and op.get("action") == "create"}
+               if isinstance(op, dict) and op.get("action") in ("create", "update")}
     routed = {op.get("address") for op in first_plan.get("operations") or []
               if isinstance(op, dict) and op.get("action") == "update" and isinstance(op.get("route_delta"), dict)}
     pending: set[str] = set()

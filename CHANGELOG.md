@@ -112,6 +112,10 @@ which always share one version number.
   ends) no longer fails with `DESIGN_CONVERGENCE_FAILED`. The second plan is built without the approval ledger, so
   that route update carries its own "exact approval tuple is absent" blocker. Convergence now accepts exactly that
   blocker (the operation's own clone); any other blocker still fails. Same rule in both twins.
+- `design.pcb.apply`: an update of a resource whose family cannot store ownership (for example the document
+  origin with ownership `managed`) no longer rolls back with `DESIGN_CONVERGENCE_FAILED`. Its re-export reads
+  `observe`, so the second plan holds only the `ADOPT_NOT_STORABLE` ownership adopt. Convergence now accepts that
+  adopt for updated resources as it did for created ones; any other difference still fails. Same rule in both twins.
 - `etch board place` reads the board outline from the collection a pull writes it to (`board-geometrys`); it read
   `resources`, so on a real pull the off-board check never ran and a move 1 m off the board was applied. Without a
   readable outline the reply now carries the warning `BOARD_OUTLINE_UNAVAILABLE` (off-board check skipped).

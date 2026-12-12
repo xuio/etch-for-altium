@@ -276,7 +276,8 @@ public static class DesignPlanCore
     /// <summary>
     /// Whether an apply's second plan (after save/reopen/re-export) proves convergence. Empty converges. Otherwise only
     /// when every operation is the ADOPT_NOT_STORABLE adopt (single change /ownership observe->managed) of a resource the
-    /// first plan created: that family has no native field for the ownership key, so its re-export is always observe.
+    /// first plan created or updated (CONVOWN1): that family has no native field for the ownership key, so its re-export
+    /// is always observe.
     /// H256: a route update (with route_delta) of an address the first plan updated also converges when its members are
     /// the same copper within DesignChurnCore.DragToleranceNm (RouteDeltaDeviation). The second plan is built without
     /// the approval ledger (it binds the pre-mutation root), so such a route update may carry exactly its own
@@ -290,7 +291,8 @@ public static class DesignPlanCore
         if (operations.Count == 0)
             return blockers.Count == 0;
         var created = (firstPlan["operations"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
-            .Where(op => StringOf(op["action"]) == "create").Select(op => StringOf(op["address"]))
+            // CONVOWN1: an update writes ownership managed like a create, so its non-storable re-export is observe too.
+            .Where(op => StringOf(op["action"]) is "create" or "update").Select(op => StringOf(op["address"]))
             .OfType<string>().ToHashSet(StringComparer.Ordinal);
         var routed = (firstPlan["operations"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
             .Where(op => StringOf(op["action"]) == "update" && op["route_delta"] is JsonObject).Select(op => StringOf(op["address"]))

@@ -196,3 +196,32 @@ def test_the_approval_absent_exemption_is_exact(converged):
     assert converged(ROUTED_FIRST, _plan([drift, text], [_blocked(text, APPROVAL_ABSENT)])) is False
     op, _ = _adopt(V1)
     assert converged(ROUTED_FIRST, _plan([drift, op], [_blocked(drift, APPROVAL_ABSENT)])) is False  # adopt unblocked
+
+
+# CONVOWN1 (ATNMLIVE1 570ee185): an UPDATE of a family that cannot store ownership (document origin, spec managed)
+# re-exports as observe, so the second plan's only residue is the ADOPT_NOT_STORABLE adopt; that converges as for a create.
+DOC = "pcb/document/main"
+DOC_NOT_STORABLE = NOT_STORABLE.replace("resource_type=via-profile", "resource_type=document")
+DOC_FIRST = _plan([_op(DOC, "update", [{"path": "/spec/coordinate_origin_nm", "before": [0, 0],
+                                        "after": [25400000, 12700000]}])], [])
+
+
+def test_an_update_whose_only_residue_is_the_not_storable_ownership_adopt_converges(converged):
+    assert converged(DOC_FIRST, _second(_adopt(DOC, reason=DOC_NOT_STORABLE))) is True
+    first = _plan([*DOC_FIRST["operations"], *FIRST["operations"][:1]], [])
+    assert converged(first, _second(_adopt(DOC, reason=DOC_NOT_STORABLE), _adopt(V1))) is True
+
+
+def test_the_updated_ownership_exemption_is_exact(converged):
+    origin = {"path": "/spec/coordinate_origin_nm", "before": [0, 0], "after": [25400000, 12700000]}
+    assert converged(DOC_FIRST, _second(_adopt(DOC, [origin], reason=DOC_NOT_STORABLE))) is False
+    op, _ = _adopt(DOC, reason=DOC_NOT_STORABLE)
+    assert converged(DOC_FIRST, _plan([op], [])) is False
+    assert converged(DOC_FIRST, _second(_adopt(DOC, reason="exact approval tuple is absent"))) is False
+    assert converged(DOC_FIRST, _second(_adopt(DOC, reason=DOC_NOT_STORABLE), _adopt(DOC, reason=DOC_NOT_STORABLE))) is False
+    adopted_first = _plan([_op(DOC, "adopt", [OWNERSHIP])], [])
+    assert converged(adopted_first, _second(_adopt(DOC, reason=DOC_NOT_STORABLE))) is False
+    coded = _blocked(op, DOC_NOT_STORABLE)
+    coded["code"] = "X"
+    assert converged(DOC_FIRST, _plan([op], [coded])) is False
+    assert converged(DOC_FIRST, _plan([_op(DOC, "update", [origin])], [])) is False

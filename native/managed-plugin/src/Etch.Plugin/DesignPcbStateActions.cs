@@ -413,7 +413,7 @@ internal static class DesignPcbStateActions
             var afterIndex = Index(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
             var stateAfter = ProjectStateCore.AfterApply(input.State, freshPlan, afterIndex, Index(DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot)), observedIndex);
             var (secondPlan, _) = Build(input with { State = stateAfter, ImportState = false }, useApprovalLedger: false);
-            // A created resource of a family that cannot store ownership (ADOPT_NOT_STORABLE) re-exports as observe;
+            // A created or updated (CONVOWN1) resource of a family that cannot store ownership (ADOPT_NOT_STORABLE) re-exports as observe;
             // that ownership-only adopt converges, any other operation or blocker fails (F06-PVLIB-FIX1 ruling).
             if (!Etch.ProviderData.DesignPlanCore.ConvergedAfterCreate(freshPlan, secondPlan))
                 throw new ApiException(422, "DESIGN_CONVERGENCE_FAILED", "Save/reopen/re-export did not produce an empty second plan.",
