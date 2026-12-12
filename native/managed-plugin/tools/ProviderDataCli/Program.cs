@@ -98,6 +98,21 @@ static int Run(string[] args)
                     results.Add((JsonNode?)SchematicUnionPlanCore.Run(item!.AsObject()));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "analyze-net-geometry":
+            {
+                // AnalyzeNetGeometryCore.Match (REANALYZE1) over {before, after}: rows {kind, group, state}.
+                using var spec = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "input")));
+                static AnalyzeNetGeometryCore.Row[] Rows(System.Text.Json.JsonElement list) => [.. list.EnumerateArray().Select(row => new AnalyzeNetGeometryCore.Row(
+                    row.GetProperty("kind").GetString()!, row.GetProperty("group").GetString()!, [.. row.GetProperty("state").EnumerateArray().Select(v => v.GetDouble())]))];
+                var plan = AnalyzeNetGeometryCore.Match(Rows(spec.RootElement.GetProperty("before")), Rows(spec.RootElement.GetProperty("after")));
+                Console.WriteLine(new JsonObject
+                {
+                    ["restore"] = new JsonArray([.. plan.Restore.Select(p => (JsonNode?)new JsonArray(p.After, p.Before))]),
+                    ["remove"] = new JsonArray([.. plan.Remove.Select(v => (JsonNode?)v)]),
+                    ["recreate"] = new JsonArray([.. plan.Recreate.Select(v => (JsonNode?)v)]),
+                    ["unchanged"] = plan.Unchanged
+                }.ToJsonString()); return 0;
+            }
             case "copper-nets-hash":
             {
                 // CopperNetsHash (COPPER-PLANHASH1) over a JSON array of {nets, nets_hash}: {nets_hash, code} each.

@@ -284,6 +284,7 @@ internal static class DesignPcbStateActions
         var setters = 0;
         var polygonRepourCount = 0;
         string[] reanalyzedNets = [];
+        var reanalyzeGeometry = new List<JsonObject>();
         var movedComponentKeys = new HashSet<string>(StringComparer.Ordinal);
         // CHURN-1: the moved components' pads at their old and new positions (pad-net churn classification).
         var movedPads = new List<DesignChurnCore.PadArea>();
@@ -363,7 +364,7 @@ internal static class DesignPcbStateActions
             // Analysing the moved components' nets before the save writes the current connection lines.
             if (movedComponentKeys.Count != 0)
                 using (Prof.Span("design_pcb.reanalyze_nets"))
-                    reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys);
+                    reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys, reanalyzeGeometry);
             var profSave = Prof.Span("design_pcb.save_reopen");
             document.SetModified(true);
             PcbPreSave.Clear(document);
@@ -445,6 +446,7 @@ internal static class DesignPcbStateActions
                 ["rollback_exercised"] = false,
                 ["native_polygon_repour_count"] = polygonRepourCount,
                 ["reanalyzed_nets"] = new JsonArray(reanalyzedNets.Select(value => (JsonNode?)value).ToArray()),
+                ["reanalyze_geometry"] = new JsonArray(reanalyzeGeometry.Select(value => (JsonNode?)value.DeepClone()).ToArray()),
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
             if (attribution is not null)
@@ -474,6 +476,7 @@ internal static class DesignPcbStateActions
                 receipt_path = receiptPath,
                 native_polygon_repour_count = polygonRepourCount,
                 reanalyzed_nets = reanalyzedNets,
+                reanalyze_geometry = new JsonArray(reanalyzeGeometry.Select(value => (JsonNode?)value.DeepClone()).ToArray()),
                 journal_path = journalPath,
                 backup_path = backup,
                 authority = "single serial PCBServer transaction, safe-save close/reopen, forced native re-export, empty second plan and exact unrelated-resource retention"
@@ -1209,8 +1212,8 @@ internal static class DesignPcbStateActions
         }
     }
 
-    internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, HashSet<string> componentKeys)
-        => PcbConnectionLines.ReanalyzeNetsOf(board, owner => componentKeys.Contains(PcbMirrorActions.ComponentKey(owner)));
+    internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, HashSet<string> componentKeys, List<JsonObject>? geometry = null)
+        => PcbConnectionLines.ReanalyzeNetsOf(board, owner => componentKeys.Contains(PcbMirrorActions.ComponentKey(owner)), geometry);
 
     private static void DeleteRooms(PCB.IPCB_Board board, string[] addresses, Dictionary<string, JsonObject> observed, Action setter)
     {

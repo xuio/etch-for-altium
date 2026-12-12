@@ -123,7 +123,7 @@ def test_apply_analyses_moved_components_nets_before_the_save():
     apply = (NATIVE / "Etch.Plugin/DesignPcbStateActions.cs").read_text(encoding="utf-8")
     moved = apply.index("movedComponentKeys = ApplyComponents(")
     post = apply.index("finally { server.PostProcess(); }", moved)
-    analyse = apply.index("reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys);", post)
+    analyse = apply.index("reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys, reanalyzeGeometry);", post)
     save = apply.index("document.DoSafeFileSave(\"\");", analyse)
     assert moved < post < analyse < save
     assert "if (movedComponentKeys.Count != 0)" in apply[post:analyse]

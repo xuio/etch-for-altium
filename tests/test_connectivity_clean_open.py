@@ -40,7 +40,7 @@ def test_apply_analyses_every_net_with_a_connection_object_before_the_save():
     shared = (PLUGIN / "PcbConnectionLines.cs").read_text(encoding="utf-8")
     validate = _section(shared, "internal static string[] ValidateNetsForSave(", "/// <summary>ReanalyzeNetsOf for the components")
     assert validate.index("board.ConnectivelyValidateNets();") < validate.index(
-        "return ReanalyzeNetsNamed(board, touchedNets.Concat(NetsWithConnectionLines(board)));")
+        "return ReanalyzeNetsNamed(board, touchedNets.Concat(NetsWithConnectionLines(board)), geometry);")
     helper = _section(shared, "internal static string[] NetsWithConnectionLines(", "/// <summary>ReanalyzeNetsOf for the components")
     assert 'AltiumEnum.Value<PCB.TObjectId>("eConnectionObject")' in helper
     assert "RoomActions.NetName(primitive)" in helper and "PcbRuleActions.Objects(board)" in helper

@@ -99,6 +99,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Writes that re-analyse nets before their save (`design.pcb.apply` with moved components, room and library updates,
+  connectivity, primitive, topology and convert writes) no longer change copper they do not own. Altium's
+  `AnalyzeNet` re-fits track/arc joints across the whole net and splits tracks at T-junctions; the tracks, arcs and
+  vias of the analysed nets are now read before it and restored exactly after. `design.pcb.apply` reports the
+  restore in `reanalyze_geometry`.
 - `copper check` plane connections with `--rules`: each via/through-hole pad of a plane net takes its `PlaneConnect`
   rule (`InRegion` at its centre); `NoConnect` no longer joins the plane, relief values are reported in
   `coverage.plane_connect` (not judged). `PlaneConnect` is no longer listed as a native-only pour kind.
