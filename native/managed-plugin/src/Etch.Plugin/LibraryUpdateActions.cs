@@ -51,6 +51,7 @@ internal static class LibraryUpdateActions
         var (path, library) = SchPaths(parameters);
         var expected = Required(parameters, "expected_sha256");
         RequireHash(path, expected);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to update an already-modified SchDoc.", new { path });
@@ -129,6 +130,7 @@ internal static class LibraryUpdateActions
                 File.Copy(backup, path, true);
                 if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Parts update failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
             throw new ApiException(422, "PARTS_UPDATE_ROLLED_BACK", "Parts update failed; the original SchDoc was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
@@ -557,6 +559,7 @@ internal static class LibraryUpdateActions
         var expected = Required(parameters, "expected_sha256");
         RequireHash(path, expected);
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to update an already-modified PcbDoc.", new { path });
@@ -676,6 +679,7 @@ internal static class LibraryUpdateActions
                 File.Copy(backup, path, true);
                 if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Footprint update failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
             throw new ApiException(422, "FOOTPRINTS_UPDATE_ROLLED_BACK", "Footprint update failed; the original PcbDoc was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });

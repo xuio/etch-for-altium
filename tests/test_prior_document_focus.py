@@ -107,13 +107,8 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'DbLibCreateActions.Create': 1,
     'DraftsmanDrawingActions.Apply': 1,
     'ForegroundLease.CloseDocument': 1,
-    'LibraryModelActions.ApplyRaw': 1,
-    'LibraryMutationActions.Apply': 1,
-    'LibraryMutationActions.Initialize': 1,
     'LibraryStateActions.ConvergeCoreFrozen': 2,
     'LibraryTransferActions.Apply': 1,
-    'LibraryUpdateActions.PcbApply': 1,
-    'LibraryUpdateActions.SchematicApply': 1,
     'MultiBoardActions.Apply': 1,
     'MultiBoardAssemblyActions.Apply': 2,
     'MultiBoardAssemblyActions.InitializeCore': 1,
@@ -129,7 +124,6 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'ProjectScaffoldActions.Apply': 1,
     'ReusableBlockHierarchy.SheetFromSymbolCore': 1,
     'ReusableBlockHierarchy.SyncCore': 2,
-    'SchLibMutationActions.Apply': 1,
     'SchematicDocumentActions.PortCrossRefsApply': 1,
     'SchematicDocumentActions.SheetsApply': 1,
     'SheetDrawingBookActions.Apply': 1,
@@ -224,3 +218,24 @@ def test_harness_wiring_rollback_reopens_its_own_kind():
     body = _body((PLUGIN / "HarnessWiringActions.cs").read_text(encoding="utf-8"), "internal static object Apply(")
     assert 'PriorDocumentState.Capture(client, path, "HarnessWiringDiagram")' in body
     assert 'OpenDocument(client, "HarnessWiringDiagram", path)' in body  # the kind the action itself opens
+
+
+FIXED3 = [  # CLOSEAUDIT3: library + single-document rollbacks (file, method, path variable, error catch, rollback catch)
+    ("SchLibMutationActions.cs", "internal static object Apply(", "request.Path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("LibraryModelActions.cs", "private static object ApplyRaw(", "path", "catch (Exception applyError)", "catch (Exception error) { rollback = error; }"),
+    ("LibraryMutationActions.cs", "internal static object Initialize(", "path", "catch (Exception initializeError)", "catch (Exception error) { rollbackError = error; }"),
+    ("LibraryMutationActions.cs", "internal static object Apply(", "request.Path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("LibraryUpdateActions.cs", "internal static object SchematicApply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("LibraryUpdateActions.cs", "internal static object PcbApply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+]
+
+
+def test_closeaudit3_single_document_rollbacks_capture_before_the_lookup_and_settle_after_restore():
+    for name, signature, path, error_catch, rollback_catch in FIXED3:
+        body = _body((PLUGIN / name).read_text(encoding="utf-8"), signature)
+        capture = body.index(f"PriorDocumentState.Capture(client, {path}")
+        assert capture < body.index(f"GetDocumentByPath(client, {path})"), (name, signature)
+        assert capture < body.index("\n        try\n"), (name, signature)
+        rollback = body[body.rindex(error_catch):]
+        assert rollback.index(f"File.Copy(backup, {path}, true)") < rollback.index("priorDoc.Settle(client)") < rollback.index(rollback_catch), (name, signature)
+        assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), (name, signature)

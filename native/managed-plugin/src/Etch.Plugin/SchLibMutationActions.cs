@@ -46,6 +46,7 @@ internal static class SchLibMutationActions
             });
         if (request.Operations.Any(operation => operation.Action == "delete") && !request.AllowDelete)
             throw new ApiException(409, "DELETE_NOT_CONFIRMED", "Delete operations require allow_delete=true.");
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, request.Path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexistingDocument = IClientHelper.GetDocumentByPath(client, request.Path);
         if (preexistingDocument is not null && preexistingDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified SchLib.", new
@@ -152,6 +153,7 @@ internal static class SchLibMutationActions
                 var restored = HashFile(request.Path);
                 if (!restored.Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "SchLib apply failed and rollback could not be verified.", new { backup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
             throw new ApiException(422, "SCHLIB_APPLY_ROLLED_BACK", "SchLib apply failed; the original file was restored.", new
