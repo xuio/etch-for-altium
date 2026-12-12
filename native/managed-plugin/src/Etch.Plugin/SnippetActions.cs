@@ -238,7 +238,8 @@ internal static class SnippetActions
                 verified = priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Snippet place failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup, copies_added = added.Count }); }
-            throw new ApiException(422, "SNIPPET_PLACE_ROLLED_BACK", "Snippet place failed; the original document was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup, copies_removed = unplaced, rollback_verified = verified, reloaded, rollback_diag = priorDoc.RollbackDiag(client) });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(verified, backup);   // LINKSBAK2 (CLOSEAUDIT6D pattern)
+            throw new ApiException(422, "SNIPPET_PLACE_ROLLED_BACK", "Snippet place failed; the original document was restored.", new { backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup), phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup, copies_removed = unplaced, rollback_verified = verified, reloaded, rollback_diag = priorDoc.RollbackDiag(client) });
         }
         finally
         {

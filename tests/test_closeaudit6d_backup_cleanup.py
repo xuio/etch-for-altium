@@ -31,6 +31,12 @@ SITES = [
     ("PcbBoardConstraintMigration.cs", "CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK", "restored.Verified", "backup"),
     ("PcbConstraintRuleWrite.cs", "CONSTRAINT_WRITE_ROLLED_BACK", "restored.Verified", "backup"),
     ("SchLibMutationActions.cs", "SCHLIB_APPLY_ROLLED_BACK", "rollbackVerified", "backup"),
+    # LINKSBAK2: schematic component links + the SCH single-backup sites with the same omission
+    ("SchematicComponentLinkActions.cs", "SCHEMATIC_COMPONENT_LINK_APPLY_ROLLED_BACK", "rollbackVerified", "backup"),
+    ("SchematicActions.cs", "SCHEMATIC_APPLY_ROLLED_BACK", "verified", "backup"),
+    ("SchematicUnionActions.cs", "SCH_UNION_APPLY_ROLLED_BACK", "verified", "backup"),
+    ("SnippetActions.cs", "SNIPPET_PLACE_ROLLED_BACK", "verified", "backup"),
+    ("ReusableBlockActions.cs", "SCHEMATIC_BLOCK_APPLY_ROLLED_BACK", "verified", "backup"),
 ]
 
 

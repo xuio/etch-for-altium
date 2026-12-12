@@ -174,8 +174,9 @@ internal static partial class ReusableBlockActions
                 verified = priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "Reusable-block apply failed and rollback could not be verified.", new { backup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(verified, backup);   // LINKSBAK2 (CLOSEAUDIT6D pattern)
             throw new ApiException(422, "SCHEMATIC_BLOCK_APPLY_ROLLED_BACK", "Reusable-block apply failed; the original SchDoc was restored.", new
-            {
+            { backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                 backup,
                 error = applyError.Message,
                 code = (applyError as ApiException)?.Code,

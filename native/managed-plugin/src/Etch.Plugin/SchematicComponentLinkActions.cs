@@ -203,6 +203,8 @@ internal static class SchematicComponentLinkActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // LINKSBAK2: rollback_verified in the reply (CLOSEAUDIT5 pattern)
+            var rollbackVerified = true;
             try
             {
                 // Clear the flag first: closing a modified document raises Altium's save prompt.
@@ -211,12 +213,17 @@ internal static class SchematicComponentLinkActions
                 File.Copy(backup, path, true);
                 if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
+                reloaded &= priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Schematic component-link apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // LINKSBAK2 (CLOSEAUDIT6D pattern)
             throw new ApiException(422, "SCHEMATIC_COMPONENT_LINK_APPLY_ROLLED_BACK", "Component-link apply failed; the original SchDoc was restored.", new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
+                rollback_verified = rollbackVerified,
+                reloaded,
                 phase,
                 error = error.Message,
                 code = (error as ApiException)?.Code,

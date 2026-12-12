@@ -114,6 +114,9 @@ which always share one version number.
 - The same backup cleanup now covers rolled-back title-block, sheet, PcbDoc initialization, board-shape and ActiveBOM
   apply/create replies (each also reports `rollback_verified`), and a verified cleanup that leaves `.etch-backups`
   empty removes the folder; a folder that still holds other backups stays.
+- Rolled-back schematic component-link, schematic, union, snippet and reusable-block applies now also delete
+  their backup once the rollback is verified (`backup_cleanup`, `backup_path`); the component-link reply also
+  reports `rollback_verified` and `reloaded`.
 - `etch copper check`: pad-to-pad clearance between two components is judged by default (within one component it
   follows the Clearance rule's in-footprint flag); with plane layers in the context, a `--plane-net` via joins the
   plane only when its span covers a plane layer, else it can be a DanglingVia.
