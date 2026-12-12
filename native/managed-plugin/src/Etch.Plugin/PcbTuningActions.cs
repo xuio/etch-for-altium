@@ -371,7 +371,7 @@ internal static class PcbTuningActions
             var keepout = PcbKeepoutState.IsKeepout(value);
             var name = RoomActions.LayerName(board, value) ?? "";
             var onLayer = string.Equals(name, layer, StringComparison.OrdinalIgnoreCase) || family == "eViaObject"
-                || (family == "ePadObject" && string.Equals(name, "Multi-Layer", StringComparison.OrdinalIgnoreCase))
+                || (family == "ePadObject" && RoomActions.OnMultiLayer(value))
                 || (keepout && string.Equals(name, "Keep-Out Layer", StringComparison.OrdinalIgnoreCase));
             if (!onLayer)
                 continue;

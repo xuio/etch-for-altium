@@ -185,8 +185,8 @@ def _col(row: dict[str, Any], key: str, iu_nm: float | None, iu_key: str | None 
 
 def _rows(block: Any) -> list[dict[str, Any]]:
     if isinstance(block, dict) and "columns" in block:
-        return [dict(zip(block["columns"], row)) for row in block.get("rows", [])]
-    return list(block or [])
+        return [copper_ir.canonical_layers(dict(zip(block["columns"], row))) for row in block.get("rows", [])]
+    return [copper_ir.canonical_layers(dict(row)) if isinstance(row, dict) else row for row in block or []]
 
 
 #: top-level keys _context reads; a context with none of them is refused (never read as an empty context)

@@ -249,7 +249,7 @@ internal static partial class PcbRoutingPathActions
                 {
                     var pad = (PCB.IPCB_Pad)p;
                     double x = Nm(pad.GetState_XLocation()) - origin[0], y = Nm(pad.GetState_YLocation()) - origin[1];
-                    (padSpots.TryGetValue(net, out var list) ? list : padSpots[net] = []).Add(new(x, y, Math.Max(Nm(pad.GetState_TopXSize()), Nm(pad.GetState_TopYSize())) / 2.0, RoomActions.LayerName(board, p)));
+                    (padSpots.TryGetValue(net, out var list) ? list : padSpots[net] = []).Add(new(x, y, Math.Max(Nm(pad.GetState_TopXSize()), Nm(pad.GetState_TopYSize())) / 2.0, RoomActions.ContextLayerName(board, p)));
                     break;
                 }
                 case "eConnectionObject":

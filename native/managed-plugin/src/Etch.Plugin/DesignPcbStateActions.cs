@@ -1306,7 +1306,7 @@ internal static class DesignPcbStateActions
                 continue;
             var sizeX = Math.Max(Math.Max(pad.GetState_TopXSize(), pad.GetState_MidXSize()), pad.GetState_BotXSize());
             var sizeY = Math.Max(Math.Max(pad.GetState_TopYSize(), pad.GetState_MidYSize()), pad.GetState_BotYSize());
-            sink.Add(new DesignChurnCore.PadArea(key, net, RoomActions.LayerName(board, primitive) ?? "Multi-Layer",
+            sink.Add(new DesignChurnCore.PadArea(key, net, RoomActions.ContextLayerName(board, primitive) ?? "Multi-Layer",
                 NativeUnits.CoordToNanometers(pad.GetState_XLocation()), NativeUnits.CoordToNanometers(pad.GetState_YLocation()),
                 NativeUnits.CoordToNanometers(sizeX), NativeUnits.CoordToNanometers(sizeY), pad.GetState_Rotation()));
         }

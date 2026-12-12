@@ -1268,6 +1268,61 @@ def test_unrouted_mst_ties_are_deterministic(tmp_path):
     assert a == b and [r["objects"] for r in a] == [["M1", "X1"], ["M1", "Y1"]]
 
 
+def test_renamed_multilayer_pad_reads_as_through_hole(tmp_path):
+    """CTXHOLE1: a renamed board shows the Multi-Layer as "MultiLayer" (board S); the reader maps the alias on read, so
+    the drilled pad is through-hole (not SMD), joins the top and the bottom track (no UnRoutedNet) and keeps its hole
+    for the hole checks."""
+    from pathlib import Path
+    nets = {"A": [tr((0, 0), (3, 0)), tr((0, 0), (0, -3), layer=BOT)]}
+    pads = [_shape_pad("J1.1", "A", 0, 0, size=1.6, layer="MultiLayer", hole=0.8),
+            _shape_pad("J1.2", "A", 3, 0), _shape_pad("J1.3", "A", 0, -3, layer=BOT)]
+    cp, xp = write(tmp_path, nets, [])
+    _ctx_extra(xp, pads={"columns": SHAPE_COLS, "rows": pads})
+    assert copper_check.check_files([cp], [xp], top=50)["counts"] == {}
+    ctx = copper_check._context([json.loads(Path(xp).read_text())])
+    pad = ctx["pads"]["J1.1"]
+    assert pad["layer"] == "Multi-Layer" and not pad["smd"] and pad.get("drill")
+
+
+def test_layer_alias_maps_fixed_names_only():
+    """CTXHOLE1: only fixed-layer spellings map; renamed copper layers (L1..L4) keep the names the layers table uses."""
+    assert [copper_ir.canonical_layer(n) for n in ("MultiLayer", "Multi Layer", "multi-layer", "Multi-Layer")] == ["Multi-Layer"] * 4
+    assert [copper_ir.canonical_layer(n) for n in ("L1", "Top Layer", "Multi_Layer", None)] == ["L1", "Top Layer", "Multi_Layer", None]
+
+
+def test_routing_context_multilayer_decisions_use_the_layer_id():
+    """CTXHOLE1: PadHole and the context layer columns test the Multi-Layer by V6 id, never the board's display name."""
+    import re
+    from pathlib import Path
+    base = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    src = (base / "PcbRoutingPathActions.cs").read_text()
+    body = re.search(r"static object\?\[\] PadHole\(PadRow p\)\n    \{\n(.*?)\n    \}\n", src, re.S).group(1)
+    assert "RoomActions.OnMultiLayer(pad)" in body and '"Multi-Layer"' not in body
+    assert "RoomActions.LayerName(" not in src and "holeWarnings.Add(" in src
+    room = (base / "RoomActions.cs").read_text()
+    assert re.search(r'OnMultiLayer\(PCB\.IPCB_Primitive primitive\)\s*\{\s*try \{ return primitive\.Internal_GetState_Layer\(\) == '
+                     r'\(int\)AltiumEnum\.Value<PCB\.TV6_Layer>\("eV6_MultiLayer"\)', room)
+    assert 'OnMultiLayer(primitive) ? "Multi-Layer" : LayerName(board, primitive)' in room
+
+
+def test_other_readers_decide_multilayer_by_layer_id():
+    """CTXHOLE1B: tuning, topology, routing quality, DFM fix and churn pad capture no longer decide the Multi-Layer from
+    the board's display name (a renamed stack calls it e.g. "MultiLayer")."""
+    from pathlib import Path
+    base = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    tuning = (base / "PcbTuningActions.cs").read_text()
+    assert '(family == "ePadObject" && RoomActions.OnMultiLayer(value))' in tuning
+    assert '"ePadObject" && string.Equals(name, "Multi-Layer"' not in tuning
+    topology = (base / "PcbTopologyActions.cs").read_text()
+    assert "return RoomActions.OnMultiLayer(value) || string.Equals(layer, RoomActions.StackLayerName(" in topology
+    quality = (base / "PcbRoutingQualityActions.cs").read_text()
+    assert "/ 2.0, RoomActions.ContextLayerName(board, p)));" in quality
+    dfm = (base / "PcbDfmFixActions.cs").read_text()
+    assert dfm.count("Layers(RoomActions.ContextLayerName(board, p))") == 3 and "Layers(RoomActions.LayerName(" not in dfm
+    state = (base / "DesignPcbStateActions.cs").read_text()
+    assert "new DesignChurnCore.PadArea(key, net, RoomActions.ContextLayerName(board, primitive)" in state
+
+
 # ---------------------------------------------------------------- POURSTALE1: pour poured under an older rule
 def _ring(cx, cy, r, n=64, hole=True):
     """A poured hole as the host lists it: arc vertices on the true circle."""

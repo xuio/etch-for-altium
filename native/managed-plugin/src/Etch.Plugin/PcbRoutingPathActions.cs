@@ -128,7 +128,7 @@ internal static partial class PcbRoutingPathActions
             // record itself also counts, so a pour is listed even when no piece is walked (pieces = InPolygon primitives).
             var polyId = (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject");
             var poured = objects.Where(p => (p.GetState_InPolygon() || p.Internal_GetState_ObjectID() == polyId) && RoomActions.LayerKind(p) == "copper" && !OnPlane(p))
-                .Select(p => (Net: PourNet(p, polyId), Layer: RoomActions.LayerName(board, p), Piece: p.GetState_InPolygon() ? 1 : 0))
+                .Select(p => (Net: PourNet(p, polyId), Layer: RoomActions.ContextLayerName(board, p), Piece: p.GetState_InPolygon() ? 1 : 0))
                 .Where(t => t.Net is not null && t.Layer is not null)
                 .GroupBy(t => (Net: t.Net!, Layer: t.Layer!)).OrderBy(g => g.Key.Net, StringComparer.Ordinal).ThenBy(g => g.Key.Layer, StringComparer.Ordinal)
                 .Select(g => new object?[] { g.Key.Net, g.Key.Layer, g.Sum(t => t.Piece), PourShapes(board, objects, polyId, origin, g.Key.Net, g.Key.Layer) }).ToArray();
@@ -142,7 +142,7 @@ internal static partial class PcbRoutingPathActions
             var splitId = (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject");
             var splits = objects.Where(p => p.Internal_GetState_ObjectID() == splitId)
                 .Select(p => AltiumCast.Pcb<PCB.IPCB_SplitPlane>(p, "eSplitPlaneObject")).OfType<PCB.IPCB_SplitPlane>()
-                .Select(s => new object?[] { RoomActions.NetName(s), RoomActions.LayerName(board, s), new JsonArray(Enumerable.Range(0, s.GetState_PointCount())
+                .Select(s => new object?[] { RoomActions.NetName(s), RoomActions.ContextLayerName(board, s), new JsonArray(Enumerable.Range(0, s.GetState_PointCount())
                     .Select(i => { var seg = PCB.IPCB_SplitPlaneHelper.GetState_Segments(s, i); return (JsonNode)new JsonArray(R(NativeUnits.CoordToNanometers(seg.Vx) - origin[0]), R(NativeUnits.CoordToNanometers(seg.Vy) - origin[1])); }).ToArray()) })
                 .Where(r => r[1] is not null)
                 .OrderBy(r => (string)r[1]!, StringComparer.Ordinal).ThenBy(r => r[0] as string ?? "", StringComparer.Ordinal).ToArray();
@@ -157,11 +157,15 @@ internal static partial class PcbRoutingPathActions
         {
             var absArea = obstacleBox is null ? null : new[] { obstacleBox[0] + origin[0], obstacleBox[1] + origin[1], obstacleBox[2] + origin[0], obstacleBox[3] + origin[1] };
             var stack = PcbCopperActions.Stack(board);
+            var holeWarnings = new List<string>();
             var rows = pads.Where(p => (p.Designator is not null && components.Contains(p.Designator)) || (p.Net is not null && selected.Contains(p.Net) && (components.Count == 0 || parameters.TryGetProperty("nets", out _)))
                     || (absArea is not null && Overlaps(Box(p.Native), absArea, 0)))
                 .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p =>
                 {
-                    var shapes = PadShapes(board, p, stack);  // [corner_radius_mm, layers, corner_radius_iu, layers_iu]
+                    var shapes = PadShapes(board, p, stack);
+                    // CTXHOLE1 guard: a Multi-Layer pad with a drill must carry its hole columns.
+                    if (RoomActions.OnMultiLayer(p.Native) && p.Native.GetState_HoleSize() > 0 && PadHole(p)[0] is null)
+                        holeWarnings.Add($"pad {p.Ref} is on the Multi-Layer with hole {R(Nm(p.Native.GetState_HoleSize()))} mm but no hole columns were written");  // [corner_radius_mm, layers, corner_radius_iu, layers_iu]
                     return new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }
                         .Concat(PadHole(p)).Concat(shapes.Take(2)).Concat(PadIu(p, origin)).Concat(PadHoleIu(p)).Concat(shapes.Skip(2)).ToArray();
                 }).ToArray();
@@ -172,8 +176,9 @@ internal static partial class PcbRoutingPathActions
                 "x_iu", "y_iu", "size_x_iu", "size_y_iu", "hole_iu", "hole_width_iu", "corner_radius_iu", "layers_iu"], rows.Take(maxRows), rows.Length);
             var listed = rows.Select(r => ((string)r[0]!).Split('#')[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var dup = warnings.Where(w => listed.Contains(w.Split(' ')[1])).ToArray();
-            if (dup.Length > 0)
-                result["warnings"] = new JsonArray(dup.Select(w => (JsonNode)w).ToArray());
+            var notes = dup.Concat(holeWarnings).ToArray();
+            if (notes.Length > 0)
+                result["warnings"] = new JsonArray(notes.Select(w => (JsonNode)w).ToArray());
         }
         if (include.Contains("rules"))
             result["rules"] = Rules(server, board, nets, selected, layers.Where(l => !l.Plane).ToArray());
@@ -285,7 +290,7 @@ internal static partial class PcbRoutingPathActions
             if (net is not null && !nets.ContainsKey(net))
                 throw new ApiException(404, "NET_NOT_FOUND", net);
             var primitive = Detached(server, board, family, "CHK" + planned.Count.ToString("X5"), props, nets);
-            planned.Add((JsonFields.String(spec, "group") ?? "", JsonFields.String(spec, "id") ?? "", primitive, net, RoomActions.LayerName(board, primitive), Box(primitive)));
+            planned.Add((JsonFields.String(spec, "group") ?? "", JsonFields.String(spec, "id") ?? "", primitive, net, RoomActions.ContextLayerName(board, primitive), Box(primitive)));
         }
         // Poured copper (polygon pieces) is left out unless include_pours: a repour after the write moves it clear of the
         // new copper. Fixed regions, fills, tracks, arcs, vias and pads are always checked. The polygons of other nets the
@@ -299,7 +304,7 @@ internal static partial class PcbRoutingPathActions
             {
                 var prim = (PCB.IPCB_Primitive)poly;
                 var polyNet = RoomActions.NetName(prim);
-                var polyLayer = RoomActions.LayerName(board, prim);
+                var polyLayer = RoomActions.ContextLayerName(board, prim);
                 var box = Box(prim);
                 if (!planned.Any(p => (p.Net is null || !string.Equals(p.Net, polyNet, StringComparison.OrdinalIgnoreCase))
                         && (p.Layer is null || string.Equals(p.Layer, polyLayer, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase))
@@ -422,7 +427,7 @@ internal static partial class PcbRoutingPathActions
             var round = shape.Contains("Round", StringComparison.OrdinalIgnoreCase) && !shape.Contains("Rect", StringComparison.OrdinalIgnoreCase);
             var extent = RoutingGeometry.Extent(sx, sy, rotation);
             rows.Add(new((designator ?? "free") + "." + pad.GetState_Name(), designator, RoomActions.NetName(p), Nm(pad.GetState_XLocation()) - origin[0], Nm(pad.GetState_YLocation()) - origin[1],
-                RoomActions.LayerName(board, p), sx, sy, Math.Round(rotation, 3), round, (long)Math.Round(extent.X), (long)Math.Round(extent.Y), pad));
+                RoomActions.ContextLayerName(board, p), sx, sy, Math.Round(rotation, 3), round, (long)Math.Round(extent.X), (long)Math.Round(extent.Y), pad));
         }
         foreach (var group in rows.GroupBy(r => r.Ref, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToArray())
         {
@@ -436,12 +441,12 @@ internal static partial class PcbRoutingPathActions
 
     /// <summary>The hole columns of a pad row (PADHOLE-H2H): hole_mm = hole diameter (slot width), hole_width_mm = slot length
     /// (slots only), hole_rotation_deg = hole rotation relative to the pad, plated, hole_shape round/square/slot. All null for a
-    /// pad without a drilled hole (not on the Multi-Layer, as RoomActions.LayerName names it; or hole size 0), so the offline H2H check never judges an SMD pad.</summary>
+    /// pad without a drilled hole (not on the Multi-Layer by layer identity, CTXHOLE1: never its display name; or hole size 0), so the offline H2H check never judges an SMD pad.</summary>
     static object?[] PadHole(PadRow p)
     {
         var pad = p.Native;
         var holeNm = Nm(pad.GetState_HoleSize());
-        if (holeNm <= 0 || !string.Equals(p.Layer, "Multi-Layer", StringComparison.Ordinal))
+        if (holeNm <= 0 || !RoomActions.OnMultiLayer(pad))
             return [null, null, null, null, null];
         var shape = HoleShape(pad.Internal_GetState_HoleType());
         return [R(holeNm), shape == "slot" ? R(Nm(pad.GetState_HoleWidth())) : null, Math.Round(pad.GetState_HoleRotation(), 3), pad.GetState_Plated(), shape];
@@ -598,7 +603,7 @@ internal static partial class PcbRoutingPathActions
             var scope = RoutingGeometry.Keepout(p.GetState_IsKeepout(), p.Internal_GetState_Layer(), keepOutLayer, multiLayer, RoomActions.LayerKind(p) == "copper");
             if (scope == RoutingGeometry.KeepoutScope.None)
                 continue;
-            var layer = RoomActions.LayerName(board, p);
+            var layer = RoomActions.ContextLayerName(board, p);
             yield return (new Copper(p, kind, null, layer, Box(p), "keepout " + kind + " " + (scope == RoutingGeometry.KeepoutScope.AllLayers ? "all layers" : layer)),
                 scope == RoutingGeometry.KeepoutScope.AllLayers);
         }
@@ -607,7 +612,7 @@ internal static partial class PcbRoutingPathActions
     /// <summary>A probe/planned primitive against a keepout: null when it is on another layer or far enough, else (gap, distance, rule).</summary>
     static (long Gap, long Distance, string Rule)? KeepoutHit(PCB.IPCB_Board board, PCB.IPCB_Primitive mine, Copper keepout, bool allLayers, PCB.TRuleKind clearance)
     {
-        var myLayer = RoomActions.LayerName(board, mine);
+        var myLayer = RoomActions.ContextLayerName(board, mine);
         if (!allLayers && !string.Equals(myLayer, keepout.Layer, StringComparison.OrdinalIgnoreCase) && !string.Equals(myLayer, "Multi-Layer", StringComparison.OrdinalIgnoreCase))
             return null;
         long gap = 0;
@@ -638,7 +643,7 @@ internal static partial class PcbRoutingPathActions
             };
             if (kind is null || PcbKeepoutState.IsKeepout(p))
                 continue;   // keepouts are no copper: KeepoutsOf lists them with their layer reach
-            var layer = RoomActions.LayerName(board, p);
+            var layer = RoomActions.ContextLayerName(board, p);
             if (kind is "track" or "arc" or "fill" or "region" && (RoomActions.LayerKind(p) != "copper" || OnPlane(p)))
                 continue;   // internal-plane copper is negative: vias through it follow the plane clearance rule, not Clearance
             string label;
@@ -665,7 +670,7 @@ internal static partial class PcbRoutingPathActions
         var shapes = new JsonArray();
         foreach (var p in objects.Where(o => o.GetState_InPolygon() && o.Internal_GetState_ObjectID() == regionId && !OnPlane(o)))
         {
-            if (PourNet(p, polyId) != net || RoomActions.LayerName(board, p) != layer)
+            if (PourNet(p, polyId) != net || RoomActions.ContextLayerName(board, p) != layer)
                 continue;
             var unavailable = new JsonArray();
             var piece = new JsonArray();
