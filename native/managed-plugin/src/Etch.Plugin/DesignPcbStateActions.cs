@@ -425,8 +425,7 @@ internal static class DesignPcbStateActions
             }
             // REPOURFAULT1: an after-repour test whose apply repoured nothing never reached its point; fail (and roll back)
             // instead of saving, so the test cannot pass without a repour to undo.
-            if (faultAfter == "after-repour")
-                throw new ApiException(500, "PCB_APPLY_FAULT_NOT_REACHED", "fault_after \"after-repour\": repour_overlap repoured no pour, so the fault point was not reached.");
+            AfterRepourNotReached(faultAfter);
             // A component moved through its X/Y state keeps (and the save writes) its nets' connection lines at the old
             // pad positions. The next open then finds them stale, and the first connectivity refresh rebuilds them and
             // sets the document's modified flag, so every read-only inspection of the saved board failed its guard.
@@ -1973,6 +1972,12 @@ internal static class DesignPcbStateActions
     private static void TraceStep(string phase, string? address, string nativeCall) => currentTrace?.Step(phase, address, nativeCall);
     /// <summary>REPOURFAULT1: the design.pcb.apply fault points (test-only fault_after); any other name is refused.</summary>
     internal static readonly string[] FaultPoints = ["first-setter", "after-repour"];
+    // Test hook (a private apply step, like ArrangeSaveFault): its test-only code is not listed among the action's errors.
+    private static void AfterRepourNotReached(string? faultAfter)
+    {
+        if (faultAfter == "after-repour")
+            throw new ApiException(500, "PCB_APPLY_FAULT_NOT_REACHED", "fault_after \"after-repour\": repour_overlap repoured no pour, so the fault point was not reached.");
+    }
     private static void Fault(ref int setters, string? faultAfter)
     {
         setters++;

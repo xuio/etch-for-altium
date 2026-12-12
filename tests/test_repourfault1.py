@@ -46,7 +46,7 @@ def test_after_repour_fires_after_a_real_repour_and_before_the_save_inside_the_r
     repour = body.index("repoured = PcbCopperApplyActions.RepourOverlapping(board, pours, changedCopper);")
     fires = body.index('if (faultAfter == "after-repour" && repoured.Count != 0)')
     injected = body.index('"INJECTED_FAULT"', fires)
-    not_reached = body.index('"PCB_APPLY_FAULT_NOT_REACHED"', injected)
+    not_reached = body.index("AfterRepourNotReached(faultAfter);", injected)
     save = body.index('document.DoSafeFileSave("")')
     assert repour < fires < injected < not_reached < save, "after-repour: after repour_overlap, before the save"
     assert "try" in body[:repour], "inside the apply try, so the catch rolls back"
@@ -59,7 +59,11 @@ def test_refusal_codes_are_registered_and_documented():
     for code in ("PCB_APPLY_FAULT_INVALID", "PCB_APPLY_FAULT_NOT_REACHED"):
         assert code in CODES and f"`{code}`" in docs, code
     params = json.loads((ROOT / "generated" / "action-params.json").read_text(encoding="utf-8"))["actions"]["design.pcb.apply"]
-    assert params["errors"].get("PCB_APPLY_FAULT_INVALID") == 400 and params["errors"].get("PCB_APPLY_FAULT_NOT_REACHED") == 500
+    assert params["errors"].get("PCB_APPLY_FAULT_INVALID") == 400
+    assert "PCB_APPLY_FAULT_NOT_REACHED" not in params["errors"], "test-only private step, not an action error"
+    hook = CS.read_text(encoding="utf-8")
+    hook = hook[hook.index("private static void AfterRepourNotReached("):]
+    assert '"PCB_APPLY_FAULT_NOT_REACHED"' in hook[:hook.index("private static void Fault(")]
     cli = (ROOT / "docs" / "CLI-REFERENCE.md").read_text(encoding="utf-8")
     assert "`--fault-after first-setter|after-repour`" in cli and "PCB_APPLY_FAULT_INVALID" in cli
 
