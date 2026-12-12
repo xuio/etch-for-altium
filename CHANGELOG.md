@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- Copper check closes the MixSig4L DRC gaps (MIXGAPS1): no-net Multi-Layer pads short the netted SMD pads they overlap; shorts are judged in whole internal units, rows within one pull-grid step carry `grid_limited`/`grid_nm`; a via/via mask sliver is one `Multi-Layer` row; a free track/arc end is a NetAntennae row (`end: "free"`, `tracks_flagged`; only known pour shapes end it); a track whose end cap only overlaps a via is no Width neck.
+
 - `design.show` and `workspace.show_document` now open and focus a Harness wiring diagram (`.WirDoc`) through the native show path (`design.show` target `{"kind": "document"}`, no selection); `.LdrDoc` and other unknown kinds are still refused (SHOWWIR1).
 
 - `etch selftest` catalog parity counts test-flag actions (`test.host.*`, `available-test-only`) as test-only, not live-only; the `loaded_build` stamp fills `built_at` (commit time, deterministic) and `loaded_utc` (from `system.worker.status`) instead of null (OBS2).
