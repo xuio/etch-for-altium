@@ -563,6 +563,30 @@ def _merge_samples(rows):
     return out
 
 
+def _vias_per_pad(rows):
+    """DRCKINDS2 (c): native DRC gives ONE ViasUnderSMD row per pad (V2: U1.49 = 1 row, not 1 per via). Rows of the
+    same pad (and rule, blocking) merge into one: objects = [worst via, pad], the worst (smallest) gap and its
+    location, and `vias` = every via label under the pad (sorted) when more than one via is under it."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    out: list[Any] = []
+    for r in rows:
+        if r["class"] != "ViasUnderSMD":
+            out.append(r); continue
+        key = json.dumps([r["objects"][1], r.get("rule"), r.get("blocking", True)], default=str)
+        if key not in groups:
+            groups[key] = []; out.append(key)
+        groups[key].append(r)
+    merged = []
+    for r in out:
+        if not isinstance(r, str):
+            merged.append(r); continue
+        g = groups[r]
+        worst = min(g, key=lambda x: math.inf if x["measured_mm"] is None else x["measured_mm"])
+        vias = sorted({x["objects"][0] for x in g})
+        merged.append(worst if len(vias) == 1 and len(g) == 1 else dict(worst, vias=vias))
+    return merged
+
+
 def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None = None, hole_gap: int | None = None,
           mask_sliver: int | None = None, mask_expansion: int | None = None, via_mask_expansion: int | None = None,
           tented: bool | None = None, plane_net: Iterable[str] = (), pair: Iterable[str] = (),
@@ -696,11 +720,15 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                 if gap <= TOUCH_NM:
                     edges.setdefault(a["net"], []).append((i, j))
                 via, pad = (a, b) if a["kind"] == "via" else (b, a)
-                if via["kind"] == "via" and pad["kind"] == "pad" and pad["smd"] and gap < 0:
+                # DRCKINDS2 (b): a via touching the pad (gap 0) is a native row too (V2 S1.1#1/#2, CALIB17B gap <= 0)
+                if via["kind"] == "via" and pad["kind"] == "pad" and pad["smd"] and gap <= 0:
                     r = pick("ViasUnderSMD", via, pad) if pick else None
                     if pick is None or (r and r.values.get("ALLOWED", "FALSE").upper() != "TRUE"):
+                        # an exact touch (gap 0 to the nm) is a tie the offline data cannot break: native judges it
+                        # in its own coordinate units (V2: S1.1#1/#2 flagged, Y1.4 the same touch not): `touching`
+                        tie = {"touching": True} if abs(gap) < 1 else {}
                         rows.append(_row("ViasUnderSMD", [a["net"]], [via["label"], pad["label"]], at, gap, 0,
-                                         blocking=pad["label"] not in pad_ok, **_named(r)))
+                                         blocking=pad["label"] not in pad_ok, **tie, **_named(r)))
             elif a.get("boxed") or b.get("boxed"):
                 boxed.update(x["label"] for x in (a, b) if x.get("boxed"))
             else:
@@ -743,6 +771,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                          _sliver(a, b, layers, dict(rules, mask_sliver_nm=r.nm("MINSOLDERMASKWIDTH")), tented)]
     undecided = _merge_samples(undecided)
     rows = _merge_samples(rows)  # arcs are checked as chords that share one label: one row per (rule, pair)
+    rows = _vias_per_pad(rows)  # DRCKINDS2 (c): native gives one ViasUnderSMD row per pad
     plane_cov = _plane_connect(allx, rule_set, planes, plane_layers)
     if plane_cov is not None:
         plane_cov["plane_layers"] = sorted(plane_layers)
@@ -1445,7 +1474,10 @@ def _hint(row):
     if cls == "HoleToHoleClearance" and m is not None and need is not None:
         return f"move {a} or {b} apart by >= {_up(need - m)} mm (hole gap {m:g} < {need:g} mm)"
     if cls == "ViasUnderSMD":
-        return f"move via {a} off pad {b} by >= {_up(-(m or 0))} mm (or list the pad in --via-in-pad-ok)"
+        n = len(row.get("vias") or [a])
+        who = f"via {a}" if n == 1 else f"{n} vias ({a} worst)"
+        by = "until clear (touching now)" if not m else f"by >= {_up(-m)} mm"
+        return f"move {who} off pad {b} {by} (or list the pad in --via-in-pad-ok)"
     if cls == "ShortCircuit":
         return f"separate {b} from {a} (other net): move by >= {_up(-(m or 0))} mm plus the clearance"
     if cls == "MinimumSolderMaskSliver" and m is not None and need is not None:

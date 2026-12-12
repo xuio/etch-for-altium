@@ -263,7 +263,7 @@ without it the read is refused with `SELECTION_REQUIRED`.
 | Class | What | Blocking |
 |---|---|---|
 | `Clearance` | track/arc/via/pad of different nets closer than the rule (per-net context rule, else 0.254 mm) | yes |
-| `ViasUnderSMD` | via inside an SMD pad; pads named by `--via-in-pad-ok` (EP via arrays) are listed under `non_blocking` | yes, unless allowed |
+| `ViasUnderSMD` | via inside or touching an SMD pad (gap <= 0; an exact touch carries `touching: true`: native may or may not flag it, its coordinate rounding decides), one row per pad like native DRC (`vias` lists every via under it when more than one); pads named by `--via-in-pad-ok` (EP via arrays) are listed under `non_blocking` | yes, unless allowed |
 | `HoleToHoleClearance` | drilled holes (vias, and through-hole pads whose context row has `hole_mm`; slots as segments) closer than `--hole-gap` (default 0.254 mm) | yes |
 | `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver` (via/via, via/pad and pad/pad, as the native rule); tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | via vs pad of another net; pad/pad and same-net rows are `non_blocking` |
 | `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected (with plane layers in the context stack: only objects whose span covers a plane layer). A context net with pads but no copper gets one row per context `connections` row (the native ratsnest), else one per pad island beyond the first | yes |
@@ -278,7 +278,7 @@ Rows are one per (class, rule, object pair). An arc is measured as chords of at 
 Every violation row (blocking or listed under `non_blocking`) carries `hint`: one short fix naming the edit and its
 number, the deficit rounded up to 0.1 um so the printed move is enough (HINTS-1). Clearance `move B by >= d mm from A`,
 Width `widen A to >= w mm` (max-width rules: `narrow A to <= w mm`), HoleToHoleClearance `move A or B apart by >= d mm`,
-ViasUnderSMD `move via V off pad P by >= d mm`, ShortCircuit `separate B from A ... by >= d mm plus the clearance`,
+ViasUnderSMD `move via V off pad P by >= d mm` (`N vias (V worst)` for a pad with several), ShortCircuit `separate B from A ... by >= d mm plus the clearance`,
 MinimumSolderMaskSliver `move B by >= d mm from A ..., or tent the via`, UnRoutedNet `route NET: join B to A`,
 DanglingVia `connect via V ... or delete it`, NetAntennae `end a track of NET inside via V or delete the via`, DiffPairsRouting `couple P/N: cut uncoupled length by >= d mm`. A pair
 within its limit has no hint. The hint is advice for the next plan-copper edit; the numbers in the row stay the contract.
@@ -321,7 +321,10 @@ shorts are still rows (a short is always an error). An object a higher-priority 
 (e.g. `IsBGA`, `CompPinCount`, `InRegion` outside Width rules), of a kind not checked offline or a pour kind (polygon pours stay native only; repour on apply) is listed under `coverage.native_only`
 with its reason, never skipped silently. `--drc-options PCB_DRC_JSON` (a `pcb.drc` reply, needs `--rules`) adds the
 native batch rule kinds: rules whose kind the batch DRC does not run give no rows and are listed as
-`coverage.batch_off_rules`; without it `coverage.batch_state` is `unknown` and the summary says so. `--rules` refuses
+`coverage.batch_off_rules`; without it `coverage.batch_state` is `unknown` and the summary says so. A reply of a
+`pcb.drc` run with `enable_kinds` counts its `main_pass.checked_kinds` (else the batch kinds plus `enabled_kinds`) as
+run, so the kinds that run switched on are checked offline too (DRCKINDS2). DiffPairsRouting rules are always
+`native_only` ("diff-pair routing not checked offline"; the `--pair` rows are a flag-driven estimate). `--rules` refuses
 `--clearance`, `--hole-gap` and `--mask-sliver` (the rules set those limits). Every reply carries `coverage`
 (`checked_classes`, `native_only`, `summary`; without `--rules` `source: defaults`), and the CLI prints the summary
 line to stderr (`coverage: checked 6 rule classes (7 rules); 14 rules native only; ...`).

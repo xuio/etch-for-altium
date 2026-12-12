@@ -30,6 +30,9 @@ VALUE_KINDS = {"SolderMaskExpansion", "PlaneConnect"}  # PlaneConnect: OFFCHK2B 
 #: rule + style); PlaneClearance: native-only again (PLANERULE1: native joins a rule-covered via whatever the gap)
 BINARY_KINDS = {"Clearance", "HoleToHoleClearance", "MinimumSolderMaskSliver", "ShortCircuit"}
 POUR_KINDS = {"UnpouredPolygon", "PolygonConnect"}
+#: kinds native DRC alone judges, with the reason the coverage names (DRCKINDS2 (d), H183: the offline check is a
+#: subset, native DRC is the final gate). The --pair DiffPairsRouting rows are a flag-driven estimate, not this rule.
+NATIVE_ONLY_REASONS = {"DiffPairsRouting": "diff-pair routing not checked offline"}
 #: kinds a later unit checks offline: native only "class not implemented" until then (Width, ShortCircuit: DRC-1C)
 PLANNED_KINDS: set[str] = set()
 #: Altium TRuleKind numbers (pcb.drc options_census.batch_rule_kinds) of .RUL kinds. 17 (ViasUnderSMD) follows the
@@ -332,6 +335,7 @@ class RuleSet:
                 self.batch_off.append(r.name); r.reason = "batch_off"; continue
             if r.kind not in CHECKED_KINDS and r.kind not in VALUE_KINDS:
                 why = ("polygon pours are native only (repour on apply)" if r.kind in POUR_KINDS
+                       else NATIVE_ONLY_REASONS[r.kind] if r.kind in NATIVE_ONLY_REASONS
                        else "class not implemented" if r.kind in PLANNED_KINDS
                        else f"rule kind {r.kind} not checked offline")
                 self._native(r, why); continue
@@ -429,6 +433,13 @@ def load(path: str, drc_options: Any = None, net_classes: dict[str, list[str]] |
         if "batch_rule_kinds" not in census:
             raise RulesError("drc options file has no options_census.batch_rule_kinds (pass a pcb.drc reply)")
         batch = {int(k) for k in census["batch_rule_kinds"]}
+        # DRCKINDS2 (a): a pcb.drc run with enable_kinds switches kinds on for that pass only and restores the board
+        # batch set; main_pass.checked_kinds (else batch + enabled_kinds) is what that native pass really checked
+        main = (drc_options.get("result", drc_options) or {}).get("main_pass") or {}
+        if main.get("checked_kinds") is not None:
+            batch = {int(k) for k in main["checked_kinds"]}
+        else:
+            batch |= {int(k) for k in main.get("enabled_kinds") or ()}
     return RuleSet(parse_rul(text), batch, dict(net_classes or {}))
 
 
