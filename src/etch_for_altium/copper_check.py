@@ -319,11 +319,50 @@ def _outline(block):
     return {"edges": edges, "rings": rings, "complete": complete, "notes": notes}
 
 
-def _outline_rows(allx, shapes, outline, rule_set):
+def _pour_arc_fans(ring, corners, dev):
+    """OUTLINEARC1: {edge index: [(corner, true radius nm)]} for runs of pour ring edges that list a clearance ARC
+    around an outline corner. The pour keeps its gap to a convex outline corner as an arc centred on the corner; the
+    host lists it as short edges whose foot (closest point to the corner) lies inside the edge and whose vertices stand
+    at most `dev` (the pour's Arc Approximation, fallback POUR_ARC_DEV_NM = 12.7 um) beyond the foot: tangent edges
+    (vertices outside, feet on the arc up to the 100 nm vertex grid: OUTLINECTXLIVE1B C1 GND Bottom vs cutout corner,
+    feet 249.962 um, vertices 254.857 um, native none at 0.25 mm) or chords (vertices on the arc). The true arc radius
+    is the largest distance of the run and its two neighbour edges to the corner (the arc's tangent or vertex ends);
+    it is never more than `dev` beyond the run's feet."""
+    n, out = len(ring), {}
+    for q in corners:
+        fan = []
+        for i in range(n):
+            a, b = ring[i], ring[(i + 1) % n]
+            foot = _pt_seg(q, a, b)[0]
+            ra, rb = math.hypot(a[0] - q[0], a[1] - q[1]), math.hypot(b[0] - q[0], b[1] - q[1])
+            if foot < min(ra, rb) - 1 and max(ra, rb) - foot <= dev:
+                fan.append(i)
+        if not fan or len(fan) == n:
+            continue
+        runs, cur = [], [fan[0]]
+        for i in fan[1:]:
+            if i == cur[-1] + 1:
+                cur.append(i)
+            else:
+                runs.append(cur); cur = [i]
+        runs.append(cur)
+        if len(runs) > 1 and runs[0][0] == 0 and runs[-1][-1] == n - 1:  # cyclic run across the ring start
+            runs[0] = runs.pop() + runs[0]
+        for run in runs:
+            ks = run + [(run[0] - 1) % n, (run[-1] + 1) % n]
+            rad = max(_pt_seg(q, ring[k], ring[(k + 1) % n])[0] for k in ks)
+            for k in run:
+                out.setdefault(k, []).append((q, rad))
+    return out
+
+
+def _outline_rows(allx, shapes, outline, rule_set, dev_of=None):
     """OUTLINECTX1: BoardOutlineClearance rows. Each copper object (track/arc chord, via, pad, poured region edge) is
     judged by its highest-priority BoardOutlineClearance rule (unary scope, like native): its copper edge closer than
     GAP to an outline or cutout edge is a row; copper outside the board or inside a cutout is a row with measured 0.
-    -> (rows, undecided)."""
+    OUTLINEARC1: a poured edge that lists the pour's clearance arc around an outline corner (_pour_arc_fans) is
+    measured to the true arc when the corner is its closest outline point; `dev_of(net, layer)` -> (Arc
+    Approximation nm, source), default _pour_arc_dev fallback 12.7 um. -> (rows, undecided)."""
     rows, undecided = [], []
     edges = outline["edges"]
     if not edges:
@@ -333,11 +372,18 @@ def _outline_rows(allx, shapes, outline, rule_set):
     cuts = [r for w, r, h in outline["rings"] if w != "board outline" and not h]
     reach = rule_set.max_nm("BoardOutlineClearance", "GAP")
     objs = list(allx)
+    corners = [q for _w, ring, _h in outline["rings"] for q in ring]
     for (net, layer), pieces in sorted(shapes.items()):  # poured region edges (r = 0) as copper too
+        dev, dev_src = dev_of(net, layer) if dev_of else _pour_arc_dev({}, (net, layer))
         for n, (outs, holes) in enumerate(pieces or []):
             for ring in outs + holes:
+                rb = _ring_box(ring)
+                near = [q for q in corners if rb[0] - reach - dev <= q[0] <= rb[2] + reach + dev
+                        and rb[1] - reach - dev <= q[1] <= rb[3] + reach + dev]
+                fans = _pour_arc_fans(ring, near, dev) if near else {}
                 for i in range(len(ring)):
                     objs.append({"kind": "pour", "net": net, "layer": layer, "r": 0,
+                                 "arc_fan": fans.get(i), "arc_dev": (dev, dev_src),
                                  "core": ("seg", ring[i], ring[(i + 1) % len(ring)]),
                                  "label": f"{net}:pour@{layer}#{n}", "o": {"net": net, "kind": "pour", "layers": [layer],
                                                                           "in_polygon": True, "component": None,
@@ -358,6 +404,13 @@ def _outline_rows(allx, shapes, outline, rule_set):
             gap = dist - it["r"]
             if best is None or gap < best[0]:
                 best = (gap, at, where)
+        arc_extra = {}
+        if best is not None and it.get("arc_fan"):  # OUTLINEARC1: the closest outline point is the arc's corner
+            for q, rad in it["arc_fan"]:
+                foot = _pt_seg(q, it["core"][1], it["core"][2])[0]
+                if abs(foot - best[0]) <= 1 and rad > best[0]:
+                    best = (rad, best[1], best[2])
+                    arc_extra = {"arc_approx_nm": it["arc_dev"][0], "arc_approx_source": it["arc_dev"][1]}
         c = it["core"]
         centre = ((c[1][0] + c[2][0]) / 2, (c[1][1] + c[2][1]) / 2) if c[0] == "seg" else \
             ((c[1][0] + c[1][2]) / 2, (c[1][1] + c[1][3]) / 2)
@@ -368,7 +421,7 @@ def _outline_rows(allx, shapes, outline, rule_set):
         if best is None or best[0] >= need:
             continue
         row = _row("BoardOutlineClearance", [it["net"]], [it["label"], best[2]], best[1], max(0, best[0]), need,
-                   **_named(rule))
+                   **_named(rule), **arc_extra)
         if blocker is not None:  # PRIOOPEN1: a higher-priority unresolved rule may judge it instead
             undecided.append(dict(row, unresolved_rule=blocker.name))
         else:
@@ -863,7 +916,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         rows += ant
     outline_active = rule_set is not None and bool(rule_set.active("BoardOutlineClearance"))
     if outline_active and ctx["outline"] is not None:
-        got, open_rows = _outline_rows(allx, {k: v for k, v in ctx["pour_shapes"].items() if v}, ctx["outline"], rule_set)
+        got, open_rows = _outline_rows(allx, {k: v for k, v in ctx["pour_shapes"].items() if v}, ctx["outline"], rule_set,
+                                       lambda net, layer: _pour_arc_dev(ctx, (net, layer)))
         rows += got
         undecided += open_rows
     elif outline_active:

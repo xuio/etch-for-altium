@@ -49,7 +49,7 @@ def rul(tmp_path, *rules):
     return str(path)
 
 
-def run(tmp_path, nets, *, board_outline=None, pads=(), rules=(("Edge", "All", 0.25, 1),)):
+def run(tmp_path, nets, *, board_outline=None, pads=(), rules=(("Edge", "All", 0.25, 1),), pours=None):
     copper = {"resources": [{"schema": "org.etch.pcb-copper-net", "version": 1, "address": copper_ir.address(n),
                              "net": n, "grid_nm": 10, "members": m} for n, m in nets.items()]}
     ctx = {"units": "mm", "layers": {"columns": ["name", "kind"], "rows": [[TOP, "signal"], [BOT, "signal"]]},
@@ -57,6 +57,8 @@ def run(tmp_path, nets, *, board_outline=None, pads=(), rules=(("Edge", "All", 0
                     "rows": list(pads)}}
     if board_outline is not None:
         ctx["board_outline"] = board_outline
+    if pours is not None:
+        ctx["pours"] = pours
     cp, xp = tmp_path / "c-copper.json", tmp_path / "c-ctx.json"
     cp.write_text(json.dumps(copper)); xp.write_text(json.dumps(ctx))
     return copper_check.check_files([str(cp)], [str(xp)], top=50, rules=rul(tmp_path, *rules) if rules else None)
@@ -136,3 +138,54 @@ def test_incomplete_outline_is_named(tmp_path):
     v = run(tmp_path, {"A": [tr((2, 0.25), (6, 0.25))]}, board_outline=dict(outline(), complete=False,
                                                                              notes=["cutout X contour not read"]))
     assert len(rows(v)) == 1 and v["coverage"]["board_outline"]["state"].startswith("outline incomplete")
+
+
+# OUTLINECTXLIVE1B C1 (par8, m1): GND Bottom pour around the cutout corner (5, 6) mm, as the host listed it: the
+# 0.25 mm clearance arc as tangent edges, vertices 254.857-254.892 um from the corner, feet 249.962-249.974 um
+# (100 nm vertex grid); native BoardOutlineClearance none. Shifted by (+3, -2) mm onto CUTOUT's corner (8, 4).
+CORNER_POUR = [(7.75, 4.5), (7.75, 4.0), (7.75, 3.9503), (7.7881, 3.8584), (7.8584, 3.7881), (7.9503, 3.75),
+               (8.0, 3.75), (8.5, 3.75), (8.5, 3.0), (7.0, 3.0), (7.0, 4.5)]
+
+
+def _corner_pour(arc_approx_nm=None):
+    cols, row = ["net", "layer", "pieces", "shapes"], ["GND", BOT, 1, [[{"hole": False, "points": CORNER_POUR}]]]
+    if arc_approx_nm is not None:
+        cols, row = cols + ["arc_approximation_nm"], row + [arc_approx_nm]
+    return {"columns": cols, "rows": [row]}
+
+
+def test_pour_arc_around_a_cutout_corner_is_measured_to_the_true_arc(tmp_path):
+    """OUTLINEARC1: the tangent edges dip 38 nm under the 0.25 mm gap (chord 0.249962 mm); native measures the true
+    arc: no row. The arc run is found with the pour's Arc Approximation (fallback 12.7 um); with 100 nm listed the
+    edges are not an arc run and the chord row comes back, naming no arc allowance."""
+    nets = {"N": [tr((15, 2), (16, 2))]}
+    v = run(tmp_path, nets, board_outline=outline(), pours=_corner_pour())
+    assert [r for r in rows(v) if r["nets"] == ["GND"]] == []
+    v = run(tmp_path, nets, board_outline=outline(), pours=_corner_pour(arc_approx_nm=100))
+    got = [r for r in rows(v) if r["nets"] == ["GND"]]
+    assert len(got) == 1 and got[0]["objects"][1] == "cutout CUT1" and 0.2499 < got[0]["measured_mm"] <= 0.25
+    assert "arc_approx_source" not in got[0]
+
+
+def test_pour_arc_fans_take_the_tangent_ends_as_the_true_radius():
+    """OUTLINEARC1: run = the three short edges; radius = the tangent neighbour edges (exactly 0.25 mm), never more
+    than the Arc Approximation beyond the run's feet; a long edge passing a corner is no arc run."""
+    ring = [(round(x * MM), round(y * MM)) for x, y in CORNER_POUR]
+    fans = copper_check._pour_arc_fans(ring, [(8 * MM, 4 * MM)], copper_check.POUR_ARC_DEV_NM)
+    assert sorted(fans) == [2, 3, 4] and {rad for k in fans for _q, rad in fans[k]} == {250_000}
+    long_edge = [(7 * MM, 3_750_000), (9 * MM, 3_750_000), (9 * MM, 3 * MM), (7 * MM, 3 * MM)]
+    assert copper_check._pour_arc_fans(long_edge, [(8 * MM, 4 * MM)], copper_check.POUR_ARC_DEV_NM) == {}
+
+
+def test_stale_pour_arc_closer_than_the_gap_is_still_a_row(tmp_path):
+    """OUTLINEARC1: the arc allowance never hides a pour poured with a smaller gap: the same arc at 0.2 mm (scaled
+    toward the corner) is a row at 0.2 mm."""
+    k = 0.2 / 0.25
+    pts = [(8 + (x - 8) * k, 4 + (y - 4) * k) if abs(x - 8) <= 0.25 and abs(y - 4) <= 0.25 else (x, y)
+           for x, y in CORNER_POUR]
+    pts = [(round(x, 4), round(y, 4)) for x, y in pts]
+    pours = {"columns": ["net", "layer", "pieces", "shapes"], "rows": [["GND", BOT, 1, [[{"hole": False, "points": pts}]]]]}
+    v = run(tmp_path, {"N": [tr((15, 2), (16, 2))]}, board_outline=outline(), pours=pours)
+    got = [r for r in rows(v) if r["nets"] == ["GND"]]
+    assert got and min(r["measured_mm"] for r in got) <= 0.2001
+

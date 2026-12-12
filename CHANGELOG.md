@@ -16,6 +16,10 @@ which always share one version number.
   BoardOutlineClearance rules offline (tracks, arcs, vias, pads, pour edges; copper outside the board or inside a
   cutout counts as 0); `coverage.board_outline` says when the outline is missing; silk-to-outline stays native only
   (OUTLINECTX1).
+- BoardOutlineClearance measures a pour's clearance arc around an outline or cutout corner to the true arc, as native
+  DRC does (the host lists it as short edges that dip up to ~40 nm under the gap): the arc run is found with the
+  pour's `arc_approximation_nm` (fallback 12.7 um) and rows from it name `arc_approx_nm` / `arc_approx_source`
+  (OUTLINEARC1).
 - `etch copper check` lists an advisory `StalePour` row (never blocking, never a `Clearance` row) for a pour whose
   poured pieces sit closer than its `Clearance` rule to other-net copper (poured under an older rule or before the
   copper moved; native DRC reports these as `Poly` clearance rows that vanish on repour); the hint says repour.
