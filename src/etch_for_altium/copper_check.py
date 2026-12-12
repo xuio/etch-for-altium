@@ -1026,7 +1026,9 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         plane_cov["plane_layers"] = sorted(plane_layers)
         if not plane_layers:
             plane_cov["summary"] += "; plane reach assumed (the context names no plane layers)"
-    unrouted = _connectivity(by_net, allx, edges, planes, layers) + _bare_nets(bare, allx, ctx["connections"])
+    conn_info: dict[str, Any] = {}
+    unrouted = _connectivity(by_net, allx, edges, planes, layers, conn_info) + _bare_nets(bare, allx, ctx["connections"])
+    conn_info["endpoints"] = {o for r in unrouted if r["class"] == "UnRoutedNet" for o in r["objects"]}
     if rule_set is not None:  # UnRoutedNet rows only for nets a rule judges (DanglingVia: _dangle_severity)
         named = {}
         for n in {r["nets"][0] for r in unrouted if r["class"] == "UnRoutedNet" and r["nets"]}:
@@ -1039,7 +1041,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     if rule_set is not None:
         rows += _widths(by_net, rule_set, layers, ctx.get("layer_ids") or {})
         rows += _via_necks(allx, rule_set, layers, ctx.get("layer_ids") or {})
-        ant, ant_cov = _via_antennae(by_net, allx, edges, rule_set, planes, ctx)
+        ant, ant_cov = _via_antennae(by_net, allx, edges, rule_set, planes, ctx, conn_info)
         rows += ant
     outline_active = rule_set is not None and bool(rule_set.active("BoardOutlineClearance"))
     if outline_active and ctx["outline"] is not None:
@@ -1218,13 +1220,21 @@ def _via_necks(allx, rule_set, layers=(), ids=None):
     return rows
 
 
-def _via_antennae(by_net, allx, edges, rule_set, planes, ctx=None):
+# VIAANT1B: which one-contact vias native leaves silent because the ratsnest already flags them (C2 GND
+# via@36.600,15.760): "endpoint" = the via is an end of an offline UnRoutedNet row (shipped); "island" = the via
+# lies in a non-main island of its net. Final choice after VIAEND3; coverage counts both.
+VIA_ANT_UNROUTED = "endpoint"
+
+
+def _via_antennae(by_net, allx, edges, rule_set, planes, ctx=None, conn=None):
     """ANTVIA1 (VIAROWS1 S/T/U/V/K live): the NetAntennae rule picked for a via flags it when no own-net track/arc
     ENDS (centreline end) within the via radius + the rule's NETANTENNAETOLERANCE; a side contact, a tangent or no
     contact all flag, a track ending at the via (C1's 3 DanglingVias) does not. CALIB12 live: a pad (PA) or another
     via (PC) does not end an antenna (row); an own-net pour or plane under the via (PB) does (silent; C1 cannot tell
     pour from plane, so both stay silent and are listed unresolved). VIAANT1 (VIAEND1 case a live): an ended via with exactly one copper
     contact and no own-net pour/plane is still a row (contacts=1); 2+ contacts stay silent (DanglingVia advisory). A tolerance > 0 is counted (not live-proven).
+    VIAANT1B (CALIB9A/MSTENDS1 C2 native silent): such a one-contact via is NOT a row when the ratsnest already flags
+    it (VIA_ANT_UNROUTED: "endpoint" = an end of an UnRoutedNet row, "island" = in a non-main island of its net).
     -> (rows, coverage block)."""
     ends: dict[str, list[tuple[float, float]]] = {}
     for net, members in by_net.items():
@@ -1240,6 +1250,9 @@ def _via_antennae(by_net, allx, edges, rule_set, planes, ctx=None):
         for i, j in es:
             nb.setdefault(i, set()).add(j); nb.setdefault(j, set()).add(i)
     rows, silent, tol_vias, one_contact = [], [], 0, 0
+    endpoints = (conn or {}).get("endpoints") or set()
+    island_of = (conn or {}).get("island") or {}
+    unrouted_by = {"endpoint": [], "island": []}
     for k, v in enumerate(allx):
         if v["kind"] != "via" or not v["net"]:
             continue
@@ -1259,6 +1272,12 @@ def _via_antennae(by_net, allx, edges, rule_set, planes, ctx=None):
             contacts = {o["label"] for o in others if not (o.get("in_polygon") or o["kind"] == "pour")}
             if poured or len(contacts) != 1:
                 continue
+            hit = {"endpoint": v["label"] in endpoints, "island": island_of.get(k, 0) > 0}
+            for name, h in hit.items():
+                if h:
+                    unrouted_by[name].append(v["label"])
+            if hit[VIA_ANT_UNROUTED]:
+                continue
             one_contact += 1; extra = {"contacts": 1}
         elif poured:  # pour or plane ends it; a pad or via does not
             silent.append(v["label"]); continue
@@ -1267,7 +1286,9 @@ def _via_antennae(by_net, allx, edges, rule_set, planes, ctx=None):
                          **_named(r)))
     via_rows = len(rows)
     rows += _track_antennae(allx, nb, rule_set, ctx or {})
-    cov = {"vias_flagged": via_rows, "vias_one_contact": one_contact, "tracks_flagged": len(rows) - via_rows, "pour_plane_silent": len(silent), "pour_plane_vias": sorted(silent)[:12],
+    cov = {"vias_flagged": via_rows, "vias_one_contact": one_contact,
+           "one_contact_unrouted": {"variant": VIA_ANT_UNROUTED, **{n: len(x) for n, x in unrouted_by.items()},
+                                    "vias": {n: sorted(x)[:12] for n, x in unrouted_by.items() if x}}, "tracks_flagged": len(rows) - via_rows, "pour_plane_silent": len(silent), "pour_plane_vias": sorted(silent)[:12],
            "unresolved": "pour vs plane (CALIB12 PB: a via under both cannot be told apart live)",
            "tolerance_unproven": tol_vias,
            "summary": f"NetAntennae: {via_rows} via rows (no own-net track/arc end inside; pads and vias do not end "
@@ -1484,7 +1505,8 @@ def _join_nodes(it):
     return nodes + [("plane", L) for L in sorted(reach) if L not in pj]
 
 
-def _connectivity(by_net, allx, edges, planes, layers):
+def _connectivity(by_net, allx, edges, planes, layers, info=None):
+    """info (VIAANT1B): filled with "island": {allx index: island index} for nets of 2+ islands (0 = the main one)."""
     rows = []
     for net in sorted(by_net):
         idx = [k for k, it in enumerate(allx) if it["net"] == net]
@@ -1519,6 +1541,8 @@ def _connectivity(by_net, allx, edges, planes, layers):
             groups.setdefault(find(k), []).append(k)
         islands = sorted(groups.values(), key=lambda g: (-len(g), min(g)))
         if len(islands) > 1:  # MSTROWS1: one row per ratsnest (MST) edge; POURJOIN1: island = the isolated group
+            if info is not None:
+                info.setdefault("island", {}).update({k: gi for gi, g in enumerate(islands) for k in g})
             rows += _mst_rows(net, [[allx[k] for k in sorted(g)] for g in islands])
         reach_known = any(allx[k].get("plane_reach") is not None for k in idx)
         if net not in planes or reach_known:  # OFFCHK3: a plane net's via off every plane layer can dangle

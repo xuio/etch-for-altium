@@ -1523,6 +1523,57 @@ def test_via_with_one_track_end_plus_pour_or_second_contact_has_no_row(tmp_path,
     assert "A:via@0.000,-2.000" not in [o for r in ant for o in r["objects"]] and cov["vias_one_contact"] == 0
 
 
+def test_one_contact_via_at_a_ratsnest_end_has_no_row(tmp_path):
+    """VIAANT1B (CALIB9A/MSTENDS1 C2 GND via@36.600,15.760, native silent): a one-contact via that is an end of an
+    UnRoutedNet row (pad A2 is unrouted, its ratsnest ends at the via) gets no NetAntennae row (endpoint variant)."""
+    nets = clean_nets()
+    nets["A"] = [tr((0, 0), (4, 0)), via(4, 0)]
+    ant, cov = _ant_rows(tmp_path, nets)
+    assert "A:via@4.000,0.000" not in [o for r in ant for o in r["objects"]] and cov["vias_one_contact"] == 0
+    assert cov["one_contact_unrouted"]["variant"] == "endpoint"
+    assert (cov["one_contact_unrouted"]["endpoint"], cov["one_contact_unrouted"]["island"]) == (1, 0)
+
+
+def test_one_contact_via_island_variant_keeps_a_main_island_ratsnest_end(tmp_path, monkeypatch):
+    """VIAANT1B island variant (behind VIA_ANT_UNROUTED): the via is in the MAIN island, so it stays a row."""
+    monkeypatch.setattr(copper_check, "VIA_ANT_UNROUTED", "island")
+    nets = clean_nets()
+    nets["A"] = [tr((0, 0), (4, 0)), via(4, 0)]
+    ant, cov = _ant_rows(tmp_path, nets)
+    assert [r["objects"] for r in ant] == [["A:via@4.000,0.000"]] and ant[0]["contacts"] == 1
+
+
+def test_routed_one_contact_via_is_no_ratsnest_end(tmp_path):
+    """VIAANT1B: VIAEND1 case a (net routed pad to pad) has no UnRoutedNet end at the via: still a row."""
+    ant, cov = _ant_rows(tmp_path, _one_contact_nets())
+    assert [r["objects"] for r in ant] == [["A:via@0.000,-2.000"]]
+    assert (cov["one_contact_unrouted"]["endpoint"], cov["one_contact_unrouted"]["island"]) == (0, 0)
+
+
+@pytest.mark.parametrize("case", ["e", "f", "g1", "g2"])
+def test_viaend2_cases_match_native_net_antennae(tmp_path, case):
+    """VIAEND2 (live par8, DRC 6d4e3e4f, ruling main 17:20): contact = track end, track body or rim overlap; exactly
+    one contact and no pour = NetAntennae on the via; contacts on two layers = no via row.
+    e: via on a routed track body = via row; f: end cap overlaps the rim only (end 0.38 mm off, w 0.25) = via row;
+    g1: one Top end, nothing on Bottom = via row (contacts=1); g2: Top end + free Bottom stub = stub row only."""
+    v = "A:via@0.000,-2.000"
+    if case == "e":
+        nets, v = clean_nets(), "A:via@2.500,0.000"
+        nets["A"].append(via(2.5, 0))
+    elif case == "f":
+        nets = {"A": [tr((0, 0), (5, 0)), tr((0, 0), (0, -1.62), w=0.25), via(0, -2)], "B": [tr((0, 2), (5, 2))]}
+    elif case == "g1":
+        nets = _one_contact_nets()
+    else:
+        nets = _one_contact_nets(tr((0, -2), (2, -2), layer=BOT))
+    ant, cov = _ant_rows(tmp_path, nets)
+    got = sorted(o for r in ant for o in r["objects"])
+    if case == "g2":
+        assert v not in got and [(r["objects"], r.get("end")) for r in ant] == [(["A:track#3"], "free")]
+    else:
+        assert got == [v] and ant[0].get("contacts") == (1 if case == "g1" else None)
+
+
 def test_via_with_no_contact_keeps_its_row(tmp_path):
     """VIAEND1 case c (live: NetAntennae + UnRoutedNet): unchanged, a row without contacts=1."""
     nets = clean_nets()
