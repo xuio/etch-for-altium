@@ -360,6 +360,7 @@ internal static class LibraryMutationActions
         var existed = File.Exists(path);
         if (existed && !overwrite)
             throw new ApiException(409, "OUTPUT_EXISTS", path);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT3: a rollback reopens/re-shows an operator-open document
         var alreadyOpen = IClientHelper.GetDocumentByPath(client, path);
         if (alreadyOpen is not null && alreadyOpen.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", $"Refusing to initialize over an open modified {extension[1..]}.", new
@@ -467,6 +468,7 @@ internal static class LibraryMutationActions
                     if (File.Exists(path))
                         throw new IOException("new library still exists after rollback");
                 }
+                priorDoc.Settle(client);
             }
             catch (Exception error) { rollbackError = error; }
             if (rollbackError is not null)
@@ -607,6 +609,7 @@ internal static class LibraryMutationActions
             });
         if (request.Operations.Any(operation => operation.Action == "delete") && !request.AllowDelete)
             throw new ApiException(409, "DELETE_NOT_CONFIRMED", "Delete operations require allow_delete=true.");
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, request.Path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexistingDocument = IClientHelper.GetDocumentByPath(client, request.Path);
         if (preexistingDocument is not null && preexistingDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbLib.", new
@@ -854,6 +857,7 @@ internal static class LibraryMutationActions
                 var restored = HashFile(request.Path);
                 if (!restored.Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
                 if (cleanupError is not null)
                     throw new IOException("Altium transaction cleanup failed; restart is required.", cleanupError);
             }

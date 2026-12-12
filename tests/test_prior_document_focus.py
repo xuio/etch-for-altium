@@ -101,37 +101,23 @@ def bare_rollback_closes() -> dict[str, int]:
 
 PINNED_BARE_ROLLBACK_CLOSES = {
     'ActiveBomActions.Apply': 1,
-    'BomActions.Apply': 1,
     'ChangeSetActions.Apply': 1,
-    'ChannelActions.Apply': 1,
     'DbLibCreateActions.Create': 1,
     'DraftsmanDrawingActions.Apply': 1,
     'ForegroundLease.CloseDocument': 1,
-    'LibraryModelActions.ApplyRaw': 1,
-    'LibraryMutationActions.Apply': 1,
-    'LibraryMutationActions.Initialize': 1,
     'LibraryStateActions.ConvergeCoreFrozen': 2,
     'LibraryTransferActions.Apply': 1,
-    'LibraryUpdateActions.PcbApply': 1,
-    'LibraryUpdateActions.SchematicApply': 1,
     'MultiBoardActions.Apply': 1,
     'MultiBoardAssemblyActions.Apply': 2,
     'MultiBoardAssemblyActions.InitializeCore': 1,
     'MultiBoardProjectActions.ImportChildren': 1,
     'MultiBoardSystemActions.SystemApply': 1,
-    'OutJobActions.Apply': 1,
     'OutJobActions.CreateActiveBom': 1,
-    'OutJobOutputsActions.Apply': 1,
     'PadViaLibraryActions.PvLibExport': 1,
     'PanelActions.Apply': 1,
     'PcbBoardConstraintMigration.Restore': 1,
     'PcbTopologyActions.PlanesApply': 1,
     'ProjectScaffoldActions.Apply': 1,
-    'ReusableBlockHierarchy.SheetFromSymbolCore': 1,
-    'ReusableBlockHierarchy.SyncCore': 2,
-    'SchLibMutationActions.Apply': 1,
-    'SchematicDocumentActions.PortCrossRefsApply': 1,
-    'SchematicDocumentActions.SheetsApply': 1,
     'SheetDrawingBookActions.Apply': 1,
 }
 
@@ -224,3 +210,77 @@ def test_harness_wiring_rollback_reopens_its_own_kind():
     body = _body((PLUGIN / "HarnessWiringActions.cs").read_text(encoding="utf-8"), "internal static object Apply(")
     assert 'PriorDocumentState.Capture(client, path, "HarnessWiringDiagram")' in body
     assert 'OpenDocument(client, "HarnessWiringDiagram", path)' in body  # the kind the action itself opens
+
+
+FIXED3 = [  # CLOSEAUDIT3: library + single-document rollbacks (file, method, path variable, error catch, rollback catch)
+    ("SchLibMutationActions.cs", "internal static object Apply(", "request.Path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("LibraryModelActions.cs", "private static object ApplyRaw(", "path", "catch (Exception applyError)", "catch (Exception error) { rollback = error; }"),
+    ("LibraryMutationActions.cs", "internal static object Initialize(", "path", "catch (Exception initializeError)", "catch (Exception error) { rollbackError = error; }"),
+    ("LibraryMutationActions.cs", "internal static object Apply(", "request.Path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("LibraryUpdateActions.cs", "internal static object SchematicApply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("LibraryUpdateActions.cs", "internal static object PcbApply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+]
+
+
+def test_closeaudit3_single_document_rollbacks_capture_before_the_lookup_and_settle_after_restore():
+    for name, signature, path, error_catch, rollback_catch in FIXED3:
+        body = _body((PLUGIN / name).read_text(encoding="utf-8"), signature)
+        capture = body.index(f"PriorDocumentState.Capture(client, {path}")
+        assert capture < body.index(f"GetDocumentByPath(client, {path})"), (name, signature)
+        assert capture < body.index("\n        try\n"), (name, signature)
+        rollback = body[body.rindex(error_catch):]
+        assert rollback.index(f"File.Copy(backup, {path}, true)") < rollback.index("priorDoc.Settle(client)") < rollback.index(rollback_catch), (name, signature)
+        assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), (name, signature)
+
+
+FIXED3_MULTI = [  # CLOSEAUDIT3: multi-document rollbacks: one PriorDocumentState per path, each settled after every restore
+    ("SchematicDocumentActions.cs", "internal static object PortCrossRefsApply(", "var modified = sheets.Where(", "catch (Exception applyError)", "File.Copy(projectBackup, projectPath, true)"),
+    ("SchematicDocumentActions.cs", "internal static object SheetsApply(", "var modified = sheets.Where(", "catch (Exception applyError)", "File.Copy(backup, sheet, true)"),
+]
+
+
+def test_closeaudit3_multi_document_rollbacks_settle_every_captured_path_after_the_restore_loop():
+    for name, signature, first_lookup, error_catch, last_restore in FIXED3_MULTI:
+        body = _body((PLUGIN / name).read_text(encoding="utf-8"), signature)
+        assert body.index("PriorDocumentState.Capture(client,") < body.index(first_lookup), (name, signature)
+        rollback = body[body.rindex(error_catch):]
+        settle = rollback.index("foreach (var priorDoc in priorDocs)")
+        assert rollback.rindex(last_restore, 0, settle) < settle < rollback.index("priorDoc.Settle(client)"), (name, signature)
+        assert "settleError" in rollback[settle:], (name, signature)  # a failed reopen is a rollback error, never swallowed
+        assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), (name, signature)
+
+
+FIXED3_SETTLE = [  # CLOSEAUDIT3: (file, method, text the capture precedes, last restore in the rollback, rollback catch)
+    ("ChannelActions.cs", "internal static object Apply(", "foreach (var path in documents)", "DM_CloseProject(projectPath)", "catch (Exception rollback)"),
+    ("ReusableBlockHierarchy.cs", "private static object SheetFromSymbolCore(", "ReadPorts(sheets, childPath", "File.Copy(projectBackup, projectPath, true)", "catch (Exception rollbackError)"),
+    ("ReusableBlockHierarchy.cs", "private static object SyncCore(", "var read = ReadSync(client", "File.Copy(parentBackup, path, true)", "catch (Exception rollbackError)"),
+    ("BomActions.cs", "internal static object Apply(", "\n        try\n", "File.Copy(backups[path], path, true)", "BOM_APPLY_ROLLED_BACK"),
+    ("OutJobActions.cs", "internal static object Apply(", "IClientHelper.OpenDocument(client, \"OUTPUTJOB\"", "File.Copy(backup, path, true)", "catch (Exception rollback)"),
+    ("OutJobOutputsActions.cs", "internal static object Apply(", "\n        try\n", "_ = WorkspaceActions.ResolveProject(", "catch (Exception rollback)"),
+]
+
+
+def test_closeaudit3_rollbacks_capture_before_the_job_opens_and_settle_after_the_last_restore():
+    for name, signature, opens, last_restore, rollback_catch in FIXED3_SETTLE:
+        text = (PLUGIN / name).read_text(encoding="utf-8")
+        body = _body(text, signature)
+        capture = body.index("PriorDocumentState.Capture(client,")
+        assert capture < body.index(opens), (name, signature)
+        rollback = body[body.rindex("catch (Exception applyError)" if "Hierarchy" in name else "catch (Exception error)"):]
+        assert rollback.index(last_restore) < rollback.index(".Settle(client)") < rollback.index(rollback_catch), (name, signature)
+        assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), (name, signature)
+    sync = (PLUGIN / "ReusableBlockHierarchy.cs").read_text(encoding="utf-8")
+    sync = _body(sync, "private static object SyncCore(")
+    assert sync.index("priorChild = PcbRuleActions.PriorDocumentState.Capture(client, childPath") < sync.index("var childHash"), "child captured in beforeChildOpen"
+
+
+def test_bom_rollback_reports_a_failed_reopen_or_restore_never_swallows_it():
+    # CLOSEAUDIT3B (ruling Flag 4): a failed reopen is a warning in the reply; a failed restore is a rollback error.
+    body = _body((PLUGIN / "BomActions.cs").read_text(encoding="utf-8"), "internal static object Apply(")
+    rollback = body[body.rindex("catch (Exception error)"):]
+    rollback = rollback[:rollback.index("BOM_APPLY_ROLLED_BACK") + 400]
+    assert "catch { }" not in rollback
+    settle = rollback.index("priorDoc.Settle(client)")
+    assert "catch (Exception settleError)" in rollback[settle:]
+    assert "warnings.Add(" in rollback[settle:] and "warnings" in rollback[rollback.index("BOM_APPLY_ROLLED_BACK"):]
+    assert "rollbackErrors.Add(" in rollback[:settle] and "ROLLBACK_FAILED" in rollback

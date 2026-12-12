@@ -237,6 +237,7 @@ internal static partial class LibraryModelActions
                 expected,
                 actual
             });
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
@@ -387,6 +388,7 @@ internal static partial class LibraryModelActions
                 File.Copy(backup, path, true);
                 if (Hash(path) != Hash(backup))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception error) { rollback = error; }
             if (rollback is not null)
