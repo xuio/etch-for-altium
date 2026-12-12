@@ -922,7 +922,7 @@ internal static class PcbRuleActions
             var doc = IClientHelper.GetDocumentByPath(client, path);
             if (doc is null)
                 return;
-            IClientHelper.CloseDocument(client, doc);
+            ForegroundLease.CloseDocument(client, doc);   // RULESIMP3: this file re-shows operator documents (PriorDocumentState), so its closes go through the lease
             Thread.Sleep(50);
         }
         throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
