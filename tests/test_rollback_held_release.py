@@ -70,36 +70,42 @@ def test_rollback_diag_carries_held_release_for_every_outcome():
 
 
 # DIRTYFIX5 (DIRTYFIXLIVE4 023a81ae/e8e98590: DM_CloseProject + DM_OpenProject in one job left the SCH server's sheet held
-# and modified; the reopen probe bound it again). With the project closed, a sheet the SCH server still returns for the
-# path is force-closed as close_documents force_modified does, then looked up again; only a released sheet may verify.
+# and modified; the reopen probe bound it again). DIRTYFIX5B, order per DIRTYPROBE1 (a force close alone, project open,
+# left it held; a force close FOLLOWED BY the project close cleared it): a sheet the SCH server returns for the path is
+# force-closed as close_documents force_modified does, THEN the project is closed and the path looked up again; only a
+# released sheet may verify.
 def _sheet(*args: str) -> dict:
     run = subprocess.run(["dotnet", str(ensure_cli()), "held-sheet-release", *args], capture_output=True, text=True, check=True)
     return json.loads(run.stdout)
 
 
 def test_held_sheet_release_table():
-    assert _sheet("--held-after-close", "false", "--held-after-force-close", "false") == {"step": "released-by-close", "failed": None}
-    assert _sheet("--held-after-close", "true", "--held-after-force-close", "false") == {"step": "force-close", "failed": None}
-    assert _sheet("--held-after-close", "true", "--held-after-force-close", "true") == {"step": "force-close", "failed": "HELD_SHEET_STILL_HELD"}
-    assert _sheet("--held-after-close", "true", "--force-close-failure", "DOCUMENT_DISCARD_FAILED", "--held-after-force-close", "false") == {"step": "force-close", "failed": "HELD_SHEET_FORCE_CLOSE_FAILED"}
+    assert _sheet("--held-before-close", "false", "--held-after-close", "false") == {"step": "project-close", "failed": None}
+    assert _sheet("--held-before-close", "false", "--held-after-close", "true") == {"step": "project-close", "failed": "HELD_SHEET_STILL_HELD"}
+    assert _sheet("--held-before-close", "true", "--held-after-close", "false") == {"step": "force-close", "failed": None}
+    assert _sheet("--held-before-close", "true", "--held-after-close", "true") == {"step": "force-close", "failed": "HELD_SHEET_STILL_HELD"}
+    assert _sheet("--held-before-close", "true", "--force-close-failure", "DOCUMENT_DISCARD_FAILED", "--held-after-close", "false") == {"step": "force-close", "failed": "HELD_SHEET_FORCE_CLOSE_FAILED"}
 
 
 def _release() -> str:
     return _body(WORKSPACE, "private static (string Decision, bool Failed, object Diag) ReleaseHeldSheet(IClient client, string path, List<string>? trace)")
 
 
-def test_the_held_sheet_is_force_closed_and_looked_up_between_project_close_and_reopen():
+def test_the_held_sheet_is_force_closed_before_the_project_close_and_looked_up_before_the_reopen():
     body = _release()
-    close = body.index("workspace.DM_CloseProject(projectPath!)")
-    first = body.index("var heldAfterClose = SchSheetHeld(path);")
+    skip = body.index("skipped = \"other_modified\"")
+    first = body.index("var heldBeforeClose = SchSheetHeld(path);")
     force = body.index("ForceModifiedClose(client, bound, path)")
-    second = body.index("heldAfterForceClose = forceCloseFailure is null && SchSheetHeld(path);")
-    outcome = body.index("LifecycleRecovery.HeldSheetRelease(heldAfterClose, forceCloseFailure, heldAfterForceClose)")
+    close = body.index("workspace.DM_CloseProject(projectPath!)")
+    second = body.index("var heldAfterClose = SchSheetHeld(path);")
+    outcome = body.index("LifecycleRecovery.HeldSheetRelease(heldBeforeClose, forceCloseFailure, heldAfterClose)")
     reopen = body.index("workspace.DM_OpenProject(projectPath!, true)")
-    assert close < first < force < second < outcome < reopen
+    # DIRTYPROBE1 order: skip-other-modified first (nothing closed), force close, THEN project close, lookup, reopen
+    assert skip < first < force < close < second < outcome < reopen
+    assert body.count("workspace.DM_CloseProject(") == 1 and body.count("SchSheetHeld(path)") == 2
     # the force close runs only for a held sheet; the project is reopened whatever the sheet outcome
-    assert "if (heldAfterClose)" in body[first:force]
-    assert "return" not in body[outcome:reopen]
+    assert "if (heldBeforeClose)" in body[first:force]
+    assert "return" not in body[force:close] and "return" not in body[outcome:reopen]
 
 
 def test_a_sheet_still_held_fails_the_release_so_the_rollback_is_never_verified():

@@ -142,6 +142,12 @@ which always share one version number.
   unsaved changes, nothing is closed, `rollback_verified` is false and `rollback_diag.held_release` names those
   documents (save them, then `workspace.close_project` releases the sheet). `rollback_diag.held_release` reports the
   outcome of every SCH rollback.
+- The project close alone did not release that sheet: the schematic server kept it loaded and modified, and the
+  reopen bound it again. The rollback now first closes the sheet the schematic server still holds without saving
+  (as `close_documents` `force_modified` does), then closes the project, looks the sheet up again and reopens the
+  project. `rollback_verified` is true only when the server no longer holds the sheet; otherwise it is false and
+  `rollback_diag.held_release.sheet` names the step (`HELD_SHEET_STILL_HELD` or `HELD_SHEET_FORCE_CLOSE_FAILED`).
+  `SHEET_FORMAT_ROLLED_BACK` and `PIN_SWAP_GROUP_APPLY_ROLLED_BACK` now carry `rollback_diag`.
 - `SHEET_FORMAT_ROLLED_BACK`, `PIN_SWAP_GROUP_APPLY_ROLLED_BACK`, `IMPEDANCE_APPLY_ROLLED_BACK`,
   `CONNECTIVITY_APPLY_ROLLED_BACK` and `OUTJOB_APPLY_ROLLED_BACK` now carry `rollback_verified` and `reloaded`, like the
   other rollback replies. `pcb.impedance.apply` checks every profile (fields, signal/reference layer names, a reference

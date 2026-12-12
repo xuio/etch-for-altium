@@ -475,28 +475,29 @@ internal static class WorkspaceActions
             object Failure(string code, object? detail = null) => new { action = decision, project = projectPath, failed = code, detail };
             var projectHash = DocumentLifecycleCore.TryFileSha256(projectPath!);
             var memberHashes = members.ToDictionary(member => member.Path, member => DocumentLifecycleCore.TryFileSha256(member.Path), StringComparer.OrdinalIgnoreCase);
-            workspace.DM_CloseProject(projectPath!);
-            for (var index = 0; index < workspace.DM_ProjectCount(); index++)
-                if (string.Equals(IWorkspaceHelper.DM_Projects(workspace, index)?.DM_ProjectFullPath(), projectPath, StringComparison.OrdinalIgnoreCase))
-                    return (decision, true, Failure("PROJECT_CLOSE_FAILED"));
-            trace?.Add("held release: project closed");
-            // DIRTYFIX5 (DIRTYFIXLIVE4: the close alone left the SCH server's sheet held and modified, and the reopen bound
-            // it again): with the project closed, a sheet the SCH server still returns for the path is closed as
-            // close_documents force_modified does (ForceModifiedClose: reload from the restored file, discard, close),
-            // then looked up again. The project is reopened either way; a sheet still held fails the release.
-            var heldAfterClose = SchSheetHeld(path);
+            // DIRTYFIX5B, order per DIRTYPROBE1 (a force close alone, project open, left the sheet held; a force close
+            // FOLLOWED BY the project close cleared it): a sheet the SCH server returns for the path is first closed as
+            // close_documents force_modified does (ForceModifiedClose: reload from the restored file, discard, close), THEN
+            // the project is closed and the path looked up again. The project is reopened either way; a sheet still held
+            // (or a failed force close) fails the release.
+            var heldBeforeClose = SchSheetHeld(path);
             string? forceCloseFailure = null;
-            var heldAfterForceClose = false;
-            if (heldAfterClose)
+            if (heldBeforeClose)
             {
                 var bound = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path);
                 forceCloseFailure = bound is null ? "DOCUMENT_OPEN_FAILED"
                     : ForceModifiedClose(client, bound, path) is { } failure ? failure.Code + (failure.Note is null ? "" : ": " + failure.Note) : null;
-                heldAfterForceClose = forceCloseFailure is null && SchSheetHeld(path);
+                trace?.Add($"held release: sheet force-closed failure={forceCloseFailure ?? "null"}");
             }
-            var sheet = LifecycleRecovery.HeldSheetRelease(heldAfterClose, forceCloseFailure, heldAfterForceClose);
-            var sheetDiag = new { step = sheet.Step, held_after_close = heldAfterClose, force_close_failure = forceCloseFailure, held_after_force_close = heldAfterForceClose, failed = sheet.Failed };
-            trace?.Add($"held release: sheet {sheet.Step} held_after_close={heldAfterClose} held_after_force_close={heldAfterForceClose} failed={sheet.Failed ?? "null"}");
+            workspace.DM_CloseProject(projectPath!);
+            for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+                if (string.Equals(IWorkspaceHelper.DM_Projects(workspace, index)?.DM_ProjectFullPath(), projectPath, StringComparison.OrdinalIgnoreCase))
+                    return (decision, true, Failure("PROJECT_CLOSE_FAILED", new { held_before_close = heldBeforeClose, force_close_failure = forceCloseFailure }));
+            trace?.Add("held release: project closed");
+            var heldAfterClose = SchSheetHeld(path);
+            var sheet = LifecycleRecovery.HeldSheetRelease(heldBeforeClose, forceCloseFailure, heldAfterClose);
+            var sheetDiag = new { step = sheet.Step, held_before_close = heldBeforeClose, force_close_failure = forceCloseFailure, held_after_close = heldAfterClose, failed = sheet.Failed };
+            trace?.Add($"held release: sheet {sheet.Step} held_before_close={heldBeforeClose} held_after_close={heldAfterClose} failed={sheet.Failed ?? "null"}");
             var reopenedProject = workspace.DM_OpenProject(projectPath!, true);
             if (reopenedProject is null)
                 return (decision, true, new { action = decision, project = projectPath, failed = "PROJECT_REOPEN_FAILED", sheet = sheetDiag });
