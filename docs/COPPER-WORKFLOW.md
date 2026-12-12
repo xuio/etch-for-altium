@@ -254,8 +254,16 @@ obstacle rows are bounding boxes: an obstacle pad takes the row's `shape`, else 
 footprint, else round for a square no-net drilled pad (an NPTH hole); two obstacle rows with one name (`X1.NP`) become
 `X1.NP#1`/`X1.NP#2`. A box is the pad's copper only for a single-layer pad whose shape is known (the row's `shape` or a
 same-size sibling); a Multi-Layer box (through-hole pad, NPTH hole) spans all layers and is larger than the copper. Such
-box-only pads give no Clearance rows; the reply's `notes` names them (`Clearance: N pads known only as obstacle bounding
-boxes ... not judged: X3.7, X3.NP#1, ...`). Pull them into the pads block (`component`) to judge them. A context may carry `"rule_enabled": {"ViasUnderSMD": false}` (class names): rows of a disabled
+box-only pads give no Clearance, ShortCircuit or MinimumSolderMaskSliver rows (a box touching a foreign track is not a
+short: native DRC judges the real pad); `coverage.boxed` counts them (`pads`, `sliver_pairs_skipped`) and the reply's `notes` names them (`Clearance/ShortCircuit: N pads known only as obstacle bounding
+boxes ... not judged: X3.7, X3.NP#1, ...`). Pull them into the pads block (`component`) to judge them. A truncated
+context reply (`paging.truncated`, or a block whose `total` exceeds its rows) can lack pads: `coverage.truncated` names
+each cut block as `[rows, total]`, the summary says the result is incomplete, and the report is never clean (`ok`
+false, CLI exit 1) even with 0 blocking rows. A context with `obstacles` lists every pad
+whose box overlaps the obstacle area in its pads block too (any net), so these pads are judged by their shape: the
+pads block carries `corner_radius_mm` (rounded rectangle of the top layer: the rect shrunk by the radius, plus the
+radius) and `layers` (null, or `[layer, size_x, size_y, shape, corner_radius_mm, removed]` for each copper layer whose
+pad differs from the top columns: that layer is judged with its own shape, a removed layer has no copper). A context may carry `"rule_enabled": {"ViasUnderSMD": false}` (class names): rows of a disabled
 class are dropped and the reply lists them under `disabled_classes`; without it every class is checked.
 
 Board rules (DRC-1, owner H183): `--rules FILE.RUL` (a `pcb.rules.export` file) judges with the board's own rules
@@ -278,6 +286,22 @@ native batch rule kinds: rules whose kind the batch DRC does not run give no row
 `--clearance`, `--hole-gap` and `--mask-sliver` (the rules set those limits). Every reply carries `coverage`
 (`checked_classes`, `native_only`, `summary`; without `--rules` `source: defaults`), and the CLI prints the summary
 line to stderr (`coverage: checked 6 rule classes (7 rules); 14 rules native only; ...`).
+With `--rules` each pad and via opens its mask by the highest-priority `SolderMaskExpansion` rule that matches it
+(`EXPANSION`; vias tented by `ISTENTINGTOP`/`ISTENTINGBOTTOM`), per the rule: a pad/via's own manual mask mode is
+not read, so such objects are judged by the rule (`coverage.mask_expansion.per_object_mode` `not read`).
+`--mask-expansion` / `--via-mask-expansion` win for their kind (counted as `objects_flag`), and objects no rule judges
+keep the context value or the assumed default 0.1016 mm. An object that a higher-priority native-only
+`SolderMaskExpansion` rule may match takes that fallback value, not the next rule. A via tented by `--tented` or by its
+context row (`tent_top`/`tent_bottom`) stays tented whatever the rule says. `coverage.mask_expansion` (`source`
+`rule`/`mixed`/`fallback`; counts `objects_rule`, `objects_flag`, `objects_fallback`) and the summary say which, each
+kind labelled `flag`, `context` or `assumed default`.
+Plane connection: with `--rules` each via and through-hole pad of a `--plane-net` net takes its highest-priority
+`PlaneConnect` rule (scope subset; `InRegion` tested at the object's centre): `Direct`/`Relief` join the plane,
+`NoConnect` does not (UnRoutedNet then needs copper). Relief values are reported, not judged:
+`coverage.plane_connect` (`source` `rule`/`mixed`/`native`/`assumed`, `objects_rule`, `objects_native`, `no_connect`,
+`styles`, and per rule `style`, `conductor_width_mm`, `air_gap_mm`, `expansion_mm`, `entries`). Objects no rule judges
+stay joined (left to native DRC); without `--rules` every drilled object joins (`assumed`). Whether the via span
+reaches the plane layer is not modelled.
 
 Every length needs a unit (`0.15mm`); a bare number is refused with `BARE_LENGTH`. Diff pairs measure the through-path
 (pads join at track ends inside their copper; ends from `--pair-end NET=PAD_A,PAD_B`, else the farthest pad pair);
