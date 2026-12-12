@@ -1385,6 +1385,7 @@ ACTIONS: dict[str, dict] = {
         "resource_type": "value", "selected_unique_ids": "handle", "semantic_artifact_path": "output-path",
         "symbols": "value", "target_label": "value", "views": "value", "width": "value",
     }),
+    'work.backups.run': _d('destructive', {"path": "design-doc", "keep": "value", "delete": "value"}, restricted='clean'),
     'work.inventory': _d('read', {}),
     'work.remove': _d('destructive', {"paths": "design-doc"}, restricted='clean'),
     'workspace.close_document': _d('write-host', {"path": "design-doc"}),

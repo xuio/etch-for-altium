@@ -537,6 +537,7 @@
               "vcs.stage",
               "vcs.update",
               "visual.inspect",
+              "work.backups.run",
               "work.inventory",
               "work.remove",
               "workspace.close_document",

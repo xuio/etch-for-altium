@@ -830,6 +830,85 @@ Case("project_lookup_misnamed_project_field_named", () =>
     && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":false}").RootElement) is null
     && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{}").RootElement) is null);
 
+// --- work.backups.run (BAKPRUNE1): explicit .etch-backups cleanup, newest N per document kept ---
+string BackupFixture()
+{
+    var folder = Fresh("bak");
+    File.WriteAllText(Path.Combine(folder, "A.PcbDoc"), "board");
+    var root = Path.Combine(folder, ".etch-backups");
+    Directory.CreateDirectory(root);
+    foreach (var stamp in new[] { "20261201000000001", "20261202000000001", "20261203000000001" })
+        File.WriteAllText(Path.Combine(root, "A.PcbDoc." + stamp + ".bak"), "a" + stamp);
+    foreach (var stamp in new[] { "20261101000000001", "20261102000000001" })
+        File.WriteAllText(Path.Combine(root, "B.SchDoc." + stamp + ".bak"), "b" + stamp);
+    File.WriteAllText(Path.Combine(root, "A.PcbDoc.tx1.library-state.bak"), "other");
+    Directory.CreateDirectory(Path.Combine(root, "constraint-migration-20261201000000001"));
+    return folder;
+}
+string BackupRefusal(Action run)
+{
+    try { run(); return "none"; }
+    catch (Etch.BackupPruneRefused refused) { return refused.Code; }
+}
+Case("backups_dry_run_lists_older_keeps_all_files", () =>
+{
+    var folder = BackupFixture();
+    var result = Etch.BackupPrune.Run(Path.Combine(folder, "A.PcbDoc"), 1, false);
+    var root = Path.Combine(folder, ".etch-backups");
+    return (string?)result["status"] == "dry-run" && (int)result["candidate_count"]! == 3 && (int)result["deleted_count"]! == 0
+        && Directory.GetFiles(root).Length == 6;
+});
+Case("backups_delete_keeps_newest_per_document", () =>
+{
+    var folder = BackupFixture();
+    var result = Etch.BackupPrune.Run(folder, 1, true);
+    var root = Path.Combine(folder, ".etch-backups");
+    var left = Directory.GetFiles(root).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+    return (string?)result["status"] == "deleted" && (int)result["deleted_count"]! == 3
+        && left.SequenceEqual(new[] { "A.PcbDoc.20261203000000001.bak", "A.PcbDoc.tx1.library-state.bak", "B.SchDoc.20261102000000001.bak" })
+        && Directory.Exists(Path.Combine(root, "constraint-migration-20261201000000001"))
+        && File.Exists(Path.Combine(folder, "A.PcbDoc"));
+});
+Case("backups_keep_two_and_other_entries_listed", () =>
+{
+    var folder = BackupFixture();
+    var result = Etch.BackupPrune.Run(folder, 2, true);
+    var other = result["other"]!.AsArray().Select(n => (string?)n).ToArray();
+    return (int)result["deleted_count"]! == 1 && other.Length == 2 && other.Contains("constraint-migration-20261201000000001")
+        && File.Exists(Path.Combine(folder, ".etch-backups", "A.PcbDoc.20261202000000001.bak"));
+});
+Case("backups_refusals_keep_zero_inside_backups_missing", () =>
+{
+    var folder = BackupFixture();
+    var root = Path.Combine(folder, ".etch-backups");
+    return BackupRefusal(() => Etch.BackupPrune.Run(folder, 0, true)) == "BACKUPS_KEEP_INVALID"
+        && BackupRefusal(() => Etch.BackupPrune.Run(root, 1, true)) == "BACKUPS_TARGET_INSIDE_BACKUPS"
+        && BackupRefusal(() => Etch.BackupPrune.Run(Path.Combine(root, "A.PcbDoc.20261201000000001.bak"), 1, true)) == "BACKUPS_TARGET_INSIDE_BACKUPS"
+        && BackupRefusal(() => Etch.BackupPrune.Run(Path.Combine(folder, "nope"), 1, true)) == "BACKUPS_TARGET_MISSING"
+        && Directory.GetFiles(root).Length == 6;
+});
+Case("backups_no_folder_is_noop", () =>
+{
+    var folder = Fresh("bak-none");
+    var result = Etch.BackupPrune.Run(folder, 1, true);
+    return (string?)result["status"] == "no-backups" && (int)result["candidate_count"]! == 0;
+});
+Case("backups_link_root_refused_link_file_kept", () =>
+{
+    var folder = Fresh("bak-link");
+    var elsewhere = Fresh("bak-elsewhere");
+    File.WriteAllText(Path.Combine(elsewhere, "A.PcbDoc.20261201000000001.bak"), "x");
+    File.WriteAllText(Path.Combine(elsewhere, "A.PcbDoc.20261202000000001.bak"), "y");
+    Link(Path.Combine(folder, ".etch-backups"), elsewhere, true);
+    var refused = BackupRefusal(() => Etch.BackupPrune.Run(folder, 1, true)) == "BACKUPS_ROOT_LINK";
+    var other = BackupFixture();
+    var target = Path.Combine(elsewhere, "A.PcbDoc.20261201000000001.bak");
+    Link(Path.Combine(other, ".etch-backups", "A.PcbDoc.20261130000000001.bak"), target, false);
+    var result = Etch.BackupPrune.Run(other, 1, true);
+    return refused && File.Exists(target) && Directory.GetFiles(elsewhere).Length == 2
+        && result["other"]!.AsArray().Any(n => (string?)n == "A.PcbDoc.20261130000000001.bak");
+});
+
 // --- project.documents.compare byte guard (RECOVER1: compile rewrote <stem>.PrjPcbStructure) ---
 (string Root, string[] Guarded, string Project) GuardFixture()
 {

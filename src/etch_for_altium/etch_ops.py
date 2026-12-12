@@ -976,6 +976,33 @@ def clean(bridge: ManagedBridge, stager: etch_daily.Stager, *, older_than_days: 
     return summary
 
 
+def clean_backups(bridge: ManagedBridge, path: str, *, keep: int = 1, yes: bool = False) -> dict:
+    """``etch clean --backups PATH``: list (or with ``yes`` delete) older ``.etch-backups`` copies beside one host
+    design file or folder, keeping the newest ``keep`` per document (work.backups.run). Never automatic: a deleted
+    backup can no longer serve ``etch receipt restore`` or a checkpoint rollback that needs it."""
+    if keep < 1:
+        raise ValueError("--keep must be 1 or more")
+    reply = bridge.call("work.backups.run", {"path": path, "keep": keep, "delete": bool(yes)})
+    return reply.get("result", reply)
+
+
+def format_clean_backups(summary: dict) -> list[str]:
+    deleted = summary.get("delete")
+    verb = "deleted" if deleted else "would delete"
+    count = summary.get("deleted_count", 0) if deleted else summary.get("candidate_count", 0)
+    lines = [f"{verb} {count} backup(s), {summary.get('candidate_bytes', 0) / 1e6:.1f} MB in {summary.get('root')}; "
+             f"keep {summary.get('keep')} per document"]
+    for document in summary.get("documents", []):
+        lines += [f"  - {row['name']}" for row in document.get("remove", [])]
+        lines += [f"  = {name}" for name in document.get("kept", [])]
+    if summary.get("other"):
+        lines.append(f"  untouched (not <file>.<timestamp>.bak): {len(summary['other'])}")
+    lines += [f"  ! {row['name']}: {row['error']}" for row in summary.get("failed", [])]
+    if not deleted and summary.get("candidate_count"):
+        lines.append("rerun with --yes to delete them")
+    return lines
+
+
 def format_clean(summary: dict) -> list[str]:
     rows = summary.get("removed", summary.get("would_remove", []))
     verb = "removed" if "removed" in summary else "would remove"

@@ -53,6 +53,25 @@ internal static class WorkActions
         };
     }
 
+    /// <summary>BAKPRUNE1: explicit .etch-backups cleanup (dry run unless delete=true); see <see cref="BackupPrune"/>.</summary>
+    internal static object Backups(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "work.backups.run params", "path", "keep", "delete");
+        var supplied = JsonFields.String(parameters, "path") ?? throw JsonFields.Missing("path");
+        var config = ServerConfig.Load();
+        var path = config.RequireAllowedPath(supplied);
+        if (config.IsReleasePath(path))
+            throw new ApiException(409, "RELEASE_ROOT_PROTECTED", path);
+        try
+        {
+            return BackupPrune.Run(path, JsonFields.Int(parameters, "keep", 1), JsonFields.Bool(parameters, "delete", false));
+        }
+        catch (BackupPruneRefused refused)
+        {
+            throw new ApiException(409, refused.Code, refused.Message, new { path = refused.Path });
+        }
+    }
+
     internal static object Remove(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "work.remove params", "paths");

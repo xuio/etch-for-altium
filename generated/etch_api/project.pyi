@@ -1,4 +1,4 @@
-"""etch API stubs, family project (25 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family project (26 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -236,6 +236,11 @@ def project_semantic_diff(*, after_path: str, before_path: str, artifact_path: s
 # project.snapshot  effect=read
 def project_snapshot(*, artifact_path: str = ..., compile: bool = True, project_path: str = ...) -> dict[str, Any]:
     """Create a deterministic native compiled project/connectivity snapshot for review, diff and replay gates."""
+
+
+# work.backups.run  effect=destructive, restricted
+def work_backups_run(*, path: str, delete: bool = False, keep: int = 1) -> dict[str, Any]:
+    """List (default) or delete older .etch-backups copies beside one design file or folder, keeping the newest keep..."""
 
 
 # work.inventory  effect=read
