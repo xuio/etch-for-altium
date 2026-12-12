@@ -36,6 +36,8 @@ which always share one version number.
   per-layer `layers` entries append the layer's own size (and `layers_iu` its IU). `etch copper check` models a pad at
   a non-orthogonal rotation as its own rotated outline, not its board-axis box (older contexts: the size is solved from
   the box), and a pad joins a pour piece by area (a spoke reaching its edge), not only at its centre (PADGEOM1).
+- `etch copper check` with an exact IU context puts pad edges on whole IU (centre +- size // 2, as Altium does) and
+  reports a ShortCircuit only for copper closer than half an IU, so a 1 IU pad gap is a Clearance row, not a short.
 - `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
   cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
   with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or

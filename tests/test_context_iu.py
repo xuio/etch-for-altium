@@ -109,3 +109,26 @@ def test_odd_iu_size_gives_whole_iu_edges():
     row = {"rotation": 45, "pad_size_x": 1.0, "pad_size_y": 0.5, "pad_size_x_iu": 393701, "pad_size_y_iu": 196851}
     own, rot = copper_check._row_frame(row, 0, 0, IU_NM)
     assert rot == 45 and own == (393700 * IU_NM, 196850 * IU_NM)
+
+
+def _short_rows(tmp_path, start_x):
+    ctx = _ctx(True)
+    ctx["pads"]["rows"][0] = ["R6.2", "+3V3"] + R62_MM[2:] + [25078740, 3937008, 393701, 374015, None, None, None, None]
+    xp = tmp_path / "ctx.json"; xp.write_text(json.dumps(ctx))
+    cp = tmp_path / "copper.json"
+    cp.write_text(json.dumps({"resources": [{"schema": "org.etch.pcb-copper-net", "version": 1,
+                  "address": copper_ir.address("LEDG_A"), "net": "LEDG_A", "grid_nm": 10, "members": [
+                      {"kind": "track", "layer": "Top Layer", "start_nm": [start_x, 10000001],
+                       "end_nm": [start_x + 50000, 10000001], "width_nm": 200000}]}]}))
+    rows = copper_check.check_files([str(cp)], [str(xp)], top=50)["top"]
+    return [r for r in rows if r["class"] == "ShortCircuit"], [r for r in rows if r["class"] == "Clearance"]
+
+
+def test_one_iu_gap_is_no_short_in_an_iu_context(tmp_path):
+    """PADGEOM1C (u-r1128 X-iu replay): in an exact IU context a pad and a track 1 IU apart (R6.2 right edge 64199999 nm,
+    LEDG_A track edge 64200001 nm: gap 2 nm) do not touch (native: Clearance, no ShortCircuit); the touch band there is
+    half an IU (1.27 nm), not the 10 nm grid band of mm contexts. A real touch (gap 0) stays a ShortCircuit."""
+    shorts, clear = _short_rows(tmp_path, 64300001)
+    assert shorts == [] and len(clear) == 1
+    shorts, _ = _short_rows(tmp_path, 64299999)
+    assert len(shorts) == 1

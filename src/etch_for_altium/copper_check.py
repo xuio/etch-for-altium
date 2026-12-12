@@ -923,6 +923,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     exported rules) Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver and UnRoutedNet are judged
     by the highest-priority matching rule (no matching rule: no row; each row names its rule)."""
     ctx = _context(list(context))
+    # PADGEOM1C (u-r1128): in an exact IU context (pad_resolution_nm = iu_nm) copper touches for a short only within
+    # half an IU (a 1 IU gap is native Clearance, not ShortCircuit); mm contexts keep the 10 nm grid band
+    res = ctx["pad_resolution_nm"]
+    short_touch = res / 2 if res and res < TOUCH_NM else TOUCH_NM
     layers = ctx["layers"] or ["Top Layer", "Bottom Layer"]
     nets = set(net) or None
     by_net = _copper(list(copper), nets)
@@ -1032,7 +1036,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             gap, at = _gap(a, b); n_pairs += 1
         elif shared and a["net"] and b["net"]:  # pad/pad of two nets: measured for shorts only
             gap, at = _gap(a, b)
-        short = gap is not None and gap <= TOUCH_NM and a["net"] and b["net"] and a["net"] != b["net"]
+        short = gap is not None and gap <= short_touch and a["net"] and b["net"] and a["net"] != b["net"]
         if short and (a.get("boxed") or b.get("boxed")):
             # OFFCHK1-M1: an obstacle box is not the copper (a Multi-Layer box spans every layer's pad and can be far
             # larger: X1.5 shield pad 0.9x2.0 mm, box 2.1x3.2 mm): no ShortCircuit from it, like Clearance (note)
