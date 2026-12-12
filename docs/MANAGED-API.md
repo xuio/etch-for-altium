@@ -3040,7 +3040,13 @@ prefix are allocated collision-free (hashed item, next free item on a collision,
 back in one read; a read without `connections` and without `area_mm` skips the ratsnest refresh. Its `net_classes`
 block (`include` name `net_classes`, in the default set; CLSNATIVE1) maps every user net class of the whole board to
 its member nets, `{"CLASS": ["NET", ...]}` sorted by name, read from the board's class objects of net kind; Altium's
-built-in All Nets superclass is left out, classes made from schematic directives are listed. `etch pcb route plan`
+built-in All Nets superclass is left out, classes made from schematic directives are listed.
+Its `board_outline` block (`include` name `board_outline`, in the default set; OUTLINECTX1) is `{frame: "board",
+units: "nm", outer, cutouts, complete, notes, authority}`: `outer` is the `pcb.inspect` `board_outline_segments_nm`
+rows (line/arc) shifted by the board origin, `cutouts` lists every board cutout region (`eRegionKind_BoardCutout`,
+read natively) as `{unique_id, rings: [{hole, points_nm}]}`; a failed getter sets `complete` false and adds a note.
+`etch copper check` judges `BoardOutlineClearance` from it.
+`etch pcb route plan`
 reads all escape components in one call. `etch pcb route apply` sends the repour and a DRC gate into the one
 `pcb.routing.topology.apply` write (`repour`: `none` default for direct callers, `touched`, `all`; `drc`;
 `drc_allowed_new`). `touched` (the route apply default) repours only the poured, unshelved polygons whose box (plus the
@@ -5639,6 +5645,17 @@ gap, mode, boundary and missing-body flags, `warnings`, `violations` with
 `first`/`second` object records, rule and descriptor, `truncated`, `report_*`).
 `drc_passed` is false if either pass fails. Top-level `violations`/`violation_count`
 stay main-pass only.
+
+Native batch DRC checks only the kinds in the board's batch rule set (`options_census.batch_rule_kinds`); a
+rule of another kind (for example `differential-pairs-routing` or `vias-under-smd`) is never tested.
+`enable_kinds: [kind, ...]` (kind names as in `pcb.rules.apply`, case-insensitive) adds those kinds for the
+main pass only: typed `IPCB_DesignRuleCheckerOptions.SetState_RuleSetToCheck`, read back
+(`DRC_ENABLE_KINDS_NOT_ADOPTED`), then the board's own set is restored and read back
+(`DRC_ENABLE_KINDS_NOT_RESTORED`). Nothing is saved and the PcbDoc hash guard still applies. Unknown kinds give
+`RULE_KIND_UNSUPPORTED` with `valid_values`; `component-clearance` gives `DRC_ENABLE_KIND_COLLISION_PASS` (the
+collision pass checks it). `main_pass` then reports `checked_kinds` (the set the pass ran with),
+`board_batch_rule_kinds`, `enabled_kinds` (kinds added), `enabled_kind_names` and `batch_rule_kinds_after`.
+To keep a kind in the board's batch set, use `pcb.rules.apply` `batch_check` (saved, read back after reopen).
 
 The DRC delta of a route or copper write (B15) runs its passes with the violation limit raised to
 100000 for that pass only, then restores the board's limit and reads it back

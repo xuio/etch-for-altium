@@ -260,15 +260,24 @@ are refused next to it (`COPPER_CHECK_INPUT_INVALID`, "--rules sets the limits; 
 other. A `pcb.routing.context` context needs `area_mm` (the routing area, or a component/net scope that gives it);
 without it the read is refused with `SELECTION_REQUIRED`.
 
+Frames: `pcb.routing.context` gives pads and obstacles in the board frame (`frame: "board"`, origin in
+`board_origin_nm`, as Altium shows coordinates); `--members` pull copper is absolute. The check moves the copper into
+the context's frame, so `at_mm` and row labels read like the context. The reply states `frame` (`board` or
+`absolute`) and, for `board`, `board_origin_mm`; a context without `frame` is read as absolute and the reply says so
+under `frame_assumed`. A board-frame context without `board_origin_nm` is refused (`COPPER_FRAME_UNKNOWN`); contexts
+with different origins are refused (`COPPER_FRAME_MISMATCH`). A rules/mask-only context (via sites) has no frame.
+
 | Class | What | Blocking |
 |---|---|---|
 | `Clearance` | track/arc/via/pad of different nets closer than the rule (per-net context rule, else 0.254 mm) | yes |
-| `ViasUnderSMD` | via inside an SMD pad; pads named by `--via-in-pad-ok` (EP via arrays) are listed under `non_blocking` | yes, unless allowed |
+| `ViasUnderSMD` | via inside or touching an SMD pad (gap <= 0; an exact touch carries `touching: true` and `grid_limited: true`: native may or may not flag it, its coordinate rounding decides, so the row is kept and blocks like any other), one row per pad like native DRC (`vias` lists every via under it when more than one); pads named by `--via-in-pad-ok` (EP via arrays) are listed under `non_blocking` | yes, unless allowed |
 | `HoleToHoleClearance` | drilled holes (vias, and through-hole pads whose context row has `hole_mm`; slots as segments) closer than `--hole-gap` (default 0.254 mm) | yes |
-| `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver` (via/via, via/pad and pad/pad, as the native rule); tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | via vs pad of another net; pad/pad and same-net rows are `non_blocking` |
+| `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver` (via/via, via/pad and pad/pad, as the native rule; a via/via sliver is one row on `Multi-Layer`, not one per side); tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | via vs pad of another net; pad/pad and same-net rows are `non_blocking` |
 | `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected (with plane layers in the context stack: only objects whose span covers a plane layer). A context net with pads but no copper gets one row per context `connections` row (the native ratsnest), else one per pad island beyond the first | yes |
 | `DanglingVia` | via touching no copper of its net; a `--plane-net` via counts as connected when its span covers a context plane layer; etch-only (`etch_only: true`): no native twin (a via whose own-net tracks pass it without ending inside is a `NetAntennae` row instead); `coverage.dangling_via` says so | no: always advisory (`non_blocking`), whatever the rules |
-| `NetAntennae` | with `--rules`: a via under an enabled NetAntennae rule with no own-net track/arc END inside it (radius + `NETANTENNAETOLERANCE`): side contact, tangent, gap or a track passing through (ANTVIA1, VIAROWS1 live); a pad or another via does not end it (CALIB12 PA/PC live); an own-net pour or plane under the via does, a plane only when its layer is inside the via's span (a blind via that stops above the plane is flagged; CALIB13 PL1 live) (no row; `coverage.net_antennae.pour_plane_silent`, pour vs plane listed as `unresolved`); a tolerance > 0 is counted under `tolerance_unproven`; track antennae stay native only | yes |
+| `NetAntennae` | with `--rules`: a via under an enabled NetAntennae rule with no own-net track/arc END inside it (radius + `NETANTENNAETOLERANCE`): side contact, tangent, gap or a track passing through (ANTVIA1, VIAROWS1 live); a pad or another via does not end it (CALIB12 PA/PC live); an own-net pour or plane under the via does, a plane only when its layer is inside the via's span (a blind via that stops above the plane is flagged; CALIB13 PL1 live) (no row; `coverage.net_antennae.pour_plane_silent`, pour vs plane listed as `unresolved`); a tolerance > 0 is counted under `tolerance_unproven`. A track/arc END touching no own-net copper (track, arc, via, pad) is a row too, with `end: "free"`, even when its other end sits on a via (MIXGAPS1, CALIB17B live); an own-net pour on its layer ends it only where the pour's known poured shapes cover the end (unknown shapes keep the row); counted in `coverage.net_antennae.tracks_flagged` | yes |
+| `BoardOutlineClearance` | with `--rules` and a context `board_outline` block: copper (track/arc chords, vias, pads, poured region edges) closer than the rule's `GAP` to a board outline edge or a board cutout edge; copper outside the board or inside a cutout is a row with `measured_mm` 0; each object is judged by its highest-priority BoardOutlineClearance rule (unary scope); a higher-priority rule whose scope cannot be resolved makes it undecided (OUTLINECTX1) | yes |
+| `StalePour` | a pour (net + layer; the context names no pour, so all pours of one net on one layer are one row) whose poured pieces sit closer than the governing `Clearance` rule to other-net copper on that layer, measured at the pieces' vertices (poured arcs are chords): it was poured under an older rule or before the copper moved. Native DRC lists these as `Clearance` rows with a `Poly on <layer>` primitive that vanish on repour (CALIB16 B 146 -> 0); offline assumes repoured pours, so they are never `Clearance` rows. Skipped when `Clearance` is disabled; `coverage.stale_pour` counts judged pours | no: always advisory (`non_blocking`), hint `repour <pour>` |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
 
 Rows are one per (class, rule, object pair). An arc is measured as chords of at most 100 nm sagitta under one label
@@ -278,7 +287,7 @@ Rows are one per (class, rule, object pair). An arc is measured as chords of at 
 Every violation row (blocking or listed under `non_blocking`) carries `hint`: one short fix naming the edit and its
 number, the deficit rounded up to 0.1 um so the printed move is enough (HINTS-1). Clearance `move B by >= d mm from A`,
 Width `widen A to >= w mm` (max-width rules: `narrow A to <= w mm`), HoleToHoleClearance `move A or B apart by >= d mm`,
-ViasUnderSMD `move via V off pad P by >= d mm`, ShortCircuit `separate B from A ... by >= d mm plus the clearance`,
+ViasUnderSMD `move via V off pad P by >= d mm` (`N vias (V worst)` for a pad with several), ShortCircuit `separate B from A ... by >= d mm plus the clearance`,
 MinimumSolderMaskSliver `move B by >= d mm from A ..., or tent the via`, UnRoutedNet `route NET: join B to A`,
 DanglingVia `connect via V ... or delete it`, NetAntennae `end a track of NET inside via V or delete the via`, DiffPairsRouting `couple P/N: cut uncoupled length by >= d mm`. A pair
 within its limit has no hint. The hint is advice for the next plan-copper edit; the numbers in the row stay the contract.
@@ -302,6 +311,13 @@ radius) and `layers` (null, or `[layer, size_x, size_y, shape, corner_radius_mm,
 pad differs from the top columns: that layer is judged with its own shape, a removed layer has no copper). A context may carry `"rule_enabled": {"ViasUnderSMD": false}` (class names): rows of a disabled
 class are dropped and the reply lists them under `disabled_classes`; without it every class is checked.
 
+Exact geometry (PADNM1B): `pcb.routing.context` 1.1.0 adds `iu_nm` (2.54, nanometres per native unit) and integer IU
+columns next to the mm ones: pads `x_iu`, `y_iu`, `size_x_iu`, `size_y_iu`, `hole_iu`, `hole_width_iu`, `corner_radius_iu`,
+`layers_iu` (`[size_x_iu, size_y_iu, corner_radius_iu]` parallel to `layers`), obstacles `l_iu`..`t_iu`, pour contours
+`points_iu`. The mm columns keep 4 decimals (100 nm). `etch copper check`, `copper digest` (header `pad_res`) and
+`copper preview` read the IU columns first and report `pad_resolution_nm`: 2.54 for a 1.1.0 context, 100 for an older
+one (a 1 IU gap can then read as 0 nm).
+
 Board rules (DRC-1, owner H183): `--rules FILE.RUL` (a `pcb.rules.export` file) judges with the board's own rules
 instead of defaults. Clearance (`GAP`), HoleToHoleClearance (`GAP`), MinimumSolderMaskSliver (`MINSOLDERMASKWIDTH`),
 ViasUnderSMD (`ALLOWED`), ShortCircuit (`ALLOWED`), Width and UnRoutedNet take the enabled rule of highest priority (lowest number) whose scopes match
@@ -313,18 +329,28 @@ context's signal layers, never from its name: the first is `TOPLAYER`, the last 
 preferred width is not judged. Via necks (VIANECK1, VIAROWS1 live): under a Width rule with `CHECKCONNECTEDCOPPER=TRUE` a track that
 touches a via only from the side (centreline outside the via) is judged on its contact chord (tangent = 0) against the
 rule's min for the track's layer; the row carries `neck: true`, objects `[via, track]`, hint `end T inside via V ... or
-move it clear`; a track ending in the via, or chained to an own-net track/arc that ends in it, is no neck. ShortCircuit: copper of two different nets touching on one layer (track, arc, via, pad,
-incl. pad/pad) is a row unless the matching rule has `ALLOWED=TRUE` (a net tie between those nets); without `--rules`
-shorts are still rows (a short is always an error). An object a higher-priority rule outside the subset may match
+move it clear`; a track ending in the via, or chained to an own-net track/arc that ends in it, is no neck, nor one whose END cap only overlaps the via (the nearest track point to the via is its end; MIXGAPS1, CALIB17B live). ShortCircuit: copper of two different nets touching on one layer (track, arc, via, pad,
+incl. pad/pad, and a no-net Multi-Layer pad over a netted SMD pad) is a row unless the matching rule has `ALLOWED=TRUE` (a net tie between those nets); without `--rules`
+shorts are still rows (a short is always an error). A short is a gap <= 0 in whole internal units (2.54 nm); when the pull grid (`--grid-nm`, default 10) is coarser than that, a row whose gap lies within one grid step carries `grid_limited: true` and `grid_nm` (re-pull with a finer `--grid-nm` to decide it). An object a higher-priority rule outside the subset may match
 (e.g. `IsBGA`) is left to native DRC and gives no row. A Width rule scoped `InRegion(x1, y1, x2, y2)` (bare mil) is checked per segment box (track: its ends +- half the width; arc: its points +- half the width): a segment inside the region or crossing its edge gets the region rule alone (the highest-priority matching rule judges it, like native DRC), one outside it gets the next matching rule. `InPolygon` is ruled out per object: pulled tracks/arcs carry their polygon ownership and vias and pads are never polygon primitives, so a rule scoped `InPolygon` (native only) leaves every other object to the next rule; polygon-owned strokes stay native. Disabled rules give no rows. Offline scope subset: `All`, `InNet`, `InNetClass`, `InComponent`, `OnLayer`, `IsVia`,
 `IsPad` with `And`/`Or` and parentheses; bare numbers in scope text are mil, as in Altium. A rule outside the subset
 (e.g. `IsBGA`, `CompPinCount`, `InRegion` outside Width rules), of a kind not checked offline (e.g. `SMDEntry`, `SMDToCorner`) or a pour kind (polygon pours stay native only; repour on apply) is listed under `coverage.native_only`
 with its reason, never skipped silently. `--drc-options PCB_DRC_JSON` (a `pcb.drc` reply, needs `--rules`) adds the
 native batch rule kinds: rules whose kind the batch DRC does not run give no rows and are listed as
-`coverage.batch_off_rules`; without it `coverage.batch_state` is `unknown` and the summary says so. `--rules` refuses
+`coverage.batch_off_rules`; without it `coverage.batch_state` is `unknown` and the summary says so. A reply of a
+`pcb.drc` run with `enable_kinds` counts its `main_pass.checked_kinds` (else the batch kinds plus `enabled_kinds`) as
+run, so the kinds that run switched on are checked offline too (DRCKINDS2). DiffPairsRouting rules are always
+`native_only` ("diff-pair routing not checked offline"; the `--pair` rows are a flag-driven estimate). `--rules` refuses
 `--clearance`, `--hole-gap` and `--mask-sliver` (the rules set those limits). Every reply carries `coverage`
 (`checked_classes`, `native_only`, `summary`; without `--rules` `source: defaults`), and the CLI prints the summary
 line to stderr (`coverage: checked 6 rule classes (7 rules); 14 rules native only; ...`).
+Board outline (OUTLINECTX1): `pcb.routing.context` carries a `board_outline` block (on by default): the outline as
+`pcb.inspect` line/arc segments (`outer`, nm, board frame) and every board cutout region as contour rings (`cutouts`,
+read natively). `coverage.board_outline` names what was judged: `checked`, `outline unavailable` (a context without
+the block, e.g. one saved before OUTLINECTX1: the BoardOutlineClearance rules are listed under `native_only` with the reason `no board_outline in the context`), `outline incomplete` (judged edges
+only), `no rules file` or `no active BoardOutlineClearance rule`. Silk-to-outline rows stay native only and advisory,
+like Silk To Solder Mask.
+
 Net classes (CLSCTX1): an `InNetClass('X')` scope needs the members of class X. They come from a `net_classes`
 block in any `--context` reply, the `classes` of a `design.pcb.pull` reply, or `--net-classes FILE` (MCP `net_classes`):
 `{"net_classes": {"X": ["NET_A", "NET_B"]}}` or a pull reply; all sources are merged and the file is listed under
@@ -349,7 +375,10 @@ context row (`tent_top`/`tent_bottom`) stays tented whatever the rule says. `cov
 `rule`/`mixed`/`fallback`; counts `objects_rule`, `objects_flag`, `objects_fallback`) and the summary say which, each
 kind labelled `flag`, `context` or `assumed default`.
 Plane nets: without `--plane-net` the check takes them from the context: a plane layer's `net` (the `layers`
-table) and the `pours` table (poured polygon copper per net and layer; the net is the owning polygon's). A derived
+table) and the `pours` table (poured polygon copper per net and layer; the net is the owning polygon's). On a
+split plane (context `splits` table: `net`, `layer`, `points` = region outline in board mm) a drilled object joins
+the net of the smallest split region holding its centre, not the layer net; a plane layer without split rows keeps
+its whole-layer net, and NoConnect or unruled objects join no split. A derived
 plane net joins only drilled objects whose span covers one of its plane layers, or that sit on a layer of its pours
 where a poured piece covers them: the `pours` row's `shapes` column (the poured REGION pieces, rings in board mm,
 `hole` flag) must contain the via/pad centre (outside a hole) or come within its radius. A via that spans the pour

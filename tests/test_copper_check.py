@@ -30,9 +30,9 @@ def pad(ref, net, x, y, size=0.6, layer=TOP):
     return [ref, net, x, y, layer, size, size, 0, "rect"]
 
 
-def write(tmp_path, nets, pads, *, mask=None, name="c"):
+def write(tmp_path, nets, pads, *, mask=None, name="c", grid=10):
     copper = {"resources": [{"schema": "org.etch.pcb-copper-net", "version": 1, "address": copper_ir.address(n),
-                             "net": n, "grid_nm": 10, "members": m} for n, m in nets.items()]}
+                             "net": n, "grid_nm": grid, "members": m} for n, m in nets.items()]}
     ctx = {"units": "mm", "layers": {"columns": ["name", "kind"], "rows": [[TOP, "signal"], [BOT, "signal"]]},
            "pads": {"columns": ["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape"], "rows": pads},
            "rules": [{"rule": "Clearance", "gap": 0.15}], "mask": mask or {"via_expansion": 0.05, "sliver": 0.254}}
@@ -780,7 +780,7 @@ def test_routing_context_lists_area_pads_with_shape_columns():
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
     src = (root / "PcbRoutingPathActions.cs").read_text()
-    assert '"hole_shape", "corner_radius_mm", "layers"]' in src
+    assert '"hole_shape", "corner_radius_mm", "layers",' in src and '"corner_radius_iu", "layers_iu"]' in src  # PADNM1B
     assert "Overlaps(Box(p.Native), absArea, 0)" in src and "PcbCopperActions.Pad(board, p.Native, stack)" in src
     assert "internal static JsonObject Pad(" in (root / "PcbCopperActions.cs").read_text()
 
@@ -1266,3 +1266,298 @@ def test_unrouted_mst_ties_are_deterministic(tmp_path):
     a = _unrouted(run(tmp_path, nets, pads, top=50))
     b = _unrouted(run(tmp_path, nets, pads, top=50))
     assert a == b and [r["objects"] for r in a] == [["M1", "X1"], ["M1", "Y1"]]
+
+
+# ---------------------------------------------------------------- POURSTALE1: pour poured under an older rule
+def _ring(cx, cy, r, n=64, hole=True):
+    """A poured hole as the host lists it: arc vertices on the true circle."""
+    return {"hole": hole, "points": [[cx + r * math.cos(2 * math.pi * k / n), cy + r * math.sin(2 * math.pi * k / n)]
+                                     for k in range(n)]}
+
+
+def _stale_case(tmp_path, hole_r, name, **blocks):
+    cp, xp = write(tmp_path, {"S": [via(10, 10)], "GND": [via(3, 3)]}, [], name=name)
+    _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces", "shapes"],
+                          "rows": [["GND", BOT, 1, [[_sq(0, 0, 20, 20), _ring(10, 10, hole_r)]]]]}, **blocks)
+    out = tmp_path / f"{name}-rows.json"
+    v = copper_check.check_files([cp], [xp], top=50, out=str(out))
+    return v, [r for r in json.loads(out.read_text())["rows"] if r["class"] == "StalePour"]
+
+
+def test_pour_hole_closer_than_the_rule_is_one_advisory_stale_pour_row(tmp_path):
+    """POURSTALE1 (CALIB16 B: native Clearance-Poly rows vanish on repour): a GND pour hole 0.4 mm around an S via
+    (radius 0.3) leaves 0.1 < 0.15 mm: ONE StalePour row, never blocking, never a Clearance row; hint says repour."""
+    v, rows = _stale_case(tmp_path, 0.4, "stale")
+    assert v["counts"].get("StalePour") == 1 and "Clearance" not in v["counts"] and len(rows) == 1
+    assert v["non_blocking"].get("StalePour") == 1 and all(r["class"] != "StalePour" for r in v["top"])
+    row = rows[0]
+    assert row["blocking"] is False and row["pour"] == f"GND pour on {BOT}" and row["layer"] == BOT
+    assert row["objects"][1].startswith("S:via") and row["measured_mm"] == pytest.approx(0.1, abs=1e-3)
+    assert row["required_mm"] == pytest.approx(0.15) and row["hint"].startswith(f"repour GND pour on {BOT}")
+    assert v["coverage"]["stale_pour"]["advisory"] == 1 and v["coverage"]["stale_pour"]["pours_judged"] == 1
+
+
+def test_pour_hole_at_the_rule_or_clearance_disabled_has_no_stale_pour(tmp_path):
+    v, rows = _stale_case(tmp_path, 0.5, "fresh")
+    assert rows == [] and "StalePour" not in v["counts"] and v["coverage"]["stale_pour"]["advisory"] == 0
+    v, rows = _stale_case(tmp_path, 0.4, "off", rule_enabled={"Clearance": False})
+    assert rows == [] and "stale_pour" not in v["coverage"]
+
+
+def _tangent_disc(cx, cy, r, n=32):
+    """A poured disc as the host lists a pour inside an arc's bend: edges TANGENT to the true circle, vertices
+    r / cos(pi / n) out (CALIB10 H SWCLK arc#6: edges 150.000 um from the centre, vertices up to 150.78 um)."""
+    rv = r / math.cos(math.pi / n)
+    return {"hole": False, "points": [[cx + rv * math.cos(2 * math.pi * (k + 0.3) / n),
+                                       cy + rv * math.sin(2 * math.pi * (k + 0.3) / n)] for k in range(n)]}
+
+
+def _arc_stale_case(tmp_path, pour_r, name, arc_approx_nm=None):
+    arc = {"kind": "arc", "layer": BOT, "width_nm": round(0.2 * MM), "center_nm": _p(10, 10), "radius_nm": 4 * MM // 10,
+           "start_angle_udeg": 180_000_000, "end_angle_udeg": 225_000_000}
+    cp, xp = write(tmp_path, {"S": [arc], "GND": [via(3, 3)]}, [], name=name)
+    cols, row = ["net", "layer", "pieces", "shapes"], ["GND", BOT, 1, [[_tangent_disc(10, 10, pour_r)]]]
+    if arc_approx_nm is not None:  # POURSTALE1D: the pour's own Arc Approximation column
+        cols, row = cols + ["arc_approximation_nm"], row + [arc_approx_nm]
+    _ctx_extra(xp, pours={"columns": cols, "rows": [row]})
+    out = tmp_path / f"{name}-rows.json"
+    v = copper_check.check_files([cp], [xp], top=50, out=str(out))
+    return v, [r for r in json.loads(out.read_text())["rows"] if r["class"] == "StalePour"]
+
+
+def test_pour_inside_an_arc_bend_is_measured_to_its_true_outline(tmp_path):
+    """POURSTALE1C (POURSTALE1B false positive on 25 of 28 fixtures): a pour on an arc's concave side is listed with
+    tangent edges whose vertices stand ~0.7 um into the clearance; native measures the true outline (5.906 mil).
+    Poured at the rule: no row; poured 2 um closer: one StalePour row measured to the true arc (0.148 mm)."""
+    v, rows = _arc_stale_case(tmp_path, 0.15, "arc-fresh")
+    assert rows == [] and "StalePour" not in v["counts"]
+    v, rows = _arc_stale_case(tmp_path, 0.152, "arc-stale")
+    assert len(rows) == 1 and rows[0]["objects"][1].startswith("S:arc#")
+    assert rows[0]["measured_mm"] == pytest.approx(0.148, abs=2e-4)
+    assert rows[0]["arc_approx_nm"] == 12_700 and rows[0]["arc_approx_source"].startswith("default 12.7 um")
+
+
+def test_stale_pour_uses_the_pours_own_arc_approximation(tmp_path):
+    """POURSTALE1D (POURSTALE1C Flag 2 ruling): the centre-side vertex allowance is the pour's own Arc Approximation
+    when the context lists arc_approximation_nm (source stated in the row); 12.7 um only as the fallback. A pour at
+    the rule whose tangent vertices stand ~0.7 um out: allowance 12.7 um (listed) -> clean; allowance 0.1 um
+    (listed) -> the vertices are measured as they are -> one StalePour row naming the context source."""
+    v, rows = _arc_stale_case(tmp_path, 0.15, "arc-own-default", arc_approx_nm=12_700)
+    assert rows == [] and "StalePour" not in v["counts"]
+    v, rows = _arc_stale_case(tmp_path, 0.15, "arc-own-fine", arc_approx_nm=100)
+    assert len(rows) == 1 and rows[0]["arc_approx_nm"] == 100
+    assert rows[0]["arc_approx_source"] == "pour arc_approximation_nm (context)"
+    assert rows[0]["measured_mm"] < 0.15 - 0.000254
+    v, rows = _arc_stale_case(tmp_path, 0.152, "arc-own-null", arc_approx_nm=0)  # 0/absent -> fallback
+    assert len(rows) == 1 and rows[0]["arc_approx_nm"] == 12_700
+
+
+# ORIGIN1: pcb.routing.context is in the board frame (pads minus board_origin_nm), a members pull is absolute nm.
+ORIGIN = (247.04, 116.16)
+
+
+def _shift(nets, dx, dy):
+    def mv(m):
+        m = dict(m)
+        for k in ("start_nm", "end_nm", "at_nm", "center_nm"):
+            if k in m:
+                m[k] = [m[k][0] + round(dx * MM), m[k][1] + round(dy * MM)]
+        return m
+    return {n: [mv(m) for m in ms] for n, ms in nets.items()}
+
+
+def _origin_ctx(tmp_path, nets, pads, origin=ORIGIN, frame="board", name="o"):
+    cp, xp = write(tmp_path, _shift(nets, *(origin or ORIGIN)), pads, name=name)
+    ctx = json.loads(open(xp).read())
+    if frame is not None:
+        ctx["frame"] = frame
+    if origin is not None:
+        ctx["board_origin_nm"] = [round(origin[0] * MM), round(origin[1] * MM)]
+    open(xp, "w").write(json.dumps(ctx))
+    return cp, xp
+
+
+def test_offset_origin_board_reads_pull_in_the_board_frame(tmp_path):
+    cp, xp = _origin_ctx(tmp_path, clean_nets(), CLEAN_PADS)
+    v = copper_check.check_files([cp], [xp])
+    assert v["counts"] == {} and v["ok"] is True
+    assert v["frame"] == "board" and v["board_origin_mm"] == [247.04, 116.16]
+
+
+def test_offset_origin_rows_are_in_the_board_frame(tmp_path):
+    nets = clean_nets()
+    nets["B"] = [tr((0, 2), (5, 2)), tr((2.5, 2), (2.5, 0.25))]  # B reaches 0.15 mm toward A: Clearance at x 2.5
+    cp, xp = _origin_ctx(tmp_path, nets, CLEAN_PADS)
+    v = copper_check.check_files([cp], [xp], top=20)
+    rows = [r for r in v["top"] if r["class"] in ("Clearance", "ShortCircuit")]
+    assert rows and all(0 <= r["at_mm"][0] <= 5 and -1 <= r["at_mm"][1] <= 3 for r in rows)
+    assert "UnRoutedNet" not in v["counts"]
+
+
+def test_board_frame_context_without_origin_is_refused(tmp_path):
+    cp, xp = _origin_ctx(tmp_path, clean_nets(), CLEAN_PADS, origin=None)
+    with pytest.raises(copper_check.CopperCheckError) as exc:
+        copper_check.check_files([cp], [xp])
+    assert exc.value.code == "COPPER_FRAME_UNKNOWN"
+
+
+def test_contexts_with_two_origins_are_refused(tmp_path):
+    cp, xp = _origin_ctx(tmp_path, clean_nets(), CLEAN_PADS)
+    _, xp2 = _origin_ctx(tmp_path, clean_nets(), CLEAN_PADS, origin=(10, 10), name="o2")
+    with pytest.raises(copper_check.CopperCheckError) as exc:
+        copper_check.check_files([cp], [xp, xp2])
+    assert exc.value.code == "COPPER_FRAME_MISMATCH"
+
+
+def test_no_context_reply_states_the_absolute_frame(tmp_path):
+    cp, _ = write(tmp_path, clean_nets(), CLEAN_PADS)
+    v = copper_check.check_files([cp], [])
+    assert v["frame"] == "absolute" and "board_origin_mm" not in v
+
+
+def _shorts(tmp_path, nets, pads, grid=10):
+    cp, xp = write(tmp_path, nets, pads, grid=grid)
+    return [r for r in copper_check.check_files([cp], [xp], top=50)["top"] if r["class"] == "ShortCircuit"]
+
+
+@pytest.mark.parametrize("layer, shorts", [(ML, 1), (TOP, 0)])
+def test_no_net_multilayer_pad_shorts_the_netted_pad_it_overlaps(tmp_path, layer, shorts):
+    """MIXGAPS1B (CALIB17B live, MixSig4L X3 NP pads over C10/C11/R6/U3): a no-net Multi-Layer pad shorts every
+    netted pad its copper overlaps (native "Pad on MultiLayer And Pad on TopLayer"); a no-net SMD pad does not."""
+    pads = CLEAN_PADS + [pad("C1.1", "A", 2.5, 1.0, size=0.3), pad("X3.NP", None, 2.5, 1.0, size=0.5, layer=layer)]
+    rows = _shorts(tmp_path, clean_nets(), pads)
+    assert len(rows) == shorts
+    if shorts:
+        assert sorted(rows[0]["objects"]) == ["C1.1", "X3.NP"] and rows[0]["nets"] == ["A"]
+
+
+@pytest.mark.parametrize("dy_nm, grid, short, limited", [(2, 1, False, False), (0, 1, True, False),
+                                                          (2, 10, True, True), (-50, 10, True, False)])
+def test_short_gap_in_whole_internal_units_and_grid_limited_rows(tmp_path, dy_nm, grid, short, limited):
+    """MIXGAPS1B (CALIB17B live LEDG_A/R6.2, main ruling): a short is a gap <= 0 whole internal units (2.54 nm): +2 nm
+    is no short on a 1 nm pull; on a coarser pull a gap under one pull step stays a short marked grid_limited."""
+    nets = clean_nets()
+    y = (200_000 + dy_nm) / MM
+    nets["B"] += [tr((1, y), (4, y))]
+    rows = _shorts(tmp_path, nets, CLEAN_PADS, grid=grid)
+    assert len(rows) == int(short)
+    if short:
+        assert rows[0].get("grid_limited", False) is limited and rows[0].get("grid_nm") == (grid if limited else None)
+
+
+def test_via_via_mask_sliver_is_one_multilayer_row_per_pair(tmp_path):
+    """MIXGAPS1B (CALIB17B live, MixSig4L X ETH_CS/LED_N): a via-via sliver is ONE native row (MultiLayer vs
+    MultiLayer), not one per mask side."""
+    nets = clean_nets()
+    nets["A"] += [via(2.5, 0)]
+    nets["B"] += [via(2.5, 0.9)]
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    res = copper_check.check([json.load(open(cp))], [json.load(open(xp))])
+    rows = [r for r in res["rows"] if r["class"] == "MinimumSolderMaskSliver"]
+    assert len(rows) == 1 and rows[0]["layer"] == "Multi-Layer" and rows[0]["measured_mm"] == pytest.approx(0.2)
+
+
+def test_track_end_touching_no_own_net_copper_is_a_net_antennae_row(tmp_path):
+    """MIXGAPS1B (CALIB17B live, MixSig4L X +3V3): a track starting on a via whose far end touches nothing of its net
+    is a NetAntennae row (the via is not: a track ends in it); tracks ending on pads give none."""
+    nets = clean_nets()
+    nets["A"] += [via(1, 1), tr((1, 1), (2, 1))]
+    ant, cov = _ant_rows(tmp_path, nets)
+    assert [(r["objects"], r["end"]) for r in ant] == [(["A:track#2"], "free")]
+    assert cov["tracks_flagged"] == 1 and cov["vias_flagged"] == 0 and "free end" in ant[0]["hint"]
+    assert _ant_rows(tmp_path, clean_nets())[0] == []
+
+
+def test_track_ending_just_outside_a_via_is_no_neck_row(tmp_path):
+    """MIXGAPS1B (CALIB17B live, MixSig4L X 7 rows, native 0): a track whose END cap overlaps a via (nearest point =
+    its end, e.g. 0.403 mm from a 0.6 mm via) is no Width neck; the same chord mid-track (VIAROWS1 V) still is."""
+    width, _, _ = _side_via(tmp_path, 0, _width_rule(tmp_path), extra=[tr((0, 0), (2.11, 0)), tr((2.5, 0), (5, 0))])
+    assert width == []
+
+
+@pytest.mark.parametrize("shapes,rows", [([[_sq(1.8, 0.8, 2.5, 1.5)]], 0), ([[_sq(3, 3, 4, 4)]], 1), (None, 1), (..., 1)],
+                         ids=["known-covers", "known-elsewhere", "unknown-null", "no-shapes-column"])
+def test_track_end_in_a_known_own_net_pour_only_ends_the_antenna(tmp_path, shapes, rows):
+    """MIXGAPS1C (main ruling on MIXGAPS1B Flag 2): an own-net pour on the track's layer ends a free track end only
+    where its KNOWN poured geometry covers the end; unknown shapes (null / older context) keep the row."""
+    nets = clean_nets()
+    nets["A"] += [via(1, 1), tr((1, 1), (2, 1))]
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    cols = ["net", "layer", "pieces"] + ([] if shapes is ... else ["shapes"])
+    _ctx_extra(xp, pours={"columns": cols, "rows": [["A", TOP, 1] + ([] if shapes is ... else [shapes])]})
+    v = copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path))
+    ant = [(r["objects"], r.get("end")) for r in v["top"] if r["class"] == "NetAntennae"]
+    assert ant == [(["A:track#2"], "free")] * rows
+
+
+def test_dangling_via_touched_only_by_a_track_end_is_an_antenna_not_a_neck(tmp_path):
+    """MIXGAPS1C (main ruling on MIXGAPS1B Flag 3, side effect kept; no native case yet): a via whose only contact is
+    a track END cap overlapping it (end 0.39 mm from a 0.6 mm via) gives no Width neck row; the via itself is still
+    a NetAntennae row (no centreline end inside it)."""
+    width, ant, _ = _side_via(tmp_path, 0, _width_rule(tmp_path, antennae=True),
+                              extra=[tr((0, 0), (2.11, 0))])
+    assert width == [] and [r["objects"] for r in ant] == [["A:via@2.500,0.000"]]
+
+
+# ---------------------------------------------------------------- SPLITPLANE1: split plane regions join per region
+def _rect(l, b, r, t):
+    return [[l, b], [r, b], [r, t], [l, t]]
+
+
+def _split_board(tmp_path, name, splits=True):
+    """SPLITPLANE1 (native CALIB18B, EtchBga6 B): plane layer P2 (layer net +3V3) with a +1V0 split; the +1V0 via and
+    the +1V0 TH pad X1.3 (no tracks) both sit in the split; GND TH pad X1.4 inside the split overlaps the via (short);
+    one +3V3 via in the split, one in the +3V3 remainder."""
+    nets = {"+1V0": [via(35.0, 20.0)], "+3V3": [via(34.0, 25.0), via(10.0, 10.0)]}
+    pads = [pad("X1.3", "+1V0", 37.0, 20.0, size=0.8, layer="Multi-Layer"),
+            pad("X1.4", "GND", 35.5, 20.0, size=0.8, layer="Multi-Layer"),
+            pad("X1.5", "GND", 10.0, 40.0, size=0.8, layer="Multi-Layer")]
+    cp, xp = write(tmp_path, nets, pads, name=name)
+    extra = {"layers": {"columns": ["name", "kind", "layer_id", "net"],
+                        "rows": [[TOP, "signal", 1, None], ["P2", "plane", 40, "+3V3"], [BOT, "signal", 32, None]]}}
+    if splits:
+        extra["splits"] = {"columns": ["net", "layer", "points"],
+                           "rows": [["+3V3", "P2", _rect(0, 0, 50, 50)], ["+1V0", "P2", _rect(30, 10, 40, 30)]]}
+    _ctx_extra(xp, **extra)
+    return cp, xp
+
+
+def _sp_unrouted(d, net):
+    return [r for r in d["top"] if r["class"] == "UnRoutedNet" and r["nets"] == [net]]
+
+
+def test_split_plane_joins_its_net_inside_the_region(tmp_path):
+    """SPLITPLANE1: the +1V0 via and X1.3 join through the +1V0 split (no UnRoutedNet); without split data (whole-layer
+    net +3V3) they stay apart, as offline did before (CALIB18 B FP)."""
+    d = copper_check.check_files(*map(lambda x: [x], _split_board(tmp_path, "sp")), top=50)
+    assert not _sp_unrouted(d, "+1V0")
+    old = copper_check.check_files(*map(lambda x: [x], _split_board(tmp_path, "sp0", splits=False)), top=50)
+    assert len(_sp_unrouted(old, "+1V0")) == 1
+
+
+def test_split_plane_cuts_the_layer_net_out_of_the_region(tmp_path):
+    """SPLITPLANE1: a +3V3 via inside the +1V0 split is not on the +3V3 plane there; GND pads in the split never join."""
+    d = copper_check.check_files(*map(lambda x: [x], _split_board(tmp_path, "sp")), top=50)
+    assert len(_sp_unrouted(d, "+3V3")) == 1
+    old = copper_check.check_files(*map(lambda x: [x], _split_board(tmp_path, "sp0", splits=False)), top=50)
+    assert not _sp_unrouted(old, "+3V3")
+    assert d["plane_nets"]["+1V0"] == "split P2" and "split P2" in d["plane_nets"]["+3V3"]
+
+
+def test_via_shorted_to_another_nets_pad_keeps_its_own_net(tmp_path):
+    """SPLITPLANE1 (native CALIB18B): the +1V0 via overlapping GND X1.4 is a ShortCircuit (+ Clearance) only: it stays a
+    +1V0 node (joined to X1.3 by the split), GND gets no edge from it (X1.4 and X1.5 stay apart: GND has no plane)."""
+    d = copper_check.check_files(*map(lambda x: [x], _split_board(tmp_path, "sp")), top=50)
+    shorts = [r for r in d["top"] if r["class"] == "ShortCircuit"]
+    assert len(shorts) == 1 and sorted(shorts[0]["nets"]) == ["+1V0", "GND"]
+    assert not _sp_unrouted(d, "+1V0") and len(_sp_unrouted(d, "GND")) == 1
+
+
+@pytest.mark.parametrize("style,joined", [("Relief", True), ("Direct", True), ("NoConnect", False)])
+def test_split_plane_respects_the_plane_connect_style(tmp_path, style, joined):
+    """SPLITPLANE1: under a PlaneConnect rule only Direct/Relief join a split region; NoConnect leaves both apart."""
+    cp, xp = _split_board(tmp_path, f"sp-{style}")
+    rul = _c2_rules(tmp_path, f"sp-{style}", board_rule=True, style=style)
+    d = copper_check.check_files([cp], [xp], top=50, rules=rul, net=["+1V0"])
+    assert bool(_sp_unrouted(d, "+1V0")) is not joined
+    assert not [r for r in d["top"] if r["class"] == "NetAntennae"] or not joined

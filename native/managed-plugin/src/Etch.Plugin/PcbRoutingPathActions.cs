@@ -30,7 +30,7 @@ internal static partial class PcbRoutingPathActions
         JsonFields.Only(parameters, "pcb.routing.context params", "path", "nets", "net_class", "component", "components", "area_mm", "include", "include_pours", "max_rows");
         var (path, document, guard, server, board) = OpenReadOnly(client, parameters, "pcb.routing.context");
         var include = parameters.TryGetProperty("include", out _) ? JsonFields.Strings(parameters, "include").ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(["connections", "rules", "layers", "obstacles", "pads", "net_classes"], StringComparer.OrdinalIgnoreCase);
+            : new HashSet<string>(["connections", "rules", "layers", "obstacles", "pads", "net_classes", "board_outline"], StringComparer.OrdinalIgnoreCase);
         var maxRows = JsonFields.Int(parameters, "max_rows", 400);
         var origin = RoomActions.BoardOriginNm(board);
         var objects = PcbTopologyActions.Objects(board);
@@ -107,12 +107,15 @@ internal static partial class PcbRoutingPathActions
         var result = new JsonObject
         {
             ["schema"] = ContextSchema,
-            ["version"] = "1.0.0",
+            ["version"] = ContextVersion,
             ["path"] = path,
             ["sha256"] = guard.HashBefore,
             ["frame"] = "board",
             ["units"] = "mm",
             ["board_origin_nm"] = new JsonArray(origin[0], origin[1]),
+            // PADNM1B: iu_nm = nanometres per native coordinate unit (2.54); every *_iu column is the exact integer IU value
+            // (board frame = coordinate minus the board origin's), the 4-decimal mm columns stay for older readers.
+            ["iu_nm"] = IuNm,
             ["nets"] = new JsonArray(selected.Select(n => (JsonNode)n).ToArray()),
         };
         if (include.Contains("layers"))
@@ -132,6 +135,18 @@ internal static partial class PcbRoutingPathActions
             // POURJOIN1: shapes = the poured region pieces (rings in board mm, hole flag): the offline check joins a pour-net
             // via/TH pad to a pour only where a piece covers it; [] = no region piece (hatched or unpoured), null = a contour not read: coverage unknown.
             result["pours"] = Table(["net", "layer", "pieces", "shapes"], poured);
+            // SPLITPLANE1 (CALIB18B): every split-plane region (IPCB_SplitPlane) with its net, plane layer and outline
+            // vertices (board mm). With split lines Altium derives one region per area, the layer-net remainder too; the
+            // offline check joins a drilled object to the net of the smallest region containing its centre. A plane
+            // layer with no row here keeps its whole-layer net (layers.net).
+            var splitId = (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject");
+            var splits = objects.Where(p => p.Internal_GetState_ObjectID() == splitId)
+                .Select(p => AltiumCast.Pcb<PCB.IPCB_SplitPlane>(p, "eSplitPlaneObject")).OfType<PCB.IPCB_SplitPlane>()
+                .Select(s => new object?[] { RoomActions.NetName(s), RoomActions.LayerName(board, s), new JsonArray(Enumerable.Range(0, s.GetState_PointCount())
+                    .Select(i => { var seg = PCB.IPCB_SplitPlaneHelper.GetState_Segments(s, i); return (JsonNode)new JsonArray(R(NativeUnits.CoordToNanometers(seg.Vx) - origin[0]), R(NativeUnits.CoordToNanometers(seg.Vy) - origin[1])); }).ToArray()) })
+                .Where(r => r[1] is not null)
+                .OrderBy(r => (string)r[1]!, StringComparer.Ordinal).ThenBy(r => r[0] as string ?? "", StringComparer.Ordinal).ToArray();
+            result["splits"] = Table(["net", "layer", "points"], splits);
         }
         if (include.Contains("connections"))
             result["connections"] = Table(["net", "from", "x1", "y1", "to", "x2", "y2", "length"], connections.Take(maxRows), connections.Count);
@@ -144,11 +159,17 @@ internal static partial class PcbRoutingPathActions
             var stack = PcbCopperActions.Stack(board);
             var rows = pads.Where(p => (p.Designator is not null && components.Contains(p.Designator)) || (p.Net is not null && selected.Contains(p.Net) && (components.Count == 0 || parameters.TryGetProperty("nets", out _)))
                     || (absArea is not null && Overlaps(Box(p.Native), absArea, 0)))
-                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }.Concat(PadHole(p)).Concat(PadShapes(board, p, stack)).ToArray()).ToArray();
+                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p =>
+                {
+                    var shapes = PadShapes(board, p, stack);  // [corner_radius_mm, layers, corner_radius_iu, layers_iu]
+                    return new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }
+                        .Concat(PadHole(p)).Concat(shapes.Take(2)).Concat(PadIu(p, origin)).Concat(PadHoleIu(p)).Concat(shapes.Skip(2)).ToArray();
+                }).ToArray();
             // size_x/size_y: copper extent along the board axes (rotation applied); rotation: absolute pad rotation (degrees).
             // hole_mm..hole_shape: the drilled hole of a through-hole pad (null on SMD pads), see PadHole.
             // corner_radius_mm, layers: rounded-rectangle corner of the top layer and the layers whose copper differs, see PadShapes.
-            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm", "hole_rotation_deg", "plated", "hole_shape", "corner_radius_mm", "layers"], rows.Take(maxRows), rows.Length);
+            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm", "hole_rotation_deg", "plated", "hole_shape", "corner_radius_mm", "layers",
+                "x_iu", "y_iu", "size_x_iu", "size_y_iu", "hole_iu", "hole_width_iu", "corner_radius_iu", "layers_iu"], rows.Take(maxRows), rows.Length);
             var listed = rows.Select(r => ((string)r[0]!).Split('#')[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var dup = warnings.Where(w => listed.Contains(w.Split(' ')[1])).ToArray();
             if (dup.Length > 0)
@@ -157,7 +178,10 @@ internal static partial class PcbRoutingPathActions
         if (include.Contains("rules"))
             result["rules"] = Rules(server, board, nets, selected, layers.Where(l => !l.Plane).ToArray());
         if (include.Contains("net_classes"))
-            result["net_classes"] = NetClasses(objects);
+        {
+            result["net_classes"] = NetClasses(objects, out var classEnabled);
+            result["net_classes_enabled"] = classEnabled;   // NETCLASSEN1: class -> its enabled state (net_classes keeps its shape)
+        }
         if (include.Contains("obstacles"))
         {
             var box = obstacleBox;
@@ -165,19 +189,77 @@ internal static partial class PcbRoutingPathActions
             {
                 var abs = new[] { box[0] + origin[0], box[1] + origin[1], box[2] + origin[0], box[3] + origin[1] };
                 var rows = CopperOf(board, objects, pours).Where(c => (c.Net is null || !routing.Contains(c.Net)) && Overlaps(c.Box, abs, 0))
-                    .Select(c => new object?[] { c.Kind, c.Net, c.Layer, R(c.Box[0] - origin[0]), R(c.Box[1] - origin[1]), R(c.Box[2] - origin[0]), R(c.Box[3] - origin[1]), c.Kind == "pad" ? c.Label : null })
+                    .Select(c => new object?[] { c.Kind, c.Net, c.Layer, R(c.Box[0] - origin[0]), R(c.Box[1] - origin[1]), R(c.Box[2] - origin[0]), R(c.Box[3] - origin[1]), c.Kind == "pad" ? c.Label : null }.Concat(BoxIu(c.Box, origin)).ToArray())
                     .Concat(KeepoutsOf(board, objects).Where(k => Overlaps(k.Keepout.Box, abs, 0)).Select(k =>
                     {
                         var (kind, layer) = RoutingGeometry.KeepoutRow(k.Keepout.Kind, k.AllLayers ? RoutingGeometry.KeepoutScope.AllLayers : RoutingGeometry.KeepoutScope.OwnLayer, k.Keepout.Layer);
                         var b = k.Keepout.Box;
-                        return new object?[] { kind, null, layer, R(b[0] - origin[0]), R(b[1] - origin[1]), R(b[2] - origin[0]), R(b[3] - origin[1]), null };
+                        return new object?[] { kind, null, layer, R(b[0] - origin[0]), R(b[1] - origin[1]), R(b[2] - origin[0]), R(b[3] - origin[1]), null }.Concat(BoxIu(b, origin)).ToArray();
                     })).ToArray();
-                result["obstacles"] = Table(["kind", "net", "layer", "l", "b", "r", "t", "ref"], rows.Take(maxRows), rows.Length);
+                result["obstacles"] = Table(["kind", "net", "layer", "l", "b", "r", "t", "ref", "l_iu", "b_iu", "r_iu", "t_iu"], rows.Take(maxRows), rows.Length);
                 result["obstacle_area_mm"] = new JsonArray(R(box[0]), R(box[1]), R(box[2]), R(box[3]));
             }
         }
+        // OUTLINECTX1: the outline polygon (outer contour lines/arcs + board cutouts) for an offline Board Outline Clearance check.
+        if (include.Contains("board_outline"))
+            result["board_outline"] = BoardOutline(board, objects, origin);
         result["authority"] = Authority;
         return guard.Seal(result);
+    }
+
+    /// <summary>OUTLINECTX1: board outline in the board frame (nm). outer = Altium's own outline segments (IPCB_BoardOutline
+    /// via IPCB_PolygonHelper.GetState_Segments, the pcb.inspect board_outline_segments_nm rows shifted by the board origin);
+    /// cutouts = board-cutout regions (eRegionKind_BoardCutout) as contour rings (IPCB_Region geometric polygon, arcs already
+    /// polygonized by Altium), the board shape itself excluded by the shared phantom predicate. complete = false when the outer
+    /// contour or a cutout contour was not read; an offline check then reports the outline as unavailable instead of passing.</summary>
+    static JsonObject BoardOutline(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, long[] origin)
+    {
+        var notes = new JsonArray();
+        JsonNode? outer = null;
+        try
+        {
+            if (PCB.IPCB_BoardHelper.GetState_BoardOutline(board) is { } outline)
+                outer = JsonSerializer.SerializeToNode(PcbActions.SegmentsNm(PcbActions.ReadOutlineSegments(outline), origin[0], origin[1]));
+            else
+                notes.Add("board outline not readable (IPCB_Board.BoardOutline null)");
+        }
+        catch (COMException error) { notes.Add("board outline getter failed: " + error.Message); }
+        var cutouts = new JsonArray();
+        var regionId = (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject");
+        var cutoutKind = AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout");
+        var regions = objects.Where(o => o.Internal_GetState_ObjectID() == regionId && PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)o) == cutoutKind).ToArray();
+        if (regions.Length > 0)
+        {
+            var identityNotes = new JsonArray();
+            var boardRegions = PcbCopperActions.BoardRegionIdentities(board, identityNotes);
+            var outlineRaw = PcbCopperActions.OutlineRaw(board);
+            foreach (var region in regions.Cast<PCB.IPCB_Region>())
+            {
+                if (PcbCopperActions.PhantomReason(board, region, boardRegions, outlineRaw) is not null)
+                    continue;
+                var unavailable = new JsonArray();
+                var rings = new JsonArray();
+                foreach (var contour in PcbCopperActions.RegionContours(region, unavailable).OfType<JsonObject>())
+                {
+                    var points = contour["points_nm"]?.AsArray().OfType<JsonArray>().Where(q => q[0] is not null && q[1] is not null)
+                        .Select(q => (JsonNode)new JsonArray(q[0]!.GetValue<long>() - origin[0], q[1]!.GetValue<long>() - origin[1])).ToArray() ?? [];
+                    rings.Add(new JsonObject { ["hole"] = contour["is_hole"]?.GetValue<bool>() ?? false, ["points_nm"] = new JsonArray(points) });
+                }
+                if (unavailable.Count > 0)
+                    notes.Add($"cutout {region.GetState_UniqueId()} contour not read");
+                cutouts.Add(new JsonObject { ["unique_id"] = region.GetState_UniqueId(), ["rings"] = rings });
+            }
+        }
+        return new JsonObject
+        {
+            ["frame"] = "board",
+            ["units"] = "nm",
+            ["outer"] = outer,
+            ["cutouts"] = cutouts,
+            ["complete"] = outer is not null && notes.Count == 0,
+            ["notes"] = notes,
+            ["authority"] = "IPCB_Board.BoardOutline segments (IPCB_PolygonHelper.GetState_Segments) + eRegionKind_BoardCutout region contours"
+        };
     }
 
     internal static object Check(IClient client, JsonElement parameters)
@@ -368,14 +450,15 @@ internal static partial class PcbRoutingPathActions
     /// <summary>The shape columns of a pad row (OFFCHK2A), read per copper layer by PcbCopperActions.Pad (ShapeOnLayer,
     /// X/YSizeOnLayer, IsPadRemoved, CRPercentageOnLayer): corner_radius_mm = the rounded-rectangle corner radius of the
     /// pad's top copper layer (null when not a rounded rectangle); layers = null when every copper layer matches the row's
-    /// top columns, else [[layer, size_x, size_y, shape, corner_radius_mm, removed], ...] for each layer that differs
+    /// top columns, else [[layer, size_x, size_y, shape, corner_radius_mm, removed], ...] for each layer that differs (then
+    /// corner_radius_iu, layers_iu: the same in exact IU, PADNM1B)
     /// (sizes along the board axes like size_x/size_y; removed = no copper on that layer). Pad offsets from the hole are
     /// not reported. A failed native read gives [null, null] (the row's top columns stay the only shape).</summary>
     static object?[] PadShapes(PCB.IPCB_Board board, PadRow p, PcbCopperActions.StackLayer[] stack)
     {
         JsonArray copper;
         try { copper = PcbCopperActions.Pad(board, p.Native, stack)["copper"] as JsonArray ?? []; }
-        catch (Exception error) when (error is COMException or InvalidCastException) { return [null, null]; }
+        catch (Exception error) when (error is COMException or InvalidCastException) { return [null, null, null, null]; }
         var layers = copper.OfType<JsonObject>().Select(c =>
         {
             var shape = (string?)c["shape"];
@@ -385,11 +468,13 @@ internal static partial class PcbRoutingPathActions
             return (Layer: (string?)c["layer"], Own: (x ?? p.SizeXNm, y ?? p.SizeYNm), X: (long)Math.Round(extent.X), Y: (long)Math.Round(extent.Y), Round: round, Corner: corner, Removed: (bool?)c["removed"] == true);
         }).ToArray();
         if (layers.Length == 0)
-            return [null, null];
+            return [null, null, null, null];
         var top = layers[0].Corner;
         var differ = layers.Where(l => l.Removed || l.Own != (p.SizeXNm, p.SizeYNm) || l.Round != p.Round || l.Corner != top).ToArray();
         var rows = differ.Length == 0 ? null : new JsonArray(differ.Select(l => (JsonNode)new JsonArray(l.Layer, R(l.X), R(l.Y), l.Round ? "round" : "rect", l.Corner is { } c ? R(c) : null, l.Removed)).ToArray());
-        return [top is { } t ? R(t) : null, rows];
+        // PADNM1B: corner_radius_iu, layers_iu = [[size_x_iu, size_y_iu, corner_radius_iu], ...] parallel to `layers`.
+        var rowsIu = differ.Length == 0 ? null : new JsonArray(differ.Select(l => (JsonNode)new JsonArray(Iu(l.X), Iu(l.Y), l.Corner is { } c ? Iu(c) : null)).ToArray());
+        return [top is { } t ? R(t) : null, rows, top is { } ti ? Iu(ti) : null, rowsIu];
     }
 
     /// <summary>hole_shape of a pad: Internal_GetState_HoleType() returns the TExtendedHoleType number (Int32), so its
@@ -588,7 +673,9 @@ internal static partial class PcbRoutingPathActions
             {
                 var points = contour["points_nm"]?.AsArray().OfType<JsonArray>().Where(q => q[0] is not null && q[1] is not null)
                     .Select(q => (JsonNode)new JsonArray(R(q[0]!.GetValue<long>() - origin[0]), R(q[1]!.GetValue<long>() - origin[1]))).ToArray() ?? [];
-                piece.Add(new JsonObject { ["hole"] = contour["is_hole"]?.GetValue<bool>() ?? false, ["points"] = new JsonArray(points) });
+                var pointsIu = contour["points_nm"]?.AsArray().OfType<JsonArray>().Where(q => q[0] is not null && q[1] is not null)
+                    .Select(q => (JsonNode)new JsonArray(IuAt(q[0]!.GetValue<long>(), origin[0]), IuAt(q[1]!.GetValue<long>(), origin[1]))).ToArray() ?? [];
+                piece.Add(new JsonObject { ["hole"] = contour["is_hole"]?.GetValue<bool>() ?? false, ["points"] = new JsonArray(points), ["points_iu"] = new JsonArray(pointsIu) });
             }
             if (unavailable.Count > 0)
                 return null;  // a contour not read: coverage unknown for this pour (the check joins as before, with a note)
@@ -645,10 +732,14 @@ internal static partial class PcbRoutingPathActions
     /// (IPCB_ObjectClass of eClassMemberKind_Net, IPCB_ObjectClass2.GetState_MembersCount/GetState_MemberName). Altium's
     /// built-in "All Nets" superclass (GetState_SuperClass) is skipped; classes Altium made from schematic directives stay.
     /// The whole board, not the selection: a rule may name a class whose members lie outside the routed area.</summary>
-    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects)
+    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects) => NetClasses(objects, out _);
+
+    /// <summary>NETCLASSEN1: also each listed class's enabled state (IPCB_ObjectClass GetState_Enabled; null if unreadable).</summary>
+    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects, out JsonObject enabled)
     {
         var netKind = (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net");
         var block = new JsonObject();
+        enabled = new JsonObject();
         var classes = objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>()
             .Where(c => (int)PCB.IPCB_ObjectClassHelper.GetState_MemberKind(c) == netKind && !c.GetState_SuperClass())
             .OrderBy(c => c.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase);
@@ -661,6 +752,10 @@ internal static partial class PcbRoutingPathActions
             var members = Enumerable.Range(0, count).Select(c.GetState_MemberName).Where(m => !string.IsNullOrEmpty(m))
                 .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(m => m, StringComparer.OrdinalIgnoreCase);
             block[name] = new JsonArray(members.Select(m => (JsonNode?)JsonValue.Create(m)).ToArray());
+            bool? on;
+            try { on = c.GetState_Enabled(); }
+            catch (System.Runtime.InteropServices.COMException) { on = null; }
+            enabled[name] = on is bool value ? JsonValue.Create(value) : null;
         }
         return block;
     }
@@ -685,6 +780,26 @@ internal static partial class PcbRoutingPathActions
     static bool Overlaps(long[] a, long[] b, long margin) => a[0] - margin <= b[2] && b[0] <= a[2] + margin && a[1] - margin <= b[3] && b[1] <= a[3] + margin;
     static bool Inside(double[] area, long x, long y) => x / Mm >= area[0] && x / Mm <= area[2] && y / Mm >= area[1] && y / Mm <= area[3];
     static long Nm(int coord) => NativeUnits.CoordToNanometers(coord);
+
+    /// <summary>PADNM1B: routing.context 1.1.0 adds exact integer IU columns (*_iu, points_iu) next to the 4-decimal mm ones;
+    /// the mm columns round to 100 nm, too coarse for a 1-IU (2.54 nm) gap.</summary>
+    internal const string ContextVersion = "1.1.0";
+    static double IuNm => NativeUnits.CoordToNanometers(1_000_000) / 1_000_000.0;
+    /// <summary>A length (size, hole, radius) in IU.</summary>
+    static long Iu(long nm) => NativeUnits.NanometersToCoord(nm);
+    /// <summary>A board-frame position in IU: absolute coordinate minus the board origin's coordinate (both exact).</summary>
+    static long IuAt(long absNm, long originNm) => NativeUnits.NanometersToCoord(absNm) - (long)NativeUnits.NanometersToCoord(originNm);
+    static object?[] BoxIu(long[] abs, long[] origin) => [IuAt(abs[0], origin[0]), IuAt(abs[1], origin[1]), IuAt(abs[2], origin[0]), IuAt(abs[3], origin[1])];
+    /// <summary>x_iu, y_iu, size_x_iu, size_y_iu of a pad row (sizes = the board-axis extent, like size_x/size_y).</summary>
+    static object?[] PadIu(PadRow p, long[] origin) => [IuAt(p.XNm + origin[0], origin[0]), IuAt(p.YNm + origin[1], origin[1]), Iu(p.ExtentXNm), Iu(p.ExtentYNm)];
+    /// <summary>hole_iu, hole_width_iu (null where hole_mm / hole_width_mm are null).</summary>
+    static object?[] PadHoleIu(PadRow p)
+    {
+        var hole = PadHole(p);
+        if (hole[0] is null)
+            return [null, null];
+        return [Iu(Nm(p.Native.GetState_HoleSize())), hole[1] is null ? null : Iu(Nm(p.Native.GetState_HoleWidth()))];
+    }
     static double R(long nm) => Math.Round(nm / Mm, 4);
     static double R(double nm) => Math.Round(nm / Mm, 4);
 }

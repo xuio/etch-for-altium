@@ -278,6 +278,11 @@ uncapped text. `etch copper freemap CTX [--copper CU] --layer L --region .. --wi
 (default: the rule gap). Every length needs a unit (`24mm`); errors are `DIGEST_INPUT_INVALID`,
 `DIGEST_UNKNOWN_NET`, `DIGEST_UNKNOWN_PART`, `DIGEST_UNKNOWN_LAYER`, `DIGEST_REGION_TOO_LARGE` and
 `ARGUMENT_INVALID` (a `--page` outside 1..P).
+`etch copper check` takes the board's user net classes from the context (`net_classes` {class: [nets]})
+and their enabled state (`net_classes_enabled` {class: true|false|null}, null = not readable); `--net-classes` rows
+may carry `enabled` and override both. A rule whose `InNetClass` scope names a disabled class stays native only
+(`coverage.native_only`, reason `net class 'X' is disabled ...`): native DRC behaviour for a disabled class is not
+measured yet.
 
 `etch cam compare PCB [--fab DIR] [--ipc356 FILE] [--resolution MM] [--json]` is a read-only netlist compare
 (a CAM open/short check). Copper is the fab package in `DIR` (RS-274X copper Gerbers + Excellon NC drill, for
@@ -853,7 +858,12 @@ native creation covers schematic harness connectivity and graphics.
   (`scope1`/`scope2` `All`, `enabled` true, empty `comment`, `inverted` false, the one substack of a
   single-stack board) or nulls. The 1.8.0 form (`*_nm` integers, `height_nm`, kebab-case kinds such as
   `max-min-hole-size`, `upsert-net-class`) stays valid input; etch expands either form to the writers'
-  shape before it compares or sends anything. For example:
+  shape before it compares or sends anything. A net class row carries `enabled: false` when the class object is
+  disabled (pull) and `upsert-net-class` takes an optional `enabled` (omitted = unchanged, a new class is enabled;
+  the plan effect shows `enabled_before`/`enabled_changed`). A class's enabled state is session-only in Altium (the
+  saved PcbDoc has no field for it), so `enabled: false` is refused at plan time with
+  `NET_CLASS_ENABLED_NOT_PERSISTED`, by `etch board plan` offline before any section is planned and by the plugin
+  plan alike; use rule scope instead. `enabled: true` and omitted are unchanged. For example:
 
   ```json
   {"name": "Top Layer", "copper_thickness": "0.03556mm",

@@ -77,6 +77,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `COPPER_DRC_MODE_CONFLICT` | no | none: drc_allowed_new is a gate-only alias; pass drc_mode gate or list the rows in the IR's accepted_drc |
 | `COPPER_DRC_MODE_INVALID` | no | none: drc_mode is report (default, keeps the write) or gate; fix the value |
 | `COPPER_FAULT_AFTER_INVALID` | no | none: fault_after accepts only "drc" (rollback canary) and needs drc true |
+| `COPPER_FRAME_MISMATCH` | no | none: the contexts name different board origins; pass contexts of one board read in one frame |
+| `COPPER_FRAME_UNKNOWN` | no | none: a board-frame context needs board_origin_nm [x, y]; read pcb.routing.context again (it carries the origin) or pass a context without frame (read as absolute) |
 | `COPPER_INPUT_INVALID` | no | none: not copper resources; pass {resources}, the pull-copper reply as written or a resource list |
 | `COPPER_INPUT_NOT_FOUND` | no | none: no file at the resolved path (relative paths resolve against the caller's folder, ETCH_CALLER_CWD, else the working directory); pass an absolute path |
 | `COPPER_PLAN_HASH_MISMATCH` | no | none: 409, design.pcb.copper.apply recomputed nets_hash (DesignMerkle canonical form of the received nets, host copper_apply.nets_hash) and it differs; nothing was opened or written; re-plan and send the nets with their own hash |
@@ -198,6 +200,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `MEMORY_BUDGET_EXCEEDED_DURING_APPLY` | no | none: Altium's private memory passed the lifecycle hard cap during the apply and every candidate file was restored (details.journal_path); restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `MEMORY_RESTART_REQUIRED` | no | none: Altium's private memory stayed over the lifecycle hard cap after the previous job; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `MODULE_BUILT_TWICE` | no | none: an internal or integrity fault; report it with the job id |
+| `NET_CLASS_ENABLED_NOT_PERSISTED` | no | none: Altium does not save a net class's enabled state; drop enabled:false and leave the class out of the rule's scope instead |
 | `PAD_OFFSET_ONE_PER_PAD` | no | none: a pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to offset_x_internal/offset_y_internal |
 | `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
 | `PASSIVE_SIZE` | no | none: use the profile's placement.passive_size.default package, or give the part a size_reason |

@@ -122,6 +122,9 @@ CODES: dict[str, Entry] = {
     # TENT-1: copper IR via tenting
     "COPPER_VIA_TENT_INVALID": (False, None, "tent_top/tent_bottom are booleans on via members only; fix the IR"),
     "COPPER_VIA_TENT_NOT_PERSISTED": (False, None, "a requested via tent did not read back after save/reopen; the write was rolled back, see details.vias[].trace"),
+    # NETCLASSEN3: a net class's enabled state is session-only in Altium (no field in the saved PcbDoc)
+    "NET_CLASS_ENABLED_NOT_PERSISTED": (False, None, "Altium does not save a net class's enabled state; drop "
+                                        "enabled:false and leave the class out of the rule's scope instead"),
     # UX-1 (SYM-FIX1C): name the new parameter in the registry hint too, not only in the host message
     "INSPECTION_PARAMETER_RENAMED": (False, None, "schematic.inspect: max_primitives was renamed to page_limit (with "
                                      "page_offset for the next page); resend with page_limit"),
@@ -136,6 +139,11 @@ CODES: dict[str, Entry] = {
     # (HINTS-1: a missing copper/context/rules file is PATH_NOT_FOUND, as on the CLI; COPPER_CHECK_INPUT_NOT_FOUND is gone)
     "COPPER_CHECK_INPUT_INVALID": (False, None, "pass a pull-copper --members reply (or copper IR) and mm contexts; "
                                    "pair ends as NET=PAD_A,PAD_B"),
+    # ORIGIN1: a context's pads must be placed in the same frame as the (absolute) members pull copper
+    "COPPER_FRAME_UNKNOWN": (False, None, "a board-frame context needs board_origin_nm [x, y]; read pcb.routing.context "
+                             "again (it carries the origin) or pass a context without frame (read as absolute)"),
+    "COPPER_FRAME_MISMATCH": (False, None, "the contexts name different board origins; pass contexts of one board "
+                              "read in one frame"),
     # route feasibility report (ROUTE-FEAS1): ROUTE_FEAS_INPUT refuses bad input; the others are advisory row codes
     "ROUTE_FEAS_INPUT": (False, None, "pass a pcb.routing.context reply, copper IR docs and edges as NET:END:END (a pad in the context, NET via K from the copper or via@X,Y in mm)"),
     "ROUTE_FEAS_GAP_OVER": (False, None, "advisory: more open edges cross this gap than tracks fit; route some round it, on another layer or move a bounding object"),
