@@ -43,8 +43,11 @@ internal static class ShowActions
         // Libraries: focus the PcbLib/SchLib and make the named footprint/symbol current (the state
         // ipc_footprint.finalize_focused and other focused-library actions start from).
         var library = documentKind is "pcblib" or "schlib" ? documentKind : null;
+        // SHOWWIR1: a Harness wiring diagram (.WirDoc, schematic server) is shown and focused as a whole (target kind
+        // "document"); it has no selectable target kinds here. Other kinds (LdrDoc, PrjPcb, ...) stay refused.
+        var wiring = documentKind == "wir";
         if (documentKind is null)
-            throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path, new { allowed = new[] { ".PcbDoc", ".SchDoc", ".PcbLib", ".SchLib" } });
+            throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path, new { allowed = ShowTargetKinds.Extensions });
         var allowedKinds = ShowTargetKinds.Allowed(documentKind);
         if (!allowedKinds.Contains(kind))
             throw new ApiException(400, "SHOW_TARGET_KIND_INVALID", kind, new { document = documentKind, allowed = allowedKinds });
@@ -62,7 +65,7 @@ internal static class ShowActions
         AutomationModule.LeaseDocumentPaths([path]);
         var sha = Hash(path);
         var foregroundBefore = Foreground();
-        var document = WorkspaceActions.OpenShownDocument(client, library?.ToUpperInvariant() ?? (isPcb ? "PCB" : "SCH"), path, hideOthers: false);
+        var document = WorkspaceActions.OpenShownDocument(client, library?.ToUpperInvariant() ?? (wiring ? ShowTargetKinds.WiringNativeKind : isPcb ? "PCB" : "SCH"), path, hideOthers: false);
         WorkspaceActions.RequireCurrentView(client, path);
         // Read-only guard (ReadOnlyDocumentGuard): changed bytes fail with SHOW_MUTATED_FILE, a flag set during the call with
         // SHOW_MODIFIED_DOCUMENT; the flag is never reset (it stays set so the operator sees it).
@@ -71,7 +74,7 @@ internal static class ShowActions
                 ? new ApiException(500, "SHOW_MUTATED_FILE", message, details)
                 : new ApiException(500, "SHOW_MODIFIED_DOCUMENT", message, details));
         var modifiedBefore = guard.InitiallyModified;
-        var result = library is not null ? ShowLibraryItem(path, library, target) : isPcb ? ShowPcb(client, path, sha, kind, target) : ShowSch(path, sha, kind, target);
+        var result = wiring ? ShowWiringDocument(document, target) : library is not null ? ShowLibraryItem(path, library, target) : isPcb ? ShowPcb(client, path, sha, kind, target) : ShowSch(path, sha, kind, target);
         var unchanged = guard.Verify();
         var current = WorkspaceActions.CurrentViewDocumentPath(client);
         // One flat result (§5 item 5): envelope fields first, then the per-document show fields.
@@ -107,6 +110,17 @@ internal static class ShowActions
     }
 
     // ---------------------------------------------------------------- libraries
+
+    /// <summary>SHOWWIR1: a wiring diagram is only shown and focused (OpenShownDocument + RequireCurrentView above);
+    /// nothing is selected. Target {"kind":"document"} takes no other fields.</summary>
+    private static object ShowWiringDocument(IServerDocument document, JsonElement target)
+    {
+        JsonFields.Only(target, "design.show wiring target", "kind");
+        var nativeKind = document.GetKind();
+        if (!string.Equals(nativeKind, ShowTargetKinds.WiringNativeKind, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(422, "SHOW_DOCUMENT_KIND_MISMATCH", "The opened document is not a Harness wiring diagram.", new { expected = ShowTargetKinds.WiringNativeKind, actual = nativeKind });
+        return new { strategy = "document", identity_resolved = true, native_kind = nativeKind, selected_count = 0 };
+    }
 
     /// <summary>The library is focused; with target.name the footprint (PcbLib) or symbol (SchLib) becomes current.</summary>
     private static object ShowLibraryItem(string path, string library, JsonElement target)
