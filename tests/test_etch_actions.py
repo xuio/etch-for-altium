@@ -346,7 +346,8 @@ def test_f8_live_catalogue_types_most_params_and_svg_hunt_lists_its_helper_error
     value = etch_actions.describe("schematic.pin.terminal.svg.hunt")
     errors = set(value["errors"]) | {code for codes in (value.get("common_errors") or {}).values() for code in codes}
     assert {"SHEET_NOT_FOUND", "SCHDOC_NOT_FOUND", "PROJECT_NOT_FOUND", "PROJECT_LOAD_FAILED"} <= errors
-    assert len(hints["design.pcb.apply"]["errors"]) < 40          # private apply steps are not listed per action
+    # private apply steps are not listed per action; bound 41 (was 40): ROUTE_OPERATION_UNSUPPORTED, no existing code fits
+    assert len(hints["design.pcb.apply"]["errors"]) < 41
 
 
 def test_annotate_codes_follow_shared_classes_and_unreachable_codes_fail_generation(tmp_path):

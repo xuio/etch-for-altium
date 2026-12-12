@@ -1837,8 +1837,8 @@ internal static class DesignPcbStateActions
                 var created = RoomActions.CreateGeometry(server, board, family, Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
                     PcbCopperApplyActions.Props(member, NetOf(member, address)), nets);
                 board.AddPCBObject(created);
-                if (family == "via" && created is PCB.IPCB_Via via)
-                    RoomActions.ReassertViaTenting(via, member.TryGetProperty("tent_top", out var top) && top.ValueKind == JsonValueKind.True,
+                if (family == "via")
+                    RoomActions.ReassertViaTenting((PCB.IPCB_Via)created, member.TryGetProperty("tent_top", out var top) && top.ValueKind == JsonValueKind.True,
                         member.TryGetProperty("tent_bottom", out var bottom) && bottom.ValueKind == JsonValueKind.True);
                 fault();
             }
