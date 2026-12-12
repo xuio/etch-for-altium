@@ -24,9 +24,10 @@ CHECKED_KINDS = {"Clearance": "Clearance", "HoleToHoleClearance": "HoleToHoleCle
                  "UnRoutedNet": "UnRoutedNet", "Width": "Width", "ShortCircuit": "ShortCircuit"}
 # OFFCHK3C: no NetAntennae entry: DanglingVia is etch-only (native Net Antennae does not flag vias), always advisory
 #: kinds that give the check a per-object value, not rows of their own (OFFCHK1B M2: the board's mask expansion)
-VALUE_KINDS = {"SolderMaskExpansion", "PlaneConnect"}  # PlaneConnect: OFFCHK2B M3 (plane joins by style)
+VALUE_KINDS = {"SolderMaskExpansion", "PlaneConnect", "PlaneClearance"}  # PlaneConnect: OFFCHK2B M3 (plane joins by
+#: style); PlaneClearance: PLANECLR1 (a foreign drilled object's plane void refuses a join it overlaps)
 BINARY_KINDS = {"Clearance", "HoleToHoleClearance", "MinimumSolderMaskSliver", "ShortCircuit"}
-POUR_KINDS = {"UnpouredPolygon", "PolygonConnect", "PlaneClearance"}
+POUR_KINDS = {"UnpouredPolygon", "PolygonConnect"}
 #: kinds a later unit checks offline: native only "class not implemented" until then (Width, ShortCircuit: DRC-1C)
 PLANNED_KINDS: set[str] = set()
 #: Altium TRuleKind numbers (pcb.drc options_census.batch_rule_kinds) of .RUL kinds. 17 (ViasUnderSMD) follows the
