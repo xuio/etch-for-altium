@@ -167,7 +167,7 @@ internal static class SchematicUnionActions
                 verified = priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Union apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
-            throw new ApiException(422, "SCH_UNION_APPLY_ROLLED_BACK", "Union apply failed; the original SchDoc was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup, rollback_verified = verified, reloaded });
+            throw new ApiException(422, "SCH_UNION_APPLY_ROLLED_BACK", "Union apply failed; the original SchDoc was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup, rollback_verified = verified, reloaded, rollback_diag = priorDoc.RollbackDiag(client) });
         }
     }
 

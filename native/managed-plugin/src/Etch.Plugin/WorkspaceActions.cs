@@ -344,16 +344,31 @@ internal static class WorkspaceActions
     /// already restored. Up to 3 passes: the client copy and every modified copy the server modules hold at the path
     /// (the lifecycle probe's walk) are cleared, reloaded from the file, cleared again and closed (CloseDiscarding).
     /// True only when the client lists no document there and no held copy is modified; never saves.</summary>
-    internal static bool DiscardHeldDocument(IClient client, string path)
+    internal static bool DiscardHeldDocument(IClient client, string path) => DiscardHeldDocument(client, path, null, out _);
+
+    /// <summary>DIRTYFIX3 (DIRTYFIXLIVE2: still dirty on the next job's open although client lookup and server-module walk
+    /// were clean): the SCH actions edit and read back the SCH server's own sheet (ISch_ServerInterfaceHelper
+    /// .GetSchDocumentByPath), which neither walk lists after the client close, and the next client open binds to it again.
+    /// So after the discard passes the path is reopened exactly as the next job opens it: a clean reopen is closed and
+    /// proves the discard (<paramref name="reopenModified"/> false); a modified one gets the force_modified steps (clear,
+    /// reload from the restored file, clear, close) and is reopened again, up to 3 times. Never saves.
+    /// <paramref name="trace"/> records each step for rollback_diag.</summary>
+    internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified)
     {
+        reopenModified = null;
         if (!File.Exists(path))
             return false;
-        for (var pass = 0; pass < 3; pass++)
+        var discarded = false;
+        for (var pass = 0; pass < 3 && !discarded; pass++)
         {
             var visible = IClientHelper.GetDocumentByPath(client, path);
             var dirty = ServerModuleDocumentWalk.At(client, path).Where(held => held.GetModified()).ToList();
+            trace?.Add($"discard pass {pass}: client={(visible is null ? "absent" : visible.GetModified() ? "modified" : "clean")} held_modified={dirty.Count}");
             if (visible is null && dirty.Count == 0)
-                return true;
+            {
+                discarded = true;
+                break;
+            }
             if (visible is not null)
                 dirty.Insert(0, visible);
             foreach (var document in dirty)
@@ -365,6 +380,36 @@ internal static class WorkspaceActions
                 if (ProjectScaffoldActions.CloseDiscarding(client, document) is not null)
                     return false;
             }
+            Thread.Sleep(50);
+        }
+        if (!discarded)
+            return false;
+        for (var probe = 0; probe < 3; probe++)
+        {
+            var reopened = IClientHelper.OpenDocument(client, "SCH", path);
+            if (reopened is null)
+            {
+                trace?.Add($"reopen {probe}: open failed");
+                reopenModified = null;
+                return false;
+            }
+            reopenModified = reopened.GetModified();
+            trace?.Add($"reopen {probe}: modified={(reopenModified == true ? "true" : "false")}");
+            if (reopenModified == false)
+            {
+                if (ProjectScaffoldActions.CloseDiscarding(client, reopened) is not null || IClientHelper.GetDocumentByPath(client, path) is not null)
+                {
+                    trace?.Add($"reopen {probe}: clean close failed");
+                    return false;
+                }
+                return !ServerModuleDocumentWalk.At(client, path).Any(held => held.GetModified());
+            }
+            reopened.SetModified(false);
+            if (!reopened.DoFileLoad())
+                return false;
+            reopened.SetModified(false);
+            if (ProjectScaffoldActions.CloseDiscarding(client, reopened) is not null)
+                return false;
             Thread.Sleep(50);
         }
         return false;

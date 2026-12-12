@@ -385,7 +385,11 @@ static int Run(string[] args)
                 bool B(string name) => Required(options, name) == "true";
                 bool? client = Required(options, "client") switch { "absent" => null, "clean" => false, "modified" => true, var other => throw new ArgumentException("client: " + other) };
                 var held = Values(options, "held").Select(value => value == "true").ToArray();
-                Console.WriteLine(new JsonObject { ["rollback_verified"] = LifecycleRecovery.RollbackVerified(B("reloaded"), B("was-open"), client, held) }.ToJsonString());
+                // DIRTYFIX3: --reopen clean|modified|none (optional) = the closed-case reopen probe.
+                var reopenGiven = options.ContainsKey("reopen");
+                bool? reopen = !reopenGiven ? null : Required(options, "reopen") switch { "none" => null, "clean" => false, "modified" => true, var other => throw new ArgumentException("reopen: " + other) };
+                var verdict = reopenGiven ? LifecycleRecovery.RollbackVerified(B("reloaded"), B("was-open"), client, held, reopen) : LifecycleRecovery.RollbackVerified(B("reloaded"), B("was-open"), client, held);
+                Console.WriteLine(new JsonObject { ["rollback_verified"] = verdict }.ToJsonString());
                 return 0;
             }
             case "drill-pair-removal":

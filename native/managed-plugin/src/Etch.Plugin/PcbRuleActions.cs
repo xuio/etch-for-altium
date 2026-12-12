@@ -976,7 +976,9 @@ internal static class PcbRuleActions
                 return false;
             if (WasOpen)
                 return true;
-            return WorkspaceActions.DiscardHeldDocument(client, Path);
+            var discarded = WorkspaceActions.DiscardHeldDocument(client, Path, Trace, out var reopen);   // DIRTYFIX3: + reopen probe
+            ReopenModified = reopen;
+            return discarded;
         }
 
         /// <summary>DIRTYFIX1/DIRTYFIX2: rollback_verified, read after Settle through the lifecycle probe's own walk
@@ -990,11 +992,39 @@ internal static class PcbRuleActions
             {
                 var held = ServerModuleDocumentWalk.At(client, Path).Select(document => document.GetModified()).ToArray();
                 var clientModified = IClientHelper.GetDocumentByPath(client, Path)?.GetModified();
-                return Etch.ProviderData.LifecycleRecovery.RollbackVerified(reloaded, WasOpen, clientModified, held);
+                // DIRTYFIX3: a closed SchDoc also needs its reopen probe clean (null = never reopened = not proven).
+                var reopen = Kind.Equals("SCH", StringComparison.OrdinalIgnoreCase) ? ReopenModified : false;
+                return Etch.ProviderData.LifecycleRecovery.RollbackVerified(reloaded, WasOpen, clientModified, held, reopen);
             }
             catch (Exception)
             {
                 return false;
+            }
+        }
+
+        /// <summary>DIRTYFIX3: the closed-case reopen probe result (null = not run) and the discard steps, for rollback_diag.</summary>
+        internal bool? ReopenModified { get; private set; }
+        internal List<string> Trace { get; } = new();
+
+        /// <summary>DIRTYFIX3 rollback_diag, read right before the reply: every copy the server modules hold at the path
+        /// (module, key, modified, open = the client lists it), the client copy, the reopen probe and the discard trace,
+        /// so a live run tells a copy the walk misses from a late re-dirty. Never throws.</summary>
+        internal object RollbackDiag(IClient client)
+        {
+            try
+            {
+                var full = System.IO.Path.GetFullPath(Path);
+                var visible = IClientHelper.GetDocumentByPath(client, Path);
+                var copies = ServerModuleDocumentWalk.All(client)
+                    .Where(row => row.Document.GetFileName() is { } name && ServerModuleDocumentWalk.IsFileBackedPath(name)
+                        && string.Equals(System.IO.Path.GetFullPath(name), full, StringComparison.OrdinalIgnoreCase))
+                    .Select(row => new { module = row.Server, key = System.IO.Path.GetFullPath(row.Document.GetFileName()!), modified = row.Document.GetModified(), open = visible is not null && ReferenceEquals(row.Document, visible) })
+                    .ToArray();
+                return new { kind = Kind, was_open = WasOpen, client = visible is null ? "absent" : visible.GetModified() ? "modified" : "clean", copies, reopen_modified = ReopenModified, trace = Trace.ToArray() };
+            }
+            catch (Exception error)
+            {
+                return new { error = error.Message, reopen_modified = ReopenModified, trace = Trace.ToArray() };
             }
         }
 

@@ -181,6 +181,7 @@ internal static partial class ReusableBlockActions
                 code = (applyError as ApiException)?.Code,
                 details = (applyError as ApiException)?.Details,
                 rollback_verified = verified,
+                rollback_diag = priorDoc.RollbackDiag(client),
                 reloaded
             });
         }

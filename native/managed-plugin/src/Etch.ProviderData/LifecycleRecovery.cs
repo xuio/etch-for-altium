@@ -32,4 +32,10 @@ public static class LifecycleRecovery
     /// <paramref name="clientModified"/> null = the client lists no document at the path.</summary>
     public static bool RollbackVerified(bool reloaded, bool wasOpen, bool? clientModified, IReadOnlyList<bool> heldModified) =>
         reloaded && !heldModified.Contains(true) && (wasOpen ? clientModified == false : clientModified is null);
+
+    /// <summary>DIRTYFIX3 (DIRTYFIXLIVE2: closed-case replies still said true while the next job's open found the SchDoc
+    /// modified): the closed case also needs the rollback's own reopen at the path to have come back clean
+    /// (<paramref name="reopenModified"/> false; null = no reopen ran = not proven). The open case ignores it.</summary>
+    public static bool RollbackVerified(bool reloaded, bool wasOpen, bool? clientModified, IReadOnlyList<bool> heldModified, bool? reopenModified) =>
+        RollbackVerified(reloaded, wasOpen, clientModified, heldModified) && (wasOpen || reopenModified == false);
 }

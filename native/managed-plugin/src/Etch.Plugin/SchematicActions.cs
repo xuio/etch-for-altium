@@ -388,7 +388,8 @@ internal static class SchematicActions
                     apply_code = (applyError as ApiException)?.Code,
                     apply_details = (applyError as ApiException)?.Details,
                     reloaded,
-                    rollback_verified = verified
+                    rollback_verified = verified,
+                    rollback_diag = priorDoc.RollbackDiag(client)
                 });
         }
     }
