@@ -1120,6 +1120,10 @@ def _join_nodes(it):
         return [("plane", "*")] if it.get("plane_reach") is None or it["plane_reach"] else []
     reach = it.get("plane_reach")
     nodes = [("pour", L, i) for L, got in sorted(pj.items()) for i in sorted(got, key=str)]
+    if it["kind"] in ("track", "arc"):
+        # POURISLAND1 (CALIB15 TWO/BR live): a track/arc reaches no plane layer; it joins only the pieces it touches
+        # (with no plane layers named, "plane *" joined every own-net track to the whole net: islands missed)
+        return nodes
     if reach is None:
         return nodes + [("plane", "*")]
     return nodes + [("plane", L) for L in sorted(reach) if L not in pj]

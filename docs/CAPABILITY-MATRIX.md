@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **446**.
+Total actions: **447**.
 
 ## connectivity
 
@@ -334,6 +334,7 @@ Total actions: **446**.
 | `project.scaffold.plan` | `available` | no | yes | Host-side hash-bound plan for a new-directory project scaffold; schematic paper size comes from policy and each PcbDoc requires explicit board-outline vertices; templates are optional and lengths may be written in mm. |
 | `project.semantic_diff` | `available` | no | yes | Compare native project snapshots with document/net/pin changes and rich source bus-entry/harness topology plus compiled impact. |
 | `project.snapshot` | `available` | no | yes | Create a deterministic native compiled project/connectivity snapshot for review, diff and replay gates. |
+| `work.backups.run` | `available` | yes | yes | List (default) or delete older .etch-backups copies beside one design file or folder, keeping the newest keep (default 1) per document; never automatic, refuses links and paths inside .etch-backups. |
 | `work.inventory` | `available` | no | yes | List the daily work root's slots (one folder per staged local file or project): size, age, design-document hashes and documents open in Altium. |
 | `work.remove` | `available` | yes | yes | Remove whole daily work-root slots; refuses the root, release roots, unknown folders and slots with a document open in Altium. |
 

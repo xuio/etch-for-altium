@@ -6600,6 +6600,21 @@
       }
     },
     {
+      "action": "work.backups.run",
+      "description": "List (default) or delete older .etch-backups copies beside one design file or folder, keeping the newest keep (default 1) per document; never automatic, refuses links and paths inside .etch-backups.",
+      "effect": "destructive",
+      "family": "project",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "delete": "value",
+        "keep": "value",
+        "path": "design-doc",
+        "protect": "value"
+      },
+      "restricted": "clean"
+    },
+    {
       "action": "work.inventory",
       "description": "List the daily work root's slots (one folder per staged local file or project): size, age, design-document hashes and documents open in Altium.",
       "effect": "read",
