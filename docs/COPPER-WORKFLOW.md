@@ -239,6 +239,7 @@ without it the read is refused with `SELECTION_REQUIRED`.
 | `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected (with plane layers in the context stack: only objects whose span covers a plane layer). A context net with pads but no copper gets one row per context `connections` row (the native ratsnest), else one per pad island beyond the first | yes |
 | `DanglingVia` | via touching no copper of its net; a `--plane-net` via counts as connected when its span covers a context plane layer; etch-only (`etch_only: true`): no native twin (a via whose own-net tracks pass it without ending inside is a `NetAntennae` row instead); `coverage.dangling_via` says so | no: always advisory (`non_blocking`), whatever the rules |
 | `NetAntennae` | with `--rules`: a via under an enabled NetAntennae rule with no own-net track/arc END inside it (radius + `NETANTENNAETOLERANCE`): side contact, tangent, gap or a track passing through (ANTVIA1, VIAROWS1 live); a pad or another via does not end it (CALIB12 PA/PC live); an own-net pour or plane under the via does, a plane only when its layer is inside the via's span (a blind via that stops above the plane is flagged; CALIB13 PL1 live) (no row; `coverage.net_antennae.pour_plane_silent`, pour vs plane listed as `unresolved`); a tolerance > 0 is counted under `tolerance_unproven`; track antennae stay native only | yes |
+| `BoardOutlineClearance` | with `--rules` and a context `board_outline` block: copper (track/arc chords, vias, pads, poured region edges) closer than the rule's `GAP` to a board outline edge or a board cutout edge; copper outside the board or inside a cutout is a row with `measured_mm` 0; each object is judged by its highest-priority BoardOutlineClearance rule (unary scope); a higher-priority rule whose scope cannot be resolved makes it undecided (OUTLINECTX1) | yes |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
 
 Rows are one per (class, rule, object pair). An arc is measured as chords of at most 100 nm sagitta under one label
@@ -295,6 +296,13 @@ native batch rule kinds: rules whose kind the batch DRC does not run give no row
 `--clearance`, `--hole-gap` and `--mask-sliver` (the rules set those limits). Every reply carries `coverage`
 (`checked_classes`, `native_only`, `summary`; without `--rules` `source: defaults`), and the CLI prints the summary
 line to stderr (`coverage: checked 6 rule classes (7 rules); 14 rules native only; ...`).
+Board outline (OUTLINECTX1): `pcb.routing.context` carries a `board_outline` block (on by default): the outline as
+`pcb.inspect` line/arc segments (`outer`, nm, board frame) and every board cutout region as contour rings (`cutouts`,
+read natively). `coverage.board_outline` names what was judged: `checked`, `outline unavailable` (a context without
+the block, e.g. one saved before OUTLINECTX1: the BoardOutlineClearance rules are listed under `native_only` with the reason `no board_outline in the context`), `outline incomplete` (judged edges
+only), `no rules file` or `no active BoardOutlineClearance rule`. Silk-to-outline rows stay native only and advisory,
+like Silk To Solder Mask.
+
 Net classes (CLSCTX1): an `InNetClass('X')` scope needs the members of class X. They come from a `net_classes`
 block in any `--context` reply, the `classes` of a `design.pcb.pull` reply, or `--net-classes FILE` (MCP `net_classes`):
 `{"net_classes": {"X": ["NET_A", "NET_B"]}}` or a pull reply; all sources are merged and the file is listed under

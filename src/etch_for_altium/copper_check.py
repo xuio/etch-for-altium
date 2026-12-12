@@ -862,6 +862,12 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         got, open_rows = _outline_rows(allx, {k: v for k, v in ctx["pour_shapes"].items() if v}, ctx["outline"], rule_set)
         rows += got
         undecided += open_rows
+    elif outline_active:
+        # no outline in the context: nothing was judged, so these rules stay native only (as a class missing from
+        # the context does), not "checked"
+        for r in rule_set.rules:
+            if r.kind == "BoardOutlineClearance" and r.enabled and r.reason is None:
+                rule_set._native(r, "no board_outline in the context")
     rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
                    pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
                    pair_total)

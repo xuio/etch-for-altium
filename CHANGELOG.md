@@ -11,6 +11,11 @@ which always share one version number.
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added
+- `pcb.routing.context` carries the board outline and its cutouts (`board_outline`, default include; outline segments
+  as in `pcb.inspect`, cutout regions read natively), and `etch copper check --rules` judges copper against
+  BoardOutlineClearance rules offline (tracks, arcs, vias, pads, pour edges; copper outside the board or inside a
+  cutout counts as 0); `coverage.board_outline` says when the outline is missing; silk-to-outline stays native only
+  (OUTLINECTX1).
 - `pcb.routing.context` carries the board's user net classes with their members (`net_classes`, default include;
   native class objects, All Nets superclass skipped), so `etch copper check` resolves `InNetClass` scopes from the
   context alone; `--net-classes` stays as a per-class override (CLSNATIVE1).

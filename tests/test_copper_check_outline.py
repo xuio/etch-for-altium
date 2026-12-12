@@ -72,6 +72,7 @@ def test_track_near_the_outer_edge_is_a_row(tmp_path):
     assert len(got) == 1 and got[0]["objects"][1] == "board outline" and got[0]["rule"] == "Edge"
     assert got[0]["measured_mm"] == pytest.approx(0.15, abs=1e-4) and got[0]["required_mm"] == 0.25
     assert v["coverage"]["board_outline"]["state"] == "checked"
+    assert "BoardOutlineClearance" in v["coverage"]["checked_classes"]
 
 
 def test_track_near_a_cutout_is_a_row(tmp_path):
@@ -121,7 +122,9 @@ def test_no_outline_in_the_context_is_reported_never_silent(tmp_path):
     assert rows(v) == [] and cov["state"].startswith("outline unavailable")
     assert "outline unavailable" in v["coverage"]["summary"]
     assert cov["silk"] == "silk-to-outline native-only (advisory)"
-    assert "BoardOutlineClearance" in v["coverage"]["checked_classes"]
+    # nothing judged: the rules stay native only with a reason, not "checked"
+    assert "BoardOutlineClearance" not in v["coverage"]["checked_classes"]
+    assert {(n["kind"], n["reason"]) for n in v["coverage"]["native_only"]} >= {("BoardOutlineClearance", "no board_outline in the context")}
 
 
 def test_no_rules_file_judges_nothing_but_says_so(tmp_path):
