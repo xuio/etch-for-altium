@@ -1482,7 +1482,7 @@ def sync(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc:
                         "drc": [{key: item[key] for key in ("pcb", "passed", "violations")} for item in checked["drc"]]}
     if outputs_package:
         produced = output_package(bridge, stager, str(local), outputs_package,
-                                  destination=destination or Path("etch-outputs") / local.stem, log=log,
+                                  destination=destination or etch_daily.caller_path(Path("etch-outputs") / local.stem), log=log,
                                   allow_project_changes=allow_project_changes)
         summary["outputs"] = {"files": produced["files"], "passed": produced["passed"],
                               "media": [run["medium"] for run in produced["outputs"]]}

@@ -13,6 +13,7 @@ from collections import Counter, defaultdict
 import hashlib
 import json
 import math
+import os
 import re
 from typing import Any, Iterable
 
@@ -731,7 +732,8 @@ def plan_files(desired: str, actual: str, prior_state: str | None = None, resolv
             text = resolved.read_text(encoding="utf-8")
         except FileNotFoundError:
             raise CopperInputError("COPPER_INPUT_NOT_FOUND", f"--{side} {path}: no file at {resolved} (working "
-                                   f"directory {Path.cwd()}); pass an absolute path") from None
+                                   f"directory {Path.cwd()}, caller folder {os.environ.get('ETCH_CALLER_CWD') or 'unset'}); "
+                                   "pass an absolute path") from None
         try:
             return json.loads(text)
         except ValueError as error:
