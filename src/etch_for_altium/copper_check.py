@@ -36,8 +36,8 @@ SCHEMA = "org.etch.pcb-copper-check"
 VERSION = 1
 NM = 1_000_000  # nm per mm
 CLASSES = ("Clearance", "ViasUnderSMD", "HoleToHoleClearance", "MinimumSolderMaskSliver", "UnRoutedNet",
-           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width", "NetAntennae", "BoardOutlineClearance", "StalePour")
-RULE_ONLY = ("Width", "NetAntennae", "BoardOutlineClearance")  # judged only with a rules file (no default limit)
+           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width", "NetAntennae", "BoardOutlineClearance", "StalePour", "HoleSize")
+RULE_ONLY = ("Width", "NetAntennae", "BoardOutlineClearance", "HoleSize")  # judged only with a rules file (no default limit)
 WIDTH_TOL_NM = 3  # Altium stores lengths in 1/10000 mil (2.54 nm)
 DEFAULTS_NM = {"clearance": 254_000, "hole_gap": 254_000, "mask_sliver": 254_000, "mask_expansion": 101_600, "plane_clearance": 200_000}
 TOUCH_NM = 10  # copper closer than one IR grid step is connected
@@ -757,7 +757,84 @@ def _pad_hole(row, x, y, iu_nm=None):
         half = max(0, _col(row, "hole_width_mm", iu_nm, "hole_width_iu") - d) / 2
     ang = math.radians((row.get("rotation") or 0) + (row.get("hole_rotation_deg") or 0))
     dx, dy = round(half * math.cos(ang)), round(half * math.sin(ang))
-    return {"core": ("seg", (x - dx, y - dy), (x + dx, y + dy)), "r": d / 2}
+    slot = row.get("hole_shape") == "slot" and row.get("hole_width_mm")  # HOLESIZE1B: d, slot length, shape
+    return {"core": ("seg", (x - dx, y - dy), (x + dx, y + dy)), "r": d / 2, "d": d, "shape": row.get("hole_shape"),
+            "len": _col(row, "hole_width_mm", iu_nm, "hole_width_iu") if slot else None}
+
+
+def _mil(iu):
+    """HOLESIZE1B: a length in Altium internal units (1/10000 mil) as native's message text: mil, 3 decimals, trimmed."""
+    return f"{iu / 10000:.3f}".rstrip("0").rstrip(".") + "mil"
+
+
+def _pct(v):
+    return f"{v:.3f}".rstrip("0").rstrip(".") + "%"
+
+
+def _hole_sizes(allx, rule_set):
+    """HOLESIZE1B (HOLESIZEFIX1 live, par4 M copy, native DRC 65d2ec52): HoleSize per drilled pad and via, judged by
+    the highest-priority matching rule only (F11). Compared in whole internal units: a row when the hole is above
+    max or below min, equality passes (F6); a slot by its length against max (F7); percent mode (ABSOLUTEVALUES
+    FALSE) = hole / pad size, proven on round pads only (F8); via holes from the pull (F9). Objects native never
+    showed are counted in coverage (unprovable), not undecided: a non-round pad or a via under a percent rule, a
+    square hole, a slot whose width is below min. -> (rows, undecided, coverage block)."""
+    rows, undecided = [], []
+    unprov: dict[str, list[str]] = {}
+    checked = {"pads": 0, "vias": 0}
+    iu = lambda nm: round(nm / IU_NM)
+    for it in allx:
+        if it["kind"] == "via":
+            d, length, shape = 2 * it["hole"], None, "round"
+        elif it["kind"] == "pad" and "drill" in it:
+            d, length, shape = it["drill"]["d"], it["drill"]["len"], it["drill"]["shape"] or "round"
+        else:
+            continue
+        rule, blocker = rule_set.pick_open("HoleSize", it["o"])
+        if rule is None:
+            continue
+        at = _centre(it)
+        base = dict(rule=rule.name, layer="Multi-Layer")
+        absolute = str(rule.values.get("ABSOLUTEVALUES", "TRUE")).upper() != "FALSE"
+        why = None
+        if shape == "square":
+            why = "square_hole"
+        elif not absolute and (it["kind"] == "via" or it["shape"] != "round" or it["size"][0] != it["size"][1] or length):
+            why = "percent_non_round_pad" if it["kind"] == "pad" else "percent_via"
+        elif absolute and length and iu(d) < iu(rule.nm("MINLIMIT")):
+            why = "slot_below_min"
+        if why:
+            unprov.setdefault(why, []).append(it["label"]); continue
+        checked["vias" if it["kind"] == "via" else "pads"] += 1
+        got = None
+        if absolute:
+            v, hi, lo = iu(length or d), iu(rule.nm("MAXLIMIT")), iu(rule.nm("MINLIMIT"))
+            if v > hi:
+                got = _row("HoleSize", [it["net"]], [it["label"]], at, length or d, rule.nm("MAXLIMIT"),
+                           limit="max", detail=f"{_mil(v)} > {_mil(hi)}", **base)
+            elif (length is None and v < lo):
+                got = _row("HoleSize", [it["net"]], [it["label"]], at, d, rule.nm("MINLIMIT"),
+                           limit="min", detail=f"{_mil(v)} < {_mil(lo)}", **base)
+        else:
+            v = iu(d) * 100 / iu(it["size"][0])
+            hi, lo = float(rule.values.get("MAXPERCENT") or 100), float(rule.values.get("MINPERCENT") or 0)
+            if v > hi + 1e-9 or v < lo - 1e-9:
+                lim, req = ("max", hi) if v > hi else ("min", lo)
+                got = _row("HoleSize", [it["net"]], [it["label"]], at, d, None, limit=lim, measured_pct=round(v, 3),
+                           required_pct=req, detail=f"{_pct(v)} {'>' if lim == 'max' else '<'} {_pct(req)}", **base)
+        if got is not None:
+            (undecided if blocker is not None else rows).append(dict(got, unresolved_rule=blocker.name)
+                                                                if blocker is not None else got)
+    n_un = sum(len(v) for v in unprov.values())
+    cov = {"checked": checked, "rows": len(rows), "unprovable": {k: len(v) for k, v in sorted(unprov.items())},
+           "vias_without_hole": 0,
+           "summary": f"hole size: {checked['pads']} pads + {checked['vias']} vias judged, {len(rows)} rows"
+                      + (f", {n_un} not provable offline (coverage.hole_size.unprovable)" if n_un else "")}
+    note = None
+    if n_un:
+        note = ("HoleSize: " + "; ".join(f"{k} {len(v)} ({', '.join(sorted(v)[:5])}{', ...' if len(v) > 5 else ''})"
+                                         for k, v in sorted(unprov.items()))
+                + ": no native evidence for these, no row either way (native DRC decides)")
+    return rows, undecided, cov, note
 
 
 def _hole(it):
@@ -1267,12 +1344,16 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                     for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
     unrouted, dangle_cov = _dangle_severity(unrouted)
     rows += unrouted
-    ant_cov = None
+    ant_cov = hs_cov = hs_note = None
     if rule_set is not None:
         rows += _widths(by_net, rule_set, layers, ctx.get("layer_ids") or {})
         rows += _via_necks(allx, rule_set, layers, ctx.get("layer_ids") or {})
         ant, ant_cov = _via_antennae(by_net, allx, edges, rule_set, planes, ctx, conn_info)
         rows += ant
+        if rule_set.active("HoleSize"):  # HOLESIZE1B
+            hs_rows, hs_open, hs_cov, hs_note = _hole_sizes(allx, rule_set)
+            rows += hs_rows
+            undecided += hs_open
     outline_active = rule_set is not None and bool(rule_set.active("BoardOutlineClearance"))
     if outline_active and ctx["outline"] is not None:
         got, open_rows = _outline_rows(allx, {k: v for k, v in ctx["pour_shapes"].items() if v}, ctx["outline"], rule_set,
@@ -1297,6 +1378,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": sum(1 for p in pads if not p.get("part_of")),
              "pairs_measured": n_pairs}
     notes = list(ctx["notes"])
+    if hs_note:
+        notes.append(hs_note)
     if plane_cov is not None and plane_cov["source"] == "assumed":  # PLANERULE1: no rules file
         notes.append("plane connect rules unknown (no rules file): every via/TH pad of a plane net was joined to the "
                      "plane layers it reaches; pass --rules (the board's exported rules) to join only where a "
@@ -1332,6 +1415,9 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     if plane_cov:
         coverage["plane_connect"] = plane_cov
         coverage["summary"] += "; " + plane_cov["summary"]
+    if hs_cov is not None:
+        coverage["hole_size"] = hs_cov
+        coverage["summary"] += "; " + hs_cov["summary"]
     coverage["board_outline"] = _outline_coverage(ctx["outline"], outline_active, rule_set is not None)
     coverage["summary"] += "; " + coverage["board_outline"]["summary"]
     if ctx["truncated"]:  # OFFCHK2B T1: rows are missing, so no row count can say clean (report: ok False)
