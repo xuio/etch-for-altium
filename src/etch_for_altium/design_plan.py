@@ -453,8 +453,10 @@ def converged_after_create(first_plan: dict[str, Any], second_plan: dict[str, An
     /ownership observe->managed) of a resource the first plan created: that family has no native field for the
     ownership key, so its re-export is always observe. Any other change, operation, blocker or address fails.
     H256: a route update (with route_delta) of an address the first plan updated also converges when its members are
-    the same copper within DRAG_TOLERANCE_NM (no blocker for it): collinear re-splits merged, one-to-one drag or the
-    n:m union form (_route_delta_deviation). Twin of DesignPlanCore.ConvergedAfterCreate.
+    the same copper within DRAG_TOLERANCE_NM: collinear re-splits merged, one-to-one drag or the n:m union form
+    (_route_delta_deviation). The second plan is built without the approval ledger (it binds the pre-mutation root),
+    so such a route update may carry exactly its own "exact approval tuple is absent" blocker (the operation's clone,
+    ROUTEW2); no other blocker for it. Twin of DesignPlanCore.ConvergedAfterCreate.
     """
     operations = second_plan.get("operations") or []
     blockers = second_plan.get("blockers") or []
@@ -465,18 +467,16 @@ def converged_after_create(first_plan: dict[str, Any], second_plan: dict[str, An
     routed = {op.get("address") for op in first_plan.get("operations") or []
               if isinstance(op, dict) and op.get("action") == "update" and isinstance(op.get("route_delta"), dict)}
     pending: set[str] = set()
-    seen_routes: set[str] = set()
-    drifted = 0
+    drifted_routes: dict[str, dict[str, Any]] = {}
     for op in operations:
         delta = op.get("route_delta") if isinstance(op, dict) else None
         if isinstance(op, dict) and op.get("action") == "update" and isinstance(op.get("address"), str) \
                 and op["address"] in routed and isinstance(delta, dict) \
                 and isinstance(delta.get("remove_members"), list) and isinstance(delta.get("add_members"), list):
-            if op["address"] in seen_routes \
+            if op["address"] in drifted_routes \
                     or _route_delta_deviation(delta["remove_members"], delta["add_members"]) is None:
                 return False
-            seen_routes.add(op["address"])
-            drifted += 1
+            drifted_routes[op["address"]] = op
             continue
         if not isinstance(op, dict) or op.get("action") != "adopt":
             return False
@@ -486,17 +486,32 @@ def converged_after_create(first_plan: dict[str, Any], second_plan: dict[str, An
         if op.get("changes") != [{"path": "/ownership", "before": "observe", "after": "managed"}]:
             return False
         pending.add(address)
-    if len(blockers) != len(operations) - drifted:
-        return False
+    # Every blocker is consumed once: a converged route drift's own approval blocker or a pending adopt's
+    # ADOPT_NOT_STORABLE blocker; every pending adopt needs its blocker.
     for blocker in blockers:
         if not isinstance(blocker, dict) or "code" in blocker:
             return False
+        drifted_route = drifted_routes.pop(blocker.get("address"), None) if isinstance(blocker.get("address"), str) else None
+        if drifted_route is not None:
+            if not _is_own_approval_absent_blocker(blocker, drifted_route):
+                return False
+            continue
         reason = blocker.get("reason")
         if blocker.get("address") not in pending or not isinstance(reason, str) \
                 or not reason.startswith("ADOPT_NOT_STORABLE:"):
             return False
         pending.discard(blocker["address"])
     return not pending
+
+
+def _is_own_approval_absent_blocker(blocker: dict[str, Any], operation: dict[str, Any]) -> bool:
+    """ROUTEW2: the blocker is the unapproved clone of exactly this operation (action "blocked" plus the
+    "exact approval tuple is absent" reason, nothing else differs). Twin of DesignPlanCore.IsOwnApprovalAbsentBlocker."""
+    if blocker.get("action") != "blocked" or blocker.get("reason") != "exact approval tuple is absent":
+        return False
+    clone = {key: value for key, value in blocker.items() if key != "reason"}
+    clone["action"] = operation.get("action")
+    return clone == operation
 
 
 def approval_request(plan: dict[str, Any]) -> dict[str, Any]:

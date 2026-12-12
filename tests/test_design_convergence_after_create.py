@@ -166,3 +166,33 @@ L_SHAPE = [_track([0, 0], [1_000_000, 0]), _track([1_000_000, 0], [1_000_000, 1_
 def test_a_written_route_re_cut_n_to_m_converges_in_both_twins(converged, add, expected):
     first = _plan([*FIRST["operations"], _route_update([_track([0, 0], [1_000_000, 0])], L_SHAPE)], [])
     assert converged(first, _plan([_route_update(L_SHAPE, add)], [])) is expected
+
+
+APPROVAL_ABSENT = "exact approval tuple is absent"
+
+
+def test_a_converged_route_drift_with_its_own_approval_absent_blocker_converges(converged):
+    # ROUTEWLIVE2 cf7470c4: the second plan is built without the approval ledger (it binds the pre-mutation root),
+    # so the electrical-risk route update that drifted back to the same copper carries its own approval blocker.
+    drift = _route_update([_track([0, 0], [2_000_000, 0])], [_track([2_000_000, 0], [0, 0])])
+    assert converged(ROUTED_FIRST, _plan([drift], [_blocked(drift, APPROVAL_ABSENT)])) is True
+    op, blocker = _adopt(V1)
+    assert converged(ROUTED_FIRST, _plan([drift, op], [_blocked(drift, APPROVAL_ABSENT), blocker])) is True
+
+
+def test_the_approval_absent_exemption_is_exact(converged):
+    drift = _route_update([_track([0, 0], [2_000_000, 0])], [_track([0, 0], [2_010_000, 0])])
+    far = _route_update([_track([0, 0], [2_000_000, 0])], [_track([0, 0], [2_120_000, 0])])
+    assert converged(ROUTED_FIRST, _plan([far], [_blocked(far, APPROVAL_ABSENT)])) is False  # drift not converged
+    other = _blocked(drift, APPROVAL_ABSENT)
+    other["route_delta"]["add_members"] = [_track([0, 0], [3_000_000, 0])]  # not this operation's blocker
+    assert converged(ROUTED_FIRST, _plan([drift], [other])) is False
+    twice = _blocked(drift, APPROVAL_ABSENT)
+    assert converged(ROUTED_FIRST, _plan([drift], [twice, deepcopy(twice)])) is False
+    coded = _blocked(drift, APPROVAL_ABSENT)
+    coded["code"] = "X"
+    assert converged(ROUTED_FIRST, _plan([drift], [coded])) is False
+    text = _op(TEXT, "update", [{"path": "/spec/x_nm", "before": 1, "after": 2}])
+    assert converged(ROUTED_FIRST, _plan([drift, text], [_blocked(text, APPROVAL_ABSENT)])) is False
+    op, _ = _adopt(V1)
+    assert converged(ROUTED_FIRST, _plan([drift, op], [_blocked(drift, APPROVAL_ABSENT)])) is False  # adopt unblocked

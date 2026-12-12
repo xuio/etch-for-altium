@@ -108,6 +108,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Route writer (H256): an approved route write whose copper reads back as the same copper (for example with swapped
+  ends) no longer fails with `DESIGN_CONVERGENCE_FAILED`. The second plan is built without the approval ledger, so
+  that route update carries its own "exact approval tuple is absent" blocker. Convergence now accepts exactly that
+  blocker (the operation's own clone); any other blocker still fails. Same rule in both twins.
 - `copper check` plane connections with `--rules`: each via/through-hole pad of a plane net takes its `PlaneConnect`
   rule (`InRegion` at its centre); `NoConnect` no longer joins the plane, relief values are reported in
   `coverage.plane_connect` (not judged). `PlaneConnect` is no longer listed as a native-only pour kind.
