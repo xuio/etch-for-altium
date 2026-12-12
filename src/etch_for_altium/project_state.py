@@ -13,6 +13,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from . import native_units
 from .design_merkle import qualified_hash
 
 SCHEMA = "org.etch.project-state"
@@ -123,9 +124,25 @@ def overlay(observed: dict[str, dict[str, Any]], state: dict[str, Any]) -> tuple
 
 
 def polygon_fingerprint(resource: dict[str, Any]) -> str:
-    """A pour's identity (H165/H166, POUR-WRITE1E): net + layer + outline; never its name or address."""
+    """A pour's identity (H165/H166, POUR-WRITE1E): net + layer + outline; never its name or address.
+    Outline lengths (*_nm) count on the native grid (2.54 nm, POURCONV1): a declared 8000000 nm vertex reads back as
+    7999999 nm and is the same pour (design_plan._same_native_length agrees); a read-back value snaps to itself."""
     spec = resource.get("spec") or {}
-    return qualified_hash({"net_address": spec.get("net_address"), "layer_id": spec.get("layer_id"), "boundary": spec.get("boundary")})
+    return qualified_hash({"net_address": spec.get("net_address"), "layer_id": spec.get("layer_id"),
+                           "boundary": _snap_native_lengths(spec.get("boundary"), False)})
+
+
+def _snap_native_lengths(node: Any, length: bool) -> Any:
+    """Every integer under a *_nm key rounded to the nearest native coordinate and back (twin of
+    ProjectStateCore.SnapNativeLengths); values beyond the coordinate range stay as they are."""
+    if isinstance(node, dict):
+        return {key: _snap_native_lengths(value, length or key.endswith("_nm")) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_snap_native_lengths(value, length) for value in node]
+    if length and isinstance(node, int) and not isinstance(node, bool):
+        coord = native_units.nm_to_coord(node)
+        return native_units.coord_to_nm(coord) if abs(coord) <= 2**31 - 1 else node
+    return node
 
 
 def _row(resource: dict[str, Any], address: str | None = None) -> dict[str, Any]:

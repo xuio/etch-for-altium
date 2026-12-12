@@ -345,6 +345,29 @@ def _pour_bundle(tmp: Path, tag: str, index: dict) -> Path:
     return out
 
 
+# POURCONV1 (job 156cfbfb): a declared off-grid outline (8000000 nm is not a whole 2.54 nm coordinate) reads back
+# snapped (7999999 nm); the plan calls the two equal (SameNativeLength), so the fingerprint must too, or the created
+# pour gets no state row and the convergence re-plan blocks on /ownership observe -> managed.
+def _nm_box(x: int) -> list:
+    def seg(vx: int, vy: int) -> dict:
+        return {"kind": "line", "vertex_nm": [vx, vy], "center_nm": None, "radius_nm": None,
+                "start_angle_udeg": None, "end_angle_udeg": None}
+    return [seg(x, 20_000_000), seg(16_000_000, 20_000_000), seg(16_000_000, 28_000_000), seg(x, 28_000_000)]
+
+
+def test_pourconv1_a_created_off_grid_pour_binds_its_snapped_readback_and_reads_managed():
+    address = "pcb/polygon/cef143756f96f280da51"
+    declared, readback = _pour(address, "AUTHP", _nm_box(8_000_000)), _pour(address, "AUTHP", _nm_box(7_999_999))
+    assert project_state.polygon_fingerprint(declared) == project_state.polygon_fingerprint(readback)
+    assert project_state.polygon_fingerprint(declared) != project_state.polygon_fingerprint(_pour(address, "AUTHP", _nm_box(7_999_997)))
+    plan = {"operations": [{"address": address, "action": "create"}]}
+    state = project_state.after_apply(project_state.empty_state(), plan, _index(readback, _manager([address])),
+                                      desired=_index(declared, _manager([address])))
+    assert [row["address"] for row in state["resources"]] == [address]
+    overlaid, imported = project_state.overlay(_index(readback, _manager([address])), state)
+    assert (overlaid[address]["ownership"], imported) == ("managed", [])
+
+
 _D1, _D2 = _pour("pcb/polygon/d1", "A", _BOX_A), _pour("pcb/polygon/d2", "B", _BOX_A)
 _PARITY_CASES = {
     "renamed": ([_pour("pcb/polygon/decl", "GND_POUR", _BOX_A), _manager(["pcb/polygon/decl"])],
@@ -356,6 +379,9 @@ _PARITY_CASES = {
               [_pour("pcb/polygon/r2", "Y", _BOX_A), _pour("pcb/polygon/r1", "X", _BOX_A),
                _manager(["pcb/polygon/r2", "pcb/polygon/r1"])], ["pcb/polygon/d2", "pcb/polygon/d1"]),
     "no-bind": ([_D1], [_pour(_D1["address"], "A", _BOX_B)], [_D1["address"]]),
+    "off-grid": ([_pour("pcb/polygon/cef143756f96f280da51", "AUTHP", _nm_box(8_000_000)), _manager(["pcb/polygon/cef143756f96f280da51"])],
+                 [_pour("pcb/polygon/cef143756f96f280da51", "AUTHP", _nm_box(7_999_999)), _manager(["pcb/polygon/cef143756f96f280da51"])],
+                 ["pcb/polygon/cef143756f96f280da51"]),
 }
 
 

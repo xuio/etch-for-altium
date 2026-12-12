@@ -725,3 +725,22 @@ def test_auth1fix_n2_state_created_by_the_failed_write_is_reported(tmp_path, mon
     bridge.content = b"{}"
     warning = host.restore_state("C:\\E\\B.PcbDoc", None)
     assert "created by the failed write" in warning and bridge.uploads == []
+
+
+# POURCONV1 (main 01:05 ruling): the hidden test-only --fault-after reaches design.pcb.apply; absent = not sent.
+@pytest.mark.parametrize("fault", [None, "first-setter"])
+def test_pourconv1_bridge_host_apply_passes_fault_after_only_when_set(fault):
+    from types import SimpleNamespace
+    bridge = RecordingBridge()
+    host = etch_board_place.BridgeHost(bridge, SimpleNamespace(mode="local", state_dir="s"), fault_after=fault)
+    host.apply("B.PcbDoc", {}, {"plan_id": "plan-1"})
+    (action, params), = bridge.calls
+    assert action == "design.pcb.apply"
+    assert params == ({"plan_id": "plan-1"} if fault is None else {"plan_id": "plan-1", "fault_after": fault})
+    assert _host_schema_errors(action, params) == []
+
+
+def test_pourconv1_board_place_cli_has_a_hidden_fault_after_option():
+    from etch_for_altium import etch_cli
+    args = etch_cli.build_parser().parse_args(["board", "place", "B.PrjPcb", "--fault-after", "first-setter"])
+    assert args.fault_after == "first-setter"

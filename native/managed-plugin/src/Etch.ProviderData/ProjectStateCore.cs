@@ -155,13 +155,37 @@ public static class ProjectStateCore
         return row;
     }
 
-    /// <summary>A pour's identity (H165/H166, POUR-WRITE1E): net + layer + outline; never its name or address.</summary>
+    /// <summary>A pour's identity (H165/H166, POUR-WRITE1E): net + layer + outline; never its name or address.
+    /// Outline lengths (*_nm) count on the native grid (2.54 nm, POURCONV1): a declared 8000000 nm vertex reads back as
+    /// 7999999 nm and is the same pour (the plan's SameNativeLength agrees); a read-back value snaps to itself.</summary>
     public static string PolygonFingerprint(JsonObject resource) => DesignMerkle.QualifiedHash(new JsonObject
     {
         ["net_address"] = resource["spec"]?["net_address"]?.DeepClone(),
         ["layer_id"] = resource["spec"]?["layer_id"]?.DeepClone(),
-        ["boundary"] = resource["spec"]?["boundary"]?.DeepClone()
+        ["boundary"] = SnapNativeLengths(resource["spec"]?["boundary"]?.DeepClone(), false)
     });
+
+    /// <summary>Every integer under a *_nm key rounded to the nearest native coordinate and back (twin of
+    /// project_state._snap_native_lengths); values beyond the coordinate range stay as they are.</summary>
+    private static JsonNode? SnapNativeLengths(JsonNode? node, bool length)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var key in obj.Select(pair => pair.Key).ToList())
+                    obj[key] = SnapNativeLengths(obj[key]?.DeepClone(), length || key.EndsWith("_nm", StringComparison.Ordinal));
+                return obj;
+            case JsonArray array:
+                for (var index = 0; index < array.Count; index++)
+                    array[index] = SnapNativeLengths(array[index]?.DeepClone(), length);
+                return array;
+            case JsonValue value when length && value.GetValueKind() == System.Text.Json.JsonValueKind.Number && value.TryGetValue<long>(out var nm):
+                try { return JsonValue.Create(LengthCore.CoordToNm(LengthCore.NmToCoord(nm))); }
+                catch (LengthException) { return value; }
+            default:
+                return node;
+        }
+    }
 
     private static Dictionary<string, int> PourOrder(Dictionary<string, JsonObject> index)
     {

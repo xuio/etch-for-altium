@@ -1409,6 +1409,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     place_p.add_argument("--pours", type=Path, help="<board>.pours.json from a compiled design")
     place_p.add_argument("--overwrite-host", action="store_true", help="Replace host-side edits of the project with the local files")
     place_p.add_argument("--dry-run", action="store_true", help="Only show what would change; write nothing")
+    place_p.add_argument("--fault-after", dest="fault_after", default=None, help=argparse.SUPPRESS)  # test-only (POURCONV1)
     place_p.add_argument("--json", action="store_true")
     mcad_p = sub.add_parser("mcad", help="Enclosure loop, Altium side: export board STEP + exchange JSON; import outline/cutouts/holes/keepouts")
     mcad_sub = mcad_p.add_subparsers(dest="mcad_mode", required=True)
@@ -2957,7 +2958,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                                    placement=_caller_path(args.placement) if args.placement else None,
                                                    rooms=_caller_path(args.rooms) if args.rooms else None,
                                                    pours=_caller_path(args.pours) if args.pours else None,
-                                                   dry_run=args.dry_run, log=lambda line: print(line, file=sys.stderr))
+                                                   dry_run=args.dry_run, log=lambda line: print(line, file=sys.stderr),
+                                                   fault_after=args.fault_after)
                     if args.json or not sys.stdout.isatty():
                         _print(summary)
                     etch_daily.emit_lines(etch_board_place.format_place(summary))
