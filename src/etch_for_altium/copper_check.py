@@ -8,8 +8,8 @@ block: expansion, sliver, tenting). Geometry is integer nm; arcs become chords w
 Classes are named after the native DRC rule kinds so rows compare with a DRC export: Clearance, ViasUnderSMD,
 HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting, Width, NetAntennae; DanglingVia is
 etch-only and always advisory (a via on fewer than two layers: no native twin). NetAntennae (ANTVIA1) flags a via
-when no own-net track/arc ENDS inside it (rule tolerance); vias joined only by a pad, pour, plane or via are not
-judged (coverage net_antennae: unverified); track antennae stay native only. Width also judges a via's contact
+when no own-net track/arc ENDS inside it (rule tolerance) and no own-net pour/plane is under it (pour vs plane
+unresolved); a pad or another via does not end it (CALIB12); track antennae stay native only. Width also judges a via's contact
 chord with an own-net track it only touches from the side (VIANECK1, rule CHECKCONNECTEDCOPPER).
 Pad-to-pad clearance (OFFCHK3): pads of two components are judged by default; pads of one component follow the
 picked Clearance rule's IGNOREPADTOPADCLEARANCEINFOOTPRINT (no rules file: skipped); pad_pairs judges every pad pair
@@ -797,8 +797,9 @@ def _via_necks(allx, rule_set, layers=(), ids=None):
 def _via_antennae(by_net, allx, edges, rule_set, planes):
     """ANTVIA1 (VIAROWS1 S/T/U/V/K live): the NetAntennae rule picked for a via flags it when no own-net track/arc
     ENDS (centreline end) within the via radius + the rule's NETANTENNAETOLERANCE; a side contact, a tangent or no
-    contact all flag, a track ending at the via (C1's 3 DanglingVias) does not. A via without such an end but joined
-    by a pad, pour, plane or another via is not judged (unverified, not live-proven), nor is a tolerance > 0.
+    contact all flag, a track ending at the via (C1's 3 DanglingVias) does not. CALIB12 live: a pad (PA) or another
+    via (PC) does not end an antenna (row); an own-net pour or plane under the via (PB) does (silent; C1 cannot tell
+    pour from plane, so both stay silent and are listed unresolved). A tolerance > 0 is counted (not live-proven).
     -> (rows, coverage block)."""
     ends: dict[str, list[tuple[float, float]]] = {}
     for net, members in by_net.items():
@@ -813,7 +814,7 @@ def _via_antennae(by_net, allx, edges, rule_set, planes):
     for es in edges.values():
         for i, j in es:
             nb.setdefault(i, set()).add(j); nb.setdefault(j, set()).add(i)
-    rows, unverified, tol_vias = [], [], 0
+    rows, silent, tol_vias = [], [], 0
     for k, v in enumerate(allx):
         if v["kind"] != "via" or not v["net"]:
             continue
@@ -827,15 +828,16 @@ def _via_antennae(by_net, allx, edges, rule_set, planes):
         others = [allx[j] for j in nb.get(k, ()) if allx[j]["net"] == v["net"]]
         plane = v["net"] in planes and v.get("plane_style") not in ("NoConnect", "NoRule") \
             and v.get("plane_reach") != frozenset()
-        if plane or any(o["kind"] not in ("track", "arc") or o.get("in_polygon") for o in others):
-            unverified.append(v["label"]); continue
+        if plane or any(o.get("in_polygon") for o in others):  # pour or plane ends it; a pad or via does not
+            silent.append(v["label"]); continue
         tol_vias += tol > 0
         rows.append(_row("NetAntennae", [v["net"]], [v["label"]], c, None, tol, span=list(v["span"]), **_named(r)))
-    cov = {"vias_flagged": len(rows), "unverified": len(unverified), "unverified_vias": sorted(unverified)[:12],
+    cov = {"vias_flagged": len(rows), "pour_plane_silent": len(silent), "pour_plane_vias": sorted(silent)[:12],
+           "unresolved": "pour vs plane (CALIB12 PB: a via under both cannot be told apart live)",
            "tolerance_unproven": tol_vias,
-           "summary": f"NetAntennae: vias only ({len(rows)} rows; a via with no own-net track/arc end inside); "
-                      f"{len(unverified)} vias joined only by pad/pour/plane/via unverified (not judged); "
-                      "track antennae native only"
+           "summary": f"NetAntennae: vias only ({len(rows)} rows; a via with no own-net track/arc end inside, pads "
+                      f"and vias do not end it); {len(silent)} vias ended by an own-net pour/plane (silent; pour vs "
+                      "plane unresolved); track antennae native only"
                       + (f"; {tol_vias} rows under a tolerance > 0 (not live-proven)" if tol_vias else "")}
     return rows, cov
 

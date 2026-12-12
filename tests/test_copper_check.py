@@ -183,7 +183,7 @@ def test_dangling_via_advisory_under_an_enabled_net_antennae_rule(tmp_path, scop
     assert cov["dangling_via"] == dict(cov["dangling_via"], blocking=0, advisory=1, etch_only=True, native_rule=None)
     assert "DanglingVia" not in cov["checked_classes"] and "etch-only" in cov["dangling_via"]["summary"]
     assert "NetAntennae" in cov["checked_classes"] and not any("Ant" in str(n) for n in cov["native_only"])
-    assert cov["net_antennae"]["vias_flagged"] == 0 and cov["net_antennae"]["unverified"] == 0
+    assert cov["net_antennae"]["vias_flagged"] == 0 and cov["net_antennae"]["pour_plane_silent"] == 0
 
 
 def test_mid_track_via_is_a_net_antennae_row(tmp_path):
@@ -264,13 +264,37 @@ def test_via_neck_skips_a_track_chained_to_an_arc_ending_in_the_via(tmp_path):
     assert width == [] and ant == [] and v["coverage"]["net_antennae"]["vias_flagged"] == 0
 
 
-def test_pad_only_via_is_unverified_not_a_net_antennae_row(tmp_path):
+def _ant_rows(tmp_path, nets, pads=CLEAN_PADS, **kw):
+    cp, xp = write(tmp_path, nets, pads, mask=kw.pop("mask", None))
+    v = copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path), **kw)
+    return [r for r in v["top"] if r["class"] == "NetAntennae"], v["coverage"]["net_antennae"]
+
+
+def test_via_inside_a_pad_only_is_a_net_antennae_row(tmp_path):
+    """CALIB12 PA (live): a via inside pad Y1.1 with no track end in it is flagged; a pad does not end an antenna."""
     nets = clean_nets()
     nets["A"] = [tr((0, 0), (4.75, 0)), via(5.1, 0, d=0.3, h=0.15)]
-    cp, xp = write(tmp_path, nets, CLEAN_PADS)
-    v = copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path))
-    cov = v["coverage"]["net_antennae"]
-    assert "NetAntennae" not in v["counts"] and cov["unverified"] == 1 and cov["vias_flagged"] == 0
+    ant, cov = _ant_rows(tmp_path, nets)
+    assert [r["objects"] for r in ant] == [["A:via@5.100,0.000"]] and cov["vias_flagged"] == 1 and cov["pour_plane_silent"] == 0
+
+
+def test_via_joined_only_by_another_via_is_a_net_antennae_row(tmp_path):
+    """CALIB12 PC (live): a 2nd via overlapping a via whose tracks end in it is flagged (the new via only)."""
+    nets = clean_nets()
+    nets["A"] = [tr((0, 0), (1, 0)), tr((1, 0), (5, 0)), via(1, 0), via(1, 0.4, d=0.3, h=0.15)]
+    ant, cov = _ant_rows(tmp_path, nets)
+    assert [r["objects"] for r in ant] == [["A:via@1.000,0.400"]] and cov["vias_flagged"] == 1
+
+
+def test_via_on_an_own_net_plane_or_pour_ends_the_antenna(tmp_path):
+    """CALIB12 PB (live): a GND via in the bottom pour (+ inner planes) gives no row; pour vs plane stays unresolved."""
+    ant, cov = _ant_rows(tmp_path, {"GND": [via(29, 14)]}, [], mask={"sliver": 0.2}, plane_net=["GND"])
+    assert ant == [] and cov["pour_plane_silent"] == 1 and cov["pour_plane_vias"] == ["GND:via@29.000,14.000"]
+    assert "pour vs plane" in cov["unresolved"]
+    pour = dict(tr((0, 0), (5, 0)), owner="polygon")
+    ant, cov = _ant_rows(tmp_path, {"A": [tr((0, 0), (1, 0)), tr((1, 0), (5, 0)), pour, via(2.5, 0)],
+                                    "B": [tr((0, 2), (5, 2))]})
+    assert ant == [] and cov["pour_plane_silent"] == 1
 
 
 def test_net_antennae_disabled_or_scope_miss_has_no_rows(tmp_path):
