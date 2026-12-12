@@ -66,8 +66,13 @@ internal sealed class DocumentLifecycleSession
         });
     }
 
+    /// <summary>DIRTYFIX6: the id of the job whose lifecycle session is active on this thread (the pending-release ledger
+    /// records the rollback job), or null outside a session.</summary>
+    internal static string? CurrentJobId => _current?._job.Id;
+
     internal static DocumentLifecycleSession Begin(ManagedJob job, IClient client)
     {
+        Etch.ProviderData.HeldReleaseLedger.CurrentJobId = () => CurrentJobId;   // DIRTYFIX6B: Worker-linked rollback code reads it
         var timer = Stopwatch.StartNew();
         var budget = job.ResourceBudget;
         var config = ServerConfig.Load();
@@ -75,6 +80,24 @@ internal sealed class DocumentLifecycleSession
         WarmDocuments.Refresh(client);
         DocumentHandoff.Refresh(client, job, declared);
         var initial = NativeDocuments(client);
+        // DIRTYFIX6 (ruling 08:52): a sheet a closed-case rollback left held and modified is released here, before any
+        // finding, only with a matching pending-release entry (same path, unchanged on-disk sha256): force close ->
+        // project close -> reopen. Mismatch or no entry: nothing is discarded; the job is refused as before.
+        // DIRTYFIX6C: the entries come from the shared ledger FILES (the Worker's rollback wrote them) and are walked
+        // whatever the census says (the held sheet is census-unloaded/unmodified).
+        var heldRelease = WorkspaceActions.ConsumeHeldReleases(client, initial.Values.Where(value => value.Modified).Select(value => value.Path), reopenProject: true, scope: declared);
+        // DIRTYFIX6F (DIRTYFIXLIVE9B): after a release the snapshot is rebuilt from scratch, after the members the
+        // release re-opened had their load-time flag re-checked (HeldReleaseReopened), so untouched sheets are not
+        // carried as operator-inherited modified.
+        var settled = HeldReleaseReopened.Settle(client);
+        if (heldRelease.Completed.Count > 0 || heldRelease.Results.Count > 0 || settled > 0)
+            initial = NativeDocuments(client);   // DIRTYFIX6D: a probe may have loaded a held sheet (refused case)
+        // DIRTYFIX6E (ruling 10:06): every job reply whose preflight read or changed the ledger carries held_release
+        // (ledger files + per-entry outcome), incl. workspace.inspect; a failed sha-matching release refuses (held code)
+        // only a job that touches that sheet's project.
+        job.HeldRelease = heldRelease.Reply();
+        if (heldRelease.Failed.FirstOrDefault(item => LifecycleRecovery.HeldReleaseTouches(item.Path, item.Project, declared)) is { Path: not null } held)
+            throw new ApiException(409, WorkspaceActions.HeldCode, "A held sheet in this job's project could not be released; its ledger entry is kept. Nothing was run.", new { path = held.Path, project = held.Project, held_release = job.HeldRelease });
         job.TimingsMs["lifecycle_initial_census"] = Math.Round(timer.Elapsed.TotalMilliseconds, 3);
         timer.Restart();
         var memory = PrivateMemory();
@@ -139,7 +162,10 @@ internal sealed class DocumentLifecycleSession
             reload_enabled = ReloadableWorkerHost.ReloadEnabled,
             reload_ceiling_disabled = ReloadableWorkerHost.ReloadCeilingDisabled,
             findings,
-            notices
+            notices,
+            held_release_completed = heldRelease.Completed.ToArray(),
+            held_release = heldRelease.Results.ToArray(),
+            held_release_ledger_files = heldRelease.LedgerFiles.ToArray()
         };
         job.LifecyclePreflight = preflight;
         DocumentLifecycle.Publish("health.lifecycle.preflight", job.Id, preflight);

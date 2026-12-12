@@ -262,7 +262,9 @@ internal static class SchematicUnionActions
     private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString())
         ? item.GetString()! : throw new ApiException(400, "INVALID_PARAMS", $"{name} is required.");
 
-    private static IServerDocument Open(IClient client, string path) => IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+    // DIRTYFIX6F (DIRTYFIXLIVE9B: the inspect's own open of a rolled-back sheet came up modified, unrecorded, and was
+    // refused MODIFIED_JOB_DOCUMENT_NOT_CLOSED): a recorded open (SCH-REFRESH-TITLE rule decides at job end).
+    private static IServerDocument Open(IClient client, string path) => OpenedModifiedDocuments.Open(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
 
     private static void Close(IClient client, string path)
     {

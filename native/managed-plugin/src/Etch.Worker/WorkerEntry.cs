@@ -28,7 +28,12 @@ public sealed class WorkerEntry
                 // The host's self-test canary grant travels under a reserved key; split it off.
                 var (cleanJson, grant) = Etch.Plugin.SelfTestCanaryCore.Split(parametersJson);
                 Etch.Plugin.SelfTestCanaryCore.Current = grant;
-                var parameters = Parse(cleanJson);
+                // DIRTYFIX6D: the job id the host put in the params (pending-release ledger entries record it); without
+                // it the AttachJobId value stays (older host).
+                var (jobJson, jobId) = Etch.ProviderData.HeldReleaseLedger.SplitJobId(cleanJson);
+                if (jobId is not null)
+                    Etch.ProviderData.HeldReleaseLedger.CurrentJobId = () => jobId;
+                var parameters = Parse(jobJson);
                 // Quiet Altium for mutating batch jobs; restored before the job answers, or earlier by QuietGate
                 // before a capture or an expected dialog.
                 Etch.Plugin.QuietAltium.Begin(typedClient, action, Etch.Plugin.CapabilityCatalog.Find(action)?.Mutating == true, parameters,
@@ -59,6 +64,14 @@ public sealed class WorkerEntry
     /// <summary>Attach (null: detach) the running job's restart-rollback recorder (JOURNAL-NO-RESTART-ROLLBACK); an older host
     /// never calls it and the worker then records nothing.</summary>
     public void AttachRollback(object? recorder) => Etch.ProviderData.RestartRollbackCore.Attach(recorder as Action<string, string, string?, string>);
+    /// <summary>DIRTYFIX6C: attach (null: detach) the running job's id for this worker's copy of the pending-release
+    /// ledger (DIRTYFIXLIVE7: the rollback recorded job "unknown", the host's session id never reached the worker copy);
+    /// an older host never calls it.</summary>
+    public void AttachJobId(object? jobId)
+    {
+        var id = jobId as string;
+        Etch.ProviderData.HeldReleaseLedger.CurrentJobId = () => id;
+    }
     public string SessionSummary(string id) => Envelope(() => Etch.Plugin.IpcFootprintActions.SessionSummary(id));
     public string CancelSession(string id) => Envelope(() => Etch.Plugin.IpcFootprintActions.CancelSession(id));
 

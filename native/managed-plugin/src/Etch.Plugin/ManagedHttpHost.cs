@@ -757,6 +757,7 @@ internal sealed class ManagedHttpHost : IDisposable
         job.ResourceBudget,
         job.LifecyclePreflight,
         job.LifecycleReport,
+        held_release = job.HeldRelease,
         job.CancellationRequested,
         job.TimingsMs,
         progress = ProgressView(job),
@@ -778,6 +779,7 @@ internal sealed class ManagedHttpHost : IDisposable
         job.Error,
         job.Warnings,
         lifecycleReport = IsTerminal(job.Status) ? job.LifecycleReport : null,
+        held_release = job.HeldRelease,   // DIRTYFIX6E: compact replies carry the ledger walk too
         job.CancellationRequested,
         job.TimingsMs,
         progress = ProgressView(job),

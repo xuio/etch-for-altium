@@ -557,7 +557,7 @@ internal sealed class MainThreadDispatcher
                     "system.worker.status" => ReloadableWorkerHost.Status(job.Params),
                     "system.worker.reload" => ReloadableWorkerHost.Reload(job.Params),
                     "sync.mutation_guard.probe" => DocumentSyncActions.ProbeMutationGuard(job.Params),
-                    _ => ReloadableWorkerHost.Execute(job.Action, SelfTestCanary.WithGrant(job.Action, job.Params, job.SelfTest))
+                    _ => ReloadableWorkerHost.Execute(job.Action, SelfTestCanary.WithGrant(job.Action, job.Params, job.SelfTest), job.Id)
                 };
                 RenderOutputWrites.Flush();   // host-side render writes (the worker flushes its own before it answers)
                 job.TimingsMs["native_action"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
@@ -725,6 +725,7 @@ internal sealed class MainThreadDispatcher
             follower.Messages = job.Messages;
             follower.Warnings = job.Warnings;
             follower.LifecyclePreflight = job.LifecyclePreflight;
+            follower.HeldRelease = job.HeldRelease;
             follower.LifecycleReport = job.LifecycleReport;
             foreach (var timing in job.TimingsMs)
                 follower.TimingsMs[timing.Key] = timing.Value;

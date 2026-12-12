@@ -80,31 +80,346 @@ public static class LifecycleRecovery
     /// does after its discard passes and before any reopen. "not-closed-case" = the job document was open (the rollback
     /// reloads it in place); "no-project" = no open project holds the path (the reopen probe alone); "skip-other-modified"
     /// = the project file or another open member is modified, so closing the project would lose or prompt for edits:
-    /// nothing is closed and the rollback is not verified; "cycle-project" = close the project, reopen it and the members
-    /// that were open, then the reopen probe.</summary>
+    /// nothing is closed and the rollback is not verified; "check-sheet" (DIRTYFIX6, was "cycle-project": no in-job
+    /// project cycle any more) = check the sheet once, then the reopen probe when clean, else a pending-release entry.</summary>
     public static string HeldReleaseDecision(bool documentOpen, bool projectFound, bool projectModified, IReadOnlyList<bool> membersModified) =>
         documentOpen ? "not-closed-case"
         : !projectFound ? "no-project"
         : projectModified || membersModified.Contains(true) ? "skip-other-modified"
-        : "cycle-project";
+        : "check-sheet";
 
     /// <summary>DIRTYFIX4B: the hint rollback_diag.held_release carries for a skipped release.</summary>
     public const string HeldReleaseSkipHint = "save, then close_project releases it";
 
-    /// <summary>DIRTYFIX5 (DIRTYFIXLIVE4: DM_CloseProject + DM_OpenProject in one job left the SCH server's sheet held and
-    /// modified, so the reopen bound it again; DIRTYPROBE1: a force close alone, project open, does not clear it either,
-    /// a force close FOLLOWED BY the project close does): the sheet step of the cycle, in DIRTYPROBE1's order.
-    /// <paramref name="heldBeforeClose"/> = the SCH server returns the sheet for the path (GetSchDocumentByPath) with the
-    /// project still open; then it is closed as close_documents force_modified does (reload from the restored file,
-    /// discard, close; <paramref name="forceCloseFailure"/> = its failure code, null = closed), THEN the project is closed
-    /// and the path looked up again (<paramref name="heldAfterClose"/>). Step "force-close" (the sheet was held) or
-    /// "project-close"; Failed null only when the server holds no sheet at the path before the reopen:
-    /// HELD_SHEET_FORCE_CLOSE_FAILED or HELD_SHEET_STILL_HELD otherwise, and the rollback is then never verified.</summary>
-    public static (string Step, string? Failed) HeldSheetRelease(bool heldBeforeClose, string? forceCloseFailure, bool heldAfterClose)
+    /// <summary>DIRTYFIX6 (ruling 08:52; DIRTYFIX4/5/5C in-job releases all failed live: the hold only ends after the
+    /// rollback job ends): the rollback checks the sheet ONCE, with no project cycle and no force close.
+    /// <paramref name="modified"/> = the sheet's raw flag (null = not checked). Failed null only for a clean check;
+    /// HELD_SHEET_STILL_MODIFIED (then a pending-release ledger entry is written) or HELD_SHEET_NOT_CHECKED; a failed
+    /// check never verifies the rollback.</summary>
+    public static string? HeldSheetCheck(bool? modified) =>
+        modified is null ? "HELD_SHEET_NOT_CHECKED" : modified.Value ? "HELD_SHEET_STILL_MODIFIED" : null;
+
+    /// <summary>DIRTYFIX6 (ruling 08:52, deferred release): the hint rollback_diag.held_release.sheet carries with
+    /// pending true. The hold only ends after the rollback job ends (DIRTYFIXLIVE6 c8a7d4a1 + 7b8d2a74).</summary>
+    public const string HeldReleasePendingHint = "pending: the next job (or workspace.close_project) force-closes the sheet and closes/reopens its project, only while the file on disk still has the restored sha256";
+
+    /// <summary>DIRTYFIX6: what a job does with one modified sheet against the pending-release ledger:
+    /// "consume" (an entry for the same full path AND the on-disk sha256 still equals the entry's), else
+    /// "no-entry" (empty ledger), "path-mismatch" (entries, none for this path) or "hash-mismatch" (file changed or
+    /// unreadable). Only "consume" may discard; anything else refuses as before and keeps the entries.</summary>
+    public static string HeldReleaseMatch(IEnumerable<HeldReleaseEntry> entries, string path, string? diskSha256)
     {
-        var step = heldBeforeClose ? "force-close" : "project-close";
-        if (heldBeforeClose && forceCloseFailure is not null)
-            return (step, "HELD_SHEET_FORCE_CLOSE_FAILED");
-        return heldAfterClose ? (step, "HELD_SHEET_STILL_HELD") : (step, null);
+        var all = entries.ToList();
+        if (all.Count == 0)
+            return "no-entry";
+        var entry = all.FirstOrDefault(item => SamePath(item.SheetPath, path));
+        if (entry is null)
+            return "path-mismatch";
+        return diskSha256 is not null && string.Equals(entry.Sha256, diskSha256, StringComparison.OrdinalIgnoreCase) ? "consume" : "hash-mismatch";
+    }
+
+    /// <summary>DIRTYFIX6C: the sheets a job checks against the ledger: the census-modified .SchDoc paths plus every
+    /// ledger entry whose sheet is modified by its own direct check (<paramref name="entries"/>: path, modified), even
+    /// when the census lists it unloaded/unmodified. Distinct, census order first.</summary>
+    public static List<string> HeldReleaseCandidates(IEnumerable<string> censusModified, IEnumerable<(string Path, bool Modified)> entries)
+    {
+        var all = new List<string>();
+        foreach (var path in censusModified.Where(item => item.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+            .Concat(entries.Where(item => item.Modified).Select(item => item.Path)))
+            if (!all.Any(item => SamePath(item, path)))
+                all.Add(path);
+        return all;
+    }
+
+    /// <summary>DIRTYFIX6E (ruling main 10:06, DIRTYFIXLIVE9: load-then-check is not a reliable signal for a held
+    /// sheet): what the pre-job walk does with one ledger entry. "drop" only when the sheet file no longer exists;
+    /// "candidate" whenever the disk sha256 equals the entry's, WHATEVER the sheet's modified flag says (released
+    /// unconditionally: force close -> project close -> reopen, entry removed only after that succeeded; disk = the
+    /// rollback's restored state, memory = rollback residue); sha differs or unreadable: "refuse" while the sheet is
+    /// modified, else "keep" (nothing discarded, entry kept either way).</summary>
+    public static string HeldReleaseEntryStep(string entrySha256, string? diskSha256, bool? modified, bool sheetExists = true)
+    {
+        if (!sheetExists)
+            return "drop";
+        if (ShaMatches(entrySha256, diskSha256))
+            return "candidate";
+        return modified == true ? "refuse" : "keep";
+    }
+
+    /// <summary>DIRTYFIX6F (DIRTYFIXLIVE9B: after a completed held release two untouched sheets came back modified from
+    /// the project reopen and were carried as operator-inherited modified): a member the release re-opened counts clean
+    /// again (its load-time flag may be cleared, never saved) only when it was clean before the release, it is flagged
+    /// modified now and its disk sha256 equals the one read right before the project close. Anything else keeps the flag.</summary>
+    public static bool HeldReleaseReopenTransient(bool modifiedNow, bool cleanBeforeRelease, string? sha256BeforeClose, string? sha256Now) =>
+        modifiedNow && cleanBeforeRelease && !string.IsNullOrWhiteSpace(sha256BeforeClose) && ShaMatches(sha256BeforeClose!, sha256Now);
+
+    /// <summary>DIRTYFIX6E: whether a job touches a held sheet whose release failed: one of its declared paths is the
+    /// sheet or lies in the folder of the sheet's project (or of the sheet, with no project).</summary>
+    public static bool HeldReleaseTouches(string sheetPath, string? projectPath, IEnumerable<string?>? declared)
+    {
+        string folder;
+        try { folder = Path.GetDirectoryName(Path.GetFullPath(projectPath ?? sheetPath)) ?? ""; }
+        catch (Exception) { return true; }
+        foreach (var item in declared ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(item))
+                continue;
+            if (SamePath(item, sheetPath))
+                return true;
+            try
+            {
+                var full = Path.GetFullPath(item);
+                if (folder.Length > 0 && full.StartsWith(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            catch (Exception) { }
+        }
+        return false;
+    }
+
+    private static bool ShaMatches(string entrySha256, string? diskSha256) =>
+        diskSha256 is not null && string.Equals(entrySha256, diskSha256, StringComparison.OrdinalIgnoreCase);
+
+    public static bool SamePath(string left, string right)
+    {
+        try
+        {
+            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+}
+
+/// <summary>DIRTYFIX6: one pending held-sheet release, written by a closed-case SCH rollback whose single check found
+/// the sheet still modified: the sheet path, the restored file's sha256, the rollback job id, the project and (DIRTYFIX6C)
+/// the UTC time it was written.</summary>
+public sealed record HeldReleaseEntry(string SheetPath, string Sha256, string JobId, string? Project, string? Time = null);
+
+/// <summary>DIRTYFIX6: the pending-release ledger, keyed by full sheet path (a newer entry replaces an older one).
+/// DIRTYFIX6C (ruling main 09:2x, DIRTYFIXLIVE7/7B): the Worker loads its own copy of this assembly, so a static
+/// in-memory ledger was two ledgers (the rollback and close_project wrote/read the Worker's, the Plugin's pre-job step
+/// read its own, always empty) and a worker reload lost it. <see cref="Shared"/> is therefore FILE-backed, one file per
+/// project at &lt;project dir&gt;/.etch/held-releases.json (no project: the sheet's folder), written atomically (temp +
+/// rename), so every copy of this class in every load context (and a later worker generation) sees the same entries.
+/// A scope (project or sheet paths) names the files: each path's folder and its ancestors that hold a ledger file.
+/// <c>new HeldReleaseLedger()</c> stays in-memory (offline CLI tables).</summary>
+public sealed class HeldReleaseLedger
+{
+    public const string FolderName = ".etch";
+    public const string FileName = "held-releases.json";
+
+    public static HeldReleaseLedger Shared { get; } = new(fileBacked: true);
+
+    /// <summary>The id of the job running on the calling thread (the rollback job an entry records). Set by the
+    /// plugin's DocumentLifecycleSession, and (DIRTYFIX6C) in the Worker's copy by WorkerEntry.AttachJobId for the
+    /// duration of each Execute.</summary>
+    public static Func<string?> CurrentJobId { get; set; } = () => null;
+
+    /// <summary>DIRTYFIX6D (ruling 09:37): the reserved Execute parameter that carries the running job's id from the host
+    /// to the worker in the params JSON the worker already gets, so the rollback records the real id without the
+    /// AttachJobId reflection call (kept as the fallback for an older host).</summary>
+    public const string JobIdParam = "etch_held_release_job_id";
+
+    /// <summary>DIRTYFIX6D: host side: the params JSON with <see cref="JobIdParam"/> set (unchanged without an id or
+    /// when the params are not a JSON object).</summary>
+    public static string WithJobId(string parametersJson, string? jobId)
+    {
+        if (string.IsNullOrWhiteSpace(jobId) || System.Text.Json.Nodes.JsonNode.Parse(parametersJson) is not System.Text.Json.Nodes.JsonObject obj)
+            return parametersJson;
+        obj[JobIdParam] = jobId;
+        return obj.ToJsonString();
+    }
+
+    /// <summary>DIRTYFIX6D: worker side: (params without <see cref="JobIdParam"/>, the id or null).</summary>
+    public static (string Params, string? JobId) SplitJobId(string parametersJson)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(parametersJson) is not System.Text.Json.Nodes.JsonObject obj || !obj.ContainsKey(JobIdParam))
+            return (parametersJson, null);
+        var id = obj[JobIdParam] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text) ? text : null;
+        obj.Remove(JobIdParam);
+        return (obj.ToJsonString(), id);
+    }
+
+    // One process-wide lock for every copy of this class (a per-type lock object would be one per load context).
+    private const string MutexName = "Local\\Etch.HeldReleaseLedger";
+    private readonly bool _fileBacked;
+    private readonly object _gate = new();
+    private readonly List<HeldReleaseEntry> _entries = new();
+
+    public HeldReleaseLedger() : this(false) { }
+
+    public HeldReleaseLedger(bool fileBacked) => _fileBacked = fileBacked;
+
+    /// <summary>The ledger file of a project (or, with no project, of the sheet's folder).</summary>
+    public static string LedgerFile(string projectOrSheetPath) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(projectOrSheetPath)) ?? ".", FolderName, FileName);
+
+    /// <summary>The existing ledger files a scope names: for every path, its folder and each ancestor folder that holds
+    /// a ledger file (a sheet below its project folder finds the project's file).</summary>
+    public static IReadOnlyList<string> ScopeFiles(IEnumerable<string?> scope)
+    {
+        var files = new List<string>();
+        foreach (var item in scope)
+        {
+            if (string.IsNullOrWhiteSpace(item))
+                continue;
+            string? folder;
+            try { folder = Path.GetDirectoryName(Path.GetFullPath(item)); }
+            catch (Exception) { continue; }
+            for (; !string.IsNullOrEmpty(folder); folder = Path.GetDirectoryName(folder))
+            {
+                var file = Path.Combine(folder, FolderName, FileName);
+                if (File.Exists(file) && !files.Contains(file, StringComparer.OrdinalIgnoreCase))
+                    files.Add(file);
+            }
+        }
+        return files;
+    }
+
+    /// <summary>In-memory: every entry. File-backed: none (a file ledger is only read through a scope).</summary>
+    public IReadOnlyList<HeldReleaseEntry> Entries => _fileBacked ? [] : Locked(() => _entries.ToArray());
+
+    /// <summary>Every entry in the scope's ledger files (in-memory: every entry), one per sheet path.</summary>
+    public IReadOnlyList<HeldReleaseEntry> EntriesIn(IEnumerable<string?> scope)
+    {
+        if (!_fileBacked)
+            return Entries;
+        return Locked(() =>
+        {
+            var all = new List<HeldReleaseEntry>();
+            foreach (var file in ScopeFiles(scope))
+                foreach (var entry in ReadFile(file))
+                    if (!all.Any(item => LifecycleRecovery.SamePath(item.SheetPath, entry.SheetPath)))
+                        all.Add(entry);
+            return all.ToArray();
+        });
+    }
+
+    /// <summary>Records the entry. File-backed: returns the full path of the ledger file written (the project's folder,
+    /// else the sheet's) and (DIRTYFIX6E, DIRTYFIXLIVE9: a pending entry with no file) reads it back: a file that does
+    /// not hold the entry afterwards throws IOException "HELD_RELEASE_LEDGER_WRITE_FAILED". In-memory: null.</summary>
+    public string? Record(HeldReleaseEntry entry)
+    {
+        entry = entry with { Time = entry.Time ?? DateTimeOffset.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture) };
+        return Locked<string?>(() =>
+        {
+            if (!_fileBacked)
+            {
+                _entries.RemoveAll(item => LifecycleRecovery.SamePath(item.SheetPath, entry.SheetPath));
+                _entries.Add(entry);
+                return null;
+            }
+            var file = Path.GetFullPath(LedgerFile(entry.Project ?? entry.SheetPath));
+            var entries = ReadFile(file);
+            entries.RemoveAll(item => LifecycleRecovery.SamePath(item.SheetPath, entry.SheetPath));
+            entries.Add(entry);
+            WriteFile(file, entries);
+            if (!ReadFile(file).Any(item => LifecycleRecovery.SamePath(item.SheetPath, entry.SheetPath) && string.Equals(item.Sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase)))
+                throw new IOException("HELD_RELEASE_LEDGER_WRITE_FAILED: " + file);
+            return file;
+        });
+    }
+
+    public HeldReleaseEntry? Find(string path, IEnumerable<string?>? scope = null) =>
+        EntriesIn([path, .. scope ?? []]).FirstOrDefault(item => LifecycleRecovery.SamePath(item.SheetPath, path));
+
+    /// <summary>Removes the entry for <paramref name="path"/> (after a completed release, or when the sheet is no longer
+    /// modified so the entry could only ever discard later operator edits) from every ledger file of the path and the
+    /// scope. True = an entry was removed.</summary>
+    public bool Remove(string path, IEnumerable<string?>? scope = null) => Locked(() =>
+    {
+        if (!_fileBacked)
+            return _entries.RemoveAll(item => LifecycleRecovery.SamePath(item.SheetPath, path)) > 0;
+        var removed = false;
+        foreach (var file in ScopeFiles([path, .. scope ?? []]))
+        {
+            var entries = ReadFile(file);
+            if (entries.RemoveAll(item => LifecycleRecovery.SamePath(item.SheetPath, path)) == 0)
+                continue;
+            WriteFile(file, entries);
+            removed = true;
+        }
+        return removed;
+    });
+
+    private T Locked<T>(Func<T> body)
+    {
+        lock (_gate)
+        {
+            if (!_fileBacked)
+                return body();
+            using var mutex = new Mutex(false, MutexName);
+            var owned = false;
+            try
+            {
+                try { owned = mutex.WaitOne(TimeSpan.FromSeconds(10)); }
+                catch (AbandonedMutexException) { owned = true; }
+                return body();
+            }
+            finally
+            {
+                if (owned)
+                    mutex.ReleaseMutex();
+            }
+        }
+    }
+
+    /// <summary>The entries of one ledger file; a missing or unreadable file has none.</summary>
+    public static List<HeldReleaseEntry> ReadFile(string file)
+    {
+        var entries = new List<HeldReleaseEntry>();
+        try
+        {
+            if (!File.Exists(file))
+                return entries;
+            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+            if (!document.RootElement.TryGetProperty("entries", out var list) || list.ValueKind != System.Text.Json.JsonValueKind.Array)
+                return entries;
+            foreach (var item in list.EnumerateArray())
+            {
+                string? Text(string name) => item.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString() : null;
+                if (Text("path") is { Length: > 0 } path && Text("sha256") is { Length: > 0 } sha)
+                    entries.Add(new HeldReleaseEntry(path, sha.ToLowerInvariant(), Text("job_id") ?? "unknown", Text("project"), Text("time")));
+            }
+        }
+        catch (Exception) { }
+        return entries;
+    }
+
+    /// <summary>Writes the entries atomically (temp file in the same folder, then rename over the ledger file); no
+    /// entries left: the file is deleted.</summary>
+    private static void WriteFile(string file, List<HeldReleaseEntry> entries)
+    {
+        if (entries.Count == 0)
+        {
+            if (File.Exists(file))
+                File.Delete(file);
+            return;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        using (var stream = File.Create(temp))
+        using (var writer = new System.Text.Json.Utf8JsonWriter(stream, new System.Text.Json.JsonWriterOptions { Indented = true }))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("version", 1);
+            writer.WriteStartArray("entries");
+            foreach (var entry in entries)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("path", Path.GetFullPath(entry.SheetPath));
+                writer.WriteString("sha256", entry.Sha256.ToLowerInvariant());
+                writer.WriteString("job_id", entry.JobId);
+                writer.WriteString("project", entry.Project);
+                writer.WriteString("time", entry.Time);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        File.Move(temp, file, overwrite: true);
     }
 }

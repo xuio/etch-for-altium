@@ -381,7 +381,7 @@ static int Run(string[] args)
             }
             case "rollback-verified":
             {
-                // LifecycleRecovery.RollbackVerified: --reloaded, --was-open (true/// DIRTYFIX5B: LifecycleRecovery.HeldSheetRelease (order per DIRTYPROBE1). --held-before-close, --held-after-close (true|false), --client absent|clean|modified, --held true|false (repeat).
+                // LifecycleRecovery.RollbackVerified: --reloaded, --was-open (true/false), --client absent|clean|modified, --held true|false (repeat).
                 bool B(string name) => Required(options, name) == "true";
                 bool? client = Required(options, "client") switch { "absent" => null, "clean" => false, "modified" => true, var other => throw new ArgumentException("client: " + other) };
                 var held = Values(options, "held").Select(value => value == "true").ToArray();
@@ -440,12 +440,84 @@ static int Run(string[] args)
             }
             case "held-sheet-release":
             {
-                // DIRTYFIX5B: LifecycleRecovery.HeldSheetRelease (order per DIRTYPROBE1). --held-before-close, --held-after-close (true|false),
-                // optional --force-close-failure CODE.
-                bool Flag(string name) => Required(options, name) switch { "true" => true, "false" => false, var other => throw new ArgumentException(name + ": " + other) };
-                var failure = Values(options, "force-close-failure").FirstOrDefault();
-                var (step, failed) = LifecycleRecovery.HeldSheetRelease(Flag("held-before-close"), failure, Flag("held-after-close"));
-                Console.WriteLine(new JsonObject { ["step"] = step, ["failed"] = failed }.ToJsonString());
+                // DIRTYFIX6: LifecycleRecovery.HeldSheetCheck (single check, no project cycle). --check true|false (optional,
+                // the sheet's raw modified flag; absent = not checked).
+                var checks = Values(options, "check");
+                bool? check = checks.Count == 0 ? null : checks[0] switch { "true" => true, "false" => false, var other => throw new ArgumentException("check: " + other) };
+                Console.WriteLine(new JsonObject { ["step"] = "single-check", ["failed"] = LifecycleRecovery.HeldSheetCheck(check), ["pending"] = check == true }.ToJsonString());
+                return 0;
+            }
+            case "held-release-ledger":
+            {
+                // DIRTYFIX6: HeldReleaseLedger + LifecycleRecovery.HeldReleaseMatch on a fresh ledger. --entry path|sha|job|project
+                // (repeatable, recorded in order), --consume path|sha (repeatable: match, remove the entry on "consume"),
+                // optional --close-fails true (a consume's project close fails: the entry stays).
+                // DIRTYFIX6C: --file-backed true uses the shared ledger files (<project dir>/.etch/held-releases.json); each
+                // run is a separate ledger instance (process), so a 2nd run sees what a 1st one wrote. --scope path
+                // (repeatable) names the files read; --ledger-file prints the project's file path.
+                var fileBacked = BoolOption(options, "file-backed");
+                var ledger = new HeldReleaseLedger(fileBacked);
+                var scope = Values(options, "scope").Select(value => (string?)value).ToList();
+                var written = new JsonArray();   // DIRTYFIX6E: the ledger file each Record wrote (in-memory: none)
+                foreach (var value in Values(options, "entry"))
+                {
+                    var p = value.Split('|');
+                    if (ledger.Record(new HeldReleaseEntry(p[0], p[1], p[2], p.Length > 3 && p[3].Length > 0 ? p[3] : null)) is { } file)
+                        written.Add((JsonNode)file);
+                    scope.Add(p.Length > 3 && p[3].Length > 0 ? p[3] : p[0]);
+                }
+                var closeFails = BoolOption(options, "close-fails");
+                var matches = new JsonArray();
+                foreach (var value in Values(options, "consume"))
+                {
+                    var p = value.Split('|');
+                    var match = LifecycleRecovery.HeldReleaseMatch(ledger.EntriesIn([p[0], .. scope]), p[0], p.Length > 1 && p[1].Length > 0 ? p[1] : null);
+                    var removed = match == "consume" && !closeFails && ledger.Remove(p[0], scope);
+                    matches.Add((JsonNode)new JsonObject { ["path"] = p[0], ["match"] = match, ["removed"] = removed });
+                }
+                var remaining = new JsonArray([.. ledger.EntriesIn(scope).Select(entry => (JsonNode?)new JsonObject
+                {
+                    ["path"] = entry.SheetPath, ["sha256"] = entry.Sha256, ["job"] = entry.JobId, ["project"] = entry.Project
+                })]);
+                Console.WriteLine(new JsonObject { ["written"] = written, ["matches"] = matches, ["remaining"] = remaining, ["files"] = new JsonArray([.. HeldReleaseLedger.ScopeFiles(scope).Select(file => (JsonNode?)file)]) }.ToJsonString());
+                return 0;
+            }
+            case "held-release-candidates":
+            {
+                // DIRTYFIX6C: LifecycleRecovery.HeldReleaseCandidates. --modified path (repeatable, census-modified),
+                // --entry path|true/false (repeatable: a ledger entry and its direct modified check).
+                var entries = Values(options, "entry").Select(value => value.Split('|')).Select(p => (p[0], p.Length > 1 && p[1] == "true"));
+                Console.WriteLine(new JsonObject { ["candidates"] = new JsonArray([.. LifecycleRecovery.HeldReleaseCandidates(Values(options, "modified"), entries).Select(path => (JsonNode?)path)]) }.ToJsonString());
+                return 0;
+            }
+            case "held-release-entry-step":
+            {
+                // DIRTYFIX6E: LifecycleRecovery.HeldReleaseEntryStep. --entry-sha, --disk-sha (absent = unreadable),
+                // --looked true/false (the sheet's direct modified check), --sheet-exists true/false (default true).
+                // --probe is accepted and ignored (DIRTYFIX6D's load-then-check is gone: a sha match is released anyway).
+                static string? One(Dictionary<string, List<string>> o, string n) => Values(o, n).LastOrDefault();
+                var entrySha = One(options, "entry-sha") ?? "";
+                var diskSha = One(options, "disk-sha");
+                var looked = One(options, "looked") == "true";
+                var exists = One(options, "sheet-exists") != "false";
+                Console.WriteLine(new JsonObject { ["step"] = LifecycleRecovery.HeldReleaseEntryStep(entrySha, diskSha, looked, exists) }.ToJsonString());
+                return 0;
+            }
+            case "held-release-reopen-transient":
+            {
+                // DIRTYFIX6F: LifecycleRecovery.HeldReleaseReopenTransient. --modified, --clean-before true/false,
+                // --sha-before, --sha-now (absent = unreadable).
+                static string? One(Dictionary<string, List<string>> o, string n) => Values(o, n).LastOrDefault();
+                var clear = LifecycleRecovery.HeldReleaseReopenTransient(One(options, "modified") == "true", One(options, "clean-before") != "false", One(options, "sha-before"), One(options, "sha-now"));
+                Console.WriteLine(new JsonObject { ["clear"] = clear }.ToJsonString());
+                return 0;
+            }
+            case "held-release-job-id":
+            {
+                // DIRTYFIX6D: HeldReleaseLedger.WithJobId (host) then SplitJobId (worker). --params json, --job id.
+                var sent = HeldReleaseLedger.WithJobId(Values(options, "params").LastOrDefault() ?? "{}", Values(options, "job").LastOrDefault());
+                var (clean, id) = HeldReleaseLedger.SplitJobId(sent);
+                Console.WriteLine(new JsonObject { ["sent"] = sent, ["params"] = clean, ["job_id"] = id }.ToJsonString());
                 return 0;
             }
             case "drill-pair-removal":
