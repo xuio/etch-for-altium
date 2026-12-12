@@ -18,6 +18,8 @@ internal sealed class DocumentLifecycleSession
     // RECEIPT-OUTSIDE-PATHS: per-process salt for receipt paths of documents outside the work roots.
     private static readonly byte[] ReceiptSalt = RandomNumberGenerator.GetBytes(32);
     [ThreadStatic] private static DocumentLifecycleSession? _current;
+    // QFAULT4: PcbDocs etch opened whose close is deferred while another PcbDoc is loaded (DocumentLifecycleCore.PlanPcbCloses).
+    private static readonly HashSet<string> _deferredPcbCloses = new(StringComparer.OrdinalIgnoreCase);
     private readonly ManagedJob _job;
     private readonly IClient _client;
     private readonly JobResourceBudget _budget;
@@ -315,6 +317,9 @@ internal sealed class DocumentLifecycleSession
         timer.Restart();
         var handoffQueue = DocumentHandoff.Store.Count > 0 || DocumentHandoff.JobEligible(_job) ? DocumentHandoff.Queued() : [];
         var handoffViolations = DocumentHandoff.LeavesViolations(_job);
+        // QFAULT4C: declared before the _initial loop: a PcbDoc an earlier job kept for this one (handoff) is a
+        // job-opened PcbDoc too, so its close also goes through PlanPcbCloses (no direct Close bypass).
+        var pendingPcbCloses = new List<(NativeDocumentState State, bool Owned)>();
         foreach (var initial in _initial.Values.OrderBy(value => value.Path, StringComparer.OrdinalIgnoreCase))
         {
             var stale = IsStale(initial);
@@ -338,6 +343,11 @@ internal sealed class DocumentLifecycleSession
                     leases.Add(new(current, "unexpected-blocked"));
                     modifiedOwned++;
                     findings.Add(Finding("MODIFIED_JOB_DOCUMENT_NOT_CLOSED", initial.Path));
+                    continue;
+                }
+                if (DocumentLifecycleCore.IsPcbDoc(initial.Path))
+                {
+                    pendingPcbCloses.Add((current, true));
                     continue;
                 }
                 if (Close(initial.Path))
@@ -437,6 +447,12 @@ internal sealed class DocumentLifecycleSession
                 findings.Add(Finding(owned ? "MODIFIED_JOB_DOCUMENT_NOT_CLOSED" : "UNEXPECTED_MODIFIED_DOCUMENT", state.Path));
                 continue;
             }
+            // QFAULT4: a PcbDoc closes only after the loop, once it is known whether another PcbDoc stays loaded.
+            if (DocumentLifecycleCore.IsPcbDoc(state.Path))
+            {
+                pendingPcbCloses.Add((state, owned));
+                continue;
+            }
             if (!Close(state.Path))
             {
                 leases.Add(new(state, "unexpected-blocked"));
@@ -453,6 +469,64 @@ internal sealed class DocumentLifecycleSession
             }
         }
         WarmDocuments.Keep(_client, warm);
+        // QFAULT4 (QFAULTDIAG2 trigger): closing a PcbDoc while another PcbDoc stays loaded leaves that other board
+        // stale (validate 0x8000FFFF on every later job). A PcbDoc this job opened therefore stays loaded while any
+        // other PcbDoc does (ownership job-deferred-pcb-close, advisory finding + job warning) and is closed by the
+        // first later job that ends with no other PcbDoc loaded. A modified document is never closed or reopened here.
+        // The QFAULT3 retry (PcbBoardLookup.ProjectReopen) stays as the safety net.
+        // QFAULT4C: this file is compiled into the host Plugin only (Etch.Worker.csproj does not link it), so a dev
+        // reload (worker) does not deploy a change here; a live proof needs a host install of the commit.
+        var pcbPlan = DocumentLifecycleCore.PlanPcbCloses(pendingPcbCloses.Select(value => value.State.Path), _deferredPcbCloses.ToArray(),
+            NativeDocuments(_client).Values.Select(value => (value.Path, value.Modified)));
+        _deferredPcbCloses.Clear();
+        _deferredPcbCloses.UnionWith(pcbPlan.KeepDeferred);
+        foreach (var (state, owned) in pendingPcbCloses)
+        {
+            var deferClose = pcbPlan.Defer.Contains(state.Path, StringComparer.OrdinalIgnoreCase);
+            if (deferClose)
+            {
+                _deferredPcbCloses.Add(state.Path);
+                leases.Add(new(state, DocumentLifecycleCore.PcbCloseDeferredOwnership));
+                var deferred = Finding(DocumentLifecycleCore.PcbCloseDeferredCode, state.Path);
+                deferred["loaded_pcb_count"] = pcbPlan.Staying.Length;
+                findings.Add(deferred);
+            }
+            else if (!Close(state.Path))
+            {
+                leases.Add(new(state, "unexpected-blocked"));
+                unexpected += owned ? 0 : 1;
+                findings.Add(Finding("DOCUMENT_CLOSE_FAILED", state.Path));
+                continue;
+            }
+            else
+            {
+                closed++;
+                leases.Add(new(state, owned ? "job-owned-closed" : "unexpected-closed"));
+            }
+            if (!owned)
+            {
+                unexpected++;
+                findings.Add(Finding("UNEXPECTED_DOCUMENT_OPENED", state.Path));
+            }
+        }
+        var pcbWarnings = new List<string>();
+        foreach (var path in pcbPlan.Close.Where(path => !pendingPcbCloses.Any(value => PathEquals(value.State.Path, path))))
+        {
+            // An earlier job's deferred close: no other PcbDoc is loaded now.
+            if (Close(path))
+                closed++;
+            else
+            {
+                _deferredPcbCloses.Add(path);
+                pcbWarnings.Add($"{DocumentLifecycleCore.PcbCloseDeferredCode}: a deferred PcbDoc close failed; it stays deferred.");
+            }
+        }
+        if (pcbPlan.Defer.Length > 0)
+            pcbWarnings.Add($"{DocumentLifecycleCore.PcbCloseDeferredCode}: {pcbPlan.Defer.Length} PcbDoc(s) this job opened stay loaded because {pcbPlan.Staying.Length} other PcbDoc(s) are loaded (closing would leave them stale); etch closes them when no other PcbDoc is loaded.");
+        if (pcbPlan.DropModified.Length > 0)
+            pcbWarnings.Add($"{DocumentLifecycleCore.PcbCloseDeferredCode}: {pcbPlan.DropModified.Length} deferred PcbDoc(s) were modified since; etch no longer closes them (save or close them yourself).");
+        if (pcbWarnings.Count > 0)
+            _job.Warnings = [.. _job.Warnings ?? [], .. pcbWarnings];
         if (_retainedPath is not null)
         {
             var retained = IClientHelper.GetDocumentByPath(_client, _retainedPath);
@@ -470,7 +544,7 @@ internal sealed class DocumentLifecycleSession
                 leases.Add(new(state, "operator-retained"));
         }
         var final = NativeDocuments(_client);
-        var remainingOwned = final.Values.Where(value => !_initial.ContainsKey(value.Key) && !IsRetained(value.Path) && !_retainedNativeDependencies.Contains(value.Path) && !DocumentHandoff.Store.Holds(value.Path)
+        var remainingOwned = final.Values.Where(value => !_initial.ContainsKey(value.Key) && !IsRetained(value.Path) && !_deferredPcbCloses.Contains(value.Path) && !_retainedNativeDependencies.Contains(value.Path) && !DocumentHandoff.Store.Holds(value.Path)
             && !DocumentLifecycleCore.WorkspaceSwitchExpected(_job.Action, value.Path, resourceActuals.DocumentPaths)).ToArray();
         _job.TimingsMs["lifecycle_finish_reconcile_and_final_census"] = Math.Round(timer.Elapsed.TotalMilliseconds, 3);
         timer.Restart();
@@ -526,7 +600,7 @@ internal sealed class DocumentLifecycleSession
             _job.Warnings = [.. _job.Warnings ?? [], $"DOCUMENT_CLOSE_THREW: {closeIncidents.Length} close(s) threw but left the document closed ({string.Join(", ", closeIncidents.Select(value => value.Stage + " " + value.FirstHResult))})."];
         // Budget/estimate mismatches are recorded but advisory: an estimate is not a safety
         // property. Documents left open and blocking dialogs still fail the job.
-        var failed = actionOutcome != "succeeded" || findings.Any(value => value["code"]?.GetValue<string>() is not ("DOCUMENT_BUDGET_EXCEEDED" or "RENDER_BUDGET_MISMATCH" or "NATIVE_PASS_BUDGET_MISMATCH" or "DOCUMENT_CLOSE_THREW"));
+        var failed = actionOutcome != "succeeded" || findings.Any(value => value["code"]?.GetValue<string>() is not ("DOCUMENT_BUDGET_EXCEEDED" or "RENDER_BUDGET_MISMATCH" or "NATIVE_PASS_BUDGET_MISMATCH" or "DOCUMENT_CLOSE_THREW" or DocumentLifecycleCore.PcbCloseDeferredCode));
         var report = new JsonObject
         {
             ["status"] = failed ? "failed" : "passed",

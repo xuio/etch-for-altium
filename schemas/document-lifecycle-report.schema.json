@@ -72,7 +72,7 @@
       "properties": {
         "kind": {"type": "string", "minLength": 1},
         "resource_hash": {"$ref": "#/$defs/hash"},
-        "ownership": {"enum": ["operator-inherited", "operator-released-closed", "job-owned-closed", "operator-retained", "job-retained-native-dependency", "job-retained-workspace", "unexpected-closed", "unexpected-blocked", "stale", "job-owned-closed-opened-modified-unsaved", "job-kept-open-for-next-queued-job"]},
+        "ownership": {"enum": ["operator-inherited", "operator-released-closed", "job-owned-closed", "operator-retained", "job-retained-native-dependency", "job-retained-workspace", "unexpected-closed", "unexpected-blocked", "stale", "job-owned-closed-opened-modified-unsaved", "job-kept-open-for-next-queued-job", "job-deferred-pcb-close"]},
         "modified": {"type": "boolean"}
       }
     }

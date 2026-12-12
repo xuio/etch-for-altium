@@ -27,6 +27,32 @@ internal static class JsonFields
         });
     }
 
+    /// <summary>RULESKIND1: an enum-like string value. An exact match wins; else the one value equal ignoring case is
+    /// returned in its canonical spelling; values that differ only by case refuse with <paramref name="ambiguousCode"/>
+    /// naming them; no match refuses with <paramref name="unknownCode"/> listing every valid value.</summary>
+    internal static string Canonical(string value, IEnumerable<string> valid, string field, string unknownCode, string ambiguousCode)
+    {
+        var values = valid.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if (values.Contains(value, StringComparer.Ordinal))
+            return value;
+        var matches = values.Where(item => string.Equals(item, value, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (matches.Length == 1)
+            return matches[0];
+        if (matches.Length > 1)
+            throw new ApiException(400, ambiguousCode, $"{field} '{value}' matches {string.Join(" and ", matches)} ignoring case; give the exact spelling.", new
+            {
+                field,
+                value,
+                matches
+            });
+        throw new ApiException(400, unknownCode, $"{field} '{value}' is not supported. Valid values: {(values.Length == 0 ? "(none)" : string.Join(", ", values))}.", new
+        {
+            field,
+            value,
+            valid_values = values
+        });
+    }
+
     /// <summary>One FIELD_REQUIRED error; the message stays the comma-joined field names (a single field keeps the old message).</summary>
     internal static ApiException Missing(params string[] names) => new(400, "FIELD_REQUIRED", string.Join(", ", names), new { missing_fields = names });
 

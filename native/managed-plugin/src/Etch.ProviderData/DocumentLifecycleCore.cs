@@ -75,7 +75,7 @@ public static class DocumentLifecycleCore
         {
             _ = Required(lease, "resource_hash");
             var ownership = Required(lease, "ownership");
-            if (ownership is not ("operator-inherited" or "operator-released-closed" or "job-owned-closed" or "operator-retained" or "job-retained-native-dependency" or "job-retained-workspace" or "unexpected-closed" or "unexpected-blocked" or "stale" or OpenedModifiedDiscarded or "job-kept-open-for-next-queued-job"))
+            if (ownership is not ("operator-inherited" or "operator-released-closed" or "job-owned-closed" or "operator-retained" or "job-retained-native-dependency" or "job-retained-workspace" or "unexpected-closed" or "unexpected-blocked" or "stale" or OpenedModifiedDiscarded or "job-kept-open-for-next-queued-job" or PcbCloseDeferredOwnership))
                 throw new InvalidDataException("unknown document ownership: " + ownership);
         }
         if (status == "passed")
@@ -369,4 +369,41 @@ public static class DocumentLifecycleCore
     /// <summary>Job end: a recorded job open that is modified now goes to the opened-modified rule (OpenedModifiedRefusal),
     /// whatever its flag was at open (Altium can raise the flag after the action returned).</summary>
     public static bool ToOpenedModifiedRule(bool recordedOpen, bool modifiedNow) => recordedOpen && modifiedNow;
+
+    /// <summary>QFAULT4 lease ownership: a PcbDoc the job opened stays loaded because another PcbDoc is loaded.</summary>
+    public const string PcbCloseDeferredOwnership = "job-deferred-pcb-close";
+    /// <summary>QFAULT4 advisory finding and job-warning prefix for a deferred PcbDoc close (never fails the job).</summary>
+    public const string PcbCloseDeferredCode = "PCB_CLOSE_DEFERRED";
+
+    public static bool IsPcbDoc(string? path) =>
+        !string.IsNullOrWhiteSpace(path) && path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>QFAULT4 close plan. Close = PcbDocs to close now; Defer = closing PcbDocs kept loaded; KeepDeferred =
+    /// earlier deferred PcbDocs still deferred; DropModified / DropGone = earlier deferred PcbDocs etch forgets (modified
+    /// since: never closed, reported; no longer loaded); Staying = the other loaded PcbDocs that force the deferral.</summary>
+    public sealed record PcbClosePlan(string[] Close, string[] Defer, string[] KeepDeferred, string[] DropModified, string[] DropGone, string[] Staying);
+
+    /// <summary>QFAULT4 (QFAULTDIAG2: closing a PcbDoc while another PcbDoc is loaded leaves that board stale). The
+    /// PcbDocs to close (closing) and the earlier deferred ones that are still loaded and unmodified close together, but
+    /// only when no other PcbDoc is loaded (an earlier deferred one modified since counts as another loaded PcbDoc);
+    /// otherwise every one of them stays loaded. Other loaded documents are never touched. Paths compare
+    /// case-insensitively; non-PcbDoc paths in closing are ignored.</summary>
+    public static PcbClosePlan PlanPcbCloses(IEnumerable<string> closing, IEnumerable<string> deferred, IEnumerable<(string Path, bool Modified)> loaded)
+    {
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        var loadedMap = new Dictionary<string, bool>(comparer);
+        foreach (var (path, modified) in loaded)
+            if (!string.IsNullOrWhiteSpace(path))
+                loadedMap[path] = loadedMap.TryGetValue(path, out var seen) ? seen || modified : modified;
+        var closingSet = closing.Where(IsPcbDoc).Distinct(comparer).ToArray();
+        var deferredSet = deferred.Where(IsPcbDoc).Distinct(comparer).Where(path => !closingSet.Contains(path, comparer)).ToArray();
+        var gone = deferredSet.Where(path => !loadedMap.ContainsKey(path)).ToArray();
+        var modifiedSince = deferredSet.Where(path => loadedMap.TryGetValue(path, out var modified) && modified).ToArray();
+        var live = deferredSet.Where(path => loadedMap.TryGetValue(path, out var modified) && !modified).ToArray();
+        var staying = loadedMap.Keys.Where(IsPcbDoc).Where(path => !closingSet.Contains(path, comparer) && !live.Contains(path, comparer))
+            .OrderBy(path => path, comparer).ToArray();
+        return staying.Length > 0
+            ? new([], closingSet, live, modifiedSince, gone, staying)
+            : new([.. closingSet, .. live], [], [], modifiedSince, gone, []);
+    }
 }

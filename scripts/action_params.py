@@ -1000,6 +1000,9 @@ SHARED_CODE_ERRORS: dict[str, dict[str, int]] = {
         # N3: the variant ledger and the sheet-plan operator_approval no longer authorize on their own.
         "design.variant.apply", "design.variant.delete", "schematic.sheet_plan.apply",
         "system.script.apply")},
+    # QFAULT4B: pcb.query refuses with ALTIUM_OPERATION_FAILED (PcbBoardLookup.NativeFailed via Fault) when a
+    # stale-board recovery is skipped or fails; the scanner does not follow that helper.
+    "pcb.query": {"ALTIUM_OPERATION_FAILED": 500},
 }
 
 
