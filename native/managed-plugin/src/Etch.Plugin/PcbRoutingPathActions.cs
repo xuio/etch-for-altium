@@ -30,7 +30,7 @@ internal static partial class PcbRoutingPathActions
         JsonFields.Only(parameters, "pcb.routing.context params", "path", "nets", "net_class", "component", "components", "area_mm", "include", "include_pours", "max_rows");
         var (path, document, guard, server, board) = OpenReadOnly(client, parameters, "pcb.routing.context");
         var include = parameters.TryGetProperty("include", out _) ? JsonFields.Strings(parameters, "include").ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(["connections", "rules", "layers", "obstacles", "pads", "net_classes"], StringComparer.OrdinalIgnoreCase);
+            : new HashSet<string>(["connections", "rules", "layers", "obstacles", "pads", "net_classes", "board_outline"], StringComparer.OrdinalIgnoreCase);
         var maxRows = JsonFields.Int(parameters, "max_rows", 400);
         var origin = RoomActions.BoardOriginNm(board);
         var objects = PcbTopologyActions.Objects(board);
@@ -176,8 +176,66 @@ internal static partial class PcbRoutingPathActions
                 result["obstacle_area_mm"] = new JsonArray(R(box[0]), R(box[1]), R(box[2]), R(box[3]));
             }
         }
+        // OUTLINECTX1: the outline polygon (outer contour lines/arcs + board cutouts) for an offline Board Outline Clearance check.
+        if (include.Contains("board_outline"))
+            result["board_outline"] = BoardOutline(board, objects, origin);
         result["authority"] = Authority;
         return guard.Seal(result);
+    }
+
+    /// <summary>OUTLINECTX1: board outline in the board frame (nm). outer = Altium's own outline segments (IPCB_BoardOutline
+    /// via IPCB_PolygonHelper.GetState_Segments, the pcb.inspect board_outline_segments_nm rows shifted by the board origin);
+    /// cutouts = board-cutout regions (eRegionKind_BoardCutout) as contour rings (IPCB_Region geometric polygon, arcs already
+    /// polygonized by Altium), the board shape itself excluded by the shared phantom predicate. complete = false when the outer
+    /// contour or a cutout contour was not read; an offline check then reports the outline as unavailable instead of passing.</summary>
+    static JsonObject BoardOutline(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, long[] origin)
+    {
+        var notes = new JsonArray();
+        JsonNode? outer = null;
+        try
+        {
+            if (PCB.IPCB_BoardHelper.GetState_BoardOutline(board) is { } outline)
+                outer = JsonSerializer.SerializeToNode(PcbActions.SegmentsNm(PcbActions.ReadOutlineSegments(outline), origin[0], origin[1]));
+            else
+                notes.Add("board outline not readable (IPCB_Board.BoardOutline null)");
+        }
+        catch (COMException error) { notes.Add("board outline getter failed: " + error.Message); }
+        var cutouts = new JsonArray();
+        var regionId = (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject");
+        var cutoutKind = AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout");
+        var regions = objects.Where(o => o.Internal_GetState_ObjectID() == regionId && PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)o) == cutoutKind).ToArray();
+        if (regions.Length > 0)
+        {
+            var identityNotes = new JsonArray();
+            var boardRegions = PcbCopperActions.BoardRegionIdentities(board, identityNotes);
+            var outlineRaw = PcbCopperActions.OutlineRaw(board);
+            foreach (var region in regions.Cast<PCB.IPCB_Region>())
+            {
+                if (PcbCopperActions.PhantomReason(board, region, boardRegions, outlineRaw) is not null)
+                    continue;
+                var unavailable = new JsonArray();
+                var rings = new JsonArray();
+                foreach (var contour in PcbCopperActions.RegionContours(region, unavailable).OfType<JsonObject>())
+                {
+                    var points = contour["points_nm"]?.AsArray().OfType<JsonArray>().Where(q => q[0] is not null && q[1] is not null)
+                        .Select(q => (JsonNode)new JsonArray(q[0]!.GetValue<long>() - origin[0], q[1]!.GetValue<long>() - origin[1])).ToArray() ?? [];
+                    rings.Add(new JsonObject { ["hole"] = contour["is_hole"]?.GetValue<bool>() ?? false, ["points_nm"] = new JsonArray(points) });
+                }
+                if (unavailable.Count > 0)
+                    notes.Add($"cutout {region.GetState_UniqueId()} contour not read");
+                cutouts.Add(new JsonObject { ["unique_id"] = region.GetState_UniqueId(), ["rings"] = rings });
+            }
+        }
+        return new JsonObject
+        {
+            ["frame"] = "board",
+            ["units"] = "nm",
+            ["outer"] = outer,
+            ["cutouts"] = cutouts,
+            ["complete"] = outer is not null && notes.Count == 0,
+            ["notes"] = notes,
+            ["authority"] = "IPCB_Board.BoardOutline segments (IPCB_PolygonHelper.GetState_Segments) + eRegionKind_BoardCutout region contours"
+        };
     }
 
     internal static object Check(IClient client, JsonElement parameters)
