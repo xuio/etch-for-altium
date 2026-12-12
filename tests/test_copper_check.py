@@ -989,7 +989,7 @@ def test_pour_net_via_outside_the_poured_piece_is_an_island(tmp_path):
 def test_pour_net_via_covered_by_a_piece_still_joins(tmp_path):
     """POURJOIN1: inside the piece (or overlapping its edge by the via radius) the pour joins as before."""
     assert "UnRoutedNet" not in _pour_case(tmp_path, [[_sq(0, 0, 40, 40)]])["counts"]
-    assert "UnRoutedNet" not in _pour_case(tmp_path, [[_sq(0, 0, 20, 20)], [_sq(29.2, 10, 35, 20)]])["counts"]
+    assert "UnRoutedNet" not in _pour_case(tmp_path, [[_sq(0, 0, 20, 20), _sq(29.2, 10, 35, 20)]])["counts"]
 
 
 def test_pour_hole_and_unpoured_pour_do_not_join(tmp_path):
@@ -1019,6 +1019,60 @@ def test_smd_pad_in_its_own_layer_pour_joins(tmp_path):
     v = _smd_pour_case(tmp_path, pour_layers=(BOT,), name="bot")
     row = next(r for r in v["top"] if r["class"] == "UnRoutedNet")
     assert v["counts"]["UnRoutedNet"] == 1 and "U1.2" in row["island"]
+
+
+# ---------------------------------------------------------------- POURJOIN1B: a pour joins per piece and per layer
+def _pieces_case(tmp_path, nets, pads, rows, name):
+    cp, xp = write(tmp_path, nets, pads, name=name)
+    _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces", "shapes"], "rows": rows})
+    return copper_check.check_files([cp], [xp], top=50)
+
+
+def test_separate_pieces_of_one_pour_do_not_join(tmp_path):
+    """POURJOIN1B (CALFIX1 Flag 3): vias in two separate poured pieces of one pour are two islands (native: each piece
+    is its own copper); a track touching both pieces joins them."""
+    two = [["GND", BOT, 2, [[_sq(0, 0, 20, 20)], [_sq(29.2, 10, 35, 20)]]]]
+    nets = {"GND": [via(5, 5), via(9, 9), via(32, 14)]}
+    v = _pieces_case(tmp_path, nets, [], two, "two")
+    row = next(r for r in v["top"] if r["class"] == "UnRoutedNet")
+    assert v["counts"]["UnRoutedNet"] == 1 and row["island"] == ["GND:via@32.000,14.000"]
+    nets["GND"].append(tr((15, 15), (31, 15), layer=BOT))
+    assert "UnRoutedNet" not in _pieces_case(tmp_path, nets, [], two, "bridge")["counts"]
+    split = [["GND", BOT, 1, [[_sq(0, 0, 20, 20)]]], ["GND", BOT, 1, [[_sq(29.2, 10, 35, 20)]]]]
+    assert _pieces_case(tmp_path, {"GND": nets["GND"][:3]}, [], split, "rows")["counts"].get("UnRoutedNet") == 1
+
+
+def test_abutting_pieces_are_one_island(tmp_path):
+    """POURJOIN1B (CALIB9A C2 replay: the Bottom pour's 29 region pieces share edges; native 3 UnRoutedNet): pieces
+    that touch or overlap are one copper island; a piece inside another piece's hole is not."""
+    nets = {"GND": [via(5, 5), via(9, 9), via(32, 14)]}
+    rows = [["GND", BOT, 2, [[_sq(0, 0, 20, 20)], [_sq(20, 0, 40, 20)]]]]
+    assert "UnRoutedNet" not in _pieces_case(tmp_path, nets, [], rows, "abut")["counts"]
+    rows = [["GND", BOT, 2, [[_sq(0, 0, 40, 40)], [_sq(10, 10, 30, 30)]]]]
+    assert "UnRoutedNet" not in _pieces_case(tmp_path, nets, [], rows, "over")["counts"]
+    rows = [["GND", BOT, 2, [[_sq(0, 0, 40, 40), _sq(25, 5, 39, 25, hole=True)], [_sq(30, 10, 34, 18)]]]]
+    assert _pieces_case(tmp_path, nets, [], rows, "void")["counts"].get("UnRoutedNet") == 1
+
+
+def test_same_net_pours_on_two_layers_join_only_through_a_via(tmp_path):
+    """POURJOIN1B: an SMD pad in the Top pour and one in the Bottom pour of the same net are not joined by the pours
+    (other layers); a through via covered by both pieces joins them."""
+    rows = [["GND", L, 1, [[_sq(0, 0, 20, 20)]]] for L in (TOP, BOT)]
+    pads = [pad("U1.1", "GND", 5, 5), pad("U2.1", "GND", 12, 5, layer=BOT)]
+    assert _pieces_case(tmp_path, {"GND": []}, pads, rows, "nov")["counts"].get("UnRoutedNet") == 1
+    assert "UnRoutedNet" not in _pieces_case(tmp_path, {"GND": [via(9, 9)]}, pads, rows, "via")["counts"]
+
+
+def test_own_net_track_in_a_poured_piece_joins(tmp_path):
+    """POURJOIN1B (CALFIX1 Flag 4): an own-net track lying in a poured piece on its layer joins that piece; outside
+    every piece, or on a layer without that pour, it stays an island."""
+    rows = [["GND", TOP, 1, [[_sq(0, 0, 20, 20)]]]]
+    vias = [via(5, 5), via(9, 9)]
+    assert "UnRoutedNet" not in _pieces_case(tmp_path, {"GND": vias + [tr((12, 12), (14, 12))]}, [], rows, "in")["counts"]
+    assert "UnRoutedNet" not in _pieces_case(tmp_path, {"GND": vias + [tr((19, 12), (25, 12))]}, [], rows, "edge")["counts"]
+    for name, t in (("out", tr((30, 30), (32, 30))), ("bot", tr((12, 12), (14, 12), layer=BOT))):
+        v = _pieces_case(tmp_path, {"GND": vias + [t]}, [], rows, name)
+        assert v["counts"].get("UnRoutedNet") == 1, name
 
 
 def test_blind_via_ends_an_antenna_only_on_a_plane_in_its_span(tmp_path):

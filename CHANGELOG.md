@@ -7,6 +7,7 @@ which always share one version number.
 
 - `design.show` and `workspace.show_document` now open and focus a Harness wiring diagram (`.WirDoc`) through the native show path (`design.show` target `{"kind": "document"}`, no selection); `.LdrDoc` and other unknown kinds are still refused (SHOWWIR1).
 
+- `etch selftest` catalog parity counts test-flag actions (`test.host.*`, `available-test-only`) as test-only, not live-only; the `loaded_build` stamp fills `built_at` (commit time, deterministic) and `loaded_utc` (from `system.worker.status`) instead of null (OBS2).
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added
@@ -192,6 +193,9 @@ which always share one version number.
 - `view_restored` now reports whether the focus is back on the view that was current at job start (true also when
   the queried document was that view); it is null only when no view was current. Native-failure refusals add
   `view_now` and `modified` to their context.
+- `etch copper check`: a pour joins per copper island and per layer (POURJOIN1B): separate islands of one pour and
+  the same net's pours on other layers no longer join each other except through a via/TH pad reaching both, abutting
+  region pieces count as one island, and an own-net track/arc lying in a poured island joins it (it was an island).
 - `copper check`: an SMD pad inside an own-net poured piece on its layer is joined to the pour (a false offline
   `UnRoutedNet` on a 2-layer pour board where Altium reports the pad connected; CALIB13 P2D).
 - `schematic.component_links.apply` no longer rolls back a non-canonical `library_path` / `footprint_library_path`
