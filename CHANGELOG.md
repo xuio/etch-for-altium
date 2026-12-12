@@ -182,6 +182,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Windows install: an install no longer walks the whole data root (`C:\Etch`) when its ACL is already right
+  (INSTSCAN1). `Protect-EtchTree` listed every entry below it on each run (`instances\` > 849k entries: 35 min and
+  9.6 GB per install, the instance down meanwhile); the data root is now walked only while its root ACL must be
+  repaired (then recursive icacls follow). The admin root is still checked on every run. ACEs are unchanged; the
+  dry-run plan reports `tree_scan`.
 - `etch copper check`: a pour joins per copper island and per layer (POURJOIN1B): separate islands of one pour and
   the same net's pours on other layers no longer join each other except through a via/TH pad reaching both, abutting
   region pieces count as one island, and an own-net track/arc lying in a poured island joins it (it was an island).

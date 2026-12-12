@@ -64,7 +64,7 @@ def test_planted_files_below_the_admin_root_are_refused_before_anything_is_re_ow
     child_owner = TREE.index("& $run @($child.FullName,'/setowner','*S-1-5-32-544','/T','/L','/Q')")
     assert first_check < create < root_run < second_check < child_owner
     # -Writable (provider-assets) is reset on every run, so the walk runs whenever a -Writable child exists.
-    assert "if($plan.exists){Assert-EtchTreeOwners" in TREE              # on every run
+    assert "if($plan.tree_scan){Assert-EtchTreeOwners" in TREE           # RX on every run (INSTSCAN1: M only when not right)
     # Both callers protect the admin root as RX with the Plugin tree kept and provider-assets writable.
     assert INSTALL.count("Protect-EtchTree -Root $programDataEtch -RuntimeUser $RuntimeUser -UserRights RX -Keep @('Plugin') -Writable @('provider-assets')") == 3
 
