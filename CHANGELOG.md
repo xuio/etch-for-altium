@@ -120,6 +120,10 @@ which always share one version number.
 ### Fixed
 - Project state file: the Windows host's writer (`ProjectStateCore.Write`) now stores `content_hash` in the file
   like the Python CLI, so both write the same bytes and the Python reader finds the hash in a host-written file.
+- Pour convergence (POURCONV1/2/3): a pour created from an off-grid outline (8000000 nm reads back 7999999 nm) now binds
+  its state row, so the re-plan no longer blocks on `/ownership observe -> managed`; pour fingerprints count *_nm on the
+  2.54 nm grid. Rows keyed by the old raw-outline fingerprint still bind (before grid-keyed rows, so each keeps its own
+  pour) and every state write re-keys all of them, untouched pours too; the apply receipt reports `state.rekeyed_rows`.
 - `pcb.query` (RECOVER1): AD26's modal "Error" box (TMessageForm, TXPBitBtn "OK") is now answered through UI Automation
   Invoke; BM_CLICK left it open (ACTION_DIALOG_REMAINED_OPEN) instead of the structured `PCB_QUERY_ALTIUM_ERROR` reply.
 - `project.documents.compare` (RECOVER1): the read-only compare no longer leaves changed files or a blocking prompt.

@@ -889,6 +889,7 @@ native creation covers schematic harness connectivity and graphics.
   handling is that of `etch board apply`: a local `.PrjPcb` is staged and pulled back after an apply, a host
   `.PrjPcb` (`C:\...`) is used in place. MCP: `etch_board` `mode=place` with `placement`, `rooms` and `pours`.
   For example `etch board place B1.PrjPcb --placement ir/B1.placement.json --rooms ir/B1.rooms.json --dry-run`.
+  Test option (hidden): `--fault-after first-setter` (the only point) passes the Worker's `design.pcb.apply` `fault_after` through (rollback tests only).
 - **`etch mcad export|import`** is the Altium side of the enclosure loop; the mechanical CAD side is a
   separate tool. The contract is [docs/MCAD-EXCHANGE.md](MCAD-EXCHANGE.md): mm from the
   board origin; outline with arcs, board cutouts, holes, component placement/height/footprint

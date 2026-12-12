@@ -220,7 +220,7 @@ _TEST_ONLY = "fault injection for tests (hidden flag); refused on every MCP rout
 REVERSE_BASELINE: dict[str, dict[str, str]] = {
     'etch_actions': {'live': _VERB_ROUTE},  # CAPS-LIVE1: host list; the direct tool stays offline
     'etch_apply_copper': {'no_drc': _NEGATED},
-    'etch_board': {'overwrite_host': _VERB_ROUTE},
+    'etch_board': {'overwrite_host': _VERB_ROUTE, 'fault_after': _TEST_ONLY},  # POURCONV1: board place --fault-after
     'etch_clean': {'older_than': _VERB_ROUTE},
     'etch_code': {'info': 'in-script etch_api.session.info() (a CLI session outlives the process, so it is also a flag)',
                   'reset': 'in-script etch_api.session.reset() (CLI: also forgets a session without running a script)'},
