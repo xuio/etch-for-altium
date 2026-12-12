@@ -122,6 +122,9 @@ CODES: dict[str, Entry] = {
     # TENT-1: copper IR via tenting
     "COPPER_VIA_TENT_INVALID": (False, None, "tent_top/tent_bottom are booleans on via members only; fix the IR"),
     "COPPER_VIA_TENT_NOT_PERSISTED": (False, None, "a requested via tent did not read back after save/reopen; the write was rolled back, see details.vias[].trace"),
+    # NETCLASSEN3: a net class's enabled state is session-only in Altium (no field in the saved PcbDoc)
+    "NET_CLASS_ENABLED_NOT_PERSISTED": (False, None, "Altium does not save a net class's enabled state; drop "
+                                        "enabled:false and leave the class out of the rule's scope instead"),
     # UX-1 (SYM-FIX1C): name the new parameter in the registry hint too, not only in the host message
     "INSPECTION_PARAMETER_RENAMED": (False, None, "schematic.inspect: max_primitives was renamed to page_limit (with "
                                      "page_offset for the next page); resend with page_limit"),

@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- Copper check counts the kinds a `pcb.drc` run switched on with `enable_kinds` as run (`main_pass.checked_kinds`, else batch kinds plus `enabled_kinds`) (DRCKINDS2); `ViasUnderSMD` gives one row per pad like native DRC (`vias` lists every via under it) and also flags a via touching the pad (gap 0), marked `touching` and `grid_limited` because native unit rounding decides an exact touch (row kept, blocking as usual); DiffPairsRouting rules are `native_only` ("diff-pair routing not checked offline").
+
 - `pcb.rules.apply` accepts a rule kind in any case (`Clearance` -> `clearance`, reported in `kind_normalized`) instead of failing with an `UNKNOWN_FIELD` that listed no valid fields; an unknown kind (`rules[].kind`, `batch_check`) refuses `RULE_KIND_UNSUPPORTED` listing the valid kinds, a case-only clash `RULE_KIND_AMBIGUOUS` (RULESKIND1).
 - `etch copper check` reads members pull copper (absolute) in the context's board frame (`board_origin_nm`): on boards with a non-zero origin every pad looked unconnected (CALIB17 S: 1482 false `UnRoutedNet`, now 0 = native). The reply states `frame` and `board_origin_mm` (`frame_assumed` for a context without frame); a board frame without origin is `COPPER_FRAME_UNKNOWN`, two origins `COPPER_FRAME_MISMATCH` (ORIGIN1).
 - Copper check closes the MixSig4L DRC gaps (MIXGAPS1): no-net Multi-Layer pads short the netted SMD pads they overlap; shorts are judged in whole internal units, rows within one pull-grid step carry `grid_limited`/`grid_nm`; a via/via mask sliver is one `Multi-Layer` row; a free track/arc end is a NetAntennae row (`end: "free"`, `tracks_flagged`; only known pour shapes end it); a track whose end cap only overlaps a via is no Width neck.
@@ -180,6 +182,13 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Changed
+- `pcb.connectivity.plan`/`apply` refuse `upsert-net-class` with `enabled: false` at plan time
+  (`NET_CLASS_ENABLED_NOT_PERSISTED`, new or existing class): Altium keeps a net class's enabled state only for the
+  session and the saved PcbDoc has no field for it; use rule scope instead. `enabled: true` and omitted are unchanged;
+  the apply-time readback rollback stays as a backstop (NETCLASSEN3).
+- `etch board plan` (offline) refuses a desired net class with `enabled: false` before any section is planned, with
+  the plugin's code `NET_CLASS_ENABLED_NOT_PERSISTED` and text (details: class name); `enabled: true` and omitted
+  plan as before (NETCLASSPLAN1).
 
 - `library.make_from_board` failures now answer `LIBRARY_MAKE_FROM_BOARD_ROLLED_BACK` (422) after restoring the
   displaced library (hash-checked), instead of rethrowing the raw error. The rolled-back replies of
