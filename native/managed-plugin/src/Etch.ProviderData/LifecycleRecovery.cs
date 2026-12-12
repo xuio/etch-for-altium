@@ -146,6 +146,13 @@ public static class LifecycleRecovery
         return modified == true ? "refuse" : "keep";
     }
 
+    /// <summary>DIRTYFIX6F (DIRTYFIXLIVE9B: after a completed held release two untouched sheets came back modified from
+    /// the project reopen and were carried as operator-inherited modified): a member the release re-opened counts clean
+    /// again (its load-time flag may be cleared, never saved) only when it was clean before the release, it is flagged
+    /// modified now and its disk sha256 equals the one read right before the project close. Anything else keeps the flag.</summary>
+    public static bool HeldReleaseReopenTransient(bool modifiedNow, bool cleanBeforeRelease, string? sha256BeforeClose, string? sha256Now) =>
+        modifiedNow && cleanBeforeRelease && !string.IsNullOrWhiteSpace(sha256BeforeClose) && ShaMatches(sha256BeforeClose!, sha256Now);
+
     /// <summary>DIRTYFIX6E: whether a job touches a held sheet whose release failed: one of its declared paths is the
     /// sheet or lies in the folder of the sheet's project (or of the sheet, with no project).</summary>
     public static bool HeldReleaseTouches(string sheetPath, string? projectPath, IEnumerable<string?>? declared)

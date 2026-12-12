@@ -157,7 +157,12 @@ which always share one version number.
   step read a ledger file, `workspace.inspect` included, carries `held_release` (ledger files, per-entry outcome); the
   rollback reply names the ledger file it wrote (`ledger_file`) and fails with `HELD_RELEASE_LEDGER_WRITE_FAILED` when
   the entry did not land in it. The job id reaches the action worker inside its
-  parameters, so the entry records it without a separate host-to-worker call.
+  parameters, so the entry records it without a separate host-to-worker call. After a completed release the sheets the project
+  reopen brought back count clean again when they were clean before and their file still has the sha256 read before
+  the project close (step `member-load-flag-cleared:<n>`; the flag is cleared, nothing is saved), and the same job's
+  document check is rebuilt from scratch, so untouched sheets are no longer carried as modified. `schematic.unions`
+  opens a sheet through the recorded open, so a read-only inspect of a rolled-back sheet that only came up modified
+  from loading is closed unsaved at job end instead of being refused `MODIFIED_JOB_DOCUMENT_NOT_CLOSED`.
   If the project file or another open document has unsaved changes, nothing is closed and
   `rollback_diag.held_release` names those documents. `rollback_diag.held_release` reports the outcome of every SCH
   rollback; `SHEET_FORMAT_ROLLED_BACK` and `PIN_SWAP_GROUP_APPLY_ROLLED_BACK` now carry `rollback_diag`.

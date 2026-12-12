@@ -640,6 +640,8 @@ internal static class WorkspaceActions
                 if (projectPath is not null && reopenProject)
                 {
                     var projectHash = DocumentLifecycleCore.TryFileSha256(projectPath);
+                    // DIRTYFIX6F: the members were all clean (else refused above); their disk sha256 right before the close.
+                    var memberShas = members.ToDictionary(member => member.Path, member => DocumentLifecycleCore.TryFileSha256(member.Path), StringComparer.OrdinalIgnoreCase);
                     workspace.DM_CloseProject(projectPath);
                     for (var index = 0; index < workspace.DM_ProjectCount(); index++)
                         if (string.Equals(IWorkspaceHelper.DM_Projects(workspace, index)?.DM_ProjectFullPath(), projectPath, StringComparison.OrdinalIgnoreCase))
@@ -653,6 +655,12 @@ internal static class WorkspaceActions
                             throw new InvalidOperationException("MEMBER_REOPEN_FAILED: " + member.Path);
                     ProjectLoadTransient.Clear(client, reopened, projectPath, false, projectHash, "held-release-consume-members");
                     steps.Add("project-reopen");
+                    // DIRTYFIX6F (DIRTYFIXLIVE9B): the reopen brings untouched members up with Altium's load-time modified
+                    // flag; clear it only for a member that was clean, still has its pre-close disk sha256 (never saves),
+                    // and remember it so the next lifecycle preflight re-checks it before building its snapshot.
+                    var cleared = HeldReleaseReopened.Remember(client, memberShas);
+                    if (cleared > 0)
+                        steps.Add("member-load-flag-cleared:" + cleared);
                 }
                 var stillModified = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true
                     || ServerModuleDocumentWalk.At(client, path).Any(held => held.GetModified());
@@ -2017,6 +2025,51 @@ internal static class WorkspaceActions
 /// upgrade on load). <see cref="Clear"/> clears it WITHOUT saving only under
 /// DocumentLifecycleCore.ProjectLoadTransientRefusal; it never saves and never touches a project that was already
 /// loaded when the job's load call began.</summary>
+/// <summary>DIRTYFIX6F (DIRTYFIXLIVE9B): members a completed held release re-opened, with the disk sha256 read right
+/// before its project close. Their load-time modified flag (no edit: the member was clean before the release) is
+/// cleared under LifecycleRecovery.HeldReleaseReopenTransient right after the reopen and once more by the next job's
+/// lifecycle preflight (DocumentLifecycle.Begin), which then rebuilds its document snapshot from scratch. Never saves.</summary>
+internal static class HeldReleaseReopened
+{
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> Members = new(StringComparer.OrdinalIgnoreCase);
+
+    internal static int Remember(IClient client, IReadOnlyDictionary<string, string?> shaBeforeClose)
+    {
+        foreach (var (path, sha) in shaBeforeClose)
+            Members[Path.GetFullPath(path)] = sha;
+        return Clear(client, shaBeforeClose);
+    }
+
+    /// <summary>Preflight: clear the remembered members once more, then forget them (one job only).</summary>
+    internal static int Settle(IClient client)
+    {
+        if (Members.IsEmpty)
+            return 0;
+        var snapshot = Members.ToArray();
+        foreach (var item in snapshot)
+            Members.TryRemove(item.Key, out _);
+        return Clear(client, snapshot.ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static int Clear(IClient client, IReadOnlyDictionary<string, string?> shaBeforeClose)
+    {
+        var cleared = 0;
+        foreach (var (path, sha) in shaBeforeClose)
+        {
+            var documents = ServerModuleDocumentWalk.At(client, path).ToList();
+            if (IClientHelper.GetDocumentByPath(client, path) is { } visible && !documents.Any(document => ReferenceEquals(document, visible)))
+                documents.Insert(0, visible);
+            var modified = documents.Where(document => document.GetModified()).ToList();
+            if (!LifecycleRecovery.HeldReleaseReopenTransient(modified.Count > 0, true, sha, DocumentLifecycleCore.TryFileSha256(path)))
+                continue;
+            foreach (var document in modified)
+                document.SetModified(false);
+            cleared++;
+        }
+        return cleared;
+    }
+}
+
 internal static class ProjectLoadTransient
 {
     internal static bool Modified(IClient? client, IProject project, string path) =>

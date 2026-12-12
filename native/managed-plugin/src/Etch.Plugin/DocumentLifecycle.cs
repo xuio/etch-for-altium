@@ -86,7 +86,11 @@ internal sealed class DocumentLifecycleSession
         // DIRTYFIX6C: the entries come from the shared ledger FILES (the Worker's rollback wrote them) and are walked
         // whatever the census says (the held sheet is census-unloaded/unmodified).
         var heldRelease = WorkspaceActions.ConsumeHeldReleases(client, initial.Values.Where(value => value.Modified).Select(value => value.Path), reopenProject: true, scope: declared);
-        if (heldRelease.Completed.Count > 0 || heldRelease.Results.Count > 0)
+        // DIRTYFIX6F (DIRTYFIXLIVE9B): after a release the snapshot is rebuilt from scratch, after the members the
+        // release re-opened had their load-time flag re-checked (HeldReleaseReopened), so untouched sheets are not
+        // carried as operator-inherited modified.
+        var settled = HeldReleaseReopened.Settle(client);
+        if (heldRelease.Completed.Count > 0 || heldRelease.Results.Count > 0 || settled > 0)
             initial = NativeDocuments(client);   // DIRTYFIX6D: a probe may have loaded a held sheet (refused case)
         // DIRTYFIX6E (ruling 10:06): every job reply whose preflight read or changed the ledger carries held_release
         // (ledger files + per-entry outcome), incl. workspace.inspect; a failed sha-matching release refuses (held code)

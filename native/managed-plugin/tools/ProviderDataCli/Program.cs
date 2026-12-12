@@ -494,6 +494,15 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["step"] = LifecycleRecovery.HeldReleaseEntryStep(entrySha, diskSha, looked, exists) }.ToJsonString());
                 return 0;
             }
+            case "held-release-reopen-transient":
+            {
+                // DIRTYFIX6F: LifecycleRecovery.HeldReleaseReopenTransient. --modified, --clean-before true/false,
+                // --sha-before, --sha-now (absent = unreadable).
+                static string? One(Dictionary<string, List<string>> o, string n) => Values(o, n).LastOrDefault();
+                var clear = LifecycleRecovery.HeldReleaseReopenTransient(One(options, "modified") == "true", One(options, "clean-before") != "false", One(options, "sha-before"), One(options, "sha-now"));
+                Console.WriteLine(new JsonObject { ["clear"] = clear }.ToJsonString());
+                return 0;
+            }
             case "held-release-job-id":
             {
                 // DIRTYFIX6D: HeldReleaseLedger.WithJobId (host) then SplitJobId (worker). --params json, --job id.
