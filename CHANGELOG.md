@@ -130,6 +130,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `design.pcb.apply` repours the pours that overlap the copper a component move or route change touched (same
+  selection as `design.pcb.copper.apply`: same layer, vias and through-hole pads on every layer, box overlap,
+  shelved pours left alone). Before, only plans with polygon operations repoured, so a move left stale pour copper
+  and new clearance violations. The receipt and reply list the pours in `repoured`; an apply with no copper change
+  repours nothing.
 - Writes that re-analyse nets before their save (`design.pcb.apply` with moved components, room and library updates,
   connectivity, primitive, topology and convert writes) no longer change copper they do not own. Altium's
   `AnalyzeNet` re-fits track/arc joints across the whole net and splits tracks at T-junctions; the tracks, arcs and
