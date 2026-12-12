@@ -32,6 +32,11 @@ internal static class DocumentCompareActions
     internal const string Schema = "org.etch.project-documents-compare";
     internal const string Version = "1.3.0";
     private const int DefaultMaxRows = 200;
+    /// <summary>Altium's "Confirm" message box (TMessageForm, &amp;No/&amp;Yes) raised inside DoCompare (live par8,
+    /// RECOVER1E: ~1 s into DoCompare with no open document modified). Declared for this action only and
+    /// always answered No (do not save): the compare is read-only. Granted by main under H88 (RECOVER1F);
+    /// content fingerprint alias, audited structure in config/dialog-structural-identities.json.</summary>
+    internal const string SaveConfirmAlias = "sha256:9c89d78d164305fe592fc79ef41139a5c96196bb4de79b4bf6d12b09eb485ea5";
     private const int MaxRowsCeiling = 5000;
 
     internal static object Compare(IClient client, JsonElement parameters)
@@ -110,8 +115,16 @@ internal static class DocumentCompareActions
             // Physical: null projects select Prepare_DocumentToDocument (the documents themselves are
             // compared); with projects Altium replaces both documents by the flattened project netlists.
             var compareMode = physical ? AltiumEnum.Value<TCompareMode>("eCompareOnlyPhysical") : AltiumEnum.Value<TCompareMode>("eCompareOnly");
-            var returned = new ProjectHelper().DoCompare((RT_Workspace.IDocument)documentA, (RT_Workspace.IDocument)documentB,
-                physical ? null : (RT_Workspace.IProject)projectA, physical ? null : (RT_Workspace.IProject)projectB, compareMode, reportPath, string.Empty, differences);
+            // Declared dialog only: DoCompare's save "Confirm" is answered No; any other dialog fails the call.
+            bool returned;
+            using (var dialogs = ActionDialogPolicy.Start("project.documents.compare",
+                [new ActionDialogPolicy.Allow(SaveConfirmAlias, "TMessageForm", "Confirm", "TXPBitBtn", "No", ActionDialogPolicy.ControlActivation.UiaInvoke)],
+                TimeSpan.FromMinutes(10)))
+            {
+                returned = new ProjectHelper().DoCompare((RT_Workspace.IDocument)documentA, (RT_Workspace.IDocument)documentB,
+                    physical ? null : (RT_Workspace.IProject)projectA, physical ? null : (RT_Workspace.IProject)projectB, compareMode, reportPath, string.Empty, differences);
+                dialogs.Complete(TimeSpan.FromMilliseconds(300));
+            }
             var compareMs = timer.Elapsed.TotalMilliseconds;
             var items = PcbEcoActions.Describe(differences, service);
             var records = JsonSerializer.SerializeToElement(items, JsonOptions.Default).EnumerateArray().ToArray();

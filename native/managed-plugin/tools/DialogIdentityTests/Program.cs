@@ -343,10 +343,15 @@ var wizardStart = DialogStructuralIdentity.Require("sha256:88f59a876a6ad32f276d8
 Check("import_wizard_start_profile", wizardStart.ClassName == "TImporterManagerForm" && wizardStart.NormalizedTitle == "Import Wizard" &&
     wizardStart.Skeleton.Count(row => row == "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Next\"]") == 1 &&
     wizardStart.Skeleton.Contains("[\"stable-name\",\"TXPTabSheet\",\"Sheet_Start\"]"));
+// The generic "Confirm" No/Yes structure is audited only under the compare action's content alias
+// (RECOVER1F, H88: project.documents.compare answers No); no other alias, so no other action can name it.
 var wizardConfirmDeclared = true;
 try { _ = DialogStructuralIdentity.Require("sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb"); }
 catch (System.IO.InvalidDataException) { wizardConfirmDeclared = false; }
 Check("import_wizard_declares_no_confirm", !wizardConfirmDeclared);
+var compareConfirm = DialogStructuralIdentity.Require("sha256:9c89d78d164305fe592fc79ef41139a5c96196bb4de79b4bf6d12b09eb485ea5");
+Check("compare_confirm_profile", compareConfirm.ClassName == "TMessageForm" && compareConfirm.NormalizedTitle == "Confirm" &&
+    compareConfirm.Sha256 == "sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb");
 // WinForms forms (KiCad Import Wizard): the app-domain suffix of every class is dropped, the designer
 // control names are stable-name rows, and the structure is used only after two equal captures >= 250 ms apart.
 JsonElement KiCad(string suffix = "0.1320344_r3_ad1", bool settled = true, string form = "ImporterWizardForm_KiCad", bool extraButton = false, string title = "KiCad Import Wizard")
