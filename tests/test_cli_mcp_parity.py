@@ -24,7 +24,6 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_apply", "approval_path"): _ROUTE, ("etch_apply", "attribution_ledger_path"): _ROUTE,
     ("etch_apply", "desired_bundle_path"): _ROUTE, ("etch_apply", "plan_path"): _ROUTE,
     ("etch_board", "mode"): _SPELLING, ("etch_mcad", "mode"): _SPELLING, ("etch_mcad", "step"): _SPELLING,
-    ("etch_board", "fault_after"): "hidden test-only fault injection for `board place` (POURCONV1); never an MCP param",
     ("etch_check", "contract_path"): _ROUTE, ("etch_check", "design"): _ROUTE,
     ("etch_check", "index_path"): _ROUTE, ("etch_check", "options"): _ROUTE, ("etch_check", "previous_report_path"): _ROUTE,
     ("etch_check", "report_path"): _ROUTE, ("etch_check", "verify"): _ROUTE, ("etch_check", "verify_bundles"): _ROUTE,
@@ -221,7 +220,7 @@ _TEST_ONLY = "fault injection for tests (hidden flag); refused on every MCP rout
 REVERSE_BASELINE: dict[str, dict[str, str]] = {
     'etch_actions': {'live': _VERB_ROUTE},  # CAPS-LIVE1: host list; the direct tool stays offline
     'etch_apply_copper': {'no_drc': _NEGATED},
-    'etch_board': {'overwrite_host': _VERB_ROUTE},
+    'etch_board': {'overwrite_host': _VERB_ROUTE, 'fault_after': _TEST_ONLY},  # POURCONV1: board place --fault-after
     'etch_clean': {'older_than': _VERB_ROUTE},
     'etch_code': {'info': 'in-script etch_api.session.info() (a CLI session outlives the process, so it is also a flag)',
                   'reset': 'in-script etch_api.session.reset() (CLI: also forgets a session without running a script)'},
