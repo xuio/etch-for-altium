@@ -1477,7 +1477,7 @@ internal static class PcbTopologyActions
         if (AltiumCast.IsPcb(value, "ePadObject"))
         {
             var layer = RoomActions.LayerName(board, value);
-            return string.Equals(layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase) || string.Equals(layer, RoomActions.StackLayerName(board, top ? "Top Layer" : "Bottom Layer"), StringComparison.OrdinalIgnoreCase);
+            return RoomActions.OnMultiLayer(value) || string.Equals(layer, RoomActions.StackLayerName(board, top ? "Top Layer" : "Bottom Layer"), StringComparison.OrdinalIgnoreCase);
         }
         return false;
     }

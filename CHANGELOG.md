@@ -5,6 +5,7 @@ which always share one version number.
 
 ## Unreleased
 
+- Routing context and copper readers no longer depend on what a board calls its Multi-Layer: pad holes, the context layer columns, tuning and topology obstacles, routing quality, DFM fix copper and churn pad capture test the layer id, so a renamed stack (e.g. `MultiLayer`) keeps its through-hole pads through-hole; the context writes the canonical `Multi-Layer` and a warning when a Multi-Layer pad has a hole size but no hole row, and `copper_check`/digest/preview map `MultiLayer` to `Multi-Layer` on read so older contexts work. Copper layers keep the board's own names (L1..L4), because the layers and rules tables, path apply and pull replies key on them; only fixed layers are canonical.
 - `pcb.rules.apply` accepts a rule kind in any case (`Clearance` -> `clearance`, reported in `kind_normalized`) instead of failing with an `UNKNOWN_FIELD` that listed no valid fields; an unknown kind (`rules[].kind`, `batch_check`) refuses `RULE_KIND_UNSUPPORTED` listing the valid kinds, a case-only clash `RULE_KIND_AMBIGUOUS` (RULESKIND1).
 - `design.show` and `workspace.show_document` now open and focus a Harness wiring diagram (`.WirDoc`) through the native show path (`design.show` target `{"kind": "document"}`, no selection); `.LdrDoc` and other unknown kinds are still refused (SHOWWIR1).
 

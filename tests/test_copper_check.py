@@ -1303,3 +1303,21 @@ def test_routing_context_multilayer_decisions_use_the_layer_id():
     assert re.search(r'OnMultiLayer\(PCB\.IPCB_Primitive primitive\)\s*\{\s*try \{ return primitive\.Internal_GetState_Layer\(\) == '
                      r'\(int\)AltiumEnum\.Value<PCB\.TV6_Layer>\("eV6_MultiLayer"\)', room)
     assert 'OnMultiLayer(primitive) ? "Multi-Layer" : LayerName(board, primitive)' in room
+
+
+def test_other_readers_decide_multilayer_by_layer_id():
+    """CTXHOLE1B: tuning, topology, routing quality, DFM fix and churn pad capture no longer decide the Multi-Layer from
+    the board's display name (a renamed stack calls it e.g. "MultiLayer")."""
+    from pathlib import Path
+    base = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    tuning = (base / "PcbTuningActions.cs").read_text()
+    assert '(family == "ePadObject" && RoomActions.OnMultiLayer(value))' in tuning
+    assert '"ePadObject" && string.Equals(name, "Multi-Layer"' not in tuning
+    topology = (base / "PcbTopologyActions.cs").read_text()
+    assert "return RoomActions.OnMultiLayer(value) || string.Equals(layer, RoomActions.StackLayerName(" in topology
+    quality = (base / "PcbRoutingQualityActions.cs").read_text()
+    assert "/ 2.0, RoomActions.ContextLayerName(board, p)));" in quality
+    dfm = (base / "PcbDfmFixActions.cs").read_text()
+    assert dfm.count("Layers(RoomActions.ContextLayerName(board, p))") == 3 and "Layers(RoomActions.LayerName(" not in dfm
+    state = (base / "DesignPcbStateActions.cs").read_text()
+    assert "new DesignChurnCore.PadArea(key, net, RoomActions.ContextLayerName(board, primitive)" in state

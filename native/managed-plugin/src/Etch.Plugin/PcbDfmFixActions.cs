@@ -264,7 +264,7 @@ internal static class PcbDfmFixActions
             var pad = (PCB.IPCB_Pad)p;
             var id = Id(p);
             var net = RoomActions.NetName(p);
-            var layers = Layers(RoomActions.LayerName(board, p));
+            var layers = Layers(RoomActions.ContextLayerName(board, p));
             var simple = (int)pad.Internal_GetState_Mode() == (int)AltiumEnum.Value<PCB.TPadMode>("ePadMode_Simple");
             var round = simple && pad.GetState_TopXSize() == pad.GetState_TopYSize() && pad.Internal_GetState_TopShape().ToString() == "eRounded";
             AddCopper(id, p, net, round
@@ -281,10 +281,10 @@ internal static class PcbDfmFixActions
                 });
         }
         foreach (var p in Kind(board, AltiumEnum.Value<PCB.TObjectId>("eArcObject")).Concat(PolygonChildren(board, AltiumEnum.Value<PCB.TObjectId>("eArcObject"))).Concat(Kind(board, AltiumEnum.Value<PCB.TObjectId>("eFillObject"))).Distinct())
-            if (Layers(RoomActions.LayerName(board, p)) is { Count: > 0 } layers && !p.GetState_IsKeepout())
+            if (Layers(RoomActions.ContextLayerName(board, p)) is { Count: > 0 } layers && !p.GetState_IsKeepout())
                 AddCopper(Id(p), p, RoomActions.NetName(p), BoxShape(p, layers));
         foreach (var p in Kind(board, AltiumEnum.Value<PCB.TObjectId>("eRegionObject")).Concat(PolygonChildren(board, AltiumEnum.Value<PCB.TObjectId>("eRegionObject"))).Distinct())
-            if (Layers(RoomActions.LayerName(board, p)) is { Count: > 0 } layers && !p.GetState_IsKeepout()
+            if (Layers(RoomActions.ContextLayerName(board, p)) is { Count: > 0 } layers && !p.GetState_IsKeepout()
                 && PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)p).ToString() == "eRegionKind_Copper")
                 AddCopper(Id(p), p, RoomActions.NetName(p), new JsonObject { ["layers"] = layers, ["shape"] = "contours", ["contours"] = PcbCopperActions.RegionContours((PCB.IPCB_Region)p, []) });
 
