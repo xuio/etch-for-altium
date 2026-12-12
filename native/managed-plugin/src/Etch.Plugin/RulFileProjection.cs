@@ -68,6 +68,9 @@ internal static class RulFileProjection
         ["MaxMinImpedance"] = ("eRule_MaxMinImpedance", ("Signal Integrity", "Impedance")),
         ["SMDToCorner"] = ("eRule_SMDToCorner", ("SMT", "SMD To Corner")),
         ["SMDToPlane"] = ("eRule_SMDToPlane", ("SMT", "SMD To Plane")),
+        // RULESKINDSMD1: SMD Entry (CALIB19: the S export refused it). File kind SMDEntry seen live (job ec8a688a);
+        // native kind eRule_SMDPADEntry and the label "SMD Entry" from the AD26 interop/Advpcb strings, selector row not captured.
+        ["SMDEntry"] = ("eRule_SMDPADEntry", ("SMT", "SMD Entry")),
         ["AcuteAngle"] = ("eRule_AcuteAngle", ("Manufacturing", "Acute Angle")),
     };
     private static readonly Dictionary<string, (string Category, string Kind)> Kinds = Table.ToDictionary(pair => pair.Key, pair => pair.Value.Row, StringComparer.Ordinal);

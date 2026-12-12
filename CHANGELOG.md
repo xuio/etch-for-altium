@@ -201,6 +201,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Rules export kinds (RULESKINDSMD1): `pcb.rules.export` refused a board with an SMD Entry rule
+  (`RULES_EXPORT_KIND_UNQUALIFIED`, kinds `SMDEntry`). The kind table now maps `SMDEntry` to `eRule_SMDPADEntry`
+  (SMT / SMD Entry), and the board pull reads its `side`, `corner`, `any_angle` and `ignore_first_corner` flags.
+  Copper check does not judge the kind offline: with `--rules`, an SMD Entry rule is listed under
+  `coverage.native_only` ("rule kind SMDEntry not checked offline").
 - A job no longer closes a PcbDoc it opened while another PcbDoc stays loaded, which left that other board stale
   (QFAULTDIAG2 trigger). The close waits (lease `job-deferred-pcb-close`, advisory `PCB_CLOSE_DEFERRED` plus a job
   warning) until a later job ends with no other PcbDoc loaded. Modified documents are never closed or reopened. The
