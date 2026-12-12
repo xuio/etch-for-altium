@@ -651,7 +651,10 @@ internal static class PcbActions
     // canary-required until all impedance fields survive native close/reopen.
     internal static object ApplyImpedance(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.impedance.apply params", "path", "expected_native_hash", "profiles");
+        JsonFields.Only(parameters, "pcb.impedance.apply params", "fault_after", "path", "expected_native_hash", "profiles");
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT4C: test-only rollback canary, fails right after the save
+        if (faultAfter is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) accepts only \"save\".", new { field = "fault_after", value = faultAfter });
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("path", out var pathValue) || pathValue.ValueKind != JsonValueKind.String)
             throw new ApiException(400, "PATH_REQUIRED", "pcb.impedance.apply requires params.path.");
         var path = ServerConfig.Load().RequireAllowedPath(pathValue.GetString() ?? "");
@@ -692,6 +695,9 @@ internal static class PcbActions
                 actual = before.native_state_hash
             });
 
+        foreach (var profile in profiles.EnumerateArray())
+            _ = ApplyStackProfile(board, profile, validateOnly: true);   // CLOSEAUDIT5: input errors are a 400 before any backup or write
+
         var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
@@ -703,12 +709,14 @@ internal static class PcbActions
             server.PreProcess();
             preprocessed = true;
             foreach (var profile in profiles.EnumerateArray())
-                applied.Add(ApplyStackProfile(board, profile));
-            server.PostProcess();
+                applied.Add(ApplyStackProfile(board, profile)!);
+            try { server.PostProcess(); }
+            catch (Exception postError) { throw ConnectivityActions.PostProcessFailed(postError); }   // CLOSEAUDIT5: type + HRESULT
             preprocessed = false;
             document.SetModified(true);
             PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            if (faultAfter == "save") throw new ApiException(500, "PCB_IMPEDANCE_FORCED_FAULT", "Test-only fault after the save (fault_after=save); the job rolls back.");
             // Discard the live object graph and require persistence to survive
             // an actual Altium close/reopen before accepting the mutation.
             ClosePcbPath(client, path);
@@ -744,14 +752,17 @@ internal static class PcbActions
                     server.PostProcess();
                 }
                 catch (Exception error) { cleanupError = error; }
+            var reloaded = true;   // CLOSEAUDIT5: rollback_verified in the reply (ROLLBACKVERIFY pattern)
+            var rollbackVerified = true;
             try
             {
                 ClosePcbPath(client, path);
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(HashFile(backup), StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
+                reloaded &= priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError)
             {
@@ -767,10 +778,14 @@ internal static class PcbActions
                 {
                     backup,
                     apply_error = applyError.Message,
-                    cleanup_error = cleanupError.Message
+                    cleanup_error = cleanupError.Message,
+                    cleanup_exception_type = cleanupError.GetType().FullName,   // CLOSEAUDIT5
+                    cleanup_hresult = $"0x{cleanupError.HResult:X8}"
                 });
             throw new ApiException(422, "IMPEDANCE_APPLY_ROLLED_BACK", "Impedance apply failed; original file restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 backup,
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,
@@ -1481,7 +1496,10 @@ internal static class PcbActions
         return [.. profiles];
     }
 
-    private static object ApplyStackProfile(PCB.IPCB_Board board, JsonElement profile)
+    /// <summary>validateOnly (CLOSEAUDIT5, CLOSELIVE10 3d1f48d5/f46cf316): every input check of the profile, including the
+    /// layer names against the board's electrical layers, runs read-only and returns null; ApplyImpedance calls it for every
+    /// profile before the backup and PreProcess, so bad input is a 400 and never a rollback.</summary>
+    private static object? ApplyStackProfile(PCB.IPCB_Board board, JsonElement profile, bool validateOnly = false)
     {
         JsonFields.Only(profile, "impedance profile", "name", "kind", "target_ohms", "tolerance_percent", "trace_width_nm", "trace_gap_nm", "signal_layers", "reference_layers", "coplanar");
         static string RequiredString(JsonElement value, string name)
@@ -1508,6 +1526,39 @@ internal static class PcbActions
         var gap = kind == "differential" ? NativeUnits.NanometersToCoord(RequiredPositiveInteger(profile, "trace_gap_nm")) : 0;
         var signalNames = RequiredStringArray(profile, "signal_layers");
         var referenceNames = RequiredStringArray(profile, "reference_layers");
+        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board)
+            ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "AD26 V7 layer stack is unavailable.");
+        var electricalLayers = new List<(string name, PCB.IV7_Layer id, int order)>();
+        var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack);
+        var order = 0;
+        while (layer is not null)
+        {
+            if (layer is PCB.IPCB_ElectricalLayer)
+                electricalLayers.Add((((PCB.IPCB_LayerObject)layer).GetState_LayerName(), PCB.IPCB_LayerObjectHelper.V7_LayerID((PCB.IPCB_LayerObject)layer), order));
+            layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer);
+            order++;
+        }
+        var missingSignals = signalNames.Where(name => electricalLayers.All(layer => !layer.name.Equals(name, StringComparison.OrdinalIgnoreCase))).ToArray();
+        var missingReferences = referenceNames.Where(name => electricalLayers.All(layer => !layer.name.Equals(name, StringComparison.OrdinalIgnoreCase))).ToArray();
+        if (missingSignals.Length > 0)
+            throw new ApiException(400, "IMPEDANCE_SIGNAL_LAYER_NOT_FOUND", "One or more requested signal layers do not exist.", new
+            {
+                missing = missingSignals
+            });
+        if (missingReferences.Length > 0)
+            throw new ApiException(400, "IMPEDANCE_REFERENCE_LAYER_NOT_FOUND", "One or more requested reference layers do not exist.", new
+            {
+                missing = missingReferences
+            });
+        var signalsWithoutReference = signalNames.Where(signal => !referenceNames.Any(reference => !reference.Equals(signal, StringComparison.OrdinalIgnoreCase))).ToArray();
+        if (signalsWithoutReference.Length > 0)
+            throw new ApiException(400, "IMPEDANCE_REFERENCE_LAYER_NOT_FOUND", "Each signal layer needs a reference layer other than itself.", new
+            {
+                signal_layers = signalsWithoutReference
+            });
+        var coplanar = JsonFields.Bool(profile, "coplanar", false);
+        if (validateOnly)
+            return null;
         var master = PCB.IPCB_BoardHelper.GetState_MasterStack(board) as PCB.IPCB_MasterLayerStack2
             ?? throw new ApiException(422, "MASTER_STACK_UNAVAILABLE", "AD26 master layer stack 2 is unavailable.");
         PCB.IPCB_ImpedanceProfile? native = null;
@@ -1532,34 +1583,9 @@ internal static class PcbActions
         native.SetState_Impedance(target);
         native.SetState_ImpedanceTolerance(tolerance);
         native.SetState_IsDiffPair(kind == "differential");
-        var coplanar = JsonFields.Bool(profile, "coplanar", false);
         native.SetState_IsCoplanar(coplanar);
-        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board)
-            ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "AD26 V7 layer stack is unavailable.");
         var substack = PCB.IPCB_MasterLayerStackHelper.GetState_Substacks((PCB.IPCB_MasterLayerStack)master, 0)
             ?? throw new ApiException(422, "SUBSTACK_UNAVAILABLE", "AD26 main substack is unavailable.");
-        var electricalLayers = new List<(string name, PCB.IV7_Layer id, int order)>();
-        var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack);
-        var order = 0;
-        while (layer is not null)
-        {
-            if (layer is PCB.IPCB_ElectricalLayer)
-                electricalLayers.Add((((PCB.IPCB_LayerObject)layer).GetState_LayerName(), PCB.IPCB_LayerObjectHelper.V7_LayerID((PCB.IPCB_LayerObject)layer), order));
-            layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer);
-            order++;
-        }
-        var missingSignals = signalNames.Where(name => electricalLayers.All(layer => !layer.name.Equals(name, StringComparison.OrdinalIgnoreCase))).ToArray();
-        var missingReferences = referenceNames.Where(name => electricalLayers.All(layer => !layer.name.Equals(name, StringComparison.OrdinalIgnoreCase))).ToArray();
-        if (missingSignals.Length > 0)
-            throw new ApiException(400, "IMPEDANCE_SIGNAL_LAYER_NOT_FOUND", "One or more requested signal layers do not exist.", new
-            {
-                missing = missingSignals
-            });
-        if (missingReferences.Length > 0)
-            throw new ApiException(400, "IMPEDANCE_REFERENCE_LAYER_NOT_FOUND", "One or more requested reference layers do not exist.", new
-            {
-                missing = missingReferences
-            });
         // Updating a desired profile must not leave formerly selected signal
         // layers active.  Preserve their native entries, but disable them
         // before enabling the exact requested set below.

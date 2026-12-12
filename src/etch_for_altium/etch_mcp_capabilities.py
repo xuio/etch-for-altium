@@ -600,7 +600,7 @@ ACTIONS: dict[str, dict] = {
         "bom_path": "output-path", "expected_project_sha256": "handle", "project_path": "design-doc",
     }),
     'outjob.apply': _d('write-design', {
-        "expected_sha256": "handle", "output_path": "output-path", "outputs": "value", "path": "design-doc",
+        "expected_sha256": "handle", "fault_after": "test-only", "output_path": "output-path", "outputs": "value", "path": "design-doc",
         "project_path": "design-doc", "target_medium": "value",
     }),
     'outjob.attach': _d('write-design', {
@@ -640,7 +640,7 @@ ACTIONS: dict[str, dict] = {
         "path": "design-doc", "scope": "value",
     }),
     'pcb.component_links.apply': _d('write-design', {
-        "expected_plan_hash": "handle", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+        "expected_plan_hash": "handle", "expected_sha256": "handle", "fault_after": "test-only", "operations": "value", "path": "design-doc",
     }),
     'pcb.component_links.inspect': _d('read', {
         "artifact_path": "output-path", "include_internal_units": "value", "path": "design-doc",
@@ -675,7 +675,7 @@ ACTIONS: dict[str, dict] = {
         "drc_report_path": "output-path", "height": "value", "path": "design-doc", "views": "value", "width": "value",
     }),
     'pcb.connectivity.apply': _d('write-design', {
-        "expected_plan_hash": "handle", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+        "expected_plan_hash": "handle", "expected_sha256": "handle", "fault_after": "test-only", "operations": "value", "path": "design-doc",
     }),
     'pcb.connectivity.inspect': _d('read', {
         "artifact_path": "output-path", "include_internal_units": "value", "path": "design-doc",
@@ -773,7 +773,7 @@ ACTIONS: dict[str, dict] = {
         "assign": "value", "create": "value", "from_used": "value", "from_used_kind": "value", "path": "design-doc",
     }),
     'pcb.impedance.apply': _d('write-design', {
-        "expected_native_hash": "handle", "path": "design-doc", "profiles": "value",
+        "expected_native_hash": "handle", "fault_after": "test-only", "path": "design-doc", "profiles": "value",
     }),
     'pcb.import': _d('write-design', {
         "command_parameters": "value", "curve_tolerance_nm": "value", "default_line_width_nm": "value",
@@ -1174,7 +1174,7 @@ ACTIONS: dict[str, dict] = {
         "expected_sha256": "handle", "operations": "value", "path": "design-doc",
     }),
     'schematic.pin_swap_groups.apply': _d('write-design', {
-        "expected_sha256": "handle", "operations": "value", "path": "design-doc",
+        "expected_sha256": "handle", "fault_after": "test-only", "operations": "value", "path": "design-doc",
     }),
     'schematic.pin_swap_groups.inspect': _d('read', {"path": "design-doc", "stable_ids": "value"}),
     'schematic.coords.round.plan': _d('read', {"grid": "value", "path": "design-doc"}),
@@ -1218,7 +1218,7 @@ ACTIONS: dict[str, dict] = {
         "format": "value", "net_map": "value", "project_path": "design-doc",
     }),
     'schematic.document.set-sheet': _d('write-design', {
-        "custom_height_nm": "value", "custom_width_nm": "value", "expected_sha256": "handle", "orientation": "value",
+        "custom_height_nm": "value", "custom_width_nm": "value", "expected_sha256": "handle", "fault_after": "test-only", "orientation": "value",
         "path": "design-doc", "style": "value", "use_custom": "value",
     }),
     'schematic.port_refs.apply': _d('write-design', {"expected_sheets_sha256": "handle", "mode": "value", "project_path": "design-doc"}),

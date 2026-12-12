@@ -323,17 +323,21 @@ internal static class McadActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             try
             {
                 PcbRuleActions.Close(client, path);
                 File.Copy(backup, path, true);
                 if (Sha256(path) != input)
                     throw new IOException("restored hash mismatch");
+                reloaded &= prior.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 prior.Settle(client);
+                rollbackVerified &= prior.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "MCAD apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); }
             var api = error as ApiException;
-            throw new ApiException(422, "PCB_MCAD_APPLY_ROLLED_BACK", "MCAD apply failed; original restored.", new { error = error.Message, code = api?.Code, details = api?.Details });
+            throw new ApiException(422, "PCB_MCAD_APPLY_ROLLED_BACK", "MCAD apply failed; original restored.", new { rollback_verified = rollbackVerified, reloaded, error = error.Message, code = api?.Code, details = api?.Details });
         }
     }
 

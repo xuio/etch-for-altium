@@ -274,6 +274,8 @@ internal static class OutJobOutputsActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             try
             {
                 Close(client, path);
@@ -282,10 +284,12 @@ internal static class OutJobOutputsActions
                 if (outjobBackup is not null) File.Copy(outjobBackup, path, true);
                 else if (File.Exists(path)) File.Delete(path);
                 _ = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+                reloaded &= priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob outputs apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, projectBackup, outjobBackup }); }
-            throw new ApiException(422, "OUTJOB_OUTPUTS_APPLY_ROLLED_BACK", "OutJob outputs apply failed; the project and OutJob were restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details });
+            throw new ApiException(422, "OUTJOB_OUTPUTS_APPLY_ROLLED_BACK", "OutJob outputs apply failed; the project and OutJob were restored.", new { rollback_verified = rollbackVerified, reloaded, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details });
         }
     }
 

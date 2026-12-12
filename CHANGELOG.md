@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- Test-only `fault_after: "save"` rollback canary on `schematic.document.set-sheet`, `schematic.pin_swap_groups.apply`,
+  `pcb.impedance.apply`, `pcb.connectivity.apply` (and `pcb.component_links.apply`, same handler) and `outjob.apply`:
+  the apply fails right after its save, so the job's rollback (restore, reload, `rollback_verified`) can be proven live.
 - `etch state restore <project> --status | --discard [--yes]` and the MCP twin `etch_state` (`mode=restore|status|discard`, STATERESTORE2): `--status` reads only (journal present, snapshot path with recorded and actual sha256, journal PcbDoc sha256 against the current one, `would` = restore/refuse/nothing with the refusal code); `--discard` lists the kept journal + snapshot and removes them only with `--yes`, refusing with `STATE_RESTORE_NO_JOURNAL` when nothing is kept. The `state restore` CLI-only parity entry is gone.
 - `etch state restore <project> [--pcb] [--snapshot <path>]` (STATERESTORE1): when `etch board place` rolled the PcbDoc back and the project state restore then failed, apply keeps the pre-apply state beside the state file (`.etch/state.pre-apply.json`; remote: beside the client working copy) with a journal (`state.restore-journal.json`: snapshot sha256, rolled-back PcbDoc sha256) and names both in the error. The command writes the snapshot back only when both hashes still match, else refuses with `STATE_RESTORE_NO_JOURNAL`, `STATE_RESTORE_SNAPSHOT_MISSING`, `STATE_RESTORE_SNAPSHOT_MISMATCH` or `STATE_RESTORE_PCBDOC_CHANGED` and writes nothing.
 - `etch board place` carries declared copper with the moves: a placement file may list `routes: [{address, segments}]` (pcb/route/* of nets on the moved parts' pads); the moves and that copper plan and apply as one change set. A placement without `routes` plans exactly as before. New registered code `ROUTE_DECLARED_INVALID`.
@@ -132,6 +135,25 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `SHEET_FORMAT_ROLLED_BACK`, `PIN_SWAP_GROUP_APPLY_ROLLED_BACK`, `IMPEDANCE_APPLY_ROLLED_BACK`,
+  `CONNECTIVITY_APPLY_ROLLED_BACK` and `OUTJOB_APPLY_ROLLED_BACK` now carry `rollback_verified` and `reloaded`, like the
+  other rollback replies. `pcb.impedance.apply` checks every profile (fields, signal/reference layer names, a reference
+  other than the signal layer) before the backup and any write, so bad input is a `400` instead of a rollback.
+  `pcb.connectivity.apply` / `pcb.component_links.apply` never run the PCB server PostProcess twice after it throws, and a
+  failed PostProcess reports `PCB_POSTPROCESS_FAILED` with the exception type and HRESULT.
+- Rolled-back stackup, MCAD, enclosure, rule import, OutJob outputs, channels, library, SchLib, parts/footprint
+  update, model alignment and block hierarchy applies report `rollback_verified` and `reloaded` in their
+  rollback details.
+- A sheet drawing book apply no longer discards unsaved edits: when a target page or the project file is open
+  with unsaved changes, it refuses with `UNSAVED_DOCUMENT_CHANGES` (listing every such document) before it writes
+  anything. A rollback never clears, closes or reloads a page that had unsaved changes before the job.
+- A rolled-back sheet drawing book apply reopens the book's project when it was open before the apply, so the
+  pages come back inside it instead of as free documents; `rollback_project` reports the open state before and after,
+  and `rollback_verified` is false when it differs. After a verified rollback the `.etch-book-backups` snapshot and
+  the folders the apply created (when now empty) are removed; an unverified rollback keeps them and names the backup.
+- A failed `project.scaffold.apply` or sheet drawing book apply gives every page back after its rollback:
+  pages the job opened are closed, pages that were open before are reopened, the operator's focus is restored, and
+  the rollback details carry `rollback_verified`.
 - `etch sheets plan` prints the server change count as object operations + book-level items (new or changed page entries,
   project, apply order, harness definitions, expected netlist) and the plan hash; a plan with only book-level changes no
   longer prints "0 change(s)". `etch sheets apply --expected-plan-hash <hash>` applies only the reviewed plan (a book,
