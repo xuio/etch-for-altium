@@ -36,7 +36,7 @@ def test_every_other_action_stays_refused(action):
 def test_preflight_reports_stale_documents_as_a_notice_for_recovery_and_the_sweep_closes_them():
     lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text()
     assert "(LifecycleRecovery.Blocks(LifecycleRecovery.StaleFinding, job.Action) ? findings : notices).Add(" in lifecycle
-    assert "findings,\n            notices\n" in lifecycle
+    assert "findings,\n            notices,\n            held_release_completed" in lifecycle   # DIRTYFIX6: + held_release fields
     close = (PLUGIN / "WorkspaceActions.cs").read_text()
     close = close[close.index("internal static object CloseDocuments("):]
     assert "var stale = sweepDefault ? StaleDocumentPaths(client) : [];" in close
