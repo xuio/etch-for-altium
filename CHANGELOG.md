@@ -81,6 +81,17 @@ which always share one version number.
   `apply` creates is recorded as a `board-rule` row in `<project dir>/.etch/state.json` (remote mode: downloaded and
   uploaded by hash); the summary carries the new `state_hash`. A state without rows for the board removes nothing by
   omission and warns once. Docs: FORMATS.md "Project state file", DESIRED-STATE.md, CLI-REFERENCE.md.
+- `plan-copper` (H255): after a place, the board wins on a moved part's pad nets: when desired is unchanged on
+  that net, the drift is adopted into the state (`resolution: adopt`, `board_wins: true`, no board write, reported
+  in `adopted_pad_nets`) instead of a conflict that needed `--resolve`; when desired changed it too, it stays a
+  conflict and names the moved pads in `board_wins_candidate`.
+  The moved parts are derived from the prior state's and the pull's `components` (at_nm, rotation_udeg mod 360
+  degrees or side differs; a missing field is not a move; reported in `moved_pads`, with placed parts in
+  `added_parts` and vanished ones in `removed_parts`); an apply that pulled no placements keeps the prior
+  `components`; `--moved-pads` / MCP `moved_pads` is the explicit override. The scoped
+  pull reply carries `copper_components` (parts with a pad on a pulled net) and `apply-copper` writes them as the
+  state's `components`; a state from an older host has none and the plan names that gap. A desired
+  `pad_nets` row naming another net for a moved pad keeps the conflict (`pad_net_disagreement`).
 - `design.pcb.apply` move (CHURN-3): on a moved part's pad net, board copper away from the moved pads that Altium
   re-segments with a small drift (each changed segment matches one within 0.05 mm: ends, arc centre and radius, via
   centre; total length within 0.05 mm) is expected dependent rework, not UNRELATED_BOARD_CHURN. Receipt and reply list
