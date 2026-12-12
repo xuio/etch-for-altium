@@ -10,7 +10,9 @@ namespace Etch;
 /// <summary>A refusal of <see cref="BackupPrune.Run"/>; the action maps <see cref="Code"/> to a 409 reply.</summary>
 public sealed class BackupPruneRefused(string code, string message, string path) : Exception(message)
 {
+    /// <summary>Error code of the refusal (for example BACKUPS_REFERENCE_SCAN_FAILED).</summary>
     public string Code { get; } = code;
+    /// <summary>Path the refusal is about.</summary>
     public string Path { get; } = path;
 }
 
@@ -35,6 +37,14 @@ public static class BackupPrune
     private const int ReferenceFileLimit = 20000;
     private const long ReferenceFileBytes = 64L * 1024 * 1024;
 
+    /// <summary>Lists (or, with <paramref name="delete"/>, deletes) backups older than the newest <paramref name="keep"/>
+    /// per document in <paramref name="target"/>'s .etch-backups folder; backups named by a sidecar JSON or by
+    /// <paramref name="protect"/> are kept and listed as kept_referenced.</summary>
+    /// <param name="target">Document or folder whose .etch-backups folder is scanned.</param>
+    /// <param name="keep">Newest backups kept per document (at least 1).</param>
+    /// <param name="delete">True deletes the listed older backups; false only lists them.</param>
+    /// <param name="protect">Receipt/checkpoint paths or backup names that must never be deleted.</param>
+    /// <returns>The prune report (per-document lists and totals).</returns>
     public static JsonObject Run(string target, int keep, bool delete, IEnumerable<string>? protect = null)
     {
         if (keep < 1)
