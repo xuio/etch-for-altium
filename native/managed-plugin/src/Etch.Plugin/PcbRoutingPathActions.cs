@@ -167,13 +167,16 @@ internal static partial class PcbRoutingPathActions
                     if (RoomActions.OnMultiLayer(p.Native) && p.Native.GetState_HoleSize() > 0 && PadHole(p)[0] is null)
                         holeWarnings.Add($"pad {p.Ref} is on the Multi-Layer with hole {R(Nm(p.Native.GetState_HoleSize()))} mm but no hole columns were written");  // [corner_radius_mm, layers, corner_radius_iu, layers_iu]
                     return new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }
-                        .Concat(PadHole(p)).Concat(shapes.Take(2)).Concat(PadIu(p, origin)).Concat(PadHoleIu(p)).Concat(shapes.Skip(2)).ToArray();
+                        .Concat(PadHole(p)).Concat(shapes.Take(2)).Concat(PadIu(p, origin)).Concat(PadHoleIu(p)).Concat(shapes.Skip(2))
+                        .Concat(new object?[] { R(p.SizeXNm), R(p.SizeYNm), Iu(p.SizeXNm), Iu(p.SizeYNm) }).ToArray();
                 }).ToArray();
             // size_x/size_y: copper extent along the board axes (rotation applied); rotation: absolute pad rotation (degrees).
             // hole_mm..hole_shape: the drilled hole of a through-hole pad (null on SMD pads), see PadHole.
             // corner_radius_mm, layers: rounded-rectangle corner of the top layer and the layers whose copper differs, see PadShapes.
+            // pad_size_x/pad_size_y (+ _iu): the pad's own top size before rotation (PADGEOM1B, 1.2.0); size_x/size_y stay the box.
             result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm", "hole_rotation_deg", "plated", "hole_shape", "corner_radius_mm", "layers",
-                "x_iu", "y_iu", "size_x_iu", "size_y_iu", "hole_iu", "hole_width_iu", "corner_radius_iu", "layers_iu"], rows.Take(maxRows), rows.Length);
+                "x_iu", "y_iu", "size_x_iu", "size_y_iu", "hole_iu", "hole_width_iu", "corner_radius_iu", "layers_iu",
+                "pad_size_x", "pad_size_y", "pad_size_x_iu", "pad_size_y_iu"], rows.Take(maxRows), rows.Length);
             var listed = rows.Select(r => ((string)r[0]!).Split('#')[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var dup = warnings.Where(w => listed.Contains(w.Split(' ')[1])).ToArray();
             var notes = dup.Concat(holeWarnings).ToArray();
@@ -476,9 +479,10 @@ internal static partial class PcbRoutingPathActions
             return [null, null, null, null];
         var top = layers[0].Corner;
         var differ = layers.Where(l => l.Removed || l.Own != (p.SizeXNm, p.SizeYNm) || l.Round != p.Round || l.Corner != top).ToArray();
-        var rows = differ.Length == 0 ? null : new JsonArray(differ.Select(l => (JsonNode)new JsonArray(l.Layer, R(l.X), R(l.Y), l.Round ? "round" : "rect", l.Corner is { } c ? R(c) : null, l.Removed)).ToArray());
+        var rows = differ.Length == 0 ? null : new JsonArray(differ.Select(l => (JsonNode)new JsonArray(l.Layer, R(l.X), R(l.Y), l.Round ? "round" : "rect", l.Corner is { } c ? R(c) : null, l.Removed, R(l.Own.Item1), R(l.Own.Item2))).ToArray());
         // PADNM1B: corner_radius_iu, layers_iu = [[size_x_iu, size_y_iu, corner_radius_iu], ...] parallel to `layers`.
-        var rowsIu = differ.Length == 0 ? null : new JsonArray(differ.Select(l => (JsonNode)new JsonArray(Iu(l.X), Iu(l.Y), l.Corner is { } c ? Iu(c) : null)).ToArray());
+        // PADGEOM1B (1.2.0): each `layers` entry appends the layer's own size [.., pad_size_x, pad_size_y], each layers_iu entry its IU twins.
+        var rowsIu = differ.Length == 0 ? null : new JsonArray(differ.Select(l => (JsonNode)new JsonArray(Iu(l.X), Iu(l.Y), l.Corner is { } c ? Iu(c) : null, Iu(l.Own.Item1), Iu(l.Own.Item2))).ToArray());
         return [top is { } t ? R(t) : null, rows, top is { } ti ? Iu(ti) : null, rowsIu];
     }
 
@@ -788,7 +792,8 @@ internal static partial class PcbRoutingPathActions
 
     /// <summary>PADNM1B: routing.context 1.1.0 adds exact integer IU columns (*_iu, points_iu) next to the 4-decimal mm ones;
     /// the mm columns round to 100 nm, too coarse for a 1-IU (2.54 nm) gap.</summary>
-    internal const string ContextVersion = "1.1.0";
+    /// PADGEOM1B: 1.2.0 adds the pad's own (unrotated) size: pad_size_x/pad_size_y (+ _iu) and per-layer own sizes.
+    internal const string ContextVersion = "1.2.0";
     static double IuNm => NativeUnits.CoordToNanometers(1_000_000) / 1_000_000.0;
     /// <summary>A length (size, hole, radius) in IU.</summary>
     static long Iu(long nm) => NativeUnits.NanometersToCoord(nm);

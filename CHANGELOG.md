@@ -35,6 +35,16 @@ which always share one version number.
   the pour edge on an arc's centre side as tangent edges whose vertices stand out); the allowance is the pour's own
   `arc_approximation_nm` when the context lists it, else 12.7 um (Altium's default), named per row in
   `arc_approx_nm` / `arc_approx_source` (POURSTALE1C/1D).
+- `pcb.routing.context` 1.1.0: exact integer IU columns (`iu_nm`; pad `x_iu`/`y_iu`/`size_x_iu`/`size_y_iu`/`hole_iu`/
+  `hole_width_iu`/`corner_radius_iu`/`layers_iu`, obstacle `l_iu`..`t_iu`, pour `points_iu`) next to the unchanged 4-decimal
+  mm columns. `etch copper check`, `copper digest` and `copper preview` read them first and report `pad_resolution_nm`
+  (2.54 exact, 100 for a 1.0.0 context), so a 1 IU pad gap is no longer rounded away (PADNM1B).
+- `pcb.routing.context` 1.2.0: pads carry their own (unrotated) size `pad_size_x`/`pad_size_y` (+ exact `_iu` twins),
+  per-layer `layers` entries append the layer's own size (and `layers_iu` its IU). `etch copper check` models a pad at
+  a non-orthogonal rotation as its own rotated outline, not its board-axis box (older contexts: the size is solved from
+  the box), and a pad joins a pour piece by area (a spoke reaching its edge), not only at its centre (PADGEOM1).
+- `etch copper check` with an exact IU context puts pad edges on whole IU (centre +- size // 2, as Altium does) and
+  reports a ShortCircuit only for copper closer than half an IU, so a 1 IU pad gap is a Clearance row, not a short.
 - `pcb.drc` takes `enable_kinds` (rule kind names): adds them to the batch DRC rule set for the main pass only,
   typed and read back, then restores and re-reads the board's own set; nothing is saved. `main_pass` reports
   `board_batch_rule_kinds`, `enabled_kinds` and `batch_rule_kinds_after` (DRCKINDS1).
@@ -46,10 +56,6 @@ which always share one version number.
   members are in) inside BeginModify/EndModify, falling back to the primitive's direct enabled flag; a
   `CONNECTIVITY_READBACK_MISMATCH` now names the `field`, the `expected` value and the `actual` value read, and for
   a class state also every enabled-family state, after the save and in memory before it.
-- `pcb.routing.context` 1.1.0: exact integer IU columns (`iu_nm`; pad `x_iu`/`y_iu`/`size_x_iu`/`size_y_iu`/`hole_iu`/
-  `hole_width_iu`/`corner_radius_iu`/`layers_iu`, obstacle `l_iu`..`t_iu`, pour `points_iu`) next to the unchanged 4-decimal
-  mm columns. `etch copper check`, `copper digest` and `copper preview` read them first and report `pad_resolution_nm`
-  (2.54 exact, 100 for a 1.0.0 context), so a 1 IU pad gap is no longer rounded away (PADNM1B).
 - `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
   cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
   with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or
