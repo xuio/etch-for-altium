@@ -342,7 +342,8 @@ internal static class BomActions
             }
             if (rollbackErrors.Count > 0)
                 throw new ApiException(500, "ROLLBACK_FAILED", "BOM apply failed and rollback could not be verified.", new { phase, error = error.Message, code = (error as ApiException)?.Code, backups, rollback_errors = rollbackErrors, warnings });
-            throw new ApiException(422, "BOM_APPLY_ROLLED_BACK", "BOM apply failed; native source files were restored.", new { rollback_verified = verified.Values.All(value => value), documents_verified = verified, phase, active_path = activePath, active_designator = activeDesignator, error = error.Message, exception = error.GetType().FullName, stack = error.StackTrace, code = (error as ApiException)?.Code, backups, warnings });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(verified.Values.All(value => value), backups.Values);   // CLOSEAUDIT6D
+            throw new ApiException(422, "BOM_APPLY_ROLLED_BACK", "BOM apply failed; native source files were restored.", new { rollback_verified = verified.Values.All(value => value), documents_verified = verified, phase, active_path = activePath, active_designator = activeDesignator, error = error.Message, exception = error.GetType().FullName, stack = error.StackTrace, code = (error as ApiException)?.Code, backups, warnings, backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup) });
         }
     }
 

@@ -466,8 +466,10 @@ internal static class ConnectivityActions
                 rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Connectivity apply failed and rollback verification failed.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // CLOSEAUDIT6D
             throw new ApiException(422, "CONNECTIVITY_APPLY_ROLLED_BACK", "Connectivity apply failed; original PcbDoc restored.", new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                 rollback_verified = rollbackVerified,
                 reloaded,
                 phase,

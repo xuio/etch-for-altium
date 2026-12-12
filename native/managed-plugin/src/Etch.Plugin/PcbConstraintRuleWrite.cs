@@ -522,8 +522,9 @@ internal static class PcbConstraintRuleWrite
             PcbBoardConstraintMigration.DisarmAdvancedKeyError();
             var restored = PcbBoardConstraintMigration.Restore(client, folder, backup, filesBefore, request.Path, project, priorBoard);   // CLOSEAUDIT6B
             var api = error as ApiException;
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(restored.Verified, backup);   // CLOSEAUDIT6D
             throw new ApiException(422, "CONSTRAINT_WRITE_ROLLED_BACK", "The Constraint Manager write failed; the project folder was restored from the backup.",
-                new { rollback_verified = restored.Verified, reloaded = restored.Reloaded, error = error.Message, code = api?.Code, details = api?.Details, phase, model, backup, dialogs = PcbBoardConstraintMigration.DrainAbsorbed() });
+                new { backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup), rollback_verified = restored.Verified, reloaded = restored.Reloaded, error = error.Message, code = api?.Code, details = api?.Details, phase, model, backup, dialogs = PcbBoardConstraintMigration.DrainAbsorbed() });
         }
         finally
         {

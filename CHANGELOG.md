@@ -96,6 +96,10 @@ which always share one version number.
 
 ### Changed
 
+- Rolled-back applies (sheet format, port cross references, pin swap groups, impedance, connectivity, OutJob, PCB
+  construction/maintenance/rules/import, BOM, Constraint Manager migration and rule write, SchLib) now delete the
+  backup they made once the rollback is verified (`backup_cleanup.removed`); an unverified rollback keeps every
+  backup and names it in `backup_path`.
 - `etch copper check`: pad-to-pad clearance between two components is judged by default (within one component it
   follows the Clearance rule's in-footprint flag); with plane layers in the context, a `--plane-net` via joins the
   plane only when its span covers a plane layer, else it can be a DanglingVia.

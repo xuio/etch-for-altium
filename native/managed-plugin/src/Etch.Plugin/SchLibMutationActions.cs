@@ -164,8 +164,10 @@ internal static class SchLibMutationActions
                 rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "SchLib apply failed and rollback could not be verified.", new { backup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // CLOSEAUDIT6D
             throw new ApiException(422, "SCHLIB_APPLY_ROLLED_BACK", "SchLib apply failed; the original file was restored.", new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                 rollback_verified = rollbackVerified,
                 reloaded,
                 backup,
