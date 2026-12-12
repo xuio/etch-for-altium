@@ -319,7 +319,10 @@ context row (`tent_top`/`tent_bottom`) stays tented whatever the rule says. `cov
 `rule`/`mixed`/`fallback`; counts `objects_rule`, `objects_flag`, `objects_fallback`) and the summary say which, each
 kind labelled `flag`, `context` or `assumed default`.
 Plane nets: without `--plane-net` the check takes them from the context: a plane layer's `net` (the `layers`
-table) and the `pours` table (poured polygon copper per net and layer; the net is the owning polygon's). A derived
+table) and the `pours` table (poured polygon copper per net and layer; the net is the owning polygon's). On a
+split plane (context `splits` table: `net`, `layer`, `points` = region outline in board mm) a drilled object joins
+the net of the smallest split region holding its centre, not the layer net; a plane layer without split rows keeps
+its whole-layer net, and NoConnect or unruled objects join no split. A derived
 plane net joins only drilled objects whose span covers one of its plane layers, or that sit on a layer of its pours
 where a poured piece covers them: the `pours` row's `shapes` column (the poured REGION pieces, rings in board mm,
 `hole` flag) must contain the via/pad centre (outside a hole) or come within its radius. A via that spans the pour

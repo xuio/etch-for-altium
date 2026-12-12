@@ -222,6 +222,10 @@ which always share one version number.
   (CALIB5 C2: offline 0 before, now 1 island = 3 native connection lines). `UnRoutedNet` rows list the isolated
   group (`island`, up to 8 objects); without shapes (older context, hatched pour) the join is kept and `notes`
   says `pour coverage unknown`.
+- `etch copper check` joins a via or through-hole pad on a split plane to the net of the split region that holds
+  it (SPLITPLANE1, CALIB18 B: a +1V0 via on a +1V0 split of a +3V3 plane was an antenna offline, native joined):
+  `pcb.routing.context` now lists the plane splits (`splits` table: `net`, `layer`, `points` = outline in board
+  mm). The smallest region holding the centre wins; a layer without split rows keeps its whole-layer net.
 - `pcb.query` no longer fails with a bare "Catastrophic failure" on a PCB that was loaded before another PCB was
   opened as a free document: it now shows the target (your tabs stay), requires its view to be current, looks the
   board up fresh by path (`PCB_BOARD_PATH_MISMATCH` if Altium returns another board) and hands the focus back to
