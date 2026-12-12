@@ -140,12 +140,12 @@ internal static class SchematicComponentLinkActions
                 phase = "update-component-link";
                 var component = components[RequiredString(operation, "stable_id")];
                 if (operation.TryGetProperty("library_path", out _))
-                    component.SetState_LibraryPath(RequiredPath(operation, "library_path"));
+                    component.SetState_LibraryPath(LibraryPath(operation, "library_path"));
                 if (operation.TryGetProperty("source_library_name", out _))
                     component.SetState_SourceLibraryName(RequiredString(operation, "source_library_name"));
                 if (operation.TryGetProperty("footprint_library_path", out _))
                 {
-                    var footprintPath = RequiredPath(operation, "footprint_library_path");
+                    var footprintPath = LibraryPath(operation, "footprint_library_path");
                     var implementation = FootprintImplementation(component) ?? throw new ApiException(422, "SCHEMATIC_FOOTPRINT_IMPLEMENTATION_MISSING", component.GetState_UniqueId());
                     var count = implementation.GetState_DatafileLinkCount();
                     if (count == 0)
@@ -178,11 +178,11 @@ internal static class SchematicComponentLinkActions
             foreach (var operation in operations)
             {
                 var actual = readback[RequiredString(operation, "stable_id")];
-                if (operation.TryGetProperty("library_path", out var libraryPath) && !string.Equals(actual.library_path, libraryPath.GetString(), StringComparison.OrdinalIgnoreCase))
+                if (operation.TryGetProperty("library_path", out _) && !ComponentLinkPathCore.Same(actual.library_path, LibraryPath(operation, "library_path")))
                     Mismatch(operation, actual);
                 if (operation.TryGetProperty("source_library_name", out var sourceLibrary) && actual.source_library_name != sourceLibrary.GetString())
                     Mismatch(operation, actual);
-                if (operation.TryGetProperty("footprint_library_path", out var footprintPath) && actual.footprint_datafiles.Any(value => !string.Equals(value.location, footprintPath.GetString(), StringComparison.OrdinalIgnoreCase)))
+                if (operation.TryGetProperty("footprint_library_path", out _) && actual.footprint_datafiles.Any(value => !ComponentLinkPathCore.Same(value.location, LibraryPath(operation, "footprint_library_path"))))
                     Mismatch(operation, actual);
                 if (operation.TryGetProperty("si_model", out _) && !SiModelMatches(operation, actual, path))
                     Mismatch(operation, actual);
@@ -284,7 +284,7 @@ internal static class SchematicComponentLinkActions
             throw new ApiException(400, "LINK_FIELDS_REQUIRED", "At least one link field is required.");
         foreach (var name in new[] { "library_path", "footprint_library_path" })
             if (value.TryGetProperty(name, out _))
-                _ = RequiredPath(value, name);
+                _ = LibraryPath(value, name);
         if (value.TryGetProperty("si_model", out var si) && si.ValueKind != JsonValueKind.Null)
         {
             if (si.ValueKind != JsonValueKind.Object)
@@ -308,11 +308,11 @@ internal static class SchematicComponentLinkActions
 
     private static bool Matches(JsonElement operation, LinkDetail actual, string schDoc)
     {
-        if (operation.TryGetProperty("library_path", out var libraryPath) && !string.Equals(actual.library_path, ServerConfig.Load().RequireAllowedPath(libraryPath.GetString()!), StringComparison.OrdinalIgnoreCase))
+        if (operation.TryGetProperty("library_path", out _) && !ComponentLinkPathCore.Same(actual.library_path, LibraryPath(operation, "library_path")))
             return false;
         if (operation.TryGetProperty("source_library_name", out var sourceLibrary) && actual.source_library_name != sourceLibrary.GetString())
             return false;
-        if (operation.TryGetProperty("footprint_library_path", out var footprintPath) && (actual.footprint_datafiles.Length == 0 || actual.footprint_datafiles.Any(value => !string.Equals(value.location, ServerConfig.Load().RequireAllowedPath(footprintPath.GetString()!), StringComparison.OrdinalIgnoreCase))))
+        if (operation.TryGetProperty("footprint_library_path", out _) && (actual.footprint_datafiles.Length == 0 || actual.footprint_datafiles.Any(value => !ComponentLinkPathCore.Same(value.location, LibraryPath(operation, "footprint_library_path")))))
             return false;
         return !operation.TryGetProperty("si_model", out _) || SiModelMatches(operation, actual, schDoc);
     }
@@ -394,6 +394,17 @@ internal static class SchematicComponentLinkActions
     private static string RequiredPath(JsonElement value, string name)
     {
         var path = ServerConfig.Load().RequireAllowedPath(RequiredString(value, name));
+        if (!File.Exists(path))
+            throw new ApiException(404, "LINK_FILE_NOT_FOUND", path);
+        return path;
+    }
+    /// <summary>The one normalised library path plan, apply and readback share (LINKSPATH1): allowed-root full path,
+    /// a library kind Altium accepts for the field, and an existing file.</summary>
+    private static string LibraryPath(JsonElement value, string name)
+    {
+        var path = ServerConfig.Load().RequireAllowedPath(RequiredString(value, name));
+        if (ComponentLinkPathCore.KindError(name, path) is { } message)
+            throw new ApiException(400, ComponentLinkPathCore.KindInvalid, message, new { field = name, path, accepted = ComponentLinkPathCore.Kinds[name] });
         if (!File.Exists(path))
             throw new ApiException(404, "LINK_FILE_NOT_FOUND", path);
         return path;

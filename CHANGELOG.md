@@ -156,6 +156,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `schematic.component_links.apply` no longer rolls back a non-canonical `library_path` / `footprint_library_path`
+  (forward slashes, `..`): plan, apply and the post-save readback compare the same normalised path. Plan refuses a
+  path whose file is not a library kind Altium accepts for the field (`LINK_LIBRARY_KIND_INVALID`; symbols: SchLib,
+  IntLib, DbLib, SvnDbLib; footprints: PcbLib, IntLib).
 - Jobs that load a closed schematic sheet of an open project (schematic inspect, component links plan/apply,
   unions, cross-probe and 37 other load sites) no longer refuse it as modified before the job: Altium flags every
   member sheet modified on load, so these opens are now recorded as job-opened and closed unsaved afterwards. A held
