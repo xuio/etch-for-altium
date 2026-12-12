@@ -177,7 +177,7 @@ internal sealed class DocumentLifecycleSession
         }
         if (_current is not null)
             throw new ApiException(500, "DOCUMENT_LIFECYCLE_NESTED", "A native document lifecycle session is already active on the Altium thread.");
-        return _current = new(job, client, budget, initial, declared, retained);
+        return _current = new(job, client, budget, initial, declared, retained) { HeldWalk = heldRelease };
     }
 
     /// <summary>
@@ -257,6 +257,36 @@ internal sealed class DocumentLifecycleSession
             _current = null;
     }
 
+    /// <summary>LOADMOD1: the preflight held-release walk (its hash-mismatch entries may be dropped by a saving write).</summary>
+    internal WorkspaceActions.HeldReleaseWalk? HeldWalk { get => _heldWalk; init => _heldWalk = value; }
+    private readonly WorkspaceActions.HeldReleaseWalk? _heldWalk;
+
+    /// <summary>LOADMOD1 (ruling main 11:19): after a successful mutating job, a hash-mismatch entry whose sheet this job
+    /// saved (disk sha256 changed since preflight, sheet not modified now) is removed from the ledger and listed in the
+    /// job's held_release with outcome dropped-saved-by-write. Never throws.</summary>
+    private void DropSavedMismatches(string actionOutcome)
+    {
+        if (_heldWalk is not { Mismatched.Count: > 0 })
+            return;
+        try
+        {
+            var mutating = ReloadableWorkerHost.FindCapability(_job.Action)?.Mutating;
+            var dropped = 0;
+            foreach (var item in _heldWalk.Mismatched)
+            {
+                var shaNow = DocumentLifecycleCore.TryFileSha256(item.Path)?.ToLowerInvariant();
+                var modifiedNow = IClientHelper.GetDocumentByPath(_client, item.Path)?.GetModified();
+                if (!LifecycleRecovery.MismatchDropOnWrite(actionOutcome == "succeeded", mutating, item.DiskSha, shaNow, modifiedNow))
+                    continue;
+                _heldWalk.Results.Add(new { path = item.Path, rollback_job_id = item.JobId, outcome = LifecycleRecovery.DroppedSavedByWrite, reason = "hash-mismatch", project = item.Project, removed = HeldReleaseLedger.Shared.Remove(item.Path, [item.Project, item.Path]) });
+                dropped++;
+            }
+            if (dropped > 0)
+                _job.HeldRelease = _heldWalk.Reply();
+        }
+        catch (Exception) { /* the entry stays; next close_project drops it */ }
+    }
+
     internal void Finish(object? result, string actionOutcome)
     {
         var timer = Stopwatch.StartNew();
@@ -272,6 +302,7 @@ internal sealed class DocumentLifecycleSession
         LiveSample();
         var beforeClose = NativeDocuments(_client);
         var resourceActuals = Actuals(result);
+        DropSavedMismatches(actionOutcome);   // LOADMOD1
         var leases = new List<LeaseResult>();
         var findings = new List<JsonObject>();
         var closed = 0;

@@ -148,6 +148,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Jobs that load a closed schematic sheet of an open project (schematic inspect, component links plan/apply,
+  unions, cross-probe and 37 other load sites) no longer refuse it as modified before the job: Altium flags every
+  member sheet modified on load, so these opens are now recorded as job-opened and closed unsaved afterwards. A held
+  sheet release entry kept for a hash mismatch is dropped once its project is closed (`dropped-project-closed`) or
+  a write job saved that sheet (`dropped-saved-by-write`).
 - `workspace.close_project` reply (success and `error.details`) now carries the `held_release` walk its own job preflight ran (completed, kept entries) merged with the close's own walk, instead of null. A held-release ledger entry that stays is always outcome `kept` with a code (`HELD_SHEET_HASH_MISMATCH` for a changed/unreadable file, `HELD_SHEET_RELEASE_REFUSED` for a failed release) and its project; a job in another project no longer reports it as `refused`.
 - SCH rollbacks of a SchDoc that was closed before the job: Altium kept the rolled-back sheet modified in memory while
   its project stayed open, so the next open found it modified and `workspace.close_project` refused. Altium releases

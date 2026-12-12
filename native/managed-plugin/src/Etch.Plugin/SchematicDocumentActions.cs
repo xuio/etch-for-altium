@@ -38,7 +38,7 @@ internal static class SchematicDocumentActions
             throw new ApiException(400, "STANDARD_SHEET_STYLE_REQUIRED", "style=custom requires use_custom=true.");
         var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
-        if (preexisting is not null && preexisting.GetModified())
+        if (preexisting is not null && preexisting.GetModified() && !OpenedModifiedDocuments.OpenedByThisJob(path))
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified SchDoc.", new
             {
                 path
@@ -139,7 +139,7 @@ internal static class SchematicDocumentActions
             throw new ApiException(409, "NATIVE_STATE_STALE", "SchDoc changed after inspection.", new { expected = expectedSha256, actual });
         var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
-        if (preexisting is not null && preexisting.GetModified())
+        if (preexisting is not null && preexisting.GetModified() && !OpenedModifiedDocuments.OpenedByThisJob(path))
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified SchDoc.", new { path });
         var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
@@ -441,7 +441,7 @@ internal static class SchematicDocumentActions
         try
         {
             foreach (var sheet in sheets)
-                _ = IClientHelper.GetDocumentByPath(client, sheet) ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
+                _ = OpenedModifiedDocuments.Open(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
             _ = WorkspaceActions.OpenShownDocument(client, "SCH", sheets[0]);
             var portsBefore = ReadPorts(sheets);
             var projectStateBefore = PortCrossRefProjectState(WorkspaceActions.ResolveProject(parameters));
@@ -487,7 +487,7 @@ internal static class SchematicDocumentActions
             _ = WorkspaceActions.CloseProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
             _ = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
             foreach (var sheet in sheets)
-                _ = IClientHelper.GetDocumentByPath(client, sheet) ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", sheet);
+                _ = OpenedModifiedDocuments.Open(client, "SCH", sheet) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", sheet);
             var reloadedPorts = ReadPorts(sheets);
             var reloadedProject = WorkspaceActions.ResolveProject(parameters);
             var addedAfterReload = (reloadedProject as WS_Interfaces.IWSM_Project)?.DM_IsCrossRefAddedToProject();
@@ -713,7 +713,7 @@ internal static class SchematicDocumentActions
         {
             var open = IClientHelper.GetDocumentByPath(client, sheet);
             modified[sheet] = open?.GetModified() == true;
-            _ = open ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
+            _ = open ?? OpenedModifiedDocuments.Open(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
         }
         var states = sheets.ToDictionary(sheet => sheet, ReadSheetState, StringComparer.OrdinalIgnoreCase);
         foreach (var sheet in sheets)
@@ -752,7 +752,7 @@ internal static class SchematicDocumentActions
         if (modified.Length > 0)
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to change sheets with unsaved edits.", new { paths = modified });
         foreach (var sheet in sheets)
-            _ = IClientHelper.GetDocumentByPath(client, sheet) ?? IClientHelper.OpenDocument(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
+            _ = OpenedModifiedDocuments.Open(client, "SCH", sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheet);
         var plan = PlanSheets(sheets, spec, sheets.ToDictionary(sheet => sheet, ReadSheetState, StringComparer.OrdinalIgnoreCase));
         var pending = plan.Where(row => !SchematicDirectivePlan.Converged(row.Parameters.Values.Append(row.Template))).ToArray();
         if (pending.Length == 0)

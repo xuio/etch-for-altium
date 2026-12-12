@@ -24,6 +24,7 @@
     <Compile Include="..\..\src\Etch.Plugin\RouteRemovalMatch.cs" Link="RouteRemovalMatch.cs" />
     <Compile Include="..\..\src\Etch.Plugin\JsonFields.cs" Link="JsonFields.cs" />
     <Compile Include="..\..\src\Etch.ProviderData\LengthCore.cs" Link="LengthCore.cs" />
+    <Compile Include="..\..\src\Etch.ProviderData\LifecycleRecovery.cs" Link="LifecycleRecovery.cs" />
     <Compile Include="..\..\src\Etch.Plugin\CmpLibCreateCore.cs" Link="CmpLibCreateCore.cs" />
     <Compile Include="..\..\src\Etch.Plugin\ProjectReopenSet.cs" Link="ProjectReopenSet.cs" />
     <Compile Include="..\..\src\Etch.Plugin\ProjectLookupCore.cs" Link="ProjectLookupCore.cs" />

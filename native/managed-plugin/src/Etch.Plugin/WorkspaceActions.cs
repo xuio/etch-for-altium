@@ -481,7 +481,7 @@ internal static class WorkspaceActions
             // Still modified: a pending-release ledger entry (full path, restored disk sha256, job id, project) that the
             // next job's lifecycle preflight or workspace.close_project consumes (ConsumeHeldReleases).
             var lookup = new { path_form = string.Equals(path, full, StringComparison.Ordinal) ? "full" : "as-given", path, held = SchSheetHeld(path) };
-            var sheetDocument = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path);
+            var sheetDocument = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path);   // held-release check: deliberately unrecorded (LOADMOD1)
             bool? modified = sheetDocument?.GetModified();
             trace?.Add($"held release: sheet check: modified={modified?.ToString() ?? "null"}");
             if (modified == false)
@@ -541,6 +541,7 @@ internal static class WorkspaceActions
         var results = new List<object>();
         var deferred = new List<string>();
         var failed = new List<(string Path, string? Project)>();
+        var mismatched = new List<(string Path, string? Project, string JobId, string? DiskSha)>();   // LOADMOD1
         // DIRTYFIX6C (DIRTYFIXLIVE7: the held sheet is census-unloaded/unmodified, so a census-modified walk never saw its
         // entry): the walk is over the LEDGER. Scope = the projects open in the workspace + the caller's paths (declared
         // job documents, the closing project) + the census-modified paths; every entry in those ledger files whose sheet
@@ -550,7 +551,7 @@ internal static class WorkspaceActions
         var ledgerFiles = HeldReleaseLedger.ScopeFiles(ledgerScope).ToList();
         var ledgerEntries = HeldReleaseLedger.Shared.EntriesIn(ledgerScope);
         if (ledgerEntries.Count == 0)
-            return new(completed, results, deferred, ledgerFiles, failed);
+            return new(completed, results, deferred, ledgerFiles, failed) { Mismatched = mismatched };
         // DIRTYFIX6E (ruling main 10:06, DIRTYFIXLIVE9: an inspect's pre-job probe loaded the held sheet, saw it clean and
         // dropped the entry silently; the next load showed it modified): load-then-check is not a reliable signal. Every
         // entry whose DISK sha256 equals the entry's is released UNCONDITIONALLY (force close -> project close -> reopen)
@@ -576,6 +577,8 @@ internal static class WorkspaceActions
                     var reason = diskSha is null ? "hash-unreadable" : "hash-mismatch";
                     var (outcome, code) = LifecycleRecovery.HeldEntryKept(reason);
                     results.Add(new { path = item.SheetPath, rollback_job_id = item.JobId, outcome, code, reason, project = item.Project, sheet_modified = looked });
+                    if (reason == "hash-mismatch")
+                        mismatched.Add((item.SheetPath, item.Project, item.JobId, diskSha));   // LOADMOD1: drop candidates (close / saving write)
                     break;
                 }
             }
@@ -689,7 +692,7 @@ internal static class WorkspaceActions
                 results.Add(Refused("error", error.Message));
             }
         }
-        return new(completed, results, deferred, ledgerFiles, failed);
+        return new(completed, results, deferred, ledgerFiles, failed) { Mismatched = mismatched };
     }
 
     /// <summary>DIRTYFIX6E: the code a job or close is refused with when a sha-matching held release failed.</summary>
@@ -700,6 +703,9 @@ internal static class WorkspaceActions
     internal sealed record HeldReleaseWalk(List<string> Completed, List<object> Results, List<string> Deferred, List<string> LedgerFiles, List<(string Path, string? Project)> Failed)
     {
         public static HeldReleaseWalk Empty => new([], [], [], [], []);
+
+        /// <summary>LOADMOD1: hash-mismatch entries this walk kept (path, project, rollback job id, disk sha256 then).</summary>
+        public List<(string Path, string? Project, string JobId, string? DiskSha)> Mismatched { get; init; } = [];
 
         /// <summary>The held_release field of a job reply: null when no ledger file was read and nothing happened.</summary>
         public object? Reply() => LedgerFiles.Count == 0 && Results.Count == 0 ? null : new
@@ -1029,6 +1035,10 @@ internal static class WorkspaceActions
         // project close succeeded; a refused (409) or failed (422) close above keeps them.
         foreach (var released in heldRelease.Deferred)
             HeldReleaseLedger.Shared.Remove(released, [path]);
+        // LOADMOD1 (ruling main 11:19, DIRTYFIXLIVE13 f8/g2): a hash-mismatch entry of the project just closed guards no
+        // memory residue any more; it is dropped now (only after the close succeeded) and listed with its reason.
+        foreach (var stale in heldRelease.Mismatched.Where(item => LifecycleRecovery.MismatchDropOnClose(item.Path, item.Project, path, members)).ToList())
+            heldRelease.Results.Add(new { path = stale.Path, rollback_job_id = stale.JobId, outcome = LifecycleRecovery.DroppedProjectClosed, reason = "hash-mismatch", project = stale.Project, removed = HeldReleaseLedger.Shared.Remove(stale.Path, [path]) });
         var closed = members.Where(member => IClientHelper.GetDocumentByPath(client!, member) is null).OrderBy(member => member, StringComparer.OrdinalIgnoreCase).ToArray();
         return new
         {

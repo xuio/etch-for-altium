@@ -1305,7 +1305,7 @@ internal static class SheetDrawingBookActions
             var sheetName = Path.ChangeExtension(fileName, ".SchDoc");
             var sheetPath = pagePaths.Values.SingleOrDefault(path => Path.GetFileName(path).Equals(sheetName, StringComparison.OrdinalIgnoreCase))
                 ?? throw new ApiException(422, "HARNESS_SOURCE_SHEET_MISSING", "Harness file must be named for a source sheet: " + fileName);
-            var document = IClientHelper.GetDocumentByPath(client, sheetPath) ?? IClientHelper.OpenDocument(client, "SCH", sheetPath)
+            var document = OpenedModifiedDocuments.Open(client, "SCH", sheetPath)
                 ?? throw new ApiException(422, "HARNESS_SOURCE_OPEN_FAILED", sheetPath);
             if (document.GetModified())
                 throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", sheetPath);

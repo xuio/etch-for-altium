@@ -111,6 +111,24 @@ public static class LifecycleRecovery
     public static (string Outcome, string Code) HeldEntryKept(string reason) =>
         ("kept", reason is "hash-mismatch" or "hash-unreadable" ? "HELD_SHEET_HASH_MISMATCH" : "HELD_SHEET_RELEASE_REFUSED");
 
+    /// <summary>LOADMOD1 (ruling main 11:19, DIRTYFIXLIVE13: a hash-mismatch entry was never cleared): outcomes of a
+    /// dropped hash-mismatch entry (reason stays "hash-mismatch"). Read source was disk, so the entry only guards a
+    /// memory residue; it is obsolete once its project is closed or a write job saved that sheet.</summary>
+    public const string DroppedProjectClosed = "dropped-project-closed";
+    public const string DroppedSavedByWrite = "dropped-saved-by-write";
+
+    /// <summary>LOADMOD1: close_project (after its close succeeded) drops a hash-mismatch entry whose project is the
+    /// closed one, or whose sheet was a member of it.</summary>
+    public static bool MismatchDropOnClose(string sheet, string? entryProject, string closedProject, IEnumerable<string> members) =>
+        (!string.IsNullOrWhiteSpace(entryProject) && SamePath(entryProject, closedProject)) || members.Any(member => SamePath(member, sheet));
+
+    /// <summary>LOADMOD1: a job drops a hash-mismatch entry its preflight met only when every condition holds: the job
+    /// succeeded, its action is mutating in the catalogue, the sheet's disk sha256 is readable and differs from the one
+    /// at preflight (the job saved it) and the sheet is not modified in memory now.</summary>
+    public static bool MismatchDropOnWrite(bool succeeded, bool? mutating, string? shaAtPreflight, string? shaNow, bool? modifiedNow) =>
+        succeeded && mutating == true && !string.IsNullOrWhiteSpace(shaNow)
+        && !string.Equals(shaAtPreflight, shaNow, StringComparison.OrdinalIgnoreCase) && modifiedNow != true;
+
     /// <summary>HELDREPLY1 (DIRTYFIXLIVE11 Flag 1: close_project's held_release was null although its own job preflight
     /// had completed a release; the preflight runs in the Plugin, the close in the Worker). The host merges the job's
     /// preflight walk (<paramref name="preflight"/> = job held_release) into the reply's held_release (same shape:

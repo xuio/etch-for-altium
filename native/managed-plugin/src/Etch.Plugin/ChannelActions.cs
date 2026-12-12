@@ -97,7 +97,7 @@ internal static class ChannelActions
             foreach (var path in documents)
             {
                 phase = "sheet-symbols:" + Path.GetFileName(path);
-                var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+                var document = OpenedModifiedDocuments.Open(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
                 var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
                 var names = SheetNames(schematic);
                 foreach (var op in operations.Where(op => op["kind"]!.GetValue<string>() == "sheet-symbol-repeat" && op["path"]!.GetValue<string>().Equals(path, StringComparison.OrdinalIgnoreCase)))

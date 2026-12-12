@@ -42,7 +42,7 @@ internal static class SchematicActions
             });
         var point = Point(parameters, "at_internal");
         var libraryReference = NativeStorageKeyPolicy.RequireSafe(RequiredString(parameters, "lib_reference"), "lib_reference");
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+        var document = OpenedModifiedDocuments.Open(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
         var modified = document.GetModified();
         if (modified)
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Pin-frame probe requires an unmodified candidate SchDoc.", new
@@ -125,7 +125,7 @@ internal static class SchematicActions
         if (parameters.TryGetProperty("max_primitives", out _))
             throw new ApiException(400, "INSPECTION_PARAMETER_RENAMED", "Use page_limit instead of max_primitives.");
         var page = InspectionArtifacts.Page(parameters, 1000, 5000);
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+        var document = OpenedModifiedDocuments.Open(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, "schematic.inspect", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
         // INSPECT-DIRTY: name the first primitive and getter step after which Altium's modified flag became set, so
         // a mutation error points at the native read that dirtied the sheet (evidence only; never clears the flag).

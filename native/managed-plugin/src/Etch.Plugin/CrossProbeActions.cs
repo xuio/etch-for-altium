@@ -129,7 +129,7 @@ internal static class CrossProbeActions
         AutomationModule.LeaseDocumentPaths(sources.Select(source => source.Path).ToArray());
         foreach (var source in sources)
         {
-            _ = IClientHelper.GetDocumentByPath(client, source.Path) ?? IClientHelper.OpenDocument(client, "SCH", source.Path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", source.Path);
+            _ = OpenedModifiedDocuments.Open(client, "SCH", source.Path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", source.Path);
             var document = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(SCH.GlobalVars.SchServer!, source.Path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", source.Path);
             WalkSch(document, rows, source.Path, "sha256:" + source.Hash, document.GetState_UniqueId() ?? "", null, null);
         }

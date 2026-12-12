@@ -690,7 +690,7 @@ internal static class ProjectScaffoldActions
 
     private static Dictionary<string, List<(long X, long Y, int Side)>> NativeEntryHandles(IClient client, string path)
     {
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path)
+        var document = OpenedModifiedDocuments.Open(client, "SCH", path)
             ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path)

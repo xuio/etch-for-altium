@@ -239,7 +239,7 @@ internal static partial class LibraryModelActions
             });
         var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
-        if (preexisting is not null && preexisting.GetModified())
+        if (preexisting is not null && preexisting.GetModified() && !OpenedModifiedDocuments.OpenedByThisJob(path))
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
@@ -440,7 +440,7 @@ internal static partial class LibraryModelActions
                 actual = before
             });
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
-        if (preexisting is not null && preexisting.GetModified())
+        if (preexisting is not null && preexisting.GetModified() && !OpenedModifiedDocuments.OpenedByThisJob(path))
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         var output = ServerConfig.Load().RequireAllowedPath(Required(parameters, "output_path"));
         OutputFolderCore.RefuseDesignFile(output, "output_path");   // never a design file (native backstop)
@@ -592,7 +592,7 @@ internal static partial class LibraryModelActions
             });
         var outjobBytesBefore = File.ReadAllBytes(outjobPath);
         var preexisting = IClientHelper.GetDocumentByPath(client, boardPath);
-        if (preexisting is not null && preexisting.GetModified())
+        if (preexisting is not null && preexisting.GetModified() && !OpenedModifiedDocuments.OpenedByThisJob(boardPath))
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", boardPath);
         var backupRoot = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(boardPath)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);

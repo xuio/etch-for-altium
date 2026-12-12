@@ -53,7 +53,7 @@ internal static class LibraryUpdateActions
         RequireHash(path, expected);
         var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
-        if (preexisting is not null && preexisting.GetModified())
+        if (preexisting is not null && preexisting.GetModified() && !OpenedModifiedDocuments.OpenedByThisJob(path))
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to update an already-modified SchDoc.", new { path });
         _ = OpenSch(client, path);
         var plan = BuildSchPlan(client, path, library, Designators(parameters), Keep(parameters));
@@ -479,7 +479,7 @@ internal static class LibraryUpdateActions
         return (path, library);
     }
 
-    private static IServerDocument OpenSch(IClient client, string path) => IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+    private static IServerDocument OpenSch(IClient client, string path) => OpenedModifiedDocuments.Open(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
     private static string Designator(SCH.ISch_Component component) => SCH.ISch_ComponentHelper.GetState_SchDesignator(component)?.GetState_Text() ?? "";
 
     /// <summary>Design » Make Schematic Library: ISch_Document.CreateLibraryFromProject (quiet) writes one SchLib with
@@ -565,7 +565,7 @@ internal static class LibraryUpdateActions
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
-        if (preexisting is not null && preexisting.GetModified())
+        if (preexisting is not null && preexisting.GetModified() && !OpenedModifiedDocuments.OpenedByThisJob(path))
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to update an already-modified PcbDoc.", new { path });
         _ = OpenPcb(client, path);
         var plan = BuildPcbPlan(client, path, library, Designators(parameters));
