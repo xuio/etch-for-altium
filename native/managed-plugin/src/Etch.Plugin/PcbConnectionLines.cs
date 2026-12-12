@@ -69,6 +69,22 @@ internal static class PcbConnectionLines
         return ReanalyzeNetsNamed(board, touchedNets.Concat(NetsWithConnectionLines(board)), geometry);
     }
 
+    /// <summary>pcb.maintenance.run reanalyze-nets (REANALYZE1B): every net on the board, through the same geometry guard
+    /// as every write, so re-analysing never moves copper as a side effect. Returns the analysed net names, sorted.</summary>
+    internal static string[] ReanalyzeAllNets(PCB.IPCB_Board board, List<JsonObject>? geometry = null)
+    {
+        var nets = new SortedDictionary<string, PCB.IPCB_Net>(StringComparer.Ordinal);
+        foreach (var primitive in PcbRuleActions.Objects(board))
+            if (AltiumCast.Pcb<PCB.IPCB_Net>(primitive, "eNetObject") is { } net && net.GetState_Name() is { Length: > 0 } name)
+                nets.TryAdd(name, net);
+        AnalyzeKeepingGeometry(board, nets, geometry);
+        return nets.Keys.ToArray();
+    }
+
+    /// <summary>Warning codes of a reply from its reanalyze_geometry entries (empty when every primitive was put back).</summary>
+    internal static string[] Warnings(IEnumerable<JsonObject> geometry) =>
+        geometry.Select(entry => entry["warning"]?.GetValue<string>()).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+
     /// <summary>ReanalyzeNetsOf for the components with these designators (none: nothing analysed).</summary>
     internal static string[] ReanalyzeNetsOfDesignators(PCB.IPCB_Board board, IEnumerable<string> designators, List<JsonObject>? geometry = null)
     {
@@ -106,7 +122,11 @@ internal static class PcbConnectionLines
             if (Recreate(board, before[b].Primitive, before[b].Net, snapshot[b]))
                 recreated++;
             else
-                unrestored.Add(snapshot[b].Group);
+            {
+                // Vias AnalyzeNet removed are reported by net + location, not created again (ruling REANALYZE1B).
+                var lost = AnalyzeNetGeometryCore.Describe(snapshot[b]);
+                unrestored.Add(new JsonObject { ["kind"] = lost.Kind, ["net"] = lost.Net, ["layer"] = lost.Layer, ["x"] = lost.X, ["y"] = lost.Y });
+            }
         }
         geometry?.Add(new JsonObject
         {
@@ -115,7 +135,8 @@ internal static class PcbConnectionLines
             ["restored"] = plan.Restore.Length,
             ["removed_added"] = plan.Remove.Length,
             ["recreated"] = recreated,
-            ["unrestored"] = unrestored
+            ["unrestored"] = unrestored,
+            ["warning"] = unrestored.Count > 0 ? AnalyzeNetGeometryCore.UnrestoredWarning : null
         });
     }
 
@@ -172,7 +193,7 @@ internal static class PcbConnectionLines
     /// reported as unrestored).</summary>
     private static bool Recreate(PCB.IPCB_Board board, PCB.IPCB_Primitive old, PCB.IPCB_Net net, AnalyzeNetGeometryCore.Row row)
     {
-        if (row.Kind is not ("track" or "arc"))
+        if (!AnalyzeNetGeometryCore.Recreatable(row))
             return false;
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
         var value = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, row.Kind == "track" ? AltiumEnum.Value<PCB.TObjectId>("eTrackObject") : AltiumEnum.Value<PCB.TObjectId>("eArcObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default"));

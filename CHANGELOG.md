@@ -104,6 +104,9 @@ which always share one version number.
   `AnalyzeNet` re-fits track/arc joints across the whole net and splits tracks at T-junctions; the tracks, arcs and
   vias of the analysed nets are now read before it and restored exactly after. `design.pcb.apply` reports the
   restore in `reanalyze_geometry`.
+- `pcb.maintenance.run` `reanalyze-nets` keeps unowned copper the same way (all nets, restore reported in
+  `reanalyze_geometry`). Vias that could not be put back are listed (`kind`, `net`, `layer`, `x`, `y`) with the
+  warning `REANALYZE_COPPER_NOT_RESTORED` in the `warnings` of `design.pcb.apply` and `pcb.maintenance.run`.
 - `copper check` plane connections with `--rules`: each via/through-hole pad of a plane net takes its `PlaneConnect`
   rule (`InRegion` at its centre); `NoConnect` no longer joins the plane, relief values are reported in
   `coverage.plane_connect` (not judged). `PlaneConnect` is no longer listed as a native-only pour kind.

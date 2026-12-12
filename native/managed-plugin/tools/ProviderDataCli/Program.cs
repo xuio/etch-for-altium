@@ -104,13 +104,17 @@ static int Run(string[] args)
                 using var spec = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "input")));
                 static AnalyzeNetGeometryCore.Row[] Rows(System.Text.Json.JsonElement list) => [.. list.EnumerateArray().Select(row => new AnalyzeNetGeometryCore.Row(
                     row.GetProperty("kind").GetString()!, row.GetProperty("group").GetString()!, [.. row.GetProperty("state").EnumerateArray().Select(v => v.GetDouble())]))];
-                var plan = AnalyzeNetGeometryCore.Match(Rows(spec.RootElement.GetProperty("before")), Rows(spec.RootElement.GetProperty("after")));
+                var before = Rows(spec.RootElement.GetProperty("before"));
+                var plan = AnalyzeNetGeometryCore.Match(before, Rows(spec.RootElement.GetProperty("after")));
+                var notRecreated = plan.Recreate.Select(i => before[i]).Where(row => !AnalyzeNetGeometryCore.Recreatable(row)).Select(AnalyzeNetGeometryCore.Describe).ToArray();
                 Console.WriteLine(new JsonObject
                 {
                     ["restore"] = new JsonArray([.. plan.Restore.Select(p => (JsonNode?)new JsonArray(p.After, p.Before))]),
                     ["remove"] = new JsonArray([.. plan.Remove.Select(v => (JsonNode?)v)]),
                     ["recreate"] = new JsonArray([.. plan.Recreate.Select(v => (JsonNode?)v)]),
-                    ["unchanged"] = plan.Unchanged
+                    ["unchanged"] = plan.Unchanged,
+                    ["not_recreated"] = new JsonArray([.. notRecreated.Select(u => (JsonNode?)new JsonObject { ["kind"] = u.Kind, ["net"] = u.Net, ["layer"] = u.Layer, ["x"] = u.X, ["y"] = u.Y })]),
+                    ["warning"] = notRecreated.Length > 0 ? AnalyzeNetGeometryCore.UnrestoredWarning : null
                 }.ToJsonString()); return 0;
             }
             case "copper-nets-hash":

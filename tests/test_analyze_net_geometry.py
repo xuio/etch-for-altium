@@ -37,7 +37,7 @@ def arc(start, end, net="+3V3"):
 
 def test_unchanged_copper_needs_nothing(tmp_path):
     rows = [track(0, 0, 100, 0), track(100, 0, 100, 100), arc(134.418, 314.421)]
-    assert match(tmp_path, rows, list(reversed(rows))) == {"restore": [], "remove": [], "recreate": [], "unchanged": True}
+    assert match(tmp_path, rows, list(reversed(rows))) == {"restore": [], "remove": [], "recreate": [], "unchanged": True, "not_recreated": [], "warning": None}
 
 
 def test_refitted_track_end_and_arc_angles_pair_with_their_old_state(tmp_path):
@@ -67,6 +67,18 @@ def test_removed_copper_is_recreated(tmp_path):
     assert out["restore"] == [] and out["remove"] == [] and out["recreate"] == [1]
 
 
+def via(x, y, net="GND"):
+    return {"kind": "via", "group": f"via|{net}|MultiLayer", "state": [x, y, 24, 12]}
+
+
+def test_removed_via_is_reported_by_net_and_location_with_a_warning(tmp_path):
+    # REANALYZE1B ruling: vias AnalyzeNet removed are reported, not re-created, and never ok-silent.
+    out = match(tmp_path, [via(1000, 2000), track(0, 0, 30, 0)], [])
+    assert out["recreate"] == [0, 1]
+    assert out["not_recreated"] == [{"kind": "via", "net": "GND", "layer": "MultiLayer", "x": 1000, "y": 2000}]
+    assert out["warning"] == "REANALYZE_COPPER_NOT_RESTORED"
+
+
 def _source(name: str) -> str:
     return (PLUGIN / name).read_text(encoding="utf-8")
 
@@ -76,13 +88,24 @@ def test_every_write_analyze_net_runs_inside_the_geometry_guard():
     assert lines.count("board.AnalyzeNet(") == 1
     guard = lines[lines.index("private static void AnalyzeKeepingGeometry("):]
     assert guard.index("Copper(board, nets)") < guard.index("board.AnalyzeNet(") < guard.index("AnalyzeNetGeometryCore.Match(")
-    assert lines.count("AnalyzeKeepingGeometry(board, nets, geometry);") == 2   # ReanalyzeNetsOf + ReanalyzeNetsNamed
-    # Outside PcbConnectionLines only the explicit maintenance operation (pcb.maintenance.run reanalyze-nets) calls it.
+    assert lines.count("AnalyzeKeepingGeometry(board, nets, geometry);") == 3   # ReanalyzeNetsOf, ReanalyzeNetsNamed, ReanalyzeAllNets
+    # REANALYZE1B: no caller outside PcbConnectionLines, pcb.maintenance.run reanalyze-nets included.
     callers = sorted(p.name for p in PLUGIN.glob("*.cs") if re.search(r"\.AnalyzeNet\(", p.read_text(encoding="utf-8")))
-    assert callers == ["PcbAdvancedActions.cs", "PcbConnectionLines.cs"]
+    assert callers == ["PcbConnectionLines.cs"]
+    assert '["warning"] = unrestored.Count > 0 ? AnalyzeNetGeometryCore.UnrestoredWarning : null' in lines
+    assert "AnalyzeNetGeometryCore.Describe(snapshot[b])" in lines
+
+
+def test_reanalyze_nets_maintenance_runs_inside_the_guard_and_reports_it():
+    source = _source("PcbAdvancedActions.cs")
+    body = source[source.index('else if (operation == "reanalyze-nets")'):source.index('else if (operation == "reset-error-markers")')]
+    assert "PcbConnectionLines.ReanalyzeAllNets(board, reanalyzeGeometry);" in body and "AnalyzeNet(" not in body
+    assert "reanalyze_geometry = reanalyzeGeometry is null ? null" in source
+    assert "warnings = reanalyzeGeometry is null ? [] : PcbConnectionLines.Warnings(reanalyzeGeometry)," in source
 
 
 def test_design_pcb_apply_reports_the_geometry_restore():
     source = _source("DesignPcbStateActions.cs")
     assert "ReanalyzeNetsOf(board, movedComponentKeys, reanalyzeGeometry)" in source
     assert source.count("reanalyze_geometry") == 2
+    assert source.count("PcbConnectionLines.Warnings(reanalyzeGeometry)") == 2   # receipt + reply

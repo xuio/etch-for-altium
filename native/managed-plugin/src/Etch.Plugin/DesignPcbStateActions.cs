@@ -447,6 +447,7 @@ internal static class DesignPcbStateActions
                 ["native_polygon_repour_count"] = polygonRepourCount,
                 ["reanalyzed_nets"] = new JsonArray(reanalyzedNets.Select(value => (JsonNode?)value).ToArray()),
                 ["reanalyze_geometry"] = new JsonArray(reanalyzeGeometry.Select(value => (JsonNode?)value.DeepClone()).ToArray()),
+                ["warnings"] = new JsonArray(PcbConnectionLines.Warnings(reanalyzeGeometry).Select(value => (JsonNode?)value).ToArray()),
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
             if (attribution is not null)
@@ -477,6 +478,7 @@ internal static class DesignPcbStateActions
                 native_polygon_repour_count = polygonRepourCount,
                 reanalyzed_nets = reanalyzedNets,
                 reanalyze_geometry = new JsonArray(reanalyzeGeometry.Select(value => (JsonNode?)value.DeepClone()).ToArray()),
+                warnings = PcbConnectionLines.Warnings(reanalyzeGeometry),
                 journal_path = journalPath,
                 backup_path = backup,
                 authority = "single serial PCBServer transaction, safe-save close/reopen, forced native re-export, empty second plan and exact unrelated-resource retention"

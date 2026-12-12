@@ -84,5 +84,24 @@ public static class AnalyzeNetGeometryCore
         return a.Kind == "track" && a.State.Length == 5 ? Math.Min(straight, Sum([2, 3, 0, 1, 4])) : straight;
     }
 
+    /// <summary>Warning code of a reply whose re-analysis left copper it could not put back (REANALYZE1B): vias that
+    /// AnalyzeNet removed are reported, never created again, and a track/arc whose re-creation failed is reported the
+    /// same way. Never ok-silent.</summary>
+    public const string UnrestoredWarning = "REANALYZE_COPPER_NOT_RESTORED";
+
+    /// <summary>Only tracks and arcs are created again; a via AnalyzeNet removed is reported (net + location).</summary>
+    public static bool Recreatable(Row row) => row.Kind is "track" or "arc";
+
+    /// <summary>A copper row AnalyzeNet removed and the guard did not put back: kind, net and layer (from the group) and
+    /// its location in board units (via: centre; track: start; arc: centre).</summary>
+    public sealed record Unrestored(string Kind, string Net, string Layer, double X, double Y);
+
+    public static Unrestored Describe(Row row)
+    {
+        var parts = row.Group.Split('|');
+        return new(row.Kind, parts.Length > 1 ? parts[1] : "", parts.Length > 2 ? string.Join("|", parts[2..]) : "",
+            row.State.Length > 0 ? row.State[0] : 0, row.State.Length > 1 ? row.State[1] : 0);
+    }
+
     private static string Key(Row row) => row.Group + "\u001f" + string.Join(",", row.State.Select(v => BitConverter.DoubleToInt64Bits(v).ToString(System.Globalization.CultureInfo.InvariantCulture)));
 }
