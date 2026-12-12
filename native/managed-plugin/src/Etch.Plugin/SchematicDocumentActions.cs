@@ -78,6 +78,7 @@ internal static class SchematicDocumentActions
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
             }
             catch (Exception rollbackError)
@@ -230,6 +231,7 @@ internal static class SchematicDocumentActions
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
             }
             catch (Exception rollbackError)

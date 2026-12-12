@@ -363,6 +363,7 @@ internal static class SchematicActions
                 var restored = HashFile(request.Path);
                 if (!restored.Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
             }
             catch (Exception rollbackError)

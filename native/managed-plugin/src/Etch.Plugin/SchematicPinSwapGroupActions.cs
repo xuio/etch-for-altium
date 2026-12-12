@@ -120,6 +120,7 @@ internal static class SchematicPinSwapGroupActions
                 File.Copy(backup, path, true);
                 if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Pin swap group apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
