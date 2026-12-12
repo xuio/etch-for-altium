@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from etch_for_altium import project_state
+from etch_for_altium import design_merkle, project_state
 from etch_for_altium.design_merkle import VERSION as MIRROR_VERSION, build_bundle, read_collections
 from etch_for_altium.design_plan import build_pcb_plan, converged_after_create
 from etch_for_altium.pcb_mirror import _mint, project
@@ -401,3 +401,37 @@ def test_pour_write1f_csharp_twin_writes_the_same_fingerprint_rows_as_python(cas
     assert csharp["resources"] == python["resources"]
     assert csharp == python
     assert (case == "no-bind") == (python["resources"] == [])
+
+
+# POURCONV2: a state row keyed before POURCONV1 hashed the raw read-back outline. A read-back value that is not on
+# the Decimal grid (63 nm snaps to 64 nm, e.g. a double-rounded half coordinate) gives a different grid fingerprint;
+# the row must still bind (legacy fingerprint) and be re-keyed in place by the next apply, never orphaned.
+@pytest.mark.parametrize("csharp", [False, True], ids=["python", "csharp"])
+def test_pourconv2_a_legacy_raw_fingerprint_row_still_binds_and_is_rekeyed(csharp: bool, tmp_path: Path):
+    observed_address, row_address = "pcb/polygon/0b5e1f0e2a7d9c4433aa", "pcb/polygon/legacy-row-address"
+    pour = _pour(observed_address, "AUTHP", _nm_box(63))
+    spec = pour["spec"]
+    legacy = design_merkle.qualified_hash({"net_address": spec.get("net_address"), "layer_id": spec.get("layer_id"),
+                                           "boundary": spec.get("boundary")})
+    assert legacy != project_state.polygon_fingerprint(pour)  # the grid fingerprint alone would orphan the row
+    state = project_state.empty_state()
+    state["resources"] = [{"address": row_address, "resource_type": "polygon", "ownership": "managed", "native_id": None,
+                           "name": "AUTHP", "last_applied_hash": "sha256:" + "0" * 64, "fingerprint": legacy}]
+    state = project_state.validate(state)
+    assert project_state.bind_polygons(_index(pour, _manager([observed_address])), {r["address"]: r for r in state["resources"]}) \
+        == {observed_address: row_address}
+    plan = {"operations": [{"address": observed_address, "action": "update"}]}
+    index = _index(pour, _manager([observed_address]))
+    if csharp:
+        bundle = _pour_bundle(tmp_path, "after", index)
+        state_path, plan_path, out = tmp_path / "state.json", tmp_path / "plan.json", tmp_path / "state-after.json"
+        state_path.write_text(project_state.canonical(state))
+        plan_path.write_text(json.dumps(plan))
+        StateTwin(tmp_path, True)._cli("project-state-after-apply", "--state", state_path, "--plan", plan_path,
+                                       "--observed-manifest", bundle / "manifest.json", "--observed-objects", bundle,
+                                       "--desired-manifest", bundle / "manifest.json", "--desired-objects", bundle,
+                                       "--before-manifest", bundle / "manifest.json", "--before-objects", bundle, "--output", out)
+        after = project_state.validate(json.loads(out.read_text()))
+    else:
+        after = project_state.after_apply(state, plan, index, desired=index, before=index)
+    assert [(r["address"], r["fingerprint"]) for r in after["resources"]] == [(row_address, project_state.polygon_fingerprint(pour))]

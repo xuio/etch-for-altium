@@ -165,6 +165,16 @@ public static class ProjectStateCore
         ["boundary"] = SnapNativeLengths(resource["spec"]?["boundary"]?.DeepClone(), false)
     });
 
+    /// <summary>The fingerprint before POURCONV1 (raw *_nm, no grid snap; twin of project_state._legacy_polygon_fingerprint).
+    /// A state row written then still binds through it (BindPolygons) when the read-back value does not snap to itself;
+    /// the next apply re-keys the row.</summary>
+    private static string LegacyPolygonFingerprint(JsonObject resource) => DesignMerkle.QualifiedHash(new JsonObject
+    {
+        ["net_address"] = resource["spec"]?["net_address"]?.DeepClone(),
+        ["layer_id"] = resource["spec"]?["layer_id"]?.DeepClone(),
+        ["boundary"] = resource["spec"]?["boundary"]?.DeepClone()
+    });
+
     /// <summary>Every integer under a *_nm key rounded to the nearest native coordinate and back (twin of
     /// project_state._snap_native_lengths); values beyond the coordinate range stay as they are.</summary>
     private static JsonNode? SnapNativeLengths(JsonNode? node, bool length)
@@ -197,8 +207,8 @@ public static class ProjectStateCore
         return order;
     }
 
-    /// <summary>Observed polygon address -&gt; state row address (H215/H220, POUR-WRITE1G): by fingerprint first (equal
-    /// fingerprints pair up in pour order with the rows in address order), then by address. A polygon held by one row
+    /// <summary>Observed polygon address -&gt; state row address (H215/H220, POUR-WRITE1G): by fingerprint first (a row's
+    /// legacy raw-outline fingerprint counts when the grid one finds none, POURCONV2; equal fingerprints pair up in pour order with the rows in address order), then by address. A polygon held by one row
     /// is never taken by another. Plan (Overlay), removal and AfterApply bind through this one step (Python twin
     /// project_state.bind_polygons); the pull stays a pure board read.</summary>
     public static Dictionary<string, string> BindPolygons(Dictionary<string, JsonObject> observed, IReadOnlyDictionary<string, JsonObject> rows)
@@ -213,6 +223,12 @@ public static class ProjectStateCore
         {
             var fingerprint = PolygonFingerprint(observed[address]);
             var match = free.FirstOrDefault(a => rows[a]["fingerprint"] is JsonValue value && value.TryGetValue<string>(out var text) && text == fingerprint);
+            if (match is null)
+            {
+                // a row keyed before POURCONV1 (raw outline); re-keyed by the next apply
+                var legacy = LegacyPolygonFingerprint(observed[address]);
+                match = free.FirstOrDefault(a => rows[a]["fingerprint"] is JsonValue value && value.TryGetValue<string>(out var text) && text == legacy);
+            }
             if (match is null) continue;
             bound[address] = match;
             free.Remove(match);

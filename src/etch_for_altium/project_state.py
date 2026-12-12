@@ -132,6 +132,13 @@ def polygon_fingerprint(resource: dict[str, Any]) -> str:
                            "boundary": _snap_native_lengths(spec.get("boundary"), False)})
 
 
+def _legacy_polygon_fingerprint(resource: dict[str, Any]) -> str:
+    """The fingerprint before POURCONV1 (raw *_nm, no grid snap). A state row written then still binds through it
+    (bind_polygons) when the plugin's read-back value does not snap to itself; the next apply re-keys the row."""
+    spec = resource.get("spec") or {}
+    return qualified_hash({"net_address": spec.get("net_address"), "layer_id": spec.get("layer_id"), "boundary": spec.get("boundary")})
+
+
 def _snap_native_lengths(node: Any, length: bool) -> Any:
     """Every integer under a *_nm key rounded to the nearest native coordinate and back (twin of
     ProjectStateCore.SnapNativeLengths); values beyond the coordinate range stay as they are."""
@@ -161,7 +168,8 @@ def _pour_order(index: dict[str, dict[str, Any]]) -> dict[str, int]:
 
 
 def bind_polygons(observed: dict[str, dict[str, Any]], rows: dict[str, dict[str, Any]]) -> dict[str, str]:
-    """Observed polygon address -> state row address (H215/H220, POUR-WRITE1G): by fingerprint first (equal
+    """Observed polygon address -> state row address (H215/H220, POUR-WRITE1G): by fingerprint first (a row's legacy
+    raw-outline fingerprint counts when the grid one finds none, POURCONV2; equal
     fingerprints pair up in pour order with the rows in address order), then by address. A polygon held by one row
     is never taken by another. The pull stays a pure board read; plan (overlay), ownership, removal and
     after_apply all bind through this one step (C# twin ProjectStateCore.BindPolygons)."""
@@ -173,6 +181,9 @@ def bind_polygons(observed: dict[str, dict[str, Any]], rows: dict[str, dict[str,
     for address in polygons:
         fingerprint = polygon_fingerprint(observed[address])
         match = next((a for a in free if rows[a].get("fingerprint") == fingerprint), None)
+        if match is None:  # a row keyed before POURCONV1 (raw outline); re-keyed by the next apply
+            legacy = _legacy_polygon_fingerprint(observed[address])
+            match = next((a for a in free if rows[a].get("fingerprint") == legacy), None)
         if match is not None:
             bound[address] = match
             free.remove(match)

@@ -88,6 +88,9 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Pour convergence (POURCONV1/2): a pour created from an off-grid outline (8000000 nm reads back 7999999 nm) now binds
+  its state row, so the re-plan no longer blocks on `/ownership observe -> managed`; pour fingerprints count *_nm on the
+  2.54 nm grid, and rows keyed by the old raw-outline fingerprint still bind and are re-keyed by the next apply.
 - `etch board apply` keeps Altium's default-named rules (catch-all `PlaneConnect`, `PolygonConnect`, ...) when the file
   declares other rules of their kind; a new top-level `remove_rules` list names a default rule to remove explicitly.
   A `remove_rules` name that is no longer on the board is a reported no-op (a second apply of the same file changes
