@@ -208,7 +208,8 @@ function Protect-EtchConfigAcl([string]$Root,[string]$RuntimeUser,[switch]$DryRu
 # A root that already exists and is owned by anyone else is refused: another user may have planted it. The admin root
 # must be owned by Administrators or SYSTEM, root and files (Assert-EtchTreeOwners). No link is followed anywhere
 # (Get-EtchTreeEntries, icacls /L). Children are reset to inherit (owner Administrators), except -Keep (the separately
-# protected Plugin config tree). The recursive part runs only while the root is not yet right, so re-runs are cheap.
+# protected Plugin config tree). The recursive part runs only while the root is not yet right, so re-runs are cheap;
+# a data root (M) that is already right is not enumerated at all (plan.tree_scan false).
 # Idempotent; -DryRun prints the plan.
 function Get-EtchTreeState([string]$Root,[string[]]$Allowed,[string]$UserSid,[string]$UserRights){
     $acl=Get-Acl -LiteralPath $Root
@@ -261,9 +262,14 @@ function Protect-EtchTree([string]$Root,[string]$RuntimeUser,[ValidateSet('M','R
         $plan.current=$state
     }
     $done=$null -ne $state -and $state.owner_ok -and $state.protected -and $state.user_ok -and $state.other_access.Count -eq 0
-    # Before any change, on EVERY run (also when the root is already right): no links anywhere below, and (RX) no file
-    # owned by anyone but SYSTEM or Administrators. A junction planted under an already-protected root is refused too.
-    if($plan.exists){Assert-EtchTreeOwners $Root (Get-EtchTreeEntries $Root) $userSid $UserRights $Keep $Writable}
+    # Before any change: no links anywhere below, and (RX) no file owned by anyone but SYSTEM or Administrators.
+    # RX (admin root, elevated rollback scripts, -Writable reset recursively below) is walked on EVERY run, so a junction
+    # planted under an already-protected admin root is refused too. M (the data root, C:\Etch) is walked only while its
+    # root is not yet right, i.e. only when recursive icacls follow: an already-right data root is never enumerated
+    # (nothing below it is touched afterwards; its runtime-data subtrees such as instances\ hold ~10^6 entries, and a
+    # walk of them made every install take 35 min). The runtime user may add links there at any time anyway.
+    $plan.tree_scan=[bool]($plan.exists -and ($UserRights -eq 'RX' -or -not $done))
+    if($plan.tree_scan){Assert-EtchTreeOwners $Root (Get-EtchTreeEntries $Root) $userSid $UserRights $Keep $Writable}
     $commands=@()
     if(-not $done){
         $stale=@(if($plan.exists){(Get-Acl -LiteralPath $Root).Access|Where-Object{-not $_.IsInherited}|ForEach-Object{Get-AceSid $_}|Where-Object{$allowed -notcontains $_}|Select-Object -Unique})
@@ -288,8 +294,9 @@ function Protect-EtchTree([string]$Root,[string]$RuntimeUser,[ValidateSet('M','R
     }
     foreach($arguments in @($commands|Select-Object -First $rootCommandCount)){& $run $arguments}
     if(-not $done -and $plan.exists){
-        # The root is locked now: check the tree again, then re-own and reset each child (never through a link).
-        Assert-EtchTreeOwners $Root (Get-EtchTreeEntries $Root) $userSid $UserRights $Keep $Writable
+        # The root is locked now: check the tree again (RX owners; for M the per-child walks below refuse links), then
+        # re-own and reset each child (never through a link).
+        if($UserRights -eq 'RX'){Assert-EtchTreeOwners $Root (Get-EtchTreeEntries $Root) $userSid $UserRights $Keep $Writable}
         # Each child subtree is walked again right before EACH icacls (a link planted after the walk above is refused).
         foreach($child in @(Get-ChildItem -LiteralPath $Root -Force -ErrorAction Stop|Where-Object{$Keep -notcontains $_.Name -and $Writable -notcontains $_.Name})){
             $null=Get-EtchTreeEntries $child.FullName;& $run @($child.FullName,'/setowner','*S-1-5-32-544','/T','/L','/Q')
