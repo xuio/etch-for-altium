@@ -137,7 +137,7 @@ def test_auth1fix3_n5_unnamed_sibling_keeps_the_remove_rules_advice():
     """AUTH1FIX3 N5: Width and MyWidth, neither named: Width is kept, and naming it under remove_rules would work
     (MyWidth would be kept instead), so the warning gives that advice, not "cannot remove it"."""
     current = {**CURRENT, "rules": [_rule("Width", "width"), _rule("MyWidth", "width")]}
-    changes = etch_board.plan(current, {"schema": etch_board.SCHEMA, "rules": []})
+    changes = _plan(current, {"schema": etch_board.SCHEMA, "rules": []})   # AUTH2: both recorded as etch-created
     assert changes["rules"]["remove"] == ["MyWidth"]
     [warning] = [line for line in changes["warnings"] if line.startswith("BOARD_RULE_KEPT_NATIVE")]
     assert "name one under remove_rules" in warning and warning.endswith(": Width")
