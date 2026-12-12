@@ -6876,8 +6876,8 @@ restores and `etch rollback-copper` (checkpoints). Only a verified rollback remo
 Cleanup is explicit only:
 
 ```
-etch clean --backups <host design file or folder> [--keep N] [--protect FILE ...]        # list
-etch clean --backups <host design file or folder> [--keep N] [--protect FILE ...] --yes  # delete
+etch clean --backups <path> [--keep N] [--protect FILE ...]        # list
+etch clean --backups <path> [--keep N] [--protect FILE ...] --yes  # delete
 ```
 
 (host action `work.backups.run` with `path`, `keep` (default 1, minimum 1), `delete` (default false), `protect`;

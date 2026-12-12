@@ -62,7 +62,7 @@ Examples (one each):
 ```
 etch plan-copper --desired D.json --actual A.json --prior-state L.json --output P.json \
   --resolve 'pcb.copper.net["GND"]=adopt'           # keep the board's GND copper, take it over as desired
-etch apply-copper <board> --plan P.json --plan-hash <plan_hash from P.json> --desired D.json --state L.json
+etch apply-copper <board> --plan P.json --plan-hash <hash> --desired D.json --state L.json
                                                     # --plan-hash: the "plan_hash" field of P.json, unchanged
 etch apply-copper <board> --plan P.json --plan-hash <plan_hash> --desired D.json --state L.json
                                                     # --desired: the same D.json the plan was made from
