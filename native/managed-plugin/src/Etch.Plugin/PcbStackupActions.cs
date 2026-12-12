@@ -29,6 +29,7 @@ internal static class PcbStackupActions
             throw new ApiException(400, "LAYERS_REQUIRED", "layers must be a non-empty array matching the existing native topology.");
         var specs = requested.EnumerateArray().ToArray();
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT1: a rollback reopens/re-shows an operator-open board
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
@@ -93,6 +94,7 @@ internal static class PcbStackupActions
                 File.Copy(backup, path, true);
                 if (Hash(path) != beforeHash)
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Stackup apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); }
             throw new ApiException(422, "PCB_STACKUP_APPLY_ROLLED_BACK", "Stackup apply failed; original restored.", new
