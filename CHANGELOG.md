@@ -132,6 +132,13 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- SCH rollbacks of a SchDoc that was closed before the job: Altium kept the rolled-back sheet modified in memory while
+  its project stayed open, so the next open found it modified and `workspace.close_project` refused. After the restore
+  the rollback now closes and reopens the project that holds the sheet (the documents that were open are opened again;
+  nothing is saved), then reopens the sheet once to prove it clean. If the project file or another open document has
+  unsaved changes, nothing is closed, `rollback_verified` is false and `rollback_diag.held_release` names those
+  documents (save them, then `workspace.close_project` releases the sheet). `rollback_diag.held_release` reports the
+  outcome of every SCH rollback.
 - `etch sheets plan` prints the server change count as object operations + book-level items (new or changed page entries,
   project, apply order, harness definitions, expected netlist) and the plan hash; a plan with only book-level changes no
   longer prints "0 change(s)". `etch sheets apply --expected-plan-hash <hash>` applies only the reviewed plan (a book,
