@@ -59,6 +59,7 @@ public static class DesignPlanCore
         var blockers = new JsonArray();
         var warnings = new JsonArray();
         var approvals = new JsonArray();
+        var desiredNets = desired.Keys.Where(key => key.StartsWith("pcb/net/", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         foreach (var (address, after) in desired.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             if (after["ownership"]?.GetValue<string>() != "managed")
@@ -111,6 +112,8 @@ public static class DesignPlanCore
                 (code, unwritable) = ("LAYER_IN_USE", inUse);
             if (unwritable is null && RemovedPlane(before, after) is string plane)
                 (code, unwritable) = ("LAYER_REMOVE_PLANE_UNSUPPORTED", plane);
+            if (unwritable is null && resourceType == RouteWriterCore.ResourceType && RouteWriterCore.Unwritable(address, before, after, desiredNets) is { } refused)
+                (code, unwritable) = refused;
             if (!promoted || !approved || unwritable is not null)
             {
                 var blocker = operation.DeepClone().AsObject();

@@ -60,6 +60,7 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
     blockers: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     approvals: list[dict[str, Any]] = []
+    desired_nets = {address for address in desired if address.startswith("pcb/net/")}
     for address in sorted(desired):
         after = desired[address]
         if after.get("ownership") != "managed":
@@ -111,6 +112,9 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
             code, unwritable = "LAYER_IN_USE", in_use
         if unwritable is None and (plane := _removed_plane(before, after)) is not None:
             code, unwritable = "LAYER_REMOVE_PLANE_UNSUPPORTED", plane
+        if unwritable is None and resource_type == route_writer.RESOURCE_TYPE \
+                and (refused := route_writer.unwritable(address, before, after, desired_nets)) is not None:
+            code, unwritable = refused
         if not promoted or not approved or unwritable is not None:
             blocker = deepcopy(operation)
             blocker["action"] = "blocked"

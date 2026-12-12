@@ -262,6 +262,15 @@ internal static class DesignPcbStateActions
                 {
                     address = operation["address"]?.GetValue<string>(), action = operation["action"]?.GetValue<string>()
                 });
+        // ROUTEW1G: refuse a member the writer cannot write before any mutation (the plan blocks the same members).
+        foreach (var operation in routeOperations)
+        {
+            var routeAddress = operation["address"]!.GetValue<string>();
+            var routeDelta = operation["route_delta"]!.AsObject();
+            foreach (var member in (routeDelta["remove_members"] as JsonArray ?? []).Concat(routeDelta["add_members"] as JsonArray ?? []))
+                if (RouteWriterCore.MemberProblem(member, RouteWriterCore.NetOf(routeAddress)) is string problem)
+                    throw new ApiException(422, "ROUTE_MEMBER_INVALID", problem, new { address = routeAddress });
+        }
         ValidateComponents(componentResources, observedIndex);
         ValidatePolygons(polygonResources, desiredIndex);
         if (polygonManagerAffected)
@@ -1800,29 +1809,34 @@ internal static class DesignPcbStateActions
         const long grid = 10;
         var objects = PcbTopologyActions.Objects(board);
         var nets = PcbCopperApplyActions.NetsOf(objects);
-        string NetOf(JsonElement member, string address)
+        string NetOf(string netAddress, string address)
         {
-            var netAddress = member.TryGetProperty("net_address", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
             if (!desired.TryGetValue(netAddress, out var net))
                 throw new ApiException(422, "ROUTE_MEMBER_NET_UNKNOWN", "A route member names no net resource of the desired bundle.", new { address, net_address = netAddress });
             return NativeMemberName(net, "net");
         }
+        JsonElement[] Kept(string address, JsonElement delta) => KeptMembers(desired[address], delta);
         var removed = new HashSet<PCB.IPCB_Primitive>();
         foreach (var operation in operations)
         {
             var address = operation["address"]!.GetValue<string>();
             var delta = JsonSerializer.SerializeToElement(operation["route_delta"], JsonOptions.Default);
-            foreach (var member in delta.GetProperty("remove_members").EnumerateArray())
+            // Every member is on the route's own net (validated before any mutation).
+            var net = NetOf(RouteWriterCore.NetOf(address), address);
+            var removeMembers = delta.GetProperty("remove_members").EnumerateArray().ToArray();
+            if (removeMembers.Length > 0)
             {
-                var net = NetOf(member, address);
-                var covered = PcbCopperApplyActions.Board(board, objects, net)
-                    .Where(row => !removed.Contains(row.Primitive) && PcbCopperApplyActions.Covers(member, row.Record, grid)).Select(row => row.Primitive).ToArray();
-                if (covered.Length == 0)
-                    throw new ApiException(409, "ROUTE_MEMBER_NOT_FOUND", "A removed route member matches no native primitive: the board is not what the plan saw.", new
-                    {
-                        address, net, member = JsonNode.Parse(member.GetRawText())
-                    });
-                foreach (var primitive in covered)
+                // ROUTEW1G: one Board() read per route; one native per member, exact match first, never a kept member's copper.
+                var rows = PcbCopperApplyActions.Board(board, objects, net).Where(row => !removed.Contains(row.Primitive)).ToArray();
+                var matches = RouteRemovalMatch.Match(removeMembers, Kept(address, delta), rows.Select(row => row.Record).ToArray(),
+                    (member, native) => PcbCopperApplyActions.Covers(member, native, grid), grid);
+                for (var index = 0; index < removeMembers.Length; index++)
+                    if (matches[index].Count == 0)
+                        throw new ApiException(409, "ROUTE_MEMBER_NOT_FOUND", "A removed route member matches no native primitive: the board is not what the plan saw.", new
+                        {
+                            address, net, member = JsonNode.Parse(removeMembers[index].GetRawText())
+                        });
+                foreach (var primitive in matches.SelectMany(match => match).Select(index => rows[index].Primitive))
                 {
                     removed.Add(primitive);
                     board.RemovePCBObject(primitive);
@@ -1835,7 +1849,7 @@ internal static class DesignPcbStateActions
                 if (family is not ("track" or "arc" or "via"))
                     throw new ApiException(400, "ROUTE_SEGMENT_KIND_INVALID", family, new { address });
                 var created = RoomActions.CreateGeometry(server, board, family, Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
-                    PcbCopperApplyActions.Props(member, NetOf(member, address)), nets);
+                    PcbCopperApplyActions.Props(member, net), nets);
                 board.AddPCBObject(created);
                 if (family == "via")
                     RoomActions.ReassertViaTenting((PCB.IPCB_Via)created, member.TryGetProperty("tent_top", out var top) && top.ValueKind == JsonValueKind.True,
@@ -1843,6 +1857,23 @@ internal static class DesignPcbStateActions
                 fault();
             }
         }
+    }
+
+    /// <summary>The desired route's members that stay (its segments minus the added members), as canonical members.</summary>
+    private static JsonElement[] KeptMembers(JsonObject route, JsonElement delta)
+    {
+        var added = delta.GetProperty("add_members").EnumerateArray().Select(member => RouteWriterCore.SegmentKey(JsonNode.Parse(member.GetRawText())!.AsObject()))
+            .GroupBy(key => key, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        var kept = new List<JsonElement>();
+        foreach (var segment in (route["segments"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            var key = RouteWriterCore.SegmentKey(segment);
+            if (added.TryGetValue(key, out var count) && count > 0)
+                added[key] = count - 1;
+            else
+                kept.Add(JsonDocument.Parse(key).RootElement.Clone());
+        }
+        return kept.ToArray();
     }
 
     private static void Fault(ref int setters, string? faultAfter)

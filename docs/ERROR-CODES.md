@@ -260,7 +260,10 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ROUTE_LOCK_INVALID` | no | none: the route lock file is unreadable or not etch.routes.lock v1; delete it or relock |
 | `ROUTE_LOCK_MODE` | no | none: frozen and relock exclude each other and need a lock= path |
 | `ROUTE_LOCK_STALE` | no | none: frozen route lock: the named legs changed area or spec; compile without frozen to re-solve them |
+| `ROUTE_MEMBER_INVALID` | no | none: a route member is not writable (kind, per-kind fields, integer *_nm, [x, y] points, boolean tenting, the route's own net); fix the member in the route file |
+| `ROUTE_MEMBER_NET_UNKNOWN` | no | none: the route's net is no pcb/net/* resource of the desired bundle; pull again or fix the route address |
 | `ROUTE_MODE` | no | none: the resolver mode is walkaround (default) or shove; fix the mode= / modes= value |
+| `ROUTE_OPERATION_UNSUPPORTED` | no | none: a route applies only as an update of observed copper; pull first, then change the observed route |
 | `ROUTE_SHOVE_LIMIT` | no | none: shove_limits takes max_routes (int >= 0), max_displacement (a length) and max_depth (int 1..8); fix the value |
 | `ROUTE_SHOVE_PAIR` | no | none: pairs takes DiffPair objects or 2-tuples of two different net names, each net in one pair; fix the pairs= value |
 | `ROUTE_SOLVE_BLOCKED` | no | none: an auto() anchor or waypoint sits inside an obstacle plus clearance; move it |

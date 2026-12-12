@@ -23,6 +23,15 @@ ROUTE_SCHEMA = "org.etch.pcb-route-geometry"
 RESOURCE_TYPE = "route"
 PROVIDER_FIELDS = ("id", "altium")
 KINDS = ("track", "arc", "via")
+# Member fields the native writer reads (PcbCopperApplyActions.Covers/Props): schema pcb-route-geometry-2.0.0 plus the
+# copper writer's optional via tenting. Every length carries its unit suffix; a key outside this set is refused, so a
+# declared-unchanged route is a no-op and nothing unit-less reaches apply (ROUTEW1G).
+MEMBER_FIELDS = {"track": ("start_nm", "end_nm", "width_nm"),
+                 "arc": ("center_nm", "radius_nm", "start_angle_udeg", "end_angle_udeg", "width_nm"),
+                 "via": ("at_nm", "diameter_nm", "hole_diameter_nm", "start_layer", "stop_layer")}
+COMMON_FIELDS = ("kind", "layer", "net_address")
+OPTIONAL_FIELDS = ("id", "altium", "profile_address", "union_id", "tent_top", "tent_bottom")
+POINT_FIELDS = ("start_nm", "end_nm", "center_nm", "at_nm")
 
 
 class RouteWriteError(ValueError):
@@ -44,6 +53,67 @@ def segment_key(segment: dict[str, Any]) -> str:
     if segment.get("kind") not in KINDS:
         raise RouteWriteError("ROUTE_SEGMENT_KIND_INVALID", f"segment kind must be one of {KINDS}: {segment.get('kind')!r}")
     return json.dumps({k: v for k, v in segment.items() if k not in PROVIDER_FIELDS}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def net_of(address: str) -> str:
+    """The pcb/net/* address a pcb/route/* address carries copper for."""
+    return "pcb/net/" + address.removeprefix("pcb/route/")
+
+
+def member_problem(segment: Any, net_address: str) -> str | None:
+    """Why the native writer would refuse this member (None when it can write it): an object of a known kind with
+    exactly the per-kind fields, integer *_nm/*_udeg values, [x, y] points, boolean tenting, on ``net_address``."""
+    if not isinstance(segment, dict):
+        return "a member must be an object"
+    kind = segment.get("kind")
+    if kind not in KINDS:
+        return f"member kind must be one of {KINDS}: {kind!r}"
+    required = COMMON_FIELDS + MEMBER_FIELDS[kind]
+    if missing := [k for k in required if k not in segment]:
+        return f"{kind} member lacks {', '.join(missing)}"
+    if unknown := sorted(k for k in segment if k not in required and k not in OPTIONAL_FIELDS):
+        return f"{kind} member has unknown fields {', '.join(unknown)} (lengths need the _nm suffix)"
+    for key, value in segment.items():
+        if key in POINT_FIELDS:
+            ok = isinstance(value, list) and len(value) == 2 and all(type(v) is int for v in value)
+        elif key.endswith(("_nm", "_udeg")):
+            ok = type(value) is int
+        elif key in ("tent_top", "tent_bottom"):
+            ok = type(value) is bool
+        elif key in ("layer", "net_address", "start_layer", "stop_layer", "id"):
+            ok = isinstance(value, str)
+        elif key in ("profile_address", "union_id"):
+            ok = value is None or isinstance(value, str)
+        else:
+            ok = True
+        if not ok:
+            return f"{kind} member field {key} has an invalid value {value!r}"
+    if segment["net_address"] != net_address:
+        return f"member net_address {segment['net_address']!r} is not the route's net {net_address!r}"
+    return None
+
+
+def unwritable(address: str, before: dict[str, Any] | None, after: dict[str, Any],
+               nets: set[str] | frozenset[str] = frozenset()) -> tuple[str, str] | None:
+    """(code, reason) of a route operation the native writer would refuse, so the plan blocks it (ruling ROUTEW1G:
+    plan clean => apply can succeed). ``nets`` are the pcb/net/* addresses of the desired bundle; when it carries
+    none the net check is skipped (apply still refuses, ruling ROUTEW1H). Twin of RouteWriterCore.Unwritable."""
+    if before is None:
+        return "ROUTE_OPERATION_UNSUPPORTED", (f"{address}: a route create is not written (a route applies only as an "
+                                               "update of observed copper with its member delta)")
+    net = net_of(address)
+    delta = route_delta(before, after)
+    for member in delta["remove_members"] + delta["add_members"]:
+        if (problem := member_problem(member, net)) is not None:
+            return "ROUTE_MEMBER_INVALID", f"{address}: {problem}"
+    if nets and net not in nets:
+        return "ROUTE_MEMBER_NET_UNKNOWN", f"{address}: the route's net {net!r} is no net resource of the desired bundle"
+    return None
+
+
+def _foreign_nets(route: dict[str, Any], nets: set[str]) -> list[str]:
+    return sorted({s["net_address"] for s in route.get("segments") or []
+                   if isinstance(s, dict) and isinstance(s.get("net_address"), str) and s["net_address"] not in nets})
 
 
 def route_delta(before: dict[str, Any] | None, after: dict[str, Any] | None) -> dict[str, Any]:
@@ -86,8 +156,7 @@ def dependent_copper(before_routes: Iterable[dict[str, Any]], after_routes: Iter
         target = now if now is not None else {**deepcopy(was), "segments": []}
         if not changes(was, target):
             continue
-        net = "pcb/net/" + address.removeprefix("pcb/route/")
-        if net not in nets:
+        if net_of(address) not in nets or _foreign_nets(target, nets):
             unrelated.append(address)
             continue
         row = deepcopy(target)
@@ -105,9 +174,11 @@ def declared_copper(observed_routes: Iterable[dict[str, Any]], declared_routes: 
 
     Only declared addresses are considered: undeclared copper is left as observed (a place without declared copper
     keeps today's behaviour, any re-cut is reported by churn). A declared row is ``{address: pcb/route/<net>,
-    segments: [...]}``; it replaces the observed segments of that route (a net without observed copper gets a new
-    route). A declared route that equals the observed one is not carried. A changed route on a net no moved pad
-    touches raises ROUTE_CHANGE_UNRELATED; a malformed row raises ROUTE_DECLARED_INVALID."""
+    segments: [...]}``; it replaces the observed segments of that route. A net without observed copper is carried as a
+    route create, which the plan blocks (ROUTE_OPERATION_UNSUPPORTED; the writer updates observed copper only). A
+    declared route that equals the observed one is not carried. A changed route on a net no moved pad touches, or with
+    a member on such a net, raises ROUTE_CHANGE_UNRELATED; a malformed row or member (member_problem: missing fields,
+    unit-less lengths, another net) raises ROUTE_DECLARED_INVALID."""
     nets = set(moved_nets)
     observed = _by_address(observed_routes)
     carried, unrelated, seen = [], [], set()
@@ -127,9 +198,12 @@ def declared_copper(observed_routes: Iterable[dict[str, Any]], declared_routes: 
         target = {**deepcopy(was or {"schema": ROUTE_SCHEMA, "address": address}), "segments": deepcopy(segments)}
         if not changes(was, target):
             continue
-        if "pcb/net/" + address.removeprefix("pcb/route/") not in nets:
+        if net_of(address) not in nets or _foreign_nets(target, nets):
             unrelated.append(address)
             continue
+        for segment in segments:
+            if (problem := member_problem(segment, net_of(address))) is not None:
+                raise RouteWriteError("ROUTE_DECLARED_INVALID", f"{address}: {problem}")
         target["ownership"] = "managed"
         carried.append(target)
     if unrelated:

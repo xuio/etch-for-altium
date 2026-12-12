@@ -10,7 +10,7 @@ import pytest
 from etch_for_altium import route_writer
 from etch_for_altium.design_merkle import build_bundle
 from etch_for_altium.design_plan import approval_request, build_pcb_plan
-from etch_for_altium.pcb_mirror import project
+from etch_for_altium.pcb_mirror import _resource, project
 from test_stackup_layer_in_use import MIGRATION, _snapshot
 
 ROUTE = "pcb/route/n-gnd"
@@ -27,9 +27,16 @@ def route(net: str, *segments: dict, ownership: str = "observe") -> dict:
             "derived_tuning": None}
 
 
-def plan(tmp_path: Path, observed_routes: list[dict], desired_routes: list[dict]) -> dict:
+def net(name: str) -> dict:
+    return _resource("pcb/net/" + name, "net", {"net_name": name, "aliases": [], "endpoint_addresses": [],
+                     "predecessor_addresses": [], "successor_addresses": []}, "IPCB_Net", {})
+
+
+def plan(tmp_path: Path, observed_routes: list[dict], desired_routes: list[dict], nets: tuple[str, ...] = ()) -> dict:
     source = project(_snapshot(None))["bundle_input"]
     source["collections"]["routes"] = observed_routes
+    if nets:
+        source["collections"]["nets"] = [net(name) for name in nets]
     build_bundle(source, tmp_path / "observed")
     build_bundle(route_writer.carry(source, desired_routes), tmp_path / "desired")
     request = approval_request(build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION))
@@ -109,6 +116,10 @@ def test_the_csharp_planner_gives_the_same_route_operation_and_member_order(tmp_
     assert len(op["route_delta"]["add_members"]) == 4 and len(op["route_delta"]["remove_members"]) == 2
     assert pick(csharp) == pick(python)
     assert json.dumps(pick(csharp)) == json.dumps(pick(python))  # member order, not only set equality
+    # ROUTEW1G: both twins block the member apply would refuse (the via has no unit-suffixed sizes) with one code.
+    codes = lambda plan: [(b["address"], b.get("code")) for b in plan["blockers"]]
+    assert codes(csharp) == codes(python)
+    assert ("pcb/route/+3V3", "ROUTE_MEMBER_INVALID") in codes(python)
 
 
 # ROUTEW1D (ruling Flag 3): board place takes the dependent copper from the placement file (declared), not a pull.
@@ -152,3 +163,115 @@ def test_carry_accepts_board_place_flat_collections(tmp_path: Path):
     request = approval_request(build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION))
     result = build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION, request["approvals"])
     assert [op["address"] for op in result["operations"]] == [ROUTE] and result["blockers"] == []
+
+
+# ROUTEW1G (review routew1 MEDIUM-1/2/4; ruling: anything apply would refuse is a plan blocker).
+def _blocker_codes(result: dict) -> list:
+    return [b.get("code") for b in result["blockers"] if b["address"].startswith("pcb/route/")]
+
+
+@pytest.mark.parametrize("member_net, moved, code", [
+    ("n-vcc", {"pcb/net/n-gnd"}, "ROUTE_CHANGE_UNRELATED"),  # a member on a net no moved pad touches
+    ("n-vcc", {"pcb/net/n-gnd", "pcb/net/n-vcc"}, "ROUTE_DECLARED_INVALID"),  # moved, but not the route's own net
+])
+def test_declared_copper_checks_each_members_own_net(member_net, moved, code):
+    observed = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0]))]
+    declared = [{"address": ROUTE, "segments": [seg("s1", [0, 0], [1_000_000, 0]), seg("s2", [0, 9], [5, 9], member_net)]}]
+    with pytest.raises(route_writer.RouteWriteError) as refused:
+        route_writer.declared_copper(observed, declared, moved)
+    assert refused.value.code == code
+
+
+def test_dependent_copper_checks_each_members_own_net():
+    before = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0]))]
+    after = [route("n-gnd", seg("s1", [0, 0], [1_200_000, 0]), seg("s2", [0, 9], [5, 9], "n-vcc"))]
+    with pytest.raises(route_writer.RouteWriteError) as refused:
+        route_writer.dependent_copper(before, after, {"pcb/net/n-gnd"})
+    assert refused.value.code == "ROUTE_CHANGE_UNRELATED"
+
+
+def _unitless(segment: dict) -> dict:
+    row = {k: v for k, v in segment.items() if not k.endswith("_nm")}
+    return {**row, "start": segment["start_nm"], "end": segment["end_nm"], "width": segment["width_nm"]}
+
+
+@pytest.mark.parametrize("bad", [
+    lambda s: {k: v for k, v in s.items() if k != "net_address"},
+    _unitless,
+    lambda s: {**s, "width_nm": 250000.5},
+    lambda s: {k: v for k, v in s.items() if k != "width_nm"},
+])
+def test_declared_copper_refuses_members_apply_cannot_write(bad):
+    observed = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0]))]
+    declared = [{"address": ROUTE, "segments": [bad(seg("s1", [0, 0], [1_000_000, 0]))]}]
+    with pytest.raises(route_writer.RouteWriteError) as refused:
+        route_writer.declared_copper(observed, declared, {"pcb/net/n-gnd"})
+    assert refused.value.code == "ROUTE_DECLARED_INVALID"
+
+
+@pytest.mark.parametrize("bad, code", [
+    (lambda s: {k: v for k, v in s.items() if k != "net_address"}, "ROUTE_MEMBER_INVALID"),
+    (lambda s: {**s, "net_address": "pcb/net/n-vcc"}, "ROUTE_MEMBER_INVALID"),
+    (lambda s: {**s, "tent_top": "yes"}, "ROUTE_MEMBER_INVALID"),
+])
+def test_a_route_member_apply_would_refuse_is_a_plan_blocker(tmp_path: Path, bad, code):
+    observed = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0]))]
+    desired = [route("n-gnd", bad(seg("s1", [0, 0], [1_200_000, 0])), ownership="managed")]
+    assert _blocker_codes(plan(tmp_path, observed, desired)) == [code]
+
+
+def test_a_route_create_is_a_plan_blocker(tmp_path: Path):
+    desired = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0]), ownership="managed")]
+    result = plan(tmp_path, [], desired)
+    assert _blocker_codes(result) == ["ROUTE_OPERATION_UNSUPPORTED"]
+
+
+def test_a_valid_route_update_has_no_blocker(tmp_path: Path):
+    observed = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0]))]
+    desired = [route("n-gnd", seg("s1", [0, 0], [1_200_000, 0]), ownership="managed")]
+    assert _blocker_codes(plan(tmp_path, observed, desired)) == []
+
+
+# ROUTEW1H (ruling main 01:21): the route's net must be a pcb/net/* resource of the desired bundle (apply resolves it
+# for every route op, ROUTE_MEMBER_NET_UNKNOWN); a bundle with no pcb/net/* resources skips the check.
+@pytest.mark.parametrize("nets, codes", [
+    (("n-gnd",), []),
+    (("n-gnd", "n-vcc"), []),
+    (("n-vcc",), ["ROUTE_MEMBER_NET_UNKNOWN"]),
+    ((), []),
+])
+def test_a_route_whose_net_is_not_in_the_desired_bundle_is_a_plan_blocker(tmp_path: Path, nets, codes):
+    observed = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0]))]
+    desired = [route("n-gnd", seg("s1", [0, 0], [1_200_000, 0]), ownership="managed")]
+    assert _blocker_codes(plan(tmp_path, observed, desired, nets)) == codes
+
+
+def test_the_csharp_planner_blocks_an_unknown_route_net_with_the_same_code(tmp_path: Path):
+    import json
+    import subprocess
+    from test_stackup_layer_in_use import ROOT
+    cli = ROOT / "native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll"
+    if not cli.exists():
+        pytest.skip("ProviderDataCli not built")
+    observed = [route("n-gnd", seg("s1", [0, 0], [1_000_000, 0]))]
+    desired = [route("n-gnd", seg("s1", [0, 0], [1_200_000, 0]), ownership="managed")]
+    for case, nets in (("unknown", ("n-vcc",)), ("known", ("n-gnd",)), ("none", ())):
+        root = tmp_path / case
+        source = project(_snapshot(None))["bundle_input"]
+        source["collections"]["routes"] = observed
+        if nets:
+            source["collections"]["nets"] = [net(name) for name in nets]
+        build_bundle(source, root / "observed")
+        build_bundle(route_writer.carry(source, desired), root / "desired")
+        python = build_pcb_plan(root / "desired", root / "observed", MIGRATION)
+        result = subprocess.run(["dotnet", str(cli), "plan-design-pcb",
+                                 "--desired-manifest", str(root / "desired/manifest.json"), "--desired-objects", str(root / "desired"),
+                                 "--observed-manifest", str(root / "observed/manifest.json"), "--observed-objects", str(root / "observed"),
+                                 "--migration-fingerprint", MIGRATION, "--output", str(root / "cs-plan.json")],
+                                capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        csharp = json.loads((root / "cs-plan.json").read_text())
+        codes = lambda plan: [(b["address"], b.get("code")) for b in plan["blockers"] if b["address"].startswith("pcb/route/")]
+        assert codes(csharp) == codes(python), case
+        assert [code for _, code in codes(python) if code and code.startswith("ROUTE_")] == \
+            (["ROUTE_MEMBER_NET_UNKNOWN"] if case == "unknown" else []), case

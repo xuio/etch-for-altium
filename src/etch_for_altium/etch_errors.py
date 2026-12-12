@@ -59,6 +59,12 @@ CODES: dict[str, Entry] = {
     "ROUTE_LOCK_MODE": (False, None, "frozen and relock exclude each other and need a lock= path"),
     "ROUTE_MODE": (False, None, "the resolver mode is walkaround (default) or shove; fix the mode= / modes= value"),
     "ROUTE_CHANGE_UNRELATED": (False, None, "a declared or carried route changed on a net no moved pad touches; move it in its own change set"),
+    "ROUTE_MEMBER_INVALID": (False, None, "a route member is not writable (kind, per-kind fields, integer *_nm, [x, y] "
+                             "points, boolean tenting, the route's own net); fix the member in the route file"),
+    "ROUTE_MEMBER_NET_UNKNOWN": (False, None, "the route's net is no pcb/net/* resource of the desired bundle; pull "
+                                 "again or fix the route address"),
+    "ROUTE_OPERATION_UNSUPPORTED": (False, None, "a route applies only as an update of observed copper; pull first, "
+                                    "then change the observed route"),
     "ROUTE_SHOVE_LIMIT": (False, None, "shove_limits takes max_routes (int >= 0), max_displacement (a length) and "
                           "max_depth (int 1..8); fix the value"),
     # route DSL verify pass (ROUTE-VERIFY1): reply["refused"] rows, not raised
