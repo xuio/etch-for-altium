@@ -170,6 +170,7 @@ internal static class OutJobOutputsActions
             var unchanged = Readback(client, project, path, wanted);
             return Result("unchanged", project, path, plan, warnings, new { outjob_sha256 = outjobBefore, project_sha256 = projectBefore, outputs = unchanged });
         }
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path, "OUTPUTJOB");   // CLOSEAUDIT3: a rollback reopens/re-shows an operator-open OutJob
         var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
         var projectBackup = projectPath + "." + stamp + ".bak";
         { File.Copy(projectPath, projectBackup, false); Etch.ProviderData.RestartRollbackCore.Track(projectPath, projectBackup); }
@@ -281,6 +282,7 @@ internal static class OutJobOutputsActions
                 if (outjobBackup is not null) File.Copy(outjobBackup, path, true);
                 else if (File.Exists(path)) File.Delete(path);
                 _ = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+                priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob outputs apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, projectBackup, outjobBackup }); }
             throw new ApiException(422, "OUTJOB_OUTPUTS_APPLY_ROLLED_BACK", "OutJob outputs apply failed; the project and OutJob were restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details });

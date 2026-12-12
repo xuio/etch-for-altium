@@ -101,7 +101,6 @@ def bare_rollback_closes() -> dict[str, int]:
 
 PINNED_BARE_ROLLBACK_CLOSES = {
     'ActiveBomActions.Apply': 1,
-    'BomActions.Apply': 1,
     'ChangeSetActions.Apply': 1,
     'DbLibCreateActions.Create': 1,
     'DraftsmanDrawingActions.Apply': 1,
@@ -113,9 +112,7 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'MultiBoardAssemblyActions.InitializeCore': 1,
     'MultiBoardProjectActions.ImportChildren': 1,
     'MultiBoardSystemActions.SystemApply': 1,
-    'OutJobActions.Apply': 1,
     'OutJobActions.CreateActiveBom': 1,
-    'OutJobOutputsActions.Apply': 1,
     'PadViaLibraryActions.PvLibExport': 1,
     'PanelActions.Apply': 1,
     'PcbBoardConstraintMigration.Restore': 1,
@@ -257,6 +254,9 @@ FIXED3_SETTLE = [  # CLOSEAUDIT3: (file, method, text the capture precedes, last
     ("ChannelActions.cs", "internal static object Apply(", "foreach (var path in documents)", "DM_CloseProject(projectPath)", "catch (Exception rollback)"),
     ("ReusableBlockHierarchy.cs", "private static object SheetFromSymbolCore(", "ReadPorts(sheets, childPath", "File.Copy(projectBackup, projectPath, true)", "catch (Exception rollbackError)"),
     ("ReusableBlockHierarchy.cs", "private static object SyncCore(", "var read = ReadSync(client", "File.Copy(parentBackup, path, true)", "catch (Exception rollbackError)"),
+    ("BomActions.cs", "internal static object Apply(", "\n        try\n", "File.Copy(backups[path], path, true)", "BOM_APPLY_ROLLED_BACK"),
+    ("OutJobActions.cs", "internal static object Apply(", "IClientHelper.OpenDocument(client, \"OUTPUTJOB\"", "File.Copy(backup, path, true)", "catch (Exception rollback)"),
+    ("OutJobOutputsActions.cs", "internal static object Apply(", "\n        try\n", "_ = WorkspaceActions.ResolveProject(", "catch (Exception rollback)"),
 ]
 
 
