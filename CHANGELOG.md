@@ -154,6 +154,12 @@ which always share one version number.
   place checks unsaved changes before it opens a closed target (it refused a clean document before), and
   `workspace.close_documents` with `force_modified` reloads a SchDoc before closing it, or leaves it open
   with a `discard_warnings` entry.
+- A rolled-back schematic job whose SchDoc was closed before the job no longer leaves the project holding a
+  modified copy: the copy the job opened, and any modified copy the project still holds, is reloaded from the
+  restored file and closed without saving. `rollback_verified` now reads the same document list as the job's
+  document check (project-held copies included) and is false when it cannot prove a clean, correctly open or
+  closed document; schematic apply rollback details now carry `rollback_verified` and `reloaded` too.
+- SCH rollbacks (union, snippet, reusable block, schematic.apply) of a SchDoc that was closed before the job now reopen the path the way the next job does and only report `rollback_verified: true` when that reopen is clean (a modified reopen is reloaded from the restored file, cleared and closed, up to 3 times). The replies carry `rollback_diag` (copies held at the path, client state, reopen result, discard steps).
 - A failed PCB initialize, impedance or board-shape apply, PCB ECO apply, room apply, schematic apply (operations, unions,
   pin-swap groups, component links, sheet setup, title block), harness wiring, connectivity, reusable block or snippet place
   rollback reopens a document that was open before the job (shown again if it was shown) as its own document kind.

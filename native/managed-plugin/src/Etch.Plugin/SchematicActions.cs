@@ -356,6 +356,8 @@ internal static class SchematicActions
         }
         catch (Exception applyError)
         {
+            var reloaded = false;
+            var verified = false;
             try
             {
                 ClosePath(client, request.Path);
@@ -363,8 +365,9 @@ internal static class SchematicActions
                 var restored = HashFile(request.Path);
                 if (!restored.Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
+                reloaded = priorDoc.ReloadRestored(client);   // DIRTYFIX1/DIRTYFIX2: SCH memory = restored file; closed case discards the held copy
                 priorDoc.Settle(client);
+                verified = priorDoc.RollbackVerified(client, reloaded);   // DIRTYFIX2 (DIRTYFIXLIVE1: reply lacked it)
             }
             catch (Exception rollbackError)
             {
@@ -383,7 +386,10 @@ internal static class SchematicActions
                     backup,
                     error = applyError.Message,
                     apply_code = (applyError as ApiException)?.Code,
-                    apply_details = (applyError as ApiException)?.Details
+                    apply_details = (applyError as ApiException)?.Details,
+                    reloaded,
+                    rollback_verified = verified,
+                    rollback_diag = priorDoc.RollbackDiag(client)
                 });
         }
     }

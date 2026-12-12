@@ -339,6 +339,82 @@ internal static class WorkspaceActions
         return !document.GetModified();
     }
 
+    /// <summary>DIRTYFIX2 (DIRTYFIXLIVE1: a rollback whose SchDoc was closed before left the project holding a modified
+    /// copy; close_documents force_modified cleared it): the same discard for a document the job opened, with the file
+    /// already restored. Up to 3 passes: the client copy and every modified copy the server modules hold at the path
+    /// (the lifecycle probe's walk) are cleared, reloaded from the file, cleared again and closed (CloseDiscarding).
+    /// True only when the client lists no document there and no held copy is modified; never saves.</summary>
+    internal static bool DiscardHeldDocument(IClient client, string path) => DiscardHeldDocument(client, path, null, out _);
+
+    /// <summary>DIRTYFIX3 (DIRTYFIXLIVE2: still dirty on the next job's open although client lookup and server-module walk
+    /// were clean): the SCH actions edit and read back the SCH server's own sheet (ISch_ServerInterfaceHelper
+    /// .GetSchDocumentByPath), which neither walk lists after the client close, and the next client open binds to it again.
+    /// So after the discard passes the path is reopened exactly as the next job opens it: a clean reopen is closed and
+    /// proves the discard (<paramref name="reopenModified"/> false); a modified one gets the force_modified steps (clear,
+    /// reload from the restored file, clear, close) and is reopened again, up to 3 times. Never saves.
+    /// <paramref name="trace"/> records each step for rollback_diag.</summary>
+    internal static bool DiscardHeldDocument(IClient client, string path, List<string>? trace, out bool? reopenModified)
+    {
+        reopenModified = null;
+        if (!File.Exists(path))
+            return false;
+        var discarded = false;
+        for (var pass = 0; pass < 3 && !discarded; pass++)
+        {
+            var visible = IClientHelper.GetDocumentByPath(client, path);
+            var dirty = ServerModuleDocumentWalk.At(client, path).Where(held => held.GetModified()).ToList();
+            trace?.Add($"discard pass {pass}: client={(visible is null ? "absent" : visible.GetModified() ? "modified" : "clean")} held_modified={dirty.Count}");
+            if (visible is null && dirty.Count == 0)
+            {
+                discarded = true;
+                break;
+            }
+            if (visible is not null)
+                dirty.Insert(0, visible);
+            foreach (var document in dirty)
+            {
+                document.SetModified(false);
+                if (!document.DoFileLoad())
+                    return false;
+                document.SetModified(false);
+                if (ProjectScaffoldActions.CloseDiscarding(client, document) is not null)
+                    return false;
+            }
+            Thread.Sleep(50);
+        }
+        if (!discarded)
+            return false;
+        for (var probe = 0; probe < 3; probe++)
+        {
+            var reopened = IClientHelper.OpenDocument(client, "SCH", path);
+            if (reopened is null)
+            {
+                trace?.Add($"reopen {probe}: open failed");
+                reopenModified = null;
+                return false;
+            }
+            reopenModified = reopened.GetModified();
+            trace?.Add($"reopen {probe}: modified={(reopenModified == true ? "true" : "false")}");
+            if (reopenModified == false)
+            {
+                if (ProjectScaffoldActions.CloseDiscarding(client, reopened) is not null || IClientHelper.GetDocumentByPath(client, path) is not null)
+                {
+                    trace?.Add($"reopen {probe}: clean close failed");
+                    return false;
+                }
+                return !ServerModuleDocumentWalk.At(client, path).Any(held => held.GetModified());
+            }
+            reopened.SetModified(false);
+            if (!reopened.DoFileLoad())
+                return false;
+            reopened.SetModified(false);
+            if (ProjectScaffoldActions.CloseDiscarding(client, reopened) is not null)
+                return false;
+            Thread.Sleep(50);
+        }
+        return false;
+    }
+
     /// <summary>The Altium document kind for an extension, or null when etch does not open that kind by path
     /// (CLOSEAUDIT2: PriorDocumentState reopens an operator document as its own kind).</summary>
     internal static string? KnownDocumentKind(string path) => Path.GetExtension(path).ToLowerInvariant() switch
@@ -1648,4 +1724,39 @@ internal static class ProjectLoadTransient
     private static IServerDocument[] Documents(IClient? client, IProject project, string path) =>
         new[] { IProjectHelper.DM_ServerDocument(project), client is null ? null : IClientHelper.GetDocumentByPath(client, path) }
             .OfType<IServerDocument>().Distinct().ToArray();
+}
+
+/// <summary>DIRTYFIX2B: the server-module document walk shared by Etch.Plugin and Etch.Worker (this file is linked
+/// by both; DocumentLifecycle.cs is Plugin-only). DocumentLifecycleSession forwards here, so the probe walk and the
+/// rollback walk stay one code path.</summary>
+internal static class ServerModuleDocumentWalk
+{
+    /// <summary>Every document Altium's server modules hold, with its module name (also a project-held document
+    /// the client no longer shows).</summary>
+    internal static IEnumerable<(IServerDocument Document, string Server)> All(IClient client)
+    {
+        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+        {
+            var module = client.GetServerModule(moduleIndex);
+            if (module is null)
+                continue;
+            var server = module.GetModuleName() ?? "unknown";
+            for (var documentIndex = 0; documentIndex < module.GetDocumentCount(); documentIndex++)
+                if (module.GetDocuments(documentIndex) is { } document)
+                    yield return (document, server);
+        }
+    }
+
+    /// <summary>The server-module documents at one file path, keyed as the lifecycle probe keys them (full path,
+    /// case-insensitive).</summary>
+    internal static List<IServerDocument> At(IClient client, string path)
+    {
+        var full = Path.GetFullPath(path);
+        return All(client).Select(row => row.Document)
+            .Where(document => document.GetFileName() is { } name && IsFileBackedPath(name)
+                && string.Equals(Path.GetFullPath(name), full, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    internal static bool IsFileBackedPath(string path) => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path);
 }

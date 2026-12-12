@@ -25,10 +25,12 @@ def test_reload_clears_the_flag_reloads_from_the_file_and_never_saves():
 
 def test_prior_document_state_reloads_only_sch_and_verifies_after_settle():
     reload = STATE[STATE.index("internal bool ReloadRestored("):]
-    assert "Kind.Equals(\"SCH\", StringComparison.OrdinalIgnoreCase)" in reload.split(";")[0]
-    assert "WorkspaceActions.ReloadFromDisk(client, Kind, Path)" in reload.split(";")[0]
-    verified = STATE[STATE.index("internal bool RollbackVerified("):].split(";")[0]
-    assert "reloaded &&" in verified and "GetModified() != true" in verified
+    reload = reload[:reload.index("\n        }\n")]
+    # DIRTYFIX2: non-SCH kinds unchanged; SCH reloads first (closed case continues in test_rollback_closed_dirty.py).
+    assert reload.index("if (!Kind.Equals(\"SCH\", StringComparison.OrdinalIgnoreCase))") < reload.index("return true;")
+    assert reload.index("return true;") < reload.index("WorkspaceActions.ReloadFromDisk(client, Kind, Path)")
+    verified = STATE[STATE.index("internal bool RollbackVerified("):]
+    assert "LifecycleRecovery.RollbackVerified(reloaded," in verified[:verified.index("\n        }\n")]
 
 
 def test_every_closeaudit2_rollback_reloads_between_restore_and_settle():

@@ -6485,8 +6485,9 @@ union member, so the setter is resolved per object in order: the COM-visible
 then safe-saves, closes, reopens and compares the `ExportToParameters` membership with
 `unions_after`. Any failure restores the backup byte-exactly (`SCH_UNION_APPLY_ROLLED_BACK`, else
 `ROLLBACK_FAILED`) and reloads the SchDoc from the restored file (Altium keeps a project document
-loaded after a close); the rollback details carry `rollback_verified` (disk restored and the document
-not modified in memory); an object without the typed setter is refused before any change
+loaded after a close); a SchDoc that was closed before the job is closed again and any modified copy the
+project still holds is reloaded and discarded; the rollback details carry `rollback_verified` (disk restored,
+no held copy modified, open state as before the job; false when not provable); an object without the typed setter is refused before any change
 (`SCH_UNION_WRITE_UNAVAILABLE`); `fault_after: "save"` is a test-only failure after the save
 (`SCH_UNION_FAULT_INJECTED`, rolled back). No `Sch:ManageUnions` process call, no union manager, no
 dialog. Status: code; live proof pending.
