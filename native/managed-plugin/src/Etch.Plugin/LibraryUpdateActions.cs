@@ -137,7 +137,8 @@ internal static class LibraryUpdateActions
                 rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Parts update failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
-            throw new ApiException(422, "PARTS_UPDATE_ROLLED_BACK", "Parts update failed; the original SchDoc was restored.", new { rollback_verified = rollbackVerified, reloaded, phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // ROLLBACKSITES2
+            throw new ApiException(422, "PARTS_UPDATE_ROLLED_BACK", "Parts update failed; the original SchDoc was restored.", new { backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup), rollback_verified = rollbackVerified, reloaded, phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
         }
     }
 
@@ -690,7 +691,8 @@ internal static class LibraryUpdateActions
                 rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Footprint update failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
-            throw new ApiException(422, "FOOTPRINTS_UPDATE_ROLLED_BACK", "Footprint update failed; the original PcbDoc was restored.", new { rollback_verified = rollbackVerified, reloaded, phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // ROLLBACKSITES2
+            throw new ApiException(422, "FOOTPRINTS_UPDATE_ROLLED_BACK", "Footprint update failed; the original PcbDoc was restored.", new { backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup), rollback_verified = rollbackVerified, reloaded, phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
         }
     }
 

@@ -113,7 +113,8 @@ internal static class EnclosureActions
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Enclosure apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); }
             var api = error as ApiException;
-            throw new ApiException(422, "PCB_ENCLOSURE_APPLY_ROLLED_BACK", "Enclosure apply failed; original restored.", new { rollback_verified = rollbackVerified, reloaded, error = error.Message, code = api?.Code, details = api?.Details });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // ROLLBACKSITES2
+            throw new ApiException(422, "PCB_ENCLOSURE_APPLY_ROLLED_BACK", "Enclosure apply failed; original restored.", new { backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup), rollback_verified = rollbackVerified, reloaded, error = error.Message, code = api?.Code, details = api?.Details });
         }
     }
 

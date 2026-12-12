@@ -159,10 +159,14 @@ internal static class LibraryReleaseActions
                 }
             }
             Write(journal, new JsonObject { { "schema", "org.etch.library-release-journal" }, { "version", "1.0.0" }, { "release_id", release }, { "phase", failures.Count == 0 ? "rolled-back" : "rollback-failed" }, { "error", exception.Message }, { "rollback_failures", JsonSerializer.SerializeToNode(failures, JsonOptions.Default) }, { "updated_utc", DateTimeOffset.UtcNow } });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(failures.Count == 0, backups.Values);   // ROLLBACKSITES2
             throw new ApiException(422, "LIBRARY_RELEASE_ROLLED_BACK", exception.Message, new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                 release_id = release,
                 rollback_verified = failures.Count == 0,
+                reloaded = false,   // ROLLBACKSITES2: file copies only, nothing is reopened
+                reload_reason = "release targets are restored as files; no Altium document is reopened",
                 rollback_failures = failures,
                 journal_path = journal
             });

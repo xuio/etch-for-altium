@@ -449,9 +449,28 @@ internal static class LibraryProcessActions
         }
         catch (Exception error) when (displaced is not null)
         {
-            try { RestoreDisplaced(); }
+            var rollbackVerified = true;   // ROLLBACKSITES2: named rolled-back reply instead of the raw rethrow
+            try
+            {
+                RestoreDisplaced();
+                rollbackVerified &= Etch.ProviderData.FileSha256.Hex(output).Equals(Etch.ProviderData.FileSha256.Hex(displaced), StringComparison.OrdinalIgnoreCase);
+            }
             catch (Exception restoreError) { throw new ApiException(500, "ROLLBACK_FAILED", "library.make_from_board failed and the previous library could not be restored.", new { output_path = output, backup = displaced, error = error.Message, restore_error = restoreError.Message }); }
-            throw;
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, displaced);
+            throw new ApiException(422, "LIBRARY_MAKE_FROM_BOARD_ROLLED_BACK", "library.make_from_board failed; the previous library was restored.", new
+            {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
+                rollback_verified = rollbackVerified,
+                reloaded = false,
+                reload_reason = "the restored library stays closed (no document to reload)",
+                output_path = output,
+                error = error.Message,
+                code = (error as ApiException)?.Code,
+                details = (error as ApiException)?.Details,
+                error_type = error.GetType().FullName,
+                hresult = error.HResult,
+                backup = displaced
+            });
         }
     }
 
