@@ -366,6 +366,10 @@ def _context(values: list[Any]) -> dict[str, Any]:
                                            box=_iu_box(row.get("x_iu"), row.get("y_iu"), row.get("size_x_iu"), row.get("size_y_iu"), iu_nm))
             if "hole_mm" in row and row["layer"] == "Multi-Layer" and row["hole_mm"]:
                 out["pads"][row["pad"]]["drill"] = _pad_hole(row, x, y, iu_nm)
+            if row.get("plated") is False and row.get("net") is None and not sx and not sy and row.get("hole_mm"):
+                # CTXFIX1 R1 (CTXDRC1 native S: free.#2 vs X600.SH#1 no row): an unplated, no-net hole with pad size 0
+                # has no copper: no Clearance/ShortCircuit rows, no pour gap; its hole stays for HoleToHoleClearance
+                out["pads"][row["pad"]]["nocopper"] = True
             _pad_layers(out["pads"], row, x, y, iu_nm)
         sizes = {(ref.split(".")[0], p["size"]): p["shape"] for ref, p in out["pads"].items()}
         skewed = {(ref.split(".")[0], p["size"]) for ref, p in out["pads"].items() if _skew(p.get("rotation"))}
@@ -1176,6 +1180,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         shared = a["L"] & b["L"]
         gap = at = None
         judged = not both_pads or pad_pairs or a["net"] == b["net"] or _pad_pair_judged(a, b, pick)
+        if a.get("nocopper") or b.get("nocopper"):  # CTXFIX1 R1: a bare unplated hole is no copper object
+            shared = frozenset()
         if shared and judged:
             gap, at = _gap(a, b); n_pairs += 1
         elif shared and ((a["net"] and b["net"]) or _np_pad(a, b) or _np_pad(b, a)):  # measured for shorts only
@@ -1928,7 +1934,7 @@ def _stale_pours(ctx, allx, rule_set, gap_of, reach):
         rings = [(ring, _ring_box(ring)) for outers, holes in shapes for ring in outers + holes]
         worst, near = None, set()
         for it in allx:
-            if it["net"] == net or layer not in it["L"] or it.get("boxed"):
+            if it["net"] == net or layer not in it["L"] or it.get("boxed") or it.get("nocopper"):
                 continue
             bx = _bbox(it)
             ins = any(_inside_piece(p, piece) for p in _core_points(it["core"]) for piece in shapes)
