@@ -103,3 +103,9 @@ def test_schematic_apply_declares_if_hash():
     assert "if_hash" in params["params"] and not params["params"]["expected_sha256"].get("required")
     src = (ROOT / "native/managed-plugin/src/Etch.Plugin/SchematicActions.cs").read_text(encoding="utf-8")
     assert '"compare", "if_hash"' in src
+
+
+def test_stale_pour_hint_says_repour():
+    hint = copper_check._hint(_row("StalePour", ["GND pour on Bottom Layer", "S:via#0"], 0.1, 0.15, nets=("GND",),
+                                   pour="GND pour on Bottom Layer", objects_near=2, blocking=False))
+    assert hint.startswith("repour GND pour on Bottom Layer (poured 0.1 < 0.15 mm from S:via#0") and len(hint) <= 160

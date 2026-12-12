@@ -215,7 +215,9 @@ def test_every_path_like_param_is_confined():
     (roles are declared in etch_mcp_capabilities; authorize confines every local path role)."""
     hints = ("path", "file", "dir", "folder", "rules", "yaml", "book", "config", "manifest", "bundle")
     not_paths = {"verify_bundles": "a flag", "directive_ref": "free text quoting the user",
-                 "maximum_files": "a file count (evidence budget)"}
+                 "maximum_files": "a file count (evidence budget)",
+                 "backups": "clean --backups: a host path (the plugin's allowedRoots guard it), declared as its own "
+                            "user step (clean)"}
     path_roles = {"input-path", "output-path", "design-doc", "path-or-value", "embedded-paths", "options"}
     missed = []
     for name in etch_mcp_catalog.VERBS:

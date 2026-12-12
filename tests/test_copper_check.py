@@ -1075,6 +1075,23 @@ def test_own_net_track_in_a_poured_piece_joins(tmp_path):
         assert v["counts"].get("UnRoutedNet") == 1, name
 
 
+def test_track_in_an_isolated_pour_island_is_unrouted(tmp_path):
+    """POURISLAND1 (CALIB15 TWO/BR live: native 2 / 1 UnRoutedNet, offline 0 / 0): a track joins only the poured
+    piece it lies in; with no plane layers in the context it does not also join the net-wide plane node. Two
+    isolated own-net islands with one track each = 2 rows; a track bridging the two islands = 1 row."""
+    rows = [["GND", TOP, 3, [[_sq(0, 10, 40, 30)], [_sq(11.5, 0.7, 14.5, 3.7)], [_sq(16.5, 0.7, 19.5, 3.7)]]]]
+    vias = [via(5, 20), via(30, 20)]
+    one = vias + [tr((12.5, 2.2), (13.5, 2.2))]
+    v = _pieces_case(tmp_path, {"GND": one}, [], rows, "one")
+    assert v["counts"].get("UnRoutedNet") == 1
+    two = one + [tr((17.5, 2.2), (18.5, 2.2))]
+    assert _pieces_case(tmp_path, {"GND": two}, [], rows, "two")["counts"].get("UnRoutedNet") == 2
+    br = two + [tr((13.5, 2.2), (17.5, 2.2))]
+    assert _pieces_case(tmp_path, {"GND": br}, [], rows, "br")["counts"].get("UnRoutedNet") == 1
+    main = vias + [tr((12, 20), (14, 20))]  # a track in the main piece still joins the vias there (CALIB15 TP: 0)
+    assert "UnRoutedNet" not in _pieces_case(tmp_path, {"GND": main}, [], rows, "tp")["counts"]
+
+
 def test_blind_via_ends_an_antenna_only_on_a_plane_in_its_span(tmp_path):
     """CALFIX1 (CALIB13 PL1 live: blind Top->GND1 on the GND1 plane = silent): a blind via that does not span the
     plane layer (Top->Mid) is not ended by it: NetAntennae row."""
@@ -1249,3 +1266,87 @@ def test_unrouted_mst_ties_are_deterministic(tmp_path):
     a = _unrouted(run(tmp_path, nets, pads, top=50))
     b = _unrouted(run(tmp_path, nets, pads, top=50))
     assert a == b and [r["objects"] for r in a] == [["M1", "X1"], ["M1", "Y1"]]
+
+
+# ---------------------------------------------------------------- POURSTALE1: pour poured under an older rule
+def _ring(cx, cy, r, n=64, hole=True):
+    """A poured hole as the host lists it: arc vertices on the true circle."""
+    return {"hole": hole, "points": [[cx + r * math.cos(2 * math.pi * k / n), cy + r * math.sin(2 * math.pi * k / n)]
+                                     for k in range(n)]}
+
+
+def _stale_case(tmp_path, hole_r, name, **blocks):
+    cp, xp = write(tmp_path, {"S": [via(10, 10)], "GND": [via(3, 3)]}, [], name=name)
+    _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces", "shapes"],
+                          "rows": [["GND", BOT, 1, [[_sq(0, 0, 20, 20), _ring(10, 10, hole_r)]]]]}, **blocks)
+    out = tmp_path / f"{name}-rows.json"
+    v = copper_check.check_files([cp], [xp], top=50, out=str(out))
+    return v, [r for r in json.loads(out.read_text())["rows"] if r["class"] == "StalePour"]
+
+
+def test_pour_hole_closer_than_the_rule_is_one_advisory_stale_pour_row(tmp_path):
+    """POURSTALE1 (CALIB16 B: native Clearance-Poly rows vanish on repour): a GND pour hole 0.4 mm around an S via
+    (radius 0.3) leaves 0.1 < 0.15 mm: ONE StalePour row, never blocking, never a Clearance row; hint says repour."""
+    v, rows = _stale_case(tmp_path, 0.4, "stale")
+    assert v["counts"].get("StalePour") == 1 and "Clearance" not in v["counts"] and len(rows) == 1
+    assert v["non_blocking"].get("StalePour") == 1 and all(r["class"] != "StalePour" for r in v["top"])
+    row = rows[0]
+    assert row["blocking"] is False and row["pour"] == f"GND pour on {BOT}" and row["layer"] == BOT
+    assert row["objects"][1].startswith("S:via") and row["measured_mm"] == pytest.approx(0.1, abs=1e-3)
+    assert row["required_mm"] == pytest.approx(0.15) and row["hint"].startswith(f"repour GND pour on {BOT}")
+    assert v["coverage"]["stale_pour"]["advisory"] == 1 and v["coverage"]["stale_pour"]["pours_judged"] == 1
+
+
+def test_pour_hole_at_the_rule_or_clearance_disabled_has_no_stale_pour(tmp_path):
+    v, rows = _stale_case(tmp_path, 0.5, "fresh")
+    assert rows == [] and "StalePour" not in v["counts"] and v["coverage"]["stale_pour"]["advisory"] == 0
+    v, rows = _stale_case(tmp_path, 0.4, "off", rule_enabled={"Clearance": False})
+    assert rows == [] and "stale_pour" not in v["coverage"]
+
+
+def _tangent_disc(cx, cy, r, n=32):
+    """A poured disc as the host lists a pour inside an arc's bend: edges TANGENT to the true circle, vertices
+    r / cos(pi / n) out (CALIB10 H SWCLK arc#6: edges 150.000 um from the centre, vertices up to 150.78 um)."""
+    rv = r / math.cos(math.pi / n)
+    return {"hole": False, "points": [[cx + rv * math.cos(2 * math.pi * (k + 0.3) / n),
+                                       cy + rv * math.sin(2 * math.pi * (k + 0.3) / n)] for k in range(n)]}
+
+
+def _arc_stale_case(tmp_path, pour_r, name, arc_approx_nm=None):
+    arc = {"kind": "arc", "layer": BOT, "width_nm": round(0.2 * MM), "center_nm": _p(10, 10), "radius_nm": 4 * MM // 10,
+           "start_angle_udeg": 180_000_000, "end_angle_udeg": 225_000_000}
+    cp, xp = write(tmp_path, {"S": [arc], "GND": [via(3, 3)]}, [], name=name)
+    cols, row = ["net", "layer", "pieces", "shapes"], ["GND", BOT, 1, [[_tangent_disc(10, 10, pour_r)]]]
+    if arc_approx_nm is not None:  # POURSTALE1D: the pour's own Arc Approximation column
+        cols, row = cols + ["arc_approximation_nm"], row + [arc_approx_nm]
+    _ctx_extra(xp, pours={"columns": cols, "rows": [row]})
+    out = tmp_path / f"{name}-rows.json"
+    v = copper_check.check_files([cp], [xp], top=50, out=str(out))
+    return v, [r for r in json.loads(out.read_text())["rows"] if r["class"] == "StalePour"]
+
+
+def test_pour_inside_an_arc_bend_is_measured_to_its_true_outline(tmp_path):
+    """POURSTALE1C (POURSTALE1B false positive on 25 of 28 fixtures): a pour on an arc's concave side is listed with
+    tangent edges whose vertices stand ~0.7 um into the clearance; native measures the true outline (5.906 mil).
+    Poured at the rule: no row; poured 2 um closer: one StalePour row measured to the true arc (0.148 mm)."""
+    v, rows = _arc_stale_case(tmp_path, 0.15, "arc-fresh")
+    assert rows == [] and "StalePour" not in v["counts"]
+    v, rows = _arc_stale_case(tmp_path, 0.152, "arc-stale")
+    assert len(rows) == 1 and rows[0]["objects"][1].startswith("S:arc#")
+    assert rows[0]["measured_mm"] == pytest.approx(0.148, abs=2e-4)
+    assert rows[0]["arc_approx_nm"] == 12_700 and rows[0]["arc_approx_source"].startswith("default 12.7 um")
+
+
+def test_stale_pour_uses_the_pours_own_arc_approximation(tmp_path):
+    """POURSTALE1D (POURSTALE1C Flag 2 ruling): the centre-side vertex allowance is the pour's own Arc Approximation
+    when the context lists arc_approximation_nm (source stated in the row); 12.7 um only as the fallback. A pour at
+    the rule whose tangent vertices stand ~0.7 um out: allowance 12.7 um (listed) -> clean; allowance 0.1 um
+    (listed) -> the vertices are measured as they are -> one StalePour row naming the context source."""
+    v, rows = _arc_stale_case(tmp_path, 0.15, "arc-own-default", arc_approx_nm=12_700)
+    assert rows == [] and "StalePour" not in v["counts"]
+    v, rows = _arc_stale_case(tmp_path, 0.15, "arc-own-fine", arc_approx_nm=100)
+    assert len(rows) == 1 and rows[0]["arc_approx_nm"] == 100
+    assert rows[0]["arc_approx_source"] == "pour arc_approximation_nm (context)"
+    assert rows[0]["measured_mm"] < 0.15 - 0.000254
+    v, rows = _arc_stale_case(tmp_path, 0.152, "arc-own-null", arc_approx_nm=0)  # 0/absent -> fallback
+    assert len(rows) == 1 and rows[0]["arc_approx_nm"] == 12_700

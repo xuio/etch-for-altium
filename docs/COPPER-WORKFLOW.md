@@ -43,6 +43,36 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
 5. Fix the IR members the rows name (or accept the rows, below) and go back to 1. The next plan contains only the
    members you changed; an apply of an empty plan writes nothing.
 
+
+### State file: `--prior-state` and `--state` (same file)
+
+Plan and apply are separate commands, so etch cannot check this for you: pass the SAME last-applied state file to
+`plan-copper --prior-state` and to `apply-copper --state`. Apply writes that file after a verified write; the next
+plan reads it as "what etch last applied". A plan against a different (older, empty or another board's) file sees
+the wrong baseline.
+
+An empty or missing prior state means "nothing was ever applied", so every member already on the board in a net you
+manage is a `drift` op and the plan is not applicable until each one has a resolution. That is expected on the first
+plan of a board that already has copper: decide per net with `--resolve` (`adopt` keeps the board copper as your
+desired, `revert` writes your desired over it), apply once, and from then on plan with the state that apply wrote.
+Drift on a later plan, with the right state file, means a hand edit or another tool changed the copper.
+
+Examples (one each):
+
+```
+etch plan-copper --desired D.json --actual A.json --prior-state L.json --output P.json \
+  --resolve 'pcb.copper.net["GND"]=adopt'           # keep the board's GND copper, take it over as desired
+etch apply-copper <board> --plan P.json --plan-hash <hash> --desired D.json --state L.json
+                                                    # --plan-hash: the "plan_hash" field of P.json, unchanged
+etch apply-copper <board> --plan P.json --plan-hash <plan_hash> --desired D.json --state L.json
+                                                    # --desired: the same D.json the plan was made from
+```
+
+`--plan-hash` must equal the plan's own `plan_hash` (and the plan must hash to it), else `PLAN_HASH_MISMATCH`; a
+plan with unresolved drift is `PLAN_NOT_APPLICABLE`; a board that changed since the pull is `PLAN_STALE`. Keep the state's backups: `etch clean --backups`
+never deletes a backup that a checkpoint index names when you pass the state with `--protect L.json`
+(MANAGED-API.md, "Backups: retention and cleanup").
+
 ## DRC modes
 
 `--drc-mode` / `drc_mode`:
@@ -240,6 +270,7 @@ without it the read is refused with `SELECTION_REQUIRED`.
 | `DanglingVia` | via touching no copper of its net; a `--plane-net` via counts as connected when its span covers a context plane layer; etch-only (`etch_only: true`): no native twin (a via whose own-net tracks pass it without ending inside is a `NetAntennae` row instead); `coverage.dangling_via` says so | no: always advisory (`non_blocking`), whatever the rules |
 | `NetAntennae` | with `--rules`: a via under an enabled NetAntennae rule with no own-net track/arc END inside it (radius + `NETANTENNAETOLERANCE`): side contact, tangent, gap or a track passing through (ANTVIA1, VIAROWS1 live); a pad or another via does not end it (CALIB12 PA/PC live); an own-net pour or plane under the via does, a plane only when its layer is inside the via's span (a blind via that stops above the plane is flagged; CALIB13 PL1 live) (no row; `coverage.net_antennae.pour_plane_silent`, pour vs plane listed as `unresolved`); a tolerance > 0 is counted under `tolerance_unproven`; track antennae stay native only | yes |
 | `BoardOutlineClearance` | with `--rules` and a context `board_outline` block: copper (track/arc chords, vias, pads, poured region edges) closer than the rule's `GAP` to a board outline edge or a board cutout edge; copper outside the board or inside a cutout is a row with `measured_mm` 0; each object is judged by its highest-priority BoardOutlineClearance rule (unary scope); a higher-priority rule whose scope cannot be resolved makes it undecided (OUTLINECTX1) | yes |
+| `StalePour` | a pour (net + layer; the context names no pour, so all pours of one net on one layer are one row) whose poured pieces sit closer than the governing `Clearance` rule to other-net copper on that layer, measured at the pieces' vertices (poured arcs are chords): it was poured under an older rule or before the copper moved. Native DRC lists these as `Clearance` rows with a `Poly on <layer>` primitive that vanish on repour (CALIB16 B 146 -> 0); offline assumes repoured pours, so they are never `Clearance` rows. Skipped when `Clearance` is disabled; `coverage.stale_pour` counts judged pours | no: always advisory (`non_blocking`), hint `repour <pour>` |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
 
 Rows are one per (class, rule, object pair). An arc is measured as chords of at most 100 nm sagitta under one label
@@ -338,7 +369,8 @@ are one island (the host lists one pour as several abutting region pieces); obje
 touch on that layer only, so separate islands of one pour, or the net's pours on two layers, join each other only
 through a via or TH pad (or other copper) that reaches both. An own-net track or arc lying in or touching an island
 on its layer joins it too (edge within its half width, or an end inside the island and not in a void); this needs
-the shapes column (no shapes: tracks are not joined). Without shapes (a context
+the shapes column (no shapes: tracks are not joined). A track or arc joins only the islands it touches, never a
+plane layer, so an isolated island with a track and no via to the rest of the net is reported (POURISLAND1). Without shapes (a context
 from before the column, a contour the host could not read, a hatched pour of track pieces) the join is unverified
 and `notes` says `pour coverage unknown`; the voids the pour cuts are only known through its pieces.
 Counting: offline `UnRoutedNet` has one row per ratsnest line, as native: the minimum spanning tree over the net's

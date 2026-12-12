@@ -36,7 +36,7 @@ SCHEMA = "org.etch.pcb-copper-check"
 VERSION = 1
 NM = 1_000_000  # nm per mm
 CLASSES = ("Clearance", "ViasUnderSMD", "HoleToHoleClearance", "MinimumSolderMaskSliver", "UnRoutedNet",
-           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width", "NetAntennae", "BoardOutlineClearance")
+           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width", "NetAntennae", "BoardOutlineClearance", "StalePour")
 RULE_ONLY = ("Width", "NetAntennae", "BoardOutlineClearance")  # judged only with a rules file (no default limit)
 WIDTH_TOL_NM = 3  # Altium stores lengths in 1/10000 mil (2.54 nm)
 DEFAULTS_NM = {"clearance": 254_000, "hole_gap": 254_000, "mask_sliver": 254_000, "mask_expansion": 101_600, "plane_clearance": 200_000}
@@ -180,7 +180,7 @@ def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
                            "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}, "stack": [],
-                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_unknown": set(), "vias": [],
+                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_arc_dev": {}, "pour_unknown": set(), "vias": [],
                            "outline": None}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
@@ -275,6 +275,10 @@ def _context(values: list[Any]) -> dict[str, Any]:
                 key, got = (row["net"], row["layer"]), _pour_shapes(row)
                 old = out["pour_shapes"].get(key, [])
                 out["pour_shapes"][key] = None if got is None or old is None else old + got
+                # POURSTALE1D: the pour's own Arc Approximation when the context lists it (None = not listed)
+                dev = row.get("arc_approximation_nm")
+                out["pour_arc_dev"].setdefault(key, []).append(
+                    int(dev) if isinstance(dev, (int, float)) and not isinstance(dev, bool) and dev > 0 else None)
         out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
         if isinstance(value.get("board_outline"), dict):  # OUTLINECTX1: a later context's outline wins
             out["outline"] = _outline(value["board_outline"])
@@ -564,7 +568,7 @@ def _items(by_net, layers):
                 for i in range(len(pts) - 1):
                     items.append({"kind": "arc", "net": net, "layer": m["layer"], "r": m["width_nm"] / 2,
                                   "core": ("seg", pts[i], pts[i + 1]), "label": f"{net}:arc#{k}",
-                                  "in_polygon": poly})
+                                  "in_polygon": poly, "arc": (m, pts)})
             elif kind == "via":
                 at = tuple(m["at_nm"]); span = _span(layers, m.get("start_layer"), m.get("stop_layer"))
                 items.append({"kind": "via", "net": net, "layers": span, "r": m["diameter_nm"] / 2,
@@ -871,6 +875,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
                    pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
                    pair_total)
+    stale_cov = None
+    if ctx["enabled"].get("Clearance") is not False:  # POURSTALE1: advisory, never a Clearance row
+        stale, stale_cov = _stale_pours(ctx, allx, rule_set, gap_of, reach)
+        rows += stale
     disabled = sorted(c for c, on in ctx["enabled"].items() if on is False and c in CLASSES)
     rows = [r for r in rows if r["class"] not in disabled]  # the native rule is off: no rows (context rule_enabled)
     stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": sum(1 for p in pads if not p.get("part_of")),
@@ -902,6 +910,9 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     coverage["boxed"] = {"pads": len(boxed), "sliver_pairs_skipped": sliver_boxed}
     coverage["dangling_via"] = dangle_cov
     coverage["summary"] += "; " + dangle_cov["summary"]
+    if stale_cov is not None and stale_cov["pours_judged"]:
+        coverage["stale_pour"] = stale_cov
+        coverage["summary"] += "; " + stale_cov["summary"]
     if ant_cov is not None:
         coverage["net_antennae"] = ant_cov
         coverage["summary"] += "; " + ant_cov["summary"]
@@ -1223,6 +1234,10 @@ def _join_nodes(it):
         return [("plane", "*")] if it.get("plane_reach") is None or it["plane_reach"] else []
     reach = it.get("plane_reach")
     nodes = [("pour", L, i) for L, got in sorted(pj.items()) for i in sorted(got, key=str)]
+    if it["kind"] in ("track", "arc"):
+        # POURISLAND1 (CALIB15 TWO/BR live): a track/arc reaches no plane layer; it joins only the pieces it touches
+        # (with no plane layers named, "plane *" joined every own-net track to the whole net: islands missed)
+        return nodes
     if reach is None:
         return nodes + [("plane", "*")]
     return nodes + [("plane", L) for L in sorted(reach) if L not in pj]
@@ -1297,6 +1312,153 @@ def _dangle_severity(rows):
            "summary": f"DanglingVia = etch-only advisory check (no native twin; via antennae: NetAntennae): "
                       f"{n} advisory"}
     return out, cov
+
+
+STALE_TOL_NM = 254  # POURSTALE1: 0.01 mil below the rule (vertices carry 0.1 um; CALIB16 stale pour: 1 um short)
+
+
+POUR_ARC_DEV_NM = 12_700  # POURSTALE1C: Altium's default polygon Arc Approximation (0.5 mil): host pour arcs deviate up to this
+# POURSTALE1D: FALLBACK only: a pours row's own arc_approximation_nm is used when the context lists it (_pour_arc_dev)
+
+
+def _pour_arc_dev(ctx, key):
+    """POURSTALE1D: (deviation nm, source) for a pour (net, layer): the pour's own Arc Approximation when every pours
+    row of that key lists arc_approximation_nm (several pours: the largest), else the fallback POUR_ARC_DEV_NM =
+    12.7 um (Altium's default Arc Approximation, 0.5 mil; the host context table has no such column yet)."""
+    devs = ctx.get("pour_arc_dev", {}).get(key) or []
+    if devs and all(d is not None for d in devs):
+        return max(devs), "pour arc_approximation_nm (context)"
+    return POUR_ARC_DEV_NM, "default 12.7 um (Altium Arc Approximation 0.5 mil; not in context)"
+
+
+def _arc_ring_gap(arc, ring, r, dev=POUR_ARC_DEV_NM):
+    """POURSTALE1C: gap (nm) from a copper arc (true arc: centre, radius, sweep; half-width r) to a pour ring. The pour
+    outline around an arc is a concentric circle; the host lists it as a polygon that over-covers the true outline:
+    on the arc's centre side (the pour boundary bulges toward the arc) as TANGENT edges whose vertices stick out
+    (CALIB10 H SWCLK arc#6: edges 150.000 um from the centre, vertices 150.68-150.78 um, native 5.906 mil = 0.15001
+    mm), elsewhere as chords with vertices on the outline. A centre-side vertex next to an edge whose foot (closest
+    point to the centre) lies in the sweep, standing at most `dev` (the pour's Arc Approximation, POURSTALE1D; fallback
+    POUR_ARC_DEV_NM = 12.7 um) beyond that foot, is measured at the
+    foot (the true outline); every other vertex as it is, to the true arc (not its chords)."""
+    m, pts = arc
+    cx, cy = m["center_nm"]; rad = m["radius_nm"]
+    a0 = m["start_angle_udeg"] / 1e6
+    sweep = (((m["end_angle_udeg"] - m["start_angle_udeg"]) % copper_ir.FULL_TURN_UDEG)
+             or copper_ir.FULL_TURN_UDEG) / 1e6
+
+    def in_sweep(q):
+        return (math.degrees(math.atan2(q[1] - cy, q[0] - cx)) - a0) % 360 <= sweep
+
+    feet = []  # per edge k (ring[k] -> ring[k + 1]): its foot radius when the foot lies in the sweep, else None
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        foot, f = _pt_seg((cx, cy), a, b)
+        feet.append(foot if foot < rad and in_sweep(f) else None)
+    best = None
+    for k, q in enumerate(ring):
+        rq = math.hypot(q[0] - cx, q[1] - cy)
+        near = [x for x in (feet[k - 1], feet[k]) if x is not None]
+        if near and rq < rad and rq - max(near) <= dev:
+            g = rad - max(near) - r
+        elif in_sweep(q):
+            g = abs(rq - rad) - r
+        else:
+            g = min(math.hypot(q[0] - e[0], q[1] - e[1]) for e in (pts[0], pts[-1])) - r
+        best = g if best is None else min(best, g)
+    return best
+
+
+def _core_ring_gap(core, ring, r, arc_gap=None):
+    """POURSTALE1: gap (nm) from a copper object (core + radius r) to a pour ring, measured at the ring's VERTICES:
+    the host lists poured arcs as chords whose vertices sit on the true outline (a chord cuts up to ~12 um into a
+    via's clearance circle: CALIB9A NRST via 0.1377 < 0.15 mm by chords, native clean). A ring edge reaching into
+    the object itself (chord distance <= 0: copper moved into the pour) is an overlap (gap from the chords)."""
+    edges = list(zip(ring, ring[1:] + ring[:1]))
+    segs = [(core[1], core[2])] if core[0] == "seg" else _rect_edges(core[1])
+    chord = min(_seg_seg(s, e, c, d)[0] for s, e in segs for c, d in edges) - r
+    if chord <= 0:
+        return chord
+    if arc_gap is not None:  # POURSTALE1C: a copper arc is measured against its true arc
+        return arc_gap()
+    return min(_pt_seg(q, s, e)[0] for q in ring for s, e in segs) - r
+
+
+def _core_points(core):
+    if core[0] == "seg":
+        return [core[1], core[2]]
+    l, b, r, t = core[1]
+    return [(l, b), (r, t), ((l + r) / 2, (b + t) / 2)]
+
+
+def _ring_box(ring):
+    xs = [q[0] for q in ring]; ys = [q[1] for q in ring]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _stale_pours(ctx, allx, rule_set, gap_of, reach):
+    """POURSTALE1: ONE advisory StalePour row per pour (net + layer; the pours table names no pour) whose poured
+    region pieces lie closer than the governing Clearance rule to other-net copper on that layer. Altium pours
+    keep the rule when poured, so such a pour was poured under an older/looser rule or before the copper moved:
+    native DRC lists Clearance rows with a "Poly on <layer>" primitive that vanish on repour (CALIB16 B: 146 -> 0).
+    These are never Clearance rows and never block; the hint says repour. Pours of unknown shapes are not judged.
+    -> (rows, coverage block)."""
+    rows, rule_names, judged = [], set(), 0
+    memo = {}  # POURSTALE1C: an arc's chord items share one true-arc measurement per ring
+
+    def _ring_gap_of(it, ring, dev):
+        if it.get("arc") is None:
+            return _core_ring_gap(it["core"], ring, it["r"])
+        key = (id(it["arc"][0]), id(ring))
+
+        def arc_gap():
+            if key not in memo:
+                memo[key] = _arc_ring_gap(it["arc"], ring, it["r"], dev)
+            return memo[key]
+        return _core_ring_gap(it["core"], ring, it["r"], arc_gap)
+    for (net, layer), shapes in sorted(ctx["pour_shapes"].items()):
+        if not shapes:
+            continue
+        judged += 1
+        pour = f"{net} pour on {layer}"
+        dev, dev_src = _pour_arc_dev(ctx, (net, layer))
+        po = {"net": net, "kind": "polygon", "layers": [layer], "in_polygon": True,
+              "component": None, "net_classes": []}
+        rings = [(ring, _ring_box(ring)) for outers, holes in shapes for ring in outers + holes]
+        worst, near = None, set()
+        for it in allx:
+            if it["net"] == net or layer not in it["L"] or it.get("boxed"):
+                continue
+            bx = _bbox(it)
+            ins = any(_inside_piece(p, piece) for p in _core_points(it["core"]) for piece in shapes)
+            gaps = [] if ins else [_ring_gap_of(it, ring, dev) for ring, rb in rings
+                                   if not (rb[0] > bx[2] + reach or rb[2] < bx[0] - reach
+                                           or rb[1] > bx[3] + reach or rb[3] < bx[1] - reach)]
+            if not ins and not gaps:
+                continue
+            gap = -it["r"] if ins else min(gaps)
+            if rule_set is not None:
+                r = rule_set.pick_open("Clearance", po, it["o"])[0]
+                need = r.nm("GAP") if r is not None and "GAP" in r.values else None
+            else:
+                r, need = None, max(gap_of(net), gap_of(it["net"]))
+            if need is None or gap >= need - STALE_TOL_NM:
+                continue
+            near.add(it["label"].split("#")[0] if it["kind"] == "arc" else it["label"])
+            if worst is None or need - gap > worst[1] - worst[0]:
+                worst = (gap, need, r, it)
+        if worst is None:
+            continue
+        gap, need, r, it = worst
+        if r is not None:
+            rule_names.add(r.name)
+        rows.append(_row("StalePour", [net], [pour, it["label"]], _centre(it), gap, need, **_named(r), pour=pour,
+                         layer=layer, objects_near=len(near), blocking=False, native_twin="Clearance (Poly)",
+                         arc_approx_nm=dev, arc_approx_source=dev_src))
+    names = sorted(rule_names)
+    cov = {"native_rule": "Clearance" + (f" ({', '.join(names)})" if names else ""), "blocking": 0,
+           "advisory": len(rows), "pours_judged": judged,
+           "summary": f"StalePour = advisory (pour closer than its Clearance rule"
+                      + (f" {', '.join(names)}" if names else "") + f": repour): {len(rows)} of {judged} pours"}
+    return rows, cov
 
 
 def _bare_nets(nets, allx, connections):
@@ -1575,6 +1737,9 @@ def _hint(row):
         return f"move {b} by >= {_up(need - m)} mm from {a} (mask web {m:g} < {need:g} mm), or tent the via"
     if cls == "UnRoutedNet":
         return f"route {row['nets'][0] if row['nets'] else ''}: join {b} to {a} ({row.get('island_objects', 1)} object island)"
+    if cls == "StalePour" and m is not None and need is not None:
+        return (f"repour {row.get('pour', a)} (poured {m:g} < {need:g} mm from {b}: older rule or moved copper; "
+                f"{row.get('objects_near', 1)} objects)")
     if cls == "DanglingVia":
         return f"connect via {a} to its net on >= 2 layers (touches {row.get('layers_touched', 0)}) or delete it"
     if cls == "DiffPairsRouting" and row.get("violation"):
