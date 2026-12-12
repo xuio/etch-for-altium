@@ -36,8 +36,8 @@ SCHEMA = "org.etch.pcb-copper-check"
 VERSION = 1
 NM = 1_000_000  # nm per mm
 CLASSES = ("Clearance", "ViasUnderSMD", "HoleToHoleClearance", "MinimumSolderMaskSliver", "UnRoutedNet",
-           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width", "NetAntennae")
-RULE_ONLY = ("Width", "NetAntennae")  # judged only with a rules file (no default limit)
+           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width", "NetAntennae", "BoardOutlineClearance")
+RULE_ONLY = ("Width", "NetAntennae", "BoardOutlineClearance")  # judged only with a rules file (no default limit)
 WIDTH_TOL_NM = 3  # Altium stores lengths in 1/10000 mil (2.54 nm)
 DEFAULTS_NM = {"clearance": 254_000, "hole_gap": 254_000, "mask_sliver": 254_000, "mask_expansion": 101_600, "plane_clearance": 200_000}
 TOUCH_NM = 10  # copper closer than one IR grid step is connected
@@ -144,7 +144,7 @@ def _rows(block: Any) -> list[dict[str, Any]]:
 
 #: top-level keys _context reads; a context with none of them is refused (never read as an empty context)
 CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "rules", "mask", "planes", "diff_pairs", "pours",
-                "net_classes"}
+                "net_classes", "board_outline"}
 
 
 def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
@@ -180,7 +180,8 @@ def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
                            "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}, "stack": [],
-                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_unknown": set(), "vias": []}
+                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_unknown": set(), "vias": [],
+                           "outline": None}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
@@ -275,7 +276,100 @@ def _context(values: list[Any]) -> dict[str, Any]:
                 old = out["pour_shapes"].get(key, [])
                 out["pour_shapes"][key] = None if got is None or old is None else old + got
         out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
+        if isinstance(value.get("board_outline"), dict):  # OUTLINECTX1: a later context's outline wins
+            out["outline"] = _outline(value["board_outline"])
     return out
+
+
+def _outline(block):
+    """OUTLINECTX1: a routing-context board_outline block -> {edges: [(a, b, where)], rings: [(where, ring, hole)],
+    complete, notes}. outer = Altium's outline segments (a line row is a vertex; an arc row runs from its vertex along
+    the arc); cutouts = region contour rings, already polygonized by Altium. Lengths in nm, board frame."""
+    notes = [str(n) for n in block.get("notes") or []]
+    edges, rings = [], []
+    outer = block.get("outer")
+    if isinstance(outer, list) and outer:
+        pts = []
+        for seg in outer:
+            if seg.get("kind") == "arc":
+                arc = _arc_points(seg)
+                # the arc row's vertex is its start point: keep the chord points in the order that starts there
+                v = tuple(seg["vertex_nm"])
+                if math.dist(arc[-1], v) < math.dist(arc[0], v):
+                    arc.reverse()
+                pts += [tuple(v)] + arc[1:]
+            else:
+                pts.append(tuple(seg["vertex_nm"]))
+        rings.append(("board outline", pts, False))
+    elif "outer" in block:
+        notes.append("outer contour not read")
+    for k, cut in enumerate(block.get("cutouts") or []):
+        where = f"cutout {cut.get('unique_id') or k + 1}"
+        for ring in cut.get("rings") or []:
+            pts = [tuple(p) for p in ring.get("points_nm") or [] if p and None not in p]
+            if len(pts) >= 3:
+                rings.append((where, pts, bool(ring.get("hole"))))
+    for where, pts, _hole in rings:
+        edges += [(pts[i], pts[(i + 1) % len(pts)], where) for i in range(len(pts)) if pts[i] != pts[(i + 1) % len(pts)]]
+    complete = bool(block.get("complete", True)) and bool(rings) and rings[0][0] == "board outline"
+    return {"edges": edges, "rings": rings, "complete": complete, "notes": notes}
+
+
+def _outline_rows(allx, shapes, outline, rule_set):
+    """OUTLINECTX1: BoardOutlineClearance rows. Each copper object (track/arc chord, via, pad, poured region edge) is
+    judged by its highest-priority BoardOutlineClearance rule (unary scope, like native): its copper edge closer than
+    GAP to an outline or cutout edge is a row; copper outside the board or inside a cutout is a row with measured 0.
+    -> (rows, undecided)."""
+    rows, undecided = [], []
+    edges = outline["edges"]
+    if not edges:
+        return rows, undecided
+    boxes = [(min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])) for a, b, _w in edges]
+    outer = [r for w, r, h in outline["rings"] if w == "board outline"]
+    cuts = [r for w, r, h in outline["rings"] if w != "board outline" and not h]
+    reach = rule_set.max_nm("BoardOutlineClearance", "GAP")
+    objs = list(allx)
+    for (net, layer), pieces in sorted(shapes.items()):  # poured region edges (r = 0) as copper too
+        for n, (outs, holes) in enumerate(pieces or []):
+            for ring in outs + holes:
+                for i in range(len(ring)):
+                    objs.append({"kind": "pour", "net": net, "layer": layer, "r": 0,
+                                 "core": ("seg", ring[i], ring[(i + 1) % len(ring)]),
+                                 "label": f"{net}:pour@{layer}#{n}", "o": {"net": net, "kind": "pour", "layers": [layer],
+                                                                          "in_polygon": True, "component": None,
+                                                                          "net_classes": []}})
+    for it in objs:
+        if it.get("part_of") or "o" not in it:
+            continue
+        rule, blocker = rule_set.pick_open("BoardOutlineClearance", it["o"])
+        if rule is None and blocker is None:
+            continue
+        need = rule.nm("GAP") if rule is not None and "GAP" in rule.values else (_gap_of_rule(blocker) or reach)
+        l, b, r, t = _bbox(it)
+        best = None
+        for (a, e, where), box in zip(edges, boxes):
+            if box[0] > r + need or box[2] < l - need or box[1] > t + need or box[3] < b - need:
+                continue
+            dist, at = _core_dist(it["core"], ("seg", a, e))
+            gap = dist - it["r"]
+            if best is None or gap < best[0]:
+                best = (gap, at, where)
+        c = it["core"]
+        centre = ((c[1][0] + c[2][0]) / 2, (c[1][1] + c[2][1]) / 2) if c[0] == "seg" else \
+            ((c[1][0] + c[1][2]) / 2, (c[1][1] + c[1][3]) / 2)
+        if outer and not any(_in_ring(centre, ring) for ring in outer):
+            best = (0, centre, "outside board outline")
+        elif any(_in_ring(centre, ring) for ring in cuts):
+            best = (0, centre, "inside cutout")
+        if best is None or best[0] >= need:
+            continue
+        row = _row("BoardOutlineClearance", [it["net"]], [it["label"], best[2]], best[1], max(0, best[0]), need,
+                   **_named(rule))
+        if blocker is not None:  # PRIOOPEN1: a higher-priority unresolved rule may judge it instead
+            undecided.append(dict(row, unresolved_rule=blocker.name))
+        else:
+            rows.append(row)
+    return _merge_samples(rows), _merge_samples(undecided)
 
 
 def _pour_shapes(row):
@@ -763,6 +857,11 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         rows += _via_necks(allx, rule_set, layers, ctx.get("layer_ids") or {})
         ant, ant_cov = _via_antennae(by_net, allx, edges, rule_set, planes)
         rows += ant
+    outline_active = rule_set is not None and bool(rule_set.active("BoardOutlineClearance"))
+    if outline_active and ctx["outline"] is not None:
+        got, open_rows = _outline_rows(allx, {k: v for k, v in ctx["pour_shapes"].items() if v}, ctx["outline"], rule_set)
+        rows += got
+        undecided += open_rows
     rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
                    pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
                    pair_total)
@@ -803,6 +902,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     if plane_cov:
         coverage["plane_connect"] = plane_cov
         coverage["summary"] += "; " + plane_cov["summary"]
+    coverage["board_outline"] = _outline_coverage(ctx["outline"], outline_active, rule_set is not None)
+    coverage["summary"] += "; " + coverage["board_outline"]["summary"]
     if ctx["truncated"]:  # OFFCHK2B T1: rows are missing, so no row count can say clean (report: ok False)
         coverage["truncated"] = ctx["truncated"]
         coverage["summary"] += ("; context truncated (" + ", ".join(sorted(ctx["truncated"])) + "): result incomplete, "
@@ -968,6 +1069,26 @@ def _gap_of_rule(rule):
         return rule.nm("GAP") if "GAP" in rule.values else None
     except (drc_rules.RulesError, ValueError):
         return None
+
+
+def _outline_coverage(outline, active, with_rules):
+    """OUTLINECTX1: what the BoardOutlineClearance class could judge; never silent when the outline is missing."""
+    silk = "silk-to-outline native-only (advisory)"
+    if not with_rules:
+        state = "no rules file: not judged"
+    elif not active:
+        state = "no active BoardOutlineClearance rule"
+    elif outline is None:
+        state = "outline unavailable (no board_outline in the context): copper-to-outline not judged, native only"
+    elif not outline["complete"]:
+        state = "outline incomplete (" + ("; ".join(outline["notes"]) or "outer contour missing") + "): judged edges only"
+    else:
+        state = "checked"
+    value = {"state": state, "silk": silk}
+    if outline is not None:
+        value.update(edges=len(outline["edges"]), cutouts=len({w for w, _r, _h in outline["rings"] if w != "board outline"}))
+    value["summary"] = f"board outline: {state}; {silk}"
+    return value
 
 
 def _named(rule):
