@@ -235,11 +235,16 @@ def describe_lines(value: dict[str, Any]) -> list[str]:
         lines.append("errors: " + " ".join(codes[:ERRORS_SHOWN]) + more)
     if value.get("common_errors"):
         for key, codes in value["common_errors"].items():
-            lines.append(f"common errors via {key} (shared by many actions): "
+            note = COMMON_ERROR_NOTES.get(key, "")
+            lines.append(f"common errors via {key} (shared by many actions{note}): "
                          + " ".join(f"{code}({status})" for code, status in codes.items()))
     lines.append("example: " + value["example"])
     lines.append(f"source: {value['source']} (static source reading; branch-only checks not shown; result keys: docs/MANAGED-API.md)")
     return lines
+
+
+#: Extra wording for a common_errors group whose helper is reached statically by actions that may not run it.
+COMMON_ERROR_NOTES = {"DesignPcbStateActions.RequireWritablePcbDoc": "; only when the action writes"}
 
 
 INCOMPATIBLE = "unavailable-altium-incompatible"

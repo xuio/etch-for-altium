@@ -105,6 +105,7 @@ internal static partial class RoomActions
         var replace = JsonFields.Bool(parameters, "allow_replace_owned", false);
         var lockedAllowed = JsonFields.Bool(parameters, "allow_locked_components", false);
         var showDesignators = PcbDesignatorVisibility.ShowParameter(parameters);   // H188: overlay designator default
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new

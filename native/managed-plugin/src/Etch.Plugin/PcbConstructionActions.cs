@@ -22,6 +22,7 @@ internal static class PcbConstructionActions
                 actual = input
             });
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");

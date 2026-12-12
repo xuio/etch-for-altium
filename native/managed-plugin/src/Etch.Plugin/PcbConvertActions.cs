@@ -67,6 +67,7 @@ internal static class PcbConvertActions
             throw new ApiException(409, "CONVERT_PLAN_STALE", "Convert plan no longer matches native state.", new { expected = ConnectivityActions.RequiredString(parameters, "expected_plan_hash"), actual = planHash });
         var path = ConnectivityActions.RequirePath(parameters);
         var inputHash = ConnectivityActions.HashFile(path);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new { path });
