@@ -104,11 +104,9 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'BomActions.Apply': 1,
     'ChangeSetActions.Apply': 1,
     'ChannelActions.Apply': 1,
-    'ConnectivityActions.Apply': 1,
     'DbLibCreateActions.Create': 1,
     'DraftsmanDrawingActions.Apply': 1,
     'ForegroundLease.CloseDocument': 1,
-    'HarnessWiringActions.Apply': 1,
     'LibraryModelActions.ApplyRaw': 1,
     'LibraryMutationActions.Apply': 1,
     'LibraryMutationActions.Initialize': 1,
@@ -129,16 +127,12 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'PcbBoardConstraintMigration.Restore': 1,
     'PcbTopologyActions.PlanesApply': 1,
     'ProjectScaffoldActions.Apply': 1,
-    'ReusableBlockActions.Apply': 1,
     'ReusableBlockHierarchy.SheetFromSymbolCore': 1,
     'ReusableBlockHierarchy.SyncCore': 2,
     'SchLibMutationActions.Apply': 1,
-    'SchematicDocumentActions.ApplyTitleBlock': 1,
     'SchematicDocumentActions.PortCrossRefsApply': 1,
-    'SchematicDocumentActions.SetSheet': 1,
     'SchematicDocumentActions.SheetsApply': 1,
     'SheetDrawingBookActions.Apply': 1,
-    'SnippetActions.PlaceApply': 1,
 }
 
 
@@ -197,6 +191,12 @@ FIXED2 = [  # CLOSEAUDIT2: (file, method, path variable, error catch, rollback c
     ("SchematicPinSwapGroupActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
     ("SchematicComponentLinkActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
     ("RoomActions.cs", "internal static object Apply(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("SchematicDocumentActions.cs", "internal static object SetSheet(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("SchematicDocumentActions.cs", "internal static object ApplyTitleBlock(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("HarnessWiringActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("ConnectivityActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("ReusableBlockActions.cs", "internal static object Apply(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("SnippetActions.cs", "internal static object PlaceApply(", "request.Path", "catch (Exception error)", "catch (Exception rollback)"),
 ]
 
 
@@ -212,8 +212,15 @@ def test_job_opened_only_catch_filters_are_not_bare_rollback_closes():
 def test_closeaudit2_rollbacks_capture_before_the_lookup_and_settle_after_restore():
     for name, signature, path, error_catch, rollback_catch in FIXED2:
         body = _body((PLUGIN / name).read_text(encoding="utf-8"), signature)
-        capture = body.index(f"PriorDocumentState.Capture(client, {path})")
+        capture = body.index(f"PriorDocumentState.Capture(client, {path}")
         assert capture < body.index(f"GetDocumentByPath(client, {path})"), (name, signature)
+        assert capture < body.index("\n        try\n"), (name, signature)  # method level, before the guarded work
         rollback = body[body.rindex(error_catch):]
         assert rollback.index(f"File.Copy(backup, {path}, true)") < rollback.index("priorDoc.Settle(client)") < rollback.index(rollback_catch), (name, signature)
         assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), (name, signature)
+
+
+def test_harness_wiring_rollback_reopens_its_own_kind():
+    body = _body((PLUGIN / "HarnessWiringActions.cs").read_text(encoding="utf-8"), "internal static object Apply(")
+    assert 'PriorDocumentState.Capture(client, path, "HarnessWiringDiagram")' in body
+    assert 'OpenDocument(client, "HarnessWiringDiagram", path)' in body  # the kind the action itself opens

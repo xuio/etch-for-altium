@@ -59,6 +59,7 @@ internal static partial class ReusableBlockActions
                 expected,
                 actual = inputHash
             });
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified SchDoc.", new
@@ -167,6 +168,7 @@ internal static partial class ReusableBlockActions
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "Reusable-block apply failed and rollback could not be verified.", new { backup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
             throw new ApiException(422, "SCHEMATIC_BLOCK_APPLY_ROLLED_BACK", "Reusable-block apply failed; the original SchDoc was restored.", new

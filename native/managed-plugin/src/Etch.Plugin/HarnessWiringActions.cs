@@ -39,6 +39,7 @@ internal static class HarnessWiringActions
         var actual = Etch.ProviderData.FileSha256.Hex(path);
         if (actual != expected)
             throw new ApiException(409, "NATIVE_STATE_STALE", "Wiring diagram changed after inspection.", new { expected, actual });
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path, "HarnessWiringDiagram");   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified WirDoc.", new { path });
@@ -115,6 +116,7 @@ internal static class HarnessWiringActions
                 File.Copy(backup, path, true);
                 if (!Etch.ProviderData.FileSha256.Hex(path).Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollback)
             {

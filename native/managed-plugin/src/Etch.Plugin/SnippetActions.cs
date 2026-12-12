@@ -173,6 +173,7 @@ internal static class SnippetActions
         var expected = Required(parameters, "expected_sha256");
         RequireHash(request.Path, expected);
         var snippetSha = Hash(request.Snippet);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, request.Path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var snippetWasOpen = IClientHelper.GetDocumentByPath(client, request.Snippet) is not null;
         var target = Open(client, request.Kind, request.Path);
         if (target.GetModified())
@@ -221,6 +222,7 @@ internal static class SnippetActions
                 File.Copy(backup, request.Path, true);
                 if (!FileSha256.Matches(expected, Hash(request.Path)))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Snippet place failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup, copies_added = added.Count }); }
             throw new ApiException(422, "SNIPPET_PLACE_ROLLED_BACK", "Snippet place failed; the original document was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup, copies_removed = unplaced });
