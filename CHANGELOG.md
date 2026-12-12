@@ -160,6 +160,14 @@ which always share one version number.
   longer prints "0 change(s)". `etch sheets apply --expected-plan-hash <hash>` applies only the reviewed plan (a book,
   library or sheet changed since then refuses PLAN_STALE); without it apply prints the applied plan hash and a note
   that no reviewed hash was checked. The plan hash covers host paths, so a plan for another folder never matches.
+- `etch board apply --expected-plan-hash <hash>` and `etch eco --apply --expected-plan-hash <hash>` (MCP
+  `expected_plan_hash`) apply only the reviewed plan: a PcbDoc or setup file changed since `etch board apply --dry-run`
+  refuses BOARD_PLAN_STALE before any write; a design changed since `etch eco` refuses ECO_PLAN_STALE.
+- `etch sheets plan --links` prints a links digest (page, designator, footprint library sha256 per link);
+  `etch sheets apply --links --expected-links-digest <digest>` (MCP `expected_links_digest`) recomputes it after the
+  book step and before the first link write: links, book pages or PcbLibs changed since the plan refuse
+  LINKS_PLAN_STALE with no link written (the book step stays applied; re-plan, then apply --links again). Without it
+  the reply notes "links not checked".
 - A rolled-back schematic job (union apply, snippet place, and the other SchDoc applies that restore a backup)
   now reloads the SchDoc from the restored file, so the document is no longer left modified in memory
   after its bytes were restored; union, snippet and reusable-block rollback details carry `rollback_verified`. Snippet

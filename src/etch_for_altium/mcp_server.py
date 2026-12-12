@@ -114,7 +114,10 @@ DAILY_TOOLS = [
          "footprint_library": {"description": "PcbLibs the links name (matched by file stem; default <name>.PcbLib "
                                               "beside library)"},
          "expected_plan_hash": {"description": "apply: plan_hash of the reviewed plan; a book, library or sheet changed "
-                                               "since then refuses PLAN_STALE (without it apply applies the fresh plan)"}},
+                                               "since then refuses PLAN_STALE (without it apply applies the fresh plan)"},
+         "expected_links_digest": {"description": "apply with links: links_digest of the reviewed plan; links, book "
+                                                  "pages or PcbLibs changed since then refuse LINKS_PLAN_STALE before "
+                                                  "any link write (the book step stays applied)"}},
          ["project"])},
     {"name": "etch_project_pull", "description": (
         "Like `etch project pull`: download changed and newly generated project documents from the host slot into the "
@@ -162,7 +165,9 @@ DAILY_TOOLS = [
         "and equal pours drop out), design.pcb.plan, "
         "then design.pcb.apply unless dry_run." + _LOCAL_PATHS),
      "inputSchema": _schema({"mode": {"enum": ["pull", "apply", "place"]}, "project": {"description": "Local or host .PrjPcb"},
-                             "pcb": {}, "file": {}, "placement": {}, "rooms": {}, "pours": {}, "dry_run": {}},
+                             "pcb": {}, "file": {}, "placement": {}, "rooms": {}, "pours": {}, "dry_run": {},
+                             "expected_plan_hash": {"description": "mode=apply: plan_hash of the reviewed dry_run; a PcbDoc or "
+                                                                   "setup file changed since then refuses BOARD_PLAN_STALE"}},
                             ["mode", "project"])},
     {"name": "etch_mcad", "description": (
         "Like `etch mcad export|import`: the Altium side of the enclosure loop through a neutral exchange file "
@@ -353,7 +358,9 @@ DAILY_TOOLS = [
                              "pcb": {"description": "PcbDoc name when the project has several"},
                              "apply": {}, "only": {}, "deny_kinds": _STRINGS,
                              "to": {"description": "schematic = back-annotate PCB changes"},
-                             "limit": {"minimum": 1, "description": "Operations returned (default 60)"}},
+                             "limit": {"minimum": 1, "description": "Operations returned (default 60)"},
+                             "expected_plan_hash": {"description": "apply: plan_hash of the reviewed plan (same only/deny_kinds/to); "
+                                                                   "a schematic or PCB changed since then refuses ECO_PLAN_STALE"}},
                             ["project"])},
     {"name": "etch_check", "description": (
         "DAILY (project), like `etch check`: compile a .PrjPcb (a local project folder is staged) and return ERC "
@@ -1179,14 +1186,17 @@ def _daily_sheets(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
             raise etch_daily.InputError("ARGUMENT_REQUIRED", f"{mode} needs {key}")
     if arguments.get("expected_plan_hash") and mode != "apply":
         raise etch_daily.InputError("ARGUMENT_NOT_ALLOWED", "expected_plan_hash is for mode=apply only")
+    if arguments.get("expected_links_digest") and (mode != "apply" or not arguments.get("links")):
+        raise etch_daily.InputError("ARGUMENT_NOT_ALLOWED", "expected_links_digest is for mode=apply with links only")
     arguments = {**arguments, "apply": mode == "apply"}
     summary = etch_ops.sheets(bridge, _stager(bridge, log), arguments["book"], project=arguments["project"],
                               target=arguments.get("target") or "Top.SchDoc", library=arguments["library"],
                               library_hashes=arguments["library_hashes"], template=arguments.get("template"),
                               apply=bool(arguments.get("apply")), log=log, links=arguments.get("links"),
                               footprint_libraries=_strings(arguments.get("footprint_library")),
-                              expected_plan_hash=arguments.get("expected_plan_hash"))
-    return {**summary, "exit_code": 3 if summary["blockers"] else 0}
+                              expected_plan_hash=arguments.get("expected_plan_hash"),
+                              expected_links_digest=arguments.get("expected_links_digest"))
+    return {**summary, "exit_code": 3 if summary["blockers"] or (summary.get("links") or {}).get("refused") else 0}
 
 
 def _daily_project_pull(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
@@ -1251,6 +1261,8 @@ def _daily_clean(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, 
 
 def _daily_board(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     project = arguments["project"]
+    if arguments.get("expected_plan_hash") and (arguments["mode"] != "apply" or arguments.get("dry_run")):
+        raise etch_daily.InputError("ARGUMENT_NOT_ALLOWED", "expected_plan_hash is for mode=apply without dry_run only")
     etch_ops.require_resolvable(project)
     setup = Path(arguments["file"]).expanduser() if arguments.get("file") else None
     if arguments["mode"] == "place":
@@ -1263,7 +1275,8 @@ def _daily_board(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, 
     if arguments["mode"] == "pull":
         return {**etch_board.pull(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"), out=setup), "exit_code": 0}
     summary = etch_board.apply(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"), setup=setup,
-                               dry_run=bool(arguments.get("dry_run")), log=log)
+                               dry_run=bool(arguments.get("dry_run")), log=log,
+                               expected_plan_hash=arguments.get("expected_plan_hash"))
     return {**summary, "exit_code": 0}
 
 
@@ -1512,9 +1525,12 @@ def _daily_eco(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, An
     project = arguments["project"]
     etch_ops.require_resolvable(project)
     apply = bool(arguments.get("apply"))
+    if arguments.get("expected_plan_hash") and not apply:
+        raise etch_daily.InputError("ARGUMENT_NOT_ALLOWED", "expected_plan_hash is for apply=true only")
     summary = etch_ops.eco(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"), apply=apply,
                            only=_strings(arguments.get("only")) or None,
-                           deny_kinds=_strings(arguments.get("deny_kinds")) or None, to=arguments.get("to") or "pcb", log=log)
+                           deny_kinds=_strings(arguments.get("deny_kinds")) or None, to=arguments.get("to") or "pcb", log=log,
+                           expected_plan_hash=arguments.get("expected_plan_hash"))
     blocked = bool(summary["blockers"]) or (apply and summary["selected"] and not summary["applied"])
     value = {**summary, "operation_count": len(summary["operations"]), "exit_code": 3 if blocked else 0}
     _cap(value, "operations", int(arguments.get("limit") or 60))
