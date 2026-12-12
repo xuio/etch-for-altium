@@ -432,12 +432,20 @@ internal static class ProjectScaffoldActions
         catch (Exception applyError)
         {
             var rollbackVerified = true;
+            var reloadedAll = true;   // ROLLBACKSITES2: reported; true only when at least one loaded document was really reloaded
+            var loaded = 0;
             try
             {
                 foreach (var priorDoc in priorDocs)
                 {
                     // A loaded page drops its unsaved state first, so the close raises no save prompt.
-                    var reloaded = IClientHelper.GetDocumentByPath(client, priorDoc.Path) is null || priorDoc.ReloadRestored(client);
+                    var isLoaded = IClientHelper.GetDocumentByPath(client, priorDoc.Path) is not null;
+                    var reloaded = !isLoaded || priorDoc.ReloadRestored(client);
+                    if (isLoaded)
+                    {
+                        loaded++;
+                        reloadedAll &= reloaded;
+                    }
                     priorDoc.Settle(client);
                     rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
                 }
@@ -456,7 +464,9 @@ internal static class ProjectScaffoldActions
             throw new ApiException(422, "SCAFFOLD_APPLY_ROLLED_BACK", "Scaffold apply failed; the destination directory was removed.", new
             {
                 destination,
-                rollback_verified = rollbackVerified,
+                rollback_verified = rollbackVerified,   // new files only: no backup to clean up
+                reloaded = loaded > 0 && reloadedAll,
+                reload_reason = loaded > 0 ? null : "no scaffold document was loaded; the created files were deleted",
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,
                 apply_details = (applyError as ApiException)?.Details

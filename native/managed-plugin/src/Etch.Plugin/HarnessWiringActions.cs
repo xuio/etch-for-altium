@@ -110,21 +110,38 @@ internal static class HarnessWiringActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // ROLLBACKSITES1: rollback_verified in the reply (LINKSBAK2 model)
+            var rollbackVerified = true;
             try
             {
+                // Clear the flag first: closing a modified document raises Altium's save prompt.
+                IClientHelper.GetDocumentByPath(client, path)?.SetModified(false);
                 ClosePath(client, path);
                 File.Copy(backup, path, true);
                 if (!Etch.ProviderData.FileSha256.Hex(path).Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
+                reloaded &= priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback)
             {
                 throw new ApiException(500, "ROLLBACK_FAILED", "Wiring apply failed and rollback could not be verified.", new { phase, error = error.Message, rollback = rollback.Message, backup });
             }
-            if (error is ApiException) throw;
-            throw new ApiException(422, "HARNESS_WIRING_APPLY_FAILED", error.Message, new { phase, error_type = error.GetType().FullName, hresult = error.HResult, backup });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // ROLLBACKSITES1 (CLOSEAUDIT6D pattern)
+            throw new ApiException(422, "HARNESS_WIRING_APPLY_ROLLED_BACK", "Wiring apply failed; the original WirDoc was restored.", new
+            {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
+                rollback_verified = rollbackVerified,
+                reloaded,
+                phase,
+                error = error.Message,
+                code = (error as ApiException)?.Code,
+                details = (error as ApiException)?.Details,
+                error_type = error.GetType().FullName,
+                hresult = error.HResult,
+                backup
+            });
         }
     }
 
