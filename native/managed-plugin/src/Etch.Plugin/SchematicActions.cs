@@ -237,6 +237,7 @@ internal static class SchematicActions
             });
         if (request.Operations.Any(operation => operation.Action == "delete") && !request.AllowDelete)
             throw new ApiException(409, "DELETE_NOT_CONFIRMED", "Delete operations require allow_delete=true.");
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, request.Path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexistingDocument = IClientHelper.GetDocumentByPath(client, request.Path);
         if (preexistingDocument is not null && preexistingDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified SchDoc.", new
@@ -362,6 +363,7 @@ internal static class SchematicActions
                 var restored = HashFile(request.Path);
                 if (!restored.Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollbackError)
             {

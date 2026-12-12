@@ -120,6 +120,7 @@ internal static class SchematicComponentLinkActions
                 applied = Array.Empty<object>(),
                 authority = "AD26 typed schematic link plan: nothing to change, document not saved"
             };
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to rebase an already-modified SchDoc.", new
@@ -209,6 +210,7 @@ internal static class SchematicComponentLinkActions
                 File.Copy(backup, path, true);
                 if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Schematic component-link apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
             throw new ApiException(422, "SCHEMATIC_COMPONENT_LINK_APPLY_ROLLED_BACK", "Component-link apply failed; the original SchDoc was restored.", new

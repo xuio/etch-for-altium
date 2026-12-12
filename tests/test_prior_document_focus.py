@@ -67,6 +67,7 @@ def test_every_settle_path_uses_the_shared_capture():
 
 _CLOSE = _re.compile(r"(?<![\w.])(?:\w+\.)?(?:Close|CloseDocument|ClosePath|ClosePcbPath|CloseDiscarding|CloseSheet)\s*\(\s*\w*[cC]lient\b")
 _GIVEN_BACK = _re.compile(r"\.Settle\s*\(|OpenDocument\s*\(|OpenShownDocument\s*\(|Reopen\w*\s*\(")
+_JOB_OPENED_ONLY = _re.compile(r"\bwhen\s*\(\s*\w+\s+is\s+null\s*\)")
 _MEMBER = _re.compile(r"^ {4,8}(?:(?:internal|private|public|protected|static|async)\s+)+[\w<>\[\],?. ]+\s+(\w+)\s*\(", _re.M)
 
 
@@ -85,6 +86,8 @@ def bare_rollback_closes() -> dict[str, int]:
         text = _re.sub(r"//[^\n]*", "", source.read_text(encoding="utf-8"))
         members = [(m.start(), m.group(1)) for m in _MEMBER.finditer(text)]
         for catch in _re.finditer(r"\bcatch\b\s*(?:\([^)]*\))?\s*(?:when\s*\([^)]*\)\s*)?\{", text):
+            if _JOB_OPENED_ONLY.search(catch.group(0)):
+                continue  # CLOSEAUDIT2: `catch ... when (preexisting is null)` closes only a document the job opened
             end = _block_end(text, catch.end() - 1)
             block = text[catch.end():end]
             for call in _CLOSE.finditer(block):
@@ -129,18 +132,11 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'ReusableBlockActions.Apply': 1,
     'ReusableBlockHierarchy.SheetFromSymbolCore': 1,
     'ReusableBlockHierarchy.SyncCore': 2,
-    'RoomActions.Apply': 1,
     'SchLibMutationActions.Apply': 1,
-    'SchematicActions.Apply': 1,
-    'SchematicComponentLinkActions.Apply': 1,
-    'SchematicCoordRoundActions.Apply': 1,
     'SchematicDocumentActions.ApplyTitleBlock': 1,
     'SchematicDocumentActions.PortCrossRefsApply': 1,
     'SchematicDocumentActions.SetSheet': 1,
     'SchematicDocumentActions.SheetsApply': 1,
-    'SchematicJunctionCrossActions.Apply': 1,
-    'SchematicPinSwapGroupActions.Apply': 1,
-    'SchematicUnionActions.Apply': 1,
     'SheetDrawingBookActions.Apply': 1,
     'SnippetActions.PlaceApply': 1,
 }
@@ -196,7 +192,21 @@ FIXED2 = [  # CLOSEAUDIT2: (file, method, path variable, error catch, rollback c
     ("PcbActions.cs", "internal static object ApplyImpedance(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
     ("PcbActions.cs", "internal static object ApplyBoardShape(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
     ("PcbEcoActions.cs", "internal static object Apply(", "pcbPath", "catch (Exception error)", "catch (Exception rollback)"),
+    ("SchematicActions.cs", "internal static object Apply(", "request.Path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("SchematicUnionActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("SchematicPinSwapGroupActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("SchematicComponentLinkActions.cs", "internal static object Apply(", "path", "catch (Exception error)", "catch (Exception rollback)"),
+    ("RoomActions.cs", "internal static object Apply(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
 ]
+
+
+def test_job_opened_only_catch_filters_are_not_bare_rollback_closes():
+    for name in ("SchematicJunctionCrossActions.cs", "SchematicCoordRoundActions.cs"):
+        text = (PLUGIN / name).read_text(encoding="utf-8")
+        assert "catch (Exception) when (preexisting is null)" in text, name
+        assert f"{name[:-3]}.Apply" not in bare_rollback_closes(), name
+    assert _JOB_OPENED_ONLY.search("catch (Exception) when (preexisting is null)")
+    assert not _JOB_OPENED_ONLY.search("catch (Exception error) when (error is not ApiException)")
 
 
 def test_closeaudit2_rollbacks_capture_before_the_lookup_and_settle_after_restore():

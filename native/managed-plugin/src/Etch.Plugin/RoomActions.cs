@@ -107,6 +107,7 @@ internal static partial class RoomActions
         var lockedAllowed = JsonFields.Bool(parameters, "allow_locked_components", false);
         var showDesignators = PcbDesignatorVisibility.ShowParameter(parameters);   // H188: overlay designator default
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new
@@ -273,6 +274,7 @@ internal static partial class RoomActions
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "Reusable-room apply failed and rollback could not be verified.", new { backup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
             throw new ApiException(422, "PCB_ROOM_APPLY_ROLLED_BACK", "Reusable-room apply failed; original PcbDoc restored.", new
