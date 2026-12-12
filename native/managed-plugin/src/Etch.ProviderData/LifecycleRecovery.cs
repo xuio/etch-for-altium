@@ -131,23 +131,43 @@ public static class LifecycleRecovery
         return all;
     }
 
-    /// <summary>DIRTYFIX6D (DIRTYFIXLIVE8/8B, ruling 09:37 B): whether the pre-job walk must load an entry's sheet to read
-    /// its modified flag: only when the sheet does not already look modified AND the on-disk sha256 still equals the
-    /// entry's (a changed or unreadable file is never touched).</summary>
-    public static bool HeldReleaseNeedsProbe(string entrySha256, string? diskSha256, bool lookedModified) =>
-        !lookedModified && ShaMatches(entrySha256, diskSha256);
-
-    /// <summary>DIRTYFIX6D: what the pre-job walk does with one ledger entry, given the disk sha256 and the sheet's
-    /// modified flag (already modified, or read after loading the sheet the way the job would; null = not readable):
-    /// "candidate" (sha matches, modified: force close -> project close -> reopen -> remove entry),
-    /// "drop" (sha matches, not modified: the entry would only ever discard later edits),
-    /// "refuse" (sha differs or unreadable while the sheet is modified: nothing discarded, entry kept, refused as before),
-    /// "keep" (sha differs and not modified, or the flag is unreadable: nothing discarded, entry kept).</summary>
-    public static string HeldReleaseEntryStep(string entrySha256, string? diskSha256, bool? modified)
+    /// <summary>DIRTYFIX6E (ruling main 10:06, DIRTYFIXLIVE9: load-then-check is not a reliable signal for a held
+    /// sheet): what the pre-job walk does with one ledger entry. "drop" only when the sheet file no longer exists;
+    /// "candidate" whenever the disk sha256 equals the entry's, WHATEVER the sheet's modified flag says (released
+    /// unconditionally: force close -> project close -> reopen, entry removed only after that succeeded; disk = the
+    /// rollback's restored state, memory = rollback residue); sha differs or unreadable: "refuse" while the sheet is
+    /// modified, else "keep" (nothing discarded, entry kept either way).</summary>
+    public static string HeldReleaseEntryStep(string entrySha256, string? diskSha256, bool? modified, bool sheetExists = true)
     {
-        if (!ShaMatches(entrySha256, diskSha256))
-            return modified == true ? "refuse" : "keep";
-        return modified switch { true => "candidate", false => "drop", null => "keep" };
+        if (!sheetExists)
+            return "drop";
+        if (ShaMatches(entrySha256, diskSha256))
+            return "candidate";
+        return modified == true ? "refuse" : "keep";
+    }
+
+    /// <summary>DIRTYFIX6E: whether a job touches a held sheet whose release failed: one of its declared paths is the
+    /// sheet or lies in the folder of the sheet's project (or of the sheet, with no project).</summary>
+    public static bool HeldReleaseTouches(string sheetPath, string? projectPath, IEnumerable<string?>? declared)
+    {
+        string folder;
+        try { folder = Path.GetDirectoryName(Path.GetFullPath(projectPath ?? sheetPath)) ?? ""; }
+        catch (Exception) { return true; }
+        foreach (var item in declared ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(item))
+                continue;
+            if (SamePath(item, sheetPath))
+                return true;
+            try
+            {
+                var full = Path.GetFullPath(item);
+                if (folder.Length > 0 && full.StartsWith(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            catch (Exception) { }
+        }
+        return false;
     }
 
     private static bool ShaMatches(string entrySha256, string? diskSha256) =>
@@ -271,23 +291,28 @@ public sealed class HeldReleaseLedger
         });
     }
 
-    public void Record(HeldReleaseEntry entry)
+    /// <summary>Records the entry. File-backed: returns the full path of the ledger file written (the project's folder,
+    /// else the sheet's) and (DIRTYFIX6E, DIRTYFIXLIVE9: a pending entry with no file) reads it back: a file that does
+    /// not hold the entry afterwards throws IOException "HELD_RELEASE_LEDGER_WRITE_FAILED". In-memory: null.</summary>
+    public string? Record(HeldReleaseEntry entry)
     {
         entry = entry with { Time = entry.Time ?? DateTimeOffset.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture) };
-        Locked(() =>
+        return Locked<string?>(() =>
         {
             if (!_fileBacked)
             {
                 _entries.RemoveAll(item => LifecycleRecovery.SamePath(item.SheetPath, entry.SheetPath));
                 _entries.Add(entry);
-                return 0;
+                return null;
             }
-            var file = LedgerFile(entry.Project ?? entry.SheetPath);
+            var file = Path.GetFullPath(LedgerFile(entry.Project ?? entry.SheetPath));
             var entries = ReadFile(file);
             entries.RemoveAll(item => LifecycleRecovery.SamePath(item.SheetPath, entry.SheetPath));
             entries.Add(entry);
             WriteFile(file, entries);
-            return 0;
+            if (!ReadFile(file).Any(item => LifecycleRecovery.SamePath(item.SheetPath, entry.SheetPath) && string.Equals(item.Sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase)))
+                throw new IOException("HELD_RELEASE_LEDGER_WRITE_FAILED: " + file);
+            return file;
         });
     }
 

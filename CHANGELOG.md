@@ -149,9 +149,14 @@ which always share one version number.
   (path, sha256, job id, project, time; written atomically), so the plugin's pre-job step, the action worker and a
   reloaded worker share them; the pre-job step checks every entry's sheet directly, even when the document census
   lists it closed and unmodified, and the entry records the real rollback job id. When the sheet is not loaded before
-  the job and its file still has the recorded sha256, the pre-job step loads it the way the job would and reads its
-  modified flag: modified, it is released as above; not modified, the entry is dropped (`dropped-not-modified`); a
-  changed file keeps its entry (`kept`, nothing discarded). The job id reaches the action worker inside its
+  the job, it is no longer loaded to read its modified flag (a held sheet can look clean on one load and modified on
+  the next): every entry whose file still has the recorded sha256 is released as above, and the entry is removed only
+  after that release succeeded. A failed release keeps the entry and refuses `workspace.close_project` and jobs on that
+  project with `HELD_SHEET_RELEASE_REFUSED`. Only an entry whose sheet file no longer exists is dropped
+  (`dropped-sheet-missing`); a changed file keeps its entry (`kept`, nothing discarded). Every job reply whose pre-job
+  step read a ledger file, `workspace.inspect` included, carries `held_release` (ledger files, per-entry outcome); the
+  rollback reply names the ledger file it wrote (`ledger_file`) and fails with `HELD_RELEASE_LEDGER_WRITE_FAILED` when
+  the entry did not land in it. The job id reaches the action worker inside its
   parameters, so the entry records it without a separate host-to-worker call.
   If the project file or another open document has unsaved changes, nothing is closed and
   `rollback_diag.held_release` names those documents. `rollback_diag.held_release` reports the outcome of every SCH

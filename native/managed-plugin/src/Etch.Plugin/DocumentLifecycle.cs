@@ -88,6 +88,12 @@ internal sealed class DocumentLifecycleSession
         var heldRelease = WorkspaceActions.ConsumeHeldReleases(client, initial.Values.Where(value => value.Modified).Select(value => value.Path), reopenProject: true, scope: declared);
         if (heldRelease.Completed.Count > 0 || heldRelease.Results.Count > 0)
             initial = NativeDocuments(client);   // DIRTYFIX6D: a probe may have loaded a held sheet (refused case)
+        // DIRTYFIX6E (ruling 10:06): every job reply whose preflight read or changed the ledger carries held_release
+        // (ledger files + per-entry outcome), incl. workspace.inspect; a failed sha-matching release refuses (held code)
+        // only a job that touches that sheet's project.
+        job.HeldRelease = heldRelease.Reply();
+        if (heldRelease.Failed.FirstOrDefault(item => LifecycleRecovery.HeldReleaseTouches(item.Path, item.Project, declared)) is { Path: not null } held)
+            throw new ApiException(409, WorkspaceActions.HeldCode, "A held sheet in this job's project could not be released; its ledger entry is kept. Nothing was run.", new { path = held.Path, project = held.Project, held_release = job.HeldRelease });
         job.TimingsMs["lifecycle_initial_census"] = Math.Round(timer.Elapsed.TotalMilliseconds, 3);
         timer.Restart();
         var memory = PrivateMemory();
@@ -154,7 +160,8 @@ internal sealed class DocumentLifecycleSession
             findings,
             notices,
             held_release_completed = heldRelease.Completed.ToArray(),
-            held_release = heldRelease.Results.ToArray()
+            held_release = heldRelease.Results.ToArray(),
+            held_release_ledger_files = heldRelease.LedgerFiles.ToArray()
         };
         job.LifecyclePreflight = preflight;
         DocumentLifecycle.Publish("health.lifecycle.preflight", job.Id, preflight);

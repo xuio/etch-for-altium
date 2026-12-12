@@ -123,6 +123,11 @@ internal sealed class ManagedJob
     {
         get; internal set;
     }
+    /// <summary>DIRTYFIX6E: the pre-job held-release ledger walk (ledger files, per-entry outcome); null = no ledger read.</summary>
+    public object? HeldRelease
+    {
+        get; internal set;
+    }
     public object? LifecycleReport
     {
         get; internal set;

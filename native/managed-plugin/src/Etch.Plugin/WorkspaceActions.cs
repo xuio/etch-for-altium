@@ -488,8 +488,17 @@ internal static class WorkspaceActions
                 ProjectScaffoldActions.CloseDiscarding(client, sheetDocument!);
             var failed = LifecycleRecovery.HeldSheetCheck(modified);
             HeldReleaseEntry? pending = null;
+            string? ledgerFile = null, ledgerError = null;
             if (modified == true && DocumentLifecycleCore.TryFileSha256(path) is { } restoredSha)
-                HeldReleaseLedger.Shared.Record(pending = new HeldReleaseEntry(full, restoredSha.ToLowerInvariant(), HeldReleaseLedger.CurrentJobId() ?? "unknown", projectPath));
+            {
+                pending = new HeldReleaseEntry(full, restoredSha.ToLowerInvariant(), HeldReleaseLedger.CurrentJobId() ?? "unknown", projectPath);
+                // DIRTYFIX6E (DIRTYFIXLIVE9: pending in the reply, no file on disk): the reply names the file written; a
+                // write that did not land fails the rollback loudly.
+                try { ledgerFile = HeldReleaseLedger.Shared.Record(pending); }
+                catch (Exception error) { ledgerError = error.Message; }
+                if (ledgerError is not null || ledgerFile is null)
+                    failed = "HELD_RELEASE_LEDGER_WRITE_FAILED";
+            }
             trace?.Add($"held release: sheet failed={failed ?? "null"} pending={pending is not null}");
             var sheetDiag = new
             {
@@ -497,7 +506,8 @@ internal static class WorkspaceActions
                 check = modified,
                 failed,
                 pending = pending is not null,
-                ledger = pending is null ? null : new { job_id = pending.JobId, sha256 = pending.Sha256 },
+                ledger = pending is null ? null : new { job_id = pending.JobId, sha256 = pending.Sha256, ledger_file = ledgerFile, write_error = ledgerError },
+                ledger_file = ledgerFile,
                 hint = pending is not null ? LifecycleRecovery.HeldReleasePendingHint : null,
                 lookup
             };
@@ -525,41 +535,43 @@ internal static class WorkspaceActions
     /// here: its path goes to Deferred and the caller removes it only after its own project close succeeded; a refused
     /// or failed close keeps it (the stale sweep skips deferred paths).
     /// Never saves, never discards a sheet without a matching entry, never throws.</summary>
-    internal static (List<string> Completed, List<object> Results, List<string> Deferred) ConsumeHeldReleases(IClient client, IEnumerable<string> modifiedPaths, bool reopenProject, IEnumerable<string?>? scope = null)
+    internal static HeldReleaseWalk ConsumeHeldReleases(IClient client, IEnumerable<string> modifiedPaths, bool reopenProject, IEnumerable<string?>? scope = null)
     {
         var completed = new List<string>();
         var results = new List<object>();
         var deferred = new List<string>();
+        var failed = new List<(string Path, string? Project)>();
         // DIRTYFIX6C (DIRTYFIXLIVE7: the held sheet is census-unloaded/unmodified, so a census-modified walk never saw its
         // entry): the walk is over the LEDGER. Scope = the projects open in the workspace + the caller's paths (declared
         // job documents, the closing project) + the census-modified paths; every entry in those ledger files whose sheet
         // the SCH server/client still holds modified (checked directly by path, whatever the census says) is a candidate.
         var modifiedList = modifiedPaths.ToList();
         var ledgerScope = HeldReleaseScope(modifiedList, scope);
+        var ledgerFiles = HeldReleaseLedger.ScopeFiles(ledgerScope).ToList();
         var ledgerEntries = HeldReleaseLedger.Shared.EntriesIn(ledgerScope);
         if (ledgerEntries.Count == 0)
-            return (completed, results, deferred);
-        // DIRTYFIX6D (DIRTYFIXLIVE8/8B, ruling 09:37 B): before the job the held sheet is often not loaded, so the direct
-        // check was blind and the entry skipped; the job then loaded it modified and the end check refused. Now every
-        // entry whose DISK sha256 still equals the entry's has its sheet loaded the way the job would (HeldSheetProbe)
-        // and its flag read: modified -> candidate; not modified -> entry dropped; sha differs -> never discarded (kept,
-        // refused only while the sheet is modified, as before).
+            return new(completed, results, deferred, ledgerFiles, failed);
+        // DIRTYFIX6E (ruling main 10:06, DIRTYFIXLIVE9: an inspect's pre-job probe loaded the held sheet, saw it clean and
+        // dropped the entry silently; the next load showed it modified): load-then-check is not a reliable signal. Every
+        // entry whose DISK sha256 equals the entry's is released UNCONDITIONALLY (force close -> project close -> reopen)
+        // and removed only after that release succeeded; a failure keeps it (HeldCode). Only an entry whose sheet file
+        // is gone is dropped. sha differs/unreadable: never discarded, entry kept (refused while the sheet is modified).
         var entryStates = new List<(string Path, bool Modified)>();
         foreach (var item in ledgerEntries)
         {
-            var diskSha = DocumentLifecycleCore.TryFileSha256(item.SheetPath)?.ToLowerInvariant();
+            var exists = File.Exists(item.SheetPath);
+            var diskSha = exists ? DocumentLifecycleCore.TryFileSha256(item.SheetPath)?.ToLowerInvariant() : null;
             var looked = HeldSheetModified(client, item.SheetPath);
-            bool? modified = LifecycleRecovery.HeldReleaseNeedsProbe(item.Sha256, diskSha, looked) ? HeldSheetProbe(client, item.SheetPath) : looked;
-            switch (LifecycleRecovery.HeldReleaseEntryStep(item.Sha256, diskSha, modified))
+            switch (LifecycleRecovery.HeldReleaseEntryStep(item.Sha256, diskSha, looked, exists))
             {
                 case "candidate" or "refuse":
                     entryStates.Add((item.SheetPath, true));
                     break;
-                case "drop" when HeldReleaseLedger.Shared.Remove(item.SheetPath, ledgerScope):
-                    results.Add(new { path = item.SheetPath, rollback_job_id = item.JobId, outcome = "dropped-not-modified", probed = !looked });
+                case "drop":
+                    results.Add(new { path = item.SheetPath, rollback_job_id = item.JobId, outcome = "dropped-sheet-missing", removed = HeldReleaseLedger.Shared.Remove(item.SheetPath, ledgerScope) });
                     break;
                 case "keep":
-                    results.Add(new { path = item.SheetPath, rollback_job_id = item.JobId, outcome = "kept", reason = diskSha is null ? "hash-unreadable" : modified is null ? "not-checked" : "hash-mismatch" });
+                    results.Add(new { path = item.SheetPath, rollback_job_id = item.JobId, outcome = "kept", reason = diskSha is null ? "hash-unreadable" : "hash-mismatch" });
                     break;
             }
         }
@@ -570,7 +582,12 @@ internal static class WorkspaceActions
             if (match is "no-entry" or "path-mismatch")
                 continue;
             var entry = ledgerEntries.First(item => LifecycleRecovery.SamePath(item.SheetPath, path));
-            object Refused(string reason, object? detail = null) => new { path, rollback_job_id = entry.JobId, outcome = "refused", reason, detail };
+            object Refused(string reason, object? detail = null)
+            {
+                if (match == "consume")
+                    failed.Add((path, entry.Project));   // DIRTYFIX6E: a sha-matching release failed: entry kept, HeldCode
+                return new { path, rollback_job_id = entry.JobId, outcome = "refused", code = match == "consume" ? HeldCode : null, reason, detail };
+            }
             if (match != "consume")
             {
                 results.Add(Refused(match));
@@ -656,28 +673,26 @@ internal static class WorkspaceActions
                 results.Add(Refused("error", error.Message));
             }
         }
-        // An entry whose sheet is no longer modified anywhere would only ever discard later operator edits: drop it.
-        foreach (var stale in HeldReleaseLedger.Shared.EntriesIn(ledgerScope))
+        return new(completed, results, deferred, ledgerFiles, failed);
+    }
+
+    /// <summary>DIRTYFIX6E: the code a job or close is refused with when a sha-matching held release failed.</summary>
+    internal const string HeldCode = "HELD_SHEET_RELEASE_REFUSED";
+
+    /// <summary>DIRTYFIX6E: one pre-job / close_project ledger walk: rollback job ids released, per-entry outcomes, paths
+    /// close_project removes after its own close, the ledger files read, and the sha-matching releases that failed.</summary>
+    internal sealed record HeldReleaseWalk(List<string> Completed, List<object> Results, List<string> Deferred, List<string> LedgerFiles, List<(string Path, string? Project)> Failed)
+    {
+        public static HeldReleaseWalk Empty => new([], [], [], [], []);
+
+        /// <summary>The held_release field of a job reply: null when no ledger file was read and nothing happened.</summary>
+        public object? Reply() => LedgerFiles.Count == 0 && Results.Count == 0 ? null : new
         {
-            if (deferred.Any(item => LifecycleRecovery.SamePath(item, stale.SheetPath)))
-                continue;
-            // DIRTYFIX6D: a changed (or unreadable) file keeps its entry: never dropped here either.
-            if (!string.Equals(DocumentLifecycleCore.TryFileSha256(stale.SheetPath), stale.Sha256, StringComparison.OrdinalIgnoreCase))
-                continue;
-            bool modified;
-            try
-            {
-                modified = IClientHelper.GetDocumentByPath(client, stale.SheetPath)?.GetModified() == true
-                    || ServerModuleDocumentWalk.At(client, stale.SheetPath).Any(held => held.GetModified());
-            }
-            catch (Exception)
-            {
-                continue;
-            }
-            if (!modified && HeldReleaseLedger.Shared.Remove(stale.SheetPath, ledgerScope))
-                results.Add(new { path = stale.SheetPath, rollback_job_id = stale.JobId, outcome = "dropped-not-modified" });
-        }
-        return (completed, results, deferred);
+            ledger_files = LedgerFiles.ToArray(),
+            completed = Completed.ToArray(),
+            entries = Results.ToArray(),
+            failed = Failed.Select(item => item.Path).ToArray()
+        };
     }
 
     /// <summary>DIRTYFIX6C: the paths whose ledger files <see cref="ConsumeHeldReleases"/> reads: every project open in
@@ -708,29 +723,6 @@ internal static class WorkspaceActions
         catch (Exception)
         {
             return false;
-        }
-    }
-
-    /// <summary>DIRTYFIX6D: load a ledger entry's sheet the way the job (and the rollback's single check) would, by path
-    /// from the client, else IClientHelper.OpenDocument("SCH"), and read its modified flag (client copy or any modified
-    /// server-module copy). A sheet this probe opened and found NOT modified is closed again (nothing to lose); a
-    /// modified one stays for the force close. Null = could not be opened/read (then nothing is discarded). Never saves.</summary>
-    private static bool? HeldSheetProbe(IClient client, string path)
-    {
-        try
-        {
-            var existing = IClientHelper.GetDocumentByPath(client, path);
-            var document = existing ?? IClientHelper.OpenDocument(client, "SCH", path);
-            if (document is null)
-                return null;
-            var modified = document.GetModified() || ServerModuleDocumentWalk.At(client, path).Any(held => held.GetModified());
-            if (!modified && existing is null)
-                ProjectScaffoldActions.CloseDiscarding(client, document);
-            return modified;
-        }
-        catch (Exception)
-        {
-            return null;
         }
     }
 
@@ -982,11 +974,18 @@ internal static class WorkspaceActions
         }
         // DIRTYFIX6: a member a closed-case rollback left held (pending-release ledger entry, same path, unchanged disk
         // sha256) is force-closed here; this close then releases it. No entry or any mismatch: refused as before.
-        var heldRelease = client is null ? (Completed: new List<string>(), Results: new List<object>(), Deferred: new List<string>())
+        var heldRelease = client is null ? HeldReleaseWalk.Empty
             : ConsumeHeldReleases(client, memberStates.Where(member => member.Modified).Select(member => member.Path), reopenProject: false, scope: [path]);
         if (heldRelease.Completed.Count > 0)
             for (var index = 0; index < memberStates.Count; index++)
                 memberStates[index] = (memberStates[index].Path, IClientHelper.GetDocumentByPath(client!, memberStates[index].Path)?.GetModified() == true);
+        // DIRTYFIX6E (ruling 10:06): a sha-matching held release that failed keeps its entry and refuses with the held code.
+        if (heldRelease.Failed.Count > 0)
+            throw new ApiException(409, HeldCode, "A held sheet this project's ledger names could not be released; its entry is kept. Nothing was closed.", new
+            {
+                project_path = path,
+                held_release = heldRelease.Reply()
+            });
         // The project document itself is not a logical document: a modified .PrjPcb refuses too (review M2).
         var projectModified = client is not null && IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true;
         var modified = DocumentLifecycleCore.ProjectCloseModified(path, projectModified, memberStates);
@@ -995,7 +994,8 @@ internal static class WorkspaceActions
             {
                 project_path = path,
                 modified,
-                held_release = heldRelease.Results,
+                held_release = heldRelease.Reply(),
+                held_release_entries = heldRelease.Results,
                 // B8: only the project file is modified. etch clears the flag Altium's own load sets (see
                 // ProjectLoadTransient); a flag that survives came from an open outside etch or a real edit.
                 hint = modified.Length == 1 && projectModified
@@ -1020,7 +1020,8 @@ internal static class WorkspaceActions
             project_path = path,
             closed_document_count = closed.Length,
             held_release_completed = heldRelease.Completed.ToArray(),   // DIRTYFIX6: rollback job ids whose held sheet this close released
-            held_release = heldRelease.Results.ToArray(),
+            held_release = heldRelease.Reply(),
+            held_release_entries = heldRelease.Results.ToArray(),
             resource_actuals = new
             {
                 document_paths = closed

@@ -725,6 +725,7 @@ internal sealed class MainThreadDispatcher
             follower.Messages = job.Messages;
             follower.Warnings = job.Warnings;
             follower.LifecyclePreflight = job.LifecyclePreflight;
+            follower.HeldRelease = job.HeldRelease;
             follower.LifecycleReport = job.LifecycleReport;
             foreach (var timing in job.TimingsMs)
                 follower.TimingsMs[timing.Key] = timing.Value;

@@ -83,7 +83,7 @@ def _release() -> str:
 
 
 def _consume() -> str:
-    return _body(WORKSPACE, "internal static (List<string> Completed, List<object> Results, List<string> Deferred) ConsumeHeldReleases(IClient client, IEnumerable<string> modifiedPaths, bool reopenProject, IEnumerable<string?>? scope = null)")
+    return _body(WORKSPACE, "internal static HeldReleaseWalk ConsumeHeldReleases(IClient client, IEnumerable<string> modifiedPaths, bool reopenProject, IEnumerable<string?>? scope = null)")
 
 
 def test_the_release_runs_after_the_discard_and_before_any_reopen():
@@ -103,7 +103,8 @@ def test_the_rollback_checks_once_with_no_cycle_and_writes_the_ledger_when_still
         assert save not in body, save
     skip = body.index("if (decision == \"skip-other-modified\")")
     check = body.index("bool? modified = sheetDocument?.GetModified();")
-    record = body.index("HeldReleaseLedger.Shared.Record(pending = new HeldReleaseEntry(full, restoredSha.ToLowerInvariant(), HeldReleaseLedger.CurrentJobId() ?? \"unknown\", projectPath));")
+    record = body.index("ledgerFile = HeldReleaseLedger.Shared.Record(pending);")   # DIRTYFIX6E: file path in the reply
+    assert "pending = new HeldReleaseEntry(full, restoredSha.ToLowerInvariant(), HeldReleaseLedger.CurrentJobId() ?? \"unknown\", projectPath);" in body
     assert skip < check < record
     assert "if (modified == true && DocumentLifecycleCore.TryFileSha256(path) is { } restoredSha)" in body
     assert "var failed = LifecycleRecovery.HeldSheetCheck(modified);" in body and "return (decision, failed is not null, diag);" in body
@@ -130,7 +131,7 @@ def test_consume_order_force_close_then_project_close_then_reopen():
 def test_close_project_removes_the_entry_only_after_its_close_succeeded():
     body = _consume()
     assert "if (reopenProject)\n                    HeldReleaseLedger.Shared.Remove(path, ledgerScope);\n                else\n                    deferred.Add(path);" in body
-    assert "if (deferred.Any(item => LifecycleRecovery.SamePath(item, stale.SheetPath)))\n                continue;" in body
+    assert "foreach (var stale in" not in body   # DIRTYFIX6E: no stale sweep; a deferred entry is never dropped
     close = _body(WORKSPACE, "internal static object CloseProject(")
     consume = close.index("ConsumeHeldReleases(client, memberStates.Where(member => member.Modified).Select(member => member.Path), reopenProject: false, scope: [path])")
     refuse = close.index("\"UNSAVED_DOCUMENT_CHANGES\"")

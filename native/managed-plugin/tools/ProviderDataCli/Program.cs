@@ -449,10 +449,12 @@ static int Run(string[] args)
                 var fileBacked = BoolOption(options, "file-backed");
                 var ledger = new HeldReleaseLedger(fileBacked);
                 var scope = Values(options, "scope").Select(value => (string?)value).ToList();
+                var written = new JsonArray();   // DIRTYFIX6E: the ledger file each Record wrote (in-memory: none)
                 foreach (var value in Values(options, "entry"))
                 {
                     var p = value.Split('|');
-                    ledger.Record(new HeldReleaseEntry(p[0], p[1], p[2], p.Length > 3 && p[3].Length > 0 ? p[3] : null));
+                    if (ledger.Record(new HeldReleaseEntry(p[0], p[1], p[2], p.Length > 3 && p[3].Length > 0 ? p[3] : null)) is { } file)
+                        written.Add((JsonNode)file);
                     scope.Add(p.Length > 3 && p[3].Length > 0 ? p[3] : p[0]);
                 }
                 var closeFails = BoolOption(options, "close-fails");
@@ -468,7 +470,7 @@ static int Run(string[] args)
                 {
                     ["path"] = entry.SheetPath, ["sha256"] = entry.Sha256, ["job"] = entry.JobId, ["project"] = entry.Project
                 })]);
-                Console.WriteLine(new JsonObject { ["matches"] = matches, ["remaining"] = remaining, ["files"] = new JsonArray([.. HeldReleaseLedger.ScopeFiles(scope).Select(file => (JsonNode?)file)]) }.ToJsonString());
+                Console.WriteLine(new JsonObject { ["written"] = written, ["matches"] = matches, ["remaining"] = remaining, ["files"] = new JsonArray([.. HeldReleaseLedger.ScopeFiles(scope).Select(file => (JsonNode?)file)]) }.ToJsonString());
                 return 0;
             }
             case "held-release-candidates":
@@ -481,16 +483,15 @@ static int Run(string[] args)
             }
             case "held-release-entry-step":
             {
-                // DIRTYFIX6D: LifecycleRecovery.HeldReleaseNeedsProbe + HeldReleaseEntryStep. --entry-sha, --disk-sha
-                // (absent = unreadable), --looked true/false (direct check before loading), --probe true/false (absent =
-                // unreadable): the flag a load would read; used only when the probe is needed.
+                // DIRTYFIX6E: LifecycleRecovery.HeldReleaseEntryStep. --entry-sha, --disk-sha (absent = unreadable),
+                // --looked true/false (the sheet's direct modified check), --sheet-exists true/false (default true).
+                // --probe is accepted and ignored (DIRTYFIX6D's load-then-check is gone: a sha match is released anyway).
                 static string? One(Dictionary<string, List<string>> o, string n) => Values(o, n).LastOrDefault();
                 var entrySha = One(options, "entry-sha") ?? "";
                 var diskSha = One(options, "disk-sha");
                 var looked = One(options, "looked") == "true";
-                var needs = LifecycleRecovery.HeldReleaseNeedsProbe(entrySha, diskSha, looked);
-                bool? modified = needs ? One(options, "probe") switch { "true" => true, "false" => false, _ => null } : looked;
-                Console.WriteLine(new JsonObject { ["probe"] = needs, ["step"] = LifecycleRecovery.HeldReleaseEntryStep(entrySha, diskSha, modified) }.ToJsonString());
+                var exists = One(options, "sheet-exists") != "false";
+                Console.WriteLine(new JsonObject { ["step"] = LifecycleRecovery.HeldReleaseEntryStep(entrySha, diskSha, looked, exists) }.ToJsonString());
                 return 0;
             }
             case "held-release-job-id":
