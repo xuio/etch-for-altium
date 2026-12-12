@@ -41,6 +41,7 @@ RULE_ONLY = ("Width", "NetAntennae", "BoardOutlineClearance")  # judged only wit
 WIDTH_TOL_NM = 3  # Altium stores lengths in 1/10000 mil (2.54 nm)
 DEFAULTS_NM = {"clearance": 254_000, "hole_gap": 254_000, "mask_sliver": 254_000, "mask_expansion": 101_600, "plane_clearance": 200_000}
 TOUCH_NM = 10  # copper closer than one IR grid step is connected
+IU_NM = 2.54  # MIXGAPS1: Altium's internal unit (1/10000 mil); shorts and clearance compare whole units
 SAGITTA_NM = 100
 TOP_MAX = 50
 LENGTH_OPTIONS = ("clearance", "hole_gap", "mask_sliver", "mask_expansion", "via_mask_expansion", "pair_gap",
@@ -102,6 +103,31 @@ def _core_dist(x, y):
     dx = max(a[0] - b[2], b[0] - a[2], 0); dy = max(a[1] - b[3], b[1] - a[3], 0)
     at = ((max(a[0], b[0]) + min(a[2], b[2])) / 2, (max(a[1], b[1]) + min(a[3], b[3])) / 2)
     return math.hypot(dx, dy), at
+
+
+def _iu(nm):
+    """MIXGAPS1 (CALIB17B live): a gap in whole internal units (2.54 nm); native shorts only at <= 0 units (a +2 nm
+    gap = 1 unit is no short) and judges clearance on the same grid, so float noise never decides a row."""
+    return round(nm / IU_NM)
+
+
+def _units(nm, grid):
+    """MIXGAPS1B (main ruling): a gap in whole steps of the coarser of the internal unit and the pull grid; a pull
+    rounded to 10 nm cannot tell a +2 nm gap from a touch, so there the step is the pull grid (no tolerance)."""
+    return _iu(nm) if grid <= IU_NM else round(nm / grid)
+
+
+def _pull_grid(values):
+    """The coarsest coordinate grid of the copper pulls (copper_ir DEFAULT_GRID_NM when a resource has none)."""
+    grids = [r.get("grid_nm") or copper_ir.DEFAULT_GRID_NM for v in values for r in copper_ir._rows(v, "copper")
+             if isinstance(r, dict)]
+    return max(grids, default=copper_ir.DEFAULT_GRID_NM)
+
+
+def _np_pad(a, b):
+    """MIXGAPS1 (CALIB17B live, MixSig4L X3): a no-net Multi-Layer pad (NP pad with land) shorts every netted pad
+    its copper overlaps (native "Pad on MultiLayer And Pad on TopLayer")."""
+    return a["kind"] == "pad" and not a["net"] and not a["smd"] and b["kind"] == "pad" and bool(b["net"])
 
 
 def _gap(i, j):
@@ -796,6 +822,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     layers = ctx["layers"] or ["Top Layer", "Bottom Layer"]
     nets = set(net) or None
     by_net = _copper(list(copper), nets, ctx["origin"])
+    grid = _pull_grid(list(copper))
     bare = sorted({p["net"] for p in ctx["pads"].values() if p["net"] and p["net"] not in by_net
                    and (nets is None or p["net"] in nets)})  # nets without copper: unrouted from context pads
     if not by_net and not bare:
@@ -899,9 +926,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         judged = not both_pads or pad_pairs or a["net"] == b["net"] or _pad_pair_judged(a, b, pick)
         if shared and judged:
             gap, at = _gap(a, b); n_pairs += 1
-        elif shared and a["net"] and b["net"]:  # pad/pad of two nets: measured for shorts only
+        elif shared and ((a["net"] and b["net"]) or _np_pad(a, b) or _np_pad(b, a)):  # measured for shorts only
             gap, at = _gap(a, b)
-        short = gap is not None and gap <= TOUCH_NM and a["net"] and b["net"] and a["net"] != b["net"]
+        short = gap is not None and _units(gap, grid) <= 0 and (
+            (a["net"] and b["net"] and a["net"] != b["net"]) or _np_pad(a, b) or _np_pad(b, a))
         if short and (a.get("boxed") or b.get("boxed")):
             # OFFCHK1-M1: an obstacle box is not the copper (a Multi-Layer box spans every layer's pad and can be far
             # larger: X1.5 shield pad 0.9x2.0 mm, box 2.1x3.2 mm): no ShortCircuit from it, like Clearance (note)
@@ -909,8 +937,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         if short:
             r = pick("ShortCircuit", a, b) if pick else None
             if pick is None or (r and r.values.get("ALLOWED", "FALSE").upper() != "TRUE"):
+                # MIXGAPS1B: an overlap under one pull step may be a real gap below the pull's resolution
+                limited = {"grid_limited": True, "grid_nm": grid} if grid > IU_NM and gap > -grid else {}
                 rows.append(_row("ShortCircuit", [a["net"], b["net"]], [a["label"], b["label"]], at, gap, 0,
-                                 **_named(r)))
+                                 **limited, **_named(r)))
         if gap is not None and judged:
             if a["net"] == b["net"] and a["net"]:
                 if gap <= TOUCH_NM:
@@ -936,7 +966,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                     r = None
                 need = max(gap_of(a["net"]), gap_of(b["net"])) if pick is None else \
                     r.nm("GAP") if r and "GAP" in r.values else None
-                if need is not None and gap < need:
+                if need is not None and _iu(gap) < _iu(need):
                     rows.append(_row("Clearance", [a["net"], b["net"]], [a["label"], b["label"]], at, gap, need,
                                      **_named(r)))
         ha, hb = _hole(a), _hole(b)
@@ -981,7 +1011,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     if rule_set is not None:
         rows += _widths(by_net, rule_set, layers, ctx.get("layer_ids") or {})
         rows += _via_necks(allx, rule_set, layers, ctx.get("layer_ids") or {})
-        ant, ant_cov = _via_antennae(by_net, allx, edges, rule_set, planes)
+        ant, ant_cov = _via_antennae(by_net, allx, edges, rule_set, planes, ctx)
         rows += ant
     outline_active = rule_set is not None and bool(rule_set.active("BoardOutlineClearance"))
     if outline_active and ctx["outline"] is not None:
@@ -1138,6 +1168,10 @@ def _via_necks(allx, rule_set, layers=(), ids=None):
             depth = rv + t["r"] - d
             if d <= rv or depth < -TOUCH_NM:  # centreline enters the via (an end or a pass) or a gap
                 continue
+            if min(math.dist(q, a), math.dist(q, b)) <= TOUCH_NM:
+                # MIXGAPS1B (CALIB17B live, MixSig4L X: 7 rows, native 0): the track ENDS just outside the via (its end
+                # cap overlaps it): no neck; VIAROWS1 S/T/U/V necks are mid-track side touches (nearest point inside)
+                continue
             edge = max(d - t["r"], 0.0)
             neck = 2 * math.sqrt(max(rv * rv - edge * edge, 0.0)) if depth > 0 else 0.0
             pts = [p["core"][k] for p in parts for k in (1, 2)]
@@ -1156,7 +1190,7 @@ def _via_necks(allx, rule_set, layers=(), ids=None):
     return rows
 
 
-def _via_antennae(by_net, allx, edges, rule_set, planes):
+def _via_antennae(by_net, allx, edges, rule_set, planes, ctx=None):
     """ANTVIA1 (VIAROWS1 S/T/U/V/K live): the NetAntennae rule picked for a via flags it when no own-net track/arc
     ENDS (centreline end) within the via radius + the rule's NETANTENNAETOLERANCE; a side contact, a tangent or no
     contact all flag, a track ending at the via (C1's 3 DanglingVias) does not. CALIB12 live: a pad (PA) or another
@@ -1194,14 +1228,47 @@ def _via_antennae(by_net, allx, edges, rule_set, planes):
             silent.append(v["label"]); continue
         tol_vias += tol > 0
         rows.append(_row("NetAntennae", [v["net"]], [v["label"]], c, None, tol, span=list(v["span"]), **_named(r)))
-    cov = {"vias_flagged": len(rows), "pour_plane_silent": len(silent), "pour_plane_vias": sorted(silent)[:12],
+    via_rows = len(rows)
+    rows += _track_antennae(allx, nb, rule_set, ctx or {})
+    cov = {"vias_flagged": via_rows, "tracks_flagged": len(rows) - via_rows, "pour_plane_silent": len(silent), "pour_plane_vias": sorted(silent)[:12],
            "unresolved": "pour vs plane (CALIB12 PB: a via under both cannot be told apart live)",
            "tolerance_unproven": tol_vias,
-           "summary": f"NetAntennae: vias only ({len(rows)} rows; a via with no own-net track/arc end inside, pads "
-                      f"and vias do not end it); {len(silent)} vias ended by an own-net pour/plane (silent; pour vs "
-                      "plane unresolved); track antennae native only"
+           "summary": f"NetAntennae: {via_rows} via rows (no own-net track/arc end inside; pads and vias do not end "
+                      f"it); {len(silent)} vias ended by an own-net pour/plane (silent; pour vs plane unresolved); "
+                      f"{len(rows) - via_rows} track/arc ends touching no own-net copper"
                       + (f"; {tol_vias} rows under a tolerance > 0 (not live-proven)" if tol_vias else "")}
     return rows, cov
+
+
+def _track_antennae(allx, nb, rule_set, ctx):
+    """MIXGAPS1B (CALIB17B live, MixSig4L X: +3V3 track from a via, far end free in the GND pour clearance): a
+    track/arc END whose copper touches no own-net object (track, arc, via, pad, pour piece) is a NetAntennae row,
+    even when its other end sits on a via. Searched among the item's touching neighbours (TOUCH_NM), so a rule
+    tolerance > 0 is not applied to tracks (counted with the via rows' tolerance note). An own-net pour on the
+    track's layer covering the end ends it (X: 3 GND ends native-silent). MIXGAPS1C (main ruling): only KNOWN pour
+    geometry ends it; a pour whose shapes are unknown never hides a free end (no silent suppression)."""
+    segs: dict[str, list[int]] = {}
+    for k, it in enumerate(allx):
+        if it["kind"] in ("track", "arc") and it["net"] and not it.get("in_polygon"):
+            segs.setdefault(it["label"], []).append(k)
+    rows = []
+    for label, ks in segs.items():
+        first = allx[ks[0]]
+        r = rule_set.pick("NetAntennae", first["o"])
+        if r is None:
+            continue
+        for k, end in ((ks[0], first["core"][1]), (ks[-1], allx[ks[-1]]["core"][2])):
+            cap = ("seg", end, end)
+            net, layer = first["net"], first.get("layer")
+            if layer in (ctx.get("pour_layers") or {}).get(net, ()):
+                shapes = (ctx.get("pour_shapes") or {}).get((net, layer))
+                if shapes is not None and _pour_covers(shapes, end, allx[k]["r"]):
+                    continue
+            if not any(allx[j]["label"] != label and allx[j]["net"] == first["net"]
+                       and _core_dist(cap, allx[j]["core"])[0] - allx[k]["r"] - allx[j]["r"] <= TOUCH_NM
+                       for j in nb.get(k, ())):
+                rows.append(_row("NetAntennae", [first["net"]], [label], end, None, 0, end="free", **_named(r)))
+    return rows
 
 
 def _gap_of_rule(rule):
@@ -1347,6 +1414,10 @@ def _sliver(a, b, layers, rules, tented):
             blocking = pad is not None and any(x["kind"] == "via" and x["net"] != pad["net"] for x in (a, b))  # H177
             out.append(_row("MinimumSolderMaskSliver", [a["net"], b["net"]], [a["label"], b["label"]], at, g,
                             rules["mask_sliver_nm"], layer=layer, blocking=blocking))
+    if len(out) == 2 and a["kind"] == "via" and b["kind"] == "via":
+        # MIXGAPS1B (CALIB17B live, MixSig4L X: 9 via-via pairs): native names a via-via sliver ONCE per pair,
+        # "MultiLayer vs MultiLayer", not once per mask side; the smaller web is kept (pads stay per side, unproven)
+        out = [dict(min(out, key=lambda row: row["measured_mm"]), layer="Multi-Layer")]
     return out
 
 
@@ -1845,6 +1916,8 @@ def _hint(row):
         return f"move {b} by >= {_up(need - m)} mm from {a} (gap {m:g} < {need:g} mm)"
     if cls == "Width" and row.get("neck") and m is not None and need is not None:
         return f"end {b} inside via {a} (side contact {m:g} < {need:g} mm) or move it clear"
+    if cls == "NetAntennae" and row.get("end") == "free":
+        return f"extend {a} to own-net copper or delete it (free end)"
     if cls == "NetAntennae":
         return f"end a track of {row['nets'][0] if row['nets'] else ''} inside via {a} or delete the via"
     if cls == "Width" and m is not None and need is not None:
