@@ -1350,3 +1350,66 @@ def test_stale_pour_uses_the_pours_own_arc_approximation(tmp_path):
     assert rows[0]["measured_mm"] < 0.15 - 0.000254
     v, rows = _arc_stale_case(tmp_path, 0.152, "arc-own-null", arc_approx_nm=0)  # 0/absent -> fallback
     assert len(rows) == 1 and rows[0]["arc_approx_nm"] == 12_700
+
+
+# ORIGIN1: pcb.routing.context is in the board frame (pads minus board_origin_nm), a members pull is absolute nm.
+ORIGIN = (247.04, 116.16)
+
+
+def _shift(nets, dx, dy):
+    def mv(m):
+        m = dict(m)
+        for k in ("start_nm", "end_nm", "at_nm", "center_nm"):
+            if k in m:
+                m[k] = [m[k][0] + round(dx * MM), m[k][1] + round(dy * MM)]
+        return m
+    return {n: [mv(m) for m in ms] for n, ms in nets.items()}
+
+
+def _origin_ctx(tmp_path, nets, pads, origin=ORIGIN, frame="board", name="o"):
+    cp, xp = write(tmp_path, _shift(nets, *(origin or ORIGIN)), pads, name=name)
+    ctx = json.loads(open(xp).read())
+    if frame is not None:
+        ctx["frame"] = frame
+    if origin is not None:
+        ctx["board_origin_nm"] = [round(origin[0] * MM), round(origin[1] * MM)]
+    open(xp, "w").write(json.dumps(ctx))
+    return cp, xp
+
+
+def test_offset_origin_board_reads_pull_in_the_board_frame(tmp_path):
+    cp, xp = _origin_ctx(tmp_path, clean_nets(), CLEAN_PADS)
+    v = copper_check.check_files([cp], [xp])
+    assert v["counts"] == {} and v["ok"] is True
+    assert v["frame"] == "board" and v["board_origin_mm"] == [247.04, 116.16]
+
+
+def test_offset_origin_rows_are_in_the_board_frame(tmp_path):
+    nets = clean_nets()
+    nets["B"] = [tr((0, 2), (5, 2)), tr((2.5, 2), (2.5, 0.25))]  # B reaches 0.15 mm toward A: Clearance at x 2.5
+    cp, xp = _origin_ctx(tmp_path, nets, CLEAN_PADS)
+    v = copper_check.check_files([cp], [xp], top=20)
+    rows = [r for r in v["top"] if r["class"] in ("Clearance", "ShortCircuit")]
+    assert rows and all(0 <= r["at_mm"][0] <= 5 and -1 <= r["at_mm"][1] <= 3 for r in rows)
+    assert "UnRoutedNet" not in v["counts"]
+
+
+def test_board_frame_context_without_origin_is_refused(tmp_path):
+    cp, xp = _origin_ctx(tmp_path, clean_nets(), CLEAN_PADS, origin=None)
+    with pytest.raises(copper_check.CopperCheckError) as exc:
+        copper_check.check_files([cp], [xp])
+    assert exc.value.code == "COPPER_FRAME_UNKNOWN"
+
+
+def test_contexts_with_two_origins_are_refused(tmp_path):
+    cp, xp = _origin_ctx(tmp_path, clean_nets(), CLEAN_PADS)
+    _, xp2 = _origin_ctx(tmp_path, clean_nets(), CLEAN_PADS, origin=(10, 10), name="o2")
+    with pytest.raises(copper_check.CopperCheckError) as exc:
+        copper_check.check_files([cp], [xp, xp2])
+    assert exc.value.code == "COPPER_FRAME_MISMATCH"
+
+
+def test_no_context_reply_states_the_absolute_frame(tmp_path):
+    cp, _ = write(tmp_path, clean_nets(), CLEAN_PADS)
+    v = copper_check.check_files([cp], [])
+    assert v["frame"] == "absolute" and "board_origin_mm" not in v

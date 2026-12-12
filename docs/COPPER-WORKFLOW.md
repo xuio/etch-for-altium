@@ -260,6 +260,13 @@ are refused next to it (`COPPER_CHECK_INPUT_INVALID`, "--rules sets the limits; 
 other. A `pcb.routing.context` context needs `area_mm` (the routing area, or a component/net scope that gives it);
 without it the read is refused with `SELECTION_REQUIRED`.
 
+Frames: `pcb.routing.context` gives pads and obstacles in the board frame (`frame: "board"`, origin in
+`board_origin_nm`, as Altium shows coordinates); `--members` pull copper is absolute. The check moves the copper into
+the context's frame, so `at_mm` and row labels read like the context. The reply states `frame` (`board` or
+`absolute`) and, for `board`, `board_origin_mm`; a context without `frame` is read as absolute and the reply says so
+under `frame_assumed`. A board-frame context without `board_origin_nm` is refused (`COPPER_FRAME_UNKNOWN`); contexts
+with different origins are refused (`COPPER_FRAME_MISMATCH`). A rules/mask-only context (via sites) has no frame.
+
 | Class | What | Blocking |
 |---|---|---|
 | `Clearance` | track/arc/via/pad of different nets closer than the rule (per-net context rule, else 0.254 mm) | yes |

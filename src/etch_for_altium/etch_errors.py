@@ -136,6 +136,11 @@ CODES: dict[str, Entry] = {
     # (HINTS-1: a missing copper/context/rules file is PATH_NOT_FOUND, as on the CLI; COPPER_CHECK_INPUT_NOT_FOUND is gone)
     "COPPER_CHECK_INPUT_INVALID": (False, None, "pass a pull-copper --members reply (or copper IR) and mm contexts; "
                                    "pair ends as NET=PAD_A,PAD_B"),
+    # ORIGIN1: a context's pads must be placed in the same frame as the (absolute) members pull copper
+    "COPPER_FRAME_UNKNOWN": (False, None, "a board-frame context needs board_origin_nm [x, y]; read pcb.routing.context "
+                             "again (it carries the origin) or pass a context without frame (read as absolute)"),
+    "COPPER_FRAME_MISMATCH": (False, None, "the contexts name different board origins; pass contexts of one board "
+                              "read in one frame"),
     # route feasibility report (ROUTE-FEAS1): ROUTE_FEAS_INPUT refuses bad input; the others are advisory row codes
     "ROUTE_FEAS_INPUT": (False, None, "pass a pcb.routing.context reply, copper IR docs and edges as NET:END:END (a pad in the context, NET via K from the copper or via@X,Y in mm)"),
     "ROUTE_FEAS_GAP_OVER": (False, None, "advisory: more open edges cross this gap than tracks fit; route some round it, on another layer or move a bounding object"),

@@ -181,7 +181,7 @@ def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
                            "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}, "stack": [],
                            "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_arc_dev": {}, "pour_unknown": set(), "vias": [],
-                           "outline": None}
+                           "outline": None, "frames": []}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
@@ -208,6 +208,7 @@ def _context(values: list[Any]) -> dict[str, Any]:
         unit = value.get("units", "mm")
         if unit != "mm":
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", f"context units {unit!r}: only mm contexts are read")
+        _context_frame(out, n, value)
         for row in _rows(value.get("layers")):
             if row.get("kind") in ("signal", "plane") and row["name"] not in out["stack"]:
                 out["stack"].append(row["name"])  # OFFCHK3: stack order, planes included (via span reach)
@@ -282,6 +283,15 @@ def _context(values: list[Any]) -> dict[str, Any]:
         out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
         if isinstance(value.get("board_outline"), dict):  # OUTLINECTX1: a later context's outline wins
             out["outline"] = _outline(value["board_outline"])
+    stated = {(f, o) for f, o in out["frames"] if f is not None}
+    if len({o for _, o in stated} | ({(0, 0)} if any(f is None for f, _ in out["frames"]) else set())) > 1:
+        raise CopperCheckError("COPPER_FRAME_MISMATCH", "context files place pads in different frames (board origins "
+                               + ", ".join(sorted(f"{f} {o[0] / NM:g},{o[1] / NM:g} mm" for f, o in stated))
+                               + "); pass contexts of one board read in one frame")
+    board = sorted(o for f, o in stated if f == "board")
+    out["origin"] = board[0] if board else (0, 0)  # pull copper minus this = the context's frame
+    out["frame"] = "board" if board else "absolute"
+    out["frame_assumed"] = not stated and bool(out["frames"])
     return out
 
 
@@ -427,6 +437,41 @@ def _outline_rows(allx, shapes, outline, rule_set, dev_of=None):
         else:
             rows.append(row)
     return _merge_samples(rows), _merge_samples(undecided)
+
+
+GEOMETRY_KEYS = ("pads", "obstacles", "connections", "pours")
+
+
+def _context_frame(out, n, value):
+    """ORIGIN1: the frame of a context's geometry. pcb.routing.context is in the board frame (frame "board",
+    board_origin_nm); members pull copper is absolute nm. A board frame without its origin cannot be reconciled."""
+    if not any(_rows(value.get(k)) for k in GEOMETRY_KEYS):
+        return  # rules/mask only (via-sites): no coordinates read
+    frame = value.get("frame")
+    if frame is None:
+        out["frames"].append((None, (0, 0)))  # older or hand-made context: read in the copper frame (frame_assumed)
+        return
+    origin = value.get("board_origin_nm")
+    if frame == "absolute":  # already absolute: no shift, whatever origin it names
+        out["frames"].append(("absolute", (0, 0)))
+        return
+    if frame != "board" or not (isinstance(origin, (list, tuple)) and len(origin) == 2
+                                and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in origin)):
+        raise CopperCheckError("COPPER_FRAME_UNKNOWN", f"context {n}: frame {frame!r} with board_origin_nm "
+                               f"{origin!r}; the pull copper is absolute, so a board-frame context needs its "
+                               "board_origin_nm [x, y] (pcb.routing.context carries it)")
+    out["frames"].append(("board", (round(origin[0]), round(origin[1]))))
+
+
+def _to_frame(m, origin):
+    """ORIGIN1: one pull member moved from absolute nm into the context frame (origin subtracted)."""
+    if origin == (0, 0):
+        return m
+    m = dict(m)
+    for key in ("start_nm", "end_nm", "at_nm", "center_nm"):
+        if isinstance(m.get(key), (list, tuple)) and len(m[key]) == 2:
+            m[key] = [m[key][0] - origin[0], m[key][1] - origin[1]]
+    return m
 
 
 def _pour_shapes(row):
@@ -590,7 +635,7 @@ def _pad(ref, net, layer, x, y, sx, sy, shape, corner=0):
             "size": (sx, sy), "shape": shape}
 
 
-def _copper(values: list[Any], nets: set[str] | None) -> dict[str, list[dict[str, Any]]]:
+def _copper(values: list[Any], nets: set[str] | None, origin=(0, 0)) -> dict[str, list[dict[str, Any]]]:
     by_net: dict[str, list[dict[str, Any]]] = {}
     for value in values:
         try:
@@ -602,7 +647,7 @@ def _copper(values: list[Any], nets: set[str] | None) -> dict[str, list[dict[str
                 raise CopperCheckError("COPPER_PULL_SUMMARY_ONLY", f"copper resource {res.get('net')} has no members; "
                                        "pull again with --members")
             if nets is None or res["net"] in nets:
-                by_net[res["net"]] = res["members"]
+                by_net[res["net"]] = [_to_frame(m, origin) for m in res["members"]]
     return by_net
 
 
@@ -726,7 +771,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     ctx = _context(list(context))
     layers = ctx["layers"] or ["Top Layer", "Bottom Layer"]
     nets = set(net) or None
-    by_net = _copper(list(copper), nets)
+    by_net = _copper(list(copper), nets, ctx["origin"])
     bare = sorted({p["net"] for p in ctx["pads"].values() if p["net"] and p["net"] not in by_net
                    and (nets is None or p["net"] in nets)})  # nets without copper: unrouted from context pads
     if not by_net and not bare:
@@ -979,7 +1024,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         coverage["truncated"] = ctx["truncated"]
         coverage["summary"] += ("; context truncated (" + ", ".join(sorted(ctx["truncated"])) + "): result incomplete, "
                                 "never clean; read every page or narrow the context")
-    return {"rules": rules, "tented": tented, "planes": sorted(planes), "plane_sources": plane_sources, "layers": layers, "stats": stats, "rows": rows,
+    return {"frame": ctx["frame"], "origin": ctx["origin"], "frame_assumed": ctx["frame_assumed"],
+            "rules": rules, "tented": tented, "planes": sorted(planes), "plane_sources": plane_sources, "layers": layers, "stats": stats, "rows": rows,
             "undecided": undecided, "disabled": disabled, "coverage": coverage, "notes": notes}
 
 
@@ -1825,6 +1871,12 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
              "counts": {k: v for k, v in counts.items() if v}, "checked": result["stats"],
              "rules_mm": {k.removesuffix("_nm"): round(v / NM, 4) for k, v in result["rules"].items() if k.endswith("_nm")},
              "tented": result["tented"], "top": ranked[:top], "truncated": len(ranked) > top}
+    if result.get("frame"):  # ORIGIN1: at_mm and labels are in this frame (board = as Altium shows them)
+        value["frame"] = result["frame"]
+        if result["frame"] == "board":
+            value["board_origin_mm"] = [round(c / NM, 6) for c in result["origin"]]
+        if result.get("frame_assumed"):
+            value["frame_assumed"] = "a context states no frame: its pads are read in the copper (absolute) frame"
     if result.get("plane_sources"):  # PLANEAUTO1: each plane net and where it came from (board data or --plane-net)
         value["plane_nets"] = result["plane_sources"]
     if result.get("coverage"):
