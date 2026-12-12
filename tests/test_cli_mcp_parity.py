@@ -24,6 +24,7 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_apply", "approval_path"): _ROUTE, ("etch_apply", "attribution_ledger_path"): _ROUTE,
     ("etch_apply", "desired_bundle_path"): _ROUTE, ("etch_apply", "plan_path"): _ROUTE,
     ("etch_board", "mode"): _SPELLING, ("etch_mcad", "mode"): _SPELLING, ("etch_mcad", "step"): _SPELLING,
+    ("etch_board", "fault_after"): "hidden test-only fault injection for `board place` (POURCONV1); never an MCP param",
     ("etch_check", "contract_path"): _ROUTE, ("etch_check", "design"): _ROUTE,
     ("etch_check", "index_path"): _ROUTE, ("etch_check", "options"): _ROUTE, ("etch_check", "previous_report_path"): _ROUTE,
     ("etch_check", "report_path"): _ROUTE, ("etch_check", "verify"): _ROUTE, ("etch_check", "verify_bundles"): _ROUTE,
