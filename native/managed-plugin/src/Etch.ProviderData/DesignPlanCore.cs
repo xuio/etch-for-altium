@@ -8,7 +8,7 @@ public static class DesignPlanCore
     public const string PlanSchema = "org.etch.design-plan";
     public const string ApprovalRequestSchema = "org.etch.design-approval-request";
     public const string ApprovalLedgerSchema = "org.etch.design-approval-ledger";
-    private static readonly HashSet<string> Promoted = ["layer-stack", "rule", "class", "component", "via-profile", "impedance-profile", "differential-pair", "from-to", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set", "text", "fill", "region"];
+    private static readonly HashSet<string> Promoted = ["route", "layer-stack", "rule", "class", "component", "via-profile", "impedance-profile", "differential-pair", "from-to", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set", "text", "fill", "region"];
     private static readonly HashSet<string> PromotedRuleKinds =
     [
         "eRule_Clearance", "eRule_ParallelSegment", "eRule_MaxMinWidth", "eRule_DifferentialPairsRouting",
@@ -59,6 +59,7 @@ public static class DesignPlanCore
         var blockers = new JsonArray();
         var warnings = new JsonArray();
         var approvals = new JsonArray();
+        var desiredNets = desired.Keys.Where(key => key.StartsWith("pcb/net/", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         foreach (var (address, after) in desired.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             if (after["ownership"]?.GetValue<string>() != "managed")
@@ -72,17 +73,17 @@ public static class DesignPlanCore
             // ownership, never a silent 0-op. A family whose ownership the writer cannot store is refused below.
             // A declared-ownership family (component, polygon, polygon-manager, layer-stack) is never an adopt: its "managed" only authorizes this plan's writes.
             var adopt = changes.Count == 0 && before is not null && before["ownership"]?.GetValue<string>() != "managed"
-                && !Declared(after["resource_type"]?.GetValue<string>() ?? "");
+                && !Declared(RouteWriterCore.TypeOf(after));
             if (changes.Count == 0 && !adopt)
                 continue;
             if (adopt)
                 changes.Add(new JsonObject { ["path"] = "/ownership", ["before"] = before!["ownership"]?.DeepClone(), ["after"] = "managed" });
             var beforeHash = before is null ? null : DesignMerkle.QualifiedHash(before);
             var afterHash = DesignMerkle.QualifiedHash(after);
-            var risk = Risk(after["resource_type"]?.GetValue<string>() ?? "");
+            var risk = Risk(RouteWriterCore.TypeOf(after));
             var tuple = Approval(address, risk, beforeHash, afterHash);
             var approved = granted.Contains(ApprovalKey(tuple));
-            var resourceType = after["resource_type"]?.GetValue<string>() ?? "";
+            var resourceType = RouteWriterCore.TypeOf(after);
             var promoted = IsPromoted(after, resourceType) && !(resourceType == "component" && before is null);
             var operation = new JsonObject
             {
@@ -94,6 +95,9 @@ public static class DesignPlanCore
                 ["required_approvals"] = new JsonArray(tuple.DeepClone()),
                 ["changes"] = changes
             };
+            // H256: the writer's member delta (the Python twin design_plan agrees).
+            if (resourceType == RouteWriterCore.ResourceType)
+                operation["route_delta"] = RouteWriterCore.Delta(before, after);
             operations.Add(operation);
             if (approved)
                 approvals.Add(tuple.DeepClone());
@@ -108,6 +112,8 @@ public static class DesignPlanCore
                 (code, unwritable) = ("LAYER_IN_USE", inUse);
             if (unwritable is null && RemovedPlane(before, after) is string plane)
                 (code, unwritable) = ("LAYER_REMOVE_PLANE_UNSUPPORTED", plane);
+            if (unwritable is null && resourceType == RouteWriterCore.ResourceType && RouteWriterCore.Unwritable(address, before, after, desiredNets) is { } refused)
+                (code, unwritable) = refused;
             if (!promoted || !approved || unwritable is not null)
             {
                 var blocker = operation.DeepClone().AsObject();
@@ -271,6 +277,8 @@ public static class DesignPlanCore
     /// Whether an apply's second plan (after save/reopen/re-export) proves convergence. Empty converges. Otherwise only
     /// when every operation is the ADOPT_NOT_STORABLE adopt (single change /ownership observe->managed) of a resource the
     /// first plan created: that family has no native field for the ownership key, so its re-export is always observe.
+    /// H256: a route update (with route_delta) of an address the first plan updated also converges when its members are
+    /// the same copper within DesignChurnCore.DragToleranceNm (RouteDeltaDeviation; it carries no blocker).
     /// Any other change, operation, blocker or address fails. Twin of design_plan.converged_after_create.
     /// </summary>
     public static bool ConvergedAfterCreate(JsonObject firstPlan, JsonObject secondPlan)
@@ -282,9 +290,25 @@ public static class DesignPlanCore
         var created = (firstPlan["operations"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
             .Where(op => StringOf(op["action"]) == "create").Select(op => StringOf(op["address"]))
             .OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var routed = (firstPlan["operations"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Where(op => StringOf(op["action"]) == "update" && op["route_delta"] is JsonObject).Select(op => StringOf(op["address"]))
+            .OfType<string>().ToHashSet(StringComparer.Ordinal);
         var pending = new HashSet<string>(StringComparer.Ordinal);
+        var drifted = 0;
+        var seenRoutes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in operations)
         {
+            // H256 readback: a route this apply wrote may come back re-cut or snapped by Altium; its update converges
+            // when the members are the same copper within DesignChurnCore.DragToleranceNm (no blocker for it).
+            if (node is JsonObject route && StringOf(route["action"]) == "update" && StringOf(route["address"]) is { } routeAddress
+                && routed.Contains(routeAddress) && route["route_delta"] is JsonObject delta
+                && delta["remove_members"] is JsonArray removeMembers && delta["add_members"] is JsonArray addMembers)
+            {
+                if (!seenRoutes.Add(routeAddress) || DesignChurnCore.RouteDeltaDeviation(removeMembers, addMembers) is null)
+                    return false;
+                drifted++;
+                continue;
+            }
             if (node is not JsonObject op || StringOf(op["action"]) != "adopt")
                 return false;
             var address = StringOf(op["address"]);
@@ -294,7 +318,7 @@ public static class DesignPlanCore
                 || StringOf(change["path"]) != "/ownership" || StringOf(change["before"]) != "observe" || StringOf(change["after"]) != "managed")
                 return false;
         }
-        if (blockers.Count != operations.Count)
+        if (blockers.Count != operations.Count - drifted)
             return false;
         foreach (var node in blockers)
         {
@@ -531,6 +555,8 @@ public static class DesignPlanCore
 
     private static JsonArray Changes(JsonObject? before, JsonObject after, string? boardUnit = null)
     {
+        if (RouteWriterCore.IsRoute(after))
+            return RouteWriterCore.Changes(before, after);
         var scopeUnit = after["resource_type"]?.GetValue<string>() == "rule" ? boardUnit : null;
         var ignored = after["ignore_changes"]?.AsArray().Select(value => value!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
         // A keepout's native identity (UnionIndex/UniqueID provenance) is provider-owned: the writer derives it from the
@@ -628,11 +654,11 @@ public static class DesignPlanCore
     // The pull reads every component, polygon, the polygon manager and the layer stack as observe (no native field stores
     // the ownership key), so "managed" on one is a declaration for this plan; with nothing else changed it is converged
     // (twin of design_plan.DECLARED_OWNERSHIP). Its values still compare after save (STACKUP-FIX1, B10).
-    private static bool DeclaredOwnership(string resourceType) => resourceType is "component" or "polygon" or "polygon-manager" or "layer-stack";
+    private static bool DeclaredOwnership(string resourceType) => resourceType is "component" or "polygon" or "polygon-manager" or "layer-stack" or "route";
     private static string Risk(string resourceType) => resourceType switch
     {
         "layer-stack" or "via-profile" or "impedance-profile" => "top",
-        "rule" or "class" or "differential-pair" or "from-to" or "xsignal" or "polygon" or "polygon-manager" or "keepout" or "fill" or "region" => "electrical-risk",
+        "route" or "rule" or "class" or "differential-pair" or "from-to" or "xsignal" or "polygon" or "polygon-manager" or "keepout" or "fill" or "region" => "electrical-risk",
         "room" or "component" => "layout-risk",
         "document" or "grid" or "guide" or "layer-set" or "dimension" or "text" => "low-risk",
         _ => "observe"
