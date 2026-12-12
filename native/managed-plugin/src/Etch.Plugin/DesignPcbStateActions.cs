@@ -303,6 +303,9 @@ internal static class DesignPcbStateActions
         var movedComponentKeys = new HashSet<string>(StringComparer.Ordinal);
         // CHURN-1: the moved components' pads at their old and new positions (pad-net churn classification).
         var movedPads = new List<DesignChurnCore.PadArea>();
+        // POURCONV5: the step running when the apply fails goes into the journal and the error.
+        var trace = new Etch.ProviderData.ApplyStepTrace();
+        currentTrace = trace;
         try
         {
             var document = open ?? IClientHelper.OpenDocument(client, "PCB", input.Path)
@@ -324,22 +327,34 @@ internal static class DesignPcbStateActions
                 StringComparer.OrdinalIgnoreCase);
             journal["status"] = "mutating";
             StampWrite(journalPath, journal);
+            TraceStep("transaction", null, "PCBServer.PreProcess");
             server.PreProcess();
             try
             {
+                TraceStep("PcbDocumentResources.Apply", null, "PcbDocumentResources.Apply");
                 PcbDocumentResources.Apply(board, server, documentResource ?? new JsonObject(), gridResources, guideResources, layerSetResources,
                     desiredLayerSetNames, documentAffected, gridsAffected, guidesAffected, layerSetsAffected, () => Fault(ref setters, faultAfter));
+                TraceStep("ApplyDifferentialPairs", null, "ApplyDifferentialPairs");
                 ApplyDifferentialPairs(board, server, differentialPairResources, desiredIndex, () => Fault(ref setters, faultAfter));
+                TraceStep("ApplyXSignals", null, "ApplyXSignals");
                 ApplyXSignals(board, server, xsignalResources, desiredIndex, () => Fault(ref setters, faultAfter));
+                TraceStep("ApplyComponents", null, "ApplyComponents");
                 movedComponentKeys = ApplyComponents(board, componentResources, observedIndex, movedPads, () => Fault(ref setters, faultAfter));
+                TraceStep("ApplyRoutes", null, "ApplyRoutes");
                 ApplyRoutes(board, server, routeOperations, desiredIndex, () => Fault(ref setters, faultAfter));
+                TraceStep("DeleteRooms", null, "DeleteRooms");
                 DeleteRooms(board, roomDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
+                TraceStep("DeleteClasses", null, "DeleteClasses");
                 DeleteClasses(board, classDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
+                TraceStep("ApplyClasses", null, "ApplyClasses");
                 ApplyClasses(board, server, classResources, desiredIndex, () => Fault(ref setters, faultAfter));
+                TraceStep("ApplyRooms", null, "ApplyRooms");
                 ApplyRooms(board, server, roomResources, desiredIndex, observedIndex, () => Fault(ref setters, faultAfter));
+                TraceStep("ApplyRules", null, "ApplyRules");
                 ApplyRules(board, server, ruleResources, ruleScopes, () => Fault(ref setters, faultAfter));
                 if (operationAddresses.Contains("pcb/layer-stack/physical"))
                 {
+                    TraceStep("ApplyStackTopology", null, "ApplyStackTopology");
                     ApplyStackTopology(board, desiredLayers!, () => Fault(ref setters, faultAfter));
                     ConfigureStack(board, desiredLayers!, netNames, () => Fault(ref setters, faultAfter));
                 }
@@ -348,15 +363,19 @@ internal static class DesignPcbStateActions
                 // controlled-impedance profiles may reference a plane created by
                 // this same transaction.
                 ApplyViaProfiles(board, server, viaResources, () => Fault(ref setters, faultAfter));
+                TraceStep("ApplyImpedanceProfiles", null, "ApplyImpedanceProfiles");
                 ApplyImpedanceProfiles(board, impedanceResources, () => Fault(ref setters, faultAfter));
+                TraceStep("DeletePolygons", null, "DeletePolygons");
                 DeletePolygons(board, polygonDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
+                TraceStep("ApplyPolygons", null, "ApplyPolygons");
                 ApplyPolygons(board, server, polygonResources, desiredIndex, observedIndex, () => Fault(ref setters, faultAfter));
                 (Dictionary<string, PCB.IPCB_Polygon> Polygons, HashSet<string> Shelved)? polygonManagerState = null;
                 if (polygonManagerAffected)
                     polygonManagerState = ApplyPolygonManager(board, polygonManagerResource!, desiredIndex, () => Fault(ref setters, faultAfter));
                 if (polygonResources.Length != 0 || polygonDeleteAddresses.Length != 0 || polygonManagerAffected)
                 {
-                    using (Prof.Span("pcb.repour_all"))
+                    TraceStep("repour", null, "IPCB_BoardEx2.RepourAllPolygons");
+                using (Prof.Span("pcb.repour_all"))
                         ((RT_PCB.IPCB_BoardEx2)(object)board).RepourAllPolygons();
                     polygonRepourCount++;
                     Fault(ref setters, faultAfter);
@@ -372,15 +391,18 @@ internal static class DesignPcbStateActions
                 if (freePrimitivesAffected)
                     PcbFreePrimitiveState.Apply(board, server, freePrimitiveResources, freePrimitiveDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter),
                         freePrimitiveAdoptAddresses);
+                TraceStep("transaction", null, "PCBServer.PostProcess");
             }
             finally { server.PostProcess(); }
             // A component moved through its X/Y state keeps (and the save writes) its nets' connection lines at the old
             // pad positions. The next open then finds them stale, and the first connectivity refresh rebuilds them and
             // sets the document's modified flag, so every read-only inspection of the saved board failed its guard.
             // Analysing the moved components' nets before the save writes the current connection lines.
+            TraceStep("reanalyze", null, "ReanalyzeNetsOf");
             if (movedComponentKeys.Count != 0)
                 using (Prof.Span("design_pcb.reanalyze_nets"))
                     reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys);
+            TraceStep("save", null, "DoSafeFileSave + close/reopen");
             var profSave = Prof.Span("design_pcb.save_reopen");
             document.SetModified(true);
             PcbPreSave.Clear(document);
@@ -395,6 +417,7 @@ internal static class DesignPcbStateActions
             // fails after the save, so the byte-exact rollback of a saved arrange is provable live.
             ArrangeSaveFault(roomResources.Length != 0 && movedComponentKeys.Count != 0);
 
+            TraceStep("readback", null, "PcbMirrorActions.Pull");
             using var profReadback = Prof.Span("design_pcb.readback_pull");
             _ = PcbMirrorActions.Pull(client, JsonSerializer.SerializeToElement(new
             {
@@ -516,7 +539,8 @@ internal static class DesignPcbStateActions
                 }, JsonOptions.Default));
                 journal["status"] = "rolled-back";
                 journal["rollback_verified"] = true;
-                journal["error"] = error.Message;
+                journal["error"] = trace.Describe(error.Message);
+                journal["failed_step"] = trace.Failure(setters);
                 journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 StampWrite(journalPath, journal);
             }
@@ -524,14 +548,16 @@ internal static class DesignPcbStateActions
             if (rollbackError is not null)
                 throw new ApiException(500, "DESIGN_ROLLBACK_FAILED", "PcbDoc apply and byte-exact rollback both failed.", new
                 {
-                    apply_error = error.Message,
+                    apply_error = trace.Describe(error.Message),
+                    failed_step = trace.Failure(setters),
                     rollback_error = rollbackError.Message,
                     journal_path = journalPath
                 });
             throw new ApiException(422, "DESIGN_PCB_APPLY_ROLLED_BACK", "PcbDoc apply failed; byte-exact native state and observed mirror were restored.",
                 new
                 {
-                    error = error.Message,
+                    error = trace.Describe(error.Message),
+                    failed_step = trace.Failure(setters),
                     code = (error as ApiException)?.Code,
                     details = (error as ApiException)?.Details,
                     journal_path = journalPath,
@@ -1485,15 +1511,18 @@ internal static class DesignPcbStateActions
             var created = polygon is null;
             if (created)
             {
+                TraceStep("polygon", address, "PCBObjectFactory(ePolyObject)");
                 polygon = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("ePolyObject"),
                     AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_Polygon
                     ?? throw new ApiException(422, "POLYGON_CREATE_FAILED", name);
                 // H220 (POUR-WRITE1D): no "etch:" unique id; the project state file owns the pour after apply.
             }
             var value = polygon!;
+            TraceStep("polygon", address, "BeginModify");
             value.BeginModify();
             try
             {
+                TraceStep("polygon", address, "SetState_Name/Enabled/PrimitiveLock/Layer/Net");
                 value.SetState_Name(name);
                 value.SetState_Enabled(spec["enabled"]!.GetValue<bool>());
                 value.SetState_PrimitiveLock(spec["locked"]!.GetValue<bool>());
@@ -1503,6 +1532,7 @@ internal static class DesignPcbStateActions
                     throw new ApiException(422, "POLYGON_NATIVE_NET_NOT_FOUND", netName);
                 PCB.IPCB_PrimitiveHelper.SetState_Net(value, net);
                 var boundary = spec["boundary"]!.AsArray();
+                TraceStep("polygon", address, $"SetState_PointCount({boundary.Count})");
                 value.SetState_PointCount(boundary.Count);
                 for (var index = 0; index < boundary.Count; index++)
                 {
@@ -1524,8 +1554,10 @@ internal static class DesignPcbStateActions
                         segment.Angle1 = row["start_angle_udeg"]!.GetValue<long>() / 1_000_000d;
                         segment.Angle2 = row["end_angle_udeg"]!.GetValue<long>() / 1_000_000d;
                     }
+                    TraceStep("polygon", address, $"SetState_Segments[{index}]");
                     PCB.IPCB_PolygonHelper.SetState_Segments(value, index, segment);
                 }
+                TraceStep("polygon", address, "pour_settings setters");
                 var settings = spec["pour_settings"]!.AsObject();
                 PCB.IPCB_PolygonHelper.SetState_PolygonType(value, (PCB.TPolygonType)RequiredInt(settings, "polygon_type"));
                 PCB.IPCB_PolygonHelper.SetState_PourOver(value, (PCB.TPolygonPourOver)RequiredInt(settings, "pour_over"));
@@ -1551,9 +1583,12 @@ internal static class DesignPcbStateActions
                 value.SetState_IgnoreViolations(settings["ignore_violations"]!.GetValue<bool>());
                 value.SetState_AutoGenerateName(settings["auto_generate_name"]!.GetValue<bool>());
                 value.SetState_ArcPourMode(settings["arc_pour_mode"]!.GetValue<bool>());
+                TraceStep("polygon", address, "SetState_CopperPourInvalid");
                 value.SetState_CopperPourInvalid();
+                TraceStep("polygon", address, "EndModify");
             }
             finally { value.EndModify(); }
+            TraceStep("polygon", address, created ? "AddPCBObject" : "setter");
             if (created)
                 board.AddPCBObject(value);
             setter();
@@ -1610,6 +1645,7 @@ internal static class DesignPcbStateActions
                 {
                     name
                 });
+            TraceStep("polygon-manager", address, "SetState_PourIndex");
             polygon.BeginModify();
             try
             {
@@ -1618,6 +1654,7 @@ internal static class DesignPcbStateActions
                     polygon.SetState_CopperPourInvalid();
             }
             finally { polygon.EndModify(); }
+            TraceStep("polygon-manager", address, "PcbPolygonNative.SetShelved");
             PcbPolygonNative.SetShelved(polygon, shelved.Contains(address));
             resolved[address] = polygon;
             setter();
@@ -1629,6 +1666,7 @@ internal static class DesignPcbStateActions
     {
         foreach (var (address, polygon) in polygons.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
+            TraceStep("polygon-shelving", address, "IsShelved/GetState_Poured readback");
             if (PcbPolygonNative.IsShelved(polygon) != shelved.Contains(address))
                 throw new ApiException(422, "POLYGON_NATIVE_SHELVING_READBACK_MISMATCH", address);
             setter();
@@ -1872,6 +1910,9 @@ internal static class DesignPcbStateActions
         return kept.ToArray();
     }
 
+    [ThreadStatic] private static Etch.ProviderData.ApplyStepTrace? currentTrace;
+    /// <summary>POURCONV5: name the native step about to run (journal failed_step on an apply error).</summary>
+    private static void TraceStep(string phase, string? address, string nativeCall) => currentTrace?.Step(phase, address, nativeCall);
     private static void Fault(ref int setters, string? faultAfter)
     {
         setters++;

@@ -424,3 +424,19 @@ def test_polygon_apply_target_uses_the_observed_name_for_a_rename():
     out = run_json("polygon-apply-target", [{"desired": desired, "observed": observed}, {"desired": created, "observed": None}])
     assert out == [{"unique_id": "etch:pcb/polygon/82a9b4fcbbbc48486e69", "name": "GND_TA"},
                    {"unique_id": "etch:pcb/polygon/90ccb2b75e52885f7dd0", "name": "GND_TOP"}]
+
+
+def test_apply_step_trace_names_the_failing_native_step():
+    """POURCONV5 (ruling on AUTH1LIVE3): a design.pcb.apply that fails with a bare COM error ("Catastrophic failure
+    (0x8000FFFF (E_UNEXPECTED))") names the step it was running: index, phase, resource address and native call, in
+    the journal's failed_step and appended to the error text. Before any native step there is nothing to name."""
+    from providerdata_cli import run_json
+    com = "Catastrophic failure (0x8000FFFF (E_UNEXPECTED))"
+    steps = [["transaction", None, "PCBServer.PreProcess"], ["ApplyPolygons", None, "ApplyPolygons"],
+             ["polygon", "pcb/polygon/cef143756f96f280da51", "SetState_Segments[3]"]]
+    out = run_json("apply-step-trace", {"steps": steps, "error": com, "setters": 0})
+    assert out["failed_step"] == {"index": 3, "phase": "polygon", "address": "pcb/polygon/cef143756f96f280da51",
+                                  "native_call": "SetState_Segments[3]", "setters_done": 0}
+    assert out["error"] == com + " [apply step 3: polygon pcb/polygon/cef143756f96f280da51 SetState_Segments[3]]"
+    none = run_json("apply-step-trace", {"steps": [], "error": com, "setters": 0})
+    assert none == {"failed_step": None, "error": com}
