@@ -144,7 +144,7 @@ def _rows(block: Any) -> list[dict[str, Any]]:
 
 #: top-level keys _context reads; a context with none of them is refused (never read as an empty context)
 CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "rules", "mask", "planes", "diff_pairs", "pours",
-                "net_classes"}
+                "net_classes", "splits"}
 
 
 def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
@@ -180,7 +180,8 @@ def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
                            "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}, "stack": [],
-                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_unknown": set(), "vias": []}
+                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_unknown": set(), "vias": [],
+                           "splits": {}}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
@@ -274,8 +275,20 @@ def _context(values: list[Any]) -> dict[str, Any]:
                 key, got = (row["net"], row["layer"]), _pour_shapes(row)
                 old = out["pour_shapes"].get(key, [])
                 out["pour_shapes"][key] = None if got is None or old is None else old + got
+        for row in _rows(value.get("splits")):  # SPLITPLANE1: split-plane regions (net + outline) per plane layer
+            ring = [(_mm(x), _mm(y)) for x, y in row.get("points") or []]
+            if row.get("layer") and len(ring) >= 3:
+                area = abs(sum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]))) / 2
+                out["splits"].setdefault(row["layer"], []).append((row.get("net") or None, ring, area))
         out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
     return out
+
+
+def _split_at(regions, p):
+    """SPLITPLANE1: index of the smallest split region (outline) containing point p, None when none does (native: the
+    region a drilled object sits in decides its plane net on that layer; regions nest, the remainder region is larger)."""
+    got = [(area, k) for k, (_net, ring, area) in enumerate(regions) if _in_ring(p, ring)]
+    return min(got)[1] if got else None
 
 
 def _pour_shapes(row):
@@ -599,14 +612,24 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                      mask_sliver_nm=rule_set.max_nm("MinimumSolderMaskSliver", "MINSOLDERMASKWIDTH"))
     tented = bool(mask.get("tented")) if tented is None else tented
     plane_net = list(plane_net)  # PLANEAUTO1: --plane-net overrides; else plane nets come from the board data
-    derived = {} if plane_net else {n: sorted(ctx["plane_nets"].get(n, set()) | ctx["pour_layers"].get(n, set()))
-                                    for n in sorted(set(ctx["plane_nets"]) | set(ctx["pour_layers"]))}
+    # SPLITPLANE1: a plane layer with split regions joins per region (its net, its outline), not by its whole-layer net
+    splits = {L: rs for L, rs in ctx["splits"].items() if L in ctx["plane_layers"]}
+    ctx["plane_nets"] = {n: Ls - set(splits) for n, Ls in ctx["plane_nets"].items() if Ls - set(splits)}
+    split_nets: dict[str, set[str]] = {}
+    for L, rs in splits.items():
+        for net, _ring, _area in rs:
+            if net:
+                split_nets.setdefault(net, set()).add(L)
+    derived = {} if plane_net else {n: sorted(ctx["plane_nets"].get(n, set()) | ctx["pour_layers"].get(n, set())
+                                              | split_nets.get(n, set()))
+                                    for n in sorted(set(ctx["plane_nets"]) | set(ctx["pour_layers"]) | set(split_nets))}
     planes = set(plane_net) | ctx["planes"] | set(derived)
     plane_sources = {n: "--plane-net" for n in plane_net}
     plane_sources.update({n: "context planes" for n in ctx["planes"] if n not in plane_sources})
     for n in derived:
         plane_sources.setdefault(n, ", ".join(
             [f"plane layer {L}" for L in sorted(ctx["plane_nets"].get(n, ()))]
+            + [f"split {L}" for L in sorted(split_nets.get(n, ()))]
             + [f"pour {L}" for L in sorted(ctx["pour_layers"].get(n, ()))]))
     pad_ok = set(via_in_pad_ok)
     ends = _pair_ends(pair_end)
@@ -648,6 +671,14 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             it["pour_join"] = {L: {"?"} if known[L] is None else {
                 _island(groups, (it["net"], L), known[L], i) for i in _pour_pieces(known[L], _centre(it), _centre(it), it["r"])}
                 for L in pours}
+            # SPLITPLANE1: on a split plane layer it reaches, it joins the region holding its centre if that region is
+            # its net's (a pad of another net inside a split is not joined); PlaneConnect style decides later
+            if not smd:
+                raw = it["plane_reach"] if it["plane_reach"] is not None else frozenset(plane_layers)
+                for L in sorted(raw & frozenset(splits)):
+                    k = _split_at(splits[L], _centre(it))
+                    if k is not None and splits[L][k][0] == it["net"]:
+                        it["pour_join"][L] = {f"split{k}"}
             pours = frozenset(L for L, got in it["pour_join"].items() if got)
             it["plane_reach"] = reach | pours
         elif it["net"] in derived and it["kind"] in ("track", "arc"):
@@ -1035,6 +1066,7 @@ def _plane_connect(allx, rule_set, planes, plane_layers=frozenset()):
         r = rule_set.pick("PlaneConnect", it["o"])
         if r is None:  # PLANERULE1: no PlaneConnect rule = no plane join (its pour joins stay)
             unruled.append(it["label"])
+            _off_splits(it, plane_layers)
             if it.get("plane_reach") is None:  # no plane layers named: off every plane
                 it["plane_style"] = "NoRule"
             else:
@@ -1042,6 +1074,8 @@ def _plane_connect(allx, rule_set, planes, plane_layers=frozenset()):
             continue
         style = r.values.get("PLANECONNECTSTYLE", "Relief")
         it["plane_style"] = style; styles[style] = styles.get(style, 0) + 1
+        if style == "NoConnect":
+            _off_splits(it, plane_layers)
         mm = lambda k: round(r.nm(k) / NM, 4) if k in r.values else None
         used[r.name] = {"style": style, "conductor_width_mm": mm("RELIEFCONDUCTORWIDTH"),
                         "air_gap_mm": mm("RELIEFAIRGAP"), "expansion_mm": mm("RELIEFEXPANSION"),
@@ -1086,6 +1120,12 @@ def _sliver(a, b, layers, rules, tented):
             out.append(_row("MinimumSolderMaskSliver", [a["net"], b["net"]], [a["label"], b["label"]], at, g,
                             rules["mask_sliver_nm"], layer=layer, blocking=blocking))
     return out
+
+
+def _off_splits(it, plane_layers):
+    """SPLITPLANE1: a NoConnect / unruled drilled object joins no split region (its pour joins stay)."""
+    if it.get("pour_join"):
+        it["pour_join"] = {L: g for L, g in it["pour_join"].items() if L not in plane_layers}
 
 
 def _join_nodes(it):
