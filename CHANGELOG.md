@@ -99,6 +99,11 @@ which always share one version number.
   restore. Such projects are now closed unsaved inside the action (modified flag cleared, then `workspace.close_project`)
   before the side files are restored and listed in `closed_projects`; projects open before the call are never closed or
   saved. A failed close ends with `COMPARE_PROJECT_CLOSE_FAILED`.
+- `project.documents.compare` 1.4.0 (RECOVER1F): `DoCompare` can raise Altium's save "Confirm" box (TMessageForm,
+  &No/&Yes) even when no open document is modified, which blocked the job. The action now declares that one dialog
+  (content fingerprint `9c89d78d`, structure in `config/dialog-structural-identities.json`) and always answers No
+  through UI Automation Invoke; any other dialog still fails the call. Live: the box closed in 10 s, all hashes equal.
+  A compare on a real project can take minutes (4 min 21 s live): wait on the job, not on a short client timeout.
 - Document close (F37, F28 family): an `IClient.CloseDocument` that throws (MbaDoc E_UNEXPECTED 0x8000FFFF after a
   successful action) but leaves the document closed no longer fails the job with DOCUMENT_LIFECYCLE_FAILED. It is booked
   as the advisory lifecycle finding `DOCUMENT_CLOSE_THREW` (stage first-close-threw / first-close-threw-retried /

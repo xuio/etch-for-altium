@@ -30,7 +30,7 @@ namespace Etch.Plugin;
 internal static class DocumentCompareActions
 {
     internal const string Schema = "org.etch.project-documents-compare";
-    internal const string Version = "1.3.0";
+    internal const string Version = "1.4.0";
     private const int DefaultMaxRows = 200;
     /// <summary>Altium's "Confirm" message box (TMessageForm, &amp;No/&amp;Yes) raised inside DoCompare (live par8,
     /// RECOVER1E: ~1 s into DoCompare with no open document modified). Declared for this action only and

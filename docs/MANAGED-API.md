@@ -2765,7 +2765,12 @@ widen what a request may do.
   descriptor]` with `by_kind` counts and `max_rows` (default 200, `truncated`
   when cut); `detail=true` gives the typed records of `pcb.eco.preview`.
   Read-only: every document and project file is hashed before and after
-  (`COMPARE_MUTATED_FILE`). Which tool for which question: two documents ->
+  (`COMPARE_MUTATED_FILE`). Dialogs: `DoCompare` can raise Altium's save
+  "Confirm" box even with no modified document; the action declares only that
+  box and always answers No (never saves); any other dialog fails the call.
+  Duration: on a real project the compare can take several minutes (compile +
+  compare); callers wait on the job (`etch job <id>`), not on a fixed short
+  timeout. Which tool for which question: two documents ->
   this action; project vs its PCB -> `design.sync.check` / `pcb.eco.preview`;
   one project over time from etch snapshots -> `project.semantic_diff`.
 - `project.compile_incremental`: hashes logical documents against a prior
