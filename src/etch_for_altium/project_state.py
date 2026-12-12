@@ -13,6 +13,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from . import native_units
 from .design_merkle import qualified_hash
 
 SCHEMA = "org.etch.project-state"
@@ -123,9 +124,34 @@ def overlay(observed: dict[str, dict[str, Any]], state: dict[str, Any]) -> tuple
 
 
 def polygon_fingerprint(resource: dict[str, Any]) -> str:
-    """A pour's identity (H165/H166, POUR-WRITE1E): net + layer + outline; never its name or address."""
+    """A pour's identity (H165/H166, POUR-WRITE1E): net + layer + outline; never its name or address.
+    Outline lengths (*_nm) count on the native grid (2.54 nm, POURCONV1): a declared 8000000 nm vertex reads back as
+    7999999 nm and is the same pour (design_plan._same_native_length agrees); a read-back value snaps to itself."""
+    spec = resource.get("spec") or {}
+    return qualified_hash({"net_address": spec.get("net_address"), "layer_id": spec.get("layer_id"),
+                           "boundary": _snap_native_lengths(spec.get("boundary"), False)})
+
+
+def _legacy_polygon_fingerprint(resource: dict[str, Any]) -> str:
+    """The fingerprint before POURCONV1 (raw *_nm, no grid snap). A state row written then still binds through it
+    (bind_polygons) when the plugin's read-back value does not snap to itself; every state write re-keys it (after_apply)."""
     spec = resource.get("spec") or {}
     return qualified_hash({"net_address": spec.get("net_address"), "layer_id": spec.get("layer_id"), "boundary": spec.get("boundary")})
+
+
+def _snap_native_lengths(node: Any, length: bool) -> Any:
+    """Every integer under a *_nm key rounded to the nearest native coordinate and back (twin of
+    ProjectStateCore.SnapNativeLengths); values beyond the coordinate range stay as they are."""
+    if isinstance(node, dict):
+        return {key: _snap_native_lengths(value, length or key.endswith("_nm")) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_snap_native_lengths(value, length) for value in node]
+    if length and isinstance(node, int) and not isinstance(node, bool):
+        if abs(node) > 10**12:
+            return node  # beyond LengthCore.MaxNm: unchanged, as in C# (POURCONV3 LOW-2)
+        coord = native_units.nm_to_coord(node)
+        return native_units.coord_to_nm(coord) if abs(coord) <= 2**31 - 1 else node
+    return node
 
 
 def _row(resource: dict[str, Any], address: str | None = None) -> dict[str, Any]:
@@ -144,8 +170,9 @@ def _pour_order(index: dict[str, dict[str, Any]]) -> dict[str, int]:
 
 
 def bind_polygons(observed: dict[str, dict[str, Any]], rows: dict[str, dict[str, Any]]) -> dict[str, str]:
-    """Observed polygon address -> state row address (H215/H220, POUR-WRITE1G): by fingerprint first (equal
-    fingerprints pair up in pour order with the rows in address order), then by address. A polygon held by one row
+    """Observed polygon address -> state row address (H215/H220, POUR-WRITE1G): by fingerprint first, then by address.
+    A row keyed by a polygon's legacy raw-outline fingerprint (POURCONV2) keeps that polygon: legacy rows bind first,
+    then grid-keyed rows (POURCONV3); within each pass equal fingerprints pair up in pour order with the rows in address order. A polygon held by one row
     is never taken by another. The pull stays a pure board read; plan (overlay), ownership, removal and
     after_apply all bind through this one step (C# twin ProjectStateCore.BindPolygons)."""
     order = _pour_order(observed)
@@ -153,17 +180,36 @@ def bind_polygons(observed: dict[str, dict[str, Any]], rows: dict[str, dict[str,
                       key=lambda a: (order.get(a, len(order)), a))
     free = sorted(a for a, r in rows.items() if r.get("resource_type") == "polygon")
     bound: dict[str, str] = {}
-    for address in polygons:
-        fingerprint = polygon_fingerprint(observed[address])
-        match = next((a for a in free if rows[a].get("fingerprint") == fingerprint), None)
-        if match is not None:
-            bound[address] = match
-            free.remove(match)
+    grid = {address: polygon_fingerprint(observed[address]) for address in polygons}
+    for legacy_pass in (True, False):  # a row keyed before POURCONV1 (raw outline) first; after_apply re-keys it
+        for address in polygons:
+            if address in bound:
+                continue
+            fingerprint = _legacy_polygon_fingerprint(observed[address]) if legacy_pass else grid[address]
+            if legacy_pass and fingerprint == grid[address]:
+                continue
+            match = next((a for a in free if rows[a].get("fingerprint") == fingerprint), None)
+            if match is not None:
+                bound[address] = match
+                free.remove(match)
     for address in polygons:
         if address not in bound and address in free:
             bound[address] = address
             free.remove(address)
     return bound
+
+
+def rekey_legacy_rows(rows: dict[str, dict[str, Any]], observed: dict[str, dict[str, Any]]) -> int:
+    """Every polygon row bound (bind_polygons) through its polygon's legacy raw-outline fingerprint gets the grid
+    fingerprint in place, untouched pours too (POURCONV3; C# twin ProjectStateCore.RekeyLegacyRows). Returns the count."""
+    count = 0
+    for address, row_address in bind_polygons(observed, rows).items():
+        fingerprint = polygon_fingerprint(observed[address])
+        if rows[row_address].get("fingerprint") not in (None, fingerprint) \
+                and rows[row_address].get("fingerprint") == _legacy_polygon_fingerprint(observed[address]):
+            rows[row_address] = {**rows[row_address], "fingerprint": fingerprint}
+            count += 1
+    return count
 
 
 def _bind_pours(plan: dict[str, Any], after: dict[str, dict[str, Any]], desired: dict[str, dict[str, Any]],
@@ -203,12 +249,20 @@ def imported(state: dict[str, Any], observed: dict[str, dict[str, Any]], address
 def after_apply(state: dict[str, Any], plan: dict[str, Any], after: dict[str, dict[str, Any]],
                 desired: dict[str, dict[str, Any]] | None = None,
                 before: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The state after an apply: every applied operation of a state-backed kind gets a managed row from the
+    """The state after an apply (after_apply_counted without the count)."""
+    return after_apply_counted(state, plan, after, desired, before)[0]
+
+
+def after_apply_counted(state: dict[str, Any], plan: dict[str, Any], after: dict[str, dict[str, Any]],
+                        desired: dict[str, dict[str, Any]] | None = None,
+                        before: dict[str, dict[str, Any]] | None = None) -> tuple[dict[str, Any], int]:
+    """The state after an apply and its rekeyed_rows count: every applied operation of a state-backed kind gets a managed row from the
     read-back resource (native id and name as found after save/reopen); plan imports are written too.
     With the desired index, a pour (polygon) binds its read-back by fingerprint, never by name or address (POUR-WRITE1E).
     With the pre-apply observed index (``before``), a pour operation on an observed polygon writes or drops the state
     row that polygon was bound to (bind_polygons), so an update refreshes the row's fingerprint in place and a removal
-    drops it (POUR-WRITE1G)."""
+    drops it (POUR-WRITE1G). Whenever the state is written, every row still keyed by a legacy raw-outline fingerprint
+    is re-keyed to the grid one (rekey_legacy_rows against the read-back, POURCONV3); the count is returned."""
     result = deepcopy(state)
     rows = {row["address"]: row for row in result["resources"]}
     target = bind_polygons(before, rows) if before is not None else {}
@@ -239,10 +293,12 @@ def after_apply(state: dict[str, Any], plan: dict[str, Any], after: dict[str, di
         if address in after and address not in rows:
             rows[address] = _row(after[address])
             changed = True
+    rekeyed = 0
     if changed:
+        rekeyed = rekey_legacy_rows(rows, after)
         result["resources"] = sorted(rows.values(), key=lambda row: row["address"])
         result["serial"] = state.get("serial", 0) + 1
-    return result
+    return result, rekeyed
 
 
 def moved(state: dict[str, Any], moves: list[dict[str, str]]) -> dict[str, Any]:
