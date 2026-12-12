@@ -274,6 +274,10 @@ internal static class SheetDrawingBookActions
                 ProviderDocuments.Write(receiptPath, unchanged);
             return unchanged;
         }
+        // BOOKFIX1: the folders this apply may create (destination and missing ancestors; the backups folder) are
+        // recorded before anything is created, so a verified rollback removes exactly those that are left empty.
+        var createdDirectories = MissingDirectories(destination);
+        var backupsExisted = Directory.Exists(Path.Combine(Path.GetDirectoryName(destination)!, ".etch-book-backups"));
         var snapshot = newBook ? null : SnapshotCandidateDirectory(destination);
         var journal = new JsonObject
         {
@@ -290,6 +294,8 @@ internal static class SheetDrawingBookActions
         // CLOSEAUDIT4B: every page's open state and the operator's focus, captured before the job opens a page; the
         // rollback gives each back after the restore (an operator page reopens, a job-opened page stays closed).
         var priorDocs = pagePaths.Values.Select(path => PcbRuleActions.PriorDocumentState.Capture(client, path, "SCH")).ToList();
+        // BOOKFIX1 (BOOKLIVE2 flag 1): whether the operator had the project open; the rollback closes it and must give it back.
+        var priorProject = PriorProjectState.Capture(projectPath);
         try
         {
             if (newBook)
@@ -591,6 +597,12 @@ internal static class SheetDrawingBookActions
                 if (!destinationExisted && Directory.Exists(destination) || destinationExisted && (!Directory.Exists(destination) || Directory.EnumerateFileSystemEntries(destination).Any()))
                     rollbackErrors.Add("candidate directory differs from its pre-apply empty/absent state");
             }
+            // BOOKFIX1: the project first, so the operator's pages reopen inside it (not as free documents).
+            try
+            {
+                priorProject.Reopen(client);
+            }
+            catch (Exception reopenError) { rollbackErrors.Add(projectPath + ": " + reopenError.Message); }
             var rollbackVerified = true;
             foreach (var priorDoc in priorDocs)
             {
@@ -602,7 +614,16 @@ internal static class SheetDrawingBookActions
                 }
                 catch (Exception settleError) { rollbackVerified = false; rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
             }
+            var projectOpenAfter = PriorProjectState.IsOpen(projectPath);
+            journal["rollback_project"] = new JsonObject { ["was_open"] = priorProject.WasOpen, ["open_after"] = projectOpenAfter };
+            rollbackVerified &= priorProject.RollbackVerified();
             journal["rollback_verified"] = rollbackVerified && rollbackErrors.Count == 0;
+            // BOOKFIX1: a verified rollback removes its snapshot and the now-empty folders apply created; anything
+            // short of verified keeps them all, and the reply names the backup.
+            if (journal["rollback_verified"]!.GetValue<bool>())
+                journal["cleanup"] = CleanupAfterVerifiedRollback(snapshot?.Root, destination, createdDirectories, backupsExisted);
+            else
+                journal["backup_kept"] = snapshot?.Root;
             journal["phase"] = "rolled-back";
             journal["status"] = rollbackErrors.Count == 0 ? "rolled-back" : "rollback-failed";
             journal["error"] = new JsonObject
@@ -624,7 +645,8 @@ internal static class SheetDrawingBookActions
                 ProviderDocuments.Write(rolledBack, journal);
             }
             throw new ApiException(rollbackErrors.Count == 0 ? 422 : 500, rollbackErrors.Count == 0 ? "BOOK_APPLY_ROLLED_BACK" : "BOOK_ROLLBACK_FAILED",
-                rollbackErrors.Count == 0 ? "Candidate book apply failed; the target directory was restored byte-exactly." : "Candidate book apply and rollback failed.", journal);
+                (rollbackErrors.Count == 0 ? "Candidate book apply failed; the target directory was restored byte-exactly." : "Candidate book apply and rollback failed.")
+                + (journal["backup_kept"]?.GetValue<string>() is { } kept ? " Rollback not verified; backup kept at " + kept + "." : ""), journal);
         }
     }
 
@@ -880,6 +902,80 @@ internal static class SheetDrawingBookActions
         return new JsonObject { ["count"] = rows.Count, ["markers"] = rows, ["blocking"] = false };
     }
     private sealed record CandidateSnapshot(string Root, string[] Inventory);
+
+    /// <summary>BOOKFIX1: <paramref name="destination"/> and each missing ancestor, deepest first (empty when it exists).</summary>
+    private static List<string> MissingDirectories(string destination)
+    {
+        var missing = new List<string>();
+        for (var directory = Path.GetFullPath(destination); !string.IsNullOrEmpty(directory) && !Directory.Exists(directory); directory = Path.GetDirectoryName(directory))
+            missing.Add(directory);
+        return missing;
+    }
+
+    /// <summary>BOOKFIX1: after a verified rollback, delete the snapshot, the backups folder when this apply created it
+    /// and is now empty, and each folder apply created that is now empty (deepest first, never recursive). A failure
+    /// here does not undo the verified rollback; it is listed in cleanup_errors.</summary>
+    private static JsonObject CleanupAfterVerifiedRollback(string? snapshotRoot, string destination, List<string> createdDirectories, bool backupsExisted)
+    {
+        var removed = new JsonArray();
+        var errors = new JsonArray();
+        var candidates = new List<string>();
+        if (snapshotRoot is not null)
+        {
+            try
+            {
+                if (Directory.Exists(snapshotRoot))
+                    Directory.Delete(snapshotRoot, recursive: true);
+                removed.Add(snapshotRoot);
+            }
+            catch (Exception error) { errors.Add(snapshotRoot + ": " + error.Message); }
+        }
+        if (!backupsExisted)
+            candidates.Add(Path.Combine(Path.GetDirectoryName(destination)!, ".etch-book-backups"));
+        candidates.AddRange(createdDirectories);
+        foreach (var directory in candidates)
+        {
+            try
+            {
+                if (!Directory.Exists(directory) || Directory.EnumerateFileSystemEntries(directory).Any())
+                    continue;
+                Directory.Delete(directory, recursive: false);
+                removed.Add(directory);
+            }
+            catch (Exception error) { errors.Add(directory + ": " + error.Message); }
+        }
+        return new JsonObject { ["removed"] = removed, ["cleanup_errors"] = errors };
+    }
+
+    /// <summary>BOOKFIX1 (BOOKLIVE2 flag 1): the open state of the book's project before apply. The rollback closes the
+    /// project (and its pages); Reopen shows it again when the operator had it open, before the pages settle, so they
+    /// reopen inside it. RollbackVerified = the open state after the rollback equals the state before apply.</summary>
+    private sealed record PriorProjectState(string Path, bool WasOpen)
+    {
+        internal static PriorProjectState Capture(string path) => new(path, IsOpen(path));
+
+        internal static bool IsOpen(string path)
+        {
+            if (DXP.GlobalVars.DXPWorkSpace is not { } raw)
+                return false;
+            var workspace = (IWorkspace)(object)raw;
+            return Enumerable.Range(0, workspace.DM_ProjectCount()).Select(index => IWorkspaceHelper.DM_Projects(workspace, index))
+                .Any(project => project is not null && string.Equals(project.DM_ProjectFullPath(), path, StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal void Reopen(IClient client)
+        {
+            if (!WasOpen || IsOpen(Path))
+                return;
+            var workspace = (IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new IOException("Altium workspace is not available."));
+            var hashBeforeOpen = DocumentLifecycleCore.TryFileSha256(Path);
+            var opened = workspace.DM_OpenProject(Path, true) ?? throw new IOException("operator project did not reopen: " + Path);
+            // The open itself may flag the project file modified; cleared only under the B8 refusal rule, never saved.
+            _ = ProjectLoadTransient.Clear(client, opened, Path, false, hashBeforeOpen, "rollback-reopen");
+        }
+
+        internal bool RollbackVerified() => IsOpen(Path) == WasOpen;
+    }
 
     private static CandidateSnapshot SnapshotCandidateDirectory(string destination)
     {

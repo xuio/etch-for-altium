@@ -138,6 +138,10 @@ which always share one version number.
 - Rolled-back stackup, MCAD, enclosure, rule import, OutJob outputs, channels, library, SchLib, parts/footprint
   update, model alignment and block hierarchy applies report `rollback_verified` and `reloaded` in their
   rollback details.
+- A rolled-back sheet drawing book apply reopens the book's project when it was open before the apply, so the
+  pages come back inside it instead of as free documents; `rollback_project` reports the open state before and after,
+  and `rollback_verified` is false when it differs. After a verified rollback the `.etch-book-backups` snapshot and
+  the folders the apply created (when now empty) are removed; an unverified rollback keeps them and names the backup.
 - A failed `project.scaffold.apply` or sheet drawing book apply gives every page back after its rollback:
   pages the job opened are closed, pages that were open before are reopened, the operator's focus is restored, and
   the rollback details carry `rollback_verified`.
