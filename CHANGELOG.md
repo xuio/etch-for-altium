@@ -8,6 +8,9 @@ which always share one version number.
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added
+- `etch copper check --net-classes FILE` (MCP `net_classes`; also a context `net_classes` block or a pull reply's
+  `classes`) resolves `InNetClass` rule scopes; a pair a higher-priority Clearance rule with an unresolved scope may
+  judge is reported under `undecided` and keeps `ok` false (CLSCTX1, PRIOOPEN1; CALIB11 A/B, CALIB12 B2 = native).
 - `etch copper check` with `--rules` judges via antennae and via necks as native DRC does (VIAROWS1 live S/T/U/V/K):
   a `NetAntennae` row for a via with no own-net track/arc end inside it (a pad or another via does not end it; an
   own-net pour/plane under it does: `coverage.net_antennae.pour_plane_silent`, pour vs plane unresolved), and a `Width` row (`neck: true`, objects `[via, track]`) when a
