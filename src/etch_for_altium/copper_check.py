@@ -1221,9 +1221,10 @@ def _via_necks(allx, rule_set, layers=(), ids=None):
 
 
 # VIAANT1B: which one-contact vias native leaves silent because the ratsnest already flags them (C2 GND
-# via@36.600,15.760): "endpoint" = the via is an end of an offline UnRoutedNet row (shipped); "island" = the via
-# lies in a non-main island of its net. Final choice after VIAEND3; coverage counts both.
-VIA_ANT_UNROUTED = "endpoint"
+# via@36.600,15.760): "endpoint" = the via is an end of an offline UnRoutedNet row; "island" = the via lies in a
+# non-main island of its net (shipped: VIAEND3B case b SWDIO_X via 36.95,10.25 is a ratsnest end in the main island
+# and native flags it, so "endpoint" misses it). Coverage counts both.
+VIA_ANT_UNROUTED = "island"
 
 
 def _via_antennae(by_net, allx, edges, rule_set, planes, ctx=None, conn=None):
@@ -1550,11 +1551,15 @@ def _connectivity(by_net, allx, edges, planes, layers, info=None):
                 it = allx[k]
                 if it["kind"] != "via" or k in on_plane:
                     continue
-                touched = set()
+                touched, ends = set(), set()
                 for i, j in edges.get(net, ()):
                     if k in (i, j):
                         touched |= allx[j if i == k else i]["L"]
-                if len(touched & it["L"]) < 2:
+                        if allx[j if i == k else i]["kind"] in ("track", "arc"):
+                            ends.add(j if i == k else i)
+                # VIAEND3B (live LED_R/USB_D_P, native silent): a branch point of 3+ own-net tracks/arcs is no dangling
+                # via, even on one layer; 2 ends on one layer stay advisory (OFFCHK3C _ended_nets)
+                if len(touched & it["L"]) < 2 and len(ends) < 3:
                     rows.append(_row("DanglingVia", [net], [it["label"]], it["core"][1], None, None,
                                      layers_touched=len(touched & it["L"])))
     return rows

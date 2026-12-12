@@ -1523,24 +1523,47 @@ def test_via_with_one_track_end_plus_pour_or_second_contact_has_no_row(tmp_path,
     assert "A:via@0.000,-2.000" not in [o for r in ant for o in r["objects"]] and cov["vias_one_contact"] == 0
 
 
-def test_one_contact_via_at_a_ratsnest_end_has_no_row(tmp_path):
-    """VIAANT1B (CALIB9A/MSTENDS1 C2 GND via@36.600,15.760, native silent): a one-contact via that is an end of an
-    UnRoutedNet row (pad A2 is unrouted, its ratsnest ends at the via) gets no NetAntennae row (endpoint variant)."""
-    nets = clean_nets()
-    nets["A"] = [tr((0, 0), (4, 0)), via(4, 0)]
-    ant, cov = _ant_rows(tmp_path, nets)
-    assert "A:via@4.000,0.000" not in [o for r in ant for o in r["objects"]] and cov["vias_one_contact"] == 0
-    assert cov["one_contact_unrouted"]["variant"] == "endpoint"
-    assert (cov["one_contact_unrouted"]["endpoint"], cov["one_contact_unrouted"]["island"]) == (1, 0)
-
-
-def test_one_contact_via_island_variant_keeps_a_main_island_ratsnest_end(tmp_path, monkeypatch):
-    """VIAANT1B island variant (behind VIA_ANT_UNROUTED): the via is in the MAIN island, so it stays a row."""
-    monkeypatch.setattr(copper_check, "VIA_ANT_UNROUTED", "island")
+def test_one_contact_via_at_a_main_island_ratsnest_end_keeps_its_row(tmp_path):
+    """VIAANT1B (VIAEND3B case b live: SWDIO_X via is an UnRoutedNet end AND a native NetAntennae): a one-contact via
+    in the MAIN island keeps its row although the ratsnest ends at it (island variant shipped)."""
     nets = clean_nets()
     nets["A"] = [tr((0, 0), (4, 0)), via(4, 0)]
     ant, cov = _ant_rows(tmp_path, nets)
     assert [r["objects"] for r in ant] == [["A:via@4.000,0.000"]] and ant[0]["contacts"] == 1
+    assert cov["one_contact_unrouted"]["variant"] == "island"
+    assert (cov["one_contact_unrouted"]["endpoint"], cov["one_contact_unrouted"]["island"]) == (1, 0)
+
+
+def _island_via_nets():
+    """CALIB9A/MSTENDS1 C2 shape: pad A2 -> track -> via form a side island; the main island (A1 + 3 tracks) is larger."""
+    return {"A": [tr((0, 0), (0, -1)), tr((0, -1), (1, -1)), tr((1, -1), (1, -1.5)), tr((5, 0), (5, -2)), via(5, -2)],
+            "B": [tr((0, 2), (5, 2))]}
+
+
+def test_one_contact_via_in_a_side_island_has_no_row(tmp_path):
+    """VIAANT1B (C2 GND via@36.600,15.760, native silent): a one-contact via in a non-main island gets no row."""
+    ant, cov = _ant_rows(tmp_path, _island_via_nets())
+    assert "A:via@5.000,-2.000" not in [o for r in ant for o in r["objects"]] and cov["vias_one_contact"] == 0
+    assert cov["one_contact_unrouted"]["island"] == 1
+
+
+def test_one_contact_via_endpoint_variant_drops_a_ratsnest_end(tmp_path, monkeypatch):
+    """VIAANT1B endpoint variant (behind VIA_ANT_UNROUTED, not shipped): a ratsnest end loses its row."""
+    monkeypatch.setattr(copper_check, "VIA_ANT_UNROUTED", "endpoint")
+    nets = clean_nets()
+    nets["A"] = [tr((0, 0), (4, 0)), via(4, 0)]
+    ant, _ = _ant_rows(tmp_path, nets)
+    assert "A:via@4.000,0.000" not in [o for r in ant for o in r["objects"]]
+
+
+@pytest.mark.parametrize("ends, dangling", [(1, True), (2, True), (3, False)])
+def test_via_junction_of_track_ends_on_one_layer_is_no_dangling_via(tmp_path, ends, dangling):
+    """VIAEND3B (live, LED_R 29.75,9.322 / USB_D_P 34.786,15.75: 3 Top track ends, native silent): a via where 2+
+    own-net tracks end is no DanglingVia even on one layer; 1 or 2 track ends on one layer still are (advisory)."""
+    nets = clean_nets()
+    nets["A"] += [via(2.5, -1)] + [tr((2.5, -1), e) for e in [(2.5, 0), (4, -1), (1, -1)][:ends]]
+    v = run(tmp_path, nets, CLEAN_PADS, top=50)
+    assert v["counts"].get("DanglingVia", 0) == int(dangling)  # advisory: counted, never in top
 
 
 def test_routed_one_contact_via_is_no_ratsnest_end(tmp_path):
