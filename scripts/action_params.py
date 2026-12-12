@@ -635,6 +635,10 @@ def _type(fn: str, source: "Source | None" = None) -> str | None:
 #: Helpers whose codes always reach the caller (a project/document is resolved through them), attributed even
 #: when they live in another class: ``Type.Method`` names.
 ERROR_HELPERS = ("WorkspaceActions.ResolveProject", "PcbEcoStateActions.RefuseBoardLevelAnnotation")
+#: Shared precondition helpers (``Type.Method``, also in :data:`ERROR_HELPERS`): their codes always form a
+#: "common errors" group named for the helper, referenced by every action that calls it, whatever the user count.
+COMMON_HELPERS = ("DesignPcbStateActions.RequireWritablePcbDoc",)
+ERROR_HELPERS += COMMON_HELPERS
 #: An auto-followed helper called by more actions than this is a shared utility: its codes are listed once as a
 #: "common errors" group, not per action.
 SHARED_HELPER_ACTIONS = 5
@@ -1104,7 +1108,7 @@ def params_manifest(source_dir: Path, rows: list[dict[str, object]]) -> str:
         shared = []
         for key, codes in sorted(helpers.items()):
             own = value["errors"]
-            if users[key] > SHARED_HELPER_ACTIONS:
+            if users[key] > SHARED_HELPER_ACTIONS or key in COMMON_HELPERS:
                 extra = {c: st for c, st in codes.items() if c not in own}
                 if extra:
                     common[key] = dict(sorted(codes.items()))

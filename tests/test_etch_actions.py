@@ -347,6 +347,11 @@ def test_f8_live_catalogue_types_most_params_and_svg_hunt_lists_its_helper_error
     errors = set(value["errors"]) | {code for codes in (value.get("common_errors") or {}).values() for code in codes}
     assert {"SHEET_NOT_FOUND", "SCHDOC_NOT_FOUND", "PROJECT_NOT_FOUND", "PROJECT_LOAD_FAILED"} <= errors
     assert len(hints["design.pcb.apply"]["errors"]) < 40          # private apply steps are not listed per action
+    # BOARDFIX3: the shared PcbDoc write precondition's codes form one common group, not per-action errors
+    apply = etch_actions.describe("design.pcb.apply")
+    group = apply["common_errors"]["DesignPcbStateActions.RequireWritablePcbDoc"]
+    assert {"PCBDOC_READ_ONLY", "UNSAVED_DOCUMENT_CHANGES"} <= set(group)
+    assert not {"PCBDOC_READ_ONLY", "UNSAVED_DOCUMENT_CHANGES"} & set(hints["design.pcb.apply"]["errors"])
 
 
 def test_annotate_codes_follow_shared_classes_and_unreachable_codes_fail_generation(tmp_path):

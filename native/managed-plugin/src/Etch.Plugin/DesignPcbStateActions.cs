@@ -161,19 +161,8 @@ internal static class DesignPcbStateActions
                 altium_object_model_touched = false
             };
         }
+        RequireWritablePcbDoc(client, input.Path);
         var open = IClientHelper.GetDocumentByPath(client, input.Path);
-        if (open is not null && open.GetModified())
-            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Apply refuses to overwrite an open modified PcbDoc.", new
-            {
-                path = input.Path
-            });
-        // BOARDFIX1 (AUTH1LIVE): a read-only PcbDoc is refused before any Altium write call; writing it raised an
-        // Altium Information modal that blocked the host.
-        if (File.GetAttributes(input.Path).HasFlag(FileAttributes.ReadOnly))
-            throw new ApiException(409, "PCBDOC_READ_ONLY", "Apply refuses a read-only PcbDoc; clear the read-only attribute and apply again.", new
-            {
-                path = input.Path
-            });
 
         var desiredCollections = DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot);
         var desiredIndex = Index(desiredCollections);
@@ -1833,6 +1822,26 @@ internal static class DesignPcbStateActions
         using var stream = File.OpenRead(path);
         return "sha256:" + Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
+    /// <summary>Shared write precondition for a PcbDoc an action overwrites: refuses an open modified document and a
+    /// read-only file before any Altium write call. Its codes are listed once in action-params.json "common_errors"
+    /// (scripts/action_params.py COMMON_HELPERS), not per action.</summary>
+    internal static void RequireWritablePcbDoc(IClient client, string path)
+    {
+        var open = IClientHelper.GetDocumentByPath(client, path);
+        if (open is not null && open.GetModified())
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Apply refuses to overwrite an open modified PcbDoc.", new
+            {
+                path
+            });
+        // BOARDFIX1 (AUTH1LIVE): a read-only PcbDoc is refused before any Altium write call; writing it raised an
+        // Altium Information modal that blocked the host.
+        if (File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
+            throw new ApiException(409, "PCBDOC_READ_ONLY", "Apply refuses a read-only PcbDoc; clear the read-only attribute and apply again.", new
+            {
+                path
+            });
+    }
+
     private static void Close(IClient client, string path)
     {
         for (var index = 0; index < 3; index++)
