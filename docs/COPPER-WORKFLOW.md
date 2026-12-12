@@ -320,6 +320,14 @@ Plane connection: with `--rules` each via and through-hole pad of a `--plane-net
 stay joined (left to native DRC); without `--rules` every drilled object joins (`assumed`). Whether the via span
 reaches the plane layer is not modelled.
 
+Refused joins: with `--rules` the check also reads `PlaneClearance` (default 0.2 mm when the file has none). A
+plane-net via or through-hole pad that NO `PlaneConnect` rule covers does not join a plane layer when its copper is
+closer than that clearance to another net's drilled object crossing the plane (that object's clearance void cuts
+the join, as in Altium). Objects a `PlaneConnect` rule covers keep their join. Each refusal is listed under
+`coverage.plane_connect.refused` (`object`, `net`, `layer`, `blocking`, `blocking_net`, `gap_mm`, `clearance_mm`,
+`rule`), the clearance source under `coverage.plane_connect.plane_clearance`, and the count in its `summary`.
+Without `--rules` nothing is refused (rules unknown).
+
 Every length needs a unit (`0.15mm`); a bare number is refused with `BARE_LENGTH`. Diff pairs measure the through-path
 (pads join at track ends inside their copper; ends from `--pair-end NET=PAD_A,PAD_B`, else the farthest pad pair);
 `--pair-total` adds the uncoupled share of the total length. The reply holds counts per class and the first `--top`
