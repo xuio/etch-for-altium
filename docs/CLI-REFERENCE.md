@@ -477,6 +477,16 @@ via-stitching fill is acknowledged with its OK button by `pcb.stitching.apply` a
   `render --drc`). A kept document is closed when the queue for it is empty, when its file content
   (SHA-256) changed, when it is modified, after an error, after 30 minutes, or when the next job
   for it is a write (which keeps its normal lease and lifecycle rules).
+- **PcbDoc closes wait while another PcbDoc is loaded.** Closing a PcbDoc while another PcbDoc
+  stays loaded leaves that other board stale in Altium (every later query or apply on it fails
+  with E_UNEXPECTED). So a PcbDoc that a job opened only for itself (for example `pcb.query` on a
+  board that was not open) stays loaded while any other PcbDoc is loaded: receipt lease
+  `job-deferred-pcb-close`, advisory finding and job warning `PCB_CLOSE_DEFERRED`. The first later
+  job that ends with no other PcbDoc loaded closes it. etch never closes or reopens a modified
+  document for this; a deferred board modified in the meantime stays open and is reported. The
+  one-time stale-board recovery (close and reopen the owning project) stays as the safety net.
+  A worker reload forgets the deferred closes: those boards then stay open as if a user had
+  opened them.
 - **Nightly Altium restart (off by default).** A long-running Altium gets slower. Setting these
   keys in the host's `server.json` lets the host ask the watchdog for a restart once all hold:
   inside the window, Altium up long enough, no etch job and no keyboard/mouse input for the idle

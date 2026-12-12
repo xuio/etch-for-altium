@@ -181,6 +181,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- A job no longer closes a PcbDoc it opened while another PcbDoc stays loaded, which left that other board stale
+  (QFAULTDIAG2 trigger). The close waits (lease `job-deferred-pcb-close`, advisory `PCB_CLOSE_DEFERRED` plus a job
+  warning) until a later job ends with no other PcbDoc loaded. Modified documents are never closed or reopened. The
+  stale-board recovery below stays as the safety net (QFAULT4).
 - `pcb.query`, `pcb.rules.apply`, `design.pcb.apply` and `pcb.mcad.apply` now recover once from a stale PCB board
   (E_UNEXPECTED 0x8000FFFF at the expression manager's first call, step `validate` or `expression_probe`): when the
   board document is not modified and a loaded project owns it, etch closes and reopens that project, re-acquires the
