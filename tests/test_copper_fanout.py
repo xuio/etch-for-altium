@@ -233,10 +233,13 @@ def test_check_via_in_pad_ok_keeps_ep_array_rows_non_blocking(tmp_path):
     bundle, cpath = tmp_path / "fo.json", tmp_path / "ctx.json"
     bundle.write_text(json.dumps({"resources": reply["resources"]})); cpath.write_text(json.dumps(c))
     ok = copper_check.check_files([str(bundle)], [str(cpath)], via_in_pad_ok=reply["ep"])
-    assert ok["non_blocking"].get("ViasUnderSMD") == 4
+    # DRCKINDS2 (c): one ViasUnderSMD row per pad like native DRC; `vias` lists the 4 EP vias
+    assert ok["non_blocking"].get("ViasUnderSMD") == 1
     assert all(not r.get("blocking", True) for r in ok["top"] if r["class"] == "ViasUnderSMD")
     bad = copper_check.check_files([str(bundle)], [str(cpath)])
-    assert bad["counts"].get("ViasUnderSMD") == 4 and bad["blocking"] >= 4
+    assert bad["counts"].get("ViasUnderSMD") == 1 and bad["blocking"] >= 1
+    vus = [r for r in bad["top"] if r["class"] == "ViasUnderSMD"]
+    assert len(vus) == 1 and len(vus[0]["vias"]) == 4
 
 
 def _lateral_mm(pad_row, via_mm, side):
