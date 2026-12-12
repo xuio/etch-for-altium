@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
+import math
 from pathlib import Path
 from typing import Any
 
 from . import project_state
 from . import etch_lengths
+from . import route_writer
 from .etch_lengths import _round_div
 from .design_merkle import VERSION, qualified_hash, read_collections, verify_bundle
 
@@ -16,7 +18,7 @@ from .design_merkle import VERSION, qualified_hash, read_collections, verify_bun
 PLAN_SCHEMA = "org.etch.design-plan"
 APPROVAL_REQUEST_SCHEMA = "org.etch.design-approval-request"
 APPROVAL_LEDGER_SCHEMA = "org.etch.design-approval-ledger"
-PROMOTED = {"layer-stack", "rule", "class", "via-profile", "impedance-profile", "differential-pair", "from-to", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set", "text", "fill", "region"}
+PROMOTED = {"route", "layer-stack", "rule", "class", "via-profile", "impedance-profile", "differential-pair", "from-to", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set", "text", "fill", "region"}
 PROMOTED_RULE_KINDS = {
     "eRule_Clearance", "eRule_ParallelSegment", "eRule_MaxMinWidth", "eRule_DifferentialPairsRouting",
     "eRule_MaxMinLength", "eRule_MatchedLengths", "eRule_DaisyChainStubLength", "eRule_PolygonConnectStyle",
@@ -58,6 +60,7 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
     blockers: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     approvals: list[dict[str, Any]] = []
+    desired_nets = {address for address in desired if address.startswith("pcb/net/")}
     for address in sorted(desired):
         after = desired[address]
         if after.get("ownership") != "managed":
@@ -70,17 +73,17 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         # observe -> managed with nothing else changed is an adopt (ADOPT-NOOP; the C# twin DesignPlanCore agrees).
         # A declared-ownership family (component, polygon, polygon-manager, layer-stack) is never an adopt: its "managed" only authorizes this plan's writes.
         adopt = (not changes and before is not None and before.get("ownership") != "managed"
-                 and after.get("resource_type", "") not in declared)
+                 and route_writer.resource_type(after) not in declared)
         if not changes and not adopt:
             continue
         if adopt:
             changes.append({"path": "/ownership", "before": before.get("ownership"), "after": "managed"})
         before_hash = qualified_hash(before) if before is not None else None
         after_hash = qualified_hash(after)
-        risk = _risk(after.get("resource_type", ""))
+        risk = _risk(route_writer.resource_type(after))
         approval = _approval(address, risk, before_hash, after_hash)
         approved = _approval_key(approval) in granted
-        resource_type = after.get("resource_type", "")
+        resource_type = route_writer.resource_type(after)
         operation = {
             "address": address,
             "action": "adopt" if adopt else "create" if before is None else "update",
@@ -90,6 +93,9 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
             "required_approvals": [deepcopy(approval)],
             "changes": changes,
         }
+        if resource_type == route_writer.RESOURCE_TYPE:
+            # H256: the writer's member delta (the C# twin DesignPlanCore.RouteDelta agrees).
+            operation["route_delta"] = route_writer.route_delta(before, after)
         operations.append(operation)
         if approved:
             approvals.append(deepcopy(approval))
@@ -106,6 +112,9 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
             code, unwritable = "LAYER_IN_USE", in_use
         if unwritable is None and (plane := _removed_plane(before, after)) is not None:
             code, unwritable = "LAYER_REMOVE_PLANE_UNSUPPORTED", plane
+        if unwritable is None and resource_type == route_writer.RESOURCE_TYPE \
+                and (refused := route_writer.unwritable(address, before, after, desired_nets)) is not None:
+            code, unwritable = refused
         if not promoted or not approved or unwritable is not None:
             blocker = deepcopy(operation)
             blocker["action"] = "blocked"
@@ -175,13 +184,277 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
     return plan
 
 
+DRAG_TOLERANCE_NM = 50_000  # DesignChurnCore.DragToleranceNm
+PAD_TOLERANCE_NM = 10_000  # DesignChurnCore.PadToleranceNm
+_DRAG_GEOMETRY_FIELDS = ("id", "union_id", "start_nm", "end_nm", "at_nm", "center_nm", "radius_nm",
+                         "start_angle_udeg", "end_angle_udeg")
+_FULL_TURN_UDEG = 360_000_000
+
+
+def _geometry_key(segment: dict[str, Any], drop: tuple[str, ...] = ("id", "union_id")) -> str:
+    return json.dumps({k: v for k, v in segment.items() if k not in drop}, sort_keys=True, separators=(",", ":"))
+
+
+def _point(value: Any) -> tuple[int, int] | None:
+    return (value[0], value[1]) if isinstance(value, list) and len(value) == 2 else None
+
+
+def _distance(p, q) -> float:
+    return math.sqrt((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2)
+
+
+def _endpoints(segment: dict[str, Any]) -> list[tuple[float, float]]:
+    """DesignChurnCore.Endpoints: start/end/at points, then arc ends from centre, radius and angles."""
+    ends = [p for p in (_point(segment.get(n)) for n in ("start_nm", "end_nm", "at_nm")) if p is not None]
+    centre = _point(segment.get("center_nm"))
+    if centre is not None and isinstance(segment.get("radius_nm"), int):
+        for name in ("start_angle_udeg", "end_angle_udeg"):
+            if isinstance(segment.get(name), int):
+                angle = segment[name] / 1_000_000 * math.pi / 180
+                ends.append((centre[0] + segment["radius_nm"] * math.cos(angle),
+                             centre[1] + segment["radius_nm"] * math.sin(angle)))
+    return ends
+
+
+def _segment_deviation(a: dict[str, Any], b: dict[str, Any]) -> float | None:
+    """DesignChurnCore.Deviation: tracks = worse end (either direction); arcs = worst of centre, radius and ends;
+    a segment with at_nm (via) = centre distance; None for other kinds or missing fields."""
+    def pair(p, q) -> float:
+        return min(max(_distance(p[0], q[0]), _distance(p[1], q[1])), max(_distance(p[0], q[1]), _distance(p[1], q[0])))
+    kind = a.get("kind")
+    if kind != b.get("kind"):
+        return None
+    ends_a, ends_b = _endpoints(a), _endpoints(b)
+    if isinstance(a.get("at_nm"), list) and isinstance(b.get("at_nm"), list) and len(ends_a) == 1 and len(ends_b) == 1:
+        return _distance(ends_a[0], ends_b[0])
+    if kind == "track" and len(ends_a) == 2 and len(ends_b) == 2:
+        return pair(ends_a, ends_b)
+    ca, cb = _point(a.get("center_nm")), _point(b.get("center_nm"))
+    if kind == "arc" and ca is not None and cb is not None and len(ends_a) == 2 and len(ends_b) == 2 \
+            and isinstance(a.get("radius_nm"), int) and isinstance(b.get("radius_nm"), int):
+        return max(_distance(ca, cb), abs(a["radius_nm"] - b["radius_nm"]), pair(ends_a, ends_b))
+    return None
+
+
+def _arc_sweep(segment: dict[str, Any]) -> int | None:
+    start, end = segment.get("start_angle_udeg"), segment.get("end_angle_udeg")
+    if not isinstance(start, int) or not isinstance(end, int):
+        return None
+    return (end - start) % _FULL_TURN_UDEG or _FULL_TURN_UDEG
+
+
+def _length(segment: dict[str, Any]) -> float:
+    """DesignChurnCore.Length: track length, arc length, 0 for vias and other kinds."""
+    s, e = _point(segment.get("start_nm")), _point(segment.get("end_nm"))
+    if segment.get("kind") == "track" and s is not None and e is not None:
+        return _distance(s, e)
+    if segment.get("kind") == "arc" and isinstance(segment.get("radius_nm"), int) and _arc_sweep(segment) is not None:
+        sweep = (segment["end_angle_udeg"] - segment["start_angle_udeg"]) % _FULL_TURN_UDEG
+        return segment["radius_nm"] * (2 * math.pi if sweep == 0 else sweep / 1_000_000 * math.pi / 180)
+    return 0.0
+
+
+def _samples(segment: dict[str, Any]) -> list[tuple[float, float]] | None:
+    """DesignChurnCore.Samples: points at most 10 um apart (ends included); a via is its centre."""
+    step = 10_000
+    kind = segment.get("kind")
+    at = _point(segment.get("at_nm"))
+    if kind == "via" and at is not None:
+        return [at]
+    s, e = _point(segment.get("start_nm")), _point(segment.get("end_nm"))
+    if kind == "track" and s is not None and e is not None:
+        count = max(1, math.ceil(_length(segment) / step))
+        return [(s[0] + (e[0] - s[0]) * i / count, s[1] + (e[1] - s[1]) * i / count) for i in range(count + 1)]
+    c, sweep = _point(segment.get("center_nm")), _arc_sweep(segment)
+    if kind == "arc" and c is not None and isinstance(segment.get("radius_nm"), int) and sweep is not None:
+        radius, start = segment["radius_nm"], segment["start_angle_udeg"]
+        count = max(1, math.ceil(_length(segment) / step))
+        angles = ((start + sweep * i / count) / 1_000_000 * math.pi / 180 for i in range(count + 1))
+        return [(c[0] + radius * math.cos(a), c[1] + radius * math.sin(a)) for a in angles]
+    return None
+
+
+def _distance_to(p, segment: dict[str, Any]) -> float:
+    """DesignChurnCore.DistanceTo: exact distance from a point to a track, arc or via centre."""
+    kind = segment.get("kind")
+    s, e = _point(segment.get("start_nm")), _point(segment.get("end_nm"))
+    if kind == "track" and s is not None and e is not None:
+        dx, dy = e[0] - s[0], e[1] - s[1]
+        length2 = dx * dx + dy * dy
+        t = 0 if length2 == 0 else min(1, max(0, ((p[0] - s[0]) * dx + (p[1] - s[1]) * dy) / length2))
+        return math.sqrt((p[0] - s[0] - t * dx) ** 2 + (p[1] - s[1] - t * dy) ** 2)
+    c, sweep = _point(segment.get("center_nm")), _arc_sweep(segment)
+    if kind == "arc" and c is not None and isinstance(segment.get("radius_nm"), int) and sweep is not None:
+        angle = math.atan2(p[1] - c[1], p[0] - c[0]) * 180 / math.pi * 1_000_000
+        offset = math.fmod(math.fmod(angle - segment["start_angle_udeg"], _FULL_TURN_UDEG) + _FULL_TURN_UDEG,
+                           _FULL_TURN_UDEG)
+        if offset <= sweep:
+            return abs(_distance(p, c) - segment["radius_nm"])
+        return min(_distance(p, q) for q in _endpoints(segment))
+    at = _point(segment.get("at_nm"))
+    return _distance(p, at) if at is not None else float("inf")
+
+
+def _ordered(line):
+    return line if line[0] <= line[1] else (line[1], line[0])
+
+
+def _join(first, second):
+    """DesignChurnCore.Join: the joined line of two tracks sharing an end on one line, else None."""
+    for shared, far_first in ((first[0], first[1]), (first[1], first[0])):
+        for other, far_second in ((second[0], second[1]), (second[1], second[0])):
+            if shared != other or far_first == far_second:
+                continue
+            ux, uy = far_first[0] - shared[0], far_first[1] - shared[1]
+            vx, vy = far_second[0] - shared[0], far_second[1] - shared[1]
+            if ux * vx + uy * vy >= 0:
+                return None
+            lx, ly = far_second[0] - far_first[0], far_second[1] - far_first[1]
+            distance = abs(lx * (shared[1] - far_first[1]) - ly * (shared[0] - far_first[0])) / math.sqrt(lx * lx + ly * ly)
+            return (far_first, far_second) if distance <= PAD_TOLERANCE_NM + 0.5 else None
+    return None
+
+
+def _merge_collinear(segments: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    """DesignChurnCore.MergeCollinear: per attribute set, tracks sharing an end on one line merge far end to far end;
+    track ends canonical; arcs, vias and other segments pass unchanged; deterministic (key order)."""
+    result: list[tuple[str, dict[str, Any]]] = []
+    groups: dict[str, tuple[dict[str, Any], list]] = {}
+    for segment in segments:
+        start, end = _point(segment.get("start_nm")), _point(segment.get("end_nm"))
+        if segment.get("kind") != "track" or start is None or end is None or start == end:
+            result.append((_geometry_key(segment), segment))
+            continue
+        template = {k: v for k, v in segment.items() if k not in ("id", "union_id", "start_nm", "end_nm")}
+        groups.setdefault(_geometry_key(template), (template, []))[1].append((start, end))
+    for attributes in sorted(groups):
+        template, lines = groups[attributes]
+        lines.sort(key=_ordered)
+        joined = True
+        while joined:
+            joined = False
+            for i in range(len(lines)):
+                for j in range(i + 1, len(lines)):
+                    line = _join(lines[i], lines[j])
+                    if line is not None:
+                        lines[i] = line
+                        del lines[j]
+                        joined = True
+                        break
+                if joined:
+                    break
+        for line in lines:
+            a, b = _ordered(line)
+            segment = {**template, "start_nm": [a[0], a[1]], "end_nm": [b[0], b[1]]}
+            result.append((_geometry_key(segment), segment))
+    return result
+
+
+def _subtract(left: list[tuple[str, dict[str, Any]]], right: list[tuple[str, dict[str, Any]]]) -> list[dict[str, Any]]:
+    counts: dict[str, int] = {}
+    for key, _ in right:
+        counts[key] = counts.get(key, 0) + 1
+    result = []
+    for key, segment in left:
+        if counts.get(key, 0) > 0:
+            counts[key] -= 1
+        else:
+            result.append(segment)
+    return result
+
+
+def _drag_deviation(removed: list[dict[str, Any]], added: list[dict[str, Any]]) -> int | None:
+    """DesignChurnCore.DragDeviation: one-to-one matching within DRAG_TOLERANCE_NM, closest first."""
+    if len(removed) != len(added):
+        return None
+    pool = [(_geometry_key(s, _DRAG_GEOMETRY_FIELDS), s) for s in added]
+    worst = 0.0
+    for segment in sorted(removed, key=_geometry_key):
+        attributes = _geometry_key(segment, _DRAG_GEOMETRY_FIELDS)
+        best, best_deviation = -1, float("inf")
+        for index, (other_attributes, other) in enumerate(pool):
+            value = _segment_deviation(segment, other) if other_attributes == attributes else None
+            if value is not None and value < best_deviation:
+                best, best_deviation = index, value
+        if best < 0 or best_deviation > DRAG_TOLERANCE_NM + 0.5:
+            return None
+        worst = max(worst, best_deviation)
+        pool.pop(best)
+    if abs(sum(map(_length, removed)) - sum(map(_length, added))) > DRAG_TOLERANCE_NM + 0.5:
+        return None
+    return math.ceil(worst - 1e-6)
+
+
+def _free_ends(segments: list[dict[str, Any]]) -> list[tuple[float, float]]:
+    ends = [(index, point) for index, segment in enumerate(segments) if segment.get("kind") in ("track", "arc")
+            for point in _endpoints(segment)]
+    return [point for index, point in ends
+            if not any(other != index and _distance(p, point) <= PAD_TOLERANCE_NM + 0.5 for other, p in ends)]
+
+
+def _union_deviation(removed: list[dict[str, Any]], added: list[dict[str, Any]]) -> int | None:
+    """DesignChurnCore.UnionDeviation (CHURN-4): per attribute group the same copper union (Hausdorff, free ends,
+    total length within DRAG_TOLERANCE_NM)."""
+    tolerance = DRAG_TOLERANCE_NM + 0.5
+
+    def group(segment: dict[str, Any]) -> str:
+        copy = {k: v for k, v in segment.items() if k not in _DRAG_GEOMETRY_FIELDS and k != "kind"}
+        return ("via|" if segment.get("kind") == "via" else "path|") + _geometry_key(copy)
+
+    def directed(source, target) -> float:
+        return max((min(_distance_to(p, t) for t in target) for s in source for p in _samples(s)), default=0.0)
+
+    def nearest(source, target) -> float:
+        if not source:
+            return 0.0
+        if not target:
+            return float("inf")
+        return max(min(_distance(p, q) for q in target) for p in source)
+
+    groups = {group(s) for s in removed}
+    if groups != {group(s) for s in added}:
+        return None
+    worst = 0.0
+    for name in sorted(groups):
+        a = [s for s in removed if group(s) == name]
+        b = [s for s in added if group(s) == name]
+        if any(_samples(s) is None for s in a + b):
+            return None
+        hausdorff = max(directed(a, b), directed(b, a))
+        if hausdorff > tolerance:
+            return None
+        free_a, free_b = _free_ends(a), _free_ends(b)
+        ends = max(nearest(free_a, free_b), nearest(free_b, free_a))
+        if ends > tolerance:
+            return None
+        if abs(sum(map(_length, a)) - sum(map(_length, b))) > tolerance:
+            return None
+        worst = max(worst, hausdorff, ends)
+    return math.ceil(worst - 1e-6)
+
+
+def _route_delta_deviation(remove: list[Any], add: list[Any]) -> int | None:
+    """Twin of DesignChurnCore.RouteDeltaDeviation: collinear re-splits merged, then the one-to-one drag matching,
+    then the n:m union form (CHURN-4); 0 when the merged sides are equal; None beyond DRAG_TOLERANCE_NM."""
+    merged_old = _merge_collinear([s for s in remove if isinstance(s, dict)])
+    merged_now = _merge_collinear([s for s in add if isinstance(s, dict)])
+    removed = _subtract(merged_old, merged_now)
+    added = _subtract(merged_now, merged_old)
+    if not removed and not added:
+        return 0
+    drag = _drag_deviation(removed, added)
+    return drag if drag is not None else _union_deviation(removed, added)
+
+
 def converged_after_create(first_plan: dict[str, Any], second_plan: dict[str, Any]) -> bool:
     """Whether an apply's second plan (after save/reopen/re-export) proves convergence.
 
     Empty converges. Otherwise only when every operation is the ADOPT_NOT_STORABLE adopt (single change
     /ownership observe->managed) of a resource the first plan created: that family has no native field for the
     ownership key, so its re-export is always observe. Any other change, operation, blocker or address fails.
-    Twin of DesignPlanCore.ConvergedAfterCreate.
+    H256: a route update (with route_delta) of an address the first plan updated also converges when its members are
+    the same copper within DRAG_TOLERANCE_NM (no blocker for it): collinear re-splits merged, one-to-one drag or the
+    n:m union form (_route_delta_deviation). Twin of DesignPlanCore.ConvergedAfterCreate.
     """
     operations = second_plan.get("operations") or []
     blockers = second_plan.get("blockers") or []
@@ -189,8 +462,22 @@ def converged_after_create(first_plan: dict[str, Any], second_plan: dict[str, An
         return not blockers
     created = {op.get("address") for op in first_plan.get("operations") or []
                if isinstance(op, dict) and op.get("action") == "create"}
+    routed = {op.get("address") for op in first_plan.get("operations") or []
+              if isinstance(op, dict) and op.get("action") == "update" and isinstance(op.get("route_delta"), dict)}
     pending: set[str] = set()
+    seen_routes: set[str] = set()
+    drifted = 0
     for op in operations:
+        delta = op.get("route_delta") if isinstance(op, dict) else None
+        if isinstance(op, dict) and op.get("action") == "update" and isinstance(op.get("address"), str) \
+                and op["address"] in routed and isinstance(delta, dict) \
+                and isinstance(delta.get("remove_members"), list) and isinstance(delta.get("add_members"), list):
+            if op["address"] in seen_routes \
+                    or _route_delta_deviation(delta["remove_members"], delta["add_members"]) is None:
+                return False
+            seen_routes.add(op["address"])
+            drifted += 1
+            continue
         if not isinstance(op, dict) or op.get("action") != "adopt":
             return False
         address = op.get("address")
@@ -199,7 +486,7 @@ def converged_after_create(first_plan: dict[str, Any], second_plan: dict[str, An
         if op.get("changes") != [{"path": "/ownership", "before": "observe", "after": "managed"}]:
             return False
         pending.add(address)
-    if len(blockers) != len(operations):
+    if len(blockers) != len(operations) - drifted:
         return False
     for blocker in blockers:
         if not isinstance(blocker, dict) or "code" in blocker:
@@ -399,10 +686,12 @@ ADOPTABLE = frozenset({"text", "fill", "region", "keepout", "dimension"})
 # Families whose ownership is declared by the desired state and never stored: the pull reads every component, polygon,
 # the polygon manager and the layer stack as observe, so "managed" on one only lets the writer change it; with nothing
 # else changed it is converged, not an adopt. Its values still compare after save (STACKUP-FIX1, B10).
-DECLARED_OWNERSHIP = frozenset({"component", "polygon", "polygon-manager", "layer-stack"})
+DECLARED_OWNERSHIP = frozenset({"component", "polygon", "polygon-manager", "layer-stack", "route"})
 
 
 def _changes(before: dict[str, Any] | None, after: dict[str, Any], board_unit: str | None = None) -> list[dict[str, Any]]:
+    if route_writer.is_route(after):
+        return route_writer.changes(before, after)
     scope_unit = board_unit if after.get("resource_type") == "rule" else None
     ignored = set(after.get("ignore_changes", []))
     # A keepout's native identity (UnionIndex/UniqueID provenance) is provider-owned: the writer derives it from the
@@ -591,7 +880,7 @@ def _approval_key(value: dict[str, Any]) -> str:
 def _risk(resource_type: str) -> str:
     if resource_type in {"layer-stack", "via-profile", "impedance-profile"}:
         return "top"
-    if resource_type in {"rule", "class", "differential-pair", "from-to", "xsignal", "polygon", "polygon-manager", "keepout", "fill", "region"}:
+    if resource_type in {"route", "rule", "class", "differential-pair", "from-to", "xsignal", "polygon", "polygon-manager", "keepout", "fill", "region"}:
         return "electrical-risk"
     if resource_type == "room":
         return "layout-risk"

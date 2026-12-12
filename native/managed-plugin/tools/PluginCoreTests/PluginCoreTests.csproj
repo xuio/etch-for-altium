@@ -21,6 +21,7 @@
     <Compile Include="..\..\src\Etch.Plugin\BomFileHash.cs" Link="BomFileHash.cs" />
     <Compile Include="..\..\src\Etch.Plugin\SchDocContentHash.cs" Link="SchDocContentHash.cs" />
     <Compile Include="..\..\src\Etch.Plugin\BuildIdentity.cs" Link="BuildIdentity.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\RouteRemovalMatch.cs" Link="RouteRemovalMatch.cs" />
     <Compile Include="..\..\src\Etch.Plugin\JsonFields.cs" Link="JsonFields.cs" />
     <Compile Include="..\..\src\Etch.ProviderData\LengthCore.cs" Link="LengthCore.cs" />
     <Compile Include="..\..\src\Etch.Plugin\CmpLibCreateCore.cs" Link="CmpLibCreateCore.cs" />
