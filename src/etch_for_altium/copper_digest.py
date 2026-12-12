@@ -81,6 +81,8 @@ class Board:
     tracks: list[tuple[str, str, int, int, int, int, int]] = field(default_factory=list)
     vias: list[tuple[str, int, int, int, int, str, str]] = field(default_factory=list)
     copper_nets: set[str] = field(default_factory=set)
+    #: PADNM1B: pad geometry resolution of the context (2.54 = exact IU columns, 100 = 4-decimal mm)
+    pad_resolution_nm: float | None = None
 
     def nets(self) -> list[str]:
         names = {p.net for p in self.pads if p.net} | self.copper_nets | set(self.scope_nets)
@@ -104,9 +106,23 @@ def _unwrap(value: Any) -> Any:
     return value
 
 
-def _pad_box(row: dict[str, Any]) -> tuple[int, int, int, int]:
-    x, y = _nm(row["x"]), _nm(row["y"])
-    sx, sy = _nm(row.get("size_x") or 0), _nm(row.get("size_y") or 0)
+def _iu_nm(ctx: dict[str, Any]) -> float | None:
+    """PADNM1B: nanometres per IU of a routing.context 1.1.0 reply, None for an older (4-decimal mm) one."""
+    v = ctx.get("iu_nm")
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
+def _at(row: dict[str, Any], key: str, iu_nm: float | None) -> int:
+    """A context value in nm: the exact `<key>_iu` column when present (1.1.0), else the mm column."""
+    iu = row.get(f"{key}_iu")
+    if iu_nm and isinstance(iu, int) and not isinstance(iu, bool):
+        return round(iu * iu_nm)
+    return _nm(row.get(key) or 0)
+
+
+def _pad_box(row: dict[str, Any], iu_nm: float | None = None) -> tuple[int, int, int, int]:
+    x, y = _at(row, "x", iu_nm), _at(row, "y", iu_nm)
+    sx, sy = _at(row, "size_x", iu_nm), _at(row, "size_y", iu_nm)
     angle = math.radians(float(row.get("rotation") or 0))
     c, s = abs(math.cos(angle)), abs(math.sin(angle))
     hx, hy = round((sx * c + sy * s) / 2), round((sx * s + sy * c) / 2)
@@ -122,8 +138,9 @@ def load(context: Any, copper: Any = None) -> Board:
     if str(ctx.get("units", "mm")) != "mm":
         raise DigestInputError("DIGEST_INPUT_INVALID", f"context: units {ctx.get('units')!r}; only mm replies are read")
     pads: dict[str, Pad] = {}
+    iu_nm = _iu_nm(ctx)
     for row in _table(ctx, "pads"):
-        l, b, r, t = _pad_box(row)
+        l, b, r, t = _pad_box(row, iu_nm)
         pads[row["pad"]] = Pad(row["pad"], row.get("net") or "", row.get("layer") or "", l, b, r, t,
                                str(row.get("shape") or "rect"))
     seen: dict[str, int] = defaultdict(int)
@@ -131,7 +148,7 @@ def load(context: Any, copper: Any = None) -> Board:
         if row.get("kind") != "pad":
             continue
         ref = str(row.get("ref") or "?")
-        box = tuple(_nm(row[k]) for k in ("l", "b", "r", "t"))
+        box = tuple(_at(row, k, iu_nm) for k in ("l", "b", "r", "t"))
         if ref in pads and (pads[ref].l, pads[ref].b, pads[ref].r, pads[ref].t) == box:
             continue
         seen[ref] += 1
@@ -144,7 +161,8 @@ def load(context: Any, copper: Any = None) -> Board:
         layers=[(r.get("name"), r.get("kind")) for r in _table(ctx, "layers")],
         extent=[_nm(v) for v in area] if isinstance(area, list) and len(area) == 4 else None,
         rules={k: _table(ctx.get("rules") or {}, k) for k in ("clearance", "width", "via", "diff_pair")},
-        pads=list(pads.values()), scope_nets=list(ctx.get("nets") or []), open_rows=_table(ctx, "connections"))
+        pads=list(pads.values()), scope_nets=list(ctx.get("nets") or []), open_rows=_table(ctx, "connections"),
+        pad_resolution_nm=(iu_nm or 100.0) if pads else None)
     if copper is not None:
         try:
             rows = copper_ir._rows(copper, "copper")
@@ -227,7 +245,8 @@ def _cap_lines(lines: list[str], budget: int, hint: str) -> list[str]:
 def digest(board: Board, max_bytes: int = DIGEST_BYTES) -> str:
     """The ~2 kB board digest: board, layers, rules, parts (pad centroid + side + pad count), nets (pads, state)."""
     head = [f"board {board.name} sha {board.sha or '?'} extent "
-            + (f"{_xy(*board.extent[:2])}..{_xy(*board.extent[2:])}mm" if board.extent else "?"),
+            + (f"{_xy(*board.extent[:2])}..{_xy(*board.extent[2:])}mm" if board.extent else "?")
+            + (f" pad_res {board.pad_resolution_nm:g}nm" if board.pad_resolution_nm else ""),  # PADNM1B
             "layers " + " ".join(f"{n}({(k or '?')[0].upper()})" for n, k in board.layers),
             "rules " + _rules_line(board)]
     parts = board.parts()

@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- Copper check counts the kinds a `pcb.drc` run switched on with `enable_kinds` as run (`main_pass.checked_kinds`, else batch kinds plus `enabled_kinds`) (DRCKINDS2); `ViasUnderSMD` gives one row per pad like native DRC (`vias` lists every via under it) and also flags a via touching the pad (gap 0), marked `touching` and `grid_limited` because native unit rounding decides an exact touch (row kept, blocking as usual); DiffPairsRouting rules are `native_only` ("diff-pair routing not checked offline").
+
 - `pcb.rules.apply` accepts a rule kind in any case (`Clearance` -> `clearance`, reported in `kind_normalized`) instead of failing with an `UNKNOWN_FIELD` that listed no valid fields; an unknown kind (`rules[].kind`, `batch_check`) refuses `RULE_KIND_UNSUPPORTED` listing the valid kinds, a case-only clash `RULE_KIND_AMBIGUOUS` (RULESKIND1).
 - `etch copper check` reads members pull copper (absolute) in the context's board frame (`board_origin_nm`): on boards with a non-zero origin every pad looked unconnected (CALIB17 S: 1482 false `UnRoutedNet`, now 0 = native). The reply states `frame` and `board_origin_mm` (`frame_assumed` for a context without frame); a board frame without origin is `COPPER_FRAME_UNKNOWN`, two origins `COPPER_FRAME_MISMATCH` (ORIGIN1).
 - Copper check: a via whose only copper contact is one track/arc/pad/via and that touches no own-net pour/plane is a NetAntennae row (`contacts: 1`, VIAEND1/VIAEND2 live) unless it lies in a non-main island of its net (native silent on CALIB9A/MSTENDS1 C2; a ratsnest end in the main island keeps its row, VIAEND3B case b); coverage `vias_one_contact` and `one_contact_unrouted` (endpoint and island variant counts). A via where 3+ own-net tracks/arcs end is no DanglingVia, even on one layer (VIAEND3B).
@@ -43,6 +45,10 @@ which always share one version number.
   members are in) inside BeginModify/EndModify, falling back to the primitive's direct enabled flag; a
   `CONNECTIVITY_READBACK_MISMATCH` now names the `field`, the `expected` value and the `actual` value read, and for
   a class state also every enabled-family state, after the save and in memory before it.
+- `pcb.routing.context` 1.1.0: exact integer IU columns (`iu_nm`; pad `x_iu`/`y_iu`/`size_x_iu`/`size_y_iu`/`hole_iu`/
+  `hole_width_iu`/`corner_radius_iu`/`layers_iu`, obstacle `l_iu`..`t_iu`, pour `points_iu`) next to the unchanged 4-decimal
+  mm columns. `etch copper check`, `copper digest` and `copper preview` read them first and report `pad_resolution_nm`
+  (2.54 exact, 100 for a 1.0.0 context), so a 1 IU pad gap is no longer rounded away (PADNM1B).
 - `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
   cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
   with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or
@@ -171,6 +177,13 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Changed
+- `pcb.connectivity.plan`/`apply` refuse `upsert-net-class` with `enabled: false` at plan time
+  (`NET_CLASS_ENABLED_NOT_PERSISTED`, new or existing class): Altium keeps a net class's enabled state only for the
+  session and the saved PcbDoc has no field for it; use rule scope instead. `enabled: true` and omitted are unchanged;
+  the apply-time readback rollback stays as a backstop (NETCLASSEN3).
+- `etch board plan` (offline) refuses a desired net class with `enabled: false` before any section is planned, with
+  the plugin's code `NET_CLASS_ENABLED_NOT_PERSISTED` and text (details: class name); `enabled: true` and omitted
+  plan as before (NETCLASSPLAN1).
 
 - `library.make_from_board` failures now answer `LIBRARY_MAKE_FROM_BOARD_ROLLED_BACK` (422) after restoring the
   displaced library (hash-checked), instead of rethrowing the raw error. The rolled-back replies of
