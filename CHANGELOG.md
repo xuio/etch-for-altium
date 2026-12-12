@@ -88,6 +88,9 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `etch board place` refuses a move outside the board outline (`BOARD_PLACE_OFF_BOARD`) or, without an outline,
+  beyond Altium's 100 in workspace (`BOARD_PLACE_OUT_OF_RANGE`), and a read-only PcbDoc (`PCBDOC_READ_ONLY`, also in
+  `design.pcb.apply`) before any Altium write; writing a read-only PcbDoc raised an Altium modal that blocked the host.
 - `etch board apply` keeps Altium's default-named rules (catch-all `PlaneConnect`, `PolygonConnect`, ...) when the file
   declares other rules of their kind; a new top-level `remove_rules` list names a default rule to remove explicitly.
   A `remove_rules` name that is no longer on the board is a reported no-op (a second apply of the same file changes
