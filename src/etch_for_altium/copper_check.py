@@ -470,7 +470,7 @@ def _items(by_net, layers):
                 for i in range(len(pts) - 1):
                     items.append({"kind": "arc", "net": net, "layer": m["layer"], "r": m["width_nm"] / 2,
                                   "core": ("seg", pts[i], pts[i + 1]), "label": f"{net}:arc#{k}",
-                                  "in_polygon": poly})
+                                  "in_polygon": poly, "arc": (m, pts)})
             elif kind == "via":
                 at = tuple(m["at_nm"]); span = _span(layers, m.get("start_layer"), m.get("stop_layer"))
                 items.append({"kind": "via", "net": net, "layers": span, "r": m["diameter_nm"] / 2,
@@ -1182,7 +1182,45 @@ def _dangle_severity(rows):
 STALE_TOL_NM = 254  # POURSTALE1: 0.01 mil below the rule (vertices carry 0.1 um; CALIB16 stale pour: 1 um short)
 
 
-def _core_ring_gap(core, ring, r):
+POUR_ARC_DEV_NM = 12_700  # POURSTALE1C: Altium's default polygon Arc Approximation (0.5 mil): host pour arcs deviate up to this
+
+
+def _arc_ring_gap(arc, ring, r):
+    """POURSTALE1C: gap (nm) from a copper arc (true arc: centre, radius, sweep; half-width r) to a pour ring. The pour
+    outline around an arc is a concentric circle; the host lists it as a polygon that over-covers the true outline:
+    on the arc's centre side (the pour boundary bulges toward the arc) as TANGENT edges whose vertices stick out
+    (CALIB10 H SWCLK arc#6: edges 150.000 um from the centre, vertices 150.68-150.78 um, native 5.906 mil = 0.15001
+    mm), elsewhere as chords with vertices on the outline. A centre-side vertex next to an edge whose foot (closest
+    point to the centre) lies in the sweep, standing at most POUR_ARC_DEV_NM beyond that foot, is measured at the
+    foot (the true outline); every other vertex as it is, to the true arc (not its chords)."""
+    m, pts = arc
+    cx, cy = m["center_nm"]; rad = m["radius_nm"]
+    a0 = m["start_angle_udeg"] / 1e6
+    sweep = (((m["end_angle_udeg"] - m["start_angle_udeg"]) % copper_ir.FULL_TURN_UDEG)
+             or copper_ir.FULL_TURN_UDEG) / 1e6
+
+    def in_sweep(q):
+        return (math.degrees(math.atan2(q[1] - cy, q[0] - cx)) - a0) % 360 <= sweep
+
+    feet = []  # per edge k (ring[k] -> ring[k + 1]): its foot radius when the foot lies in the sweep, else None
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        foot, f = _pt_seg((cx, cy), a, b)
+        feet.append(foot if foot < rad and in_sweep(f) else None)
+    best = None
+    for k, q in enumerate(ring):
+        rq = math.hypot(q[0] - cx, q[1] - cy)
+        near = [x for x in (feet[k - 1], feet[k]) if x is not None]
+        if near and rq < rad and rq - max(near) <= POUR_ARC_DEV_NM:
+            g = rad - max(near) - r
+        elif in_sweep(q):
+            g = abs(rq - rad) - r
+        else:
+            g = min(math.hypot(q[0] - e[0], q[1] - e[1]) for e in (pts[0], pts[-1])) - r
+        best = g if best is None else min(best, g)
+    return best
+
+
+def _core_ring_gap(core, ring, r, arc_gap=None):
     """POURSTALE1: gap (nm) from a copper object (core + radius r) to a pour ring, measured at the ring's VERTICES:
     the host lists poured arcs as chords whose vertices sit on the true outline (a chord cuts up to ~12 um into a
     via's clearance circle: CALIB9A NRST via 0.1377 < 0.15 mm by chords, native clean). A ring edge reaching into
@@ -1192,6 +1230,8 @@ def _core_ring_gap(core, ring, r):
     chord = min(_seg_seg(s, e, c, d)[0] for s, e in segs for c, d in edges) - r
     if chord <= 0:
         return chord
+    if arc_gap is not None:  # POURSTALE1C: a copper arc is measured against its true arc
+        return arc_gap()
     return min(_pt_seg(q, s, e)[0] for q in ring for s, e in segs) - r
 
 
@@ -1215,6 +1255,18 @@ def _stale_pours(ctx, allx, rule_set, gap_of, reach):
     These are never Clearance rows and never block; the hint says repour. Pours of unknown shapes are not judged.
     -> (rows, coverage block)."""
     rows, rule_names, judged = [], set(), 0
+    memo = {}  # POURSTALE1C: an arc's chord items share one true-arc measurement per ring
+
+    def _ring_gap_of(it, ring):
+        if it.get("arc") is None:
+            return _core_ring_gap(it["core"], ring, it["r"])
+        key = (id(it["arc"][0]), id(ring))
+
+        def arc_gap():
+            if key not in memo:
+                memo[key] = _arc_ring_gap(it["arc"], ring, it["r"])
+            return memo[key]
+        return _core_ring_gap(it["core"], ring, it["r"], arc_gap)
     for (net, layer), shapes in sorted(ctx["pour_shapes"].items()):
         if not shapes:
             continue
@@ -1229,7 +1281,7 @@ def _stale_pours(ctx, allx, rule_set, gap_of, reach):
                 continue
             bx = _bbox(it)
             ins = any(_inside_piece(p, piece) for p in _core_points(it["core"]) for piece in shapes)
-            gaps = [] if ins else [_core_ring_gap(it["core"], ring, it["r"]) for ring, rb in rings
+            gaps = [] if ins else [_ring_gap_of(it, ring) for ring, rb in rings
                                    if not (rb[0] > bx[2] + reach or rb[2] < bx[0] - reach
                                            or rb[1] > bx[3] + reach or rb[3] < bx[1] - reach)]
             if not ins and not gaps:

@@ -1285,3 +1285,33 @@ def test_pour_hole_at_the_rule_or_clearance_disabled_has_no_stale_pour(tmp_path)
     assert rows == [] and "StalePour" not in v["counts"] and v["coverage"]["stale_pour"]["advisory"] == 0
     v, rows = _stale_case(tmp_path, 0.4, "off", rule_enabled={"Clearance": False})
     assert rows == [] and "stale_pour" not in v["coverage"]
+
+
+def _tangent_disc(cx, cy, r, n=32):
+    """A poured disc as the host lists a pour inside an arc's bend: edges TANGENT to the true circle, vertices
+    r / cos(pi / n) out (CALIB10 H SWCLK arc#6: edges 150.000 um from the centre, vertices up to 150.78 um)."""
+    rv = r / math.cos(math.pi / n)
+    return {"hole": False, "points": [[cx + rv * math.cos(2 * math.pi * (k + 0.3) / n),
+                                       cy + rv * math.sin(2 * math.pi * (k + 0.3) / n)] for k in range(n)]}
+
+
+def _arc_stale_case(tmp_path, pour_r, name):
+    arc = {"kind": "arc", "layer": BOT, "width_nm": round(0.2 * MM), "center_nm": _p(10, 10), "radius_nm": 4 * MM // 10,
+           "start_angle_udeg": 180_000_000, "end_angle_udeg": 225_000_000}
+    cp, xp = write(tmp_path, {"S": [arc], "GND": [via(3, 3)]}, [], name=name)
+    _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces", "shapes"],
+                          "rows": [["GND", BOT, 1, [[_tangent_disc(10, 10, pour_r)]]]]})
+    out = tmp_path / f"{name}-rows.json"
+    v = copper_check.check_files([cp], [xp], top=50, out=str(out))
+    return v, [r for r in json.loads(out.read_text())["rows"] if r["class"] == "StalePour"]
+
+
+def test_pour_inside_an_arc_bend_is_measured_to_its_true_outline(tmp_path):
+    """POURSTALE1C (POURSTALE1B false positive on 25 of 28 fixtures): a pour on an arc's concave side is listed with
+    tangent edges whose vertices stand ~0.7 um into the clearance; native measures the true outline (5.906 mil).
+    Poured at the rule: no row; poured 2 um closer: one StalePour row measured to the true arc (0.148 mm)."""
+    v, rows = _arc_stale_case(tmp_path, 0.15, "arc-fresh")
+    assert rows == [] and "StalePour" not in v["counts"]
+    v, rows = _arc_stale_case(tmp_path, 0.152, "arc-stale")
+    assert len(rows) == 1 and rows[0]["objects"][1].startswith("S:arc#")
+    assert rows[0]["measured_mm"] == pytest.approx(0.148, abs=2e-4)
