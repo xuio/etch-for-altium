@@ -408,8 +408,7 @@ internal static class DesignPcbStateActions
             document.SetModified(true);
             TraceStep("save", null, "PcbPreSave.Clear");
             PcbPreSave.Clear(document);
-            TraceStep("save", null, "IServerDocument.DoSafeFileSave");
-            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            { TraceStep("save", null, "IServerDocument.DoSafeFileSave"); document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             TraceStep("save", null, "IClient.CloseDocument");
             Close(client, input.Path);
             TraceStep("save", null, "IClient.OpenDocument");
