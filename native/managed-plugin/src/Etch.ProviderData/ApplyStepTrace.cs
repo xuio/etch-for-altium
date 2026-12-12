@@ -1,3 +1,4 @@
+using System;
 using System.Text.Json.Nodes;
 
 namespace Etch.ProviderData;
@@ -32,6 +33,11 @@ public sealed class ApplyStepTrace
         ["native_call"] = NativeCall,
         ["setters_done"] = settersDone
     };
+
+    /// <summary>Exception type and the method that threw it (TargetSite, available without symbols): for a COM error
+    /// this is the interop method of the failing native call, finer than the step.</summary>
+    public static string Site(Exception error) =>
+        error.GetType().Name + (error.TargetSite is { } site ? " at " + (site.DeclaringType?.Name is { } type ? type + "." : "") + site.Name : "");
 
     /// <summary>The error text with the step appended, so a reply that shows only the message still names it.</summary>
     public string Describe(string error) => Index == 0 ? error : $"{error} [apply step {Index}: {Phase} {Address ?? "-"} {NativeCall}]";

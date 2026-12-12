@@ -402,12 +402,17 @@ internal static class DesignPcbStateActions
             if (movedComponentKeys.Count != 0)
                 using (Prof.Span("design_pcb.reanalyze_nets"))
                     reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys);
-            TraceStep("save", null, "DoSafeFileSave + close/reopen");
+            // POURCONV6: one trace step per native call of the save, so a failing save names its call.
             var profSave = Prof.Span("design_pcb.save_reopen");
+            TraceStep("save", null, "IServerDocument.SetModified");
             document.SetModified(true);
+            TraceStep("save", null, "PcbPreSave.Clear");
             PcbPreSave.Clear(document);
+            TraceStep("save", null, "IServerDocument.DoSafeFileSave");
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            TraceStep("save", null, "IClient.CloseDocument");
             Close(client, input.Path);
+            TraceStep("save", null, "IClient.OpenDocument");
             _ = IClientHelper.OpenDocument(client, "PCB", input.Path) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", input.Path);
             profSave.Dispose();
             journal["status"] = "saved";
@@ -541,6 +546,7 @@ internal static class DesignPcbStateActions
                 journal["rollback_verified"] = true;
                 journal["error"] = trace.Describe(error.Message);
                 journal["failed_step"] = trace.Failure(setters);
+                journal["error_site"] = Etch.ProviderData.ApplyStepTrace.Site(error);
                 journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 StampWrite(journalPath, journal);
             }
@@ -550,6 +556,7 @@ internal static class DesignPcbStateActions
                 {
                     apply_error = trace.Describe(error.Message),
                     failed_step = trace.Failure(setters),
+                    error_site = Etch.ProviderData.ApplyStepTrace.Site(error),
                     rollback_error = rollbackError.Message,
                     journal_path = journalPath
                 });
@@ -558,6 +565,7 @@ internal static class DesignPcbStateActions
                 {
                     error = trace.Describe(error.Message),
                     failed_step = trace.Failure(setters),
+                    error_site = Etch.ProviderData.ApplyStepTrace.Site(error),
                     code = (error as ApiException)?.Code,
                     details = (error as ApiException)?.Details,
                     journal_path = journalPath,
