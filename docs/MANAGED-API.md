@@ -3037,7 +3037,10 @@ violations; `etch pcb route apply` writes the hash-bound plan through `pcb.routi
 prefix. There is no autorouter, fanout generator or obstacle-resolving mode in this path. Ownership indices inside a
 prefix are allocated collision-free (hashed item, next free item on a collision, ids in ordinal order).
 `pcb.routing.context` takes `components` (a list) as well as `component`, so the pads and nets of several parts come
-back in one read; a read without `connections` and without `area_mm` skips the ratsnest refresh. `etch pcb route plan`
+back in one read; a read without `connections` and without `area_mm` skips the ratsnest refresh. Its `net_classes`
+block (`include` name `net_classes`, in the default set; CLSNATIVE1) maps every user net class of the whole board to
+its member nets, `{"CLASS": ["NET", ...]}` sorted by name, read from the board's class objects of net kind; Altium's
+built-in All Nets superclass is left out, classes made from schematic directives are listed. `etch pcb route plan`
 reads all escape components in one call. `etch pcb route apply` sends the repour and a DRC gate into the one
 `pcb.routing.topology.apply` write (`repour`: `none` default for direct callers, `touched`, `all`; `drc`;
 `drc_allowed_new`). `touched` (the route apply default) repours only the poured, unshelved polygons whose box (plus the

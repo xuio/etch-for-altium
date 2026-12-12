@@ -295,6 +295,20 @@ native batch rule kinds: rules whose kind the batch DRC does not run give no row
 `--clearance`, `--hole-gap` and `--mask-sliver` (the rules set those limits). Every reply carries `coverage`
 (`checked_classes`, `native_only`, `summary`; without `--rules` `source: defaults`), and the CLI prints the summary
 line to stderr (`coverage: checked 6 rule classes (7 rules); 14 rules native only; ...`).
+Net classes (CLSCTX1): an `InNetClass('X')` scope needs the members of class X. They come from a `net_classes`
+block in any `--context` reply, the `classes` of a `design.pcb.pull` reply, or `--net-classes FILE` (MCP `net_classes`):
+`{"net_classes": {"X": ["NET_A", "NET_B"]}}` or a pull reply; all sources are merged and the file is listed under
+`inputs`. Since CLSNATIVE1 `pcb.routing.context` carries them natively (`net_classes`, on by default; Altium's
+built-in All Nets class skipped, classes made from schematic directives kept), so `--board` or a saved context needs
+no class file. Precedence: the context's classes first; a class named in `--net-classes` (or a pull reply) replaces
+that class's members, classes only in the context stay. Undecided rows
+(PRIOOPEN1): a Clearance rule whose scope cannot be resolved offline (unknown class, scope outside the subset) and that
+outranks the rule that would judge a pair makes that pair undecided when either the lower rule or the unresolved rule's
+own gap would flag it (fail closed: a stricter unresolved rule never passes silently). Undecided pairs are listed under
+`undecided` (`count`, capped `rows` with `unresolved_reason`; `--out` has every row), are not counted as violations, and
+keep `ok` false until the classes are supplied. Known limit: only Clearance emits undecided rows; other binary kinds
+(Width, ShortCircuit, HoleToHoleClearance, mask sliver, NetAntennae) stay silent when an unresolved rule may decide
+(left to native DRC, no row and no undecided entry). Live replays (CALIB11 A/B, CALIB12 B2 with the class file) match native.
 With `--rules` each pad and via opens its mask by the highest-priority `SolderMaskExpansion` rule that matches it
 (`EXPANSION`; vias tented by `ISTENTINGTOP`/`ISTENTINGBOTTOM`), per the rule: a pad/via's own manual mask mode is
 not read, so such objects are judged by the rule (`coverage.mask_expansion.per_object_mode` `not read`).
