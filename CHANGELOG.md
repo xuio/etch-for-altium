@@ -108,6 +108,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `pcb.rules.import`, `pcb.mcad.apply` and `pcb.enclosure.apply` leave the operator's focus as they found it: the
+  focused document at job start is recorded, and when the job's close/re-show cycle changed the focus it is focused
+  again at the end through the foreground lease (a board open in the background next to a focused schematic no longer
+  ends with no focused document). Unchanged focus or no focus at job start: no extra focus call.
 - `pcb.rules.import` no longer closes a PcbDoc the operator had open: the open state is recorded before the job and
   given back at the end (reopened, shown again if it was shown), on success and on the restore path, so the job
   ends without `OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED`; a board the job opened is still closed. `pcb.enclosure.apply`
