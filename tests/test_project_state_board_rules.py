@@ -54,6 +54,8 @@ CASES = {
     "remove": ([WIDTH, CLEAR], [], ["W_Power"]),
     "noop": ([WIDTH], [WIDTH], ["W_Power"]),
     "rescope": ([WIDTH], [{**WIDTH, "scope2": "InNet('GND')"}], []),
+    # AUTH2F L1: a non-ASCII rule name in NFD (both write NFC) and a control character (the same escape)
+    "nfd": ([], [{**WIDTH, "name": "Abstand_U\u0308\u00df"}, {**CLEAR, "name": "Tab\u001fName"}], []),
 }
 
 
@@ -71,3 +73,20 @@ def test_csharp_twin_writes_the_same_state_bytes(case: str, tmp_path: Path):
     assert cs_out.read_bytes() == py_out.read_bytes()
     assert json.loads(cs_out.read_text(encoding="utf-8"))["content_hash"] == py_hash
     assert json.loads(reply.strip().splitlines()[-1])["state_hash"] == py_hash
+
+
+def test_csharp_twin_reads_a_1_0_0_file_and_refuses_a_newer_one(tmp_path: Path):
+    """AUTH2F M3: the C# twin reads a 1.0.0 file and writes the current version (same bytes as Python); a version it
+    does not know is refused with the update hint."""
+    old = {**project_state.with_board_rules(project_state.empty_state(), PCB, [WIDTH], []), "version": "1.0.0"}
+    state_path, changes, py_out, cs_out = (tmp_path / name for name in ("state.json", "changes.json", "py.json", "cs.json"))
+    state_path.write_text(json.dumps(old), encoding="utf-8")
+    changes.write_text(json.dumps({"created": [CLEAR], "removed": []}))
+    project_state.write(py_out, project_state.with_board_rules(project_state.load(state_path), PCB, [CLEAR], []))
+    twin = StateTwin(tmp_path, True)
+    twin._cli("project-state-board-rules", "--state", state_path, "--pcb", PCB, "--changes", changes, "--output", cs_out)
+    assert cs_out.read_bytes() == py_out.read_bytes() and json.loads(cs_out.read_text())["version"] == "1.1.0"
+    state_path.write_text(json.dumps({**old, "version": "9.0.0"}), encoding="utf-8")
+    with pytest.raises(AssertionError, match="PROJECT_STATE_INVALID: project state version '9.0.0'"):
+        twin._cli("project-state-board-rules", "--state", state_path, "--pcb", PCB, "--changes", changes,
+                  "--output", cs_out)

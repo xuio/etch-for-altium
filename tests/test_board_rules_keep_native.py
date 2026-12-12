@@ -7,7 +7,7 @@ leaves Altium's default rule of that kind on the reopened board. So a section ab
 """
 import pytest
 
-from etch_for_altium import etch_board, etch_errors
+from etch_for_altium import etch_board, etch_errors, project_state
 
 
 def _rule(name, kind, **extra):
@@ -23,7 +23,12 @@ CURRENT = {"stackup": [], "rules": [_rule("NetAntennae", "net-antennae"), _rule(
 
 def _owned(current):
     """AUTH2: every rule on the board recorded as etch-created, so the AUTH1 keep rules are what is under test."""
-    return {rule["name"]: {"name": rule["name"], "kind": rule["kind"]} for rule in current.get("rules") or []}
+    return {rule["name"]: _row(rule) for rule in current.get("rules") or []}
+
+
+def _row(rule):
+    """The board-rule row `etch board apply` records for a rule it created (kind + scopes fingerprint, AUTH2F M1)."""
+    return project_state.board_rule_row("Main.PcbDoc", {**rule, **etch_board.rule_identity(rule)})
 
 
 def _plan(current, desired, owned=None):
@@ -172,14 +177,14 @@ _USER = {"stackup": [], "rules": [_rule("Mine", "matched-lengths"), _rule("Their
 def test_auth2_created_then_left_out_is_removed():
     changes = _plan(_USER, {"schema": etch_board.SCHEMA, "rules": [_rule("Theirs", "matched-lengths"),
                                                                    _rule("Width", "width")]},
-                    {"Mine": {"name": "Mine", "kind": "matched-lengths"}})
+                    {"Mine": _row(_rule("Mine", "matched-lengths"))})
     assert changes["rules"]["remove"] == ["Mine"]
     assert not [line for line in changes["warnings"] if line.startswith("BOARD_RULE_KEPT_NATIVE")]
 
 
 def test_auth2_user_rule_left_out_is_kept_with_a_warning():
     changes = _plan(_USER, {"schema": etch_board.SCHEMA, "rules": [_rule("Width", "width")]},
-                    {"Mine": {"name": "Mine", "kind": "matched-lengths"}})
+                    {"Mine": _row(_rule("Mine", "matched-lengths"))})
     assert changes["rules"]["remove"] == ["Mine"]
     [warning] = [line for line in changes["warnings"] if line.startswith("BOARD_RULE_KEPT_NATIVE")]
     assert "rules etch did not create are kept" in warning and "Theirs" in warning and "Mine" not in warning
@@ -188,14 +193,14 @@ def test_auth2_user_rule_left_out_is_kept_with_a_warning():
 
 def test_auth2_owned_row_of_another_kind_is_not_etchs():
     changes = _plan(_USER, {"schema": etch_board.SCHEMA, "rules": [_rule("Width", "width")]},
-                    {"Mine": {"name": "Mine", "kind": "width"}})
+                    {"Mine": _row(_rule("Mine", "width"))})
     assert "rules" not in changes
 
 
 def test_auth2_native_default_is_kept_even_when_owned():
     current = {**_USER, "rules": [_rule("Width", "width"), _rule("W2", "width")]}
     changes = _plan(current, {"schema": etch_board.SCHEMA, "rules": [_rule("W2", "width")]},
-                    {"Width": {"name": "Width", "kind": "width"}})
+                    {"Width": _row(_rule("Width", "width"))})
     assert "rules" not in changes
 
 

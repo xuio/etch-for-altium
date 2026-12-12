@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from etch_for_altium import etch_board
+from etch_for_altium import etch_board, project_state
 
 CURRENT = {
     "schema": etch_board.SCHEMA,
@@ -23,6 +23,12 @@ CURRENT = {
 }
 
 
+
+def _old_row():
+    """AUTH2F M1: the row etch recorded when it created CURRENT's rule Old (fingerprint = kind + scopes)."""
+    old = next(rule for rule in CURRENT["rules"] if rule["name"] == "Old")
+    return project_state.board_rule_row("B1.PcbDoc", {**old, **etch_board.rule_identity(old)})
+
 def test_unchanged_file_plans_nothing():
     desired = copy.deepcopy(CURRENT)
     desired["impedance_profiles"][0].update(trace_width_nm=300000, target_ohms=50.0)   # save/reopen rounding
@@ -36,7 +42,7 @@ def test_changed_sections_only():
     desired["rules"] = [rule for rule in desired["rules"] if rule["name"] != "Old"]
     desired["classes"].append({"kind": "upsert-net-class", "name": "USB", "members": ["D_N", "D_P"]})
     desired["stackup"][0]["dielectric"]["dielectric_constant"] = 4.5
-    changes = etch_board.plan(CURRENT, desired, {"Old": {"name": "Old", "kind": "clearance"}})   # AUTH2: etch made Old
+    changes = etch_board.plan(CURRENT, desired, {"Old": _old_row()})   # AUTH2: etch made Old
     assert [rule["name"] for rule in changes["rules"]["write"]] == ["Clearance"]
     assert changes["rules"]["remove"] == ["Old"]
     assert [row["name"] for row in changes["classes"]] == ["USB"]
@@ -348,7 +354,7 @@ def _state_host(monkeypatch, owned):
 
 def test_host_apply_writes_through_the_host_path_and_pulls_nothing(tmp_path, monkeypatch):
     stager = _host_stager(monkeypatch)
-    writes = _state_host(monkeypatch, {"Old": {"name": "Old", "kind": "clearance"},
+    writes = _state_host(monkeypatch, {"Old": _old_row(),
                                        "Gone": {"name": "Gone", "kind": "width"}})
     bridge = _HostBridge()
     desired = copy.deepcopy(CURRENT)

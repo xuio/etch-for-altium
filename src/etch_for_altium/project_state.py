@@ -13,10 +13,13 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from .design_merkle import qualified_hash
+from .design_merkle import canonical_bytes, qualified_hash
 
 SCHEMA = "org.etch.project-state"
-VERSION = "1.0.0"
+# 1.1.0 (AUTH2F, M3): board-rule rows. This build reads 1.0.0 and 1.1.0 and always writes 1.1.0; a build from before
+# 1.1.0 refuses a 1.1.0 file (PROJECT_STATE_INVALID), so the etch CLI and the host plugin are updated together.
+VERSION = "1.1.0"
+READABLE_VERSIONS = ("1.0.0", VERSION)
 # Kinds whose ownership is stored in the state file only (no "etch:" UniqueID marker is written for them).
 # A polygon (pour, POUR-WRITE1C / H210 P2) is keyed by its address; its row is the fingerprint (name + last-applied hash).
 STATE_BACKED = frozenset({"layer-stack", "polygon", "room"})
@@ -48,8 +51,12 @@ def empty_state() -> dict[str, Any]:
 
 
 def validate(state: dict[str, Any]) -> dict[str, Any]:
-    if not isinstance(state, dict) or state.get("schema") != SCHEMA or state.get("version") != VERSION:
+    if not isinstance(state, dict) or state.get("schema") != SCHEMA:
         raise ValueError("PROJECT_STATE_INVALID: unsupported project state schema or version")
+    if state.get("version") not in READABLE_VERSIONS:
+        raise ValueError(f"PROJECT_STATE_INVALID: project state version {state.get('version')!r} is not one this etch "
+                         f"reads ({', '.join(READABLE_VERSIONS)}); a newer etch wrote it: update the etch CLI and the "
+                         "host plugin together")
     # B12: a JSON integer (bool is an int subclass in Python, never a number in JSON or in the C# twin).
     serial = state.get("serial")
     if not isinstance(serial, int) or isinstance(serial, bool) or serial < 0 or not isinstance(state.get("resources"), list):
@@ -61,8 +68,19 @@ def validate(state: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("PROJECT_STATE_INVALID: every resource row needs a unique address")
         if row.get("resource_type") not in RECORDED_KINDS or row.get("ownership") != "managed":
             raise ValueError(f"PROJECT_STATE_INVALID: row {address} must be a managed state-backed resource")
+        if row.get("resource_type") == BOARD_RULE:
+            _check_board_rule_row(row, address)
         seen.add(address)
     return state
+
+
+def _check_board_rule_row(row: dict[str, Any], address: str) -> None:
+    """AUTH2F L4: a board-rule row has a non-empty name and pcb, a fingerprint and the address they give."""
+    name, pcb, fingerprint = row.get("name"), row.get("pcb"), row.get("fingerprint")
+    if not (isinstance(name, str) and name and isinstance(pcb, str) and pcb and isinstance(fingerprint, str)
+            and fingerprint and address == f"{BOARD_RULE}/{pcb}/{name}"):
+        raise ValueError(f"PROJECT_STATE_INVALID: board-rule row {address} needs a name, pcb and fingerprint and "
+                         "the address board-rule/<pcb>/<name>")
 
 
 def load(path: str | Path | None) -> dict[str, Any]:
@@ -73,10 +91,13 @@ def load(path: str | Path | None) -> dict[str, Any]:
 
 
 def canonical(state: dict[str, Any]) -> str:
+    """The file text: design_merkle canonical JSON (NFC, sorted keys, the C# escapes) with the root content_hash,
+    byte-equal to the C# twin ProjectStateCore.Write (AUTH2F L1); always the current VERSION."""
     body = {key: value for key, value in state.items() if key != "content_hash"}
+    body["version"] = VERSION
     body["resources"] = sorted(body["resources"], key=lambda row: row["address"])
     body["content_hash"] = qualified_hash(body)
-    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
+    return canonical_bytes(body, keep_content_hash=True).decode("utf-8", "surrogatepass") + "\n"
 
 
 def write(path: str | Path, state: dict[str, Any]) -> str:
@@ -85,7 +106,7 @@ def write(path: str | Path, state: dict[str, Any]) -> str:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name + ".tmp")
-    temporary.write_text(text, encoding="utf-8")
+    temporary.write_bytes(text.encode("utf-8", "surrogatepass"))
     temporary.replace(target)
     return json.loads(text)["content_hash"]
 
@@ -284,8 +305,9 @@ def rows(state: dict[str, Any] | None, resource_type: str) -> dict[str, dict[str
 
 
 def board_rule_address(pcb: str, name: str) -> str:
-    """A board rule row's address: the PcbDoc file name (lower case, one state file per project) plus the rule name,
-    which Altium keeps unique per board. Never a designator."""
+    """A board rule row's address: the PcbDoc file name (base name only, lower case; one state file per project,
+    so two PcbDocs of one name in different folders share rows) plus the rule name, which Altium keeps unique per
+    board (case-insensitively). Never a designator."""
     return f"{BOARD_RULE}/{pcb.lower()}/{name}"
 
 

@@ -11,7 +11,11 @@ namespace Etch.ProviderData;
 public static class ProjectStateCore
 {
     public const string Schema = "org.etch.project-state";
-    public const string Version = "1.0.0";
+    /// <summary>1.1.0 (AUTH2F, M3): board-rule rows. Reads 1.0.0 and 1.1.0, always writes 1.1.0 (project_state.VERSION);
+    /// a build from before 1.1.0 refuses a 1.1.0 file, so the etch CLI and the host plugin are updated together.</summary>
+    public const string Version = "1.1.0";
+
+    public static readonly IReadOnlyList<string> ReadableVersions = ["1.0.0", Version];
     /// <summary>Kinds whose ownership is stored in the state file only (no "etch:" UniqueID is written for them).</summary>
     public static readonly IReadOnlySet<string> StateBacked = new SortedSet<string>(StringComparer.Ordinal) { "layer-stack", "polygon", "room" };
 
@@ -56,8 +60,12 @@ public static class ProjectStateCore
 
     public static JsonObject Validate(JsonObject state)
     {
-        if (state["schema"]?.GetValue<string>() != Schema || state["version"]?.GetValue<string>() != Version)
+        if (state["schema"] is not JsonValue schema || !schema.TryGetValue<string>(out var schemaText) || schemaText != Schema)
             throw new InvalidDataException("PROJECT_STATE_INVALID: unsupported project state schema or version");
+        var version = state["version"] is JsonValue versionNode && versionNode.TryGetValue<string>(out var versionText) ? versionText : null;
+        if (version is null || !ReadableVersions.Contains(version))
+            throw new InvalidDataException($"PROJECT_STATE_INVALID: project state version '{version}' is not one this etch reads "
+                + $"({string.Join(", ", ReadableVersions)}); a newer etch wrote it: update the etch CLI and the host plugin together");
         if (!TrySerial(state["serial"], out _) || state["resources"] is not JsonArray rows)
             throw new InvalidDataException("PROJECT_STATE_INVALID: serial must be a non-negative integer and resources a list");
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -68,8 +76,22 @@ public static class ProjectStateCore
                 throw new InvalidDataException("PROJECT_STATE_INVALID: every resource row needs a unique address");
             if (!RecordedKinds.Contains(node!["resource_type"]?.GetValue<string>() ?? "") || node["ownership"]?.GetValue<string>() != "managed")
                 throw new InvalidDataException($"PROJECT_STATE_INVALID: row {address} must be a managed state-backed resource");
+            if (node["resource_type"]?.GetValue<string>() == BoardRule)
+                CheckBoardRuleRow(node.AsObject(), address);
         }
         return state;
+    }
+
+    /// <summary>AUTH2F L4: a board-rule row has a non-empty name and pcb, a fingerprint and the address they give
+    /// (project_state._check_board_rule_row).</summary>
+    private static void CheckBoardRuleRow(JsonObject row, string address)
+    {
+        static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+        var (name, pcb, fingerprint) = (Text(row["name"]), Text(row["pcb"]), Text(row["fingerprint"]));
+        if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(pcb) || string.IsNullOrEmpty(fingerprint)
+            || address != $"{BoardRule}/{pcb}/{name}")
+            throw new InvalidDataException($"PROJECT_STATE_INVALID: board-rule row {address} needs a name, pcb and fingerprint "
+                + "and the address board-rule/<pcb>/<name>");
     }
 
     /// <summary>The state at <paramref name="path"/>; a missing file is the empty state (serial 0).</summary>
@@ -87,6 +109,7 @@ public static class ProjectStateCore
         foreach (var (key, value) in state)
             if (key != "content_hash")
                 body[key] = value?.DeepClone();
+        body["version"] = Version;
         body["resources"] = new JsonArray(Rows(state).OrderBy(row => row["address"]!.GetValue<string>(), StringComparer.Ordinal)
             .Select(row => (JsonNode?)row.DeepClone()).ToArray());
         return body;
@@ -96,7 +119,7 @@ public static class ProjectStateCore
 
     /// <summary>Canonical state (sorted rows, content hash) written through a temp file + replace; returns the hash.
     /// The file carries <c>content_hash</c> like Python's project_state.write (its reader takes the hash from the file):
-    /// both writers produce the same bytes (AUTH2D).</summary>
+    /// both writers produce the same bytes (AUTH2D; Python writes design_merkle.canonical_bytes too, AUTH2F L1).</summary>
     public static string Write(string path, JsonObject state)
     {
         var body = Body(Validate(state));
