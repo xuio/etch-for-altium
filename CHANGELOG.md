@@ -8,6 +8,10 @@ which always share one version number.
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added
+- `etch copper check` with `--rules` judges via antennae and via necks as native DRC does (VIAROWS1 live S/T/U/V/K):
+  a `NetAntennae` row for a via with no own-net track/arc end inside it (a pad or another via does not end it; an
+  own-net pour/plane under it does: `coverage.net_antennae.pour_plane_silent`, pour vs plane unresolved), and a `Width` row (`neck: true`, objects `[via, track]`) when a
+  track only touches a via from the side and the contact chord is under the rule's min (`CHECKCONNECTEDCOPPER=TRUE`).
 - `etch status` and `etch selftest` report `loaded_build`: the build stamp of the worker the host actually
   loaded (from `/v1/health` `worker.build`), or `null` with a reason, plus `worker_generation` and the rule
   behind it (worker loads per Altium process; an Altium restart starts again at 1). Every CLI error envelope
@@ -186,6 +190,8 @@ which always share one version number.
 - `view_restored` now reports whether the focus is back on the view that was current at job start (true also when
   the queried document was that view); it is null only when no view was current. Native-failure refusals add
   `view_now` and `modified` to their context.
+- `copper check`: an SMD pad inside an own-net poured piece on its layer is joined to the pour (a false offline
+  `UnRoutedNet` on a 2-layer pour board where Altium reports the pad connected; CALIB13 P2D).
 - `schematic.component_links.apply` no longer rolls back a non-canonical `library_path` / `footprint_library_path`
   (forward slashes, `..`): plan, apply and the post-save readback compare the same normalised path. Plan refuses a
   path whose file is not a library kind Altium accepts for the field (`LINK_LIBRARY_KIND_INVALID`; symbols: SchLib,

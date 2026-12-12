@@ -21,8 +21,10 @@ NM_PER_MM = 1_000_000
 #: native rule kind (.RUL RULEKIND) -> the copper check class it drives
 CHECKED_KINDS = {"Clearance": "Clearance", "HoleToHoleClearance": "HoleToHoleClearance",
                  "MinimumSolderMaskSliver": "MinimumSolderMaskSliver", "ViasUnderSMD": "ViasUnderSMD",
-                 "UnRoutedNet": "UnRoutedNet", "Width": "Width", "ShortCircuit": "ShortCircuit"}
-# OFFCHK3C: no NetAntennae entry: DanglingVia is etch-only (native Net Antennae does not flag vias), always advisory
+                 "UnRoutedNet": "UnRoutedNet", "Width": "Width", "ShortCircuit": "ShortCircuit",
+                 "NetAntennae": "NetAntennae"}
+# ANTVIA1 (VIAROWS1): NetAntennae judges vias offline (no own-net track/arc end inside); track antennae native only.
+# DanglingVia (fewer than two layers) stays etch-only and advisory.
 #: kinds that give the check a per-object value, not rows of their own (OFFCHK1B M2: the board's mask expansion)
 VALUE_KINDS = {"SolderMaskExpansion", "PlaneConnect"}  # PlaneConnect: OFFCHK2B M3 + PLANERULE1 (plane joins by
 #: rule + style); PlaneClearance: native-only again (PLANERULE1: native joins a rule-covered via whatever the gap)

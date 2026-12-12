@@ -144,10 +144,15 @@ def test_unrouted_net(tmp_path):
     assert v["top"][0]["nets"] == ["A"] and "A2" in v["top"][0]["objects"]
 
 
-def test_dangling_via(tmp_path):
+def _ended_nets():
+    """Net A split at x=1 so both tracks END inside the via (DanglingVia only; NetAntennae silent)."""
     nets = clean_nets()
-    nets["A"] += [via(1, 0, d=0.2, h=0.1)]
-    v = run(tmp_path, nets, CLEAN_PADS)  # OFFCHK3C: always advisory (counted, not blocking, not in top)
+    nets["A"] = [tr((0, 0), (1, 0)), tr((1, 0), (5, 0)), via(1, 0, d=0.2, h=0.1)]
+    return nets
+
+
+def test_dangling_via(tmp_path):
+    v = run(tmp_path, _ended_nets(), CLEAN_PADS)  # OFFCHK3C: always advisory (counted, not blocking, not in top)
     assert v["counts"] == {"DanglingVia": 1} and v["non_blocking"] == {"DanglingVia": 1} and v["ok"] is True
     assert v["top"] == [] and v["coverage"]["dangling_via"]["advisory"] == 1
 
@@ -161,30 +166,41 @@ def _antennae(tmp_path, scope="All", enabled="TRUE", name="Ant"):
 
 
 def _dangle(tmp_path, rules):
-    nets = clean_nets()
-    nets["A"] += [via(1, 0, d=0.2, h=0.1)]
-    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    cp, xp = write(tmp_path, _ended_nets(), CLEAN_PADS)
     v = copper_check.check_files([cp], [xp], top=50, rules=rules)
     return [r for r in v["top"] if r["class"] == "DanglingVia"], v
 
 
 @pytest.mark.parametrize("scope", ["All", "InNet('A')"])
 def test_dangling_via_advisory_under_an_enabled_net_antennae_rule(tmp_path, scope):
-    """OFFCHK3C ruling: native Net Antennae does not flag vias, so an enabled NetAntennae rule covering the via
-    leaves DanglingVia advisory: ok True, only DanglingVia rows, no rule named, the rule native only."""
+    """OFFCHK3C ruling + VIAROWS2 (Flag 4): the track ENDS inside the via, so an enabled NetAntennae rule covering
+    it stays silent (ANTVIA1) and DanglingVia stays advisory: ok True, only DanglingVia rows, no rule named;
+    NetAntennae is now checked offline, not native only."""
     top, v = _dangle(tmp_path, _antennae(tmp_path, scope))
     assert top == [] and v["ok"] is True and v["blocking"] == 0
     assert v["counts"] == {"DanglingVia": 1} and v["non_blocking"] == {"DanglingVia": 1}
     cov = v["coverage"]
     assert cov["dangling_via"] == dict(cov["dangling_via"], blocking=0, advisory=1, etch_only=True, native_rule=None)
     assert "DanglingVia" not in cov["checked_classes"] and "etch-only" in cov["dangling_via"]["summary"]
-    assert any("Ant" in str(n) for n in cov["native_only"])
+    assert "NetAntennae" in cov["checked_classes"] and not any("Ant" in str(n) for n in cov["native_only"])
+    assert cov["net_antennae"]["vias_flagged"] == 0 and cov["net_antennae"]["pour_plane_silent"] == 0
 
 
-def test_dangling_via_row_is_etch_only_and_never_blocking(tmp_path):
+def test_mid_track_via_is_a_net_antennae_row(tmp_path):
+    """Offline rule per VIAROWS1 (ANTVIA1), CALIB12 confirms live: a via placed MID-track (no track end inside it)
+    is a NetAntennae row [via] under an enabled rule, plus the advisory DanglingVia."""
     nets = clean_nets()
     nets["A"] += [via(1, 0, d=0.2, h=0.1)]
     cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    v = copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path))
+    ant = [r for r in v["top"] if r["class"] == "NetAntennae"]
+    assert len(ant) == 1 and ant[0]["nets"] == ["A"] and len(ant[0]["objects"]) == 1 and ant[0]["rule"] == "Ant"
+    assert v["counts"] == {"DanglingVia": 1, "NetAntennae": 1} and v["coverage"]["net_antennae"]["vias_flagged"] == 1
+    assert "inside via" in ant[0]["hint"]
+
+
+def test_dangling_via_row_is_etch_only_and_never_blocking(tmp_path):
+    cp, xp = write(tmp_path, _ended_nets(), CLEAN_PADS)
     out = tmp_path / "rows.json"
     copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path), out=str(out))
     rows = [r for r in json.loads(out.read_text())["rows"] if r["class"] == "DanglingVia"]
@@ -197,6 +213,97 @@ def test_dangling_via_advisory_without_rule_disabled_rule_or_scope_miss(tmp_path
         top, v = _dangle(tmp_path, rules)
         assert top == [] and v["non_blocking"].get("DanglingVia") == 1, rules
         assert v["coverage"]["dangling_via"] == dict(v["coverage"]["dangling_via"], blocking=0, advisory=1)
+
+
+def _width_rule(tmp_path, scope="All", enabled="TRUE", connected="TRUE", name="W", antennae=False):
+    rul = tmp_path / f"w-{name}-{connected}.rul"
+    rul.write_bytes(open(_antennae(tmp_path, name="Ant") if antennae else CALIB_C1_RUL, "rb").read() + (
+        f"|RULEKIND=Width|SCOPE1EXPRESSION={scope}|SCOPE2EXPRESSION=All|NAME={name}|ENABLED={enabled}|PRIORITY=1"
+        f"|MINLIMIT=0.2mm|MAXLIMIT=1mm|PREFEREDWIDTH=0.2mm|CHECKCONNECTEDCOPPER={connected}\r\n").encode("latin-1"))
+    return str(rul)
+
+
+def _side_via(tmp_path, y, rules, extra=()):
+    """VIAROWS1 S/T/U/V shapes: a 0.6 mm via at (2.5, y) beside net A's 0.2 mm track on y=0 (touch at y=0.4)."""
+    nets = clean_nets()
+    nets["A"] = list(extra) or nets["A"]
+    nets["A"] += [via(2.5, y)]
+    cp, xp = write(tmp_path, nets, CLEAN_PADS, name=f"side{y}")
+    v = copper_check.check_files([cp], [xp], top=50, rules=rules)
+    return [r for r in v["top"] if r["class"] == "Width"], [r for r in v["top"] if r["class"] == "NetAntennae"], v
+
+
+@pytest.mark.parametrize("y,neck", [(0.40, 0.0), (0.39, 0.1536), (0.37, None), (0.45, None)],
+                         ids=["tangent-S", "chord0.154-V", "chord0.262-U", "gap-T"])
+def test_via_side_contact_neck_is_a_width_row(tmp_path, y, neck):
+    """VIANECK1 (VIAROWS1 live S/T/U/V): a track touching a via only from the side is judged by its Width rule
+    (CHECKCONNECTEDCOPPER=TRUE) on the contact chord; every shape is a NetAntennae row (no track end inside)."""
+    width, ant, _ = _side_via(tmp_path, y, _width_rule(tmp_path, antennae=True))
+    if neck is None:
+        assert width == []
+    else:
+        assert [(r["measured_mm"], r["required_mm"], r["neck"], r["rule"]) for r in width] == [(neck, 0.2, True, "W")]
+        assert len(width[0]["objects"]) == 2 and "side contact" in width[0]["hint"]
+    assert len(ant) == 1 and ant[0]["nets"] == ["A"]
+
+
+def test_via_neck_needs_check_connected_copper_and_a_matching_enabled_rule(tmp_path):
+    for rules in (_width_rule(tmp_path, connected="FALSE"), _width_rule(tmp_path, enabled="FALSE", name="Off"),
+                  _width_rule(tmp_path, "InNet('B')", name="Miss")):
+        width, ant, _ = _side_via(tmp_path, 0.39, rules)
+        assert width == [] and ant == [], rules
+
+
+def test_via_neck_skips_a_track_chained_to_an_arc_ending_in_the_via(tmp_path):
+    """calib C1 NRST: an arc continues the side track into the via, so the joint is not a neck (native silent)
+    and the arc's end inside the via keeps NetAntennae silent."""
+    arc = {"kind": "arc", "layer": TOP, "width_nm": round(0.2 * MM), "center_nm": _p(2.0, 0.39),
+           "radius_nm": round(0.39 * MM), "start_angle_udeg": 270_000_000, "end_angle_udeg": 360_000_000}
+    width, ant, v = _side_via(tmp_path, 0.39, _width_rule(tmp_path, antennae=True),
+                              extra=[tr((0, 0), (2, 0)), arc, tr((2, 0), (5, 0))])
+    assert width == [] and ant == [] and v["coverage"]["net_antennae"]["vias_flagged"] == 0
+
+
+def _ant_rows(tmp_path, nets, pads=CLEAN_PADS, **kw):
+    cp, xp = write(tmp_path, nets, pads, mask=kw.pop("mask", None))
+    v = copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path), **kw)
+    return [r for r in v["top"] if r["class"] == "NetAntennae"], v["coverage"]["net_antennae"]
+
+
+def test_via_inside_a_pad_only_is_a_net_antennae_row(tmp_path):
+    """CALIB12 PA (live): a via inside pad Y1.1 with no track end in it is flagged; a pad does not end an antenna."""
+    nets = clean_nets()
+    nets["A"] = [tr((0, 0), (4.75, 0)), via(5.1, 0, d=0.3, h=0.15)]
+    ant, cov = _ant_rows(tmp_path, nets)
+    assert [r["objects"] for r in ant] == [["A:via@5.100,0.000"]] and cov["vias_flagged"] == 1 and cov["pour_plane_silent"] == 0
+
+
+def test_via_joined_only_by_another_via_is_a_net_antennae_row(tmp_path):
+    """CALIB12 PC (live): a 2nd via overlapping a via whose tracks end in it is flagged (the new via only)."""
+    nets = clean_nets()
+    nets["A"] = [tr((0, 0), (1, 0)), tr((1, 0), (5, 0)), via(1, 0), via(1, 0.4, d=0.3, h=0.15)]
+    ant, cov = _ant_rows(tmp_path, nets)
+    assert [r["objects"] for r in ant] == [["A:via@1.000,0.400"]] and cov["vias_flagged"] == 1
+
+
+def test_via_on_an_own_net_plane_or_pour_ends_the_antenna(tmp_path):
+    """CALIB12 PB (live): a GND via in the bottom pour (+ inner planes) gives no row; pour vs plane stays unresolved."""
+    ant, cov = _ant_rows(tmp_path, {"GND": [via(29, 14)]}, [], mask={"sliver": 0.2}, plane_net=["GND"])
+    assert ant == [] and cov["pour_plane_silent"] == 1 and cov["pour_plane_vias"] == ["GND:via@29.000,14.000"]
+    assert "pour vs plane" in cov["unresolved"]
+    pour = dict(tr((0, 0), (5, 0)), owner="polygon")
+    ant, cov = _ant_rows(tmp_path, {"A": [tr((0, 0), (1, 0)), tr((1, 0), (5, 0)), pour, via(2.5, 0)],
+                                    "B": [tr((0, 2), (5, 2))]})
+    assert ant == [] and cov["pour_plane_silent"] == 1
+
+
+def test_net_antennae_disabled_or_scope_miss_has_no_rows(tmp_path):
+    nets = clean_nets()
+    nets["A"] += [via(1, 0, d=0.2, h=0.1)]
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    for rules in (_antennae(tmp_path, enabled="FALSE", name="Off"), _antennae(tmp_path, "InNet('B')", name="Miss")):
+        v = copper_check.check_files([cp], [xp], top=50, rules=rules)
+        assert "NetAntennae" not in v["counts"] and v["coverage"]["net_antennae"]["vias_flagged"] == 0, rules
 
 
 PAIR_PADS = [pad("P1", "P", 0, 0, 0.3), pad("P2", "P", 10, 0, 0.3), pad("N1", "N", 0, 0.45, 0.3),
@@ -891,6 +998,39 @@ def test_pour_hole_and_unpoured_pour_do_not_join(tmp_path):
     cp, xp = write(tmp_path, {"GND": [via(5, 5), via(9, 9)]}, [])
     _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces", "shapes"], "rows": [["GND", BOT, 0, []]]})
     assert copper_check.check_files([cp], [xp], top=50)["counts"].get("UnRoutedNet") == 1
+
+
+def _smd_pour_case(tmp_path, at=(12, 12), pour_layers=(TOP, BOT), name="smd"):
+    """CALIB13 P2D: SMD pad U1.2 (Top) with its own track, GND vias in the poured pieces, no plane layer."""
+    x, y = at
+    cp, xp = write(tmp_path, {"GND": [via(5, 5), via(9, 9), tr((x, y), (x + 2, y))]},
+                   [pad("U1.2", "GND", x, y)], name=name)
+    _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces", "shapes"],
+                          "rows": [["GND", L, 1, [[_sq(0, 0, 20, 20)]]] for L in pour_layers]})
+    return copper_check.check_files([cp], [xp], top=50)
+
+
+def test_smd_pad_in_its_own_layer_pour_joins(tmp_path):
+    """CALFIX1 (CALIB13 P2D, native connected): offline flagged UnRoutedNet U1.2 -> GND track because a pour joined
+    only drilled objects. An own-net poured piece on the SMD pad's layer covering it joins it; a pad outside every
+    piece or a pour on another layer only does not."""
+    assert "UnRoutedNet" not in _smd_pour_case(tmp_path)["counts"]
+    assert _smd_pour_case(tmp_path, at=(30, 30), name="out")["counts"].get("UnRoutedNet") == 1
+    v = _smd_pour_case(tmp_path, pour_layers=(BOT,), name="bot")
+    row = next(r for r in v["top"] if r["class"] == "UnRoutedNet")
+    assert v["counts"]["UnRoutedNet"] == 1 and "U1.2" in row["island"]
+
+
+def test_blind_via_ends_an_antenna_only_on_a_plane_in_its_span(tmp_path):
+    """CALFIX1 (CALIB13 PL1 live: blind Top->GND1 on the GND1 plane = silent): a blind via that does not span the
+    plane layer (Top->Mid) is not ended by it: NetAntennae row."""
+    nets = {"GND": [via(5, 5, stop_layer="GND1"), via(9, 9, stop_layer="Mid")]}
+    cp, xp = write(tmp_path, nets, [], mask={"sliver": 0.2})
+    _plane_stack(xp)
+    v = copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path), plane_net=["GND"])
+    ant = [r for r in v["top"] if r["class"] == "NetAntennae"]
+    cov = v["coverage"]["net_antennae"]
+    assert [r["objects"] for r in ant] == [["GND:via@9.000,9.000"]] and cov["pour_plane_vias"] == ["GND:via@5.000,5.000"]
 
 
 def test_pour_without_shapes_joins_with_a_note(tmp_path):

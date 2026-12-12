@@ -515,7 +515,7 @@ TOOLS = [
     {"name": "etch_design_review_queue", "description": "Build an interactive hash-bound agent review queue from native diagnostics and capture results.", "inputSchema": _schema({"report_path": {"type": "string"}, "render_result_paths": {"type": "array", "items": {"type": "string"}}, "output_path": {"type": "string"}, "html_path": {"type": "string"}}, ["report_path", "output_path", "html_path"])},
     {"name": "etch_copper_check", "description": "Offline copper check (no Altium), rows named as native DRC kinds: "
      "Clearance, ViasUnderSMD, HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting, DanglingVia, "
-     "ShortCircuit, Width (with rules). "
+     "ShortCircuit, Width, NetAntennae (with rules). "
      "Lengths need units ('0.15mm'). rules: a pcb.rules.export .RUL file sets limits/scopes (coverage lists native-only "
      "rules); drc_options: a pcb.drc reply. Reply: counts + top rows (capped, truncated marked); out writes every row.",
      "inputSchema": _schema({"copper": {"type": "array", "items": {"type": "string"}}, "context": {"type": "array", "items": {"type": "string"}},
