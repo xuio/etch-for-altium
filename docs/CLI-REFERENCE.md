@@ -899,6 +899,11 @@ native creation covers schematic harness connectivity and graphics.
   otherwise it refuses and writes nothing: `STATE_RESTORE_NO_JOURNAL`, `STATE_RESTORE_SNAPSHOT_MISSING`,
   `STATE_RESTORE_SNAPSHOT_MISMATCH`, `STATE_RESTORE_PCBDOC_CHANGED` (then re-read the board with `etch board place --dry-run`).
   Project handling is that of `etch board place`. For example `etch state restore B1.PrjPcb`.
+  `--status` reads only: whether a journal is kept, the snapshot path with its recorded and actual sha256, the
+  journal's PcbDoc sha256 against the current one, and what a restore would do (`would`: `restore`, `refuse` with
+  the `refusal` code, or `nothing`). `--discard` lists the journal + snapshot (path, sha256) and removes them only
+  with `--yes` (the state file is never touched); with nothing kept it refuses with `STATE_RESTORE_NO_JOURNAL`.
+  `--json` for all three. MCP: `etch_state` with `mode=restore|status|discard` (`yes` for discard).
 - **`etch mcad export|import`** is the Altium side of the enclosure loop; the mechanical CAD side is a
   separate tool. The contract is [docs/MCAD-EXCHANGE.md](MCAD-EXCHANGE.md): mm from the
   board origin; outline with arcs, board cutouts, holes, component placement/height/footprint

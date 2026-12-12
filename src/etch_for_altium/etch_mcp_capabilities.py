@@ -1492,6 +1492,10 @@ VERBS: dict[str, dict] = {
         "dry_run": "value", "exchange": "input-path", "only": "value", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "pcb": "value",
         "project": "input-path",
     }),
+    'state restore': _d('write-design', {
+        "discard": "value", "pcb": "value", "project": "input-path", "snapshot": "input-path",
+        "status": "value", "yes": "value",
+    }),
     'sheets plan': _d('write-design', {
         "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
         "footprint_library": "input-path", "links": "input-path",
@@ -1843,6 +1847,9 @@ TOOLS: dict[str, dict] = {
     'etch_mcad': _d('write-design', {
         "dry_run": "value", "exchange": "input-path", "mode": "value", "only": "value", "out": "output-path",
         "pcb": "value", "project": "input-path", "step": "value",
+    }),
+    'etch_state': _d('write-design', {
+        "mode": "value", "pcb": "value", "project": "input-path", "snapshot": "input-path", "yes": "value",
     }),
     'etch_export': _d('read', {
         "out": "output-path", "project": "input-path", "sections": "value", "snapshot": "value",
