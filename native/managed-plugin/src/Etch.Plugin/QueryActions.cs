@@ -77,12 +77,7 @@ internal static class QueryActions
             if (restoreTried || viewBefore is null)
                 return;
             restoreTried = true;
-            if (!PcbBoardLookup.SamePath(viewBefore, path))
-            {
-                try { _ = WorkspaceActions.RestoreCurrentView(client, viewBefore); }
-                catch (Exception error) when (error is not ApiException) { }
-            }
-            viewRestored = PcbBoardLookup.ViewBack(viewBefore, PcbBoardLookup.ViewNow(client));
+            viewRestored = PcbBoardLookup.ScopeFocus.Restore(client, viewBefore, path);
         }
         object Context()
         {
@@ -202,6 +197,8 @@ internal static class QueryActions
                 matches = shaped,
                 unresolved,
                 selection_restored = true,
+                view_before = viewBefore,
+                view_now = PcbBoardLookup.ViewNow(client),
                 view_restored = viewRestored,
                 recovered = recovery is not null,
                 recovery = recovery?.Kind,

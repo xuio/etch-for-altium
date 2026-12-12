@@ -3128,6 +3128,10 @@ The `matched_length` rule table has one row per selected net that a Matched Leng
 first signal layer): `net`, `routed_length` (Altium's native routed length), `tolerance`, `longest` (the longest routed
 length among the selected nets of the same rule), `delta` (`longest - routed_length`), `within` (`delta <= tolerance`)
 and `rule`.
+`pcb.rules.apply` matches `rules[].kind` and `batch_check[]` kinds ignoring case and uses the canonical
+spelling (`Clearance` -> `clearance`); the reply's `kind_normalized` lists each mapped value (`field`, `requested`,
+`kind`). An unknown kind refuses with `RULE_KIND_UNSUPPORTED`, the message and `details.valid_values` list every
+valid kind; kinds that differ only by case refuse with `RULE_KIND_AMBIGUOUS` naming both (RULESKIND1).
 `pcb.rules.apply` takes a `matched-lengths` rule with `tolerance` as a length string (e.g. `"5mm"`) or `tolerance_nm`
 (exactly one, else `MATCHED_LENGTH_TOLERANCE_REQUIRED`) and an optional lengthener `style` by name: `90`, `45`,
 `mitered-90` or `round` (else `MATCHED_LENGTH_STYLE_UNKNOWN`). The readback and export return `tolerance_nm` and the

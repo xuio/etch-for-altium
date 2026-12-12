@@ -101,12 +101,12 @@ def test_view_restored_compares_view_before_with_view_now() -> None:
     lookup = _lookup()
     back = _between(lookup, "internal static bool? ViewBack(", ";\n")
     assert "viewBefore is null ? null : SamePath(viewNow, viewBefore)" in back
-    restore = _between(lookup, "private static bool? Restore(", "\n        }\n")
+    restore = _between(lookup, "internal static bool? Restore(", "\n        }\n")  # QFAULT4B: shared with pcb.query
     assert "return ViewBack(viewBefore, ViewNow(client));" in restore
     assert "if (viewBefore is null)\n                return null;" in restore
     attempt = _between(_read("QueryActions.cs"), "private static object PcbAttempt(", "internal static object Sch(IClient client")
     view = _between(attempt, "void RestoreView()", "object Context()")
-    assert "viewRestored = PcbBoardLookup.ViewBack(viewBefore, PcbBoardLookup.ViewNow(client));" in view
+    assert "viewRestored = PcbBoardLookup.ScopeFocus.Restore(client, viewBefore, path);" in view  # QFAULT4B
     assert "viewRestored = WorkspaceActions.RestoreCurrentView" not in view
     context = _between(attempt, "object Context()", "try\n")
     for field in ("view_before = viewBefore", "view_now = PcbBoardLookup.ViewNow(client)", "modified = PcbBoardLookup.DocumentModified(client, path)"):

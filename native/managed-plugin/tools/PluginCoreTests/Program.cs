@@ -937,6 +937,35 @@ Case("backups_link_root_refused_link_file_kept", () =>
     return refused && File.Exists(target) && Directory.GetFiles(elsewhere).Length == 2
         && result["other"]!.AsArray().Any(n => (string?)n == "A.PcbDoc.20261130000000001.bak");
 });
+// --- RULESKIND1: enum-like values (pcb.rules.apply kind) map case-insensitively, unknown lists the valid values ---
+string[] RuleKinds = ["clearance", "width", "component-clearance"];
+Case("enum_canonical_exact_and_case_insensitive", () =>
+    JsonFields.Canonical("clearance", RuleKinds, "kind", "RULE_KIND_UNSUPPORTED", "RULE_KIND_AMBIGUOUS") == "clearance"
+    && JsonFields.Canonical("Clearance", RuleKinds, "kind", "RULE_KIND_UNSUPPORTED", "RULE_KIND_AMBIGUOUS") == "clearance"
+    && JsonFields.Canonical("COMPONENT-Clearance", RuleKinds, "kind", "RULE_KIND_UNSUPPORTED", "RULE_KIND_AMBIGUOUS") == "component-clearance");
+Case("enum_canonical_unknown_lists_valid_values", () =>
+{
+    try { JsonFields.Canonical("clearence", RuleKinds, "rules[0].kind", "RULE_KIND_UNSUPPORTED", "RULE_KIND_AMBIGUOUS"); return false; }
+    catch (ApiException error)
+    {
+        var details = JsonSerializer.SerializeToElement(error.Details);
+        return error.Code == "RULE_KIND_UNSUPPORTED" && error.HttpStatus == 400
+            && error.Message.Contains("clearance, component-clearance, width", StringComparison.Ordinal)
+            && details.GetProperty("valid_values").GetArrayLength() == 3
+            && details.GetProperty("field").GetString() == "rules[0].kind";
+    }
+});
+Case("enum_canonical_case_only_clash_refused", () =>
+{
+    string[] clash = ["Width", "width", "clearance"];
+    if (JsonFields.Canonical("width", clash, "kind", "RULE_KIND_UNSUPPORTED", "RULE_KIND_AMBIGUOUS") != "width")
+        return false;   // exact spelling still wins
+    try { JsonFields.Canonical("WIDTH", clash, "kind", "RULE_KIND_UNSUPPORTED", "RULE_KIND_AMBIGUOUS"); return false; }
+    catch (ApiException error)
+    {
+        return error.Code == "RULE_KIND_AMBIGUOUS" && error.Message.Contains("Width and width", StringComparison.Ordinal);
+    }
+});
 
 // --- project.documents.compare byte guard (RECOVER1: compile rewrote <stem>.PrjPcbStructure) ---
 (string Root, string[] Guarded, string Project) GuardFixture()
