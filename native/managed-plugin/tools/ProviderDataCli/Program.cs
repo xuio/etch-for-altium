@@ -381,7 +381,7 @@ static int Run(string[] args)
             }
             case "rollback-verified":
             {
-                // LifecycleRecovery.RollbackVerified: --reloaded, --was-open (true/// DIRTYFIX5B: LifecycleRecovery.HeldSheetRelease (order per DIRTYPROBE1). --held-before-close, --held-after-close (true|false), --client absent|clean|modified, --held true|false (repeat).
+                // LifecycleRecovery.RollbackVerified: --reloaded, --was-open (true/false), --client absent|clean|modified, --held true|false (repeat).
                 bool B(string name) => Required(options, name) == "true";
                 bool? client = Required(options, "client") switch { "absent" => null, "clean" => false, "modified" => true, var other => throw new ArgumentException("client: " + other) };
                 var held = Values(options, "held").Select(value => value == "true").ToArray();
@@ -431,12 +431,12 @@ static int Run(string[] args)
             }
             case "held-sheet-release":
             {
-                // DIRTYFIX5B: LifecycleRecovery.HeldSheetRelease (order per DIRTYPROBE1). --held-before-close, --held-after-close (true|false),
-                // optional --force-close-failure CODE.
-                bool Flag(string name) => Required(options, name) switch { "true" => true, "false" => false, var other => throw new ArgumentException(name + ": " + other) };
+                // DIRTYFIX5C: LifecycleRecovery.HeldSheetRelease + HeldSheetForceCycle. --check true|false (repeatable, in
+                // order: after the first project cycle, then after each force cycle), optional --force-close-failure CODE.
+                var checks = Values(options, "check").Select(value => value switch { "true" => true, "false" => false, var other => throw new ArgumentException("check: " + other) }).ToList();
                 var failure = Values(options, "force-close-failure").FirstOrDefault();
-                var (step, failed) = LifecycleRecovery.HeldSheetRelease(Flag("held-before-close"), failure, Flag("held-after-close"));
-                Console.WriteLine(new JsonObject { ["step"] = step, ["failed"] = failed }.ToJsonString());
+                var (step, failed) = LifecycleRecovery.HeldSheetRelease(checks, failure);
+                Console.WriteLine(new JsonObject { ["step"] = step, ["failed"] = failed, ["force_cycle"] = LifecycleRecovery.HeldSheetForceCycle(checks, failure) }.ToJsonString());
                 return 0;
             }
             case "drill-pair-removal":

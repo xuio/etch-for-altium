@@ -53,7 +53,7 @@ def test_the_cycle_never_saves_and_reopens_like_open_project():
     assert "skipped = \"other_modified\"" in skip and "DocumentLifecycleCore.ProjectCloseModified(" in skip and "LifecycleRecovery.HeldReleaseSkipHint" in skip
     close = body.index("workspace.DM_CloseProject(projectPath!)")
     reopen = body.index("workspace.DM_OpenProject(projectPath!, true)")
-    assert close < reopen < body.index("ProjectLoadTransient.Clear(client, reopenedProject, projectPath!, false, projectHash,")
+    assert close < reopen < body.index("ProjectLoadTransient.Clear(client, project, projectPath!, false, projectHash,")
     assert "OpenShownDocument(client, member.Kind, member.Path, hideOthers: false)" in body
     assert "DocumentLifecycleCore.OpenedModifiedRefusal(" in body and "catch (Exception error)" in body
     for save in ("DoSafeFileSave", "DoFileSave", "DM_SaveProject"):
@@ -70,49 +70,74 @@ def test_rollback_diag_carries_held_release_for_every_outcome():
 
 
 # DIRTYFIX5 (DIRTYFIXLIVE4 023a81ae/e8e98590: DM_CloseProject + DM_OpenProject in one job left the SCH server's sheet held
-# and modified; the reopen probe bound it again). DIRTYFIX5B, order per DIRTYPROBE1 (a force close alone, project open,
-# left it held; a force close FOLLOWED BY the project close cleared it): a sheet the SCH server returns for the path is
-# force-closed as close_documents force_modified does, THEN the project is closed and the path looked up again; only a
-# released sheet may verify.
+# and modified; the reopen probe bound it again). DIRTYFIX5C (DIRTYFIXLIVE5 f91219ae: GetSchDocumentByPath saw nothing
+# after the client close, so the DIRTYFIX5B force close gated on it never ran): the release is driven by the reopened
+# sheet's modified flag, DIRTYPROBE1 candidate 1 order (force close, THEN project close + reopen), at most 2 force
+# cycles; the lookup is a diag field only; only a final clean check may verify.
 def _sheet(*args: str) -> dict:
     run = subprocess.run(["dotnet", str(ensure_cli()), "held-sheet-release", *args], capture_output=True, text=True, check=True)
     return json.loads(run.stdout)
 
 
+def _checks(*values: str) -> list[str]:
+    return [arg for value in values for arg in ("--check", value)]
+
+
 def test_held_sheet_release_table():
-    assert _sheet("--held-before-close", "false", "--held-after-close", "false") == {"step": "project-close", "failed": None}
-    assert _sheet("--held-before-close", "false", "--held-after-close", "true") == {"step": "project-close", "failed": "HELD_SHEET_STILL_HELD"}
-    assert _sheet("--held-before-close", "true", "--held-after-close", "false") == {"step": "force-close", "failed": None}
-    assert _sheet("--held-before-close", "true", "--held-after-close", "true") == {"step": "force-close", "failed": "HELD_SHEET_STILL_HELD"}
-    assert _sheet("--held-before-close", "true", "--force-close-failure", "DOCUMENT_DISCARD_FAILED", "--held-after-close", "false") == {"step": "force-close", "failed": "HELD_SHEET_FORCE_CLOSE_FAILED"}
+    assert _sheet(*_checks("false")) == {"step": "project-cycle", "failed": None, "force_cycle": False}
+    assert _sheet(*_checks("true")) == {"step": "project-cycle", "failed": "HELD_SHEET_STILL_MODIFIED", "force_cycle": True}
+    assert _sheet(*_checks("true", "false")) == {"step": "force-cycle-1", "failed": None, "force_cycle": False}
+    assert _sheet(*_checks("true", "true")) == {"step": "force-cycle-1", "failed": "HELD_SHEET_STILL_MODIFIED", "force_cycle": True}
+    assert _sheet(*_checks("true", "true", "false")) == {"step": "force-cycle-2", "failed": None, "force_cycle": False}
+    # at most 2 force cycles: still modified after the second = failed, no third cycle
+    assert _sheet(*_checks("true", "true", "true")) == {"step": "force-cycle-2", "failed": "HELD_SHEET_STILL_MODIFIED", "force_cycle": False}
+    assert _sheet(*_checks("true"), "--force-close-failure", "DOCUMENT_DISCARD_FAILED") == {"step": "force-cycle-1", "failed": "HELD_SHEET_FORCE_CLOSE_FAILED", "force_cycle": False}
+    assert _sheet() == {"step": "project-cycle", "failed": "HELD_SHEET_NOT_CHECKED", "force_cycle": False}
 
 
 def _release() -> str:
     return _body(WORKSPACE, "private static (string Decision, bool Failed, object Diag) ReleaseHeldSheet(IClient client, string path, List<string>? trace)")
 
 
-def test_the_held_sheet_is_force_closed_before_the_project_close_and_looked_up_before_the_reopen():
+def test_the_release_is_driven_by_the_reopened_sheet_in_dirtyprobe1_order():
     body = _release()
     skip = body.index("skipped = \"other_modified\"")
-    first = body.index("var heldBeforeClose = SchSheetHeld(path);")
-    force = body.index("ForceModifiedClose(client, bound, path)")
-    close = body.index("workspace.DM_CloseProject(projectPath!)")
-    second = body.index("var heldAfterClose = SchSheetHeld(path);")
-    outcome = body.index("LifecycleRecovery.HeldSheetRelease(heldBeforeClose, forceCloseFailure, heldAfterClose)")
-    reopen = body.index("workspace.DM_OpenProject(projectPath!, true)")
-    # DIRTYPROBE1 order: skip-other-modified first (nothing closed), force close, THEN project close, lookup, reopen
-    assert skip < first < force < close < second < outcome < reopen
-    assert body.count("workspace.DM_CloseProject(") == 1 and body.count("SchSheetHeld(path)") == 2
-    # the force close runs only for a held sheet; the project is reopened whatever the sheet outcome
-    assert "if (heldBeforeClose)" in body[first:force]
-    assert "return" not in body[force:close] and "return" not in body[outcome:reopen]
+    cycle = body[body.index("string? CycleProject(string label)"):body.index("object Lookup() =>")]
+    close = cycle.index("workspace.DM_CloseProject(projectPath!)")
+    assert close < cycle.index("workspace.DM_OpenProject(projectPath!, true)") < cycle.index("foreach (var member in members)")
+    assert body.count("workspace.DM_CloseProject(") == 1 and body.count("workspace.DM_OpenProject(") == 1
+    first = body.index("if (CycleProject(\"cycle 0:\") is { } cycleFailure)")
+    loop = body[first:body.index("var sheet = LifecycleRecovery.HeldSheetRelease(checks, forceCloseFailure);")]
+    opened = loop.index("IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, \"SCH\", path)")
+    check = loop.index("var modified = sheetDocument.GetModified();")
+    decide = loop.index("LifecycleRecovery.HeldSheetForceCycle(checks, forceCloseFailure)")
+    force = loop.index("ForceModifiedClose(client, sheetDocument, path)")
+    again = loop.index("CycleProject($\"cycle {checks.Count}:\")")
+    # skip-other-modified first (nothing closed); project cycle; open + check; force close THEN project cycle; loop re-checks
+    assert skip < first and opened < check < decide < force < again and "for (; ; )" in loop
+    # raw flag: no load-transient clearing on the sheet itself
+    assert "SetModified" not in loop and "OpenedModifiedRefusal" not in loop
 
 
-def test_a_sheet_still_held_fails_the_release_so_the_rollback_is_never_verified():
+def test_the_lookup_is_diag_only():
+    body = _release()
+    assert body.count("SchSheetHeld(path)") == 2
+    assert "var lookupBeforeClose = SchSheetHeld(path);" in body and "lookupAfterClose ??= SchSheetHeld(path);" in body
+    for gate in ("if (lookupBeforeClose", "if (lookupAfterClose", "lookupBeforeClose ? ", "lookupAfterClose ? ", "lookupBeforeClose)", "lookupAfterClose)"):
+        assert gate not in body, gate
+    assert "path_form = string.Equals(path, full, StringComparison.Ordinal) ? \"full\" : \"as-given\"" in body
+    assert "lookup = Lookup()" in body
+
+
+def test_a_sheet_still_modified_fails_the_release_so_the_rollback_is_never_verified():
     body = _release()
     assert "var failed = sheet.Failed ?? (stillModified.Count > 0 ? \"MEMBER_REOPENED_MODIFIED\" : null);" in body
     assert "return (decision, failed is not null, diag);" in body
-    assert "sheet = sheetDiag" in body
+    assert "sheet = sheetDiag" in body and "hint = sheet.Failed is null ? null : LifecycleRecovery.HeldSheetStillModifiedHint" in body
+    from test_prior_document_focus import PLUGIN
+    lifecycle = (PLUGIN.parent / "Etch.ProviderData" / "LifecycleRecovery.cs").read_text(encoding="utf-8")
+    assert "public const int HeldSheetMaxForceCycles = 2;" in lifecycle
+    assert "workspace.close_documents force_modified" in lifecycle and "then workspace.close_project" in lifecycle
     # a failed release stops DiscardHeldDocument before the probe, unverified
     discard = _discard()
     assert "|| release.Failed)\n            return false;" in discard

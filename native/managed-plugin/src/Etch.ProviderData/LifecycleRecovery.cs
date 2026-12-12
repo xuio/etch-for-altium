@@ -91,20 +91,34 @@ public static class LifecycleRecovery
     /// <summary>DIRTYFIX4B: the hint rollback_diag.held_release carries for a skipped release.</summary>
     public const string HeldReleaseSkipHint = "save, then close_project releases it";
 
-    /// <summary>DIRTYFIX5 (DIRTYFIXLIVE4: DM_CloseProject + DM_OpenProject in one job left the SCH server's sheet held and
-    /// modified, so the reopen bound it again; DIRTYPROBE1: a force close alone, project open, does not clear it either,
-    /// a force close FOLLOWED BY the project close does): the sheet step of the cycle, in DIRTYPROBE1's order.
-    /// <paramref name="heldBeforeClose"/> = the SCH server returns the sheet for the path (GetSchDocumentByPath) with the
-    /// project still open; then it is closed as close_documents force_modified does (reload from the restored file,
-    /// discard, close; <paramref name="forceCloseFailure"/> = its failure code, null = closed), THEN the project is closed
-    /// and the path looked up again (<paramref name="heldAfterClose"/>). Step "force-close" (the sheet was held) or
-    /// "project-close"; Failed null only when the server holds no sheet at the path before the reopen:
-    /// HELD_SHEET_FORCE_CLOSE_FAILED or HELD_SHEET_STILL_HELD otherwise, and the rollback is then never verified.</summary>
-    public static (string Step, string? Failed) HeldSheetRelease(bool heldBeforeClose, string? forceCloseFailure, bool heldAfterClose)
+    /// <summary>DIRTYFIX5C: the most force cycles (DIRTYPROBE1 candidate 1) the held-sheet release runs after its first
+    /// project cycle.</summary>
+    public const int HeldSheetMaxForceCycles = 2;
+
+    /// <summary>DIRTYFIX5C: the hint rollback_diag.held_release.sheet carries when the sheet is still modified (DIRTYPROBE1
+    /// proved this across jobs).</summary>
+    public const string HeldSheetStillModifiedHint = "next job: workspace.close_documents force_modified on the sheet, then workspace.close_project releases it";
+
+    /// <summary>DIRTYFIX5C (DIRTYFIXLIVE4: one project cycle left the SCH server's sheet held and modified; DIRTYFIXLIVE5:
+    /// GetSchDocumentByPath does not see that held state, so a release gated on it never force-closed): the release is
+    /// driven by the sheet's own modified flag. <paramref name="modifiedChecks"/> = the sheet's flag when opened after the
+    /// first project cycle and after each force cycle (force close as close_documents force_modified does, THEN
+    /// DM_CloseProject + DM_OpenProject + members: DIRTYPROBE1 candidate 1). True when another force cycle runs: the last
+    /// check is modified, no force close failed and fewer than <see cref="HeldSheetMaxForceCycles"/> ran.</summary>
+    public static bool HeldSheetForceCycle(IReadOnlyList<bool> modifiedChecks, string? forceCloseFailure) =>
+        forceCloseFailure is null && modifiedChecks.Count > 0 && modifiedChecks[^1] && modifiedChecks.Count - 1 < HeldSheetMaxForceCycles;
+
+    /// <summary>DIRTYFIX5C: the sheet step of the release. Step "project-cycle" (no force cycle ran) or "force-cycle-N";
+    /// Failed null only when the last check shows the sheet not modified: HELD_SHEET_FORCE_CLOSE_FAILED,
+    /// HELD_SHEET_NOT_CHECKED or HELD_SHEET_STILL_MODIFIED otherwise, and the rollback is then never verified.</summary>
+    public static (string Step, string? Failed) HeldSheetRelease(IReadOnlyList<bool> modifiedChecks, string? forceCloseFailure)
     {
-        var step = heldBeforeClose ? "force-close" : "project-close";
-        if (heldBeforeClose && forceCloseFailure is not null)
+        var forceCycles = Math.Max(0, modifiedChecks.Count - 1) + (forceCloseFailure is null ? 0 : 1);
+        var step = forceCycles == 0 ? "project-cycle" : "force-cycle-" + forceCycles;
+        if (forceCloseFailure is not null)
             return (step, "HELD_SHEET_FORCE_CLOSE_FAILED");
-        return heldAfterClose ? (step, "HELD_SHEET_STILL_HELD") : (step, null);
+        if (modifiedChecks.Count == 0)
+            return (step, "HELD_SHEET_NOT_CHECKED");
+        return modifiedChecks[^1] ? (step, "HELD_SHEET_STILL_MODIFIED") : (step, null);
     }
 }

@@ -143,10 +143,12 @@ which always share one version number.
   documents (save them, then `workspace.close_project` releases the sheet). `rollback_diag.held_release` reports the
   outcome of every SCH rollback.
 - The project close alone did not release that sheet: the schematic server kept it loaded and modified, and the
-  reopen bound it again. The rollback now first closes the sheet the schematic server still holds without saving
-  (as `close_documents` `force_modified` does), then closes the project, looks the sheet up again and reopens the
-  project. `rollback_verified` is true only when the server no longer holds the sheet; otherwise it is false and
-  `rollback_diag.held_release.sheet` names the step (`HELD_SHEET_STILL_HELD` or `HELD_SHEET_FORCE_CLOSE_FAILED`).
+  reopen bound it again. After the project cycle the rollback now opens the sheet and checks it; if it is modified,
+  it closes the sheet without saving (as `close_documents` `force_modified` does), closes and reopens the project
+  with its open documents, and checks the sheet again (at most two such cycles). `rollback_verified` is true only
+  when the last check shows the sheet unmodified; otherwise it is false and `rollback_diag.held_release.sheet` names
+  the step and failure (`HELD_SHEET_STILL_MODIFIED` or `HELD_SHEET_FORCE_CLOSE_FAILED`) with a hint: in the next
+  job, `workspace.close_documents` `force_modified` on the sheet, then `workspace.close_project`, releases it.
   `SHEET_FORMAT_ROLLED_BACK` and `PIN_SWAP_GROUP_APPLY_ROLLED_BACK` now carry `rollback_diag`.
 - Rollback replies of PCB construction, PCB maintenance, rule apply, native import, BOM apply, port cross reference, PvLib export and Constraint Manager board migration now carry `rollback_verified` and `reloaded` (per document for BOM and sheets); `library.apply` on a .SchLib takes a test-only `fault_after: "save"`; `pcb.impedance.apply` no longer runs PostProcess twice when it throws.
 - `library.apply` now lists its test-only `fault_after` in the generated action params and schemas (the derivation keeps the handler's own reads next to a helper's accepted-field list); `pcb.export` declares `origin` and `units` for the native export formats.
