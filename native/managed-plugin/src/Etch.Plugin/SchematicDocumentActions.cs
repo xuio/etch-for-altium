@@ -400,6 +400,7 @@ internal static class SchematicDocumentActions
         var actual = SchematicDirectivePlan.SheetSetDigest(hashes);
         if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project schematics changed after inspection.", new { expected, actual });
+        var priorDocs = sheets.Select(sheet => PcbRuleActions.PriorDocumentState.Capture(client, sheet, "SCH")).ToArray();   // CLOSEAUDIT3: one per path, captured before the job opens anything
         var modified = sheets.Where(sheet => IClientHelper.GetDocumentByPath(client, sheet)?.GetModified() == true).ToArray();
         if (modified.Length > 0)
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to run a project-wide port cross reference change with unsaved sheets.", new { paths = modified });
@@ -556,6 +557,11 @@ internal static class SchematicDocumentActions
             catch (Exception rollbackError)
             {
                 rollbackErrors.Add(projectPath + ": " + rollbackError.Message);
+            }
+            foreach (var priorDoc in priorDocs)   // CLOSEAUDIT3: reopen/re-show what the operator had open, after every restore
+            {
+                try { priorDoc.Settle(client); }
+                catch (Exception settleError) { rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
             }
             if (rollbackErrors.Count > 0)
                 throw new ApiException(500, "ROLLBACK_FAILED", "Port cross reference change failed and rollback could not be verified.", new { backups = backups.Values, project_backup = projectBackup, apply_error = applyError.Message, rollback_errors = rollbackErrors });
@@ -716,6 +722,7 @@ internal static class SchematicDocumentActions
         var actual = SchematicDirectivePlan.SheetSetDigest(hashes);
         if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project schematics changed after inspection.", new { expected, actual });
+        var priorDocs = sheets.Select(sheet => PcbRuleActions.PriorDocumentState.Capture(client, sheet, "SCH")).ToArray();   // CLOSEAUDIT3: one per path, captured before the job opens anything
         var modified = sheets.Where(sheet => IClientHelper.GetDocumentByPath(client, sheet)?.GetModified() == true).ToArray();
         if (modified.Length > 0)
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to change sheets with unsaved edits.", new { paths = modified });
@@ -867,6 +874,11 @@ internal static class SchematicDocumentActions
                         rollbackErrors.Add(sheet + ": restored hash mismatch");
                 }
                 catch (Exception rollbackError) { rollbackErrors.Add(sheet + ": " + rollbackError.Message); }
+            }
+            foreach (var priorDoc in priorDocs)   // CLOSEAUDIT3: reopen/re-show what the operator had open, after every restore
+            {
+                try { priorDoc.Settle(client); }
+                catch (Exception settleError) { rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
             }
             if (rollbackErrors.Count > 0)
                 throw new ApiException(500, "ROLLBACK_FAILED", "Sheet change failed and rollback could not be verified.", new { backups = backups.Values, apply_error = applyError.Message, rollback_errors = rollbackErrors });

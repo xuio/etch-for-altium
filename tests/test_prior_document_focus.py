@@ -124,8 +124,6 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'ProjectScaffoldActions.Apply': 1,
     'ReusableBlockHierarchy.SheetFromSymbolCore': 1,
     'ReusableBlockHierarchy.SyncCore': 2,
-    'SchematicDocumentActions.PortCrossRefsApply': 1,
-    'SchematicDocumentActions.SheetsApply': 1,
     'SheetDrawingBookActions.Apply': 1,
 }
 
@@ -238,4 +236,21 @@ def test_closeaudit3_single_document_rollbacks_capture_before_the_lookup_and_set
         assert capture < body.index("\n        try\n"), (name, signature)
         rollback = body[body.rindex(error_catch):]
         assert rollback.index(f"File.Copy(backup, {path}, true)") < rollback.index("priorDoc.Settle(client)") < rollback.index(rollback_catch), (name, signature)
+        assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), (name, signature)
+
+
+FIXED3_MULTI = [  # CLOSEAUDIT3: multi-document rollbacks: one PriorDocumentState per path, each settled after every restore
+    ("SchematicDocumentActions.cs", "internal static object PortCrossRefsApply(", "var modified = sheets.Where(", "catch (Exception applyError)", "File.Copy(projectBackup, projectPath, true)"),
+    ("SchematicDocumentActions.cs", "internal static object SheetsApply(", "var modified = sheets.Where(", "catch (Exception applyError)", "File.Copy(backup, sheet, true)"),
+]
+
+
+def test_closeaudit3_multi_document_rollbacks_settle_every_captured_path_after_the_restore_loop():
+    for name, signature, first_lookup, error_catch, last_restore in FIXED3_MULTI:
+        body = _body((PLUGIN / name).read_text(encoding="utf-8"), signature)
+        assert body.index("PriorDocumentState.Capture(client,") < body.index(first_lookup), (name, signature)
+        rollback = body[body.rindex(error_catch):]
+        settle = rollback.index("foreach (var priorDoc in priorDocs)")
+        assert rollback.rindex(last_restore, 0, settle) < settle < rollback.index("priorDoc.Settle(client)"), (name, signature)
+        assert "settleError" in rollback[settle:], (name, signature)  # a failed reopen is a rollback error, never swallowed
         assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), (name, signature)
