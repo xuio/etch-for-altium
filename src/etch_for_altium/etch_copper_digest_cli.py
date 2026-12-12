@@ -51,7 +51,7 @@ def main(args: argparse.Namespace) -> int:
 
 CHECK_OPTIONS = ("clearance", "hole_gap", "mask_sliver", "mask_expansion", "via_mask_expansion", "pair_gap",
                  "pair_max_uncoupled", "tented", "plane_net", "pair", "pair_end", "pair_total", "pad_pairs",
-                 "via_in_pad_ok", "net", "rules", "drc_options")
+                 "via_in_pad_ok", "net", "rules", "drc_options", "net_classes")
 
 
 FANOUT_OPTIONS = ("sides", "pattern", "nets", "tent", "ep_tent", "via_diameter", "via_hole", "width", "clearance",
