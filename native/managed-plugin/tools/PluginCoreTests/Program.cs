@@ -925,6 +925,24 @@ Case("route_removal_merged_member_takes_its_pieces", () =>
     && RmRun([RmTrack(0, 100)], [RmTrack(50, 100)], RmNative(0, 50), RmNative(50, 100)) == "0");
 Case("route_removal_missing_member_is_empty", () =>
     RmRun([RmTrack(0, 100), RmTrack(200, 300)], [], RmNative(0, 100)) == "0|");
+// LOADMOD1B: behavioural pins for the two hash-mismatch drop rules (pure functions in LifecycleRecovery).
+Case("held_mismatch_drop_on_close_same_project", () =>
+    Etch.ProviderData.LifecycleRecovery.MismatchDropOnClose(@"C:\w\a\MCU.SchDoc", @"C:\w\a\A.PrjPcb", @"c:\W\A\a.prjpcb", []));
+Case("held_mismatch_drop_on_close_member_sheet", () =>
+    Etch.ProviderData.LifecycleRecovery.MismatchDropOnClose(@"C:\w\a\MCU.SchDoc", null, @"C:\w\a\A.PrjPcb", [@"C:\w\a\TOP.SchDoc", @"c:\w\A\mcu.schdoc"]));
+Case("held_mismatch_kept_on_close_other_project", () =>
+    !Etch.ProviderData.LifecycleRecovery.MismatchDropOnClose(@"C:\w\a\MCU.SchDoc", @"C:\w\a\A.PrjPcb", @"C:\w\b\B.PrjPcb", [@"C:\w\b\MCU.SchDoc"])
+    && !Etch.ProviderData.LifecycleRecovery.MismatchDropOnClose(@"C:\w\a\MCU.SchDoc", " ", @"C:\w\b\B.PrjPcb", []));
+Case("held_mismatch_drop_on_write_saved_clean", () =>
+    Etch.ProviderData.LifecycleRecovery.MismatchDropOnWrite(true, true, "aa11", "BB22", false)
+    && Etch.ProviderData.LifecycleRecovery.MismatchDropOnWrite(true, true, null, "bb22", null));
+Case("held_mismatch_kept_on_write_any_condition_missing", () =>
+    !Etch.ProviderData.LifecycleRecovery.MismatchDropOnWrite(false, true, "aa11", "bb22", false)
+    && !Etch.ProviderData.LifecycleRecovery.MismatchDropOnWrite(true, false, "aa11", "bb22", false)
+    && !Etch.ProviderData.LifecycleRecovery.MismatchDropOnWrite(true, null, "aa11", "bb22", false)
+    && !Etch.ProviderData.LifecycleRecovery.MismatchDropOnWrite(true, true, "aa11", "AA11", false)
+    && !Etch.ProviderData.LifecycleRecovery.MismatchDropOnWrite(true, true, "aa11", null, false)
+    && !Etch.ProviderData.LifecycleRecovery.MismatchDropOnWrite(true, true, "aa11", "bb22", true));
 
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;

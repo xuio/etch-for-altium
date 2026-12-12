@@ -17,7 +17,8 @@ def _block(name: str, start: str, end: str) -> str:
 def test_cross_probe_leases_project_sheets_before_opening_them():
     block = _block("CrossProbeActions.cs", "private static JsonArray SchematicObjects(", "private static void WalkSch(")
     lease = block.index("AutomationModule.LeaseDocumentPaths(sources.Select(source => source.Path).ToArray());")
-    assert lease < block.index('IClientHelper.OpenDocument(client, "SCH", source.Path)')
+    # LOADMOD1: the open goes through the recorded job-open path (was GetDocumentByPath ?? OpenDocument).
+    assert lease < block.index('OpenedModifiedDocuments.Open(client, "SCH", source.Path)')
 
 
 def test_logical_connectivity_leases_sheets_and_project_documents():
