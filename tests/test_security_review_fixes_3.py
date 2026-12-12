@@ -272,6 +272,8 @@ _WRAPPERS = {   # function that calls a person-only or host-writing native actio
     ("mcp_server.py", "_etch_check"): {("tool", "etch_check")},
     # clean removes only fully pulled slots; --force (unpulled edits) is its own user step (clean-force).
     ("etch_ops.py", "clean"): {("verb", "clean"), ("tool", "etch_clean")},
+    # clean --backups: work.backups.run; backups is its own user step (clean) on the verb and the tool (DOCSTATE1D).
+    ("etch_ops.py", "clean_backups"): {("verb", "clean"), ("tool", "etch_clean")},
     # selftest: a no-op library.converge on its own fixture library (declared, was a reviewed exception)
     ("etch_ops.py", "selftest"): {("verb", "selftest"), ("tool", "etch_selftest")},
 }
