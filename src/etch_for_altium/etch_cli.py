@@ -1414,7 +1414,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     place_p.add_argument("--pours", type=Path, help="<board>.pours.json from a compiled design")
     place_p.add_argument("--overwrite-host", action="store_true", help="Replace host-side edits of the project with the local files")
     place_p.add_argument("--dry-run", action="store_true", help="Only show what would change; write nothing")
-    place_p.add_argument("--fault-after", dest="fault_after", default=None, choices=["first-setter"], help=argparse.SUPPRESS)  # test-only (POURCONV1)
+    place_p.add_argument("--fault-after", dest="fault_after", default=None, choices=list(etch_board_place.FAULT_POINTS), help=argparse.SUPPRESS)  # test-only (POURCONV1, REPOURFAULT1)
     place_p.add_argument("--json", action="store_true")
     state_p = sub.add_parser("state", help="Project state file (.etch/state.json) recovery")
     state_sub = state_p.add_subparsers(dest="state_mode", required=True)

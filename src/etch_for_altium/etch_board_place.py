@@ -316,6 +316,12 @@ def format_place(summary: dict[str, Any]) -> list[str]:
     return lines
 
 
+# REPOURFAULT1: design.pcb.apply's test-only fault points (DesignPcbStateActions.FaultPoints); the Worker refuses any other
+# name with PCB_APPLY_FAULT_INVALID before a write. first-setter = after the 1st native setter; after-repour = after
+# repour_overlap repoured >= 1 pour, before the save (PCB_APPLY_FAULT_NOT_REACHED when it repoured none).
+FAULT_POINTS = ("first-setter", "after-repour")
+
+
 class BridgeHost:
     """The real host: a full design.pcb.pull into a fresh host folder (mirrored into the client state folder in
     remote mode), the desired root built beside it with the pulled manifest's binding (uploaded in remote mode),
@@ -323,7 +329,7 @@ class BridgeHost:
 
     def __init__(self, bridge: Any, settings: Any, native_project: str | None = None, fault_after: str | None = None):
         self.bridge, self.settings, self.native_project = bridge, settings, native_project
-        self.fault_after = fault_after  # test-only: the Worker's design.pcb.apply fault point (POURCONV1)
+        self.fault_after = fault_after  # test-only: the Worker's design.pcb.apply fault point (POURCONV1, FAULT_POINTS)
         self.root: Path | None = None
         self.host_root: str | None = None
 

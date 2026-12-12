@@ -48,6 +48,13 @@ internal static class DesignPcbStateActions
             "plan_path", "approval_request_path", "approval_ledger_path", "migration_registry_fingerprint",
             "expected_plan_hash", "journal_path", "receipt_path", "approval_path", "attribution_ledger_path", "fault_after", "artifact_path",
             "state_path", "import_state");
+        // REPOURFAULT1: the test-only fault points are a closed list. An unknown name used to be ignored silently, so the
+        // apply went through and a "rollback" test proved nothing; it is refused here, before any journal or board write.
+        // Inline (not a helper) so the action's generated error list carries the code.
+        var requestedFault = JsonFields.String(parameters, "fault_after");
+        if (requestedFault is not null && !FaultPoints.Contains(requestedFault, StringComparer.Ordinal))
+            throw new ApiException(400, "PCB_APPLY_FAULT_INVALID", $"fault_after accepts only {string.Join(" or ", FaultPoints.Select(value => "\"" + value + "\""))} (rollback canary).",
+                new { fault_after = requestedFault, accepted = FaultPoints });
         // Self-test canary rule: an `etch upgrade check` job without an approval, on a board etch staged into its own canary
         // work dir (the host's grant names it; SelfTestCanaryCore), applies without the approval chain. Nowhere else.
         var selfTestCanary = !parameters.TryGetProperty("approval_path", out _)
@@ -412,7 +419,14 @@ internal static class DesignPcbStateActions
                     polygonRepourCount++;
                 journal["repoured"] = repoured.DeepClone();
                 Fault(ref setters, faultAfter);
+                // REPOURFAULT1: fault after a real repour (>= 1 pour), before the save, so the rollback must undo it.
+                if (faultAfter == "after-repour" && repoured.Count != 0)
+                    throw new ApiException(500, "INJECTED_FAULT", $"Deliberate board-state rollback fault after repour_overlap repoured {repoured.Count} pour(s).");
             }
+            // REPOURFAULT1: an after-repour test whose apply repoured nothing never reached its point; fail (and roll back)
+            // instead of saving, so the test cannot pass without a repour to undo.
+            if (faultAfter == "after-repour")
+                throw new ApiException(500, "PCB_APPLY_FAULT_NOT_REACHED", "fault_after \"after-repour\": repour_overlap repoured no pour, so the fault point was not reached.");
             // A component moved through its X/Y state keeps (and the save writes) its nets' connection lines at the old
             // pad positions. The next open then finds them stale, and the first connectivity refresh rebuilds them and
             // sets the document's modified flag, so every read-only inspection of the saved board failed its guard.
@@ -1957,6 +1971,8 @@ internal static class DesignPcbStateActions
     [ThreadStatic] private static Etch.ProviderData.ApplyStepTrace? currentTrace;
     /// <summary>POURCONV5: name the native step about to run (journal failed_step on an apply error).</summary>
     private static void TraceStep(string phase, string? address, string nativeCall) => currentTrace?.Step(phase, address, nativeCall);
+    /// <summary>REPOURFAULT1: the design.pcb.apply fault points (test-only fault_after); any other name is refused.</summary>
+    internal static readonly string[] FaultPoints = ["first-setter", "after-repour"];
     private static void Fault(ref int setters, string? faultAfter)
     {
         setters++;

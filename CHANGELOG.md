@@ -141,6 +141,11 @@ which always share one version number.
   shelved pours left alone). Before, only plans with polygon operations repoured, so a move left stale pour copper
   and new clearance violations. The receipt and reply list the pours in `repoured`; an apply with no copper change
   repours nothing.
+- `design.pcb.apply` refuses an unknown test-only `fault_after` with `400 PCB_APPLY_FAULT_INVALID` before any journal or
+  board write; before, any name other than `first-setter` was ignored and the apply went through, so a rollback test
+  could pass without a fault. New fault point `after-repour` fires after the move/route repour repoured at least one
+  pour and before the save, so the rollback has to undo a real repour; an apply that repoured none fails
+  `PCB_APPLY_FAULT_NOT_REACHED` (rolled back). `etch board place --fault-after` accepts both points.
 - Writes that re-analyse nets before their save (`design.pcb.apply` with moved components, room and library updates,
   connectivity, primitive, topology and convert writes) no longer change copper they do not own. Altium's
   `AnalyzeNet` re-fits track/arc joints across the whole net and splits tracks at T-junctions; the tracks, arcs and
