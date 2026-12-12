@@ -29,7 +29,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `BARE_LENGTH` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `BOARD_RULE_DRIFT` | no | none: warning only: a rule etch created was renamed, re-kinded or re-scoped on the board since, so it is kept as a user rule; name it under remove_rules to remove it |
 | `BOARD_RULE_KEPT_NATIVE` | no | none: warning only: Altium's default-named rules left out of the file are kept (name one under remove_rules to remove it), and the last rule of a kind Altium re-creates on save/reopen is kept (remove_rules cannot remove it); edit it instead |
+| `BOARD_RULE_STATE_NOT_RECORDED` | no | none: the rules are on the board but .etch/state.json was not updated; fix the cause (message) and run etch board apply again |
 | `BOM_FORMAT_UNSUPPORTED` | no | none: write the table with bom.export (format json with grouped=false, or csv) and pass that file as bom_path |
 | `BOOK_ID_IS_DESIGNATOR` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `BUNDLE_OUTPUT_UNSAFE` | no | none: output_directory is the source document's folder (or a parent of it), or a non-empty folder that is not an earlier bundle of this kind; pass a new or empty folder |

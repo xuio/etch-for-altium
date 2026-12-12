@@ -53,7 +53,11 @@ overrides the location.
   `design.pcb` resource). A rule missing from the board-setup file is removed
   only when such a row owns it or the file names it under `remove_rules`;
   native and user-made rules stay (`BOARD_RULE_KEPT_NATIVE`). A state with no
-  rows for the board removes nothing by omission and warns once.
+  rows for the board removes nothing by omission and warns once. Rule names
+  compare case-insensitively; a recorded rule changed by hand (kind or scope)
+  is kept (`BOARD_RULE_DRIFT`); a failed state write is an error
+  (`BOARD_RULE_STATE_NOT_RECORDED`). State files with these rows are version
+  `1.1.0` (1.0.0 still read): update the etch CLI and host plugin together.
 - Polygons (pours) are state-backed too (POUR-WRITE1C): a row per owned pour
   (address, name, last-applied hash as its fingerprint; never a designator or
   an in-file marker). A delete of an owned pour drops its row. `etch board place

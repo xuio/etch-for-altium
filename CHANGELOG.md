@@ -81,6 +81,11 @@ which always share one version number.
   `apply` creates is recorded as a `board-rule` row in `<project dir>/.etch/state.json` (remote mode: downloaded and
   uploaded by hash); the summary carries the new `state_hash`. A state without rows for the board removes nothing by
   omission and warns once. Docs: FORMATS.md "Project state file", DESIRED-STATE.md, CLI-REFERENCE.md.
+- Project state `version` 1.1.0 (AUTH2F): `board-rule` rows; etch reads 1.0.0 and 1.1.0 and writes 1.1.0; an older
+  etch refuses a 1.1.0 file (`PROJECT_STATE_INVALID`): the CLI and host plugin update together. Board rule names
+  compare case-insensitively; a recorded rule changed by hand is kept (`BOARD_RULE_DRIFT` warning); a failed state
+  write after the rules were applied fails `apply` with `BOARD_RULE_STATE_NOT_RECORDED`; Python and C# write
+  the same canonical bytes.
 - `plan-copper` (H255): after a place, the board wins on a moved part's pad nets: when desired is unchanged on
   that net, the drift is adopted into the state (`resolution: adopt`, `board_wins: true`, no board write, reported
   in `adopted_pad_nets`) instead of a conflict that needed `--resolve`; when desired changed it too, it stays a
