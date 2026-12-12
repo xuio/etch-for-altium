@@ -11,6 +11,10 @@ which always share one version number.
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added
+- `pcb.connectivity.apply` `upsert-net-class` takes an optional `enabled` (the class object's own state; plan
+  effect and readback show it; `etch board pull` writes `enabled: false` for a disabled net class), and
+  `pcb.routing.context` reports `net_classes_enabled` {class: bool} beside `net_classes`. `etch copper check` keeps a
+  rule that names a disabled class native only until the native behaviour is measured (NETCLASSEN1).
 - `pcb.routing.context` carries the board's user net classes with their members (`net_classes`, default include;
   native class objects, All Nets superclass skipped), so `etch copper check` resolves `InNetClass` scopes from the
   context alone; `--net-classes` stays as a per-class override (CLSNATIVE1).

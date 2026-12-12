@@ -177,6 +177,30 @@ def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
     return out
 
 
+def net_class_states_of(values: Iterable[Any]) -> dict[str, bool]:
+    """NETCLASSEN1: net class -> enabled, where the input says: routing.context ``net_classes_enabled`` {class: bool},
+    ``enabled`` on [{name, members, enabled}] rows or a [class, nets, enabled] table, and design.pcb.pull ``classes``
+    rows. A class with no stated (or a null) state is left out (read as enabled)."""
+    out: dict[str, bool] = {}
+    for value in values:
+        if not isinstance(value, dict):
+            continue
+        if isinstance(value.get("result"), dict):
+            value = value["result"]
+        states = value.get("net_classes_enabled")
+        if isinstance(states, dict):
+            out.update({k: v for k, v in states.items() if isinstance(k, str) and isinstance(v, bool)})
+        block = value.get("net_classes")
+        rows = list(_rows(block)) if block is not None and not (isinstance(block, dict) and "columns" not in block) else []
+        rows += [r for r in (value.get("classes") if isinstance(value.get("classes"), list) else [])
+                 if isinstance(r, dict) and r.get("class_kind") == "net"]
+        for row in rows:
+            name = row.get("class", row.get("name")) if isinstance(row, dict) else None
+            if isinstance(name, str) and isinstance(row.get("enabled"), bool):
+                out[name] = row["enabled"]
+    return out
+
+
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
                            "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}, "stack": [],
@@ -1557,9 +1581,11 @@ def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int 
     # CLSNATIVE1 precedence: the context's net_classes (routing.context reads them natively) first; a class named in
     # --net-classes replaces that class's members (override); classes only in the context stay.
     classes = net_classes_of(v for v, _ in ctx)  # CLSCTX1: class members the context carries
+    states = net_class_states_of(v for v, _ in ctx)  # NETCLASSEN1: enabled state per class (the file's wins below)
     if classes_path:
         cls_file = _load(classes_path, "net classes")
         extra = net_classes_of([cls_file[0]])
+        states.update(net_class_states_of([cls_file[0]]))
         if not extra:
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "--net-classes: no net class found (pass "
                                    "{\"net_classes\": {CLASS: [NET, ...]}} or a copper pull reply (etch pull))")
@@ -1573,7 +1599,8 @@ def check_files(copper: Iterable[str], context: Iterable[str] = (), *, top: int 
             raise CopperCheckError("PATH_NOT_FOUND", f"rules: file not found: {Path(rules_path).resolve()}")
         drc = _load(drc_path, "drc options") if drc_path else None
         try:
-            rule_set = drc_rules.load(rules_path, drc[0] if drc else None, classes)
+            rule_set = drc_rules.load(rules_path, drc[0] if drc else None, classes,
+                                      disabled_net_classes={k for k, on in states.items() if on is False})
         except drc_rules.RulesError as exc:
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", str(exc)) from exc
         sources["rules"] = {"path": rules_path, "sha256": hashlib.sha256(Path(rules_path).read_bytes()).hexdigest()}

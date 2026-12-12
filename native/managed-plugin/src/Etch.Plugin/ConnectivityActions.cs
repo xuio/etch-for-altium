@@ -632,11 +632,19 @@ internal static class ConnectivityActions
         .Select(ClassDetail)
         .Where(c => !c.name.StartsWith("All ", StringComparison.OrdinalIgnoreCase) && !c.name.EndsWith("Board Components", StringComparison.OrdinalIgnoreCase) && !c.name.EndsWith("Side Components", StringComparison.OrdinalIgnoreCase))
         .OrderBy(c => c.name, StringComparer.OrdinalIgnoreCase)
-        .Select(c => (object)new
+        .Select(c =>
         {
-            kind = c.member_kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net") ? "upsert-net-class" : "upsert-component-class",
-            c.name,
-            members = c.members.Order(StringComparer.OrdinalIgnoreCase).ToArray()
+            var net = c.member_kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net");
+            var spec = new Dictionary<string, object>
+            {
+                ["kind"] = net ? "upsert-net-class" : "upsert-component-class",
+                ["name"] = c.name,
+                ["members"] = c.members.Order(StringComparer.OrdinalIgnoreCase).ToArray()
+            };
+            // NETCLASSEN1: only a disabled net class carries enabled (false), so enabled classes keep their old spec.
+            if (net && c.enabled == false)
+                spec["enabled"] = false;
+            return (object)spec;
         }).ToArray();
 
     private static ClassReadback ClassDetail(PCB.IPCB_ObjectClass c)
@@ -647,7 +655,10 @@ internal static class ConnectivityActions
         var id = c.GetState_UniqueId() ?? "";
         if (count == 0 && kind is 11 or 12 && name is "All Nets" or "All xNets")
             id = $"builtin:{kind}:{name}";
-        return new(name, kind, Enumerable.Range(0, count).Select(c.GetState_MemberName).ToArray(), id);
+        bool? enabled;
+        try { enabled = c.GetState_Enabled(); }
+        catch (COMException) { enabled = null; }
+        return new(name, kind, Enumerable.Range(0, count).Select(c.GetState_MemberName).ToArray(), id, enabled);
     }
 
     private static void ValidateOperations(JsonElement[] operations, bool linksOnly)
@@ -676,6 +687,13 @@ internal static class ConnectivityActions
                     RequiredString(operation, "net");
                     break;
                 case "upsert-net-class":
+                    // NETCLASSEN1: optional enabled (the class object's own enabled state); omitted = unchanged, a new class is enabled.
+                    JsonFields.Only(operation, kind, "kind", "name", "members", "unique_id", "enabled");
+                    if (operation.TryGetProperty("enabled", out _))
+                        JsonFields.Bool(operation, "enabled", true);
+                    RequiredString(operation, "name");
+                    RequireStrings(operation, "members");
+                    break;
                 case "upsert-component-class":
                     JsonFields.Only(operation, kind, "kind", "name", "members", "unique_id");
                     RequiredString(operation, "name");
@@ -905,10 +923,15 @@ internal static class ConnectivityActions
                 cls = PCB.IPCB_ServerInterfaceHelper.PCBClassFactoryByClassMember(server, memberKind) ?? throw new ApiException(422, "CLASS_CREATE_FAILED", name);
                 cls.SetState_Name(name);
                 cls.SetState_UniqueID(JsonFields.String(op, "unique_id") ?? ("class:" + kind + ":" + name));
+                // NETCLASSEN1: a new class is enabled unless the operation says otherwise (object API, no UI).
+                if (kind == "upsert-net-class")
+                    cls.SetState_Enabled(JsonFields.Bool(op, "enabled", true));
                 board.AddPCBObject(cls);
             }
             else if ((int)PCB.IPCB_ObjectClassHelper.GetState_MemberKind(cls) != (int)memberKind)
                 throw new ApiException(409, "CLASS_KIND_MISMATCH", name);
+            else if (kind == "upsert-net-class" && op.TryGetProperty("enabled", out _))
+                cls.SetState_Enabled(JsonFields.Bool(op, "enabled", true));   // omitted = unchanged
             cls.RemoveAllMembers();
             foreach (var member in RequireStrings(op, "members"))
                 cls.AddMemberByName(member);
@@ -1110,6 +1133,8 @@ internal static class ConnectivityActions
                 var actual = Enumerable.Range(0, count).Select(cls.GetState_MemberName).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 if (!actual.SetEquals(RequireStrings(op, "members")))
                     Mismatch(kind, op);
+                if (kind == "upsert-net-class" && op.TryGetProperty("enabled", out var wantEnabled) && cls.GetState_Enabled() != wantEnabled.GetBoolean())
+                    Mismatch(kind, op);
             }
             else
             {
@@ -1258,6 +1283,14 @@ internal static class ConnectivityActions
         var kind = RequiredString(op, "kind");
         var only = op.TryGetProperty("nets", out _) ? RequireStrings(op, "nets").ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
         var netObject = (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject");
+        if (kind == "upsert-net-class" && op.TryGetProperty("enabled", out var wantEnabled))
+        {
+            // NETCLASSEN1: the plan diff shows the class's enabled change (null before = the apply creates the class).
+            var name = RequiredString(op, "name");
+            var existing = ObjectClasses(objects).FirstOrDefault(v => string.Equals(v.GetState_Name(), name, StringComparison.OrdinalIgnoreCase));
+            bool? before = existing is null ? null : existing.GetState_Enabled();
+            return new { kind, name, class_exists = existing is not null, enabled_before = before, enabled = wantEnabled.GetBoolean(), enabled_changed = before != wantEnabled.GetBoolean() };
+        }
         if (kind == "merge-nets")
         {
             var from = RequireStrings(op, "from").ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1514,5 +1547,5 @@ internal static class ConnectivityActions
         throw new ApiException(422, "PCBDOC_CLOSE_FAILED", path);
     }
     private sealed record ComponentReadback(string designator, string unique_id, string source_designator, string source_unique_id, string source_hierarchical_path, string? source_footprint_library, string? source_component_library, string? source_lib_reference, string? source_description, bool enable_pin_swapping, bool enable_part_swapping, string[] unavailable_fields);
-    private sealed record ClassReadback(string name, int member_kind, string[] members, string unique_id);
+    private sealed record ClassReadback(string name, int member_kind, string[] members, string unique_id, bool? enabled);
 }
