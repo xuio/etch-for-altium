@@ -255,7 +255,9 @@ def test_board_place_dry_run_returns_the_plan_and_writes_nothing(tmp_path):
     assert summary["classes"] == {"create": ["DECAP"], "update": []}
     assert summary["plan"] == {"plan_hash": "sha256:p", "operations": 2} and summary["applied"] is False
     assert host.data == bundle()
-    assert etch_board_place.format_place(summary)[0].startswith("would change: 2 moves, 1 room created")
+    lines = etch_board_place.format_place(summary)
+    assert lines[0].startswith("warning: BOARD_OUTLINE_UNAVAILABLE: ")  # BOARDFIX6: bundle() has no outline
+    assert lines[1].startswith("would change: 2 moves, 1 room created")
 
 
 def test_board_place_apply_then_second_run_is_a_no_op(tmp_path):
@@ -725,3 +727,127 @@ def test_auth1fix_n2_state_created_by_the_failed_write_is_reported(tmp_path, mon
     bridge.content = b"{}"
     warning = host.restore_state("C:\\E\\B.PcbDoc", None)
     assert "created by the failed write" in warning and bridge.uploads == []
+
+
+# BOARDFIX1 (AUTH1LIVE ruling): a move whose part ends off the board, and an apply to a read-only PcbDoc, are refused
+# before any plan/write call.
+def outlined(data, x2=30 * MM, y2=20 * MM):
+    data = copy.deepcopy(data)
+    data["board-geometrys"] = [resource("pcb/board-geometry/main", "board-geometry", {"name": "board-outline", "cutouts": [], "outline": [
+        {"kind": "line", "vertex_nm": [x, y], "center_nm": None, "radius_nm": None}
+        for x, y in ((-MM, -MM), (x2, -MM), (x2, y2), (-MM, y2))]})]
+    return data
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_place_refuses_a_part_moved_off_the_board_outline(tmp_path, dry_run):
+    placement = tmp_path / "p.json"
+    placement.write_text(json.dumps(declared(("C1", (5_000_000_000, 5_000_000_000), 0, "top"))), encoding="utf-8")
+    host = Host(outlined(bundle()))
+    with pytest.raises(ValueError, match="^BOARD_PLACE_OFF_BOARD: .*C1"):
+        etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement, dry_run=dry_run)
+    assert [c[0] for c in host.calls] == ["pull"]
+
+
+def test_place_keeps_a_move_inside_the_outline_and_on_its_edge(tmp_path):
+    placement = tmp_path / "p.json"
+    placement.write_text(json.dumps(declared(("C1", (10 * MM, 10 * MM), 0, "top"), ("C2", (30 * MM, 3 * MM), 0, "top"))),
+                         encoding="utf-8")
+    summary = etch_board_place.place(Host(outlined(bundle())), "C:\\E\\B.PcbDoc", placement=placement, dry_run=True)
+    assert sorted(summary["moves"]) == ["C1", "C2"]
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_place_without_an_outline_refuses_a_move_beyond_the_altium_workspace(tmp_path, dry_run):
+    placement = tmp_path / "p.json"
+    placement.write_text(json.dumps(declared(("C1", (5_000_000_000, 5_000_000_000), 0, "top"))), encoding="utf-8")
+    host = Host(bundle())
+    with pytest.raises(ValueError, match="^BOARD_PLACE_OUT_OF_RANGE: .*C1"):
+        etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement, dry_run=dry_run)
+    assert [c[0] for c in host.calls] == ["pull"]
+
+
+
+def test_range_limit_without_an_outline_is_symmetric_and_documented_as_a_sanity_limit():
+    # BOARDFIX4 (review LOW-4): the frame of at_nm is not pinned to the workspace corner, so the bound is |x|, |y|.
+    from etch_for_altium.placement_moves import MAX_EXTENT_NM, check_on_board
+    move = lambda x, y: {"designator": "C1", "to": {"at_nm": [x, y]}}
+    check_on_board({}, [move(-MAX_EXTENT_NM, MAX_EXTENT_NM)])
+    for x, y in ((-MAX_EXTENT_NM - 1, 0), (0, -MAX_EXTENT_NM - 1)):
+        with pytest.raises(ValueError, match="^BOARD_PLACE_OUT_OF_RANGE: .*100 in sanity limit"):
+            check_on_board({}, [move(x, y)])
+
+
+# BOARDFIX6 (BOARDFIXLIVE1 ruling): live, a 1 m move APPLIED because board_outline() read collections["resources"],
+# while the exporter (pcb_mirror.project / PcbMirrorCodec.Collection) files resource_type "board-geometry" under the
+# collection "board-geometrys". The outline here comes from the exporter code path, not a hand-built row.
+def mirrored(data, x2=30 * MM, y2=20 * MM):
+    from etch_for_altium.design_merkle import qualified_hash
+    from etch_for_altium.pcb_mirror import SNAPSHOT_SCHEMA, VERSION, project
+    outline = [{"kind": "line", "vertex_nm": [x, y], "center_nm": None, "radius_nm": None}
+               for x, y in ((-MM, -MM), (x2, -MM), (x2, y2), (-MM, y2))]
+    snapshot = {"schema": SNAPSHOT_SCHEMA, "version": VERSION, "path": "C:/E/B.PcbDoc", "document_id": "b",
+                "native_sha256": qualified_hash({"outline": outline}), "provider_fingerprint": qualified_hash({"p": 1}),
+                "outline": outline, "components": []}
+    pulled = project(snapshot)["bundle_input"]["collections"]
+    data = copy.deepcopy(data)
+    data.update({name: rows for name, rows in pulled.items()
+                 if any(row.get("address") == "pcb/board-geometry/main" for row in rows)})
+    return data
+
+
+def test_board_outline_is_found_in_the_collection_the_exporter_writes():
+    from etch_for_altium.placement_moves import board_outline
+    data = mirrored(bundle())
+    assert "board-geometrys" in data and "resources" not in data
+    assert board_outline(data) is not None
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_place_refuses_a_1_m_move_off_a_pulled_outline(tmp_path, dry_run):
+    placement = tmp_path / "p.json"
+    placement.write_text(json.dumps(declared(("C1", (1_010_679_999, 24_749_999), 0, "top"))), encoding="utf-8")
+    host = Host(mirrored(bundle()))
+    with pytest.raises(ValueError, match="^BOARD_PLACE_OFF_BOARD: .*C1"):
+        etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement, dry_run=dry_run)
+    assert [c[0] for c in host.calls] == ["pull"]
+
+
+def test_place_without_a_readable_outline_warns_board_outline_unavailable(tmp_path):
+    placement = tmp_path / "p.json"
+    placement.write_text(json.dumps(declared(("C1", (10 * MM, 10 * MM), 0, "top"))), encoding="utf-8")
+    summary = etch_board_place.place(Host(bundle()), "C:\\E\\B.PcbDoc", placement=placement, dry_run=True)
+    assert [w.split(":")[0] for w in summary["warnings"]] == ["BOARD_OUTLINE_UNAVAILABLE"]
+    assert etch_board_place.format_place(summary)[0].startswith("warning: BOARD_OUTLINE_UNAVAILABLE: ")
+    summary = etch_board_place.place(Host(mirrored(bundle())), "C:\\E\\B.PcbDoc", placement=placement, dry_run=True)
+    assert summary["warnings"] == [] and summary["moves"] == ["C1"]
+
+
+def test_place_apply_refuses_a_read_only_pcbdoc_before_any_write(tmp_path):
+    class ReadOnlyHost(Host):
+        def read_only(self, native_pcb):
+            self.calls.append(("read_only", native_pcb))
+            return True
+
+    placement = tmp_path / "p.json"
+    placement.write_text(json.dumps(declared(("C1", (10 * MM, 10 * MM), 0, "top"))), encoding="utf-8")
+    assert etch_board_place.place(ReadOnlyHost(bundle()), "C:\\E\\B.PcbDoc", placement=placement, dry_run=True)["plan"]
+    host = ReadOnlyHost(bundle())
+    with pytest.raises(ValueError, match="^PCBDOC_READ_ONLY: "):
+        etch_board_place.place(host, "C:\\E\\B.PcbDoc", placement=placement)
+    assert not {"apply", "move_state", "state_snapshot"} & {c[0] for c in host.calls}
+
+
+def test_bridge_host_read_only_checks_the_local_file(tmp_path):
+    doc = tmp_path / "B.PcbDoc"
+    doc.write_bytes(b"x")
+    host = etch_board_place.BridgeHost(None, None)
+    host._remote = lambda: False
+    assert host.read_only(str(doc)) is False
+    doc.chmod(0o444)
+    try:
+        assert host.read_only(str(doc)) is True
+    finally:
+        doc.chmod(0o644)
+    host._remote = lambda: True
+    assert host.read_only(str(doc)) is False

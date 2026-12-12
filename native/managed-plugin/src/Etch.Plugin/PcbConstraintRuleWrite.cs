@@ -362,6 +362,7 @@ internal static class PcbConstraintRuleWrite
         if (!string.Equals(actual, expected.Replace("sha256:", ""), StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "NATIVE_STATE_STALE", request.Path, new { expected, actual = "sha256:" + actual });
         AutomationModule.LeaseDocumentPaths([request.ProjectPath, request.Path]);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, request.Path);
         if (IClientHelper.GetDocumentByPath(client, request.Path) is { } dirty && dirty.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", request.Path);
         var (project, board, found, resolved) = Resolve(client, request);

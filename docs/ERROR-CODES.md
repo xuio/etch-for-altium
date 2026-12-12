@@ -29,6 +29,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `BARE_LENGTH` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `BOARD_PLACE_OFF_BOARD` | no | none: a placement move puts the part outside the board outline; fix its at_nm |
+| `BOARD_PLACE_OUT_OF_RANGE` | no | none: a placement move is beyond Altium's 100 in workspace; fix its at_nm |
 | `BOARD_RULE_DRIFT` | no | none: warning only: a rule etch created was renamed, re-kinded or re-scoped on the board since, so it is kept as a user rule; name it under remove_rules to remove it |
 | `BOARD_RULE_KEPT_NATIVE` | no | none: warning only: Altium's default-named rules left out of the file are kept (name one under remove_rules to remove it), and the last rule of a kind Altium re-creates on save/reopen is kept (remove_rules cannot remove it); edit it instead |
 | `BOARD_RULE_STATE_NOT_RECORDED` | no | none: the rules are on the board but .etch/state.json was not updated; fix the cause (message) and run etch board apply again |
@@ -199,6 +201,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PATCH_FIELD_NOT_WRITABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `PATH_TYPE_UNSUPPORTED` | no | none: pass a design file path with one of the listed suffixes; a path cut short by a shell echo (backslash-c) has no suffix: build it with printf '%s' |
 | `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `PCBDOC_READ_ONLY` | no | none: the target PcbDoc is read-only; clear the read-only attribute, then apply again |
 | `PCB_FANOUT_PLAN_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
 | `PCB_JUMPERS_APPLY_ROLLED_BACK` | no | none: the jumper write failed after the backup; the PcbDoc was restored (details.byte_exact, details.rollback.native_code); read details before retrying |
 | `PCB_JUMPERS_APPLY_STALE` | no | none: the PcbDoc changed since if_hash was read; read it again and pass the new hash |

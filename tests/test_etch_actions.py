@@ -349,6 +349,11 @@ def test_f8_live_catalogue_types_most_params_and_svg_hunt_lists_its_helper_error
     # private apply steps are not listed per action; bound 42 (was 40): ROUTE_OPERATION_UNSUPPORTED and
     # ROUTE_MEMBER_INVALID (the plan blocker's own code, ROUTEW1H), no existing code fits
     assert len(hints["design.pcb.apply"]["errors"]) < 42
+    # BOARDFIX3: the shared PcbDoc write precondition's codes form one common group, not per-action errors
+    apply = etch_actions.describe("design.pcb.apply")
+    group = apply["common_errors"]["DesignPcbStateActions.RequireWritablePcbDoc"]
+    assert {"PCBDOC_READ_ONLY", "UNSAVED_DOCUMENT_CHANGES"} <= set(group)
+    assert not {"PCBDOC_READ_ONLY", "UNSAVED_DOCUMENT_CHANGES"} & set(hints["design.pcb.apply"]["errors"])
 
 
 def test_annotate_codes_follow_shared_classes_and_unreachable_codes_fail_generation(tmp_path):

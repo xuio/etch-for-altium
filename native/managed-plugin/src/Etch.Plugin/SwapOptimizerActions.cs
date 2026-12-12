@@ -205,6 +205,7 @@ internal static partial class SwapOptimizerActions
             designators.Add(request.Designator);
         var planOnly = JsonFields.Bool(parameters, "plan_only", false);
         var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcbPath);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, pcbPath);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", pcbPath);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
@@ -396,6 +397,7 @@ internal static partial class SwapOptimizerActions
         var journal = new JsonObject { { "schema", "org.etch.swap-optimizer-transaction-journal" }, { "version", "1.0.0" }, { "status", "prepared" }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "resources", snapshots }, { "native_command", nativeCommand }, { "discovery_only", false }, { "swap_eligibility", eligibility.DeepClone() }, { "operator_approval_date", "2026-08-25" }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
         WriteJournal(journalPath, journal);
         var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcbPath);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, pcbPath);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", pcbPath);
         ForegroundLease.ShowDocument(client, document);
@@ -478,6 +480,7 @@ internal static partial class SwapOptimizerActions
     private static JsonObject SwapEligibility(IClient client, string pcbPath, out int eligibleCount)
     {
         var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcbPath);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, pcbPath);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", pcbPath);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
