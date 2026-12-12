@@ -767,8 +767,12 @@ def _compile_violations(bridge: ManagedBridge, native: str) -> tuple[dict, list[
 
 def eco(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: str | None = None,
         apply: bool = False, only: list[str] | None = None, deny_kinds: list[str] | None = None,
-        to: str = "pcb", log: Callable[[str], None]) -> dict:
+        to: str = "pcb", log: Callable[[str], None], expected_plan_hash: str | None = None) -> dict:
     """Daily ``etch eco``: plan schematic -> PCB changes; with ``apply`` execute that exact plan.
+
+    An apply always re-plans. With ``expected_plan_hash`` (the hash a reviewed ``etch eco`` printed, same
+    ``--only``/``--deny-kind``/``--to``) the host compares that hash, not the fresh one, so a schematic or PCB
+    changed since the review refuses ECO_PLAN_STALE.
 
     ``to="schematic"`` plans the other direction (back-annotation: PCB -> schematics), e.g.
     after re-annotating or swapping on the board.
@@ -822,7 +826,8 @@ def eco(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: 
 
     apply_paths = {"journal_path": f"{receipts}\\journal.json", "receipt_path": f"{receipts}\\receipt.json",
                    "second_report_path": f"{receipts}\\second-compare.txt"}
-    if apply and local_dir is not None and all(len(value) == 64 for value in only or []):
+    reviewed = expected_plan_hash.strip().lower() if expected_plan_hash else None
+    if apply and not reviewed and local_dir is not None and all(len(value) == 64 for value in only or []):
         # One job: the apply plans from its own fresh comparison (plan_now, daily work root) instead
         # of a separate pcb.eco.plan job whose native comparison it would repeat.
         request = {**params, **apply_paths, "plan_now": True, **({"selected_difference_ids": list(only)} if only else {})}
@@ -858,10 +863,13 @@ def eco(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: 
             selected.append(matches[0])
         plan = run_plan(selected)
     summary = summarize(plan)
+    summary["expected_plan_hash"] = reviewed
     if not apply or summary["blockers"] or not summary["selected"]:
         return summary
     applied = bridge.call("pcb.eco_from_schematic", {
-        "project_path": native, "pcb_path": native_pcb, "plan_path": params["plan_path"], "expected_plan_hash": plan["content_hash"],
+        # The reviewed hash when given, so a change since the reviewed `etch eco` is refused (ECO_PLAN_STALE).
+        "project_path": native, "pcb_path": native_pcb, "plan_path": params["plan_path"],
+        "expected_plan_hash": reviewed or plan["content_hash"],
         "report_path": f"{receipts}\\apply-compare.txt", **apply_paths})
     applied = applied.get("result", applied)
     summary["applied"] = applied.get("status") == "converged"
@@ -898,6 +906,13 @@ def format_eco(summary: dict, *, limit: int = 60) -> list[str]:
     for blocker in summary["blockers"]:
         lines.append(f"  BLOCKED {blocker.get('code')} {blocker.get('difference_id') or blocker.get('id') or ''}")
     target = "schematics" if summary.get("to") == "schematic" else "PCB"
+    if summary["applied"]:
+        if summary.get("plan_hash"):
+            lines.append(f"  applied plan hash {summary['plan_hash']}")
+        lines.append(f"  reviewed plan hash {summary['expected_plan_hash']} checked" if summary.get("expected_plan_hash") else
+                     "  note: no reviewed plan hash checked (pass --expected-plan-hash from `etch eco`)")
+    elif summary.get("plan_hash") and summary["selected"] and not summary["blockers"]:
+        lines.append(f"  plan hash {summary['plan_hash']}")
     if summary["applied"]:
         lines.append(f"applied {summary['selected']} change(s) to the {target}; the applied differences are gone")
     elif summary["blockers"]:

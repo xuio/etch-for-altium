@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from decimal import Decimal, ROUND_HALF_UP
+import hashlib
 import json
 import os
 import re
@@ -776,7 +777,12 @@ def pull(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb:
 
 
 def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb: str | None = None,
-          setup: Path | None = None, dry_run: bool = False, log: Callable[[str], None] = lambda _line: None) -> dict:
+          setup: Path | None = None, dry_run: bool = False, log: Callable[[str], None] = lambda _line: None,
+          expected_plan_hash: str | None = None) -> dict:
+    """Applies the changed sections of the board-setup file. Every run plans afresh; the summary's ``plan_hash``
+    covers the PcbDoc sha256 at plan time plus the planned changes. With ``expected_plan_hash`` (the hash a reviewed
+    ``--dry-run`` printed) a PcbDoc or setup file changed since then refuses BOARD_PLAN_STALE before any write, and the
+    first write is bound to the reviewed PcbDoc sha256 (the host refuses a later change)."""
     local_pcb, native_project, native_pcb = _resolve(bridge, stager, project, pcb)
     setup = setup or _setup_file(local_pcb, native_pcb)
     desired = json.loads(setup.read_text(encoding="utf-8"))
@@ -787,11 +793,18 @@ def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb
     host = BridgeHost(bridge, stager.settings, native_project)
     owned = host.board_rules(native_pcb)   # AUTH2: the rules etch created here
     changes = plan(current, desired, owned)
+    planned_sha = stager.remote_sha256(native_pcb)
     summary: dict = {"file": str(setup), "pcb": native_pcb, "dry_run": dry_run, "warnings": changes.pop("warnings"),
                      "board_only": changes.pop("board_only", {}),
                      "changes": {section: _count(section, value) for section, value in changes.items()}, "applied": []}
     board = {rule_key(rule.get("name")) for rule in current.get("rules") or [] if isinstance(rule, dict)}
     stale = sorted(name for name in owned if rule_key(name) not in board)   # rows whose rule is gone (M1)
+    summary["plan_hash"] = plan_hash(planned_sha, changes, stale)
+    reviewed = expected_plan_hash.strip().lower() if expected_plan_hash else None
+    summary["expected_plan_hash"] = reviewed
+    if reviewed and not dry_run and reviewed != summary["plan_hash"]:
+        raise ValueError(f"BOARD_PLAN_STALE: the board or {setup.name} changed since the reviewed plan "
+                         f"(reviewed {reviewed}, now {summary['plan_hash']}); run --dry-run again and review it")
     if dry_run:
         return summary
     if stale and "rules" not in changes:   # every apply clears them, not only one that changes rules (AUTH2F M1)
@@ -799,8 +812,10 @@ def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb
     if not changes:
         return summary
 
+    bound = [planned_sha] if reviewed else []   # the first write checks the reviewed PcbDoc sha256 host-side
+
     def sha() -> str:
-        digest = stager.remote_sha256(native_pcb)
+        digest = bound.pop() if bound else stager.remote_sha256(native_pcb)
         if digest is None:
             raise ValueError(f"{native_pcb} is not on the host")
         return digest
@@ -830,6 +845,9 @@ def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb
         summary["applied"].append("classes")
         log(f"classes: {len(changes['classes'])} upserted")
     if "impedance_profiles" in changes:
+        if bound:   # impedance first: no sha256 parameter, so recheck the reviewed sha256 right before it
+            if sha() != (stager.remote_sha256(native_pcb) or ""):
+                raise ValueError("BOARD_PLAN_STALE: the board changed since the reviewed plan; run --dry-run again")
         native_hash = _result(bridge.call("pcb.inspect", {"path": native_pcb}))["native_state_hash"]
         bridge.call("pcb.impedance.apply", {"path": native_pcb, "expected_native_hash": native_hash,
                                             "profiles": changes["impedance_profiles"]})
@@ -845,6 +863,13 @@ def apply(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, pcb
     if summary.get("state_error"):
         raise ValueError(summary["state_error"] + f" (applied: {', '.join(summary['applied']) or 'nothing'})")
     return summary
+
+
+def plan_hash(pcb_sha256: str | None, changes: dict, stale: list[str]) -> str:
+    """sha256 over the PcbDoc sha256 at plan time + the planned section changes + stale rule rows (BOARD_PLAN_STALE)."""
+    body = json.dumps({"schema": "org.etch.board-setup-plan", "pcb_sha256": (pcb_sha256 or "").lower(),
+                       "changes": changes, "stale_rules": stale}, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 def _record_rules(host, native_pcb: str, created: list[dict], gone: list[str], summary: dict) -> None:
@@ -879,5 +904,12 @@ def format_apply(summary: dict) -> list[str]:
                 + [f"warning: {line}" for line in summary["warnings"]])
     verb = "would change" if summary["dry_run"] else "changed"
     lines = [f"{verb}: " + ", ".join(f"{section} {value}" for section, value in summary["changes"].items())]
+    if summary.get("plan_hash"):
+        if summary["dry_run"]:
+            lines.append(f"  plan hash {summary['plan_hash']} (pass --expected-plan-hash to apply exactly this)")
+        else:
+            lines.append(f"  applied plan hash {summary['plan_hash']}")
+            lines.append(f"  reviewed plan hash {summary['expected_plan_hash']} checked" if summary.get("expected_plan_hash") else
+                         "  note: no reviewed plan hash checked (pass --expected-plan-hash from `etch board apply --dry-run`)")
     lines += board_only + [f"warning: {line}" for line in summary["warnings"]]
     return lines

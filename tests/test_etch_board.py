@@ -416,3 +416,48 @@ def test_mcp_board_passes_a_host_project_through(monkeypatch):
     assert reply["exit_code"] == 0 and seen == [(HOST_PROJECT, {"pcb": "B1.PcbDoc", "out": None})]
     tool = next(item for item in mcp_server.TOOLS if item["name"] == "etch_board")
     assert "host" in tool["inputSchema"]["properties"]["project"]["description"]
+
+
+def _rules_change(tmp_path, monkeypatch):
+    _state_host(monkeypatch, {"Old": _old_row()})
+    desired = copy.deepcopy(CURRENT)
+    desired["rules"] = desired["rules"][:1]
+    setup = tmp_path / "Bench.board.json"
+    setup.write_text(json.dumps(desired))
+    return setup
+
+
+def test_apply_with_the_reviewed_plan_hash_binds_the_first_write_to_the_reviewed_pcb(tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    setup = _rules_change(tmp_path, monkeypatch)
+    reviewed = etch_board.apply(_HostBridge(), stager, HOST_PROJECT, pcb="B1.PcbDoc", setup=setup, dry_run=True)
+    assert len(reviewed["plan_hash"]) == 64 and reviewed["plan_hash"] in "\n".join(etch_board.format_apply(reviewed))
+    bridge = _HostBridge()
+    summary = etch_board.apply(bridge, stager, HOST_PROJECT, pcb="B1.PcbDoc", setup=setup,
+                               expected_plan_hash=reviewed["plan_hash"].upper())
+    rules = [params for action, params in bridge.calls if action == "pcb.rules.apply"]
+    assert rules[0]["expected_sha256"] == "ab" * 32 and summary["applied"] == ["rules"]
+    assert any("reviewed plan hash" in line and "checked" in line for line in etch_board.format_apply(summary))
+
+
+def test_apply_refuses_board_plan_stale_when_the_board_changed_since_review(tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    setup = _rules_change(tmp_path, monkeypatch)
+    reviewed = etch_board.apply(_HostBridge(), stager, HOST_PROJECT, pcb="B1.PcbDoc", setup=setup, dry_run=True)
+    stager.remote_sha256 = lambda native: "cd" * 32          # someone saved the PcbDoc after the review
+    bridge = _HostBridge()
+    with pytest.raises(ValueError, match="BOARD_PLAN_STALE"):
+        etch_board.apply(bridge, stager, HOST_PROJECT, pcb="B1.PcbDoc", setup=setup, expected_plan_hash=reviewed["plan_hash"])
+    assert not [action for action, _ in bridge.calls if action.endswith(".apply")]
+
+
+def test_apply_without_a_reviewed_hash_says_so(tmp_path, monkeypatch):
+    stager = _host_stager(monkeypatch)
+    summary = etch_board.apply(_HostBridge(), stager, HOST_PROJECT, pcb="B1.PcbDoc", setup=_rules_change(tmp_path, monkeypatch))
+    assert any("no reviewed plan hash checked" in line for line in etch_board.format_apply(summary))
+
+
+def test_board_cli_refuses_expected_plan_hash_with_dry_run():
+    from etch_for_altium import etch_cli
+    with pytest.raises(SystemExit):
+        etch_cli.main(["board", "apply", HOST_PROJECT, "--dry-run", "--expected-plan-hash", "a" * 64])

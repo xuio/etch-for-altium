@@ -1188,3 +1188,53 @@ def test_sheets_cli_refuses_expected_plan_hash_outside_apply():
     with pytest.raises(SystemExit):
         etch_cli.main(["sheets", "plan", "book.json", "--project", "C:\\w\\p\\Book.PrjPcb", "--library", "x",
                        "--library-hashes", "h", "--expected-plan-hash", "sha256:p"])
+
+
+def _eco_fixture(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+    project_dir = tmp_path / "board"
+    project_dir.mkdir()
+    (project_dir / "Board.PrjPcb").write_text("[Design]\n[Document1]\nDocumentPath=Board.PcbDoc\n")
+    (project_dir / "Board.PcbDoc").write_bytes(b"pcb")
+    ids = ["ab" * 32, "cd" * 32]
+    plan_cache = []
+
+    def plan(params):
+        selected = params.get("selected_difference_ids") or ids
+        plan_cache.append({"operations": [{"difference_id": value, "kind": "eDifference_ComponentDescription",
+                                           "decision": "update-target" if value in selected else "none"} for value in ids],
+                           "blockers": []})
+        return {"plan_path": params["plan_path"], "plan_hash": "sha256:" + "f" * 64}
+
+    bridge = RecordingBridge({"pcb.eco.plan": plan, "pcb.eco_from_schematic": {"status": "converged"}})
+    bridge._request_bytes = lambda path: (json.dumps(plan_cache[-1]).encode(), {})
+    monkeypatch.setattr(etch_ops, "_native_project", lambda stager, project: ("C:\\w\\_local\\s1\\Board.PrjPcb", "C:\\w\\_local\\s1", project_dir))
+    monkeypatch.setattr(etch_daily, "pull_project", lambda stager, project: {"downloaded": [], "conflicts": []})
+    stager = type("S", (), {"remote_sha256": staticmethod(lambda path: "e" * 64)})()
+    return bridge, stager, str(project_dir / "Board.PrjPcb"), ids
+
+
+def test_eco_apply_sends_the_reviewed_plan_hash_not_a_fresh_one(tmp_path, monkeypatch):
+    bridge, stager, project, ids = _eco_fixture(tmp_path, monkeypatch)
+    reviewed = "SHA256:" + "1" * 64
+    summary = etch_ops.eco(bridge, stager, project, apply=True, only=[ids[1]], log=lambda line: None,
+                           expected_plan_hash=reviewed)
+    actions = [action for action, _ in bridge.calls]
+    assert "pcb.eco.plan" in actions          # no plan_now shortcut: the reviewed hash needs a plan to bind
+    apply_params = [params for action, params in bridge.calls if action == "pcb.eco_from_schematic"][0]
+    assert apply_params["expected_plan_hash"] == reviewed.lower() and "plan_now" not in apply_params
+    assert any(line.strip() == f"reviewed plan hash {reviewed.lower()} checked" for line in etch_ops.format_eco(summary))
+
+
+def test_eco_plan_prints_its_hash_and_apply_without_review_says_so(tmp_path, monkeypatch):
+    bridge, stager, project, ids = _eco_fixture(tmp_path, monkeypatch)
+    planned = etch_ops.eco(bridge, stager, project, log=lambda line: None)
+    assert f"  plan hash sha256:{'f' * 64}" in etch_ops.format_eco(planned)
+    applied = etch_ops.eco(bridge, stager, project, apply=True, log=lambda line: None)
+    assert applied["applied"] and any("no reviewed plan hash checked" in line for line in etch_ops.format_eco(applied))
+
+
+def test_eco_cli_refuses_expected_plan_hash_without_apply():
+    from etch_for_altium import etch_cli
+    with pytest.raises(SystemExit):
+        etch_cli.main(["eco", "C:\\w\\p\\Book.PrjPcb", "--expected-plan-hash", "a" * 64])
