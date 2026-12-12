@@ -317,6 +317,9 @@ internal sealed class DocumentLifecycleSession
         timer.Restart();
         var handoffQueue = DocumentHandoff.Store.Count > 0 || DocumentHandoff.JobEligible(_job) ? DocumentHandoff.Queued() : [];
         var handoffViolations = DocumentHandoff.LeavesViolations(_job);
+        // QFAULT4C: declared before the _initial loop: a PcbDoc an earlier job kept for this one (handoff) is a
+        // job-opened PcbDoc too, so its close also goes through PlanPcbCloses (no direct Close bypass).
+        var pendingPcbCloses = new List<(NativeDocumentState State, bool Owned)>();
         foreach (var initial in _initial.Values.OrderBy(value => value.Path, StringComparer.OrdinalIgnoreCase))
         {
             var stale = IsStale(initial);
@@ -340,6 +343,11 @@ internal sealed class DocumentLifecycleSession
                     leases.Add(new(current, "unexpected-blocked"));
                     modifiedOwned++;
                     findings.Add(Finding("MODIFIED_JOB_DOCUMENT_NOT_CLOSED", initial.Path));
+                    continue;
+                }
+                if (DocumentLifecycleCore.IsPcbDoc(initial.Path))
+                {
+                    pendingPcbCloses.Add((current, true));
                     continue;
                 }
                 if (Close(initial.Path))
@@ -376,7 +384,6 @@ internal sealed class DocumentLifecycleSession
                 }
             }
         }
-        var pendingPcbCloses = new List<(NativeDocumentState State, bool Owned)>();
         foreach (var state in beforeClose.Values.Where(value => !_initial.ContainsKey(value.Key)).OrderBy(value => value.Path, StringComparer.OrdinalIgnoreCase))
         {
             if (IsRetained(state.Path))
@@ -467,6 +474,8 @@ internal sealed class DocumentLifecycleSession
         // other PcbDoc does (ownership job-deferred-pcb-close, advisory finding + job warning) and is closed by the
         // first later job that ends with no other PcbDoc loaded. A modified document is never closed or reopened here.
         // The QFAULT3 retry (PcbBoardLookup.ProjectReopen) stays as the safety net.
+        // QFAULT4C: this file is compiled into the host Plugin only (Etch.Worker.csproj does not link it), so a dev
+        // reload (worker) does not deploy a change here; a live proof needs a host install of the commit.
         var pcbPlan = DocumentLifecycleCore.PlanPcbCloses(pendingPcbCloses.Select(value => value.State.Path), _deferredPcbCloses.ToArray(),
             NativeDocuments(_client).Values.Select(value => (value.Path, value.Modified)));
         _deferredPcbCloses.Clear();

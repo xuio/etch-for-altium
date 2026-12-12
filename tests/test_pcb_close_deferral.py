@@ -81,3 +81,30 @@ def test_lifecycle_routes_every_job_opened_pcbdoc_close_through_the_plan() -> No
 def test_qfault3_retry_stays_as_the_safety_net() -> None:
     query = (SRC / "Etch.Plugin/QueryActions.cs").read_text(encoding="utf-8")
     assert "catch (PcbBoardLookup.StaleBoardFault fault)" in query and "PcbBoardLookup.ProjectReopen(client, fault)" in query
+
+
+# QFAULT4C: the live QFAULTLIVE3 order. Project X (its sheets, PrjPcb and Bench1R.PcbDoc) is open from earlier jobs; a
+# free pcb.query opens Y = another Bench1R.PcbDoc (same file name, other folder) and must not close it in that job.
+XP = r"C:\Etch\work\qfaultlive3\Xc1\Bench1R.PcbDoc"
+YP = r"C:\Etch\work\qfaultlive3\Yc1\Bench1R.PcbDoc"
+
+
+def test_live_order_project_pcbdoc_open_defers_the_free_query_close(tmp_path: Path) -> None:
+    project = [(XP.replace("Bench1R.PcbDoc", name), False) for name in ("Bench1R.PrjPcb", "Power.SchDoc", "Sensor.SchDoc")]
+    plan = _plan(tmp_path, [YP], [*project, (XP, False), (YP, False)])
+    assert plan["close"] == [] and plan["defer"] == [YP] and plan["staying"] == [XP]
+
+
+def test_handoff_kept_pcbdoc_close_goes_through_the_plan() -> None:
+    lifecycle = (SRC / "Etch.Plugin/DocumentLifecycle.cs").read_text(encoding="utf-8")
+    handoff = lifecycle[lifecycle.index("DocumentHandoff.Store.Find(initial.Path) is { } kept"):lifecycle.index("var intentionalRelease =")]
+    assert handoff.index("DocumentLifecycleCore.IsPcbDoc(initial.Path)") < handoff.index("if (Close(initial.Path))")
+    assert "pendingPcbCloses.Add((current, true));" in handoff
+    assert lifecycle.index("var pendingPcbCloses = new List<") < lifecycle.index("foreach (var initial in _initial.Values")
+
+
+def test_lifecycle_is_host_only_so_live_proof_needs_a_host_install() -> None:
+    worker = (SRC / "Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+    assert "Etch.Plugin\\DocumentLifecycle.cs" not in worker  # a dev reload does not deploy it (QFAULTLIVE3)
+    lifecycle = (SRC / "Etch.Plugin/DocumentLifecycle.cs").read_text(encoding="utf-8")
+    assert "a live proof needs a host install" in lifecycle

@@ -194,6 +194,8 @@ which always share one version number.
   (QFAULTDIAG2 trigger). The close waits (lease `job-deferred-pcb-close`, advisory `PCB_CLOSE_DEFERRED` plus a job
   warning) until a later job ends with no other PcbDoc loaded. Modified documents are never closed or reopened. The
   stale-board recovery below stays as the safety net (QFAULT4).
+- A PcbDoc an earlier job kept open for a queued job is now closed through the same PcbDoc close deferral
+  instead of directly (QFAULT4C).
 - Windows install: an install no longer walks the whole data root (`C:\Etch`) when its ACL is already right
   (INSTSCAN1). `Protect-EtchTree` listed every entry below it on each run (`instances\` > 849k entries: 35 min and
   9.6 GB per install, the instance down meanwhile); the data root is now walked only while its root ACL must be
