@@ -1437,8 +1437,8 @@ def test_own_size_columns_1_2_0_win_over_the_box_iu_first(tmp_path):
            [[BOT, 1.4142, 1.4142, "rect", None, False, 1.0, 0.6]], 1.2, 0.8, 472440, 314961,
            [[556770, 556770, None, 393701, 236220]]]
     ctx = copper_check._context([{"iu_nm": 2.54, "pads": {"columns": cols, "rows": [row]}}])
-    assert _poly_sides(ctx["pads"]["P1.1"]) == (1199998, 800001)
-    assert _poly_sides(ctx["pads"][f"P1.1@{BOT}"]) == (1000001, 599999)
+    assert _poly_sides(ctx["pads"]["P1.1"]) == (1199998, 799998)  # whole-IU halves (u-r1128)
+    assert _poly_sides(ctx["pads"][f"P1.1@{BOT}"]) == (999998, 599999)
     old = copper_check._context([{"pads": {"columns": cols[:-5], "rows": [row[:16]]}}])  # 1.0.0: box solved
     assert _poly_sides(old["pads"]["P1.1"]) == pytest.approx((1_000_000, 1_000_000), abs=20)
     # a track 0.44 mm off the centre on the short axis: inside the solved square, clear of the 1.2 x 0.8 pad

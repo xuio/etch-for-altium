@@ -200,6 +200,26 @@ def _col(row: dict[str, Any], key: str, iu_nm: float | None, iu_key: str | None 
     return _exact(row.get(iu_key or f"{key}_iu"), row[key], iu_nm)
 
 
+def _int(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _iu_box(xi: Any, yi: Any, sxi: Any, syi: Any, iu_nm: float | None) -> tuple[int, int, int, int] | None:
+    """PADGEOM1B (u-r1128): a pad's edges in whole IU, centre_iu +- size_iu // 2 (an odd size rounds inward, as
+    Altium's own pad edges), then nm; None without exact IU columns."""
+    if not (iu_nm and all(_int(v) for v in (xi, yi, sxi, syi))):
+        return None
+    hx, hy = sxi // 2, syi // 2
+    return round((xi - hx) * iu_nm), round((yi - hy) * iu_nm), round((xi + hx) * iu_nm), round((yi + hy) * iu_nm)
+
+
+def _iu_own(oxi: Any, oyi: Any, iu_nm: float | None) -> tuple[float, float] | None:
+    """PADGEOM1B (u-r1128): a pad's own size from its IU twins with whole-IU half-sizes (2 * (size_iu // 2))."""
+    if not (iu_nm and _int(oxi) and _int(oyi) and oxi > 0 and oyi > 0):
+        return None
+    return 2 * (oxi // 2) * iu_nm, 2 * (oyi // 2) * iu_nm
+
+
 def _rows(block: Any) -> list[dict[str, Any]]:
     if isinstance(block, dict) and "columns" in block:
         return [dict(zip(block["columns"], row)) for row in block.get("rows", [])]
@@ -291,7 +311,8 @@ def _context(values: list[Any]) -> dict[str, Any]:
             sx, sy = _col(row, "size_x", iu_nm), _col(row, "size_y", iu_nm); x, y = _col(row, "x", iu_nm), _col(row, "y", iu_nm)
             corner = _col(row, "corner_radius_mm", iu_nm, "corner_radius_iu") if row.get("corner_radius_mm") else 0
             out["pads"][row["pad"]] = _pad(row["pad"], row.get("net"), row["layer"], x, y, sx, sy, row.get("shape"), corner,
-                                           *_row_frame(row, sx, sy, iu_nm))
+                                           *_row_frame(row, sx, sy, iu_nm),
+                                           box=_iu_box(row.get("x_iu"), row.get("y_iu"), row.get("size_x_iu"), row.get("size_y_iu"), iu_nm))
             if "hole_mm" in row and row["layer"] == "Multi-Layer" and row["hole_mm"]:
                 out["pads"][row["pad"]]["drill"] = _pad_hole(row, x, y, iu_nm)
             _pad_layers(out["pads"], row, x, y, iu_nm)
@@ -671,7 +692,8 @@ def _row_frame(row, sx, sy, iu_nm=None):
     if not _skew(rot):
         return None, rot
     if row.get("pad_size_x") and row.get("pad_size_y"):
-        return (_col(row, "pad_size_x", iu_nm), _col(row, "pad_size_y", iu_nm)), rot
+        own = _iu_own(row.get("pad_size_x_iu"), row.get("pad_size_y_iu"), iu_nm)
+        return own or (_col(row, "pad_size_x", iu_nm), _col(row, "pad_size_y", iu_nm)), rot
     return _own_size(sx, sy, rot, row.get("shape")), rot
 
 
@@ -684,6 +706,7 @@ def _pad_layers(pads, row, x, y, iu_nm=None):
     exact = row.get("layers_iu") if isinstance(row.get("layers_iu"), list) and len(row["layers_iu"]) == len(entries) else None
     for i, entry in enumerate(entries):
         layer, sx, sy, shape, corner, removed = entry[:6]
+        box = _iu_box(row.get("x_iu"), row.get("y_iu"), *(exact[i][:2] if exact is not None else (None, None)), iu_nm)
         if exact is not None:  # PADNM1B: [size_x_iu, size_y_iu, corner_radius_iu] parallel to `layers`
             sxi, syi, ci = exact[i][:3]
             sx, sy = _exact(sxi, sx, iu_nm) / NM, _exact(syi, sy, iu_nm) / NM
@@ -693,11 +716,11 @@ def _pad_layers(pads, row, x, y, iu_nm=None):
             continue
         if len(entry) >= 8 and entry[6] and entry[7]:  # PADGEOM1B: own size in 1.2.0 entries (IU twins at [3:5])
             ox, oy = exact[i][3:5] if exact is not None and len(exact[i]) >= 5 else (None, None)
-            own = (_exact(ox, entry[6], iu_nm), _exact(oy, entry[7], iu_nm))
+            own = _iu_own(ox, oy, iu_nm) or (_exact(ox, entry[6], iu_nm), _exact(oy, entry[7], iu_nm))
         else:
             own = _own_size(_mm(sx), _mm(sy), row.get("rotation"), shape)
         item = _pad(ref, row.get("net"), layer, x, y, _mm(sx), _mm(sy), shape, _mm(corner) if corner else 0, own,
-                    row.get("rotation") or 0)
+                    row.get("rotation") or 0, box=box)
         item["smd"] = base["smd"]; item["part_of"] = ref
         pads[f"{ref}@{layer}"] = item
 
@@ -727,7 +750,7 @@ def _own_size(sx, sy, rot, shape):
     return None
 
 
-def _pad(ref, net, layer, x, y, sx, sy, shape, corner=0, own=None, rot=0.0):
+def _pad(ref, net, layer, x, y, sx, sy, shape, corner=0, own=None, rot=0.0, box=None):
     if own and _skew(rot):  # PADGEOM1: the pad's own shape turned by its rotation, not its board-axis box
         t = math.radians(rot); c, s = math.cos(t), math.sin(t); ox, oy = own
         if shape in ("round", "oval", "rounded"):  # a stadium along its own long side
@@ -742,6 +765,19 @@ def _pad(ref, net, layer, x, y, sx, sy, shape, corner=0, own=None, rot=0.0):
             shape = "roundrect" if r else shape
         return {"kind": "pad", "net": net, "layer": layer, "core": core, "r": r, "label": ref,
                 "smd": layer != "Multi-Layer", "size": (sx, sy), "shape": shape, "rotation": rot}
+    if box is not None:  # PADGEOM1B (u-r1128): whole-IU edges (l, b, r, t) from an IU context
+        lo_x, lo_y, hi_x, hi_y = box; w, h = hi_x - lo_x, hi_y - lo_y
+        if shape in ("round", "oval", "rounded"):
+            r = min(w, h) / 2
+            core = ("seg", (lo_x + r, (lo_y + hi_y) / 2), (hi_x - r, (lo_y + hi_y) / 2)) if w >= h else \
+                ("seg", ((lo_x + hi_x) / 2, lo_y + r), ((lo_x + hi_x) / 2, hi_y - r))
+        elif corner and corner > 0:
+            r = float(min(corner, min(w, h) // 2)); k = int(r)
+            core = ("rect", (lo_x + k, lo_y + k, hi_x - k, hi_y - k)); shape = "roundrect"
+        else:
+            r = 0.0; core = ("rect", box)
+        return {"kind": "pad", "net": net, "layer": layer, "core": core, "r": r, "label": ref, "smd": layer != "Multi-Layer",
+                "size": (sx, sy), "shape": shape}
     if shape in ("round", "oval", "rounded") :  # board-frame sizes: a stadium along the long side
         r = min(sx, sy) / 2; dx = max(0, sx - sy) // 2; dy = max(0, sy - sx) // 2
         core = ("seg", (x - dx, y - dy), (x + dx, y + dy))

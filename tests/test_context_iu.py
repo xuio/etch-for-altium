@@ -94,3 +94,18 @@ def test_check_and_preview_reply_carry_resolution(tmp_path):
     v = copper_check.check_files([str(cp)], [str(xp)], top=5)
     assert v["pad_resolution_nm"] == IU_NM
     assert copper_preview._scene([json.loads(cp.read_text())], [_ctx(True)])["pad_resolution_nm"] == IU_NM
+
+
+def test_odd_iu_size_gives_whole_iu_edges():
+    """PADGEOM1B (u-r1128, PADNMLIVE1 Flag 1): pad edges are whole IU, centre_iu +- size_iu // 2 (rounded inward), then
+    nm. R6.2 at an odd 393701 IU: right edge 25275590 IU (not 25275590.5), left 24881890; the own size of a rotated
+    pad (pad_size_*_iu) uses the same half-sizes."""
+    ctx = _ctx(True)
+    ctx["pads"]["rows"][0] = R62_MM + [25078740, 3937008, 393701, 374015, None, None, None, None]
+    core = copper_check._context([ctx])["pads"]["R6.2"]["core"]
+    assert core[0] == "rect" and core[1][2] == round(25275590 * IU_NM) == 64199999
+    assert core[1][0] == round((25078740 - 196850) * IU_NM)
+    assert core[1][1] == round((3937008 - 187007) * IU_NM) and core[1][3] == round((3937008 + 187007) * IU_NM)
+    row = {"rotation": 45, "pad_size_x": 1.0, "pad_size_y": 0.5, "pad_size_x_iu": 393701, "pad_size_y_iu": 196851}
+    own, rot = copper_check._row_frame(row, 0, 0, IU_NM)
+    assert rot == 45 and own == (393700 * IU_NM, 196850 * IU_NM)
