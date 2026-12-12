@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
+
 ### Added
 - `etch copper check` with `--rules` judges via antennae and via necks as native DRC does (VIAROWS1 live S/T/U/V/K):
   a `NetAntennae` row for a via with no own-net track/arc end inside it (a pad or another via does not end it; an
