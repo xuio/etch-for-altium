@@ -5,6 +5,7 @@ which always share one version number.
 
 ## Unreleased
 
+- `pcb.rules.apply` accepts a rule kind in any case (`Clearance` -> `clearance`, reported in `kind_normalized`) instead of failing with an `UNKNOWN_FIELD` that listed no valid fields; an unknown kind (`rules[].kind`, `batch_check`) refuses `RULE_KIND_UNSUPPORTED` listing the valid kinds, a case-only clash `RULE_KIND_AMBIGUOUS` (RULESKIND1).
 - `etch selftest` catalog parity counts test-flag actions (`test.host.*`, `available-test-only`) as test-only, not live-only; the `loaded_build` stamp fills `built_at` (commit time, deterministic) and `loaded_utc` (from `system.worker.status`) instead of null (OBS2).
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 

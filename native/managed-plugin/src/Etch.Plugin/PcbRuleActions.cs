@@ -117,9 +117,11 @@ internal static class PcbRuleActions
         var batchCheck = parameters.TryGetProperty("batch_check", out var batchValues) && batchValues.ValueKind == JsonValueKind.Array
             ? batchValues.EnumerateArray().Select(value => value.GetString() ?? "").ToArray()
             : [];
-        foreach (var kindName in batchCheck)
-            if (!Kinds.ContainsKey(kindName))
-                throw new ApiException(400, "RULE_KIND_UNSUPPORTED", kindName);
+        // RULESKIND1: every kind (rules[].kind, batch_check[]) is mapped once to its canonical spelling, so the
+        // case-sensitive property tables below never see "Clearance"; an unknown kind lists the valid kinds.
+        var kindNormalized = new List<object>();
+        specs = specs.Select((spec, index) => NormalizeKind(spec, $"rules[{index}].kind", kindNormalized)).ToArray();
+        batchCheck = batchCheck.Select((kindName, index) => CanonicalKindRecorded(kindName, $"batch_check[{index}]", kindNormalized)).ToArray();
         if (specs.Length == 0 && remove.Length == 0 && batchCheck.Length == 0)
             throw new ApiException(400, "RULES_REQUIRED", "rules, remove or batch_check must be non-empty.");
         var names = specs.Select(value => RequiredString(value, "name")).ToArray();
@@ -170,6 +172,7 @@ internal static class PcbRuleActions
                 removed = remove,
                 batch_added = Array.Empty<string>(),
                 readback = names.Select(name => Detail(existing[name], board)).ToArray(),
+                kind_normalized = kindNormalized,
                 authority = "Rules already match the spec (readback criterion); nothing written or saved"
             };
         var backup = Backup(path);
@@ -313,6 +316,7 @@ internal static class PcbRuleActions
                 batch_rule_kinds = batchReadback,
                 readback,
                 layer_widths = layerReadback,
+                kind_normalized = kindNormalized,
                 authority = "AD26 typed PCBRuleFactory, subtype setters, safe-save and close/reopen readback"
             };
         }
@@ -372,6 +376,30 @@ internal static class PcbRuleActions
         return new PreparedScopes(JsonSerializer.SerializeToElement(node, JsonOptions.Default), echo);
     }
 
+    /// <summary>RULESKIND1: the canonical kind for any case spelling; unknown -> RULE_KIND_UNSUPPORTED listing the valid
+    /// kinds; a case-only clash -> RULE_KIND_AMBIGUOUS naming both.</summary>
+    internal static string CanonicalKind(string kindName, string field = "kind") =>
+        JsonFields.Canonical(kindName, Kinds.Keys, field, "RULE_KIND_UNSUPPORTED", "RULE_KIND_AMBIGUOUS");
+    private static string CanonicalKindRecorded(string kindName, string field, List<object> normalized)
+    {
+        var canonical = CanonicalKind(kindName, field);
+        if (canonical != kindName)
+            normalized.Add(new { field, requested = kindName, kind = canonical });
+        return canonical;
+    }
+    /// <summary>The spec with its kind in canonical spelling (unchanged when already canonical or not a string).</summary>
+    private static JsonElement NormalizeKind(JsonElement spec, string field, List<object> normalized)
+    {
+        if (spec.ValueKind != JsonValueKind.Object || !spec.TryGetProperty("kind", out var value) || value.ValueKind != JsonValueKind.String)
+            return spec;
+        var requested = value.GetString() ?? "";
+        var canonical = CanonicalKindRecorded(requested, field, normalized);
+        if (canonical == requested)
+            return spec;
+        var node = System.Text.Json.Nodes.JsonNode.Parse(spec.GetRawText())!.AsObject();
+        node["kind"] = canonical;
+        return JsonSerializer.SerializeToElement(node);
+    }
     internal static void Configure(PCB.IPCB_Rule rule, JsonElement spec, string kind, PCB.IPCB_Board board)
     {
         JsonFields.Only(spec, "rule", "name", "kind", "scope1", "scope2", "enabled", "comment", "priority", "properties");

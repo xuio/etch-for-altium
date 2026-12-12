@@ -73,6 +73,8 @@ def core_cases():
     "harness_type_label_update_repairs_factory_origin_label",
     "project_lookup_free_documents_is_not_a_project", "project_lookup_project_files_accepted",
     "project_lookup_misnamed_project_field_named",
+    "enum_canonical_exact_and_case_insensitive", "enum_canonical_unknown_lists_valid_values",
+    "enum_canonical_case_only_clash_refused",
 ])
 def test_plugin_core_case_passed(core_cases, case):
     passed, skipped = core_cases
