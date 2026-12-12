@@ -56,6 +56,7 @@ CLI_ONLY: dict[str, str] = {
     "call": "twin of etch_exec / etch_exec_read / etch_call / etch_submit",
     "run": "twin of etch_code (MCP profile hybrid+code, the default)",
     "recovery": "twin of etch_recovery (also `etch host recovery`)",
+    "state restore": "operator recovery of .etch/state.json after a failed place (STATERESTORE1); no MCP twin yet",
     "host": "twin of the raw MCP host tools", "profile": "twin of etch_profile / etch_profile_control",
     "adopt": "alias of `etch import` (twin of etch_import)",
     "api stubs": "writes typed stub files on this machine; the MCP twin is etch_describe sections=[\"stub\"]",

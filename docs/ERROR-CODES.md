@@ -332,6 +332,10 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SHEET_MISSING` | no | none: hierarchy sheets have no Sheet in Board.sheets(); add one Sheet per module listed |
 | `SHEET_UNKNOWN` | no | none: a Sheet or sheet symbol names a module that is not a hierarchy sheet; use the names in the message |
 | `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `STATE_RESTORE_NO_JOURNAL` | no | none: no state restore journal: only a place whose state restore failed after a rollback keeps one; re-read the board (etch board place --dry-run) |
+| `STATE_RESTORE_PCBDOC_CHANGED` | no | none: the PcbDoc changed since the rollback the journal recorded; the snapshot no longer fits, re-read the board (etch board place --dry-run) |
+| `STATE_RESTORE_SNAPSHOT_MISMATCH` | no | none: the snapshot bytes do not hash to the journal's snapshot_sha256; pass the right file or re-read the board |
+| `STATE_RESTORE_SNAPSHOT_MISSING` | no | none: the kept pre-apply state file is gone; pass --snapshot <path> to a copy with the journal's snapshot_sha256 |
 | `SWAP_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `SWAP_OPTIMIZER_CONFIGURATION_DIALOG` | no | none: Altium opened its pin-swap configuration dialog; etch cancelled it and rolled the run back; configure swap information first |
 | `SWAP_OPTIMIZER_DISCOVERY_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |

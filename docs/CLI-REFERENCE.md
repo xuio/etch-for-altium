@@ -890,6 +890,15 @@ native creation covers schematic harness connectivity and graphics.
   `.PrjPcb` (`C:\...`) is used in place. MCP: `etch_board` `mode=place` with `placement`, `rooms` and `pours`.
   For example `etch board place B1.PrjPcb --placement ir/B1.placement.json --rooms ir/B1.rooms.json --dry-run`.
   Test option (hidden): `--fault-after first-setter` (the only point) passes the Worker's `design.pcb.apply` `fault_after` through (rollback tests only).
+- **`etch state restore <project> [--pcb <name>] [--snapshot <path>]`** recovers the project state file after a failed
+  `etch board place` whose PcbDoc rolled back but whose state restore failed (the error then says `pre-apply state kept at ...`).
+  That apply keeps the pre-apply bytes as `state.pre-apply.json` and a journal `state.restore-journal.json`
+  (org.etch.state-restore-journal: snapshot sha256, rolled-back PcbDoc sha256, error code) beside `.etch/state.json`
+  (remote mode: beside its client working copy). The command writes the snapshot back only when its bytes hash to the
+  journal's snapshot_sha256 and the PcbDoc still hashes to the journal's pcbdoc_sha256, then removes both files;
+  otherwise it refuses and writes nothing: `STATE_RESTORE_NO_JOURNAL`, `STATE_RESTORE_SNAPSHOT_MISSING`,
+  `STATE_RESTORE_SNAPSHOT_MISMATCH`, `STATE_RESTORE_PCBDOC_CHANGED` (then re-read the board with `etch board place --dry-run`).
+  Project handling is that of `etch board place`. For example `etch state restore B1.PrjPcb`.
 - **`etch mcad export|import`** is the Altium side of the enclosure loop; the mechanical CAD side is a
   separate tool. The contract is [docs/MCAD-EXCHANGE.md](MCAD-EXCHANGE.md): mm from the
   board origin; outline with arcs, board cutouts, holes, component placement/height/footprint

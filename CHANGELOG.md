@@ -6,6 +6,7 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch state restore <project> [--pcb] [--snapshot <path>]` (STATERESTORE1): when `etch board place` rolled the PcbDoc back and the project state restore then failed, apply keeps the pre-apply state beside the state file (`.etch/state.pre-apply.json`; remote: beside the client working copy) with a journal (`state.restore-journal.json`: snapshot sha256, rolled-back PcbDoc sha256) and names both in the error. The command writes the snapshot back only when both hashes still match, else refuses with `STATE_RESTORE_NO_JOURNAL`, `STATE_RESTORE_SNAPSHOT_MISSING`, `STATE_RESTORE_SNAPSHOT_MISMATCH` or `STATE_RESTORE_PCBDOC_CHANGED` and writes nothing.
 - `etch board place` carries declared copper with the moves: a placement file may list `routes: [{address, segments}]` (pcb/route/* of nets on the moved parts' pads); the moves and that copper plan and apply as one change set. A placement without `routes` plans exactly as before. New registered code `ROUTE_DECLARED_INVALID`.
 - `design.pcb.apply` names the failing native step: the journal and a rolled-back error carry `failed_step`
   (index, phase, native call, setters done) and `error_site` (exception type and method); the save block is

@@ -88,6 +88,7 @@ Lab and internal:
   ibis-check        Check an IBIS file on this machine: components, models,...
   describe-warning  Full text of a warning printed as a short code
   host              Run one raw host tool
+  state             Project state file
   cam               CAM checks over the board's copper or its fab package
   design            Typed Python design source: compile to IR
   device-sheet      Device sheets
