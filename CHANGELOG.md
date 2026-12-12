@@ -11,6 +11,9 @@ which always share one version number.
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added
+- `pcb.drc` takes `enable_kinds` (rule kind names): adds them to the batch DRC rule set for the main pass only,
+  typed and read back, then restores and re-reads the board's own set; nothing is saved. `main_pass` reports
+  `board_batch_rule_kinds`, `enabled_kinds` and `batch_rule_kinds_after` (DRCKINDS1).
 - `pcb.routing.context` carries the board's user net classes with their members (`net_classes`, default include;
   native class objects, All Nets superclass skipped), so `etch copper check` resolves `InNetClass` scopes from the
   context alone; `--net-classes` stays as a per-class override (CLSNATIVE1).

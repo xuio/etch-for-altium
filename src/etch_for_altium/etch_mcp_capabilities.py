@@ -712,7 +712,7 @@ ACTIONS: dict[str, dict] = {
     'pcb.dfm_fix.plan': _d('read', {"path": "design-doc"}),
     'pcb.drc': _d('write-host', {
         "collision_check": "value", "collision_max_violations": "value", "collision_rule_policy": "value",
-        "path": "design-doc", "report_path": "output-path",
+        "enable_kinds": "value", "path": "design-doc", "report_path": "output-path",
     }),
     'pcb.drill_pairs.apply': _d('write-design', {
         "allow_replace": "value", "expected_sha256": "handle", "mode": "value", "pairs": "value",

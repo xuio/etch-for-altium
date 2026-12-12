@@ -5636,6 +5636,17 @@ gap, mode, boundary and missing-body flags, `warnings`, `violations` with
 `drc_passed` is false if either pass fails. Top-level `violations`/`violation_count`
 stay main-pass only.
 
+Native batch DRC checks only the kinds in the board's batch rule set (`options_census.batch_rule_kinds`); a
+rule of another kind (for example `differential-pairs-routing` or `vias-under-smd`) is never tested.
+`enable_kinds: [kind, ...]` (kind names as in `pcb.rules.apply`, case-insensitive) adds those kinds for the
+main pass only: typed `IPCB_DesignRuleCheckerOptions.SetState_RuleSetToCheck`, read back
+(`DRC_ENABLE_KINDS_NOT_ADOPTED`), then the board's own set is restored and read back
+(`DRC_ENABLE_KINDS_NOT_RESTORED`). Nothing is saved and the PcbDoc hash guard still applies. Unknown kinds give
+`RULE_KIND_UNSUPPORTED` with `valid_values`; `component-clearance` gives `DRC_ENABLE_KIND_COLLISION_PASS` (the
+collision pass checks it). `main_pass` then reports `checked_kinds` (the set the pass ran with),
+`board_batch_rule_kinds`, `enabled_kinds` (kinds added), `enabled_kind_names` and `batch_rule_kinds_after`.
+To keep a kind in the board's batch set, use `pcb.rules.apply` `batch_check` (saved, read back after reopen).
+
 The DRC delta of a route or copper write (B15) runs its passes with the violation limit raised to
 100000 for that pass only, then restores the board's limit and reads it back
 (`DRC_MAX_VIOLATIONS_NOT_ADOPTED` / `DRC_MAX_VIOLATIONS_NOT_RESTORED`). If a pass still hits the limit, the
