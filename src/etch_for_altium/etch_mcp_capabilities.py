@@ -1498,25 +1498,25 @@ VERBS: dict[str, dict] = {
     }),
     'sheets plan': _d('write-design', {
         "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
-        "footprint_library": "input-path", "links": "input-path", "expected_plan_hash": "handle",
+        "footprint_library": "input-path", "links": "input-path", "expected_plan_hash": "handle", "expected_links_digest": "handle",
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
     }),
     'sheets apply': _d('write-design', {
         "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
-        "footprint_library": "input-path", "links": "input-path", "expected_plan_hash": "handle",
+        "footprint_library": "input-path", "links": "input-path", "expected_plan_hash": "handle", "expected_links_digest": "handle",
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
     }, reaches=[["schematic.sheet_book.accept", "if:links"]]),
     'sheets keep': _d('write-design', {
         "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
-        "footprint_library": "input-path", "links": "input-path", "expected_plan_hash": "handle",
+        "footprint_library": "input-path", "links": "input-path", "expected_plan_hash": "handle", "expected_links_digest": "handle",
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
     }, reaches=[["schematic.sheet_book.accept"]]),
     'sheets restore': _d('write-design', {
         "allow_warning": "value", "items": "input-path", "library": "input-path", "library_hashes": "input-path",
-        "footprint_library": "input-path", "links": "input-path", "expected_plan_hash": "handle",
+        "footprint_library": "input-path", "links": "input-path", "expected_plan_hash": "handle", "expected_links_digest": "handle",
         "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
         "project": "input-path", "target": "value", "template": "input-path",
     }),
@@ -1823,7 +1823,7 @@ TOOLS: dict[str, dict] = {
     'etch_sheets': _d('write-design', {
         "apply": "value", "book": "input-path", "library": "input-path", "library_hashes": "input-path",
         "mode": "value", "pages": "value", "project": "input-path", "target": "value", "template": "input-path",
-        "footprint_library": "input-path", "links": "input-path", "expected_plan_hash": "handle",
+        "footprint_library": "input-path", "links": "input-path", "expected_plan_hash": "handle", "expected_links_digest": "handle",
     }, reaches=[["schematic.sheet_book.accept", "if:mode=keep"], ["schematic.sheet_book.accept", "if:links"]]),
     'etch_project_pull': _d('write-design', {"overwrite_local": "value", "project": "input-path"}),
     'etch_project_complete': _d('write-design', {

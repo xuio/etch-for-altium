@@ -1190,6 +1190,66 @@ def test_sheets_cli_refuses_expected_plan_hash_outside_apply():
                        "--library-hashes", "h", "--expected-plan-hash", "sha256:p"])
 
 
+def _links_run(tmp_path, monkeypatch, *, apply, book_empty=True, **kw):
+    # SHEETPLAN3B: links plan per page only after the book step, so the CLI binds a links digest instead.
+    book, links = _emitted_book(tmp_path)
+    monkeypatch.setattr(etch_ops, "_stage_input", lambda stager, value, **k: value if "\\" in value else "C:\\in\\" + Path(value).name)
+    book_plan = ({"plan_hash": "sha256:p", "empty": True, "plan": {"operations": [], "blockers": []}} if book_empty else
+                 _book_plan([{"action": "update", "page_key": "MCU"}], change_count=1, plan_hash="sha256:p"))
+    bridge = RecordingBridge({
+        "schematic.sheet_book.plan": book_plan,
+        "schematic.sheet_book.apply": {"post_harness_netlist": {"match": True}, "post_harness_compile": {"violation_count": 0}},
+        "schematic.component_links.plan": {"plan_hash": "lp", "operation_count": 1},
+        "schematic.component_links.apply": {"status": "applied", "applied_count": 1},
+        "schematic.sheet_book.accept": {"accepted": []}})
+    stage = kw.pop("stage", None) or HashStage({"C:\\w\\p\\TOP.SchDoc": "a" * 64, "C:\\w\\p\\MCU.SchDoc": "b" * 64,
+                                              "C:\\l\\BenchFootprints.PcbLib": "c" * 64})
+    summary = etch_ops.sheets(bridge, stage, str(book), project="C:\\w\\p\\Bench.PrjPcb", target="TOP.SchDoc",
+                              library="C:\\l\\Bench.SchLib", library_hashes="C:\\l\\h.json", template="C:\\l\\t.SchDoc",
+                              apply=apply, log=lambda line: None, links=str(links), **kw)
+    return bridge, stage, summary
+
+
+def test_sheets_plan_with_links_prints_a_links_digest_that_a_matching_apply_checks(tmp_path, monkeypatch):
+    _, stage, planned = _links_run(tmp_path, monkeypatch, apply=False)
+    digest = planned["links_digest"]
+    assert digest.startswith("sha256:") and len(digest) == 71
+    assert any(line.strip() == f"links digest {digest}" for line in etch_ops.format_sheets(planned))
+    bridge, _, summary = _links_run(tmp_path, monkeypatch, apply=True, stage=stage, expected_links_digest=digest.upper())
+    assert [call[0] for call in bridge.calls].count("schematic.component_links.apply") == 2
+    assert summary["links_checked"] is True and "refused" not in summary["links"]
+    assert any(f"reviewed links digest {digest} checked" in line for line in etch_ops.format_sheets(summary))
+
+
+def test_sheets_apply_refuses_stale_links_before_any_link_write_but_keeps_the_book_step(tmp_path, monkeypatch):
+    _, stage, planned = _links_run(tmp_path, monkeypatch, apply=False)
+    stage.hashes["C:\\l\\BenchFootprints.PcbLib"] = "d" * 64          # PcbLib changed since the review
+    bridge, _, summary = _links_run(tmp_path, monkeypatch, apply=True, book_empty=False, stage=stage,
+                                    expected_links_digest=planned["links_digest"])
+    actions = [call[0] for call in bridge.calls]
+    assert actions == ["schematic.sheet_book.plan", "schematic.sheet_book.apply"]   # no component_links call at all
+    refused = summary["links"]["refused"]
+    assert refused["code"] == "LINKS_PLAN_STALE" and refused["expected"] == planned["links_digest"]
+    assert refused["actual"] == summary["links_digest"] != planned["links_digest"] and summary["applied"] is True
+    lines = etch_ops.format_sheets(summary)
+    assert any("REFUSED LINKS_PLAN_STALE" in line for line in lines)
+    assert any("the book step applied" in line and "etch sheets apply --links" in line for line in lines)
+
+
+def test_sheets_apply_links_without_a_digest_keeps_behaviour_and_says_links_not_checked(tmp_path, monkeypatch):
+    bridge, _, summary = _links_run(tmp_path, monkeypatch, apply=True)
+    assert [call[0] for call in bridge.calls].count("schematic.component_links.apply") == 2
+    assert summary["links_checked"] is False and summary["expected_links_digest"] is None
+    assert any("links not checked" in line and "--expected-links-digest" in line for line in etch_ops.format_sheets(summary))
+
+
+def test_sheets_refuses_a_links_digest_without_links(tmp_path):
+    with pytest.raises(etch_ops.etch_daily.InputError, match="expected_links_digest"):
+        etch_ops.sheets(RecordingBridge({}), HashStage({}), str(tmp_path / "b.json"), project="C:\\w\\p\\B.PrjPcb",
+                        target="TOP.SchDoc", library="x", library_hashes="h", template=None, apply=True,
+                        log=lambda line: None, expected_links_digest="sha256:x")
+
+
 def _eco_fixture(tmp_path, monkeypatch):
     from etch_for_altium import etch_daily
     project_dir = tmp_path / "board"

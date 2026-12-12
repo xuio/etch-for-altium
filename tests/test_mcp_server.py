@@ -372,9 +372,9 @@ def test_sheets_and_project_pull_adapters(env, monkeypatch, tmp_path):
     seen = {}
 
     def fake_sheets(bridge, stager, book, *, project, target, library, library_hashes, template, apply, log,
-                    links=None, footprint_libraries=None, expected_plan_hash=None):
+                    links=None, footprint_libraries=None, expected_plan_hash=None, expected_links_digest=None):
         seen["sheets"] = dict(book=book, project=project, target=target, apply=apply, stager_bridge=stager.bridge,
-                              expected_plan_hash=expected_plan_hash)
+                              expected_plan_hash=expected_plan_hash, expected_links_digest=expected_links_digest)
         return {"pages": {"DIGITAL": {"update": 1}}, "empty": False, "applied": False,
                 "blockers": [{"code": "PLAN_STALE", "message": "Native SchDoc changed after managed apply: DIGITAL."}]}
 
@@ -394,6 +394,11 @@ def test_sheets_and_project_pull_adapters(env, monkeypatch, tmp_path):
     call(server, "etch_sheets", {"book": "C:\\w\\b.json", "project": "C:\\w\\p\\Book.PrjPcb", "library": "C:\\l.SchLib",
                                  "library_hashes": "C:\\h.json", "mode": "apply", "expected_plan_hash": "sha256:r"})
     assert seen["sheets"]["expected_plan_hash"] == "sha256:r"
+    # SHEETPLAN3B: the reviewed links digest reaches etch_ops.sheets (apply with links only)
+    call(server, "etch_sheets", {"book": "C:\\w\\b.json", "project": "C:\\w\\p\\Book.PrjPcb", "library": "C:\\l.SchLib",
+                                 "library_hashes": "C:\\h.json", "mode": "apply", "links": "C:\\w\\b.links.json",
+                                 "expected_links_digest": "sha256:l"})
+    assert seen["sheets"]["expected_links_digest"] == "sha256:l"
     value = call(server, "etch_project_pull", {"project": str(tmp_path / "Book.PrjPcb"), "overwrite_local": True})["value"]
     assert value["exit_code"] == 0 and value["downloaded"] == ["A.SchDoc"] and seen["pull"]["overwrite_local"] is True
     assert not legacy.mock_calls

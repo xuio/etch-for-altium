@@ -114,7 +114,10 @@ DAILY_TOOLS = [
          "footprint_library": {"description": "PcbLibs the links name (matched by file stem; default <name>.PcbLib "
                                               "beside library)"},
          "expected_plan_hash": {"description": "apply: plan_hash of the reviewed plan; a book, library or sheet changed "
-                                               "since then refuses PLAN_STALE (without it apply applies the fresh plan)"}},
+                                               "since then refuses PLAN_STALE (without it apply applies the fresh plan)"},
+         "expected_links_digest": {"description": "apply with links: links_digest of the reviewed plan; links, book "
+                                                  "pages or PcbLibs changed since then refuse LINKS_PLAN_STALE before "
+                                                  "any link write (the book step stays applied)"}},
          ["project"])},
     {"name": "etch_project_pull", "description": (
         "Like `etch project pull`: download changed and newly generated project documents from the host slot into the "
@@ -1183,14 +1186,17 @@ def _daily_sheets(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
             raise etch_daily.InputError("ARGUMENT_REQUIRED", f"{mode} needs {key}")
     if arguments.get("expected_plan_hash") and mode != "apply":
         raise etch_daily.InputError("ARGUMENT_NOT_ALLOWED", "expected_plan_hash is for mode=apply only")
+    if arguments.get("expected_links_digest") and (mode != "apply" or not arguments.get("links")):
+        raise etch_daily.InputError("ARGUMENT_NOT_ALLOWED", "expected_links_digest is for mode=apply with links only")
     arguments = {**arguments, "apply": mode == "apply"}
     summary = etch_ops.sheets(bridge, _stager(bridge, log), arguments["book"], project=arguments["project"],
                               target=arguments.get("target") or "Top.SchDoc", library=arguments["library"],
                               library_hashes=arguments["library_hashes"], template=arguments.get("template"),
                               apply=bool(arguments.get("apply")), log=log, links=arguments.get("links"),
                               footprint_libraries=_strings(arguments.get("footprint_library")),
-                              expected_plan_hash=arguments.get("expected_plan_hash"))
-    return {**summary, "exit_code": 3 if summary["blockers"] else 0}
+                              expected_plan_hash=arguments.get("expected_plan_hash"),
+                              expected_links_digest=arguments.get("expected_links_digest"))
+    return {**summary, "exit_code": 3 if summary["blockers"] or (summary.get("links") or {}).get("refused") else 0}
 
 
 def _daily_project_pull(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:

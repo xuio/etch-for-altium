@@ -1993,6 +1993,23 @@ def _links_by_page(book_path: str, links_path: str, footprint_libraries: list[st
                         for name in names if name in by_designator]) for key, doc, names in pages]
 
 
+def links_digest(stager: etch_daily.Stager, pages: list[tuple[str, str, list[dict]]]) -> str:
+    """CLI-side digest of the link operations as plan computes them: sha256 over the sorted
+    (page, designator, footprint-library sha256) rows. Book pages change during the book step, so no server
+    hash can be reviewed for the links; this one binds the links file, the book's page mapping and the PcbLibs."""
+    library_sha: dict[str, str] = {}
+    rows = []
+    for key, _doc, operations in pages:
+        for operation in operations:
+            path = str(operation["footprint_library_path"])
+            if path not in library_sha:
+                found = (stager.remote_sha256(path) if etch_daily.is_native_path(path)
+                         else etch_daily.sha256_file(Path(path).expanduser()))
+                library_sha[path] = str(found or "").lower()
+            rows.append([key, str(operation["designator"]), library_sha[path]])
+    return "sha256:" + hashlib.sha256(json.dumps(sorted(rows), separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def _apply_links(bridge: ManagedBridge, stager: etch_daily.Stager, pages: list[tuple[str, str, list[dict]]], *,
                  directory: str, target_path: str, native_project: str) -> dict:
     """schematic.component_links plan + apply per page (hash-bound), then accept the linked pages as the book baseline."""
@@ -2021,7 +2038,8 @@ def _apply_links(bridge: ManagedBridge, stager: etch_daily.Stager, pages: list[t
 def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, project: str, target: str,
            library: str, library_hashes: str, template: str | None, apply: bool, log: Callable[[str], None],
            allow_warnings: list[str] | None = None, links: str | None = None,
-           footprint_libraries: list[str] | None = None, expected_plan_hash: str | None = None) -> dict:
+           footprint_libraries: list[str] | None = None, expected_plan_hash: str | None = None,
+           expected_links_digest: str | None = None) -> dict:
     """Plan (and with ``apply`` apply) an sch-layout sheet book into a project, then pull changes back.
 
     An apply always re-plans. With ``expected_plan_hash`` (the hash a reviewed ``etch sheets plan`` printed) the
@@ -2032,12 +2050,16 @@ def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, proje
     With ``links`` (``<board>.links.json`` from ``etch design compile``) an apply also writes each placed
     component's footprint library link (schematic.component_links, per page, hash-bound) in the same run,
     also when the book itself has no changes; the PcbLib is ``--footprint-library`` or ``<pcblib>.PcbLib``
-    beside ``library``.
+    beside ``library``. A plan with ``links`` prints ``links_digest`` (see :func:`links_digest`); an apply with
+    ``expected_links_digest`` recomputes it after the book step and before the first link write: a mismatch
+    refuses LINKS_PLAN_STALE with no link writes (the book step stays applied).
 
     The server binds every page to its last applied native state: a sheet edited by hand
     since then comes back as a PLAN_STALE blocker, and nothing is applied (owner rule:
     hand edits are protected).
     """
+    if expected_links_digest and not links:
+        raise etch_daily.InputError("ARGUMENT_NOT_ALLOWED", "expected_links_digest needs links (sheets apply --links)")
     link_pages = _links_by_page(book, links, footprint_libraries, library) if links else None
     native_project, directory, local_dir = _native_project(stager, project)
     native_book = _stage_input(stager, book)
@@ -2087,7 +2109,20 @@ def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, proje
         summary["netlist_match"] = (applied.get("post_harness_netlist") or {}).get("match")
         summary["compile_violations"] = (applied.get("post_harness_compile") or {}).get("violation_count")
     if link_pages is not None:
+        summary["links_digest"] = links_digest(stager, link_pages)
+        reviewed_links = expected_links_digest.strip().lower() if expected_links_digest else None
+        summary["expected_links_digest"] = reviewed_links
         if apply and not summary["blockers"]:
+            # Recompute after the book step, before the first link write (links file, book pages, PcbLibs).
+            link_pages = _links_by_page(book, links, footprint_libraries, library)
+            summary["links_digest"] = links_digest(stager, link_pages)
+        if apply and not summary["blockers"] and reviewed_links and reviewed_links != summary["links_digest"]:
+            summary["links"] = {"pages": {}, "accepted": [], "refused": {
+                "code": "LINKS_PLAN_STALE", "expected": reviewed_links, "actual": summary["links_digest"],
+                "message": "links changed since the reviewed plan: no link written"
+                           + ("; the book step applied" if summary["applied"] else "")}}
+        elif apply and not summary["blockers"]:
+            summary["links_checked"] = bool(reviewed_links)
             link_pages = [(key, doc, [{**op, "footprint_library_path": _stage_input(stager, op["footprint_library_path"])}
                                       for op in ops]) for key, doc, ops in link_pages]
             summary["links"] = _apply_links(bridge, stager, link_pages, directory=directory, target_path=target_path,
@@ -2132,9 +2167,23 @@ def format_sheets(summary: dict) -> list[str]:
     if summary["blockers"]:
         lines.append("  a sheet changed by hand since the last apply: keep the edit (update the generator inputs) "
                      "or restore the sheet, then re-run")
-    if summary.get("links"):
+    refused = (summary.get("links") or {}).get("refused")
+    if refused:
+        lines.append(f"footprint links: REFUSED {refused['code']}: reviewed links digest {refused['expected']}, "
+                     f"now {refused['actual']}; no link written")
+        lines.append(("  the book step applied; " if summary.get("applied") else "  ") +
+                     "rerun `etch sheets plan --links`, review, then `etch sheets apply --links` again")
+    elif summary.get("links"):
         lines.append("footprint links: " + ", ".join(f"{page} {row['linked']} {row['status']}"
                                                      for page, row in summary["links"]["pages"].items()))
+    if summary.get("links_digest") and not refused:
+        if "links_checked" not in summary:                     # plan: the digest to review
+            lines.append(f"  links digest {summary['links_digest']}")
+        elif summary["links_checked"]:
+            lines.append(f"  reviewed links digest {summary['expected_links_digest']} checked")
+        else:
+            lines.append(f"  links digest {summary['links_digest']}; note: links not checked "
+                         "(pass --expected-links-digest from `etch sheets plan --links`)")
     if summary.get("applied"):
         lines.append(f"applied: netlist match {summary.get('netlist_match')}, compile violations {summary.get('compile_violations')}")
         lines.append(f"  applied plan hash {summary.get('plan_hash')}")
