@@ -780,7 +780,7 @@ def test_routing_context_lists_area_pads_with_shape_columns():
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
     src = (root / "PcbRoutingPathActions.cs").read_text()
-    assert '"hole_shape", "corner_radius_mm", "layers"]' in src
+    assert '"hole_shape", "corner_radius_mm", "layers",' in src and '"corner_radius_iu", "layers_iu"]' in src  # PADNM1B
     assert "Overlaps(Box(p.Native), absArea, 0)" in src and "PcbCopperActions.Pad(board, p.Native, stack)" in src
     assert "internal static JsonObject Pad(" in (root / "PcbCopperActions.cs").read_text()
 

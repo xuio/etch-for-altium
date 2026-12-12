@@ -68,7 +68,8 @@ def _scene(copper: list[Any], context: list[Any]) -> dict[str, Any]:
     prims = [p for net, members in sorted(by_net.items()) for k, m in enumerate(members)
              if (p := _prim(net, k, m, layers)) is not None]
     prims += _pads(ctx)
-    return {"layers": layers, "prims": prims, "nets": sorted({p["net"] for p in prims if p["net"]})}
+    return {"layers": layers, "prims": prims, "nets": sorted({p["net"] for p in prims if p["net"]}),
+            "pad_resolution_nm": ctx.get("pad_resolution_nm")}
 
 
 def _prim(net: str, k: int, m: dict[str, Any], layers: list[str]) -> dict[str, Any] | None:
@@ -312,6 +313,8 @@ def preview(copper: list[Any], context: list[Any] = (), check_value: Any = None,
              "drc_colour": DRC_COLOUR, "counts": {k: kinds.count(k) for k in ("track", "arc", "via", "pad") if k in kinds},
              "violations": len(violations), "markers": sum(1 for v in violations if v.get("at_mm")), "crops": records,
              "pixel_map": "px = (x_mm - region_mm[0]) / mm_per_px; py = (region_mm[3] - y_mm) / mm_per_px"}
+    if scene.get("pad_resolution_nm") is not None:  # PADNM1B: 2.54 = exact IU context (1.1.0), 100 = mm columns
+        value["pad_resolution_nm"] = scene["pad_resolution_nm"]
     if notes:
         value["notes"] = notes
     return value

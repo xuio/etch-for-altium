@@ -302,6 +302,13 @@ radius) and `layers` (null, or `[layer, size_x, size_y, shape, corner_radius_mm,
 pad differs from the top columns: that layer is judged with its own shape, a removed layer has no copper). A context may carry `"rule_enabled": {"ViasUnderSMD": false}` (class names): rows of a disabled
 class are dropped and the reply lists them under `disabled_classes`; without it every class is checked.
 
+Exact geometry (PADNM1B): `pcb.routing.context` 1.1.0 adds `iu_nm` (2.54, nanometres per native unit) and integer IU
+columns next to the mm ones: pads `x_iu`, `y_iu`, `size_x_iu`, `size_y_iu`, `hole_iu`, `hole_width_iu`, `corner_radius_iu`,
+`layers_iu` (`[size_x_iu, size_y_iu, corner_radius_iu]` parallel to `layers`), obstacles `l_iu`..`t_iu`, pour contours
+`points_iu`. The mm columns keep 4 decimals (100 nm). `etch copper check`, `copper digest` (header `pad_res`) and
+`copper preview` read the IU columns first and report `pad_resolution_nm`: 2.54 for a 1.1.0 context, 100 for an older
+one (a 1 IU gap can then read as 0 nm).
+
 Board rules (DRC-1, owner H183): `--rules FILE.RUL` (a `pcb.rules.export` file) judges with the board's own rules
 instead of defaults. Clearance (`GAP`), HoleToHoleClearance (`GAP`), MinimumSolderMaskSliver (`MINSOLDERMASKWIDTH`),
 ViasUnderSMD (`ALLOWED`), ShortCircuit (`ALLOWED`), Width and UnRoutedNet take the enabled rule of highest priority (lowest number) whose scopes match

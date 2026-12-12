@@ -136,6 +136,27 @@ def _mm(value: Any) -> int:
     return round(float(value) * NM)
 
 
+#: PADNM1B: the pad/obstacle/pour resolution of a context without IU columns (4-decimal mm = 100 nm)
+MM_COLUMN_RESOLUTION_NM = 100.0
+
+
+def _iu_nm(value: dict[str, Any]) -> float | None:
+    """PADNM1B: nanometres per IU of a routing.context 1.1.0 reply (its `iu_nm`), None for an older one."""
+    v = value.get("iu_nm")
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
+def _exact(iu: Any, mm: Any, iu_nm: float | None) -> int:
+    """PADNM1B: a context value in nm from its exact *_iu column when there is one, else from the mm column."""
+    if iu_nm and isinstance(iu, int) and not isinstance(iu, bool):
+        return round(iu * iu_nm)
+    return _mm(mm)
+
+
+def _col(row: dict[str, Any], key: str, iu_nm: float | None, iu_key: str | None = None) -> int:
+    return _exact(row.get(iu_key or f"{key}_iu"), row[key], iu_nm)
+
+
 def _rows(block: Any) -> list[dict[str, Any]]:
     if isinstance(block, dict) and "columns" in block:
         return [dict(zip(block["columns"], row)) for row in block.get("rows", [])]
@@ -180,7 +201,8 @@ def net_classes_of(values: Iterable[Any]) -> dict[str, list[str]]:
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
                            "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}, "stack": [],
-                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_unknown": set(), "vias": []}
+                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_unknown": set(), "vias": [],
+                           "pad_resolution_nm": None}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
@@ -218,13 +240,17 @@ def _context(values: list[Any]) -> dict[str, Any]:
                 out["layers"].append(row["name"])
             if row.get("kind") == "signal" and isinstance(row.get("layer_id"), int):
                 out["layer_ids"][row["name"]] = row["layer_id"]
+        iu_nm = _iu_nm(value)  # PADNM1B: 1.1.0 contexts carry exact IU columns; older ones round to 100 nm
+        if any(value.get(k) for k in ("pads", "obstacles", "pours")):
+            res = iu_nm or MM_COLUMN_RESOLUTION_NM
+            out["pad_resolution_nm"] = max(out["pad_resolution_nm"] or 0, res)
         for row in _rows(value.get("pads")):
-            sx, sy = _mm(row["size_x"]), _mm(row["size_y"]); x, y = _mm(row["x"]), _mm(row["y"])
-            corner = _mm(row["corner_radius_mm"]) if row.get("corner_radius_mm") else 0
+            sx, sy = _col(row, "size_x", iu_nm), _col(row, "size_y", iu_nm); x, y = _col(row, "x", iu_nm), _col(row, "y", iu_nm)
+            corner = _col(row, "corner_radius_mm", iu_nm, "corner_radius_iu") if row.get("corner_radius_mm") else 0
             out["pads"][row["pad"]] = _pad(row["pad"], row.get("net"), row["layer"], x, y, sx, sy, row.get("shape"), corner)
             if "hole_mm" in row and row["layer"] == "Multi-Layer" and row["hole_mm"]:
-                out["pads"][row["pad"]]["drill"] = _pad_hole(row, x, y)
-            _pad_layers(out["pads"], row, x, y)
+                out["pads"][row["pad"]]["drill"] = _pad_hole(row, x, y, iu_nm)
+            _pad_layers(out["pads"], row, x, y, iu_nm)
         sizes = {(ref.split(".")[0], p["size"]): p["shape"] for ref, p in out["pads"].items()}
         obstacles = [row for row in _rows(value.get("obstacles")) if row.get("kind") == "pad"]
         seen: dict[str, int] = {}
@@ -237,14 +263,14 @@ def _context(values: list[Any]) -> dict[str, Any]:
                 seen[ref] = seen.get(ref, 0) + 1; ref = f"{ref}#{seen[ref]}"
             if ref in out["pads"]:
                 continue
-            l, b, r, t = (_mm(row[k]) for k in ("l", "b", "r", "t"))
+            l, b, r, t = (_col(row, k, iu_nm) for k in ("l", "b", "r", "t"))
             out["pads"][ref] = _pad(ref, row.get("net"), row["layer"], (l + r) // 2, (b + t) // 2, r - l, t - b,
                                     _obstacle_shape(row, ref, r - l, t - b, sizes))
             if not _box_is_copper(row, ref, r - l, t - b, sizes):
                 out["pads"][ref]["boxed"] = True  # only a bounding box: no Clearance or ShortCircuit rows from it (note)
         for row in _rows(value.get("obstacles")):  # PLANECLR1: other nets' vias (box only) for plane voids
             if row.get("kind") == "via" and row.get("net"):
-                l, b, r, t = (_mm(row[k]) for k in ("l", "b", "r", "t")); at = ((l + r) // 2, (b + t) // 2)
+                l, b, r, t = (_col(row, k, iu_nm) for k in ("l", "b", "r", "t")); at = ((l + r) // 2, (b + t) // 2)
                 out["vias"].append({"kind": "via", "net": row["net"], "layer": row.get("layer") or "Multi-Layer",
                                     "core": ("seg", at, at), "r": (r - l) / 2, "span": None,
                                     "label": f"{row['net']}:via@{at[0] / NM:.3f},{at[1] / NM:.3f} (context box)"})
@@ -271,14 +297,14 @@ def _context(values: list[Any]) -> dict[str, Any]:
             if row.get("net") and row.get("layer"):
                 out["pour_layers"].setdefault(row["net"], set()).add(row["layer"])
                 # POURJOIN1B: several pours of one net on one layer add their pieces (unknown if any is unknown)
-                key, got = (row["net"], row["layer"]), _pour_shapes(row)
+                key, got = (row["net"], row["layer"]), _pour_shapes(row, iu_nm)
                 old = out["pour_shapes"].get(key, [])
                 out["pour_shapes"][key] = None if got is None or old is None else old + got
         out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
     return out
 
 
-def _pour_shapes(row):
+def _pour_shapes(row, iu_nm=None):
     """POURJOIN1: a pours row's poured region pieces as [(outer rings, hole rings)] in nm, or None when coverage is
     unknown: no `shapes` column (an older context), a contour the host could not read (null), or a pour with pieces
     but no region piece (hatched: track pieces only)."""
@@ -287,7 +313,7 @@ def _pour_shapes(row):
         return None
     out = []
     for piece in shapes:
-        rings = [(bool(c.get("hole")), [(_mm(x), _mm(y)) for x, y in c.get("points") or []]) for c in piece]
+        rings = [(bool(c.get("hole")), _ring(c, iu_nm)) for c in piece]
         out.append(([r for h, r in rings if not h and len(r) >= 3], [r for h, r in rings if h and len(r) >= 3]))
     return out
 
@@ -370,12 +396,20 @@ def _pour_pieces(shapes, a, b, r):
     return out
 
 
-def _pad_hole(row, x, y):
+def _ring(contour, iu_nm=None):
+    """A pour contour's points in nm: `points_iu` (exact, PADNM1B) when it matches `points`, else the mm points."""
+    pts, exact = contour.get("points") or [], contour.get("points_iu")
+    if iu_nm and isinstance(exact, list) and len(exact) == len(pts):
+        return [(_exact(xi, x, iu_nm), _exact(yi, y, iu_nm)) for (x, y), (xi, yi) in zip(pts, exact)]
+    return [(_mm(x), _mm(y)) for x, y in pts]
+
+
+def _pad_hole(row, x, y, iu_nm=None):
     """The drilled hole of a through-hole pad row as a core + radius (nm): a point for a round (or square) hole, a
     segment for a slot (hole_width_mm its length, along pad rotation + hole_rotation_deg)."""
-    d = _mm(row["hole_mm"]); half = 0.0
+    d = _col(row, "hole_mm", iu_nm, "hole_iu"); half = 0.0
     if row.get("hole_shape") == "slot" and row.get("hole_width_mm"):
-        half = max(0, _mm(row["hole_width_mm"]) - d) / 2
+        half = max(0, _col(row, "hole_width_mm", iu_nm, "hole_width_iu") - d) / 2
     ang = math.radians((row.get("rotation") or 0) + (row.get("hole_rotation_deg") or 0))
     dx, dy = round(half * math.cos(ang)), round(half * math.sin(ang))
     return {"core": ("seg", (x - dx, y - dy), (x + dx, y + dy)), "r": d / 2}
@@ -410,13 +444,19 @@ def _box_is_copper(row, ref, sx, sy, sizes):
     return bool(row.get("shape") or sizes.get((comp, (sx, sy))) or sizes.get((comp, (sy, sx))))
 
 
-def _pad_layers(pads, row, x, y):
+def _pad_layers(pads, row, x, y, iu_nm=None):
     """OFFCHK2A: a pad row's `layers` column lists the copper layers whose pad differs from the top columns
     ([layer, size_x, size_y, shape, corner_radius_mm, removed]): the base item leaves those layers out ("except") and each
     differing layer that has copper gets its own item (same label, no drill; joined to the base pad for connectivity)."""
     ref = row["pad"]; base = pads[ref]
-    for entry in row.get("layers") or ():
+    entries = row.get("layers") or []
+    exact = row.get("layers_iu") if isinstance(row.get("layers_iu"), list) and len(row["layers_iu"]) == len(entries) else None
+    for i, entry in enumerate(entries):
         layer, sx, sy, shape, corner, removed = entry
+        if exact is not None:  # PADNM1B: [size_x_iu, size_y_iu, corner_radius_iu] parallel to `layers`
+            sxi, syi, ci = exact[i]
+            sx, sy = _exact(sxi, sx, iu_nm) / NM, _exact(syi, sy, iu_nm) / NM
+            corner = _exact(ci, corner, iu_nm) / NM if corner else corner
         base.setdefault("except", set()).add(layer)
         if removed:
             continue
@@ -808,7 +848,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
         coverage["summary"] += ("; context truncated (" + ", ".join(sorted(ctx["truncated"])) + "): result incomplete, "
                                 "never clean; read every page or narrow the context")
     return {"rules": rules, "tented": tented, "planes": sorted(planes), "plane_sources": plane_sources, "layers": layers, "stats": stats, "rows": rows,
-            "undecided": undecided, "disabled": disabled, "coverage": coverage, "notes": notes}
+            "undecided": undecided, "disabled": disabled, "coverage": coverage, "notes": notes,
+            "pad_resolution_nm": ctx["pad_resolution_nm"]}
 
 
 def _layer_key(layer, layers, ids=None):
@@ -1483,6 +1524,8 @@ def report(result: dict[str, Any], *, top: int = 5, out: str | None = None, sour
              "counts": {k: v for k, v in counts.items() if v}, "checked": result["stats"],
              "rules_mm": {k.removesuffix("_nm"): round(v / NM, 4) for k, v in result["rules"].items() if k.endswith("_nm")},
              "tented": result["tented"], "top": ranked[:top], "truncated": len(ranked) > top}
+    if result.get("pad_resolution_nm") is not None:  # PADNM1B: 2.54 = exact IU context (1.1.0), 100 = 4-decimal mm columns
+        value["pad_resolution_nm"] = result["pad_resolution_nm"]
     if result.get("plane_sources"):  # PLANEAUTO1: each plane net and where it came from (board data or --plane-net)
         value["plane_nets"] = result["plane_sources"]
     if result.get("coverage"):

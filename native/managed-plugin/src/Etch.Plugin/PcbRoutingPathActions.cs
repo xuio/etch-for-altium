@@ -107,12 +107,15 @@ internal static partial class PcbRoutingPathActions
         var result = new JsonObject
         {
             ["schema"] = ContextSchema,
-            ["version"] = "1.0.0",
+            ["version"] = ContextVersion,
             ["path"] = path,
             ["sha256"] = guard.HashBefore,
             ["frame"] = "board",
             ["units"] = "mm",
             ["board_origin_nm"] = new JsonArray(origin[0], origin[1]),
+            // PADNM1B: iu_nm = nanometres per native coordinate unit (2.54); every *_iu column is the exact integer IU value
+            // (board frame = coordinate minus the board origin's), the 4-decimal mm columns stay for older readers.
+            ["iu_nm"] = IuNm,
             ["nets"] = new JsonArray(selected.Select(n => (JsonNode)n).ToArray()),
         };
         if (include.Contains("layers"))
@@ -144,11 +147,17 @@ internal static partial class PcbRoutingPathActions
             var stack = PcbCopperActions.Stack(board);
             var rows = pads.Where(p => (p.Designator is not null && components.Contains(p.Designator)) || (p.Net is not null && selected.Contains(p.Net) && (components.Count == 0 || parameters.TryGetProperty("nets", out _)))
                     || (absArea is not null && Overlaps(Box(p.Native), absArea, 0)))
-                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }.Concat(PadHole(p)).Concat(PadShapes(board, p, stack)).ToArray()).ToArray();
+                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p =>
+                {
+                    var shapes = PadShapes(board, p, stack);  // [corner_radius_mm, layers, corner_radius_iu, layers_iu]
+                    return new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }
+                        .Concat(PadHole(p)).Concat(shapes.Take(2)).Concat(PadIu(p, origin)).Concat(PadHoleIu(p)).Concat(shapes.Skip(2)).ToArray();
+                }).ToArray();
             // size_x/size_y: copper extent along the board axes (rotation applied); rotation: absolute pad rotation (degrees).
             // hole_mm..hole_shape: the drilled hole of a through-hole pad (null on SMD pads), see PadHole.
             // corner_radius_mm, layers: rounded-rectangle corner of the top layer and the layers whose copper differs, see PadShapes.
-            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm", "hole_rotation_deg", "plated", "hole_shape", "corner_radius_mm", "layers"], rows.Take(maxRows), rows.Length);
+            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm", "hole_rotation_deg", "plated", "hole_shape", "corner_radius_mm", "layers",
+                "x_iu", "y_iu", "size_x_iu", "size_y_iu", "hole_iu", "hole_width_iu", "corner_radius_iu", "layers_iu"], rows.Take(maxRows), rows.Length);
             var listed = rows.Select(r => ((string)r[0]!).Split('#')[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var dup = warnings.Where(w => listed.Contains(w.Split(' ')[1])).ToArray();
             if (dup.Length > 0)
@@ -165,14 +174,14 @@ internal static partial class PcbRoutingPathActions
             {
                 var abs = new[] { box[0] + origin[0], box[1] + origin[1], box[2] + origin[0], box[3] + origin[1] };
                 var rows = CopperOf(board, objects, pours).Where(c => (c.Net is null || !routing.Contains(c.Net)) && Overlaps(c.Box, abs, 0))
-                    .Select(c => new object?[] { c.Kind, c.Net, c.Layer, R(c.Box[0] - origin[0]), R(c.Box[1] - origin[1]), R(c.Box[2] - origin[0]), R(c.Box[3] - origin[1]), c.Kind == "pad" ? c.Label : null })
+                    .Select(c => new object?[] { c.Kind, c.Net, c.Layer, R(c.Box[0] - origin[0]), R(c.Box[1] - origin[1]), R(c.Box[2] - origin[0]), R(c.Box[3] - origin[1]), c.Kind == "pad" ? c.Label : null }.Concat(BoxIu(c.Box, origin)).ToArray())
                     .Concat(KeepoutsOf(board, objects).Where(k => Overlaps(k.Keepout.Box, abs, 0)).Select(k =>
                     {
                         var (kind, layer) = RoutingGeometry.KeepoutRow(k.Keepout.Kind, k.AllLayers ? RoutingGeometry.KeepoutScope.AllLayers : RoutingGeometry.KeepoutScope.OwnLayer, k.Keepout.Layer);
                         var b = k.Keepout.Box;
-                        return new object?[] { kind, null, layer, R(b[0] - origin[0]), R(b[1] - origin[1]), R(b[2] - origin[0]), R(b[3] - origin[1]), null };
+                        return new object?[] { kind, null, layer, R(b[0] - origin[0]), R(b[1] - origin[1]), R(b[2] - origin[0]), R(b[3] - origin[1]), null }.Concat(BoxIu(b, origin)).ToArray();
                     })).ToArray();
-                result["obstacles"] = Table(["kind", "net", "layer", "l", "b", "r", "t", "ref"], rows.Take(maxRows), rows.Length);
+                result["obstacles"] = Table(["kind", "net", "layer", "l", "b", "r", "t", "ref", "l_iu", "b_iu", "r_iu", "t_iu"], rows.Take(maxRows), rows.Length);
                 result["obstacle_area_mm"] = new JsonArray(R(box[0]), R(box[1]), R(box[2]), R(box[3]));
             }
         }
@@ -368,14 +377,15 @@ internal static partial class PcbRoutingPathActions
     /// <summary>The shape columns of a pad row (OFFCHK2A), read per copper layer by PcbCopperActions.Pad (ShapeOnLayer,
     /// X/YSizeOnLayer, IsPadRemoved, CRPercentageOnLayer): corner_radius_mm = the rounded-rectangle corner radius of the
     /// pad's top copper layer (null when not a rounded rectangle); layers = null when every copper layer matches the row's
-    /// top columns, else [[layer, size_x, size_y, shape, corner_radius_mm, removed], ...] for each layer that differs
+    /// top columns, else [[layer, size_x, size_y, shape, corner_radius_mm, removed], ...] for each layer that differs (then
+    /// corner_radius_iu, layers_iu: the same in exact IU, PADNM1B)
     /// (sizes along the board axes like size_x/size_y; removed = no copper on that layer). Pad offsets from the hole are
     /// not reported. A failed native read gives [null, null] (the row's top columns stay the only shape).</summary>
     static object?[] PadShapes(PCB.IPCB_Board board, PadRow p, PcbCopperActions.StackLayer[] stack)
     {
         JsonArray copper;
         try { copper = PcbCopperActions.Pad(board, p.Native, stack)["copper"] as JsonArray ?? []; }
-        catch (Exception error) when (error is COMException or InvalidCastException) { return [null, null]; }
+        catch (Exception error) when (error is COMException or InvalidCastException) { return [null, null, null, null]; }
         var layers = copper.OfType<JsonObject>().Select(c =>
         {
             var shape = (string?)c["shape"];
@@ -385,11 +395,13 @@ internal static partial class PcbRoutingPathActions
             return (Layer: (string?)c["layer"], Own: (x ?? p.SizeXNm, y ?? p.SizeYNm), X: (long)Math.Round(extent.X), Y: (long)Math.Round(extent.Y), Round: round, Corner: corner, Removed: (bool?)c["removed"] == true);
         }).ToArray();
         if (layers.Length == 0)
-            return [null, null];
+            return [null, null, null, null];
         var top = layers[0].Corner;
         var differ = layers.Where(l => l.Removed || l.Own != (p.SizeXNm, p.SizeYNm) || l.Round != p.Round || l.Corner != top).ToArray();
         var rows = differ.Length == 0 ? null : new JsonArray(differ.Select(l => (JsonNode)new JsonArray(l.Layer, R(l.X), R(l.Y), l.Round ? "round" : "rect", l.Corner is { } c ? R(c) : null, l.Removed)).ToArray());
-        return [top is { } t ? R(t) : null, rows];
+        // PADNM1B: corner_radius_iu, layers_iu = [[size_x_iu, size_y_iu, corner_radius_iu], ...] parallel to `layers`.
+        var rowsIu = differ.Length == 0 ? null : new JsonArray(differ.Select(l => (JsonNode)new JsonArray(Iu(l.X), Iu(l.Y), l.Corner is { } c ? Iu(c) : null)).ToArray());
+        return [top is { } t ? R(t) : null, rows, top is { } ti ? Iu(ti) : null, rowsIu];
     }
 
     /// <summary>hole_shape of a pad: Internal_GetState_HoleType() returns the TExtendedHoleType number (Int32), so its
@@ -588,7 +600,9 @@ internal static partial class PcbRoutingPathActions
             {
                 var points = contour["points_nm"]?.AsArray().OfType<JsonArray>().Where(q => q[0] is not null && q[1] is not null)
                     .Select(q => (JsonNode)new JsonArray(R(q[0]!.GetValue<long>() - origin[0]), R(q[1]!.GetValue<long>() - origin[1]))).ToArray() ?? [];
-                piece.Add(new JsonObject { ["hole"] = contour["is_hole"]?.GetValue<bool>() ?? false, ["points"] = new JsonArray(points) });
+                var pointsIu = contour["points_nm"]?.AsArray().OfType<JsonArray>().Where(q => q[0] is not null && q[1] is not null)
+                    .Select(q => (JsonNode)new JsonArray(IuAt(q[0]!.GetValue<long>(), origin[0]), IuAt(q[1]!.GetValue<long>(), origin[1]))).ToArray() ?? [];
+                piece.Add(new JsonObject { ["hole"] = contour["is_hole"]?.GetValue<bool>() ?? false, ["points"] = new JsonArray(points), ["points_iu"] = new JsonArray(pointsIu) });
             }
             if (unavailable.Count > 0)
                 return null;  // a contour not read: coverage unknown for this pour (the check joins as before, with a note)
@@ -685,6 +699,26 @@ internal static partial class PcbRoutingPathActions
     static bool Overlaps(long[] a, long[] b, long margin) => a[0] - margin <= b[2] && b[0] <= a[2] + margin && a[1] - margin <= b[3] && b[1] <= a[3] + margin;
     static bool Inside(double[] area, long x, long y) => x / Mm >= area[0] && x / Mm <= area[2] && y / Mm >= area[1] && y / Mm <= area[3];
     static long Nm(int coord) => NativeUnits.CoordToNanometers(coord);
+
+    /// <summary>PADNM1B: routing.context 1.1.0 adds exact integer IU columns (*_iu, points_iu) next to the 4-decimal mm ones;
+    /// the mm columns round to 100 nm, too coarse for a 1-IU (2.54 nm) gap.</summary>
+    internal const string ContextVersion = "1.1.0";
+    static double IuNm => NativeUnits.CoordToNanometers(1_000_000) / 1_000_000.0;
+    /// <summary>A length (size, hole, radius) in IU.</summary>
+    static long Iu(long nm) => NativeUnits.NanometersToCoord(nm);
+    /// <summary>A board-frame position in IU: absolute coordinate minus the board origin's coordinate (both exact).</summary>
+    static long IuAt(long absNm, long originNm) => NativeUnits.NanometersToCoord(absNm) - (long)NativeUnits.NanometersToCoord(originNm);
+    static object?[] BoxIu(long[] abs, long[] origin) => [IuAt(abs[0], origin[0]), IuAt(abs[1], origin[1]), IuAt(abs[2], origin[0]), IuAt(abs[3], origin[1])];
+    /// <summary>x_iu, y_iu, size_x_iu, size_y_iu of a pad row (sizes = the board-axis extent, like size_x/size_y).</summary>
+    static object?[] PadIu(PadRow p, long[] origin) => [IuAt(p.XNm + origin[0], origin[0]), IuAt(p.YNm + origin[1], origin[1]), Iu(p.ExtentXNm), Iu(p.ExtentYNm)];
+    /// <summary>hole_iu, hole_width_iu (null where hole_mm / hole_width_mm are null).</summary>
+    static object?[] PadHoleIu(PadRow p)
+    {
+        var hole = PadHole(p);
+        if (hole[0] is null)
+            return [null, null];
+        return [Iu(Nm(p.Native.GetState_HoleSize())), hole[1] is null ? null : Iu(Nm(p.Native.GetState_HoleWidth()))];
+    }
     static double R(long nm) => Math.Round(nm / Mm, 4);
     static double R(double nm) => Math.Round(nm / Mm, 4);
 }
