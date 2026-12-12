@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- Copper check counts the kinds a `pcb.drc` run switched on with `enable_kinds` as run (`main_pass.checked_kinds`, else batch kinds plus `enabled_kinds`) (DRCKINDS2); `ViasUnderSMD` gives one row per pad like native DRC (`vias` lists every via under it) and also flags a via touching the pad (gap 0), marked `touching` and `grid_limited` because native unit rounding decides an exact touch (row kept, blocking as usual); DiffPairsRouting rules are `native_only` ("diff-pair routing not checked offline").
+
 - `design.show` and `workspace.show_document` now open and focus a Harness wiring diagram (`.WirDoc`) through the native show path (`design.show` target `{"kind": "document"}`, no selection); `.LdrDoc` and other unknown kinds are still refused (SHOWWIR1).
 
 - `etch selftest` catalog parity counts test-flag actions (`test.host.*`, `available-test-only`) as test-only, not live-only; the `loaded_build` stamp fills `built_at` (commit time, deterministic) and `loaded_utc` (from `system.worker.status`) instead of null (OBS2).
