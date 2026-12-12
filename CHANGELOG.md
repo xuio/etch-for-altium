@@ -214,6 +214,9 @@ which always share one version number.
 - `view_restored` now reports whether the focus is back on the view that was current at job start (true also when
   the queried document was that view); it is null only when no view was current. Native-failure refusals add
   `view_now` and `modified` to their context.
+- `etch copper check`: an own-net track or arc in an isolated pour island no longer joins the rest of the net when
+  the context names no plane layers (it also joined the net-wide plane node), so the island now shows as
+  `UnRoutedNet` as in Altium (CALIB15 TWO/BR: native 2 / 1 rows, offline was 0 / 0; POURISLAND1).
 - `etch copper check`: a pour joins per copper island and per layer (POURJOIN1B): separate islands of one pour and
   the same net's pours on other layers no longer join each other except through a via/TH pad reaching both, abutting
   region pieces count as one island, and an own-net track/arc lying in a poured island joins it (it was an island).

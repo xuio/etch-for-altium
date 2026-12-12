@@ -360,7 +360,8 @@ are one island (the host lists one pour as several abutting region pieces); obje
 touch on that layer only, so separate islands of one pour, or the net's pours on two layers, join each other only
 through a via or TH pad (or other copper) that reaches both. An own-net track or arc lying in or touching an island
 on its layer joins it too (edge within its half width, or an end inside the island and not in a void); this needs
-the shapes column (no shapes: tracks are not joined). Without shapes (a context
+the shapes column (no shapes: tracks are not joined). A track or arc joins only the islands it touches, never a
+plane layer, so an isolated island with a track and no via to the rest of the net is reported (POURISLAND1). Without shapes (a context
 from before the column, a contour the host could not read, a hatched pour of track pieces) the join is unverified
 and `notes` says `pour coverage unknown`; the voids the pour cuts are only known through its pieces.
 Counting: offline `UnRoutedNet` has one row per ratsnest line, as native: the minimum spanning tree over the net's
