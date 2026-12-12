@@ -1521,6 +1521,16 @@ static int Run(string[] args)
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 Console.WriteLine(new JsonObject{{"equal",DocumentLifecycleCore.Sha256Equal(raw["left"]?.GetValue<string>(),raw["right"]?.GetValue<string>())}}.ToJsonString());return 0;
             }
+            case "lifecycle-pcb-close-plan":
+            {
+                // QFAULT4: defer a PcbDoc close while another PcbDoc is loaded (DocumentLifecycleCore.PlanPcbCloses).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                static string[] PcbPaths(JsonNode? node)=>(node as JsonArray ?? []).Select(value=>value?.GetValue<string>()).OfType<string>().ToArray();
+                var loaded=(raw["loaded"] as JsonArray ?? []).OfType<JsonObject>().Select(value=>(value["path"]?.GetValue<string>() ?? "",value["modified"]?.GetValue<bool>() ?? false)).ToArray();
+                var plan=DocumentLifecycleCore.PlanPcbCloses(PcbPaths(raw["closing"]),PcbPaths(raw["deferred"]),loaded);
+                static JsonArray PcbArr(string[] values)=>new(values.Select(value=>(JsonNode?)value).ToArray());
+                Console.WriteLine(new JsonObject{{"close",PcbArr(plan.Close)},{"defer",PcbArr(plan.Defer)},{"keep_deferred",PcbArr(plan.KeepDeferred)},{"drop_modified",PcbArr(plan.DropModified)},{"drop_gone",PcbArr(plan.DropGone)},{"staying",PcbArr(plan.Staying)}}.ToJsonString());return 0;
+            }
             case "lifecycle-workspace-switch":
             {
                 // P10-WSOPEN3: is a closed/opened document the expected workspace switch of project_group.import/export?
