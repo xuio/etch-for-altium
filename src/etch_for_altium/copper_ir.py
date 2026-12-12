@@ -497,6 +497,104 @@ def _refused(desired: Any) -> dict[str, list[str]]:
     return {k: sorted(set(v)) for k, v in out.items()}
 
 
+def _pad_rows(value: Any, side: str, key: str) -> list[dict[str, str]]:
+    """H255: pad-net rows ``{part, pad, net}`` under ``key`` of a dict: ``moved_pads`` (moved-pads input, a bare
+    list of rows also accepted) or ``pad_nets`` (an optional section of a desired bundle; a bare list there is the
+    copper resources, not pad rows)."""
+    if isinstance(value, dict):
+        value = value.get(key)
+    elif key == "pad_nets":
+        return []
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise CopperInputError("COPPER_INPUT_INVALID", f"--{side}: pad nets must be a list of {{part, pad, net}} rows")
+    rows = []
+    for row in value:
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row.get(k) for k in ("part", "pad")) \
+                or not isinstance(row.get("net"), str):
+            raise CopperInputError("COPPER_INPUT_INVALID", f"--{side}: pad net row {row!r}: needs part, pad and net")
+        rows.append({"part": row["part"], "pad": row["pad"], "net": row["net"]})
+    return rows
+
+
+def _board_wins(moved_pads: Any, desired: Any) -> tuple[dict[str, list[dict[str, str]]], dict[str, list[dict[str, Any]]]]:
+    """H255: (address -> adopted pad rows, address -> disagreeing pad rows). After a place, the pads of a moved part
+    carry the board's nets; a drift on such a net (the place re-cut or re-joined copper there) is the board's own
+    change, so the board wins without --resolve. A desired ``pad_nets`` row that names another net for a moved pad
+    is a real disagreement: both nets keep their conflict. Pads match case-insensitively (MOVEPADS3: the host's
+    derived pad names come lower case from the bundle's endpoint addresses)."""
+    board = _pad_rows(moved_pads, "moved-pads", "moved_pads")
+    want = {(r["part"], r["pad"].casefold()): r["net"]
+            for r in _pad_rows(stored_form(desired, "desired"), "desired", "pad_nets")}
+    adopted: dict[str, list[dict[str, str]]] = {}; disagree: dict[str, list[dict[str, Any]]] = {}
+    for row in board:
+        named = want.get((row["part"], row["pad"].casefold()))
+        if named is not None and named != row["net"]:
+            item = {"part": row["part"], "pad": row["pad"], "board_net": row["net"], "desired_net": named}
+            for net in {row["net"], named} - {""}:
+                disagree.setdefault(address(net), []).append(item)
+        elif row["net"]:
+            adopted.setdefault(address(row["net"]), []).append(row)
+    return adopted, disagree
+
+
+#: MOVEPADS2: the placement fields that make a part "moved" between the prior state and the board pull.
+PLACEMENT_FIELDS = ("at_nm", "rotation_udeg", "side")
+
+
+def _placements(value: Any) -> dict[str, dict[str, Any]] | None:
+    """MOVEPADS2: part -> placement row from the optional ``components`` section of a copper bundle (the pull as
+    written: ``copper.components``; a state file: top-level ``components``). Rows: ``{part, at_nm, rotation_udeg,
+    side, pads: [{pad, net}]}`` (pads needed on the board side only). None when the input carries no section."""
+    value = stored_form(value, "input")
+    if isinstance(value, dict) and isinstance(value.get("copper"), dict) and "components" in value["copper"]:
+        value = value["copper"]
+    rows = value.get("components") if isinstance(value, dict) else None
+    if not isinstance(rows, list):
+        return None
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if isinstance(row, dict) and isinstance(row.get("part"), str) and row["part"]:
+            out[row["part"]] = row
+    return out
+
+
+def derive_moved_pads(actual: Any, last_applied: Any) -> tuple[list[dict[str, str]] | None, dict[str, Any]]:
+    """H255/MOVEPADS2: the moved parts' pad nets, derived from data plan-copper already has: a part present in the
+    prior state's and the pull's ``components`` whose at_nm, rotation_udeg or side differs moved; a part only in the
+    pull was placed (``added_parts``, its pads count like a move's); a part only in the prior state is reported in
+    ``removed_parts``. Its pads (with the board's nets) come from the pull. Returns (rows or None, report). None =
+    not derivable (a side lacks ``components``); the report names the missing input."""
+    board, prior = _placements(actual), _placements(last_applied)
+    missing = [name for name, rows in (("actual.components", board), ("prior_state.components", prior)) if rows is None]
+    if missing:
+        return None, {"source": "none", "missing": missing}
+    moved = sorted(part for part in set(board) & set(prior) if _moved(board[part], prior[part]))
+    added, removed = sorted(set(board) - set(prior)), sorted(set(prior) - set(board))  # MOVEPADS6 (MEDIUM-1)
+    rows = [{"part": part, "pad": str(pad.get("pad")), "net": str(pad.get("net") or "")}
+            for part in moved + added for pad in board[part].get("pads") or [] if isinstance(pad, dict) and pad.get("pad")]
+    return rows, {"source": "derived", "moved_parts": moved, "added_parts": added, "removed_parts": removed}
+
+
+def _placement_value(field: str, value: Any) -> Any:
+    """MOVEPADS6 (LOW-1): comparable form of a placement field: rotation mod 360e6 udeg, at_nm as rounded ints."""
+    try:
+        if field == "rotation_udeg":
+            return round(float(value)) % 360_000_000
+        if field == "at_nm":
+            return tuple(round(float(v)) for v in value)
+    except (TypeError, ValueError):
+        pass
+    return value
+
+
+def _moved(board: dict[str, Any], prior: dict[str, Any]) -> bool:
+    """MOVEPADS6 (LOW-1): a placement field differs; a field missing on either side is unknown, not a move."""
+    return any(_placement_value(k, board[k]) != _placement_value(k, prior[k])
+               for k in PLACEMENT_FIELDS if board.get(k) is not None and prior.get(k) is not None)
+
+
 def accepted_hash(desired: Any) -> str | None:
     """Hash of the desired bundle's ``accepted_drc`` waiver set (order-free), None when it has none. Part of the plan
     inputs, so a waiver added, removed or edited after planning makes the plan stale (BATCHA R3)."""
@@ -507,13 +605,21 @@ def accepted_hash(desired: Any) -> str | None:
 
 
 def plan(desired: Any, actual: Any, last_applied: Any = None,
-         resolutions: dict[str, str] | None = None) -> dict[str, Any]:
+         resolutions: dict[str, str] | None = None, moved_pads: Any = None) -> dict[str, Any]:
     """Three-way copper plan. Output only; no write happens here.
 
     A net absent from desired and from last applied is unmanaged and ignored. Any actual copper that differs
     from last applied (out-of-band edit) or that was never applied is a ``drift`` op with choices adopt
     (desired := actual) or revert (Altium := desired); it is never silent, and the plan is not applicable while
-    a drift op has no resolution."""
+    a drift op has no resolution.
+
+    ``moved_pads`` (H255): the pad nets of the parts a place moved, as the board has them after the place. A drift
+    on one of those nets plans as "board wins" only where desired is unchanged on that net: the board's copper is
+    adopted into the state (state_refresh when desired equals it, else a drift resolved ``adopt`` with
+    ``board_wins``; IR-only, never a board write), reported in ``adopted_pad_nets``. When desired changed too, the
+    drift stays a conflict (--resolve) and names the moved pads in ``board_wins_candidate``. A desired ``pad_nets``
+    row naming another net for such a pad keeps the conflict (reason ``pad_net_disagreement``). An explicit
+    resolution still wins."""
     _refuse_summary_only(actual)
     d, a, last = _index(desired, "desired"), _index(actual, "actual"), _index(last_applied, "prior-state")
     refuse_contained(d, actual=a)
@@ -522,6 +628,12 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
         if value not in RESOLUTIONS:
             raise CopperInputError("RESOLUTION_INVALID", f"{key}: resolution must be adopt or revert")
     ops: list[dict[str, Any]] = []; counts: Counter[str] = Counter()
+    if moved_pads is None:  # MOVEPADS2: derive the moved parts; an explicit moved_pads is the override
+        moved_pads, moved_report = derive_moved_pads(actual, last_applied)
+    else:
+        moved_report = {"source": "explicit"}
+    adopted_pads, disagree_pads = _board_wins(moved_pads, desired)
+    adopted_rows: list[dict[str, str]] = []
     refused = _refused(desired)
     for addr in sorted(set(d) | set(last) | set(a) | set(refused)):
         if addr in refused:  # R2: blocked by name; the actual copper stays, no add/update/remove for this net
@@ -532,15 +644,29 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
         if want is None and was is None:
             counts["unmanaged"] += 1; continue
         if hw == hh:
+            if hl != hh and addr in adopted_pads and addr not in disagree_pads:
+                adopted_rows.extend(adopted_pads[addr])  # H255: desired already carries the board's re-cut
             counts["state_refresh" if hl != hh else "noop"] += 1; continue
         if hh == hl:
             op = "add" if have is None else "remove" if want is None else "update"
             ops.append({"op": op, "address": addr, **_delta(have, want)}); counts[op] += 1; continue
-        reason = ("unmanaged-actual" if was is None else
+        wins = addr in adopted_pads and addr not in disagree_pads
+        reason = ("pad_net_disagreement" if addr in disagree_pads else "unmanaged-actual" if was is None else
                   "conflict" if hw != hl else "out-of-band")
         row: dict[str, Any] = {"op": "drift", "address": addr, "reason": reason, "choices": list(RESOLUTIONS),
                                "actual_vs_last_applied": _delta(was, have), "revert": _delta(have, want)}
+        if addr in disagree_pads:
+            row["pads"] = disagree_pads[addr]
         choice = resolutions.pop(addr, None)
+        if wins and not choice and hw == hl and have is not None:
+            # H255 board wins (MOVEPADS6, ruling main 00:49): desired is unchanged on this moved part's pad net, so the
+            # board's copper is adopted into the state with NO board write (the drift adopt path, IR-only).
+            adopted_rows.extend(adopted_pads[addr])
+            row.update(board_wins=True, pads=adopted_pads[addr], resolution="adopt",
+                       desired_update={"address": addr, "members_hash": hh})
+            ops.append(row); counts["drift"] += 1; counts["board_wins"] += 1; continue
+        if wins and hw != hl:  # both sides changed: still a conflict (--resolve); the moved pads are named
+            row["board_wins_candidate"] = adopted_pads[addr]
         if choice:
             row["resolution"] = choice
             if choice == "adopt":
@@ -562,6 +688,9 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
             # stale, and an empty actual still has a scope (B16: [] skipped the re-pull -> PULL_HASH_MISSING). Outside
             # plan_hash on purpose: a changed list cannot reproduce the hash anyway.
             "actual_scope": sorted(set(a) | {op["address"] for op in ops if op["op"] == "add"})}
+    if adopted_rows:  # H255: each pad net the board won, reported (part, pad, net)
+        body["adopted_pad_nets"] = sorted(adopted_rows, key=lambda r: (r["part"], r["pad"], r["net"]))
+    body["moved_pads"] = moved_report  # MOVEPADS2: explicit, derived (moved_parts) or none (missing inputs)
     body["plan_hash"] = qualified_hash({k: body[k] for k in ("inputs", "ops")})
     return body
 
@@ -585,7 +714,7 @@ def compact_plan(value: dict[str, Any]) -> dict[str, Any]:
 
 
 def plan_files(desired: str, actual: str, prior_state: str | None = None, resolve: Iterable[str] = (),
-               full: bool = False, output: str | None = None) -> dict[str, Any]:
+               full: bool = False, output: str | None = None, moved_pads: str | None = None) -> dict[str, Any]:
     """One route for `altium-ir plan-copper`, `etch plan-copper` and the etch_plan_copper MCP tool: read the bundles,
     plan, optionally write the full plan to ``output``, return the compact plan (``full`` = member lists)."""
     from pathlib import Path
@@ -611,7 +740,7 @@ def plan_files(desired: str, actual: str, prior_state: str | None = None, resolv
     actual_value = load(actual, "actual")
     _refuse_summary_only(actual_value)
     result = plan(load(desired, "desired"), actual_value, load(prior_state, "prior-state") if prior_state else None,
-                  resolutions)
+                  resolutions, load(moved_pads, "moved-pads") if moved_pads else None)
     if output:
         Path(output).expanduser().resolve().write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return result if full else compact_plan(result)
@@ -650,6 +779,9 @@ def pull_reply(value: dict[str, Any], select: list[str] | None, members: bool = 
     rows = value.pop("copper_routes"); missing = value.pop("copper_missing", []); value.pop("copper_scope", None)
     copper = from_route_rows(rows, select, grid_nm)
     copper["missing"] = [address(name) for name in missing]
+    components = value.pop("copper_components", None)
+    if isinstance(components, list):  # MOVEPADS2: placements + pad nets for moved-part derivation in plan-copper
+        copper["components"] = components
     if copper["missing"]:
         copper["missing_hint"] = MISSING_HINT
     value["copper"] = copper if members or full else compact_pull(copper)

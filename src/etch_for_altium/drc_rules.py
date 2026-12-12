@@ -22,13 +22,16 @@ NM_PER_MM = 1_000_000
 CHECKED_KINDS = {"Clearance": "Clearance", "HoleToHoleClearance": "HoleToHoleClearance",
                  "MinimumSolderMaskSliver": "MinimumSolderMaskSliver", "ViasUnderSMD": "ViasUnderSMD",
                  "UnRoutedNet": "UnRoutedNet", "Width": "Width", "ShortCircuit": "ShortCircuit"}
+#: kinds that give the check a per-object value, not rows of their own (OFFCHK1B M2: the board's mask expansion)
+VALUE_KINDS = {"SolderMaskExpansion", "PlaneConnect"}  # PlaneConnect: OFFCHK2B M3 (plane joins by style)
 BINARY_KINDS = {"Clearance", "HoleToHoleClearance", "MinimumSolderMaskSliver", "ShortCircuit"}
-POUR_KINDS = {"UnpouredPolygon", "PolygonConnect", "PlaneConnect", "PlaneClearance"}
+POUR_KINDS = {"UnpouredPolygon", "PolygonConnect", "PlaneClearance"}
 #: kinds a later unit checks offline: native only "class not implemented" until then (Width, ShortCircuit: DRC-1C)
 PLANNED_KINDS: set[str] = set()
 #: Altium TRuleKind numbers (pcb.drc options_census.batch_rule_kinds) of .RUL kinds. 17 (ViasUnderSMD) follows the
 #: enum order between BrokenNets (16) and PolygonConnectStyle (20); not read back from Altium by name.
 REGION_KINDS = ("Width",)  # kinds whose scopes may use InRegion (bare mil), judged per segment box
+POINT_REGION_KINDS = ("PlaneConnect",)  # InRegion (bare mil) judged at the object's point ``at`` (a via/pad centre)
 KIND_NUMBERS = {"Clearance": 0, "ParallelSegment": 1, "Width": 2, "Length": 3, "MatchedLengths": 4,
                 "DaisyChainStubLength": 5, "PlaneConnect": 6, "RoutingTopology": 7, "RoutingPriority": 8,
                 "RoutingLayers": 9, "RoutingCorners": 10, "RoutingVias": 11, "PlaneClearance": 12,
@@ -319,14 +322,16 @@ class RuleSet:
             if not r.enabled:
                 self.disabled.append(r.name); continue
             num = KIND_NUMBERS.get(r.kind)
-            if self.batch_kinds is not None and num is not None and num not in self.batch_kinds:
+            # a value kind (mask expansion) is no DRC test: it applies whatever the batch DRC runs
+            if self.batch_kinds is not None and num is not None and num not in self.batch_kinds \
+                    and r.kind not in VALUE_KINDS:
                 self.batch_off.append(r.name); r.reason = "batch_off"; continue
-            if r.kind not in CHECKED_KINDS:
+            if r.kind not in CHECKED_KINDS and r.kind not in VALUE_KINDS:
                 why = ("polygon pours are native only (repour on apply)" if r.kind in POUR_KINDS
                        else "class not implemented" if r.kind in PLANNED_KINDS
                        else f"rule kind {r.kind} not checked offline")
                 self._native(r, why); continue
-            region = r.kind in REGION_KINDS  # InRegion judged by box containment (pick_width)
+            region = r.kind in REGION_KINDS or r.kind in POINT_REGION_KINDS  # box (pick_width) or point ``at``
             try:
                 r.scope1, r.scope2 = parse_scope(r.scope1_text, region=region), parse_scope(r.scope2_text, region=region)
             except Unsupported as exc:
@@ -384,7 +389,7 @@ class RuleSet:
 
     def coverage(self) -> dict[str, Any]:
         checked = self.checked_classes()
-        n = sum(1 for r in self.rules if r.enabled and r.reason is None)
+        n = sum(1 for r in self.rules if r.enabled and r.reason is None and r.kind in CHECKED_KINDS)
         value = {"source": "rules", "checked_classes": checked, "checked_rules": n, "native_only": self.native_only,
                  "disabled_rules": sorted(self.disabled)}
         value["batch_state"] = "unknown" if self.batch_kinds is None else "known"

@@ -120,13 +120,20 @@ internal static partial class PcbRoutingPathActions
             result["layers"] = Table(["name", "kind", "layer_id"], layers.Select(l => new object?[] { l.Name, l.Plane ? "plane" : "signal", l.V6 }));
         if (include.Contains("connections"))
             result["connections"] = Table(["net", "from", "x1", "y1", "to", "x2", "y2", "length"], connections.Take(maxRows), connections.Count);
+        // OFFCHK2A: the obstacle area is known before the pads block, so every pad in it (any net) is listed with its true
+        // shape; an offline check then needs no obstacle bounding box for it.
+        var obstacleBox = include.Contains("obstacles") ? area is not null ? area.Select(v => (long)Math.Round(v * Mm)).ToArray() : PadBox(pads, selected, components) : null;
         if (include.Contains("pads"))
         {
-            var rows = pads.Where(p => (p.Designator is not null && components.Contains(p.Designator)) || (p.Net is not null && selected.Contains(p.Net) && (components.Count == 0 || parameters.TryGetProperty("nets", out _))))
-                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }.Concat(PadHole(p)).ToArray()).ToArray();
+            var absArea = obstacleBox is null ? null : new[] { obstacleBox[0] + origin[0], obstacleBox[1] + origin[1], obstacleBox[2] + origin[0], obstacleBox[3] + origin[1] };
+            var stack = PcbCopperActions.Stack(board);
+            var rows = pads.Where(p => (p.Designator is not null && components.Contains(p.Designator)) || (p.Net is not null && selected.Contains(p.Net) && (components.Count == 0 || parameters.TryGetProperty("nets", out _)))
+                    || (absArea is not null && Overlaps(Box(p.Native), absArea, 0)))
+                .OrderBy(p => p.Ref, StringComparer.Ordinal).Select(p => new object?[] { p.Ref, p.Net, R(p.XNm), R(p.YNm), p.Layer, R(p.ExtentXNm), R(p.ExtentYNm), p.Rotation, p.Round ? "round" : "rect" }.Concat(PadHole(p)).Concat(PadShapes(board, p, stack)).ToArray()).ToArray();
             // size_x/size_y: copper extent along the board axes (rotation applied); rotation: absolute pad rotation (degrees).
             // hole_mm..hole_shape: the drilled hole of a through-hole pad (null on SMD pads), see PadHole.
-            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm", "hole_rotation_deg", "plated", "hole_shape"], rows.Take(maxRows), rows.Length);
+            // corner_radius_mm, layers: rounded-rectangle corner of the top layer and the layers whose copper differs, see PadShapes.
+            result["pads"] = Table(["pad", "net", "x", "y", "layer", "size_x", "size_y", "rotation", "shape", "hole_mm", "hole_width_mm", "hole_rotation_deg", "plated", "hole_shape", "corner_radius_mm", "layers"], rows.Take(maxRows), rows.Length);
             var listed = rows.Select(r => ((string)r[0]!).Split('#')[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var dup = warnings.Where(w => listed.Contains(w.Split(' ')[1])).ToArray();
             if (dup.Length > 0)
@@ -136,7 +143,7 @@ internal static partial class PcbRoutingPathActions
             result["rules"] = Rules(server, board, nets, selected, layers.Where(l => !l.Plane).ToArray());
         if (include.Contains("obstacles"))
         {
-            var box = area is not null ? area.Select(v => (long)Math.Round(v * Mm)).ToArray() : PadBox(pads, selected, components);
+            var box = obstacleBox;
             if (box is not null)
             {
                 var abs = new[] { box[0] + origin[0], box[1] + origin[1], box[2] + origin[0], box[3] + origin[1] };
@@ -339,6 +346,33 @@ internal static partial class PcbRoutingPathActions
             return [null, null, null, null, null];
         var shape = HoleShape(pad.Internal_GetState_HoleType());
         return [R(holeNm), shape == "slot" ? R(Nm(pad.GetState_HoleWidth())) : null, Math.Round(pad.GetState_HoleRotation(), 3), pad.GetState_Plated(), shape];
+    }
+
+    /// <summary>The shape columns of a pad row (OFFCHK2A), read per copper layer by PcbCopperActions.Pad (ShapeOnLayer,
+    /// X/YSizeOnLayer, IsPadRemoved, CRPercentageOnLayer): corner_radius_mm = the rounded-rectangle corner radius of the
+    /// pad's top copper layer (null when not a rounded rectangle); layers = null when every copper layer matches the row's
+    /// top columns, else [[layer, size_x, size_y, shape, corner_radius_mm, removed], ...] for each layer that differs
+    /// (sizes along the board axes like size_x/size_y; removed = no copper on that layer). Pad offsets from the hole are
+    /// not reported. A failed native read gives [null, null] (the row's top columns stay the only shape).</summary>
+    static object?[] PadShapes(PCB.IPCB_Board board, PadRow p, PcbCopperActions.StackLayer[] stack)
+    {
+        JsonArray copper;
+        try { copper = PcbCopperActions.Pad(board, p.Native, stack)["copper"] as JsonArray ?? []; }
+        catch (Exception error) when (error is COMException or InvalidCastException) { return [null, null]; }
+        var layers = copper.OfType<JsonObject>().Select(c =>
+        {
+            var shape = (string?)c["shape"];
+            long? x = (long?)c["x_nm"], y = (long?)c["y_nm"], corner = (long?)c["corner_radius_nm"];
+            var round = shape is not null ? shape.Contains("Round", StringComparison.OrdinalIgnoreCase) && !shape.Contains("Rect", StringComparison.OrdinalIgnoreCase) : p.Round;
+            var extent = x is { } sx && y is { } sy ? RoutingGeometry.Extent(sx, sy, p.Rotation) : (X: (double)p.ExtentXNm, Y: (double)p.ExtentYNm);
+            return (Layer: (string?)c["layer"], Own: (x ?? p.SizeXNm, y ?? p.SizeYNm), X: (long)Math.Round(extent.X), Y: (long)Math.Round(extent.Y), Round: round, Corner: corner, Removed: (bool?)c["removed"] == true);
+        }).ToArray();
+        if (layers.Length == 0)
+            return [null, null];
+        var top = layers[0].Corner;
+        var differ = layers.Where(l => l.Removed || l.Own != (p.SizeXNm, p.SizeYNm) || l.Round != p.Round || l.Corner != top).ToArray();
+        var rows = differ.Length == 0 ? null : new JsonArray(differ.Select(l => (JsonNode)new JsonArray(l.Layer, R(l.X), R(l.Y), l.Round ? "round" : "rect", l.Corner is { } c ? R(c) : null, l.Removed)).ToArray());
+        return [top is { } t ? R(t) : null, rows];
     }
 
     /// <summary>hole_shape of a pad: Internal_GetState_HoleType() returns the TExtendedHoleType number (Int32), so its
@@ -556,7 +590,7 @@ internal static partial class PcbRoutingPathActions
     {
         var array = new JsonArray();
         foreach (var row in rows)
-            array.Add(new JsonArray(row.Select(v => v is null ? null : JsonValue.Create(v)).Select(v => (JsonNode?)v).ToArray()));
+            array.Add(new JsonArray(row.Select(v => v is null ? null : v is JsonNode node ? node : (JsonNode?)JsonValue.Create(v)).ToArray()));
         var table = new JsonObject { ["columns"] = new JsonArray(columns.Select(c => (JsonNode)c).ToArray()), ["rows"] = array };
         if (total is not null && total.Value > array.Count)
             table["total"] = total.Value;
