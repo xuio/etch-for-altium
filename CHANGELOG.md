@@ -76,6 +76,17 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Changed
+- `plan-copper` (H255): after a place, the board wins on a moved part's pad nets: when desired is unchanged on
+  that net, the drift is adopted into the state (`resolution: adopt`, `board_wins: true`, no board write, reported
+  in `adopted_pad_nets`) instead of a conflict that needed `--resolve`; when desired changed it too, it stays a
+  conflict and names the moved pads in `board_wins_candidate`.
+  The moved parts are derived from the prior state's and the pull's `components` (at_nm, rotation_udeg mod 360
+  degrees or side differs; a missing field is not a move; reported in `moved_pads`, with placed parts in
+  `added_parts` and vanished ones in `removed_parts`); an apply that pulled no placements keeps the prior
+  `components`; `--moved-pads` / MCP `moved_pads` is the explicit override. The scoped
+  pull reply carries `copper_components` (parts with a pad on a pulled net) and `apply-copper` writes them as the
+  state's `components`; a state from an older host has none and the plan names that gap. A desired
+  `pad_nets` row naming another net for a moved pad keeps the conflict (`pad_net_disagreement`).
 - `design.pcb.apply` move (CHURN-3): on a moved part's pad net, board copper away from the moved pads that Altium
   re-segments with a small drift (each changed segment matches one within 0.05 mm: ends, arc centre and radius, via
   centre; total length within 0.05 mm) is expected dependent rework, not UNRELATED_BOARD_CHURN. Receipt and reply list
@@ -91,6 +102,22 @@ which always share one version number.
 - `etch board place` refuses a move outside the board outline (`BOARD_PLACE_OFF_BOARD`) or, without an outline,
   beyond Altium's 100 in workspace (`BOARD_PLACE_OUT_OF_RANGE`), and a read-only PcbDoc (`PCBDOC_READ_ONLY`, also in
   `design.pcb.apply`) before any Altium write; writing a read-only PcbDoc raised an Altium modal that blocked the host.
+- `copper check` plane connections with `--rules`: each via/through-hole pad of a plane net takes its `PlaneConnect`
+  rule (`InRegion` at its centre); `NoConnect` no longer joins the plane, relief values are reported in
+  `coverage.plane_connect` (not judged). `PlaneConnect` is no longer listed as a native-only pour kind.
+- `copper check` truncated context: a context reply cut by paging (or a block with `total` above its rows) is listed in
+  `coverage.truncated` and the report is never clean (`ok` false, exit 1).
+- `copper check` mask coverage: `coverage.mask_expansion` labels each kind `flag`, `context` or `assumed default`,
+  counts `objects_flag` apart and states `per_object_mode: not read` (a pad/via's own mask mode is judged by the rule).
+- `copper check` pad shapes (OFFCHK2A): `pcb.routing.context` with `obstacles` lists every pad overlapping the obstacle
+  area in its pads block (any net), with `corner_radius_mm` (rounded rectangle) and `layers` (copper layers whose pad
+  differs from top, incl. removed pads); the check judges rounded corners and each differing layer by its own shape,
+  and box-only pads give no MinimumSolderMaskSliver rows (`coverage.boxed` counts them).
+- `copper check` mask slivers with `--rules` (OFFCHK1B): each pad/via takes its mask expansion and via tenting from
+  the board's `SolderMaskExpansion` rule (highest-priority match) instead of the assumed 0.1016 mm, so a board with
+  `EXPANSION=0` no longer gets false MinimumSolderMaskSliver rows; `coverage.mask_expansion` names the source.
+- `copper check` (OFFCHK1): through-hole pads known only as obstacle bounding boxes (box incl. relief ring) give no
+  ShortCircuit rows (as for Clearance; the note names them), and a truncated context adds a note.
 - `etch board apply` keeps Altium's default-named rules (catch-all `PlaneConnect`, `PolygonConnect`, ...) when the file
   declares other rules of their kind; a new top-level `remove_rules` list names a default rule to remove explicitly.
   A `remove_rules` name that is no longer on the board is a reported no-op (a second apply of the same file changes

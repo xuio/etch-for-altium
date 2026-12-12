@@ -527,10 +527,11 @@ TOOLS = [
                              "html": {"type": "boolean"}, "max_move": {"type": "string"},
                              **{k: {"type": "array", "items": {"type": "string"}} for k in ("focus_net", "layer", "diff")}}, ["out"])},
     {"name": "etch_plan_copper", "description": "Three-way copper plan (preview, output only; no Altium): desired vs actual "
-     "copper bundles vs last applied. Drift ops need resolve ADDRESS=adopt|revert; compact counts unless full.",
+     "copper bundles vs last applied. Drift ops need resolve ADDRESS=adopt|revert; moved_pads = board wins "
+     "on moved parts' pad nets; compact counts unless full.",
      "inputSchema": _schema({"desired": {"type": "string"}, "actual": {"type": "string"}, "prior_state": {"type": "string"},
                              "resolve": {"type": "array", "items": {"type": "string"}}, "full": {"type": "boolean"},
-                             "output": {"type": "string"}}, ["desired", "actual"])},
+                             "output": {"type": "string"}, "moved_pads": {"type": "string"}}, ["desired", "actual"])},
     {"name": "etch_apply_copper", "description": "Apply an applicable copper plan (etch_plan_copper output file) to a candidate "
      "PcbDoc: plan_hash + fresh scoped re-pull must match (PLAN_STALE), native write, normalized readback = desired else "
      "byte-exact rollback; writes the last-applied state and a receipt. adopt resolutions change only the IR. partial: land "
@@ -875,7 +876,8 @@ def _etch_plan_copper(arguments: dict[str, Any]) -> dict[str, Any]:
     """Twin of `etch plan-copper` / `altium-ir plan-copper` (same function, same reply)."""
     from .copper_ir import plan_files
     return plan_files(arguments["desired"], arguments["actual"], arguments.get("prior_state"),
-                      arguments.get("resolve") or (), bool(arguments.get("full")), arguments.get("output"))
+                      arguments.get("resolve") or (), bool(arguments.get("full")), arguments.get("output"),
+                      arguments.get("moved_pads"))
 
 
 def _require_index(tool: str, arguments: dict[str, Any]) -> None:

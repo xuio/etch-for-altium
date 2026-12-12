@@ -144,7 +144,7 @@ internal static class PcbCopperActions
         return [.. result];
     }
 
-    private static JsonObject Pad(PCB.IPCB_Board board, PCB.IPCB_Pad pad, StackLayer[] stack)
+    internal static JsonObject Pad(PCB.IPCB_Board board, PCB.IPCB_Pad pad, StackLayer[] stack)
     {
         var unavailable = new JsonArray();
         var layerName = ReadRef(() => RoomActions.LayerName(board, pad), "layer", unavailable);
