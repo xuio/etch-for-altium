@@ -137,11 +137,72 @@ def test_board_plan_enabled_true_equals_the_pulled_default():
     assert "classes" not in etch_board.plan(_board(), _board(True))
 
 
-def test_board_plan_disable_and_reenable_a_class():
+def test_board_plan_reenables_a_session_disabled_class():
     from etch_for_altium import etch_board
-    assert etch_board.plan(_board(), _board(False))["classes"][0]["enabled"] is False
     assert etch_board.plan(_board(False), _board())["classes"][0]["enabled"] is True  # file without enabled = enabled
-    assert "classes" not in etch_board.plan(_board(False), _board(False))
+    assert etch_board.plan(_board(False), _board(True))["classes"][0]["enabled"] is True
+
+
+# --- NETCLASSPLAN1: offline `etch board plan` refuses enabled:false like the plugin plan -------------------------------
+
+def _plugin_message() -> str:
+    import re
+    net = _validation_net_case()
+    found = re.search(r'"NET_CLASS_ENABLED_NOT_PERSISTED",\s*"([^"]+)"', net)
+    assert found, "plugin refusal message not found"
+    return found.group(1)
+
+
+def _refused(current, desired):
+    import pytest
+    from etch_for_altium import etch_board
+    from etch_for_altium.library_form import FormError
+    with pytest.raises(FormError) as caught:
+        etch_board.plan(current, desired)
+    return caught.value
+
+
+def test_board_plan_refuses_enabled_false_with_the_plugin_code_and_text():
+    for current in (_board(), _board(True), _board(False)):  # disable, and a pulled session-disabled class kept false
+        error = _refused(current, _board(False))
+        assert error.code == "NET_CLASS_ENABLED_NOT_PERSISTED"
+        assert str(error) == _plugin_message()
+        assert error.details == {"name": "PWR", "enabled": False}
+
+
+def test_board_plan_refuses_enabled_false_for_a_new_class_in_short_form():
+    desired = _board()
+    desired["classes"].append({"kind": "net", "name": "NEW", "members": ["VCC"], "enabled": False})
+    error = _refused(_board(), desired)
+    assert error.code == "NET_CLASS_ENABLED_NOT_PERSISTED" and error.details["name"] == "NEW"
+
+
+def test_board_plan_refusal_comes_before_any_section_is_planned():
+    desired = _board(False)
+    desired["rules"] = [{"name": "Clearance", "kind": "Clearance", "properties": {"gap": "0.2mm"}}]
+    _refused(_board(), desired)  # a rules change in the same file does not get planned first
+
+
+def test_board_plan_enabled_true_and_omitted_still_plan():
+    from etch_for_altium import etch_board
+    desired = _board(True)
+    desired["classes"][0]["members"] = ["GND", "VCC", "VDD"]
+    assert etch_board.plan(_board(), desired)["classes"][0]["enabled"] is True
+    desired = _board()
+    desired["classes"][0]["members"] = ["GND", "VCC", "VDD"]
+    assert "enabled" not in etch_board.plan(_board(), desired)["classes"][0]
+
+
+def test_board_plan_refusal_code_reaches_the_cli():
+    from etch_for_altium import etch_cli
+    assert etch_cli._error_code(_refused(_board(), _board(False))) == "NET_CLASS_ENABLED_NOT_PERSISTED"
+
+
+def test_component_class_enabled_is_not_refused_by_the_net_rule():
+    from etch_for_altium import etch_board
+    desired = _board()
+    desired["classes"].append({"kind": "component", "name": "CC", "members": ["U1"]})
+    assert etch_board.plan(_board(), desired)["classes"][0]["name"] == "CC"
 
 
 # --- NETCLASSEN1C: enabled:false sticks; readback mismatch carries the value read -------------------------------------
@@ -181,3 +242,41 @@ def test_readback_mismatch_carries_class_states_before_the_save():
     assert "classMemory = ClassMemoryStates(board, operations);" in source
     assert source.index("classMemory = ClassMemoryStates(board, operations);") < source.index('document.DoSafeFileSave("")')
     assert "class_states_before_save = classMemory" in source
+
+
+# --- NETCLASSEN3: enabled:false is session-only in Altium -> refused at plan time --------------------------------------
+
+def _validation_net_case() -> str:
+    source = _connectivity()
+    validate = _section(source, "private static void ValidateOperations(", "private static void ValidateTargets(")
+    return _section(validate, 'case "upsert-net-class":', 'case "upsert-component-class":')
+
+
+def test_plan_refuses_enabled_false_before_the_document_is_read():
+    # ValidateOperations runs in Plan before the PcbDoc opens, so a new class and an existing class are refused alike.
+    net = _validation_net_case()
+    assert '"NET_CLASS_ENABLED_NOT_PERSISTED"' in net
+    assert 'enabledValue.ValueKind == JsonValueKind.False' in net
+    assert "session" in net and "rule scope" in net
+    plan = _section(_connectivity(), "internal static object Plan(", "IClientHelper.GetDocumentByPath(")
+    assert "ValidateOperations(values, linksOnly);" in plan
+
+
+def test_plan_refusal_does_not_touch_targets_or_enabled_true():
+    source = _connectivity()
+    targets = _section(source, "private static void ValidateTargets(", "private static void ValidatePostconditions(")
+    assert "NET_CLASS_ENABLED_NOT_PERSISTED" not in targets
+    net = _validation_net_case()
+    assert '"members", "unique_id", "enabled");' in net and 'JsonFields.Bool(operation, "enabled", true);' in net
+    assert net.count("NET_CLASS_ENABLED_NOT_PERSISTED") == 1  # only the false value; true and omitted pass as before
+
+
+def test_apply_readback_rollback_stays_as_backstop():
+    source = _connectivity()
+    assert 'kind == "upsert-net-class" && op.TryGetProperty("enabled", out var wantEnabled)' in source
+    assert "CONNECTIVITY_READBACK_MISMATCH" in source
+
+
+def test_docs_say_class_enabled_is_session_only():
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "CLI-REFERENCE.md").read_text(encoding="utf-8")
+    assert "NET_CLASS_ENABLED_NOT_PERSISTED" in doc and "session" in doc
