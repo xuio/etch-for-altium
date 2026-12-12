@@ -43,6 +43,36 @@ To write copper IR as short Python anchored to pads, use the route DSL: [ROUTE-D
 5. Fix the IR members the rows name (or accept the rows, below) and go back to 1. The next plan contains only the
    members you changed; an apply of an empty plan writes nothing.
 
+
+### State file: `--prior-state` and `--state` (same file)
+
+Plan and apply are separate commands, so etch cannot check this for you: pass the SAME last-applied state file to
+`plan-copper --prior-state` and to `apply-copper --state`. Apply writes that file after a verified write; the next
+plan reads it as "what etch last applied". A plan against a different (older, empty or another board's) file sees
+the wrong baseline.
+
+An empty or missing prior state means "nothing was ever applied", so every member already on the board in a net you
+manage is a `drift` op and the plan is not applicable until each one has a resolution. That is expected on the first
+plan of a board that already has copper: decide per net with `--resolve` (`adopt` keeps the board copper as your
+desired, `revert` writes your desired over it), apply once, and from then on plan with the state that apply wrote.
+Drift on a later plan, with the right state file, means a hand edit or another tool changed the copper.
+
+Examples (one each):
+
+```
+etch plan-copper --desired D.json --actual A.json --prior-state L.json --output P.json \
+  --resolve 'pcb.copper.net["GND"]=adopt'           # keep the board's GND copper, take it over as desired
+etch apply-copper <board> --plan P.json --plan-hash <hash> --desired D.json --state L.json
+                                                    # --plan-hash: the "plan_hash" field of P.json, unchanged
+etch apply-copper <board> --plan P.json --plan-hash <plan_hash> --desired D.json --state L.json
+                                                    # --desired: the same D.json the plan was made from
+```
+
+`--plan-hash` must equal the plan's own `plan_hash` (and the plan must hash to it), else `PLAN_HASH_MISMATCH`; a
+plan with unresolved drift is `PLAN_NOT_APPLICABLE`; a board that changed since the pull is `PLAN_STALE`. Keep the state's backups: `etch clean --backups`
+never deletes a backup that a checkpoint index names when you pass the state with `--protect L.json`
+(MANAGED-API.md, "Backups: retention and cleanup").
+
 ## DRC modes
 
 `--drc-mode` / `drc_mode`:
@@ -330,7 +360,8 @@ are one island (the host lists one pour as several abutting region pieces); obje
 touch on that layer only, so separate islands of one pour, or the net's pours on two layers, join each other only
 through a via or TH pad (or other copper) that reaches both. An own-net track or arc lying in or touching an island
 on its layer joins it too (edge within its half width, or an end inside the island and not in a void); this needs
-the shapes column (no shapes: tracks are not joined). Without shapes (a context
+the shapes column (no shapes: tracks are not joined). A track or arc joins only the islands it touches, never a
+plane layer, so an isolated island with a track and no via to the rest of the net is reported (POURISLAND1). Without shapes (a context
 from before the column, a contour the host could not read, a hatched pour of track pieces) the join is unverified
 and `notes` says `pour coverage unknown`; the voids the pour cuts are only known through its pieces.
 Counting: offline `UnRoutedNet` has one row per ratsnest line, as native: the minimum spanning tree over the net's

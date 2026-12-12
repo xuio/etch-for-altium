@@ -246,6 +246,7 @@ internal static class ManagedActions
         "project.documents.add" => OutJobActions.AddDocuments(client, parameters),
         "work.inventory" => WorkActions.Inventory(client, parameters),
         "work.remove" => WorkActions.Remove(client, parameters),
+        "work.backups.run" => WorkActions.Backups(parameters),
         "design.outjob.pull" => OutJobMirrorActions.Pull(client, parameters),
         "design.outjob.plan" => OutJobStateActions.Plan(parameters),
         "design.outjob.apply" => OutJobStateActions.Apply(client, parameters),

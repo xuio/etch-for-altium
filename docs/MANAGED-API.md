@@ -6833,3 +6833,83 @@ reopens it with `Import_FromFile(out_path, true)` (it becomes the current worksp
 path and members with the state before. `if_hash` is the sha256 of the current workspace file; a mismatch is 409
 `PROJECT_GROUP_HASH_STALE`. An existing `out_path` is refused (409 `PROJECT_GROUP_OUT_EXISTS`) unless it is the
 current workspace and `if_hash` is given. Readback differences are 422 `PROJECT_GROUP_READBACK_MISMATCH`.
+
+## Backups: retention and cleanup (`work.backups.run`, `etch clean --backups`)
+
+Every native write first copies the documents it changes into `.etch-backups` beside them (mostly
+`<file>.<yyyyMMddHHmmssfff>.bak`; constraint migration and annotation swap write a folder). Etch never deletes a
+backup on its own after a successful write: it is the undo source for `etch restore-copper --receipt`, receipt
+restores and `etch rollback-copper` (checkpoints). Only a verified rollback removes the backup it just restored from
+(`RollbackBackupCleanup.AfterRollback`, reply `backup_cleanup`). Per write path (from
+`git grep -l 'EtchSidecars.Backups\|AfterRollback' -- '*.cs'`, 45 rows):
+
+| Write path (source) | After a successful write | After a failed write |
+| --- | --- | --- |
+| `ActiveBomActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `AnnotateTransaction.cs` | kept (undo source) | kept |
+| `AnnotationSwapActions.cs` | kept (undo source) | kept |
+| `BomActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `ConnectivityActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `HarnessWiringActions.cs` | kept (undo source) | kept |
+| `LibraryModelActions.cs` | kept (undo source) | kept |
+| `LibraryModelPreview.cs` | kept (undo source) | kept |
+| `LibraryMutationActions.cs` | kept (undo source) | kept |
+| `LibrarySchemaActions.cs` | kept (undo source) | kept |
+| `LibraryStateActions.cs` | kept (undo source) | kept |
+| `LibraryTransferActions.cs` | kept (undo source) | kept |
+| `LibraryUpdateActions.cs` | kept (undo source) | kept |
+| `LogicalConnectivityActions.cs` | kept (undo source) | kept |
+| `McadActions.cs` | kept (undo source) | kept |
+| `MultiBoardAssemblyActions.cs` | kept (undo source) | kept |
+| `OutJobActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `PcbActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `PcbAdvancedActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `PcbBoardConstraintMigration.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `PcbConstraintRuleWrite.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `PcbConstructionActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `PcbCopperApplyActions.cs` | kept (undo source) | kept |
+| `PcbDrillActions.cs` | kept (undo source) | kept |
+| `PcbEcoActions.cs` | kept (undo source) | kept |
+| `PcbExchangeActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `PcbGridActions.cs` | kept (undo source) | kept |
+| `PcbRuleActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `PcbRuleSystem.cs` | kept (undo source) | kept |
+| `PcbStackupActions.cs` | kept (undo source) | kept |
+| `PcbTopologyActions.cs` | kept (undo source) | kept |
+| `Program.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `ProjectParameterActions.cs` | kept (undo source) | kept |
+| `ReusableBlockActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `RoomActions.cs` | kept (undo source) | kept |
+| `SchematicActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `SchematicComponentLinkActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `SchematicCoordRoundActions.cs` | kept (undo source) | kept |
+| `SchematicDocumentActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `SchematicPinSwapGroupActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `SchematicUnionActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `SchLibMutationActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `SnippetActions.cs` | kept (undo source) | removed after a verified rollback (`AfterRollback`) |
+| `SwapOptimizerActions.cs` | kept (undo source) | kept |
+| `VariantActions.cs` | kept (undo source) | kept |
+
+Cleanup is explicit only:
+
+```
+etch clean --backups <path> [--keep N] [--protect FILE ...]        # list
+etch clean --backups <path> [--keep N] [--protect FILE ...] --yes  # delete
+```
+
+(host action `work.backups.run` with `path`, `keep` (default 1, minimum 1), `delete` (default false), `protect`;
+restricted mode: user step `clean`). It keeps the newest `keep` `<file>.<17-digit>.bak` per document and lists or
+deletes the older ones; folders, other names and links are listed under `other` and never touched. A backup that a
+receipt, checkpoint index or journal still names is never deleted, whatever its age: the host reads every `*.json`
+in the folder's `.etch-backups`, `.etch-change-sets`, `.etch-library-transactions` and `.etch-staging`, and
+`--protect` adds receipts and copper states kept elsewhere (a state also brings its `<state>.checkpoints/index.json`).
+Those backups are listed under `kept_referenced` (per document and in total). A sidecar JSON that cannot be read
+refuses a delete with `BACKUPS_REFERENCE_SCAN_FAILED`. Other refusals: `BACKUPS_KEEP_INVALID`,
+`BACKUPS_TARGET_INSIDE_BACKUPS`, `BACKUPS_TARGET_MISSING`, `BACKUPS_ROOT_LINK`, `BACKUPS_OUTSIDE_ROOT`,
+`RELEASE_ROOT_PROTECTED`.
+
+Warning: a deleted backup cannot come back. A receipt or checkpoint that is not beside the design and not passed with
+`--protect` (for example a receipt in an `--out-dir` of yours) does not protect its backup; after the cleanup that
+`restore-copper` / `rollback-copper` fails with the backup missing (`COPPER_CHECKPOINT_BYTES_MISSING` for a
+checkpoint). Run without `--yes` first and read the list.

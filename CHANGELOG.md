@@ -14,6 +14,16 @@ which always share one version number.
 - `pcb.drc` takes `enable_kinds` (rule kind names): adds them to the batch DRC rule set for the main pass only,
   typed and read back, then restores and re-reads the board's own set; nothing is saved. `main_pass` reports
   `board_batch_rule_kinds`, `enabled_kinds` and `batch_rule_kinds_after` (DRCKINDS1).
+- `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
+  cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
+  with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or
+  copper state (checkpoint index) still names (`kept_referenced`); refusals `BACKUPS_*`. Docs: MANAGED-API.md
+  retention table; COPPER-WORKFLOW.md same state file for `--prior-state` and `--state`, empty prior = drift.
+- `etch copper check` refuses plane joins cut by another net's `PlaneClearance` void: with `--rules`, a plane-net
+  via or through-hole pad that no `PlaneConnect` rule covers and whose copper is closer than `PlaneClearance`
+  (default 0.2 mm) to an other-net drilled object crossing the plane is not joined there. The reply lists them
+  under `coverage.plane_connect.refused` with the gap, clearance and rule; `PlaneClearance` is now read from the
+  rules file (no longer native-only).
 - `pcb.routing.context` carries the board's user net classes with their members (`net_classes`, default include;
   native class objects, All Nets superclass skipped), so `etch copper check` resolves `InNetClass` scopes from the
   context alone; `--net-classes` stays as a per-class override (CLSNATIVE1).
@@ -207,6 +217,9 @@ which always share one version number.
 - `view_restored` now reports whether the focus is back on the view that was current at job start (true also when
   the queried document was that view); it is null only when no view was current. Native-failure refusals add
   `view_now` and `modified` to their context.
+- `etch copper check`: an own-net track or arc in an isolated pour island no longer joins the rest of the net when
+  the context names no plane layers (it also joined the net-wide plane node), so the island now shows as
+  `UnRoutedNet` as in Altium (CALIB15 TWO/BR: native 2 / 1 rows, offline was 0 / 0; POURISLAND1).
 - `etch copper check`: a pour joins per copper island and per layer (POURJOIN1B): separate islands of one pour and
   the same net's pours on other layers no longer join each other except through a via/TH pad reaching both, abutting
   region pieces count as one island, and an own-net track/arc lying in a poured island joins it (it was an island).

@@ -1421,6 +1421,14 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     clean_p.add_argument("--older-than", type=float, default=14.0, metavar="DAYS", help="Slots untouched for this many days (default 14)")
     clean_p.add_argument("--yes", action="store_true", help="Remove the listed slots")
     clean_p.add_argument("--force", action="store_true", help="Also remove slots with unpulled or unknown host-side content")
+    clean_p.add_argument("--backups", metavar="HOST_PATH",
+                         help="Instead: list older .etch-backups copies beside this host design file or folder "
+                              "(work.backups.run); --yes deletes them. Never automatic")
+    clean_p.add_argument("--keep", type=int, default=1, metavar="N",
+                         help="With --backups: newest backups kept per document (default 1, minimum 1)")
+    clean_p.add_argument("--protect", action="append", default=[], metavar="FILE",
+                         help="With --backups: a receipt JSON or copper state whose backups (and checkpoint index) "
+                              "must stay; repeatable. Sidecar receipts/journals beside the design are always honoured")
     clean_p.add_argument("--json", action="store_true")
     doctor_p = sub.add_parser("doctor", help="Check config, network, TLS, auth/signing, Altium readiness and host hygiene")
     doctor_p.add_argument("--json", action="store_true")
@@ -3124,6 +3132,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     _print(summary)
                 etch_daily.emit_lines(etch_ops.format_sync(summary))
                 return 0 if summary["passed"] else 3
+            if args.command == "clean" and args.backups:
+                summary = etch_ops.clean_backups(bridge, args.backups, keep=args.keep, yes=args.yes,
+                                                  protect=args.protect)
+                if args.json or not sys.stdout.isatty():
+                    _print(summary)
+                etch_daily.emit_lines(etch_ops.format_clean_backups(summary))
+                return 0 if not summary.get("failed") else 3
             if args.command == "clean":
                 summary = etch_ops.clean(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()),
                                          older_than_days=args.older_than, yes=args.yes, force=args.force)
