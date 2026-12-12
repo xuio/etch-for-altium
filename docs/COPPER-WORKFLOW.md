@@ -268,7 +268,7 @@ without it the read is refused with `SELECTION_REQUIRED`.
 | `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver` (via/via, via/pad and pad/pad, as the native rule); tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | via vs pad of another net; pad/pad and same-net rows are `non_blocking` |
 | `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected (with plane layers in the context stack: only objects whose span covers a plane layer). A context net with pads but no copper gets one row per context `connections` row (the native ratsnest), else one per pad island beyond the first | yes |
 | `DanglingVia` | via touching no copper of its net; a `--plane-net` via counts as connected when its span covers a context plane layer; etch-only (`etch_only: true`): no native twin (a via whose own-net tracks pass it without ending inside is a `NetAntennae` row instead); `coverage.dangling_via` says so | no: always advisory (`non_blocking`), whatever the rules |
-| `NetAntennae` | with `--rules`: a via under an enabled NetAntennae rule with no own-net track/arc END inside it (radius + `NETANTENNAETOLERANCE`): side contact, tangent, gap or a track passing through (ANTVIA1, VIAROWS1 live); a pad or another via does not end it (CALIB12 PA/PC live); an own-net pour or plane under the via does (no row; `coverage.net_antennae.pour_plane_silent`, pour vs plane listed as `unresolved`); a tolerance > 0 is counted under `tolerance_unproven`; track antennae stay native only | yes |
+| `NetAntennae` | with `--rules`: a via under an enabled NetAntennae rule with no own-net track/arc END inside it (radius + `NETANTENNAETOLERANCE`): side contact, tangent, gap or a track passing through (ANTVIA1, VIAROWS1 live); a pad or another via does not end it (CALIB12 PA/PC live); an own-net pour or plane under the via does, a plane only when its layer is inside the via's span (a blind via that stops above the plane is flagged; CALIB13 PL1 live) (no row; `coverage.net_antennae.pour_plane_silent`, pour vs plane listed as `unresolved`); a tolerance > 0 is counted under `tolerance_unproven`; track antennae stay native only | yes |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
 
 Rows are one per (class, rule, object pair). An arc is measured as chords of at most 100 nm sagitta under one label
@@ -339,7 +339,9 @@ table) and the `pours` table (poured polygon copper per net and layer; the net i
 plane net joins only drilled objects whose span covers one of its plane layers, or that sit on a layer of its pours
 where a poured piece covers them: the `pours` row's `shapes` column (the poured REGION pieces, rings in board mm,
 `hole` flag) must contain the via/pad centre (outside a hole) or come within its radius. A via that spans the pour
-layer but sits outside every piece (or in a void) is not joined and shows up as an island. Without shapes (a context
+layer but sits outside every piece (or in a void) is not joined and shows up as an island. An SMD pad of the net
+joins the same way through a pour on its own layer (CALIB13 P2D, native connected); a pour on another layer
+only does not join it. Without shapes (a context
 from before the column, a contour the host could not read, a hatched pour of track pieces) the join is unverified
 and `notes` says `pour coverage unknown`; the voids the pour cuts are only known through its pieces.
 Counting: offline `UnRoutedNet` has one row per ratsnest line, as native: the minimum spanning tree over the net's

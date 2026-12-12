@@ -1000,6 +1000,39 @@ def test_pour_hole_and_unpoured_pour_do_not_join(tmp_path):
     assert copper_check.check_files([cp], [xp], top=50)["counts"].get("UnRoutedNet") == 1
 
 
+def _smd_pour_case(tmp_path, at=(12, 12), pour_layers=(TOP, BOT), name="smd"):
+    """CALIB13 P2D: SMD pad U1.2 (Top) with its own track, GND vias in the poured pieces, no plane layer."""
+    x, y = at
+    cp, xp = write(tmp_path, {"GND": [via(5, 5), via(9, 9), tr((x, y), (x + 2, y))]},
+                   [pad("U1.2", "GND", x, y)], name=name)
+    _ctx_extra(xp, pours={"columns": ["net", "layer", "pieces", "shapes"],
+                          "rows": [["GND", L, 1, [[_sq(0, 0, 20, 20)]]] for L in pour_layers]})
+    return copper_check.check_files([cp], [xp], top=50)
+
+
+def test_smd_pad_in_its_own_layer_pour_joins(tmp_path):
+    """CALFIX1 (CALIB13 P2D, native connected): offline flagged UnRoutedNet U1.2 -> GND track because a pour joined
+    only drilled objects. An own-net poured piece on the SMD pad's layer covering it joins it; a pad outside every
+    piece or a pour on another layer only does not."""
+    assert "UnRoutedNet" not in _smd_pour_case(tmp_path)["counts"]
+    assert _smd_pour_case(tmp_path, at=(30, 30), name="out")["counts"].get("UnRoutedNet") == 1
+    v = _smd_pour_case(tmp_path, pour_layers=(BOT,), name="bot")
+    row = next(r for r in v["top"] if r["class"] == "UnRoutedNet")
+    assert v["counts"]["UnRoutedNet"] == 1 and "U1.2" in row["island"]
+
+
+def test_blind_via_ends_an_antenna_only_on_a_plane_in_its_span(tmp_path):
+    """CALFIX1 (CALIB13 PL1 live: blind Top->GND1 on the GND1 plane = silent): a blind via that does not span the
+    plane layer (Top->Mid) is not ended by it: NetAntennae row."""
+    nets = {"GND": [via(5, 5, stop_layer="GND1"), via(9, 9, stop_layer="Mid")]}
+    cp, xp = write(tmp_path, nets, [], mask={"sliver": 0.2})
+    _plane_stack(xp)
+    v = copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path), plane_net=["GND"])
+    ant = [r for r in v["top"] if r["class"] == "NetAntennae"]
+    cov = v["coverage"]["net_antennae"]
+    assert [r["objects"] for r in ant] == [["GND:via@9.000,9.000"]] and cov["pour_plane_vias"] == ["GND:via@5.000,5.000"]
+
+
 def test_pour_without_shapes_joins_with_a_note(tmp_path):
     """POURJOIN1: an older context (no shapes column) or a hatched pour (pieces, no region shapes): coverage unknown,
     joined as before and said in a note."""

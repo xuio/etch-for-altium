@@ -668,7 +668,14 @@ install folder): `stamp` (`commit`, `dirty`, `kind`, `built_at`, `source`, `work
 worker not ready, no build stamp, commit unknown), plus `worker_generation` and `generation_rule`. The
 generation counts worker loads per Altium process: 1 at startup, +1 per hot reload (a candidate that
 fails validation included); an Altium restart (instance restart, host install) starts again at 1, so a
-lower number than before means Altium restarted. Error envelopes carry `error.http_status`
+lower number than before means Altium restarted. `built_at` is the committer time (UTC) of the built
+commit, stamped by `etch dev reload` / `build-plugin.ps1` (never the wall clock, so the same source builds
+the same bytes); null for a build without a commit. `loaded_utc` is when the host loaded this worker; the
+health worker block does not carry it, so it is read from `system.worker.status` (the value the
+`etch dev reload` reply shows) and stays null with `stamp.loaded_utc_reason` when that read fails or names
+another worker. `etch selftest` step `catalog parity` counts actions that exist only under the host's
+test flag (maturity `available-test-only`, `test.host.*`) as test-only ("+N test-only"), not as
+live-only; any other action on one side only fails the step. Error envelopes carry `error.http_status`
 ([ERROR-CODES.md](ERROR-CODES.md)).
 
 With `etch`, use `etch doctor` / `etch status` for health and readiness,

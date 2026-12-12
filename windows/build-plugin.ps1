@@ -113,20 +113,24 @@ if (-not $BuildLog) { $BuildLog = Join-Path (Split-Path -Parent $project) 'obj\b
 $buildLogFolder = Split-Path -Parent $BuildLog
 if ($buildLogFolder -and -not (Test-Path -LiteralPath $buildLogFolder)) { New-Item -ItemType Directory -Path $buildLogFolder | Out-Null }
 if (-not $BuildKind) { $BuildKind = if ($env:GITHUB_ACTIONS -eq 'true') { 'ci' } else { 'unknown' } }
-$buildCommit = 'unknown'; $buildDirty = 'unknown'
+$buildCommit = 'unknown'; $buildDirty = 'unknown'; $buildTime = 'unknown'
 $identityFile = Join-Path $SourceRoot 'etch-build-identity.json'
 if (Test-Path -LiteralPath $identityFile) {
     $identity = Get-Content -LiteralPath $identityFile -Raw | ConvertFrom-Json
     if ("$($identity.commit)" -match '^[0-9a-f]{40}$') { $buildCommit = "$($identity.commit)" }
     if ($identity.dirty -is [bool]) { $buildDirty = "$($identity.dirty)".ToLowerInvariant() }
+    # OBS2: built_at = committer time of the commit (UTC), deterministic (DET-BUILD1); never the wall clock.
+    if ("$($identity.built_at)" -match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$') { $buildTime = "$($identity.built_at)" }
 } elseif ((Test-Path -LiteralPath (Join-Path $SourceRoot '.git')) -and (Get-Command git.exe -ErrorAction SilentlyContinue)) {
     $head = (& git.exe -C $SourceRoot rev-parse HEAD 2>$null | Select-Object -First 1)
     if ("$head" -match '^[0-9a-f]{40}$') {
         $buildCommit = "$head"
         $buildDirty = if (@(& git.exe -C $SourceRoot status --porcelain 2>$null).Count -gt 0) { 'true' } else { 'false' }
+        $epoch = (& git.exe -C $SourceRoot log -1 --format=%ct HEAD 2>$null | Select-Object -First 1)
+        if ("$epoch" -match '^\d+$') { $buildTime = [DateTimeOffset]::FromUnixTimeSeconds([long]"$epoch").UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ') }
     }
 }
-$identityArgs = @("-p:EtchBuildCommit=$buildCommit", "-p:EtchBuildDirty=$buildDirty", "-p:EtchBuildKind=$BuildKind")
+$identityArgs = @("-p:EtchBuildCommit=$buildCommit", "-p:EtchBuildDirty=$buildDirty", "-p:EtchBuildKind=$BuildKind", "-p:EtchBuildTimeUtc=$buildTime")
 & $Dotnet build $project -c Release --no-incremental --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:AltiumSystem=$AltiumSystem -p:RestoreIgnoreFailedSources=true "-p:EtchReleaseBuild=$(if($Release){'true'}else{'false'})" @draftsmanArgs @identityArgs | Tee-Object -FilePath $BuildLog
 $buildExit = $LASTEXITCODE
 if ($sdkPinDir) { Pop-Location; Remove-Item -LiteralPath $sdkPinDir -Recurse -Force -ErrorAction SilentlyContinue }

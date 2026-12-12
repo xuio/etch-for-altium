@@ -401,21 +401,28 @@ def _target_health() -> dict | None:
 
 
 def _build_identity() -> dict | None:
-    """Commit and dirty flag of the tool tree for the host build stamp (etch-build-identity.json; worker.build).
+    """Commit, dirty flag and build time of the tool tree for the host build stamp (etch-build-identity.json;
+    worker.build).
 
     Read here, on the developer machine, at pack time; the host build and the worker never call git. None when
     TOOL_ROOT is not a git checkout or git is missing (the build then reports commit null / kind as passed).
+    OBS2: ``built_at`` is the committer time of that commit in UTC (``YYYY-MM-DDTHH:MM:SSZ``), not the wall
+    clock: the same source still builds the same bytes (DET-BUILD1). Null when git cannot tell.
     """
     try:
         head = subprocess.run(["git", "-C", str(TOOL_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
                               timeout=20, check=True).stdout.strip()
         status = subprocess.run(["git", "-C", str(TOOL_ROOT), "status", "--porcelain"],
                                 capture_output=True, text=True, timeout=60, check=True).stdout
+        epoch = subprocess.run(["git", "-C", str(TOOL_ROOT), "log", "-1", "--format=%ct", "HEAD"],
+                               capture_output=True, text=True, timeout=20, check=True).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         return None
-    return {"commit": head, "dirty": bool(status.strip())}
+    built_at = (datetime.fromtimestamp(int(epoch), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                if epoch.isdigit() else None)
+    return {"commit": head, "dirty": bool(status.strip()), "built_at": built_at}
 
 
 def _dev_archive(archive: Path) -> None:
@@ -518,11 +525,27 @@ def loaded_build(health: dict | None, error: str | None = None) -> dict:
 
 
 def loaded_build_of(bridge: ManagedBridge) -> dict:
-    """loaded_build() of a live health read; an unreachable host is a reason, never an exception."""
+    """loaded_build() of a live health read; an unreachable host is a reason, never an exception.
+
+    OBS2: the /v1/health worker block (host brief status) has no ``loaded_utc``; when the stamp lacks it, it is
+    read from ``system.worker.status`` (the same value the ``etch dev reload`` reply carries). A failing read
+    leaves it null and names the cause in ``stamp.loaded_utc_reason``."""
     try:
-        return loaded_build(bridge.health())
+        value = loaded_build(bridge.health())
     except Exception as exc:  # noqa: BLE001 - reported as the reason
         return loaded_build(None, f"{type(exc).__name__}: {exc}")
+    stamp = value.get("stamp")
+    if isinstance(stamp, dict) and not stamp.get("loaded_utc"):
+        try:
+            status = bridge.call("system.worker.status", {})
+            loaded = status.get("loaded_utc") if isinstance(status, dict) else None
+            if loaded and (status.get("sha256") in (None, stamp.get("sha256"))):
+                stamp["loaded_utc"] = loaded
+            else:
+                stamp["loaded_utc_reason"] = "system.worker.status has no loaded_utc for this worker"
+        except Exception as exc:  # noqa: BLE001 - reported, the stamp itself stays
+            stamp["loaded_utc_reason"] = f"system.worker.status: {type(exc).__name__}: {exc}"
+    return value
 
 
 def loaded_build_line(value: dict) -> str:
@@ -533,6 +556,26 @@ def loaded_build_line(value: dict) -> str:
         return (f"loaded build: {stamp.get('commit')}{dirty} ({stamp.get('kind')}, {stamp.get('source')}), "
                 f"worker generation {generation}")
     return f"loaded build: unknown ({value.get('reason')}), worker generation {generation}"
+
+
+#: OBS2: live maturity of actions the host registers only under its test flag (test.host.*; never in generated/).
+TEST_ONLY_MATURITY = "available-test-only"
+
+
+def catalog_parity(live_rows: list, generated_rows: list) -> str:
+    """Selftest step "catalog parity": the live action list (GET /v1/capabilities) equals generated/actions.json.
+
+    OBS2: a live action with maturity ``available-test-only`` or a ``test.host.`` name exists only on a host with
+    the test flag set; it is counted as test-only, never as live-only. Any other action on one side only fails."""
+    live = {str(row["action"]) for row in live_rows if isinstance(row, dict) and row.get("action")}
+    test_only = {str(row["action"]) for row in live_rows if isinstance(row, dict) and row.get("action")
+                 and (row.get("maturity") == TEST_ONLY_MATURITY or str(row["action"]).startswith("test.host."))}
+    generated = {str(row["action"]) for row in generated_rows}
+    live_only, generated_only = sorted(live - generated - test_only), sorted(generated - live)
+    if live_only or generated_only:
+        raise RuntimeError(f"live-only {live_only[:5]}, generated-only {generated_only[:5]}")
+    extra = f" (+{len(test_only - generated)} test-only)" if test_only - generated else ""
+    return f"{len(live & generated)} actions match generated/actions.json{extra}"
 
 
 def selftest(bridge: ManagedBridge, settings: etch_daily.EtchSettings,
@@ -574,11 +617,8 @@ def selftest(bridge: ManagedBridge, settings: etch_daily.EtchSettings,
         return str(health.get("status"))
 
     def catalog() -> str:
-        live = {entry["action"] for entry in bridge.capabilities().get("actions", []) if isinstance(entry, dict)}
-        generated = {entry["action"] for entry in etch_resources.read_json("generated/actions.json")["actions"]}
-        if live != generated:
-            raise RuntimeError(f"live-only {sorted(live - generated)[:5]}, generated-only {sorted(generated - live)[:5]}")
-        return f"{len(live)} actions match generated/actions.json"
+        generated = etch_resources.read_json("generated/actions.json")["actions"]
+        return catalog_parity(bridge.capabilities().get("actions", []), generated)
 
     step("ready", ready)
     step("dialog policy", dialogs)
