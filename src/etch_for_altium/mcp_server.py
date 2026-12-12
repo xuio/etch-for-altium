@@ -174,6 +174,19 @@ DAILY_TOOLS = [
                              "pcb": {}, "out": {}, "step": {"type": "boolean"},
                              "exchange": {}, "only": {}, "dry_run": {}},
                             ["mode", "project"])},
+    {"name": "etch_state", "description": (
+        "Like `etch state restore [--status|--discard]`: the pre-apply project state a failed board place kept when its "
+        "PcbDoc rolled back but the state restore failed (state.pre-apply.json + state.restore-journal.json beside "
+        "the state file). mode=status reads only: journal present, snapshot path + recorded and actual sha256, the "
+        "journal's PcbDoc sha256 against the current one, and what a restore would do (would=restore|refuse|nothing, "
+        "refusal code). mode=restore writes the snapshot back only when both hashes still match, then removes both "
+        "files. mode=discard lists both files (path + sha256) and removes them only with yes=true; the state file is "
+        "never touched. Refusals: STATE_RESTORE_NO_JOURNAL, _SNAPSHOT_MISSING, _SNAPSHOT_MISMATCH, _PCBDOC_CHANGED."
+        + _LOCAL_PATHS),
+     "inputSchema": _schema({"mode": {"enum": ["restore", "status", "discard"]},
+                             "project": {"description": "Local or host .PrjPcb (the one `etch board place` ran on)"},
+                             "pcb": {}, "snapshot": {}, "yes": {}},
+                            ["mode", "project"])},
     {"name": "etch_export", "description": (
         "Like `etch export`: the design as structured JSON (org.etch.design-export): components with comment, footprint, "
         "parameters, fitted and PCB placement/height; nets as designator.pin lists; grouped BOM; board outline, stackup, "
@@ -1263,6 +1276,17 @@ def _daily_mcad(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, A
     return {**summary, "exit_code": 0}
 
 
+def _daily_state(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
+    """STATERESTORE2: MCP twin of `etch state restore [--status|--discard [--yes]]`."""
+    project = arguments["project"]
+    etch_ops.require_resolvable(project)
+    snapshot = Path(arguments["snapshot"]).expanduser() if arguments.get("snapshot") else None
+    summary = etch_board_place.run_restore(bridge, _stager(bridge, log), project, pcb=arguments.get("pcb"),
+                                           snapshot=snapshot, mode=arguments.get("mode") or "restore",
+                                           yes=bool(arguments.get("yes")))
+    return {**summary, "exit_code": 0}
+
+
 def _snapshot_handle(arguments: dict[str, Any]) -> str | None:
     return str(arguments.get("snapshot") or "").strip() or etch_snapshot.handle_from(None)
 
@@ -1685,6 +1709,7 @@ DAILY_ROUTES: dict[str, tuple[Callable[[dict[str, Any]], bool], Callable[[Any, d
     "etch_eco": (lambda arguments: True, _daily_eco),
     "etch_board": (lambda arguments: True, _daily_board),
     "etch_mcad": (lambda arguments: True, _daily_mcad),
+    "etch_state": (lambda arguments: True, _daily_state),
     "etch_export": (lambda arguments: True, _daily_export),
     "etch_islands": (lambda arguments: True, _daily_islands),
     "etch_ask": (lambda arguments: True, _daily_ask),
