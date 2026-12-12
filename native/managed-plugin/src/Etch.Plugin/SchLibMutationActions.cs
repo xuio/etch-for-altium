@@ -143,6 +143,8 @@ internal static class SchLibMutationActions
         }
         catch (Exception applyError)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             try
             {
                 var failedDocument = IClientHelper.GetDocumentByPath(client, request.Path);
@@ -153,12 +155,15 @@ internal static class SchLibMutationActions
                 var restored = HashFile(request.Path);
                 if (!restored.Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                reloaded &= priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "SchLib apply failed and rollback could not be verified.", new { backup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
             throw new ApiException(422, "SCHLIB_APPLY_ROLLED_BACK", "SchLib apply failed; the original file was restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 backup,
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,

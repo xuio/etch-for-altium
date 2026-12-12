@@ -894,6 +894,8 @@ internal static class LibraryStateActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             profStage.Dispose();
             profStage = default;
             using var profRollback = Prof.Span("library.apply.rollback");
@@ -917,8 +919,9 @@ internal static class LibraryStateActions
                     File.Delete(staging);
                 if (!HashFile(path).Equals(initial.NativeSha256, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                reloaded &= priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
                 journal["status"] = "rolled-back";
                 journal["completed_utc"] = DateTimeOffset.UtcNow;
                 journal["error"] = error.Message;
@@ -938,6 +941,8 @@ internal static class LibraryStateActions
                     ? "Autonomous library apply failed; published native state was restored."
                     : $"Autonomous library apply failed with {rootCode}: {error.Message} Published native state was restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 journal_path = journalPath,
                 error = error.Message,
                 code = (error as ApiException)?.Code,

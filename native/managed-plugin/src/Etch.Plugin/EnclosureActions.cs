@@ -99,18 +99,21 @@ internal static class EnclosureActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             try
             {
                 PcbRuleActions.Close(client, path);
                 File.Copy(backup, path, true);
                 if (McadActions.Sha256(path) != input)
                     throw new IOException("restored hash mismatch");
-                _ = prior.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                reloaded &= prior.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 prior.Settle(client);
+                rollbackVerified &= prior.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Enclosure apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); }
             var api = error as ApiException;
-            throw new ApiException(422, "PCB_ENCLOSURE_APPLY_ROLLED_BACK", "Enclosure apply failed; original restored.", new { error = error.Message, code = api?.Code, details = api?.Details });
+            throw new ApiException(422, "PCB_ENCLOSURE_APPLY_ROLLED_BACK", "Enclosure apply failed; original restored.", new { rollback_verified = rollbackVerified, reloaded, error = error.Message, code = api?.Code, details = api?.Details });
         }
     }
 

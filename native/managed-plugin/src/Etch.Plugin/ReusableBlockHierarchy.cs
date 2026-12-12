@@ -207,6 +207,8 @@ internal static partial class ReusableBlockActions
         }
         catch (Exception applyError)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             try
             {
                 ClosePath(client, childPath);
@@ -217,11 +219,12 @@ internal static partial class ReusableBlockActions
                 if (state == "create" && File.Exists(childPath))
                     File.Delete(childPath);
                 File.Copy(projectBackup, projectPath, true);
-                _ = priorChild.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                reloaded &= priorChild.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorChild.Settle(client);
+                rollbackVerified &= priorChild.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "sheet_from_symbol failed and rollback could not be completed.", new { projectBackup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
-            throw new ApiException(422, "SHEET_FROM_SYMBOL_ROLLED_BACK", "sheet_from_symbol failed; the new sheet was removed and the project file restored.", new { error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
+            throw new ApiException(422, "SHEET_FROM_SYMBOL_ROLLED_BACK", "sheet_from_symbol failed; the new sheet was removed and the project file restored.", new { rollback_verified = rollbackVerified, reloaded, error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
         }
     }
 
@@ -434,6 +437,8 @@ internal static partial class ReusableBlockActions
         }
         catch (Exception applyError)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             try
             {
                 ClosePath(client, read.ChildPath);
@@ -442,13 +447,15 @@ internal static partial class ReusableBlockActions
                     File.Copy(childBackup, read.ChildPath, true);
                 if (parentBackup is not null)
                     File.Copy(parentBackup, path, true);
-                _ = priorChild?.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                reloaded &= priorChild?.ReloadRestored(client) ?? true;   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorChild?.Settle(client);
-                _ = priorParent.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                rollbackVerified &= priorChild?.RollbackVerified(client, reloaded) ?? true;
+                reloaded &= priorParent.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorParent.Settle(client);
+                rollbackVerified &= priorParent.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "sync failed and rollback could not be completed.", new { parentBackup, childBackup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
-            throw new ApiException(422, "BLOCK_SYNC_ROLLED_BACK", "sync failed; both sheets were restored from their backups.", new { error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
+            throw new ApiException(422, "BLOCK_SYNC_ROLLED_BACK", "sync failed; both sheets were restored from their backups.", new { rollback_verified = rollbackVerified, reloaded, error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
         }
     }
 

@@ -161,6 +161,8 @@ internal static class PcbRuleImportActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             object? restored = null;
             try
             {
@@ -175,12 +177,13 @@ internal static class PcbRuleImportActions
                     var cold = JsonSerializer.Serialize(ReadCensus(Board(path)), JsonOptions.Default);
                     var modified = IClientHelper.GetDocumentByPath(client, path)?.GetModified() ?? false;
                     PcbRuleActions.Close(client, path);
-                    _ = prior.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                    reloaded &= prior.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                     prior.Settle(client);
+                    rollbackVerified &= prior.RollbackVerified(client, reloaded);
                     if (cold != beforeJson || modified || PcbRuleActions.Hash(path) != input) throw new IOException("restored census differs from the pre-import census");
                     restored = new { bytes_exact = true, cold_census_equal = true };
                 }
-                else { _ = prior.ReloadRestored(client); prior.Settle(client); restored = new { bytes_exact = true, cold_census_equal = (bool?)null }; }
+                else { reloaded &= prior.ReloadRestored(client); prior.Settle(client); rollbackVerified &= prior.RollbackVerified(client, reloaded); restored = new { bytes_exact = true, cold_census_equal = (bool?)null }; }
             }
             catch (Exception rollback)
             {
@@ -189,6 +192,8 @@ internal static class PcbRuleImportActions
             var api = error as ApiException;
             throw new ApiException(422, "PCB_RULES_IMPORT_ROLLED_BACK", "Rule import failed; original restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 error = error.Message,
                 code = api?.Code,
                 details = api?.Details,

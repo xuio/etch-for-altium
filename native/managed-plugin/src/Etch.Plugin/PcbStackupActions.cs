@@ -88,18 +88,23 @@ internal static class PcbStackupActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             try
             {
                 Close(client, path);
                 File.Copy(backup, path, true);
                 if (Hash(path) != beforeHash)
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                reloaded &= priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Stackup apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); }
             throw new ApiException(422, "PCB_STACKUP_APPLY_ROLLED_BACK", "Stackup apply failed; original restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 error = error.Message,
                 code = (error as ApiException)?.Code,
                 details = (error as ApiException)?.Details

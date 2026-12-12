@@ -449,6 +449,8 @@ internal static class LibraryMutationActions
         }
         catch (Exception initializeError)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             Exception? rollbackError = null;
             try
             {
@@ -468,8 +470,9 @@ internal static class LibraryMutationActions
                     if (File.Exists(path))
                         throw new IOException("new library still exists after rollback");
                 }
-                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                reloaded &= priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception error) { rollbackError = error; }
             if (rollbackError is not null)
@@ -481,6 +484,8 @@ internal static class LibraryMutationActions
                 });
             throw new ApiException(422, "LIBRARY_INITIALIZE_ROLLED_BACK", "Library initialization failed; the original state was restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 backup,
                 error = initializeError.Message,
                 initialize_code = (initializeError as ApiException)?.Code,
@@ -839,6 +844,8 @@ internal static class LibraryMutationActions
         }
         catch (Exception applyError)
         {
+            var reloaded = true;   // CLOSEAUDIT4C: rollback_verified in the reply
+            var rollbackVerified = true;
             Exception? cleanupError = null;
             if (preprocessed && server is not null)
                 try
@@ -858,8 +865,9 @@ internal static class LibraryMutationActions
                 var restored = HashFile(request.Path);
                 if (!restored.Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                reloaded &= priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
                 if (cleanupError is not null)
                     throw new IOException("Altium transaction cleanup failed; restart is required.", cleanupError);
             }
@@ -880,6 +888,8 @@ internal static class LibraryMutationActions
                     : $"Library apply failed at {phase} with {applyCode} ({applyError.Message}); the original file was restored.",
                 new
                 {
+                    rollback_verified = rollbackVerified,
+                    reloaded,
                     phase,
                     backup,
                     error = applyError.Message,

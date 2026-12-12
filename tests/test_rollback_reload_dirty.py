@@ -156,3 +156,28 @@ def test_closeaudit4b_scaffold_and_book_rollbacks_settle_every_page_and_report_r
         else:
             assert settle < rollback.index(last_step), name  # job-created pages close before their folder goes
         assert "rollback_verified" in rollback[settle:rollback.index(code) + 400], name
+
+
+def test_closeaudit4c_rollbackverify_sites_report_rollback_verified():
+    # CLOSEAUDIT4C: every `// CLOSEAUDIT4 (ROLLBACKVERIFY)` reload keeps its result, verifies after Settle and the
+    # *_ROLLED_BACK reply carries rollback_verified + reloaded (pattern = ReusableBlockActions / SheetDrawingBook).
+    sites = 0
+    for source in sorted(PLUGIN.glob("*.cs")):
+        text = source.read_text(encoding="utf-8")
+        for marker in _re.finditer(r"[^\n]*// CLOSEAUDIT4 \(ROLLBACKVERIFY\)", text):
+            sites += 1
+            line = marker.group(0)
+            assert "_ = " not in line and "reloaded &= " in line, (source.stem, line)
+            doc = _re.search(r"reloaded &= (\w+\??)\.ReloadRestored", line).group(1)
+            after = text[marker.end():]
+            settle = after.index(f"{doc}.Settle(client);")
+            assert after.index(f"rollbackVerified &= {doc}.RollbackVerified(client, reloaded)") > settle, (source.stem, doc)
+            reply = after[after.index("_ROLLED_BACK\""):]
+            reply = reply[:reply.index(";\n")]
+            assert "rollback_verified = rollbackVerified" in reply and "reloaded" in reply, (source.stem, doc)
+            head = text[:marker.start()]
+            outer = head[[m.end() for m in _re.finditer(r"\n\s*catch \(Exception \w+\)\s*\n", head)][-1]:]
+            assert "var reloaded = true;" in outer and "var rollbackVerified = true;" in outer, source.stem
+    assert sites >= 16
+    imports = _body((PLUGIN / "PcbRuleImportActions.cs").read_text(encoding="utf-8"), "internal static object Import(")
+    assert "_ = prior.ReloadRestored(client)" not in imports

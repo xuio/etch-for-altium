@@ -132,6 +132,9 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- Rolled-back stackup, MCAD, enclosure, rule import, OutJob outputs, channels, library, SchLib, parts/footprint
+  update, model alignment and block hierarchy applies report `rollback_verified` and `reloaded` in their
+  rollback details.
 - A failed `project.scaffold.apply` or sheet drawing book apply gives every page back after its rollback:
   pages the job opened are closed, pages that were open before are reopened, the operator's focus is restored, and
   the rollback details carry `rollback_verified`.
