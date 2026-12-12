@@ -74,7 +74,7 @@ def test_precheck_runs_before_any_altium_call() -> None:
     pcb = _pcb()
     check = pcb.index("PcbQueryPrecheckCore.Check(expression)")
     refusal = pcb.index('new ApiException(422, "PCB_QUERY_EXPRESSION_INVALID"')
-    assert check < refusal < pcb.index("AutomationModule.LeaseDocumentPaths") < pcb.index("IClientHelper.OpenDocument")
+    assert check < refusal < pcb.index("AutomationModule.LeaseDocumentPaths") < pcb.index("WorkspaceActions.OpenShownDocument(client, \"PCB\"")
     assert "reason = failure.Reason" in pcb and "position = failure.Position" in pcb
 
 

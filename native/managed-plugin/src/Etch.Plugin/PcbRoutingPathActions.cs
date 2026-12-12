@@ -128,8 +128,10 @@ internal static partial class PcbRoutingPathActions
                 .Select(p => (Net: PourNet(p, polyId), Layer: RoomActions.LayerName(board, p), Piece: p.GetState_InPolygon() ? 1 : 0))
                 .Where(t => t.Net is not null && t.Layer is not null)
                 .GroupBy(t => (Net: t.Net!, Layer: t.Layer!)).OrderBy(g => g.Key.Net, StringComparer.Ordinal).ThenBy(g => g.Key.Layer, StringComparer.Ordinal)
-                .Select(g => new object?[] { g.Key.Net, g.Key.Layer, g.Sum(t => t.Piece) }).ToArray();
-            result["pours"] = Table(["net", "layer", "pieces"], poured);
+                .Select(g => new object?[] { g.Key.Net, g.Key.Layer, g.Sum(t => t.Piece), PourShapes(board, objects, polyId, origin, g.Key.Net, g.Key.Layer) }).ToArray();
+            // POURJOIN1: shapes = the poured region pieces (rings in board mm, hole flag): the offline check joins a pour-net
+            // via/TH pad to a pour only where a piece covers it; [] = no region piece (hatched or unpoured), null = a contour not read: coverage unknown.
+            result["pours"] = Table(["net", "layer", "pieces", "shapes"], poured);
         }
         if (include.Contains("connections"))
             result["connections"] = Table(["net", "from", "x1", "y1", "to", "x2", "y2", "length"], connections.Take(maxRows), connections.Count);
@@ -569,6 +571,31 @@ internal static partial class PcbRoutingPathActions
     /// parent polygon's.</summary>
     /// <summary>PLANEAUTO1B: a pour's net = the owning polygon's net (a polygon record: its own); the piece's net only
     /// when the owner cannot be read.</summary>
+    /// <summary>POURJOIN1: the poured region pieces of one (net, layer) pour as [{hole, points: [[x, y] mm, board frame]}] per piece.</summary>
+    static JsonArray? PourShapes(PCB.IPCB_Board board, IEnumerable<PCB.IPCB_Primitive> objects, int polyId, long[] origin, string net, string layer)
+    {
+        var regionId = (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject");
+        var shapes = new JsonArray();
+        foreach (var p in objects.Where(o => o.GetState_InPolygon() && o.Internal_GetState_ObjectID() == regionId && !OnPlane(o)))
+        {
+            if (PourNet(p, polyId) != net || RoomActions.LayerName(board, p) != layer)
+                continue;
+            var unavailable = new JsonArray();
+            var piece = new JsonArray();
+            foreach (var contour in PcbCopperActions.RegionContours((PCB.IPCB_Region)p, unavailable).OfType<JsonObject>())
+            {
+                var points = contour["points_nm"]?.AsArray().OfType<JsonArray>().Where(q => q[0] is not null && q[1] is not null)
+                    .Select(q => (JsonNode)new JsonArray(R(q[0]!.GetValue<long>() - origin[0]), R(q[1]!.GetValue<long>() - origin[1]))).ToArray() ?? [];
+                piece.Add(new JsonObject { ["hole"] = contour["is_hole"]?.GetValue<bool>() ?? false, ["points"] = new JsonArray(points) });
+            }
+            if (unavailable.Count > 0)
+                return null;  // a contour not read: coverage unknown for this pour (the check joins as before, with a note)
+            if (piece.Count > 0)
+                shapes.Add(piece);
+        }
+        return shapes;
+    }
+
     static string? PourNet(PCB.IPCB_Primitive p, int polyId)
     {
         if (p.Internal_GetState_ObjectID() == polyId)

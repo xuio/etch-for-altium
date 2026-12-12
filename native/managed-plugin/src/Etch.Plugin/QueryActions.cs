@@ -44,19 +44,43 @@ internal static class QueryActions
             throw new ApiException(422, "PCB_QUERY_EXPRESSION_INVALID", failure.Message,
                 new { expression, reason = failure.Reason, position = failure.Position, token = failure.Token, suggestion = failure.Suggestion });
         AutomationModule.LeaseDocumentPaths([path]);
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path)
-            ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
-        // Read-only guard (ReadOnlyDocumentGuard): a detected change (bytes or modified flag) fails the call; the flag is never reset.
-        var guard = ReadOnlyDocumentGuard.Begin(document, path, "pcb.query", static (message, details) => new ApiException(500, "QUERY_MUTATED_FILE", message, details));
-        var sha = guard.HashBefore; // one full-file hash per call: the guard's pre-read hash is the source hash
+        // QFAULT2 (QFAULT1 1c3814ce): the expression manager failed with "Catastrophic failure" on a board loaded before a
+        // hidden free-document open. Mirror sch.query: show + focus the target (operator tabs kept), require its view to
+        // be current, resolve the board fresh by path, and hand the focus back to the operator's view afterwards.
+        // Every native fault names its step and HRESULT (PcbBoardLookup.NativeFailed).
+        var step = "open";
+        var viewBefore = WorkspaceActions.CurrentViewDocumentPath(client);
+        var loadedBefore = IClientHelper.GetDocumentByPath(client, path);
+        // Read the flag before show/focus can touch it; a document opened here starts clean.
+        var modified = loadedBefore?.GetModified() ?? false;
+        bool? viewRestored = null;
+        void RestoreView()
         {
-            var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path)
-                ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
+            if (viewRestored is not null || viewBefore is null || PcbBoardLookup.SamePath(viewBefore, path))
+                return;
+            try { viewRestored = WorkspaceActions.RestoreCurrentView(client, viewBefore); }
+            catch (Exception error) when (error is not ApiException) { viewRestored = false; }
+        }
+        object Context() => new { document_loaded_before = loadedBefore is not null, view_before = viewBefore, view_now = TryString(() => WorkspaceActions.CurrentViewDocumentPath(client)) };
+        try
+        {
+            var document = WorkspaceActions.OpenShownDocument(client, "PCB", path, hideOthers: false);
+            // Read-only guard (ReadOnlyDocumentGuard): a detected change (bytes or modified flag) fails the call; the flag is never reset.
+            var guard = ReadOnlyDocumentGuard.Begin(document, path, "pcb.query", static (message, details) => new ApiException(500, "QUERY_MUTATED_FILE", message, details));
+            var sha = guard.HashBefore; // one full-file hash per call: the guard's pre-read hash is the source hash
+            if (!modified && guard.InitiallyModified)
+                throw new ApiException(500, "QUERY_MUTATED_FILE", "Showing the PcbDoc for pcb.query set the document modified flag.", new { path, modified_before = false, modified_after = true });
+            step = "focus";
+            WorkspaceActions.RequireCurrentView(client, path);
+            step = "board_lookup";
+            var board = PcbBoardLookup.Resolve(path, "pcb.query");
+            step = "expression_manager";
             var raw = (RT_PCB.IPCB_Board)(object)board;
             var manager = ((RT_PCB.IPCB_BoardEx)(object)board).GetExpressionManager()
                 ?? throw new ApiException(422, "PCB_EXPRESSION_MANAGER_UNAVAILABLE", path);
             // The native match channel is the selection flag (eHighlight_Select): snapshot every
             // flag, clear, evaluate, read the selected set, and restore the exact snapshot.
+            step = "enumerate";
             var objects = ObjectRecords.PcbObjects(board);
             var snapshot = objects.Select(value => value.GetState_Selected()).ToArray();
             PCB.IPCB_Primitive[] matches;
@@ -80,13 +104,17 @@ internal static class QueryActions
                     try
                     {
                         // Non-modal native validator: an invalid expression never reaches the evaluator.
+                        step = "validate";
                         if (!manager.IsExpressionValid(expression, raw, out var line, out var character, out var message))
                         {
                             invalidMessage = message;
                             invalid = new { expression, line, @char = character, message };
                         }
                         else
+                        {
+                            step = "evaluate";
                             highlighted = manager.HighlightByExpression(expression, raw, methods);
+                        }
                     }
                     catch (Exception error) { nativeFailure = ExceptionDispatchInfo.Capture(error); }
                     // Throws the session failure first (unknown dialog closed, delegation missing).
@@ -106,9 +134,11 @@ internal static class QueryActions
                     throw new ApiException(400, "PCB_QUERY_INVALID", string.IsNullOrWhiteSpace(invalidMessage) ? "Invalid PCB query expression." : invalidMessage, invalid);
                 if (!highlighted)
                     throw new ApiException(422, "PCB_QUERY_EVALUATION_FAILED", "AD26 HighlightByExpression returned false.", new { expression });
+                step = "iterate";
                 matches = objects.Where(value => value.GetState_Selected()).ToArray();
             }
             finally { RestoreSelection(objects, snapshot); }
+            step = "records";
 
             var packageByNet = matches.Any(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")) ? PinPackageLengths(objects) : null;
             var shaped = new List<JsonNode>();
@@ -127,6 +157,9 @@ internal static class QueryActions
                 }
                 shaped.Add(Match(NullEmptyBounds(record), PcbExtra(match, packageByNet)));
             }
+            step = "restore_view";
+            RestoreView();
+            step = "seal";
             return guard.Seal(ReplyUnits.WithNm(new
             {
                 schema = PcbSchema,
@@ -142,11 +175,17 @@ internal static class QueryActions
                 matches = shaped,
                 unresolved,
                 selection_restored = true,
+                view_restored = viewRestored,
                 units = NativeUnits.Contract(),
                 read_only = true,
                 authority = "RT_PCB.IPCB_BoardEx.GetExpressionManager: IsExpressionValid, HighlightByExpression(eHighlight_Select); selection snapshot restored"
             }, ReplyUnits.BoardUnit(board)));
         }
+        catch (Exception error) when (error is not ApiException)
+        {
+            throw PcbBoardLookup.NativeFailed("pcb.query", step, path, error, Context());
+        }
+        finally { RestoreView(); }
     }
 
     /// <summary>Restore every selection flag; a second pass covers parent/child propagation

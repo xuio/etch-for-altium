@@ -146,7 +146,7 @@ CONTEXT_KEYS = {"layers", "pads", "obstacles", "connections", "rule_enabled", "r
 def _context(values: list[Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"pads": {}, "layers": [], "layer_ids": {}, "gaps": {}, "default_gap": None, "mask": {}, "planes": set(),
                            "pairs": [], "connections": [], "enabled": {}, "notes": [], "truncated": {}, "stack": [],
-                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "vias": []}
+                           "plane_layers": [], "plane_nets": {}, "pour_layers": {}, "pour_shapes": {}, "pour_unknown": set(), "vias": []}
     for n, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise CopperCheckError("COPPER_CHECK_INPUT_INVALID", "a context file must be a JSON object")
@@ -236,8 +236,47 @@ def _context(values: list[Any]) -> dict[str, Any]:
         for row in _rows(value.get("pours")):  # PLANEAUTO1: poured polygon copper per net and layer
             if row.get("net") and row.get("layer"):
                 out["pour_layers"].setdefault(row["net"], set()).add(row["layer"])
+                out["pour_shapes"][(row["net"], row["layer"])] = _pour_shapes(row)
         out["pairs"] += [tuple(p) for p in value.get("diff_pairs") or []]
     return out
+
+
+def _pour_shapes(row):
+    """POURJOIN1: a pours row's poured region pieces as [(outer rings, hole rings)] in nm, or None when coverage is
+    unknown: no `shapes` column (an older context), a contour the host could not read (null), or a pour with pieces
+    but no region piece (hatched: track pieces only)."""
+    shapes = row.get("shapes")
+    if not isinstance(shapes, list) or (not shapes and row.get("pieces")):
+        return None
+    out = []
+    for piece in shapes:
+        rings = [(bool(c.get("hole")), [(_mm(x), _mm(y)) for x, y in c.get("points") or []]) for c in piece]
+        out.append(([r for h, r in rings if not h and len(r) >= 3], [r for h, r in rings if h and len(r) >= 3]))
+    return out
+
+
+def _in_ring(p, ring):
+    inside = False
+    for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]):
+        if (ay > p[1]) != (by > p[1]) and p[0] < ax + (p[1] - ay) * (bx - ax) / (by - ay):
+            inside = not inside
+    return inside
+
+
+def _ring_gap(p, ring):
+    return min(_pt_seg(p, a, b)[0] for a, b in zip(ring, ring[1:] + ring[:1]))
+
+
+def _pour_covers(shapes, p, r):
+    """POURJOIN1: a poured piece covers the via/pad centre p (outside its holes), or its edge comes within the
+    object's radius r (the copper overlaps the piece): the pour connects it there."""
+    for outers, holes in shapes:
+        for ring in outers:
+            if _ring_gap(p, ring) <= r:
+                return True
+            if _in_ring(p, ring) and not any(_in_ring(p, h) and _ring_gap(p, h) > r for h in holes):
+                return True
+    return False
 
 
 def _pad_hole(row, x, y):
@@ -500,7 +539,12 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
             # PLANEAUTO1: a derived plane net joins only its own plane layers (in reach) and its pours (on its layers)
             own = frozenset(ctx["plane_nets"].get(it["net"], ()))
             reach = (it["plane_reach"] if it["plane_reach"] is not None else frozenset(plane_layers)) & own
-            it["plane_reach"] = reach | (frozenset(it["L"]) & frozenset(ctx["pour_layers"].get(it["net"], ())))
+            pours = frozenset(it["L"]) & frozenset(ctx["pour_layers"].get(it["net"], ()))
+            # POURJOIN1: a pour joins it only where a poured piece covers it (the pour's shapes); unknown shapes join (note)
+            known = {L: ctx["pour_shapes"].get((it["net"], L)) for L in pours}
+            ctx["pour_unknown"].update((it["net"], L) for L in pours if known[L] is None)
+            pours = frozenset(L for L in pours if known[L] is None or _pour_covers(known[L], _centre(it), it["r"]))
+            it["plane_reach"] = reach | pours
     mask_src = _mask_rules(allx, rule_set, pad_flag=mask_expansion is not None,
                            via_flag=via_mask_expansion is not None)
     rows: list[dict[str, Any]] = []
@@ -617,6 +661,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": sum(1 for p in pads if not p.get("part_of")),
              "pairs_measured": n_pairs}
     notes = list(ctx["notes"])
+    if ctx["pour_unknown"]:  # POURJOIN1: no poured shapes read -> a via/TH pad spanning the pour layer is joined unverified
+        notes.append("pour coverage unknown (no region shapes: older context, unread contour or hatched pour) for "
+                     + ", ".join(f"{n} {L}" for n, L in sorted(ctx["pour_unknown"]))
+                     + ": pour-net vias/TH pads on those layers were joined without a coverage test")
     holeless = sorted(p["label"] for p in pads if p["layer"] == "Multi-Layer" and "drill" not in p)
     if holeless:
         notes.append(f"HoleToHoleClearance: {len(holeless)} through-hole pads without hole_mm in the context (an older "
@@ -880,7 +928,8 @@ def _connectivity(by_net, allx, edges, planes, layers):
             for g in islands[1:]:
                 first = allx[min(g, key=lambda k: (allx[k]["kind"] != "pad", k))]
                 rows.append(_row("UnRoutedNet", [net], [allx[min(islands[0])]["label"], first["label"]],
-                                 _centre(first), None, None, island_objects=len(g)))
+                                 _centre(first), None, None, island_objects=len(g),
+                                 island=sorted({allx[k]["label"] for k in g})[:8]))  # POURJOIN1: the isolated group
         reach_known = any(allx[k].get("plane_reach") is not None for k in idx)
         if net not in planes or reach_known:  # OFFCHK3: a plane net's via off every plane layer can dangle
             for k in idx:
