@@ -126,6 +126,7 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `etch board place --pours`: a re-declared pour whose outline reads back on the native 2.54 nm grid is no longer counted as "1 pour updated" when the plan has 0 operations; the pour binder compares `*_nm` lengths within half a native unit, as the planner does.
 - Writes that re-analyse nets before their save (`design.pcb.apply` with moved components, room and library updates,
   connectivity, primitive, topology and convert writes) no longer change copper they do not own. Altium's
   `AnalyzeNet` re-fits track/arc joints across the whole net and splits tracks at T-junctions; the tracks, arcs and

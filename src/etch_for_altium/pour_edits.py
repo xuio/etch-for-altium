@@ -15,6 +15,7 @@ import copy
 from typing import Any, Mapping
 
 from . import project_state
+from .design_plan import HALF_NATIVE_UNIT_NM
 from .design.pours import MANAGER_ADDRESS, POUR_PLAN_SCHEMA
 
 # The descriptive altium.properties the pull writes (pcb_mirror.py and its C# twin PcbMirrorCodec.cs): a created row
@@ -36,6 +37,20 @@ class PourBindError(ValueError):
 
 def _rows(collections: dict[str, list[dict[str, Any]]], kind: str) -> list[dict[str, Any]]:
     return [row for rows in collections.values() for row in rows if row.get("resource_type") == kind]
+
+
+def _same_on_grid(before: Any, after: Any, length: bool = False) -> bool:
+    """Equal as design_plan diffs a pour (POURSUM1): an integer under a *_nm key within half a native unit of the
+    other (design_plan._same_native_length, POURCONV1) is the same length; everything else compares exactly."""
+    if before == after:
+        return True
+    if isinstance(before, dict) and isinstance(after, dict):
+        return before.keys() == after.keys() and all(
+            _same_on_grid(before[key], after[key], length or key.endswith("_nm")) for key in before)
+    if isinstance(before, list) and isinstance(after, list):
+        return len(before) == len(after) and all(_same_on_grid(b, a, length) for b, a in zip(before, after))
+    numbers = [v for v in (before, after) if isinstance(v, int) and not isinstance(v, bool)]
+    return length and len(numbers) == 2 and abs(numbers[0] - numbers[1]) <= HALF_NATIVE_UNIT_NM
 
 
 def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str, Any],
@@ -98,7 +113,12 @@ def bind_pours(collections: dict[str, list[dict[str, Any]]], declared: dict[str,
         before = copy.deepcopy(row["spec"])
         row["spec"].update(want)
         row["spec"]["pour_settings"] = {**(before.get("pour_settings") or {}), **spec["pour_settings"]}
-        if row["spec"] != before:
+        changed = not _same_on_grid(before, row["spec"])
+        if not changed:
+            # POURSUM1: equal on the native grid (as design_plan compares) = no plan operation; keep the observed values
+            # so the summary and the desired bundle agree with the plan.
+            row["spec"] = before
+        if changed:
             row["ownership"] = "managed"
             updated.append(row["address"])
         elif row["address"] not in held:
