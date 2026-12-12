@@ -5,6 +5,7 @@ document was None (PriorDocumentState.Settle restored only the board's own open/
 captures the focused document at job start and Settle focuses it again through ForegroundLease when the job changed it.
 Shapes: R5 (background board, other document focused) -> refocus; R4 (board focused, shown again) -> no extra call;
 cold job (nothing focused) -> no focus call."""
+import re as _re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,3 +59,116 @@ def test_every_settle_path_uses_the_shared_capture():
     for name in ("PcbRuleImportActions.cs", "McadActions.cs", "EnclosureActions.cs"):
         source = (PLUGIN / name).read_text(encoding="utf-8")
         assert "PcbRuleActions.PriorDocumentState.Capture(client, " in source and "prior.Settle(client);" in source, name
+
+
+# CLOSEAUDIT1: a rollback (catch block) that closes a document must give the operator's document back
+# (PriorDocumentState.Settle, or a reopen in the same block). The bare closes left today are pinned per method
+# (CLOSEAUDIT1 audit, 2026-12-12); a new one, or one more in a pinned method, fails.
+
+_CLOSE = _re.compile(r"(?<![\w.])(?:\w+\.)?(?:Close|CloseDocument|ClosePath|ClosePcbPath|CloseDiscarding|CloseSheet)\s*\(\s*\w*[cC]lient\b")
+_GIVEN_BACK = _re.compile(r"\.Settle\s*\(|OpenDocument\s*\(|OpenShownDocument\s*\(|Reopen\w*\s*\(")
+_MEMBER = _re.compile(r"^ {4,8}(?:(?:internal|private|public|protected|static|async)\s+)+[\w<>\[\],?. ]+\s+(\w+)\s*\(", _re.M)
+
+
+def _block_end(text: str, open_brace: int) -> int:
+    depth = 0
+    for position in range(open_brace, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[position], 0)
+        if depth == 0:
+            return position
+    return len(text)
+
+
+def bare_rollback_closes() -> dict[str, int]:
+    found: dict[str, int] = {}
+    for source in sorted(PLUGIN.glob("*.cs")):
+        text = _re.sub(r"//[^\n]*", "", source.read_text(encoding="utf-8"))
+        members = [(m.start(), m.group(1)) for m in _MEMBER.finditer(text)]
+        for catch in _re.finditer(r"\bcatch\b\s*(?:\([^)]*\))?\s*(?:when\s*\([^)]*\)\s*)?\{", text):
+            end = _block_end(text, catch.end() - 1)
+            block = text[catch.end():end]
+            for call in _CLOSE.finditer(block):
+                if _GIVEN_BACK.search(block[call.end():]):
+                    continue
+                member = next((name for start, name in reversed(members) if start < catch.start()), "?")
+                key = f"{source.stem}.{member}"
+                found[key] = found.get(key, 0) + 1
+    return found
+
+
+PINNED_BARE_ROLLBACK_CLOSES = {
+    'ActiveBomActions.Apply': 1,
+    'BomActions.Apply': 1,
+    'ChangeSetActions.Apply': 1,
+    'ChannelActions.Apply': 1,
+    'ConnectivityActions.Apply': 1,
+    'DbLibCreateActions.Create': 1,
+    'DraftsmanDrawingActions.Apply': 1,
+    'ForegroundLease.CloseDocument': 1,
+    'HarnessWiringActions.Apply': 1,
+    'LibraryModelActions.ApplyRaw': 1,
+    'LibraryMutationActions.Apply': 1,
+    'LibraryMutationActions.Initialize': 1,
+    'LibraryStateActions.ConvergeCoreFrozen': 2,
+    'LibraryTransferActions.Apply': 1,
+    'LibraryUpdateActions.PcbApply': 1,
+    'LibraryUpdateActions.SchematicApply': 1,
+    'MultiBoardActions.Apply': 1,
+    'MultiBoardAssemblyActions.Apply': 2,
+    'MultiBoardAssemblyActions.InitializeCore': 1,
+    'MultiBoardProjectActions.ImportChildren': 1,
+    'MultiBoardSystemActions.SystemApply': 1,
+    'OutJobActions.Apply': 1,
+    'OutJobActions.CreateActiveBom': 1,
+    'OutJobOutputsActions.Apply': 1,
+    'PadViaLibraryActions.PvLibExport': 1,
+    'PanelActions.Apply': 1,
+    'PcbActions.ApplyBoardShape': 1,
+    'PcbActions.ApplyImpedance': 1,
+    'PcbActions.Initialize': 1,
+    'PcbBoardConstraintMigration.Restore': 1,
+    'PcbEcoActions.Apply': 1,
+    'PcbTopologyActions.PlanesApply': 1,
+    'ProjectScaffoldActions.Apply': 1,
+    'ReusableBlockActions.Apply': 1,
+    'ReusableBlockHierarchy.SheetFromSymbolCore': 1,
+    'ReusableBlockHierarchy.SyncCore': 2,
+    'RoomActions.Apply': 1,
+    'SchLibMutationActions.Apply': 1,
+    'SchematicActions.Apply': 1,
+    'SchematicComponentLinkActions.Apply': 1,
+    'SchematicCoordRoundActions.Apply': 1,
+    'SchematicDocumentActions.ApplyTitleBlock': 1,
+    'SchematicDocumentActions.PortCrossRefsApply': 1,
+    'SchematicDocumentActions.SetSheet': 1,
+    'SchematicDocumentActions.SheetsApply': 1,
+    'SchematicJunctionCrossActions.Apply': 1,
+    'SchematicPinSwapGroupActions.Apply': 1,
+    'SchematicUnionActions.Apply': 1,
+    'SheetDrawingBookActions.Apply': 1,
+    'SnippetActions.PlaceApply': 1,
+}
+
+
+def test_no_new_bare_close_on_a_rollback_path():
+    grown = {key: count for key, count in bare_rollback_closes().items() if count > PINNED_BARE_ROLLBACK_CLOSES.get(key, 0)}
+    assert not grown, f"bare document close in a catch block (use PriorDocumentState.Capture/Settle): {grown}"
+
+
+FIXED = {  # CLOSEAUDIT1: PCB rollbacks that now give an operator-open board back
+    "PcbRuleActions.cs": ("internal static object Apply(", "path"),
+    "PcbAdvancedActions.cs": ("internal static object Maintain(", "path"),
+    "PcbConstructionActions.cs": ("internal static object Apply(", "path"),
+    "PcbStackupActions.cs": ("internal static object Apply(", "path"),
+    "PcbExchangeActions.cs": ("internal static object Import(", "boardPath"),
+}
+
+
+def test_fixed_pcb_rollbacks_capture_before_open_and_settle_after_restore():
+    for name, (signature, path) in FIXED.items():
+        body = _body((PLUGIN / name).read_text(encoding="utf-8"), signature)
+        capture = body.index(f"PriorDocumentState.Capture(client, {path})")
+        assert capture < body.index(f"OpenDocument(client, \"PCB\", {path})"), name
+        rollback = body[body.rindex("catch (Exception error)"):]
+        assert rollback.index(f"File.Copy(backup, {path}, true)") < rollback.index("priorDoc.Settle(client)") < rollback.index("catch (Exception rollback)"), name
+        assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), name

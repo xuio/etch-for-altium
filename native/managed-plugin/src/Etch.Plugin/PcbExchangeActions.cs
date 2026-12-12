@@ -135,6 +135,7 @@ internal static class PcbExchangeActions
         // Non-DXF formats need a registered headless command. Resolve it before the board is opened, focused or
         // backed up, so a host without one refuses without touching the document.
         var nativeCommand = format == "dxf" ? default((string Process, string Server, string Command, IReadOnlyDictionary<string, string> DefaultParameters)?) : ResolveImportCommand(client, format, aliases);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, boardPath);   // CLOSEAUDIT1: a rollback reopens/re-shows an operator-open board
         var document = IClientHelper.GetDocumentByPath(client, boardPath) ?? IClientHelper.OpenDocument(client, "PCB", boardPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", boardPath);
         DesignPcbStateActions.RequireWritablePcbDoc(client, boardPath);
         if (document.GetModified())
@@ -202,7 +203,7 @@ internal static class PcbExchangeActions
                 authority = "installed AD26 Altium.Dxf parser or native exchange process plus typed IPCB mutation, safe-save and close/reopen readback"
             };
         }
-        catch (Exception error) { try { Close(client, boardPath); File.Copy(backup, boardPath, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB import and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_IMPORT_ROLLED_BACK", "Native import failed; original PcbDoc restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
+        catch (Exception error) { try { Close(client, boardPath); File.Copy(backup, boardPath, true); priorDoc.Settle(client); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB import and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_IMPORT_ROLLED_BACK", "Native import failed; original PcbDoc restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
     }
 
     internal static object Export(IClient client, JsonElement parameters)

@@ -21,6 +21,7 @@ internal static class PcbConstructionActions
                 expected,
                 actual = input
             });
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT1: a rollback reopens/re-shows an operator-open board
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         if (document.GetModified())
@@ -190,7 +191,7 @@ internal static class PcbConstructionActions
                 authority = "AD26 typed board/pad/via/polygon/bending-line mutation, optional native repour, safe-save and close/reopen inspection"
             };
         }
-        catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB construction and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_CONSTRUCTION_ROLLED_BACK", "PCB construction failed; original restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
+        catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); priorDoc.Settle(client); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB construction and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_CONSTRUCTION_ROLLED_BACK", "PCB construction failed; original restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
     }
     private static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
         => BoardWalkCache.Walk(board);

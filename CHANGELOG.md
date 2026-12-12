@@ -131,6 +131,7 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- A failed `pcb.rules.apply`, PCB maintenance, construction, stackup apply or PCB import rollback reopens the board when it was open before the job (shown again, focus restored) instead of leaving it closed.
 - `pcb.rules.import`, `pcb.mcad.apply` and `pcb.enclosure.apply` leave the operator's focus as they found it: the
   focused document at job start is recorded, and when the job's close/re-show cycle changed the focus it is focused
   again at the end through the foreground lease (a board open in the background next to a focused schematic no longer

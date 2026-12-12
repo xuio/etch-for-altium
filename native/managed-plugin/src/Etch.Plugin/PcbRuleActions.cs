@@ -130,6 +130,7 @@ internal static class PcbRuleActions
         foreach (var spec in specs.Where(value => JsonFields.String(value, "kind") == "component-clearance"))
             RequireCollisionMode(spec.TryGetProperty("properties", out var properties) ? properties : default, RequiredString(spec, "name"));
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
+        var priorDoc = PriorDocumentState.Capture(client, path);   // CLOSEAUDIT1: a rollback reopens/re-shows an operator-open board
         var document = IClientHelper.GetDocumentByPath(client, path);
         if (document is not null && document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
@@ -313,7 +314,7 @@ internal static class PcbRuleActions
                 authority = "AD26 typed PCBRuleFactory, subtype setters, safe-save and close/reopen readback"
             };
         }
-        catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); if (Hash(path) != input) throw new IOException("restored hash mismatch"); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Rule apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); } var api = error as ApiException; throw new ApiException(422, "PCB_RULES_APPLY_ROLLED_BACK", "Rule apply failed; original restored.", new { error = error.Message, code = api?.Code, details = api?.Details }); }
+        catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); if (Hash(path) != input) throw new IOException("restored hash mismatch"); priorDoc.Settle(client); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Rule apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); } var api = error as ApiException; throw new ApiException(422, "PCB_RULES_APPLY_ROLLED_BACK", "Rule apply failed; original restored.", new { error = error.Message, code = api?.Code, details = api?.Details }); }
     }
 
     /// <summary>A rule spec whose scope1/scope2 hold the stored (normalized, natively valid) text, and the reply echo
