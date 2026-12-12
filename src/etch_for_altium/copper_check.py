@@ -874,12 +874,8 @@ def _connectivity(by_net, allx, edges, planes, layers):
         for k in idx:
             groups.setdefault(find(k), []).append(k)
         islands = sorted(groups.values(), key=lambda g: (-len(g), min(g)))
-        if len(islands) > 1:
-            for g in islands[1:]:
-                first = allx[min(g, key=lambda k: (allx[k]["kind"] != "pad", k))]
-                rows.append(_row("UnRoutedNet", [net], [allx[min(islands[0])]["label"], first["label"]],
-                                 _centre(first), None, None, island_objects=len(g),
-                                 island=sorted({allx[k]["label"] for k in g})[:8]))  # POURJOIN1: the isolated group
+        if len(islands) > 1:  # MSTROWS1: one row per ratsnest (MST) edge; POURJOIN1: island = the isolated group
+            rows += _mst_rows(net, [[allx[k] for k in sorted(g)] for g in islands])
         reach_known = any(allx[k].get("plane_reach") is not None for k in idx)
         if net not in planes or reach_known:  # OFFCHK3: a plane net's via off every plane layer can dangle
             for k in idx:
@@ -929,9 +925,67 @@ def _bare_nets(nets, allx, connections):
             hit = [g for g in groups if any(p["L"] & q["L"] and _gap(p, q)[0] <= TOUCH_NM for q in g)]
             merged = [p] + [q for g in hit for q in g]
             groups = [g for g in groups if g not in hit] + [merged]
-        for g in groups[1:]:
-            rows.append(_row("UnRoutedNet", [net], [groups[0][0]["label"], g[0]["label"]], _centre(g[0]), None, None,
-                             island_objects=len(g)))
+        if len(groups) > 1:
+            rows += _mst_rows(net, groups, island_list=False)
+    return rows
+
+
+def _anchors(it):
+    """Ratsnest end points of an object: pad and via centres, both ends of a track or arc segment."""
+    c = it["core"]
+    if it["kind"] in ("track", "arc"):
+        return [c[1], c[2]]
+    return [_centre(it)]
+
+
+_RANK = {"pad": 0, "via": 1}  # MSTROWS1: which object names a shared ratsnest end point
+
+
+def _mst_rows(net, groups, island_list=True):
+    """MSTROWS1: UnRoutedNet rows as Altium's ratsnest draws them: a Kruskal minimum spanning tree over the net's
+    subnets (groups[0] = the main one), edge weight = the shortest distance between end points (_anchors) of two
+    objects of the two subnets (native C2: U1-35 -> track 79 end, via -> via). One row per MST edge, oriented away from
+    groups[0]: objects = [object on the main side, object of the subnet it joins]; island* = that subnet. Ties break
+    on (distance rounded to 1 nm, group order, object order); at one point a pad names the end before a via, a via
+    before a track (native C2: Pad U1-35, not the track ending on it): deterministic for one input. Offline approximation:
+    native C2 links the same subnets but draws B-A and B-C via to via (MSTROWS1 Flag), not the nearest pair."""
+    pts = [[(a, i, it) for i, it in enumerate(g) for a in _anchors(it)] for g in groups]
+    edges = []
+    for gi in range(len(groups)):
+        for gj in range(gi + 1, len(groups)):
+            best = None
+            for a, ia, x in pts[gi]:
+                for b, ib, y in pts[gj]:
+                    key = (round(math.hypot(a[0] - b[0], a[1] - b[1])), _RANK.get(x["kind"], 2) + _RANK.get(y["kind"], 2),
+                           ia, ib)
+                    if best is None or key < best[0]:
+                        best = (key, x, y, b, a)
+            edges.append(((best[0][0], gi, gj, best[0][2], best[0][3]), best[1:]))
+    edges.sort(key=lambda e: e[0])
+    parent = list(range(len(groups)))
+
+    def find(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]; k = parent[k]
+        return k
+    adj: dict[int, list] = {}
+    for key, pair in edges:
+        gi, gj = key[1], key[2]
+        if find(gi) != find(gj):
+            parent[find(gi)] = find(gj)
+            adj.setdefault(gi, []).append((key, gj, pair[0], pair[1], pair[2]))
+            adj.setdefault(gj, []).append((key, gi, pair[1], pair[0], pair[3]))
+    rows, seen, todo = [], {0}, [0]
+    while todo:
+        g = todo.pop(0)
+        for key, h, mine, theirs, at in sorted(adj.get(g, ()), key=lambda e: e[0]):
+            if h in seen:
+                continue
+            seen.add(h); todo.append(h)
+            extra = {"island_objects": len(groups[h]), "mst_mm": round(key[0] / NM, 4)}
+            if island_list:
+                extra["island"] = sorted({it["label"] for it in groups[h]})[:8]
+            rows.append(_row("UnRoutedNet", [net], [mine["label"], theirs["label"]], at, None, None, **extra))
     return rows
 
 

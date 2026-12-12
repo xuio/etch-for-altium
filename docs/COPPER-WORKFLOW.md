@@ -308,10 +308,13 @@ where a poured piece covers them: the `pours` row's `shapes` column (the poured 
 layer but sits outside every piece (or in a void) is not joined and shows up as an island. Without shapes (a context
 from before the column, a contour the host could not read, a hatched pour of track pieces) the join is unverified
 and `notes` says `pour coverage unknown`; the voids the pour cuts are only known through its pieces.
-Counting: offline `UnRoutedNet` counts islands (one row per isolated group, `island` lists up to 8 of its objects,
-`island_objects` the size), native `UnRoutedNet` counts connection lines: CALIB5 C2 is 1 offline island = 3 native
-rows (the island's lines to two plane-joined vias and to a pad). Calibration compares islands present on both
-sides, not equal counts.
+Counting: offline `UnRoutedNet` has one row per ratsnest line, as native: the minimum spanning tree over the net's
+subnets (the main one plus each isolated group), weighed by the shortest distance between end points (pad and via
+centres, track ends; at one point a pad names it before a via, a via before a track). Each row names the object on
+the main side, then the object of the group it joins (`island` lists up to 8 of that group's objects,
+`island_objects` the size, `mst_mm` the line length), so the hint `join B to A` follows the line. Rows = isolated
+groups (CALIB9 C2: 3 = 3 native, same subnet pairs). Native may name another object pair of the same two subnets
+(C2: via to via where a pad is nearer); calibration compares subnets, not object names.
 `--plane-net NET` (repeatable) overrides the derived set. The reply lists `plane_nets` (`{net: source}`, e.g.
 `plane layer GND1, pour Bottom Layer` or `--plane-net`). A context from before the `net` column/`pours` table
 derives none.
