@@ -237,7 +237,8 @@ without it the read is refused with `SELECTION_REQUIRED`.
 | `HoleToHoleClearance` | drilled holes (vias, and through-hole pads whose context row has `hole_mm`; slots as segments) closer than `--hole-gap` (default 0.254 mm) | yes |
 | `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver` (via/via, via/pad and pad/pad, as the native rule); tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | via vs pad of another net; pad/pad and same-net rows are `non_blocking` |
 | `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected (with plane layers in the context stack: only objects whose span covers a plane layer). A context net with pads but no copper gets one row per context `connections` row (the native ratsnest), else one per pad island beyond the first | yes |
-| `DanglingVia` | via touching no copper of its net; a `--plane-net` via counts as connected when its span covers a context plane layer; etch-only (`etch_only: true`): no native twin, Altium's Net Antennae (`NetAntennae`) does not flag vias; `coverage.dangling_via` says so | no: always advisory (`non_blocking`), whatever the rules |
+| `DanglingVia` | via touching no copper of its net; a `--plane-net` via counts as connected when its span covers a context plane layer; etch-only (`etch_only: true`): no native twin (a via whose own-net tracks pass it without ending inside is a `NetAntennae` row instead); `coverage.dangling_via` says so | no: always advisory (`non_blocking`), whatever the rules |
+| `NetAntennae` | with `--rules`: a via under an enabled NetAntennae rule with no own-net track/arc END inside it (radius + `NETANTENNAETOLERANCE`): side contact, tangent, gap or a track passing through (ANTVIA1, VIAROWS1 live); a via joined only by a pad, pour, plane or via is not judged (`coverage.net_antennae.unverified`); a tolerance > 0 is counted under `tolerance_unproven`; track antennae stay native only | yes |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
 
 Rows are one per (class, rule, object pair). An arc is measured as chords of at most 100 nm sagitta under one label
@@ -249,7 +250,7 @@ number, the deficit rounded up to 0.1 um so the printed move is enough (HINTS-1)
 Width `widen A to >= w mm` (max-width rules: `narrow A to <= w mm`), HoleToHoleClearance `move A or B apart by >= d mm`,
 ViasUnderSMD `move via V off pad P by >= d mm`, ShortCircuit `separate B from A ... by >= d mm plus the clearance`,
 MinimumSolderMaskSliver `move B by >= d mm from A ..., or tent the via`, UnRoutedNet `route NET: join B to A`,
-DanglingVia `connect via V ... or delete it`, DiffPairsRouting `couple P/N: cut uncoupled length by >= d mm`. A pair
+DanglingVia `connect via V ... or delete it`, NetAntennae `end a track of NET inside via V or delete the via`, DiffPairsRouting `couple P/N: cut uncoupled length by >= d mm`. A pair
 within its limit has no hint. The hint is advice for the next plan-copper edit; the numbers in the row stay the contract.
 
 Pad-to-pad clearance: pads of two components are judged by default; pads of one component follow the picked
@@ -279,7 +280,10 @@ Width judges each track and arc against the value its rule stores for the object
 `BOTTOMLAYER_`, `MIDLAYERn_` `MINWIDTH`/`MAXWIDTH`; the layer's class comes from its stack position among the
 context's signal layers, never from its name: the first is `TOPLAYER`, the last `BOTTOMLAYER`, the n-th inner one
 `MIDLAYERn`, so user-named stacks get the same classes as default-named ones), else `MINLIMIT`/`MAXLIMIT`; rows carry `limit` (min/max) and `layer`; the
-preferred width is not judged. ShortCircuit: copper of two different nets touching on one layer (track, arc, via, pad,
+preferred width is not judged. Via necks (VIANECK1, VIAROWS1 live): under a Width rule with `CHECKCONNECTEDCOPPER=TRUE` a track that
+touches a via only from the side (centreline outside the via) is judged on its contact chord (tangent = 0) against the
+rule's min for the track's layer; the row carries `neck: true`, objects `[via, track]`, hint `end T inside via V ... or
+move it clear`; a track ending in the via, or chained to an own-net track/arc that ends in it, is no neck. ShortCircuit: copper of two different nets touching on one layer (track, arc, via, pad,
 incl. pad/pad) is a row unless the matching rule has `ALLOWED=TRUE` (a net tie between those nets); without `--rules`
 shorts are still rows (a short is always an error). An object a higher-priority rule outside the subset may match
 (e.g. `IsBGA`) is left to native DRC and gives no row. A Width rule scoped `InRegion(x1, y1, x2, y2)` (bare mil) is checked per segment box (track: its ends +- half the width; arc: its points +- half the width): a segment inside the region or crossing its edge gets the region rule alone (the highest-priority matching rule judges it, like native DRC), one outside it gets the next matching rule. `InPolygon` is ruled out per object: pulled tracks/arcs carry their polygon ownership and vias and pads are never polygon primitives, so a rule scoped `InPolygon` (native only) leaves every other object to the next rule; polygon-owned strokes stay native. Disabled rules give no rows. Offline scope subset: `All`, `InNet`, `InNetClass`, `InComponent`, `OnLayer`, `IsVia`,

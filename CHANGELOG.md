@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch copper check` with `--rules` judges via antennae and via necks as native DRC does (VIAROWS1 live S/T/U/V/K):
+  a `NetAntennae` row for a via with no own-net track/arc end inside it (vias joined only by pad/pour/plane/via are
+  counted unverified in `coverage.net_antennae`), and a `Width` row (`neck: true`, objects `[via, track]`) when a
+  track only touches a via from the side and the contact chord is under the rule's min (`CHECKCONNECTEDCOPPER=TRUE`).
 - `etch copper check` `UnRoutedNet` rows follow the ratsnest: one row per minimum-spanning-tree line between a net's
   subnets (nearest pad/via centre or track end, deterministic ties), naming the object on each side and `mst_mm`,
   instead of every isolated group pointing at the main group's first object; the `join` hint follows the line.

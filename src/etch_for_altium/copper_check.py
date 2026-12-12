@@ -6,8 +6,11 @@ or a resource list; a later file wins per net) plus optional context files: a ro
 block: expansion, sliver, tenting). Geometry is integer nm; arcs become chords with at most 100 nm sagitta.
 
 Classes are named after the native DRC rule kinds so rows compare with a DRC export: Clearance, ViasUnderSMD,
-HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting; DanglingVia is etch-only and always
-advisory (OFFCHK3C: no native twin, Altium's Net Antennae rule does not flag vias).
+HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting, Width, NetAntennae; DanglingVia is
+etch-only and always advisory (a via on fewer than two layers: no native twin). NetAntennae (ANTVIA1) flags a via
+when no own-net track/arc ENDS inside it (rule tolerance); vias joined only by a pad, pour, plane or via are not
+judged (coverage net_antennae: unverified); track antennae stay native only. Width also judges a via's contact
+chord with an own-net track it only touches from the side (VIANECK1, rule CHECKCONNECTEDCOPPER).
 Pad-to-pad clearance (OFFCHK3): pads of two components are judged by default; pads of one component follow the
 picked Clearance rule's IGNOREPADTOPADCLEARANCEINFOOTPRINT (no rules file: skipped); pad_pairs judges every pad pair
 (pad/pad mask slivers are always checked, as natively). Plane reach (OFFCHK3): with plane layers in the context
@@ -33,8 +36,8 @@ SCHEMA = "org.etch.pcb-copper-check"
 VERSION = 1
 NM = 1_000_000  # nm per mm
 CLASSES = ("Clearance", "ViasUnderSMD", "HoleToHoleClearance", "MinimumSolderMaskSliver", "UnRoutedNet",
-           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width")
-RULE_ONLY = ("Width",)  # judged only with a rules file (no default limit)
+           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width", "NetAntennae")
+RULE_ONLY = ("Width", "NetAntennae")  # judged only with a rules file (no default limit)
 WIDTH_TOL_NM = 3  # Altium stores lengths in 1/10000 mil (2.54 nm)
 DEFAULTS_NM = {"clearance": 254_000, "hole_gap": 254_000, "mask_sliver": 254_000, "mask_expansion": 101_600, "plane_clearance": 200_000}
 TOUCH_NM = 10  # copper closer than one IR grid step is connected
@@ -634,8 +637,12 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                     for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
     unrouted, dangle_cov = _dangle_severity(unrouted)
     rows += unrouted
+    ant_cov = None
     if rule_set is not None:
         rows += _widths(by_net, rule_set, layers, ctx.get("layer_ids") or {})
+        rows += _via_necks(allx, rule_set, layers, ctx.get("layer_ids") or {})
+        ant, ant_cov = _via_antennae(by_net, allx, edges, rule_set, planes)
+        rows += ant
     rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
                    pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
                    pair_total)
@@ -670,6 +677,9 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     coverage["boxed"] = {"pads": len(boxed), "sliver_pairs_skipped": sliver_boxed}
     coverage["dangling_via"] = dangle_cov
     coverage["summary"] += "; " + dangle_cov["summary"]
+    if ant_cov is not None:
+        coverage["net_antennae"] = ant_cov
+        coverage["summary"] += "; " + ant_cov["summary"]
     if plane_cov:
         coverage["plane_connect"] = plane_cov
         coverage["summary"] += "; " + plane_cov["summary"]
@@ -730,6 +740,104 @@ def _widths(by_net, rule_set, layers=(), ids=None):
                     rows.append(_row("Width", [net], [f"{net}:{kind}#{k}"], at, w, r.nm(key), limit=limit, layer=m["layer"],
                                      **_named(r)))
     return rows
+
+
+def _via_necks(allx, rule_set, layers=(), ids=None):
+    """VIANECK1 (VIAROWS1 S/T/U/V live): a Width rule with CHECKCONNECTEDCOPPER=TRUE also judges the neck where an
+    own-net track only touches a via from the side (its centreline stays outside the via): the contact chord
+    2*sqrt(depth*(2r - depth)), depth = r + w/2 - dist, against the rule's min width (per-layer key, else MINLIMIT)
+    picked for the track. Tangent (depth 0) = neck 0 = row; a gap = no row; a track ending in the via = no row, nor
+    one sharing an end with a same-layer own-net track/arc that ends in the via (calib C1 NRST: arc#2 continues
+    track#10 into the via, native silent). Native names the objects Net / Via ("Between Via on MultiLayer And Track on <layer>"); etch adds the track."""
+    rows = []
+    segs: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for it in allx:
+        if it["kind"] in ("track", "arc") and it["net"] and not it.get("in_polygon"):
+            segs.setdefault((it["net"], it["label"]), []).append(it)
+    by_net: dict[str, list[list[dict[str, Any]]]] = {}
+    for (net, _), parts in sorted(segs.items()):
+        by_net.setdefault(net, []).append(parts)
+    for v in allx:
+        if v["kind"] != "via" or not v["net"]:
+            continue
+        c, rv = v["core"][1], v["r"]
+        ends = {parts[0]["label"]: (parts[0]["layer"], parts[0]["core"][1], parts[-1]["core"][2])
+                for parts in by_net.get(v["net"], ())}
+        joints = [(L, e) for L, a, b in ends.values() for e, o in ((a, b), (b, a))
+                  if math.dist(c, o) <= rv + TOUCH_NM]  # far ends of tracks that end in the via
+        for parts in by_net.get(v["net"], ()):
+            t = parts[0]
+            if t["layer"] not in v["L"]:
+                continue
+            L, a, b = ends[t["label"]]
+            if any(J == L and min(math.dist(e, a), math.dist(e, b)) <= TOUCH_NM for J, e in joints):
+                continue  # chained to a track ending in the via: joined through it, no neck
+            d, q = min((_pt_seg(c, p["core"][1], p["core"][2]) for p in parts), key=lambda x: x[0])
+            depth = rv + t["r"] - d
+            if d <= rv or depth < -TOUCH_NM:  # centreline enters the via (an end or a pass) or a gap
+                continue
+            edge = max(d - t["r"], 0.0)
+            neck = 2 * math.sqrt(max(rv * rv - edge * edge, 0.0)) if depth > 0 else 0.0
+            pts = [p["core"][k] for p in parts for k in (1, 2)]
+            xs, ys = [x for x, _ in pts], [y for _, y in pts]
+            box = (min(xs) - t["r"], min(ys) - t["r"], max(xs) + t["r"], max(ys) + t["r"])
+            picked = rule_set.pick_width({"net": v["net"], "kind": t["kind"], "layers": frozenset((t["layer"],)),
+                                          "component": None}, box)
+            for r in picked or ():
+                if str(r.values.get("CHECKCONNECTEDCOPPER", "")).upper() != "TRUE":
+                    continue
+                prefix = _layer_key(t["layer"], layers, ids)
+                key = f"{prefix}_MINWIDTH" if prefix and f"{prefix}_MINWIDTH" in r.values else "MINLIMIT"
+                if key in r.values and neck < r.nm(key) - WIDTH_TOL_NM:
+                    rows.append(_row("Width", [v["net"]], [v["label"], t["label"]], q, neck, r.nm(key), limit="min",
+                                     layer=t["layer"], neck=True, **_named(r)))
+    return rows
+
+
+def _via_antennae(by_net, allx, edges, rule_set, planes):
+    """ANTVIA1 (VIAROWS1 S/T/U/V/K live): the NetAntennae rule picked for a via flags it when no own-net track/arc
+    ENDS (centreline end) within the via radius + the rule's NETANTENNAETOLERANCE; a side contact, a tangent or no
+    contact all flag, a track ending at the via (C1's 3 DanglingVias) does not. A via without such an end but joined
+    by a pad, pour, plane or another via is not judged (unverified, not live-proven), nor is a tolerance > 0.
+    -> (rows, coverage block)."""
+    ends: dict[str, list[tuple[float, float]]] = {}
+    for net, members in by_net.items():
+        for m in members:
+            if m.get("owner") == "polygon" or m.get("skipped") == "polygon_owned" or m.get("in_polygon") is True:
+                continue
+            if m.get("kind") == "track":
+                ends.setdefault(net, []).extend([tuple(m["start_nm"]), tuple(m["end_nm"])])
+            elif m.get("kind") == "arc":
+                pts = _arc_points(m); ends.setdefault(net, []).extend([tuple(pts[0]), tuple(pts[-1])])
+    nb: dict[int, set[int]] = {}
+    for es in edges.values():
+        for i, j in es:
+            nb.setdefault(i, set()).add(j); nb.setdefault(j, set()).add(i)
+    rows, unverified, tol_vias = [], [], 0
+    for k, v in enumerate(allx):
+        if v["kind"] != "via" or not v["net"]:
+            continue
+        r = rule_set.pick("NetAntennae", v["o"])
+        if r is None:
+            continue
+        tol = r.nm("NETANTENNAETOLERANCE") if "NETANTENNAETOLERANCE" in r.values else 0
+        c = v["core"][1]
+        if any(math.dist(c, e) <= v["r"] + tol + TOUCH_NM for e in ends.get(v["net"], ())):
+            continue
+        others = [allx[j] for j in nb.get(k, ()) if allx[j]["net"] == v["net"]]
+        plane = v["net"] in planes and v.get("plane_style") not in ("NoConnect", "NoRule") \
+            and v.get("plane_reach") != frozenset()
+        if plane or any(o["kind"] not in ("track", "arc") or o.get("in_polygon") for o in others):
+            unverified.append(v["label"]); continue
+        tol_vias += tol > 0
+        rows.append(_row("NetAntennae", [v["net"]], [v["label"]], c, None, tol, span=list(v["span"]), **_named(r)))
+    cov = {"vias_flagged": len(rows), "unverified": len(unverified), "unverified_vias": sorted(unverified)[:12],
+           "tolerance_unproven": tol_vias,
+           "summary": f"NetAntennae: vias only ({len(rows)} rows; a via with no own-net track/arc end inside); "
+                      f"{len(unverified)} vias joined only by pad/pour/plane/via unverified (not judged); "
+                      "track antennae native only"
+                      + (f"; {tol_vias} rows under a tolerance > 0 (not live-proven)" if tol_vias else "")}
+    return rows, cov
 
 
 def _named(rule):
@@ -893,8 +1001,9 @@ def _connectivity(by_net, allx, edges, planes, layers):
 
 
 def _dangle_severity(rows):
-    """OFFCHK3C (ruling 02:09): DanglingVia is an etch-only check with no native equivalent: Altium's Net Antennae
-    rule (NetAntennae) does not flag vias (live: 0 on C1/C3/C4 where offline finds 3). A DanglingVia row is
+    """OFFCHK3C (ruling 02:09): DanglingVia (a via on fewer than two layers) is an etch-only check with no native
+    equivalent (live: 0 on C1/C3/C4 where offline finds 3; their track ends sit in the via, so NetAntennae (ANTVIA1)
+    stays silent too). A DanglingVia row is
     therefore always advisory (blocking False, never ok=False), whatever rules the board has.
     -> (rows, coverage block saying so)."""
     n = 0
@@ -905,8 +1014,8 @@ def _dangle_severity(rows):
             n += 1
         out.append(r)
     cov = {"native_rule": None, "etch_only": True, "blocking": 0, "advisory": n,
-           "summary": f"DanglingVia = etch-only advisory check (no native twin; Altium's Net Antennae does not flag "
-                      f"vias): {n} advisory"}
+           "summary": f"DanglingVia = etch-only advisory check (no native twin; via antennae: NetAntennae): "
+                      f"{n} advisory"}
     return out, cov
 
 
@@ -1168,6 +1277,10 @@ def _hint(row):
     a, b = (objs + [None, None])[:2]
     if cls == "Clearance" and m is not None and need is not None:
         return f"move {b} by >= {_up(need - m)} mm from {a} (gap {m:g} < {need:g} mm)"
+    if cls == "Width" and row.get("neck") and m is not None and need is not None:
+        return f"end {b} inside via {a} (side contact {m:g} < {need:g} mm) or move it clear"
+    if cls == "NetAntennae":
+        return f"end a track of {row['nets'][0] if row['nets'] else ''} inside via {a} or delete the via"
     if cls == "Width" and m is not None and need is not None:
         if row.get("limit") == "max":
             return f"narrow {a} to <= {need:g} mm (now {m:g} mm)"
