@@ -187,13 +187,15 @@ internal static class PadViaLibraryActions
                 if (missing.Length > 0)
                     throw new ApiException(500, "PVLIB_EXPORT_READBACK_MISMATCH", "The reopened .PvLib lacks templates of the source board.", new { target, missing, expected = expected.Count, actual = readback.Count });
             }
-            catch
+            catch (Exception exportError)
             {
-                _ = priorTarget.ReloadRestored(client);
+                var reloaded = priorTarget.ReloadRestored(client);   // CLOSEAUDIT6: ROLLBACKVERIFY pattern
                 priorTarget.Settle(client);   // CLOSEAUDIT4: job-created target closed, focus given back
                 if (File.Exists(target))
                     File.Delete(target);
-                throw;
+                var rollbackVerified = priorTarget.RollbackVerified(client, reloaded) && !File.Exists(target);
+                var api = exportError as ApiException;
+                throw new ApiException(api?.HttpStatus ?? 500, api?.Code ?? "PVLIB_EXPORT_FAILED", exportError.Message, new { rollback_verified = rollbackVerified, reloaded, target_removed = !File.Exists(target), details = api?.Details, exception_type = api is null ? exportError.GetType().FullName : null }, exportError);
             }
             receipt = guard.Seal(new
             {

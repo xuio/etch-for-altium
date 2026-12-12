@@ -334,14 +334,15 @@ internal static class BomActions
                 catch (Exception restoreError) { rollbackErrors.Add(path + ": " + restoreError.Message); }
             }
             var warnings = new List<string>();   // CLOSEAUDIT3B: a failed reopen of an operator-open sheet is reported, never swallowed
+            var verified = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);   // CLOSEAUDIT6: ROLLBACKVERIFY per document
             foreach (var priorDoc in priorDocs)
             {
-                try { _ = priorDoc.ReloadRestored(client); priorDoc.Settle(client); }
-                catch (Exception settleError) { warnings.Add("reopen failed: " + priorDoc.Path + ": " + settleError.Message); }
+                try { var reloaded = priorDoc.ReloadRestored(client); priorDoc.Settle(client); verified[priorDoc.Path] = priorDoc.RollbackVerified(client, reloaded); }
+                catch (Exception settleError) { verified[priorDoc.Path] = false; warnings.Add("reopen failed: " + priorDoc.Path + ": " + settleError.Message); }
             }
             if (rollbackErrors.Count > 0)
                 throw new ApiException(500, "ROLLBACK_FAILED", "BOM apply failed and rollback could not be verified.", new { phase, error = error.Message, code = (error as ApiException)?.Code, backups, rollback_errors = rollbackErrors, warnings });
-            throw new ApiException(422, "BOM_APPLY_ROLLED_BACK", "BOM apply failed; native source files were restored.", new { phase, active_path = activePath, active_designator = activeDesignator, error = error.Message, exception = error.GetType().FullName, stack = error.StackTrace, code = (error as ApiException)?.Code, backups, warnings });
+            throw new ApiException(422, "BOM_APPLY_ROLLED_BACK", "BOM apply failed; native source files were restored.", new { rollback_verified = verified.Values.All(value => value), documents_verified = verified, phase, active_path = activePath, active_designator = activeDesignator, error = error.Message, exception = error.GetType().FullName, stack = error.StackTrace, code = (error as ApiException)?.Code, backups, warnings });
         }
     }
 

@@ -123,7 +123,7 @@ def test_closeaudit4_rows_give_the_document_back_after_the_restore():
     pvlib = _body((PLUGIN / "PadViaLibraryActions.cs").read_text(encoding="utf-8"), "internal static object PvLibExport(")
     assert pvlib.index("PriorDocumentState.Capture(client, target, \"PVLIB\")") < pvlib.index("CreateNativeDocument(client, \"PVLIB\"")
     migration = (PLUGIN / "PcbBoardConstraintMigration.cs").read_text(encoding="utf-8")
-    restore = _body(migration, "internal static void Restore(")
+    restore = _body(migration, "internal static (bool Reloaded, bool Verified) Restore(")
     assert restore.index("File.Copy(Path.Combine(backup, file)") < restore.index("prior.ReloadRestored(client)") < restore.index("prior.Settle(client)")
     assert "Restore(client, folder, backup, filesBefore, path, project, priorBoard)" in migration
     write = (PLUGIN / "PcbConstraintRuleWrite.cs").read_text(encoding="utf-8")

@@ -601,6 +601,9 @@ internal static class LibraryMutationActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT6: test-only rollback canary, SchLib only
+        if (faultAfter is not null && !IsSchLib(parameters))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) applies to a .SchLib only.", new { field = "fault_after", value = faultAfter });
         if (IsSchLib(parameters))
             return SchLibMutationActions.Apply(client, parameters);
         using var profMutation = Prof.Span("library.mutation");

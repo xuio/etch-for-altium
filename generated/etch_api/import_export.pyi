@@ -24,11 +24,13 @@ def pcb_exchange_discover(*, probe_paths: list[Any] = ...) -> dict[str, Any]:
 def pcb_export(
     *,
     format: str,
+    origin: str = ...,
     outjob_path: str = ...,
     output_directory: str = ...,
     output_kind: str = ...,
     output_medium: str = ...,
     project_path: str = ...,
+    units: str = ...,
     variant_name: str = ...,
 ) -> dict[str, Any]:
     """Run installed native DXF/IDF exporters; route STEP through a project OutJob's ExportSTEP outputer (project_path +..."""

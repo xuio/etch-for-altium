@@ -148,6 +148,8 @@ which always share one version number.
   project. `rollback_verified` is true only when the server no longer holds the sheet; otherwise it is false and
   `rollback_diag.held_release.sheet` names the step (`HELD_SHEET_STILL_HELD` or `HELD_SHEET_FORCE_CLOSE_FAILED`).
   `SHEET_FORMAT_ROLLED_BACK` and `PIN_SWAP_GROUP_APPLY_ROLLED_BACK` now carry `rollback_diag`.
+- Rollback replies of PCB construction, PCB maintenance, rule apply, native import, BOM apply, port cross reference, PvLib export and Constraint Manager board migration now carry `rollback_verified` and `reloaded` (per document for BOM and sheets); `library.apply` on a .SchLib takes a test-only `fault_after: "save"`; `pcb.impedance.apply` no longer runs PostProcess twice when it throws.
+- `library.apply` now lists its test-only `fault_after` in the generated action params and schemas (the derivation keeps the handler's own reads next to a helper's accepted-field list); `pcb.export` declares `origin` and `units` for the native export formats.
 - `SHEET_FORMAT_ROLLED_BACK`, `PIN_SWAP_GROUP_APPLY_ROLLED_BACK`, `IMPEDANCE_APPLY_ROLLED_BACK`,
   `CONNECTIVITY_APPLY_ROLLED_BACK` and `OUTJOB_APPLY_ROLLED_BACK` now carry `rollback_verified` and `reloaded`, like the
   other rollback replies. `pcb.impedance.apply` checks every profile (fields, signal/reference layer names, a reference

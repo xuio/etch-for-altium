@@ -36,7 +36,10 @@ internal static class SchLibMutationActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         using var profMutation = Prof.Span("library.mutation.schlib");
-        var request = Parse(parameters);
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT6: test-only rollback canary, fails right after the save
+        if (faultAfter is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) accepts only \"save\".", new { field = "fault_after", value = faultAfter });
+        var request = Parse(parameters, apply: true);
         var actual = HashFile(request.Path);
         if (!FileSha256.Matches(request.ExpectedSha256, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Library changed after inspection.", new
@@ -83,6 +86,7 @@ internal static class SchLibMutationActions
                 { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             EtchSelfWriteGuard.Note(request.Path);
+            if (faultAfter == "save") throw new ApiException(500, "SCHLIB_FORCED_FAULT", "Test-only fault after the save (fault_after=save); the job rolls back.");
             ClosePath(client, request.Path);
             var reopened = IClientHelper.OpenDocument(client, "SCHLIB", request.Path) ?? throw new ApiException(500, "SCHLIB_REOPEN_FAILED", request.Path);
             var profReadback = Prof.Span("library.mutation.readback");
@@ -980,11 +984,12 @@ internal static class SchLibMutationActions
         };
     }
 
-    private static Request Parse(JsonElement parameters)
+    private static Request Parse(JsonElement parameters, bool apply = false)
     {
         if (parameters.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "INVALID_PARAMS", "SchLib plan/apply requires an object.");
-        JsonFields.Only(parameters, "SchLib plan/apply params", "path", "expected_sha256", "operations", "allow_delete");
+        if (apply) JsonFields.Only(parameters, "SchLib apply params", "path", "expected_sha256", "operations", "allow_delete", "fault_after");
+        else JsonFields.Only(parameters, "SchLib plan/apply params", "path", "expected_sha256", "operations", "allow_delete");
         var path = ServerConfig.Load().RequireAllowedPath(RequiredString(parameters, "path"));
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);

@@ -1402,6 +1402,7 @@
       "params": {
         "allow_delete": "value",
         "expected_sha256": "handle",
+        "fault_after": "test-only",
         "operations": "value",
         "path": "design-doc"
       }
@@ -3225,11 +3226,13 @@
       "mutating": false,
       "params": {
         "format": "value",
+        "origin": "value",
         "outjob_path": "design-doc",
         "output_directory": "output-path",
         "output_kind": "value",
         "output_medium": "value",
         "project_path": "design-doc",
+        "units": "value",
         "variant_name": "value"
       }
     },

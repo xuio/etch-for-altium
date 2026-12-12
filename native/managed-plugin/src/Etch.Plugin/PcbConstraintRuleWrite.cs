@@ -520,10 +520,10 @@ internal static class PcbConstraintRuleWrite
         {
             _policy = null;
             PcbBoardConstraintMigration.DisarmAdvancedKeyError();
-            PcbBoardConstraintMigration.Restore(client, folder, backup, filesBefore, request.Path, project, priorBoard);
+            var restored = PcbBoardConstraintMigration.Restore(client, folder, backup, filesBefore, request.Path, project, priorBoard);   // CLOSEAUDIT6B
             var api = error as ApiException;
             throw new ApiException(422, "CONSTRAINT_WRITE_ROLLED_BACK", "The Constraint Manager write failed; the project folder was restored from the backup.",
-                new { error = error.Message, code = api?.Code, details = api?.Details, phase, model, backup, dialogs = PcbBoardConstraintMigration.DrainAbsorbed() });
+                new { rollback_verified = restored.Verified, reloaded = restored.Reloaded, error = error.Message, code = api?.Code, details = api?.Details, phase, model, backup, dialogs = PcbBoardConstraintMigration.DrainAbsorbed() });
         }
         finally
         {
