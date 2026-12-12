@@ -32,6 +32,14 @@ which always share one version number.
 - `pcb.drc` takes `enable_kinds` (rule kind names): adds them to the batch DRC rule set for the main pass only,
   typed and read back, then restores and re-reads the board's own set; nothing is saved. `main_pass` reports
   `board_batch_rule_kinds`, `enabled_kinds` and `batch_rule_kinds_after` (DRCKINDS1).
+- `pcb.connectivity.apply` `upsert-net-class` takes an optional `enabled` (the class object's own state; plan
+  effect and readback show it; `etch board pull` writes `enabled: false` for a disabled net class), and
+  `pcb.routing.context` reports `net_classes_enabled` {class: bool} beside `net_classes`. `etch copper check` keeps a
+  rule that names a disabled class native only until the native behaviour is measured (NETCLASSEN1).
+- `pcb.connectivity.apply` `upsert-net-class` sets `enabled` last (after the class is added to the board and its
+  members are in) inside BeginModify/EndModify, falling back to the primitive's direct enabled flag; a
+  `CONNECTIVITY_READBACK_MISMATCH` now names the `field`, the `expected` value and the `actual` value read, and for
+  a class state also every enabled-family state, after the save and in memory before it.
 - `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
   cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
   with `--yes` deletes) older ones; never deletes a backup that a sidecar receipt/journal or a `--protect` receipt or

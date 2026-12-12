@@ -628,7 +628,8 @@ def board_setup(ir: dict[str, Any]) -> dict[str, Any]:
                      "scope2": stored(r.get("scope2", "All"), r["name"]), "priority": r["priority"], "enabled": r["enabled"],
                      "comment": "", "properties": dict(r["constraints"])}
                     for r in h.get("rules", []) if f"header.rules.{r['name']}" not in gaps]
-    out["classes"] = [{"kind": "upsert-net-class", "name": c["name"], "members": list(c["nets"])}
+    out["classes"] = [{"kind": "upsert-net-class", "name": c["name"], "members": list(c["nets"]),
+                       **({"enabled": c["enabled"]} if isinstance(c.get("enabled"), bool) else {})}  # NETCLASSEN1
                       for c in h.get("net_classes", [])]
     return out
 

@@ -157,7 +157,10 @@ internal static partial class PcbRoutingPathActions
         if (include.Contains("rules"))
             result["rules"] = Rules(server, board, nets, selected, layers.Where(l => !l.Plane).ToArray());
         if (include.Contains("net_classes"))
-            result["net_classes"] = NetClasses(objects);
+        {
+            result["net_classes"] = NetClasses(objects, out var classEnabled);
+            result["net_classes_enabled"] = classEnabled;   // NETCLASSEN1: class -> its enabled state (net_classes keeps its shape)
+        }
         if (include.Contains("obstacles"))
         {
             var box = obstacleBox;
@@ -703,10 +706,14 @@ internal static partial class PcbRoutingPathActions
     /// (IPCB_ObjectClass of eClassMemberKind_Net, IPCB_ObjectClass2.GetState_MembersCount/GetState_MemberName). Altium's
     /// built-in "All Nets" superclass (GetState_SuperClass) is skipped; classes Altium made from schematic directives stay.
     /// The whole board, not the selection: a rule may name a class whose members lie outside the routed area.</summary>
-    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects)
+    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects) => NetClasses(objects, out _);
+
+    /// <summary>NETCLASSEN1: also each listed class's enabled state (IPCB_ObjectClass GetState_Enabled; null if unreadable).</summary>
+    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects, out JsonObject enabled)
     {
         var netKind = (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net");
         var block = new JsonObject();
+        enabled = new JsonObject();
         var classes = objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>()
             .Where(c => (int)PCB.IPCB_ObjectClassHelper.GetState_MemberKind(c) == netKind && !c.GetState_SuperClass())
             .OrderBy(c => c.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase);
@@ -719,6 +726,10 @@ internal static partial class PcbRoutingPathActions
             var members = Enumerable.Range(0, count).Select(c.GetState_MemberName).Where(m => !string.IsNullOrEmpty(m))
                 .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(m => m, StringComparer.OrdinalIgnoreCase);
             block[name] = new JsonArray(members.Select(m => (JsonNode?)JsonValue.Create(m)).ToArray());
+            bool? on;
+            try { on = c.GetState_Enabled(); }
+            catch (System.Runtime.InteropServices.COMException) { on = null; }
+            enabled[name] = on is bool value ? JsonValue.Create(value) : null;
         }
         return block;
     }
