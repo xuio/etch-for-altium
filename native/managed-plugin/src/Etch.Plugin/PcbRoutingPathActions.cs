@@ -132,6 +132,18 @@ internal static partial class PcbRoutingPathActions
             // POURJOIN1: shapes = the poured region pieces (rings in board mm, hole flag): the offline check joins a pour-net
             // via/TH pad to a pour only where a piece covers it; [] = no region piece (hatched or unpoured), null = a contour not read: coverage unknown.
             result["pours"] = Table(["net", "layer", "pieces", "shapes"], poured);
+            // SPLITPLANE1 (CALIB18B): every split-plane region (IPCB_SplitPlane) with its net, plane layer and outline
+            // vertices (board mm). With split lines Altium derives one region per area, the layer-net remainder too; the
+            // offline check joins a drilled object to the net of the smallest region containing its centre. A plane
+            // layer with no row here keeps its whole-layer net (layers.net).
+            var splitId = (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject");
+            var splits = objects.Where(p => p.Internal_GetState_ObjectID() == splitId)
+                .Select(p => AltiumCast.Pcb<PCB.IPCB_SplitPlane>(p, "eSplitPlaneObject")).OfType<PCB.IPCB_SplitPlane>()
+                .Select(s => new object?[] { RoomActions.NetName(s), RoomActions.LayerName(board, s), new JsonArray(Enumerable.Range(0, s.GetState_PointCount())
+                    .Select(i => { var seg = PCB.IPCB_SplitPlaneHelper.GetState_Segments(s, i); return (JsonNode)new JsonArray(R(NativeUnits.CoordToNanometers(seg.Vx) - origin[0]), R(NativeUnits.CoordToNanometers(seg.Vy) - origin[1])); }).ToArray()) })
+                .Where(r => r[1] is not null)
+                .OrderBy(r => (string)r[1]!, StringComparer.Ordinal).ThenBy(r => r[0] as string ?? "", StringComparer.Ordinal).ToArray();
+            result["splits"] = Table(["net", "layer", "points"], splits);
         }
         if (include.Contains("connections"))
             result["connections"] = Table(["net", "from", "x1", "y1", "to", "x2", "y2", "length"], connections.Take(maxRows), connections.Count);

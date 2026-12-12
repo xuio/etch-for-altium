@@ -1497,3 +1497,67 @@ def test_dangling_via_touched_only_by_a_track_end_is_an_antenna_not_a_neck(tmp_p
     width, ant, _ = _side_via(tmp_path, 0, _width_rule(tmp_path, antennae=True),
                               extra=[tr((0, 0), (2.11, 0))])
     assert width == [] and [r["objects"] for r in ant] == [["A:via@2.500,0.000"]]
+
+
+# ---------------------------------------------------------------- SPLITPLANE1: split plane regions join per region
+def _rect(l, b, r, t):
+    return [[l, b], [r, b], [r, t], [l, t]]
+
+
+def _split_board(tmp_path, name, splits=True):
+    """SPLITPLANE1 (native CALIB18B, EtchBga6 B): plane layer P2 (layer net +3V3) with a +1V0 split; the +1V0 via and
+    the +1V0 TH pad X1.3 (no tracks) both sit in the split; GND TH pad X1.4 inside the split overlaps the via (short);
+    one +3V3 via in the split, one in the +3V3 remainder."""
+    nets = {"+1V0": [via(35.0, 20.0)], "+3V3": [via(34.0, 25.0), via(10.0, 10.0)]}
+    pads = [pad("X1.3", "+1V0", 37.0, 20.0, size=0.8, layer="Multi-Layer"),
+            pad("X1.4", "GND", 35.5, 20.0, size=0.8, layer="Multi-Layer"),
+            pad("X1.5", "GND", 10.0, 40.0, size=0.8, layer="Multi-Layer")]
+    cp, xp = write(tmp_path, nets, pads, name=name)
+    extra = {"layers": {"columns": ["name", "kind", "layer_id", "net"],
+                        "rows": [[TOP, "signal", 1, None], ["P2", "plane", 40, "+3V3"], [BOT, "signal", 32, None]]}}
+    if splits:
+        extra["splits"] = {"columns": ["net", "layer", "points"],
+                           "rows": [["+3V3", "P2", _rect(0, 0, 50, 50)], ["+1V0", "P2", _rect(30, 10, 40, 30)]]}
+    _ctx_extra(xp, **extra)
+    return cp, xp
+
+
+def _sp_unrouted(d, net):
+    return [r for r in d["top"] if r["class"] == "UnRoutedNet" and r["nets"] == [net]]
+
+
+def test_split_plane_joins_its_net_inside_the_region(tmp_path):
+    """SPLITPLANE1: the +1V0 via and X1.3 join through the +1V0 split (no UnRoutedNet); without split data (whole-layer
+    net +3V3) they stay apart, as offline did before (CALIB18 B FP)."""
+    d = copper_check.check_files(*map(lambda x: [x], _split_board(tmp_path, "sp")), top=50)
+    assert not _sp_unrouted(d, "+1V0")
+    old = copper_check.check_files(*map(lambda x: [x], _split_board(tmp_path, "sp0", splits=False)), top=50)
+    assert len(_sp_unrouted(old, "+1V0")) == 1
+
+
+def test_split_plane_cuts_the_layer_net_out_of_the_region(tmp_path):
+    """SPLITPLANE1: a +3V3 via inside the +1V0 split is not on the +3V3 plane there; GND pads in the split never join."""
+    d = copper_check.check_files(*map(lambda x: [x], _split_board(tmp_path, "sp")), top=50)
+    assert len(_sp_unrouted(d, "+3V3")) == 1
+    old = copper_check.check_files(*map(lambda x: [x], _split_board(tmp_path, "sp0", splits=False)), top=50)
+    assert not _sp_unrouted(old, "+3V3")
+    assert d["plane_nets"]["+1V0"] == "split P2" and "split P2" in d["plane_nets"]["+3V3"]
+
+
+def test_via_shorted_to_another_nets_pad_keeps_its_own_net(tmp_path):
+    """SPLITPLANE1 (native CALIB18B): the +1V0 via overlapping GND X1.4 is a ShortCircuit (+ Clearance) only: it stays a
+    +1V0 node (joined to X1.3 by the split), GND gets no edge from it (X1.4 and X1.5 stay apart: GND has no plane)."""
+    d = copper_check.check_files(*map(lambda x: [x], _split_board(tmp_path, "sp")), top=50)
+    shorts = [r for r in d["top"] if r["class"] == "ShortCircuit"]
+    assert len(shorts) == 1 and sorted(shorts[0]["nets"]) == ["+1V0", "GND"]
+    assert not _sp_unrouted(d, "+1V0") and len(_sp_unrouted(d, "GND")) == 1
+
+
+@pytest.mark.parametrize("style,joined", [("Relief", True), ("Direct", True), ("NoConnect", False)])
+def test_split_plane_respects_the_plane_connect_style(tmp_path, style, joined):
+    """SPLITPLANE1: under a PlaneConnect rule only Direct/Relief join a split region; NoConnect leaves both apart."""
+    cp, xp = _split_board(tmp_path, f"sp-{style}")
+    rul = _c2_rules(tmp_path, f"sp-{style}", board_rule=True, style=style)
+    d = copper_check.check_files([cp], [xp], top=50, rules=rul, net=["+1V0"])
+    assert bool(_sp_unrouted(d, "+1V0")) is not joined
+    assert not [r for r in d["top"] if r["class"] == "NetAntennae"] or not joined
