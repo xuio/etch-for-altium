@@ -114,6 +114,9 @@ which always share one version number.
 - The same backup cleanup now covers rolled-back title-block, sheet, PcbDoc initialization, board-shape and ActiveBOM
   apply/create replies (each also reports `rollback_verified`), and a verified cleanup that leaves `.etch-backups`
   empty removes the folder; a folder that still holds other backups stays.
+- Rolled-back schematic component-link, schematic, union, snippet and reusable-block applies now also delete
+  their backup once the rollback is verified (`backup_cleanup`, `backup_path`); the component-link reply also
+  reports `rollback_verified` and `reloaded`.
 - `etch copper check`: pad-to-pad clearance between two components is judged by default (within one component it
   follows the Clearance rule's in-footprint flag); with plane layers in the context, a `--plane-net` via joins the
   plane only when its span covers a plane layer, else it can be a DanglingVia.
@@ -159,6 +162,12 @@ which always share one version number.
   (CALIB5 C2: offline 0 before, now 1 island = 3 native connection lines). `UnRoutedNet` rows list the isolated
   group (`island`, up to 8 objects); without shapes (older context, hatched pour) the join is kept and `notes`
   says `pour coverage unknown`.
+- `pcb.query` no longer fails with a bare "Catastrophic failure" on a PCB that was loaded before another PCB was
+  opened as a free document: it now shows the target (your tabs stay), requires its view to be current, looks the
+  board up fresh by path (`PCB_BOARD_PATH_MISMATCH` if Altium returns another board) and hands the focus back to
+  your view afterwards (`view_restored`). A native fault reports the step, exception type and HRESULT.
+  `pcb.rules.apply`, `design.pcb.apply` (rule resources) and `pcb.mcad.apply` (height zones) run the same check
+  before their first write, so a stale board refuses cleanly instead of failing mid-write.
 - Jobs that load a closed schematic sheet of an open project (schematic inspect, component links plan/apply,
   unions, cross-probe and 37 other load sites) no longer refuse it as modified before the job: Altium flags every
   member sheet modified on load, so these opens are now recorded as job-opened and closed unsaved afterwards. A held

@@ -311,6 +311,25 @@ internal static class WorkspaceActions
             });
     }
 
+    /// <summary>QFAULT2: make <paramref name="path"/>'s first view current again (a read that showed another document
+    /// hands the focus back). Only a still-loaded document with a view; never opens, shows or hides anything.
+    /// True = the current view belongs to <paramref name="path"/> afterwards.</summary>
+    internal static bool RestoreCurrentView(IClient client, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+        var document = IClientHelper.GetDocumentByPath(client, path);
+        if (document is null || document.GetCount() < 1)
+            return false;
+        var view = IServerDocumentHelper.GetView(document, 0);
+        if (view is null)
+            return false;
+        IClientHelper.SetCurrentView(client, view);
+        document.Focus();
+        var current = CurrentViewDocumentPath(client);
+        return !string.IsNullOrWhiteSpace(current) && string.Equals(Path.GetFullPath(current), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static string? CurrentViewDocumentPath(IClient client)
     {
         var view = IClientHelper.GetCurrentView(client);

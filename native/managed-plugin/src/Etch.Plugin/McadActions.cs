@@ -231,7 +231,10 @@ internal static class McadActions
         if (outline is { } requested && requested.GetArrayLength() < 2)
             throw new ApiException(400, "BOARD_SHAPE_NOT_CLOSED", "An outline needs at least two segments.");
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
-        var board = Board(path);
+        // QFAULT2B: height zones run the rule-scope check mid-write (after AddPCBObject); focus + fresh board +
+        // expression-manager probe happen here, before the backup and the first write.
+        using var focus = heightZones is not null ? PcbBoardLookup.ScopeFocus.Begin(client, path, "pcb.mcad.apply") : null;
+        var board = focus?.Board ?? Board(path);
         var backup = Backup(path);
         var counts = new Dictionary<string, object>();
         try
