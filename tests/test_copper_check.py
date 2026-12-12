@@ -1354,6 +1354,24 @@ def test_pour_hole_closer_than_the_rule_is_one_advisory_stale_pour_row(tmp_path)
     assert v["coverage"]["stale_pour"]["advisory"] == 1 and v["coverage"]["stale_pour"]["pours_judged"] == 1
 
 
+def test_ctxfix1_unplated_zero_size_hole_is_no_copper(tmp_path):
+    """CTXFIX1 R1 (CTXDRC1 native S: no row for X600.SH#1 / free.#2): an unplated, no-net hole with pad size 0 is
+    no copper object: no ShortCircuit/Clearance row against the shield pad it sits in. A plated twin (a no-net land) still shorts (MIXGAPS1)."""
+    def rows(plated, name):
+        nets = clean_nets(); nets["A"] = nets["A"] + [via(20.9, 0)]
+        free = hpad("free.#2", None, 10.25, 11.27, size=0, hole=1.7); free[12] = plated
+        sh = hpad("X600.SH#1", "SH", 10, 10, size=2.9, hole=None, layer=TOP); sh[8] = "rect"
+        free1 = hpad("free.#1", None, 20, 0, size=0, hole=1.7); free1[12] = plated
+        cp, xp = write(tmp_path, nets, CLEAN_PADS, name=name)
+        _ctx_extra(xp, pads={"columns": HOLE_COLS, "rows": [hpad(r[0], r[1], r[2], r[3], hole=None, layer=TOP)
+                                                             for r in CLEAN_PADS] + [sh, free, free1]})
+        v = copper_check.check_files([cp], [xp], top=100)
+        return {(r["class"], tuple(sorted(r["objects"]))) for r in v["top"] if any("free" in o for o in r["objects"])}
+    got = rows(False, "npth")
+    assert not [k for k in got if k[0] in ("ShortCircuit", "Clearance")]
+    assert ("ShortCircuit", ("X600.SH#1", "free.#2")) in rows(True, "land")
+
+
 def test_pour_hole_at_the_rule_or_clearance_disabled_has_no_stale_pour(tmp_path):
     v, rows = _stale_case(tmp_path, 0.5, "fresh")
     assert rows == [] and "StalePour" not in v["counts"] and v["coverage"]["stale_pour"]["advisory"] == 0
