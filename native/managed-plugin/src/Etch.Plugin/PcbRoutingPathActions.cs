@@ -30,7 +30,7 @@ internal static partial class PcbRoutingPathActions
         JsonFields.Only(parameters, "pcb.routing.context params", "path", "nets", "net_class", "component", "components", "area_mm", "include", "include_pours", "max_rows");
         var (path, document, guard, server, board) = OpenReadOnly(client, parameters, "pcb.routing.context");
         var include = parameters.TryGetProperty("include", out _) ? JsonFields.Strings(parameters, "include").ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(["connections", "rules", "layers", "obstacles", "pads", "net_classes"], StringComparer.OrdinalIgnoreCase);
+            : new HashSet<string>(["connections", "rules", "layers", "obstacles", "pads", "net_classes", "board_outline"], StringComparer.OrdinalIgnoreCase);
         var maxRows = JsonFields.Int(parameters, "max_rows", 400);
         var origin = RoomActions.BoardOriginNm(board);
         var objects = PcbTopologyActions.Objects(board);
@@ -135,6 +135,18 @@ internal static partial class PcbRoutingPathActions
             // POURJOIN1: shapes = the poured region pieces (rings in board mm, hole flag): the offline check joins a pour-net
             // via/TH pad to a pour only where a piece covers it; [] = no region piece (hatched or unpoured), null = a contour not read: coverage unknown.
             result["pours"] = Table(["net", "layer", "pieces", "shapes"], poured);
+            // SPLITPLANE1 (CALIB18B): every split-plane region (IPCB_SplitPlane) with its net, plane layer and outline
+            // vertices (board mm). With split lines Altium derives one region per area, the layer-net remainder too; the
+            // offline check joins a drilled object to the net of the smallest region containing its centre. A plane
+            // layer with no row here keeps its whole-layer net (layers.net).
+            var splitId = (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject");
+            var splits = objects.Where(p => p.Internal_GetState_ObjectID() == splitId)
+                .Select(p => AltiumCast.Pcb<PCB.IPCB_SplitPlane>(p, "eSplitPlaneObject")).OfType<PCB.IPCB_SplitPlane>()
+                .Select(s => new object?[] { RoomActions.NetName(s), RoomActions.ContextLayerName(board, s), new JsonArray(Enumerable.Range(0, s.GetState_PointCount())
+                    .Select(i => { var seg = PCB.IPCB_SplitPlaneHelper.GetState_Segments(s, i); return (JsonNode)new JsonArray(R(NativeUnits.CoordToNanometers(seg.Vx) - origin[0]), R(NativeUnits.CoordToNanometers(seg.Vy) - origin[1])); }).ToArray()) })
+                .Where(r => r[1] is not null)
+                .OrderBy(r => (string)r[1]!, StringComparer.Ordinal).ThenBy(r => r[0] as string ?? "", StringComparer.Ordinal).ToArray();
+            result["splits"] = Table(["net", "layer", "points"], splits);
         }
         if (include.Contains("connections"))
             result["connections"] = Table(["net", "from", "x1", "y1", "to", "x2", "y2", "length"], connections.Take(maxRows), connections.Count);
@@ -171,7 +183,10 @@ internal static partial class PcbRoutingPathActions
         if (include.Contains("rules"))
             result["rules"] = Rules(server, board, nets, selected, layers.Where(l => !l.Plane).ToArray());
         if (include.Contains("net_classes"))
-            result["net_classes"] = NetClasses(objects);
+        {
+            result["net_classes"] = NetClasses(objects, out var classEnabled);
+            result["net_classes_enabled"] = classEnabled;   // NETCLASSEN1: class -> its enabled state (net_classes keeps its shape)
+        }
         if (include.Contains("obstacles"))
         {
             var box = obstacleBox;
@@ -190,8 +205,66 @@ internal static partial class PcbRoutingPathActions
                 result["obstacle_area_mm"] = new JsonArray(R(box[0]), R(box[1]), R(box[2]), R(box[3]));
             }
         }
+        // OUTLINECTX1: the outline polygon (outer contour lines/arcs + board cutouts) for an offline Board Outline Clearance check.
+        if (include.Contains("board_outline"))
+            result["board_outline"] = BoardOutline(board, objects, origin);
         result["authority"] = Authority;
         return guard.Seal(result);
+    }
+
+    /// <summary>OUTLINECTX1: board outline in the board frame (nm). outer = Altium's own outline segments (IPCB_BoardOutline
+    /// via IPCB_PolygonHelper.GetState_Segments, the pcb.inspect board_outline_segments_nm rows shifted by the board origin);
+    /// cutouts = board-cutout regions (eRegionKind_BoardCutout) as contour rings (IPCB_Region geometric polygon, arcs already
+    /// polygonized by Altium), the board shape itself excluded by the shared phantom predicate. complete = false when the outer
+    /// contour or a cutout contour was not read; an offline check then reports the outline as unavailable instead of passing.</summary>
+    static JsonObject BoardOutline(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, long[] origin)
+    {
+        var notes = new JsonArray();
+        JsonNode? outer = null;
+        try
+        {
+            if (PCB.IPCB_BoardHelper.GetState_BoardOutline(board) is { } outline)
+                outer = JsonSerializer.SerializeToNode(PcbActions.SegmentsNm(PcbActions.ReadOutlineSegments(outline), origin[0], origin[1]));
+            else
+                notes.Add("board outline not readable (IPCB_Board.BoardOutline null)");
+        }
+        catch (COMException error) { notes.Add("board outline getter failed: " + error.Message); }
+        var cutouts = new JsonArray();
+        var regionId = (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject");
+        var cutoutKind = AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_BoardCutout");
+        var regions = objects.Where(o => o.Internal_GetState_ObjectID() == regionId && PCB.IPCB_RegionHelper.GetState_Kind((PCB.IPCB_Region)o) == cutoutKind).ToArray();
+        if (regions.Length > 0)
+        {
+            var identityNotes = new JsonArray();
+            var boardRegions = PcbCopperActions.BoardRegionIdentities(board, identityNotes);
+            var outlineRaw = PcbCopperActions.OutlineRaw(board);
+            foreach (var region in regions.Cast<PCB.IPCB_Region>())
+            {
+                if (PcbCopperActions.PhantomReason(board, region, boardRegions, outlineRaw) is not null)
+                    continue;
+                var unavailable = new JsonArray();
+                var rings = new JsonArray();
+                foreach (var contour in PcbCopperActions.RegionContours(region, unavailable).OfType<JsonObject>())
+                {
+                    var points = contour["points_nm"]?.AsArray().OfType<JsonArray>().Where(q => q[0] is not null && q[1] is not null)
+                        .Select(q => (JsonNode)new JsonArray(q[0]!.GetValue<long>() - origin[0], q[1]!.GetValue<long>() - origin[1])).ToArray() ?? [];
+                    rings.Add(new JsonObject { ["hole"] = contour["is_hole"]?.GetValue<bool>() ?? false, ["points_nm"] = new JsonArray(points) });
+                }
+                if (unavailable.Count > 0)
+                    notes.Add($"cutout {region.GetState_UniqueId()} contour not read");
+                cutouts.Add(new JsonObject { ["unique_id"] = region.GetState_UniqueId(), ["rings"] = rings });
+            }
+        }
+        return new JsonObject
+        {
+            ["frame"] = "board",
+            ["units"] = "nm",
+            ["outer"] = outer,
+            ["cutouts"] = cutouts,
+            ["complete"] = outer is not null && notes.Count == 0,
+            ["notes"] = notes,
+            ["authority"] = "IPCB_Board.BoardOutline segments (IPCB_PolygonHelper.GetState_Segments) + eRegionKind_BoardCutout region contours"
+        };
     }
 
     internal static object Check(IClient client, JsonElement parameters)
@@ -664,10 +737,14 @@ internal static partial class PcbRoutingPathActions
     /// (IPCB_ObjectClass of eClassMemberKind_Net, IPCB_ObjectClass2.GetState_MembersCount/GetState_MemberName). Altium's
     /// built-in "All Nets" superclass (GetState_SuperClass) is skipped; classes Altium made from schematic directives stay.
     /// The whole board, not the selection: a rule may name a class whose members lie outside the routed area.</summary>
-    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects)
+    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects) => NetClasses(objects, out _);
+
+    /// <summary>NETCLASSEN1: also each listed class's enabled state (IPCB_ObjectClass GetState_Enabled; null if unreadable).</summary>
+    internal static JsonObject NetClasses(PCB.IPCB_Primitive[] objects, out JsonObject enabled)
     {
         var netKind = (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net");
         var block = new JsonObject();
+        enabled = new JsonObject();
         var classes = objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>()
             .Where(c => (int)PCB.IPCB_ObjectClassHelper.GetState_MemberKind(c) == netKind && !c.GetState_SuperClass())
             .OrderBy(c => c.GetState_Name() ?? "", StringComparer.OrdinalIgnoreCase);
@@ -680,6 +757,10 @@ internal static partial class PcbRoutingPathActions
             var members = Enumerable.Range(0, count).Select(c.GetState_MemberName).Where(m => !string.IsNullOrEmpty(m))
                 .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(m => m, StringComparer.OrdinalIgnoreCase);
             block[name] = new JsonArray(members.Select(m => (JsonNode?)JsonValue.Create(m)).ToArray());
+            bool? on;
+            try { on = c.GetState_Enabled(); }
+            catch (System.Runtime.InteropServices.COMException) { on = null; }
+            enabled[name] = on is bool value ? JsonValue.Create(value) : null;
         }
         return block;
     }

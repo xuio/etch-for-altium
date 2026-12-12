@@ -634,6 +634,11 @@ def _named_removals(desired: dict, old_rules: dict[str, dict], warnings: list[st
     return frozenset(board[rule_key(name)] for name in names if rule_key(name) in board)
 
 
+def _class_view(row: Any) -> Any:
+    """NETCLASSEN1: a class row as compared; a missing ``enabled`` is the default true (pull omits it)."""
+    return {**row, "enabled": row.get("enabled", True)} if isinstance(row, dict) else row
+
+
 def plan(current: dict, desired: dict, owned: dict[str, dict] | None = None) -> dict:
     """Per-section writer calls that turn ``current`` into ``desired`` (any accepted file form; compared and
     sent in the writers' shape). A section absent from the file is left alone; an empty list removes what etch
@@ -677,7 +682,14 @@ def plan(current: dict, desired: dict, owned: dict[str, dict] | None = None) -> 
         if renames:
             changes["rules"]["renamed"] = {old: new for new, old in renames.items()}
     old_classes = _by(current.get("classes") or [])
-    upserts = [row for row in desired.get("classes") or [] if not same(old_classes.get(row["name"]), row)]
+    upserts = []
+    for row in desired.get("classes") or []:
+        old = old_classes.get(row["name"])
+        if same(_class_view(old), _class_view(row)):
+            continue
+        if isinstance(old, dict) and old.get("enabled") is False and "enabled" not in row:
+            row = {**row, "enabled": True}  # NETCLASSEN1: no `enabled` in the file = enabled; the writer leaves it unchanged
+        upserts.append(row)
     if upserts:
         changes["classes"] = upserts
     board_only = sorted(set(old_classes) - set(_by(desired.get("classes") or [])))

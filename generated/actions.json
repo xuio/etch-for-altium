@@ -3045,6 +3045,7 @@
         "collision_check": "value",
         "collision_max_violations": "value",
         "collision_rule_policy": "value",
+        "enable_kinds": "value",
         "path": "design-doc",
         "report_path": "output-path"
       }

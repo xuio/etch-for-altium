@@ -7,12 +7,42 @@ which always share one version number.
 
 - Routing context and copper readers no longer depend on what a board calls its Multi-Layer: pad holes, the context layer columns, tuning and topology obstacles, routing quality, DFM fix copper and churn pad capture test the layer id, so a renamed stack (e.g. `MultiLayer`) keeps its through-hole pads through-hole; the context writes the canonical `Multi-Layer` and a warning when a Multi-Layer pad has a hole size but no hole row, and `copper_check`/digest/preview map `MultiLayer` to `Multi-Layer` on read so older contexts work. Copper layers keep the board's own names (L1..L4), because the layers and rules tables, path apply and pull replies key on them; only fixed layers are canonical.
 - `pcb.rules.apply` accepts a rule kind in any case (`Clearance` -> `clearance`, reported in `kind_normalized`) instead of failing with an `UNKNOWN_FIELD` that listed no valid fields; an unknown kind (`rules[].kind`, `batch_check`) refuses `RULE_KIND_UNSUPPORTED` listing the valid kinds, a case-only clash `RULE_KIND_AMBIGUOUS` (RULESKIND1).
+- `etch copper check` reads members pull copper (absolute) in the context's board frame (`board_origin_nm`): on boards with a non-zero origin every pad looked unconnected (CALIB17 S: 1482 false `UnRoutedNet`, now 0 = native). The reply states `frame` and `board_origin_mm` (`frame_assumed` for a context without frame); a board frame without origin is `COPPER_FRAME_UNKNOWN`, two origins `COPPER_FRAME_MISMATCH` (ORIGIN1).
+- Copper check closes the MixSig4L DRC gaps (MIXGAPS1): no-net Multi-Layer pads short the netted SMD pads they overlap; shorts are judged in whole internal units, rows within one pull-grid step carry `grid_limited`/`grid_nm`; a via/via mask sliver is one `Multi-Layer` row; a free track/arc end is a NetAntennae row (`end: "free"`, `tracks_flagged`; only known pour shapes end it); a track whose end cap only overlaps a via is no Width neck.
+
 - `design.show` and `workspace.show_document` now open and focus a Harness wiring diagram (`.WirDoc`) through the native show path (`design.show` target `{"kind": "document"}`, no selection); `.LdrDoc` and other unknown kinds are still refused (SHOWWIR1).
 
 - `etch selftest` catalog parity counts test-flag actions (`test.host.*`, `available-test-only`) as test-only, not live-only; the `loaded_build` stamp fills `built_at` (commit time, deterministic) and `loaded_utc` (from `system.worker.status`) instead of null (OBS2).
 - Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
 
 ### Added
+- `pcb.routing.context` carries the board outline and its cutouts (`board_outline`, default include; outline segments
+  as in `pcb.inspect`, cutout regions read natively), and `etch copper check --rules` judges copper against
+  BoardOutlineClearance rules offline (tracks, arcs, vias, pads, pour edges; copper outside the board or inside a
+  cutout counts as 0); `coverage.board_outline` says when the outline is missing; silk-to-outline stays native only
+  (OUTLINECTX1).
+- BoardOutlineClearance measures a pour's clearance arc around an outline or cutout corner to the true arc, as native
+  DRC does (the host lists it as short edges that dip up to ~40 nm under the gap): the arc run is found with the
+  pour's `arc_approximation_nm` (fallback 12.7 um) and rows from it name `arc_approx_nm` / `arc_approx_source`
+  (OUTLINEARC1).
+- `etch copper check` lists an advisory `StalePour` row (never blocking, never a `Clearance` row) for a pour whose
+  poured pieces sit closer than its `Clearance` rule to other-net copper (poured under an older rule or before the
+  copper moved; native DRC reports these as `Poly` clearance rows that vanish on repour); the hint says repour.
+- `StalePour` measures a pour edge near a copper arc to the true arc outline, as native DRC does (the host lists
+  the pour edge on an arc's centre side as tangent edges whose vertices stand out); the allowance is the pour's own
+  `arc_approximation_nm` when the context lists it, else 12.7 um (Altium's default), named per row in
+  `arc_approx_nm` / `arc_approx_source` (POURSTALE1C/1D).
+- `pcb.drc` takes `enable_kinds` (rule kind names): adds them to the batch DRC rule set for the main pass only,
+  typed and read back, then restores and re-reads the board's own set; nothing is saved. `main_pass` reports
+  `board_batch_rule_kinds`, `enabled_kinds` and `batch_rule_kinds_after` (DRCKINDS1).
+- `pcb.connectivity.apply` `upsert-net-class` takes an optional `enabled` (the class object's own state; plan
+  effect and readback show it; `etch board pull` writes `enabled: false` for a disabled net class), and
+  `pcb.routing.context` reports `net_classes_enabled` {class: bool} beside `net_classes`. `etch copper check` keeps a
+  rule that names a disabled class native only until the native behaviour is measured (NETCLASSEN1).
+- `pcb.connectivity.apply` `upsert-net-class` sets `enabled` last (after the class is added to the board and its
+  members are in) inside BeginModify/EndModify, falling back to the primitive's direct enabled flag; a
+  `CONNECTIVITY_READBACK_MISMATCH` now names the `field`, the `expected` value and the `actual` value read, and for
+  a class state also every enabled-family state, after the save and in memory before it.
 - `pcb.routing.context` 1.1.0: exact integer IU columns (`iu_nm`; pad `x_iu`/`y_iu`/`size_x_iu`/`size_y_iu`/`hole_iu`/
   `hole_width_iu`/`corner_radius_iu`/`layers_iu`, obstacle `l_iu`..`t_iu`, pour `points_iu`) next to the unchanged 4-decimal
   mm columns. `etch copper check`, `copper digest` and `copper preview` read them first and report `pad_resolution_nm`
@@ -244,6 +274,10 @@ which always share one version number.
   (CALIB5 C2: offline 0 before, now 1 island = 3 native connection lines). `UnRoutedNet` rows list the isolated
   group (`island`, up to 8 objects); without shapes (older context, hatched pour) the join is kept and `notes`
   says `pour coverage unknown`.
+- `etch copper check` joins a via or through-hole pad on a split plane to the net of the split region that holds
+  it (SPLITPLANE1, CALIB18 B: a +1V0 via on a +1V0 split of a +3V3 plane was an antenna offline, native joined):
+  `pcb.routing.context` now lists the plane splits (`splits` table: `net`, `layer`, `points` = outline in board
+  mm). The smallest region holding the centre wins; a layer without split rows keeps its whole-layer net.
 - `pcb.query` no longer fails with a bare "Catastrophic failure" on a PCB that was loaded before another PCB was
   opened as a free document: it now shows the target (your tabs stay), requires its view to be current, looks the
   board up fresh by path (`PCB_BOARD_PATH_MISMATCH` if Altium returns another board) and hands the focus back to
