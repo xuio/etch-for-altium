@@ -214,7 +214,8 @@ internal static class ChannelActions
                 }
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Channels apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backups }); }
-            throw new ApiException(422, "CHANNELS_APPLY_ROLLED_BACK", "Channels apply failed; the original files were restored.", new { rollback_verified = rollbackVerified, reloaded, phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backups });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backups.Values);   // ROLLBACKSITES2
+            throw new ApiException(422, "CHANNELS_APPLY_ROLLED_BACK", "Channels apply failed; the original files were restored.", new { backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup), rollback_verified = rollbackVerified, reloaded, phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backups });
         }
     }
 

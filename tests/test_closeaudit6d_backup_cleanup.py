@@ -5,6 +5,7 @@ names it in the reply (backup_path). One shared helper (Etch.ProviderData.Rollba
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -39,6 +40,22 @@ SITES = [
     ("ReusableBlockActions.cs", "SCHEMATIC_BLOCK_APPLY_ROLLED_BACK", "verified", "backup"),
     # ROLLBACKSITES1: harness wiring now rolls back like the links model
     ("HarnessWiringActions.cs", "HARNESS_WIRING_APPLY_ROLLED_BACK", "rollbackVerified", "backup"),
+    # ROLLBACKSITES2: the census sites that roll back and leave a .bak (sheet_book.apply keeps its own BOOKFIX1 cleanup)
+    ("ReusableBlockHierarchy.cs", "SHEET_FROM_SYMBOL_ROLLED_BACK", "rollbackVerified", "projectBackup"),
+    ("ReusableBlockHierarchy.cs", "BLOCK_SYNC_ROLLED_BACK", "rollbackVerified", "new[] { parentBackup, childBackup }"),
+    ("LibraryMutationActions.cs", "LIBRARY_INITIALIZE_ROLLED_BACK", "rollbackVerified", "backup"),
+    ("LibraryMutationActions.cs", "LIBRARY_APPLY_ROLLED_BACK", "rollbackVerified", "backup"),
+    ("LibraryModelActions.cs", "MODEL_ALIGNMENT_ROLLED_BACK", "rollbackVerified", "backup"),
+    ("LibraryModelActions.cs", "MA1_BOARD_EXPORT_PROBE_ROLLED_BACK", "rollbackVerified", "backup"),
+    ("LibraryUpdateActions.cs", "PARTS_UPDATE_ROLLED_BACK", "rollbackVerified", "backup"),
+    ("LibraryUpdateActions.cs", "FOOTPRINTS_UPDATE_ROLLED_BACK", "rollbackVerified", "backup"),
+    ("ChannelActions.cs", "CHANNELS_APPLY_ROLLED_BACK", "rollbackVerified", "backups.Values"),
+    ("EnclosureActions.cs", "PCB_ENCLOSURE_APPLY_ROLLED_BACK", "rollbackVerified", "backup"),
+    ("McadActions.cs", "PCB_MCAD_APPLY_ROLLED_BACK", "rollbackVerified", "backup"),
+    ("LibraryProcessActions.cs", "LIBRARY_MAKE_FROM_BOARD_ROLLED_BACK", "rollbackVerified", "displaced"),
+    ("LibraryTransferActions.cs", "LIBRARY_TRANSFER_ROLLED_BACK", "rollbackVerified", "backup"),
+    ("LibrarySchemaActions.cs", "LIBRARY_JSON_APPLY_ROLLED_BACK", "rollbackVerified", "backup"),
+    ("LibraryReleaseActions.cs", "LIBRARY_RELEASE_ROLLED_BACK", "failures.Count == 0", "backups.Values"),
 ]
 
 
@@ -49,7 +66,7 @@ def test_rolled_back_reply_cleans_up_or_names_backup(name: str, code: str, verdi
     call = f"var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback({verdict}, {backups});"
     before = text.rfind(call, 0, at)
     assert before >= 0 and at - before < 400, "cleanup must run right before the rolled-back reply"
-    reply = text[at:text.index("});", at)]
+    reply = text[at:re.compile(r"\}\);(?=[ \t]*(\n|\}))").search(text, at).start()]   # not "({x}); ..." inside a message
     assert "backup_cleanup = backupCleanup" in reply
     assert "backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup)" in reply
 

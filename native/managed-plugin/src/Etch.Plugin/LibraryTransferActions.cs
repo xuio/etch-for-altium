@@ -129,6 +129,8 @@ internal static class LibraryTransferActions
         }
         catch (Exception applyError)
         {
+            var rollbackVerified = false;   // ROLLBACKSITES2: true once the restored destination hash matches the pre-apply hash
+            var reloaded = false;
             Exception? cleanup = null;
             if (preprocessed && pcbServer is not null)
                 try
@@ -143,16 +145,22 @@ internal static class LibraryTransferActions
                 File.Copy(backup, request.DestinationPath, true);
                 if (!FileSha256.Matches(request.ExpectedDestinationSha256, HashFile(request.DestinationPath)))
                     throw new IOException("restored hash mismatch");
+                rollbackVerified = true;
                 if (open.DestinationWasOpen)
-                    IClientHelper.OpenDocument(client, request.Kind.ToUpperInvariant(), request.DestinationPath);
+                    reloaded = IClientHelper.OpenDocument(client, request.Kind.ToUpperInvariant(), request.DestinationPath) is not null;
                 if (!open.SourceWasOpen)
                     Close(client, request.SourcePath);
                 if (cleanup is not null)
                     throw new IOException("PCB transaction cleanup failed", cleanup);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "LIBRARY_TRANSFER_ROLLBACK_FAILED", "Transfer and rollback failed.", new { apply_error = applyError.Message, rollback_error = rollbackError.Message, backup }); }
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // ROLLBACKSITES2
             throw new ApiException(422, "LIBRARY_TRANSFER_ROLLED_BACK", "Transfer failed; destination library restored.", new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
+                rollback_verified = rollbackVerified,
+                reloaded,
+                reload_reason = open.DestinationWasOpen ? null : "the destination library was not open before the transfer",
                 error = applyError.Message,
                 code = (applyError as ApiException)?.Code,
                 details = (applyError as ApiException)?.Details,
