@@ -90,4 +90,18 @@ public static class LifecycleRecovery
 
     /// <summary>DIRTYFIX4B: the hint rollback_diag.held_release carries for a skipped release.</summary>
     public const string HeldReleaseSkipHint = "save, then close_project releases it";
+
+    /// <summary>DIRTYFIX5 (DIRTYFIXLIVE4: DM_CloseProject + DM_OpenProject in one job left the SCH server's sheet held and
+    /// modified, so the reopen bound it again): the sheet step of the cycle, between the project close and the reopen.
+    /// <paramref name="heldAfterClose"/> = the SCH server still returns the sheet for the path (GetSchDocumentByPath) after
+    /// the close; then it is closed as close_documents force_modified does (reload from the restored file, discard, close;
+    /// <paramref name="forceCloseFailure"/> = its failure code, null = closed) and looked up again
+    /// (<paramref name="heldAfterForceClose"/>). Step "released-by-close" or "force-close"; Failed null only when the
+    /// server holds no sheet at the path before the reopen: HELD_SHEET_FORCE_CLOSE_FAILED or HELD_SHEET_STILL_HELD
+    /// otherwise, and the rollback is then never verified.</summary>
+    public static (string Step, string? Failed) HeldSheetRelease(bool heldAfterClose, string? forceCloseFailure, bool heldAfterForceClose) =>
+        !heldAfterClose ? ("released-by-close", null)
+        : forceCloseFailure is not null ? ("force-close", "HELD_SHEET_FORCE_CLOSE_FAILED")
+        : heldAfterForceClose ? ("force-close", "HELD_SHEET_STILL_HELD")
+        : ("force-close", null);
 }

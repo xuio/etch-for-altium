@@ -429,6 +429,16 @@ static int Run(string[] args)
                 }.ToJsonString());
                 return 0;
             }
+            case "held-sheet-release":
+            {
+                // DIRTYFIX5: LifecycleRecovery.HeldSheetRelease. --held-after-close, --held-after-force-close (true|false),
+                // optional --force-close-failure CODE.
+                bool Flag(string name) => Required(options, name) switch { "true" => true, "false" => false, var other => throw new ArgumentException(name + ": " + other) };
+                var failure = Values(options, "force-close-failure").FirstOrDefault();
+                var (step, failed) = LifecycleRecovery.HeldSheetRelease(Flag("held-after-close"), failure, Flag("held-after-force-close"));
+                Console.WriteLine(new JsonObject { ["step"] = step, ["failed"] = failed }.ToJsonString());
+                return 0;
+            }
             case "drill-pair-removal":
             {
                 // DrillPairRemovalCore.UsedRemovals: --existing start|stop|kind|platform, --requested start|stop|kind, --used start|stop|count (each repeatable).

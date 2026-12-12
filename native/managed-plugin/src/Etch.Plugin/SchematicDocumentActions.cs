@@ -104,7 +104,8 @@ internal static class SchematicDocumentActions
                 backup,
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,
-                apply_details = (applyError as ApiException)?.Details
+                apply_details = (applyError as ApiException)?.Details,
+                rollback_diag = priorDoc.RollbackDiag(client)   // DIRTYFIX5 (CLOSELIVE13 0c461603): held_release readable
             });
         }
     }

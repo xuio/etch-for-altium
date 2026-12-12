@@ -480,9 +480,26 @@ internal static class WorkspaceActions
                 if (string.Equals(IWorkspaceHelper.DM_Projects(workspace, index)?.DM_ProjectFullPath(), projectPath, StringComparison.OrdinalIgnoreCase))
                     return (decision, true, Failure("PROJECT_CLOSE_FAILED"));
             trace?.Add("held release: project closed");
+            // DIRTYFIX5 (DIRTYFIXLIVE4: the close alone left the SCH server's sheet held and modified, and the reopen bound
+            // it again): with the project closed, a sheet the SCH server still returns for the path is closed as
+            // close_documents force_modified does (ForceModifiedClose: reload from the restored file, discard, close),
+            // then looked up again. The project is reopened either way; a sheet still held fails the release.
+            var heldAfterClose = SchSheetHeld(path);
+            string? forceCloseFailure = null;
+            var heldAfterForceClose = false;
+            if (heldAfterClose)
+            {
+                var bound = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path);
+                forceCloseFailure = bound is null ? "DOCUMENT_OPEN_FAILED"
+                    : ForceModifiedClose(client, bound, path) is { } failure ? failure.Code + (failure.Note is null ? "" : ": " + failure.Note) : null;
+                heldAfterForceClose = forceCloseFailure is null && SchSheetHeld(path);
+            }
+            var sheet = LifecycleRecovery.HeldSheetRelease(heldAfterClose, forceCloseFailure, heldAfterForceClose);
+            var sheetDiag = new { step = sheet.Step, held_after_close = heldAfterClose, force_close_failure = forceCloseFailure, held_after_force_close = heldAfterForceClose, failed = sheet.Failed };
+            trace?.Add($"held release: sheet {sheet.Step} held_after_close={heldAfterClose} held_after_force_close={heldAfterForceClose} failed={sheet.Failed ?? "null"}");
             var reopenedProject = workspace.DM_OpenProject(projectPath!, true);
             if (reopenedProject is null)
-                return (decision, true, Failure("PROJECT_REOPEN_FAILED"));
+                return (decision, true, new { action = decision, project = projectPath, failed = "PROJECT_REOPEN_FAILED", sheet = sheetDiag });
             // As OpenProject: Altium's own load may mark an older project file modified; cleared only when its bytes are unchanged.
             var projectTransient = new List<object?> { ProjectLoadTransient.Clear(client, reopenedProject, projectPath!, false, projectHash, "held-release-open") };
             var reopenedMembers = new List<object>();
@@ -504,13 +521,40 @@ internal static class WorkspaceActions
             }
             projectTransient.Add(ProjectLoadTransient.Clear(client, reopenedProject, projectPath!, false, projectHash, "held-release-members"));
             trace?.Add($"held release: project reopened, members {reopenedMembers.Count}, modified {stillModified.Count}");
-            var diag = new { action = decision, project = projectPath, members = reopenedMembers, project_load_transient = projectTransient.Where(step => step is not null).ToArray(), failed = stillModified.Count > 0 ? "MEMBER_REOPENED_MODIFIED" : null };
-            return (decision, stillModified.Count > 0, diag);
+            var failed = sheet.Failed ?? (stillModified.Count > 0 ? "MEMBER_REOPENED_MODIFIED" : null);
+            var diag = new { action = decision, project = projectPath, sheet = sheetDiag, members = reopenedMembers, project_load_transient = projectTransient.Where(step => step is not null).ToArray(), failed };
+            return (decision, failed is not null, diag);
         }
         catch (Exception error)
         {
             trace?.Add($"held release: {error.GetType().Name}");
             return (decision, true, new { action = decision, project = projectPath, failed = "HELD_RELEASE_ERROR", detail = error.Message });
+        }
+    }
+
+    /// <summary>DIRTYFIX5: whether the SCH server still returns a sheet for <paramref name="path"/>
+    /// (ISch_ServerInterface.GetSchDocumentByPath, the lookup every SCH action edits through; null = not loaded).
+    /// Polled 3 times, 50 ms apart with pending messages processed, so a release Altium defers to its message loop
+    /// is seen. Read-only; an unreadable server counts as held.</summary>
+    private static bool SchSheetHeld(string path)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if (SCH.GlobalVars.SchServer is not { } server)
+                    return true;
+                if (SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) is null)
+                    return false;
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+            if (attempt == 2)
+                return true;
+            System.Windows.Forms.Application.DoEvents();
+            Thread.Sleep(50);
         }
     }
 

@@ -67,3 +67,64 @@ def test_rollback_diag_carries_held_release_for_every_outcome():
     diag = STATE[STATE.index("internal object RollbackDiag("):]
     diag = diag[:diag.index("\n        }\n")]
     assert diag.count("held_release = HeldRelease") == 2 and "new { action = \"not-run\" }" in diag
+
+
+# DIRTYFIX5 (DIRTYFIXLIVE4 023a81ae/e8e98590: DM_CloseProject + DM_OpenProject in one job left the SCH server's sheet held
+# and modified; the reopen probe bound it again). With the project closed, a sheet the SCH server still returns for the
+# path is force-closed as close_documents force_modified does, then looked up again; only a released sheet may verify.
+def _sheet(*args: str) -> dict:
+    run = subprocess.run(["dotnet", str(ensure_cli()), "held-sheet-release", *args], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)
+
+
+def test_held_sheet_release_table():
+    assert _sheet("--held-after-close", "false", "--held-after-force-close", "false") == {"step": "released-by-close", "failed": None}
+    assert _sheet("--held-after-close", "true", "--held-after-force-close", "false") == {"step": "force-close", "failed": None}
+    assert _sheet("--held-after-close", "true", "--held-after-force-close", "true") == {"step": "force-close", "failed": "HELD_SHEET_STILL_HELD"}
+    assert _sheet("--held-after-close", "true", "--force-close-failure", "DOCUMENT_DISCARD_FAILED", "--held-after-force-close", "false") == {"step": "force-close", "failed": "HELD_SHEET_FORCE_CLOSE_FAILED"}
+
+
+def _release() -> str:
+    return _body(WORKSPACE, "private static (string Decision, bool Failed, object Diag) ReleaseHeldSheet(IClient client, string path, List<string>? trace)")
+
+
+def test_the_held_sheet_is_force_closed_and_looked_up_between_project_close_and_reopen():
+    body = _release()
+    close = body.index("workspace.DM_CloseProject(projectPath!)")
+    first = body.index("var heldAfterClose = SchSheetHeld(path);")
+    force = body.index("ForceModifiedClose(client, bound, path)")
+    second = body.index("heldAfterForceClose = forceCloseFailure is null && SchSheetHeld(path);")
+    outcome = body.index("LifecycleRecovery.HeldSheetRelease(heldAfterClose, forceCloseFailure, heldAfterForceClose)")
+    reopen = body.index("workspace.DM_OpenProject(projectPath!, true)")
+    assert close < first < force < second < outcome < reopen
+    # the force close runs only for a held sheet; the project is reopened whatever the sheet outcome
+    assert "if (heldAfterClose)" in body[first:force]
+    assert "return" not in body[outcome:reopen]
+
+
+def test_a_sheet_still_held_fails_the_release_so_the_rollback_is_never_verified():
+    body = _release()
+    assert "var failed = sheet.Failed ?? (stillModified.Count > 0 ? \"MEMBER_REOPENED_MODIFIED\" : null);" in body
+    assert "return (decision, failed is not null, diag);" in body
+    assert "sheet = sheetDiag" in body
+    # a failed release stops DiscardHeldDocument before the probe, unverified
+    discard = _discard()
+    assert "|| release.Failed)\n            return false;" in discard
+
+
+def test_the_sheet_lookup_is_the_sch_servers_and_read_only():
+    body = _body(WORKSPACE, "private static bool SchSheetHeld(string path)")
+    assert "SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) is null" in body
+    assert "return true;" in body and "attempt == 2" in body   # unreadable or still there after 3 looks = held
+    for write in ("DoSafeFileSave", "DoFileSave", "SetModified", "CloseDocument", "DoFileLoad"):
+        assert write not in body, write
+
+
+def test_set_sheet_and_pin_swap_rollbacks_carry_rollback_diag():
+    from test_prior_document_focus import PLUGIN
+    sheet = (PLUGIN / "SchematicDocumentActions.cs").read_text(encoding="utf-8")
+    sheet = sheet[sheet.index("\"SHEET_FORMAT_ROLLED_BACK\""):]
+    assert "rollback_diag = priorDoc.RollbackDiag(client)" in sheet[:sheet.index("});")]
+    swap = (PLUGIN / "SchematicPinSwapGroupActions.cs").read_text(encoding="utf-8")
+    swap = swap[swap.index("\"PIN_SWAP_GROUP_APPLY_ROLLED_BACK\""):]
+    assert "rollback_diag = priorDoc.RollbackDiag(client)" in swap[:swap.index("});")]
