@@ -121,15 +121,8 @@ def _options(raw: str | None, path: Path | None) -> dict:
 
 
 def _caller_path(path: Path) -> Path:
-    """CHURN-1: a relative ``pull --only`` path resolves against the caller's directory, not the process cwd of a
-    wrapper that changed directory: ``ETCH_CALLER_CWD`` (an absolute directory a wrapper exports before its ``cd``)
-    when set, else the cwd. A relative ETCH_CALLER_CWD is refused."""
-    if path.is_absolute():
-        return path
-    base = os.environ.get("ETCH_CALLER_CWD")
-    if base and not Path(base).is_absolute():
-        raise etch_daily.InputError("CALLER_CWD_INVALID", f"ETCH_CALLER_CWD must be an absolute directory: {base}")
-    return (Path(base) if base else Path.cwd()) / path
+    """CHURN-1: see ``etch_daily.caller_path`` (ETCH_CALLER_CWD when set, else the cwd)."""
+    return etch_daily.caller_path(path)
 
 
 def _caller_out(args: Any) -> Any:
@@ -140,6 +133,45 @@ def _caller_out(args: Any) -> Any:
         resolved = _caller_path(Path(out).expanduser())
         args.out = resolved if isinstance(out, Path) else str(resolved)
     return args
+
+# CALLERPATH1: argparse dests that name a local (or host) input file/dir, or an output file/dir given as --output etc.
+_CALLER_INPUTS = frozenset({
+    "actual", "approval", "args_file", "assets", "block", "book", "bundle", "candidate_directory", "capture_dir",
+    "config", "desired", "desired_positional", "draft", "drc_result", "exchange", "file", "html", "input", "inputs",
+    "last_applied", "moved_pads", "observed", "options_file", "output", "params_file", "path", "pcblib_state",
+    "placement", "placements", "plan", "policy_file", "pours", "prior_state", "project", "record", "render_result",
+    "repo_root", "report", "request", "review", "rooms", "schlib_state", "snapshot", "spec", "state", "symbols",
+    "template", "work_dir"})
+# Dests that may also hold a non-path value (a preset, a source name, a library name): a str is moved only when the
+# file is in the caller's directory (a type=Path value always names a file).
+_CALLER_INPUTS_IF_PRESENT = frozenset({"source", "library"})
+
+
+def _caller_inputs(args: Any) -> Any:
+    """CALLERPATH1: under a wrapper that changed directory (``ETCH_CALLER_CWD`` set), every relative local file/dir
+    option resolves against the caller's directory, like ``--out`` (RECEIPTFIX1). Absolute and host (Windows-looking)
+    paths stay as given; values keep their str/Path type; lists are resolved item by item. Without ETCH_CALLER_CWD
+    nothing changes (a relative path already resolves against the cwd)."""
+    if not os.environ.get("ETCH_CALLER_CWD"):
+        return args
+
+    def resolve(value: Any, if_present: bool) -> Any:
+        if not isinstance(value, (str, Path)) or not str(value) or etch_daily.is_host_path(str(value)):
+            return value
+        path = Path(value).expanduser()
+        if path.is_absolute():
+            return value
+        resolved = etch_daily.caller_path(path)
+        if if_present and not isinstance(value, Path) and not resolved.exists():
+            return value
+        return resolved if isinstance(value, Path) else str(resolved)
+    for dest, value in list(vars(args).items()):
+        if dest in _CALLER_INPUTS or dest in _CALLER_INPUTS_IF_PRESENT:
+            present = dest in _CALLER_INPUTS_IF_PRESENT
+            setattr(args, dest, [resolve(item, present) for item in value] if isinstance(value, list)
+                    else resolve(value, present))
+    return args
+
 
 
 def _pull_kind(path: str) -> str:
@@ -2500,7 +2532,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     previous_block = parser.command_block
     parser.command_block = ux.command_block(sub, include_hidden=help_all)
     try:
-        args = _caller_out(parser.parse_args(effective_argv))
+        args = _caller_inputs(_caller_out(parser.parse_args(effective_argv)))
         if getattr(args, "command", None) == "pull" and isinstance(getattr(args, "only", None), Path):
             args.only = _caller_path(args.only)
         # CLI-PATH1: a relative local `etch new` path resolves against the caller too (a host path stays as given).
