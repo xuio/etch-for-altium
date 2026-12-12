@@ -92,6 +92,8 @@ internal static class SchematicComponentLinkActions
         var expected = RequiredString(parameters, "expected_sha256");
         RequireHash(path, expected);
         var operations = Operations(parameters);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
+        // LOADMOD1: captured before the internal plan below opens a closed sheet itself (job-opened, not operator-open)
         using var planDocument = JsonDocument.Parse(JsonSerializer.Serialize(Plan(client, JsonSerializer.SerializeToElement(new
         {
             path,
@@ -120,9 +122,8 @@ internal static class SchematicComponentLinkActions
                 applied = Array.Empty<object>(),
                 authority = "AD26 typed schematic link plan: nothing to change, document not saved"
             };
-        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
-        if (preexisting is not null && preexisting.GetModified())
+        if (preexisting is not null && preexisting.GetModified() && !OpenedModifiedDocuments.OpenedByThisJob(path))
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to rebase an already-modified SchDoc.", new
             {
                 path
@@ -363,7 +364,7 @@ internal static class SchematicComponentLinkActions
         finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(component, ref owned); }
         return [.. result];
     }
-    private static IServerDocument Open(IClient client, string path) => IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+    private static IServerDocument Open(IClient client, string path) => OpenedModifiedDocuments.Open(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
     private static void Close(IClient client, string path)
     {
         for (var attempt = 0; attempt < 3; attempt++)

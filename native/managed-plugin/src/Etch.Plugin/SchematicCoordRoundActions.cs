@@ -71,7 +71,7 @@ internal static class SchematicCoordRoundActions
         if (fault is not null && fault != "save" && fault != "readback")
             throw new ApiException(400, "ROUND_FAULT_AFTER_INVALID", fault, new { allowed = new[] { "save", "readback" } });
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
-        if (preexisting is not null && preexisting.GetModified())
+        if (preexisting is not null && preexisting.GetModified() && !OpenedModifiedDocuments.OpenedByThisJob(path))
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         var input = Hash(path);
         var document = preexisting ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);

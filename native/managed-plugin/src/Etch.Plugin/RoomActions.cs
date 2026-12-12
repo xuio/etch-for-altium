@@ -109,7 +109,7 @@ internal static partial class RoomActions
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open document
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
-        if (preexisting is not null && preexisting.GetModified())
+        if (preexisting is not null && preexisting.GetModified() && !OpenedModifiedDocuments.OpenedByThisJob(path))
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new
             {
                 path

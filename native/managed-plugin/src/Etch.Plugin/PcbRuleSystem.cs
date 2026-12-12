@@ -187,7 +187,7 @@ internal static class PcbRuleSystem
         var filesBefore = PcbBoardConstraintMigration.Files(folder);
         var viewsBefore = SchematicConstraintViews(client).Select(ViewKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
         AutomationModule.LeaseDocumentPaths([sheetPath]);
-        var sheetDocument = IClientHelper.GetDocumentByPath(client, sheetPath) ?? IClientHelper.OpenDocument(client, "SCH", sheetPath)
+        var sheetDocument = OpenedModifiedDocuments.Open(client, "SCH", sheetPath)
             ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheetPath);
         var phase = "open";
         string? kindAfterOpen = null;

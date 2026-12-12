@@ -149,7 +149,7 @@ internal static class LogicalConnectivityActions
             if (string.IsNullOrWhiteSpace(sheet))
                 return;
             var path = Path.Combine(projectRoot, sheet + ".SchDoc");
-            var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path);
+            var document = OpenedModifiedDocuments.Open(client, "SCH", path);
             if (document is null)
                 return;
             ForegroundLease.ShowDocument(client, document);
@@ -361,7 +361,7 @@ internal static class LogicalConnectivityActions
         var binds = objects.Where(value => Required(value, "kind") == "pin-bind").ToList();
         if (binds.Count == 0)
             return objects;
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path)
+        var document = OpenedModifiedDocuments.Open(client, "SCH", path)
             ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path)
@@ -565,7 +565,7 @@ internal static class LogicalConnectivityActions
 
     private static IReadOnlyList<BindProposal> FreshProposals(IClient client, string path, string projectPath, string designator, string pinNumber)
     {
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path)
+        var document = OpenedModifiedDocuments.Open(client, "SCH", path)
             ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path)
@@ -594,7 +594,7 @@ internal static class LogicalConnectivityActions
 
     private static string? LiveSheetNetName(IClient client, string path, string net)
     {
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path);
+        var document = OpenedModifiedDocuments.Open(client, "SCH", path);
         if (document is null)
             return null;
         var server = SCH.GlobalVars.SchServer;
@@ -628,7 +628,7 @@ internal static class LogicalConnectivityActions
     private static List<(int X, int Y)?> FindNetAnchors(IClient client, string path, string net)
     {
         var anchors = new List<(int X, int Y)?>();
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path);
+        var document = OpenedModifiedDocuments.Open(client, "SCH", path);
         if (document is null)
             return anchors;
         var server = SCH.GlobalVars.SchServer;
@@ -775,7 +775,7 @@ internal static class LogicalConnectivityActions
 
     private static HierarchyBoundary[] FindHierarchyBoundaries(IClient client, string path, string net)
     {
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path);
+        var document = OpenedModifiedDocuments.Open(client, "SCH", path);
         if (document is null)
             return [];
         var server = SCH.GlobalVars.SchServer;
@@ -1043,7 +1043,7 @@ internal static class LogicalConnectivityActions
 
     private static HashSet<RoutePoint> ElectricalObstacles(IClient client, string path, int grid, RoutePoint currentStart)
     {
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path)
+        var document = OpenedModifiedDocuments.Open(client, "SCH", path)
             ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path)

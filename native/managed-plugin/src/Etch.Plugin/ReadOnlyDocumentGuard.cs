@@ -146,6 +146,11 @@ internal static class OpenedModifiedDocuments
         return document;
     }
 
+    /// <summary>LOADMOD1 (DF6SMOKE1 855d85ee): true when this job's own recorded open loaded the document (it was not open
+    /// when that open ran). A write action's "already modified" refusal exempts such a document: its flag is Altium's
+    /// load flag, not operator changes. A document the user had open is never recorded, so it keeps the refusal.</summary>
+    internal static bool OpenedByThisJob(string path) => depth > 0 && entries is not null && entries.ContainsKey(Path.GetFullPath(path));
+
     internal static void Record(string path, string sha256Before, string? fingerprintAtOpen, bool modifiedAtOpen = true)
     {
         if (depth > 0)

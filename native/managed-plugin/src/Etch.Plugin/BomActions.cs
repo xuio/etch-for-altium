@@ -188,7 +188,7 @@ internal static class BomActions
         // lifecycle reports them as UNEXPECTED_DOCUMENT_OPENED.
         AutomationModule.LeaseDocumentPaths(paths);
         foreach (var p in paths)
-            _ = IClientHelper.GetDocumentByPath(client, p) ?? IClientHelper.OpenDocument(client, "SCH", p) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", p);
+            _ = OpenedModifiedDocuments.Open(client, "SCH", p) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", p);
         var components = sheets.SelectMany(ReadComponents).ToArray();
         var bulkEdits = Core(() => ParameterBulkCore.Expand(rules, components));
         var resolved = new List<ParameterBulkCore.Edit>();
@@ -269,7 +269,7 @@ internal static class BomActions
             {
                 activePath = group.Key;
                 phase = "open-document";
-                var document = IClientHelper.GetDocumentByPath(client, group.Key) ?? IClientHelper.OpenDocument(client, "SCH", group.Key) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", group.Key);
+                var document = OpenedModifiedDocuments.Open(client, "SCH", group.Key) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", group.Key);
                 phase = "resolve-sch-server";
                 var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "");
                 phase = "resolve-native-document";

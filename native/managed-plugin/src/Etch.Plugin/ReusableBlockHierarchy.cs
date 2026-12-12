@@ -16,7 +16,7 @@ internal static partial class ReusableBlockActions
     internal static BlockState[] PlanStates(IClient client, string path, InstanceSpec[] specs, string[] deleted, bool allowUpdate, out bool opened)
     {
         opened = IClientHelper.GetDocumentByPath(client, path) is null;
-        if ((IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path)) is null)
+        if ((OpenedModifiedDocuments.Open(client, "SCH", path)) is null)
             throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
@@ -49,7 +49,7 @@ internal static partial class ReusableBlockActions
         if (specs.Length == 0 && deleted.Length == 0)
             throw new ApiException(400, "INSTANCES_REQUIRED", "schematic.block.plan requires an instance or delete_stable_ids.");
         var sha = HashFile(path);
-        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+        var document = OpenedModifiedDocuments.Open(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, "schematic.block.plan", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
         var states = PlanStates(client, path, specs, deleted, JsonFields.Bool(parameters, "allow_update", false), out _);
         return guard.Seal(new
