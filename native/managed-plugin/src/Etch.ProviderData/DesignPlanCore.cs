@@ -276,9 +276,12 @@ public static class DesignPlanCore
     /// <summary>
     /// Whether an apply's second plan (after save/reopen/re-export) proves convergence. Empty converges. Otherwise only
     /// when every operation is the ADOPT_NOT_STORABLE adopt (single change /ownership observe->managed) of a resource the
-    /// first plan created: that family has no native field for the ownership key, so its re-export is always observe.
+    /// first plan created or updated (CONVOWN1): that family has no native field for the ownership key, so its re-export
+    /// is always observe.
     /// H256: a route update (with route_delta) of an address the first plan updated also converges when its members are
-    /// the same copper within DesignChurnCore.DragToleranceNm (RouteDeltaDeviation; it carries no blocker).
+    /// the same copper within DesignChurnCore.DragToleranceNm (RouteDeltaDeviation). The second plan is built without
+    /// the approval ledger (it binds the pre-mutation root), so such a route update may carry exactly its own
+    /// "exact approval tuple is absent" blocker (the operation's clone, ROUTEW2); no other blocker for it.
     /// Any other change, operation, blocker or address fails. Twin of design_plan.converged_after_create.
     /// </summary>
     public static bool ConvergedAfterCreate(JsonObject firstPlan, JsonObject secondPlan)
@@ -288,14 +291,14 @@ public static class DesignPlanCore
         if (operations.Count == 0)
             return blockers.Count == 0;
         var created = (firstPlan["operations"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
-            .Where(op => StringOf(op["action"]) == "create").Select(op => StringOf(op["address"]))
+            // CONVOWN1: an update writes ownership managed like a create, so its non-storable re-export is observe too.
+            .Where(op => StringOf(op["action"]) is "create" or "update").Select(op => StringOf(op["address"]))
             .OfType<string>().ToHashSet(StringComparer.Ordinal);
         var routed = (firstPlan["operations"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
             .Where(op => StringOf(op["action"]) == "update" && op["route_delta"] is JsonObject).Select(op => StringOf(op["address"]))
             .OfType<string>().ToHashSet(StringComparer.Ordinal);
         var pending = new HashSet<string>(StringComparer.Ordinal);
-        var drifted = 0;
-        var seenRoutes = new HashSet<string>(StringComparer.Ordinal);
+        var driftedRoutes = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         foreach (var node in operations)
         {
             // H256 readback: a route this apply wrote may come back re-cut or snapped by Altium; its update converges
@@ -304,9 +307,9 @@ public static class DesignPlanCore
                 && routed.Contains(routeAddress) && route["route_delta"] is JsonObject delta
                 && delta["remove_members"] is JsonArray removeMembers && delta["add_members"] is JsonArray addMembers)
             {
-                if (!seenRoutes.Add(routeAddress) || DesignChurnCore.RouteDeltaDeviation(removeMembers, addMembers) is null)
+                if (driftedRoutes.ContainsKey(routeAddress) || DesignChurnCore.RouteDeltaDeviation(removeMembers, addMembers) is null)
                     return false;
-                drifted++;
+                driftedRoutes[routeAddress] = route;
                 continue;
             }
             if (node is not JsonObject op || StringOf(op["action"]) != "adopt")
@@ -318,18 +321,36 @@ public static class DesignPlanCore
                 || StringOf(change["path"]) != "/ownership" || StringOf(change["before"]) != "observe" || StringOf(change["after"]) != "managed")
                 return false;
         }
-        if (blockers.Count != operations.Count - drifted)
-            return false;
+        // Every blocker is consumed once: a converged route drift's own approval blocker or a pending adopt's
+        // ADOPT_NOT_STORABLE blocker; every pending adopt needs its blocker.
         foreach (var node in blockers)
         {
             if (node is not JsonObject blocker || blocker.ContainsKey("code"))
                 return false;
             var address = StringOf(blocker["address"]);
+            if (address is not null && driftedRoutes.Remove(address, out var driftedRoute))
+            {
+                if (!IsOwnApprovalAbsentBlocker(blocker, driftedRoute))
+                    return false;
+                continue;
+            }
             if (address is null || !pending.Remove(address)
                 || StringOf(blocker["reason"])?.StartsWith("ADOPT_NOT_STORABLE:", StringComparison.Ordinal) != true)
                 return false;
         }
         return pending.Count == 0;
+    }
+
+    /// <summary>ROUTEW2: the blocker is the unapproved clone of exactly this operation (action "blocked" plus the
+    /// "exact approval tuple is absent" reason, nothing else differs).</summary>
+    private static bool IsOwnApprovalAbsentBlocker(JsonObject blocker, JsonObject operation)
+    {
+        if (StringOf(blocker["action"]) != "blocked" || StringOf(blocker["reason"]) != "exact approval tuple is absent")
+            return false;
+        var clone = blocker.DeepClone().AsObject();
+        clone.Remove("reason");
+        clone["action"] = operation["action"]?.DeepClone();
+        return JsonNode.DeepEquals(clone, operation);
     }
 
     private static string? StringOf(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;

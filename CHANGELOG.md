@@ -130,6 +130,14 @@ which always share one version number.
   given back at the end (reopened, shown again if it was shown), on success and on the restore path, so the job
   ends without `OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED`; a board the job opened is still closed. `pcb.enclosure.apply`
   and `pcb.mcad.apply` reopen an operator-open board after a rollback the same way.
+- Route writer (H256): an approved route write whose copper reads back as the same copper (for example with swapped
+  ends) no longer fails with `DESIGN_CONVERGENCE_FAILED`. The second plan is built without the approval ledger, so
+  that route update carries its own "exact approval tuple is absent" blocker. Convergence now accepts exactly that
+  blocker (the operation's own clone); any other blocker still fails. Same rule in both twins.
+- `design.pcb.apply`: an update of a resource whose family cannot store ownership (for example the document
+  origin with ownership `managed`) no longer rolls back with `DESIGN_CONVERGENCE_FAILED`. Its re-export reads
+  `observe`, so the second plan holds only the `ADOPT_NOT_STORABLE` ownership adopt. Convergence now accepts that
+  adopt for updated resources as it did for created ones; any other difference still fails. Same rule in both twins.
 - Pour convergence (POURCONV1/2/3): a pour created from an off-grid outline (8000000 nm reads back 7999999 nm) now binds
   its state row, so the re-plan no longer blocks on `/ownership observe -> managed`; pour fingerprints count *_nm on the
   2.54 nm grid. Rows keyed by the old raw-outline fingerprint still bind (before grid-keyed rows, so each keeps its own
