@@ -540,6 +540,7 @@ internal static partial class PcbEcoActions
         var project = WorkspaceActions.ResolveProject(parameters);
         pcbPath = ServerConfig.Load().RequireAllowedPath(pcbPath);
         DesignPcbStateActions.RequireWritablePcbDoc(client, pcbPath);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, pcbPath);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open board
         var open = IClientHelper.GetDocumentByPath(client, pcbPath);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to synchronize an already-modified PcbDoc.", new
@@ -756,6 +757,7 @@ internal static partial class PcbEcoActions
                     if (!Hash(pcbPath).Equals(Hash(backup), StringComparison.OrdinalIgnoreCase))
                         throw new IOException("restored hash mismatch");
                 }
+                priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "ECO apply failed and rollback could not be verified.", new { phase, backup, apply_error = error.Message, rollback_error = rollback.Message }); }
             throw new ApiException(422, "PCB_ECO_APPLY_ROLLED_BACK", "Native ECO apply failed; the original PCB was restored.", new

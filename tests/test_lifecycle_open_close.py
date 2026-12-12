@@ -341,9 +341,10 @@ def test_pcbdoc_open_before_rules_import_is_open_after_no_lifecycle_error() -> N
     # RULESFOCUS1: the branches are an if/else chain (no early return) so the focus restore runs after each.
     assert settle.index("if (!WasOpen)") < settle.index("Close(client, Path);") < settle.index("else if (WasShown)")
     # Open before: reopened, and shown again when it was shown; a failed reopen is an error, never silent.
-    assert 'WorkspaceActions.OpenShownDocument(client, "PCB", Path, hideOthers: false)' in settle
-    assert 'IClientHelper.OpenDocument(client, "PCB", Path) is null' in settle and "throw new IOException" in settle
-    capture = body(rules, "internal static PriorDocumentState Capture(IClient client, string path)")
+    # CLOSEAUDIT2: reopened as its own kind (PCB for a PcbDoc), no longer a fixed "PCB".
+    assert 'WorkspaceActions.OpenShownDocument(client, Kind, Path, hideOthers: false)' in settle
+    assert 'IClientHelper.OpenDocument(client, Kind, Path) is null' in settle and "throw new IOException" in settle
+    capture = body(rules, "internal static PriorDocumentState Capture(IClient client, string path, string? kind = null)")
     assert "document is not null" in capture and "GetIsShown()" in capture
 
     source = (PLUGIN / "PcbRuleImportActions.cs").read_text(encoding="utf-8")

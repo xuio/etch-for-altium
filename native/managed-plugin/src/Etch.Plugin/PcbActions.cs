@@ -422,6 +422,7 @@ internal static class PcbActions
         if (existed && !overwrite)
             throw new ApiException(409, "OUTPUT_EXISTS", path);
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open board
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to initialize over an open modified PcbDoc.", new
@@ -554,6 +555,7 @@ internal static class PcbActions
                     if (!HashFile(path).Equals(HashFile(backup), StringComparison.OrdinalIgnoreCase))
                         throw new IOException("restored hash mismatch");
                 }
+                priorDoc.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "PcbDoc initialization failed and rollback could not be verified.", new { backup, initialize_error = initializeError.Message, rollback_error = rollbackError.Message }); }
             throw new ApiException(422, "PCB_INITIALIZE_ROLLED_BACK", "PcbDoc initialization failed; original state restored.", new
@@ -669,6 +671,7 @@ internal static class PcbActions
         }
 
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open board
         var openDocument = IClientHelper.GetDocumentByPath(client, path);
         if (openDocument is not null && openDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new
@@ -746,6 +749,7 @@ internal static class PcbActions
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(HashFile(backup), StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollbackError)
             {
@@ -847,6 +851,7 @@ internal static class PcbActions
         if (!hasSegments)
             RefuseInvalidShape();
         DesignPcbStateActions.RequireWritablePcbDoc(client, path);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT2: a rollback reopens/re-shows an operator-open board
         var openDocument = IClientHelper.GetDocumentByPath(client, path);
         if (openDocument is not null && openDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new
@@ -963,6 +968,7 @@ internal static class PcbActions
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(HashFile(backup), StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                priorDoc.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "Board-shape apply failed and rollback could not be verified.", new { backup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
             throw new ApiException(422, "BOARD_SHAPE_APPLY_ROLLED_BACK", "Board-shape apply failed; original file restored.", new

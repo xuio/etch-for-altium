@@ -933,13 +933,16 @@ internal static class PcbRuleActions
     /// document it did not open as it found it: an operator-open document is open again at the end (shown again if it
     /// was shown); only a document the job opened is closed. Capture before anything in the job opens the path.
     /// RULESFOCUS1: the operator's focus is part of that state. FocusedPath is the document focused at job start (any
-    /// document, not only Path); when the job changed it, Settle focuses it again through the lease.</summary>
-    internal sealed record PriorDocumentState(string Path, bool WasOpen, bool WasShown, string? FocusedPath)
+    /// document, not only Path); when the job changed it, Settle focuses it again through the lease.
+    /// CLOSEAUDIT2: Kind is the Altium document kind Settle reopens it as (SCH, SCHLIB, PCB, PCBLIB, OUTPUTJOB, ...):
+    /// an explicit kind wins, else the extension's kind; an unknown extension keeps the former "PCB".</summary>
+    internal sealed record PriorDocumentState(string Path, bool WasOpen, bool WasShown, string? FocusedPath, string Kind)
     {
-        internal static PriorDocumentState Capture(IClient client, string path)
+        internal static PriorDocumentState Capture(IClient client, string path, string? kind = null)
         {
             var document = IClientHelper.GetDocumentByPath(client, path);
-            return new(path, document is not null, document?.GetIsShown() ?? false, WorkspaceActions.FocusedDocumentPath());
+            return new(path, document is not null, document?.GetIsShown() ?? false, WorkspaceActions.FocusedDocumentPath(),
+                kind ?? WorkspaceActions.KnownDocumentKind(path) ?? "PCB");
         }
 
         /// <summary>End of the job (success or after a restore): close what the job opened, reopen what the operator had
@@ -949,8 +952,8 @@ internal static class PcbRuleActions
             if (!WasOpen)
                 Close(client, Path);
             else if (WasShown)
-                _ = WorkspaceActions.OpenShownDocument(client, "PCB", Path, hideOthers: false);
-            else if (IClientHelper.GetDocumentByPath(client, Path) is null && IClientHelper.OpenDocument(client, "PCB", Path) is null)
+                _ = WorkspaceActions.OpenShownDocument(client, Kind, Path, hideOthers: false);
+            else if (IClientHelper.GetDocumentByPath(client, Path) is null && IClientHelper.OpenDocument(client, Kind, Path) is null)
                 throw new IOException("operator document did not reopen: " + Path);
             RestoreFocus(client);
         }

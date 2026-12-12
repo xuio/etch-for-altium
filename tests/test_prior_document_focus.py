@@ -28,7 +28,7 @@ STATE = _body(RULES, "internal sealed record PriorDocumentState(")
 
 
 def test_capture_records_the_operators_focused_document():
-    assert "internal sealed record PriorDocumentState(string Path, bool WasOpen, bool WasShown, string? FocusedPath)" in RULES
+    assert "internal sealed record PriorDocumentState(string Path, bool WasOpen, bool WasShown, string? FocusedPath, string Kind)" in RULES
     capture = _body(STATE, "internal static PriorDocumentState Capture(")
     assert "WorkspaceActions.FocusedDocumentPath()" in capture
     helper = WORKSPACE[WORKSPACE.index("internal static string? FocusedDocumentPath()"):]
@@ -39,7 +39,7 @@ def test_capture_records_the_operators_focused_document():
 def test_settle_restores_focus_after_every_branch():
     settle = _body(STATE, "internal void Settle(")
     assert "return;" not in settle  # no branch skips the focus restore (before: each branch returned early)
-    for branch in ("Close(client, Path);", "OpenShownDocument(client, \"PCB\", Path, hideOthers: false);", "throw new IOException("):
+    for branch in ("Close(client, Path);", "OpenShownDocument(client, Kind, Path, hideOthers: false);", "throw new IOException("):
         assert settle.index(branch) < settle.index("RestoreFocus(client);")
 
 
@@ -123,11 +123,7 @@ PINNED_BARE_ROLLBACK_CLOSES = {
     'OutJobOutputsActions.Apply': 1,
     'PadViaLibraryActions.PvLibExport': 1,
     'PanelActions.Apply': 1,
-    'PcbActions.ApplyBoardShape': 1,
-    'PcbActions.ApplyImpedance': 1,
-    'PcbActions.Initialize': 1,
     'PcbBoardConstraintMigration.Restore': 1,
-    'PcbEcoActions.Apply': 1,
     'PcbTopologyActions.PlanesApply': 1,
     'ProjectScaffoldActions.Apply': 1,
     'ReusableBlockActions.Apply': 1,
@@ -172,3 +168,42 @@ def test_fixed_pcb_rollbacks_capture_before_open_and_settle_after_restore():
         rollback = body[body.rindex("catch (Exception error)"):]
         assert rollback.index(f"File.Copy(backup, {path}, true)") < rollback.index("priorDoc.Settle(client)") < rollback.index("catch (Exception rollback)"), name
         assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), name
+
+
+def test_prior_document_state_records_its_kind_and_settle_reopens_that_kind():
+    """CLOSEAUDIT2: Settle reopened every document as "PCB"; a SchDoc/library/OutJob rollback needs its own kind."""
+    assert "internal sealed record PriorDocumentState(string Path, bool WasOpen, bool WasShown, string? FocusedPath, string Kind)" in RULES
+    capture = _body(STATE, "internal static PriorDocumentState Capture(")
+    assert "string? kind = null" in capture and "WorkspaceActions.KnownDocumentKind(path)" in capture
+    settle = _body(STATE, "internal void Settle(")
+    assert '"PCB"' not in settle
+    assert "OpenShownDocument(client, Kind, Path" in settle and "OpenDocument(client, Kind, Path)" in settle
+    helper = WORKSPACE[WORKSPACE.index("internal static string? KnownDocumentKind(string path)"):]
+    helper = helper[:helper.index("};") + 2]
+    for extension, kind in {".schdoc": "SCH", ".schlib": "SCHLIB", ".pcbdoc": "PCB", ".pcblib": "PCBLIB", ".outjob": "OUTPUTJOB"}.items():
+        assert f'"{extension}" => "{kind}"' in helper, extension
+    assert "_ => null" in helper
+
+
+def test_the_pin_is_exact_so_every_fix_lowers_it():
+    found = bare_rollback_closes()
+    stale = {key: (count, found.get(key, 0)) for key, count in PINNED_BARE_ROLLBACK_CLOSES.items() if found.get(key, 0) < count}
+    assert not stale, f"fixed rollback rows: lower PINNED_BARE_ROLLBACK_CLOSES (pinned, found): {stale}"
+
+
+FIXED2 = [  # CLOSEAUDIT2: (file, method, path variable, error catch, rollback catch)
+    ("PcbActions.cs", "internal static object Initialize(", "path", "catch (Exception initializeError)", "catch (Exception rollbackError)"),
+    ("PcbActions.cs", "internal static object ApplyImpedance(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("PcbActions.cs", "internal static object ApplyBoardShape(", "path", "catch (Exception applyError)", "catch (Exception rollbackError)"),
+    ("PcbEcoActions.cs", "internal static object Apply(", "pcbPath", "catch (Exception error)", "catch (Exception rollback)"),
+]
+
+
+def test_closeaudit2_rollbacks_capture_before_the_lookup_and_settle_after_restore():
+    for name, signature, path, error_catch, rollback_catch in FIXED2:
+        body = _body((PLUGIN / name).read_text(encoding="utf-8"), signature)
+        capture = body.index(f"PriorDocumentState.Capture(client, {path})")
+        assert capture < body.index(f"GetDocumentByPath(client, {path})"), (name, signature)
+        rollback = body[body.rindex(error_catch):]
+        assert rollback.index(f"File.Copy(backup, {path}, true)") < rollback.index("priorDoc.Settle(client)") < rollback.index(rollback_catch), (name, signature)
+        assert f"{name[:-3]}.{signature.split()[-1][:-1]}" not in bare_rollback_closes(), (name, signature)
