@@ -72,7 +72,7 @@ def test_close_project_error_details_merge_own_walk_after_preflight_without_dupl
 
 def test_host_applies_the_merge_to_close_project_result_and_error_details():
     host = (PLUGIN / "MainThreadDispatcher.cs").read_text(encoding="utf-8")
-    assert "new ApiError(api.Code, api.Message, WithPreflightHeldRelease(job, api.Details))" in host
+    assert "new ApiError(api.Code, api.Message, WithPreflightHeldRelease(job, api.Details), api.HttpStatus)" in host
     assert 'finalOutcome == "succeeded" ? WithPreflightHeldRelease(job, nativeResult) : null' in host
     helper = _body(host, "internal static object? WithPreflightHeldRelease(")
     assert 'job.Action != "workspace.close_project" || job.HeldRelease is null' in helper
