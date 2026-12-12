@@ -18,7 +18,7 @@ R62_IU = [25078740, 3937008, 393700, 374015, None, None, None, None]
 def _ctx(new: bool, **extra):
     pads = {"columns": PAD_COLS + (IU_COLS if new else []), "rows": [R62_MM + (R62_IU if new else [])]}
     value = {"schema": "org.etch.pcb-routing-context", "version": "1.1.0" if new else "1.0.0", "units": "mm",
-             "frame": "board", "layers": {"columns": ["name", "kind"], "rows": [["Top Layer", "signal"]]}, "pads": pads}
+             "frame": "board", "board_origin_nm": [0, 0], "layers": {"columns": ["name", "kind"], "rows": [["Top Layer", "signal"]]}, "pads": pads}
     if new:
         value["iu_nm"] = IU_NM
     value.update(extra)
