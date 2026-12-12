@@ -6,6 +6,7 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch state restore <project> --status | --discard [--yes]` and the MCP twin `etch_state` (`mode=restore|status|discard`, STATERESTORE2): `--status` reads only (journal present, snapshot path with recorded and actual sha256, journal PcbDoc sha256 against the current one, `would` = restore/refuse/nothing with the refusal code); `--discard` lists the kept journal + snapshot and removes them only with `--yes`, refusing with `STATE_RESTORE_NO_JOURNAL` when nothing is kept. The `state restore` CLI-only parity entry is gone.
 - `etch state restore <project> [--pcb] [--snapshot <path>]` (STATERESTORE1): when `etch board place` rolled the PcbDoc back and the project state restore then failed, apply keeps the pre-apply state beside the state file (`.etch/state.pre-apply.json`; remote: beside the client working copy) with a journal (`state.restore-journal.json`: snapshot sha256, rolled-back PcbDoc sha256) and names both in the error. The command writes the snapshot back only when both hashes still match, else refuses with `STATE_RESTORE_NO_JOURNAL`, `STATE_RESTORE_SNAPSHOT_MISSING`, `STATE_RESTORE_SNAPSHOT_MISMATCH` or `STATE_RESTORE_PCBDOC_CHANGED` and writes nothing.
 - `etch board place` carries declared copper with the moves: a placement file may list `routes: [{address, segments}]` (pcb/route/* of nets on the moved parts' pads); the moves and that copper plan and apply as one change set. A placement without `routes` plans exactly as before. New registered code `ROUTE_DECLARED_INVALID`.
 - `design.pcb.apply` names the failing native step: the journal and a rolled-back error carry `failed_step`
@@ -154,6 +155,11 @@ which always share one version number.
   shelved pours left alone). Before, only plans with polygon operations repoured, so a move left stale pour copper
   and new clearance violations. The receipt and reply list the pours in `repoured`; an apply with no copper change
   repours nothing.
+- `design.pcb.apply` refuses an unknown test-only `fault_after` with `400 PCB_APPLY_FAULT_INVALID` before any journal or
+  board write; before, any name other than `first-setter` was ignored and the apply went through, so a rollback test
+  could pass without a fault. New fault point `after-repour` fires after the move/route repour repoured at least one
+  pour and before the save, so the rollback has to undo a real repour; an apply that repoured none fails
+  `PCB_APPLY_FAULT_NOT_REACHED` (rolled back). `etch board place --fault-after` accepts both points.
 - Writes that re-analyse nets before their save (`design.pcb.apply` with moved components, room and library updates,
   connectivity, primitive, topology and convert writes) no longer change copper they do not own. Altium's
   `AnalyzeNet` re-fits track/arc joints across the whole net and splits tracks at T-junctions; the tracks, arcs and

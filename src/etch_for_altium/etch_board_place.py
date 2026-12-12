@@ -236,12 +236,96 @@ def format_restore(summary: dict[str, Any]) -> list[str]:
     return lines + [f"warning: {w}" for w in summary["warnings"]]
 
 
-def run_restore(bridge: Any, stager: Any, project: str, *, pcb: str | None = None,
-                snapshot: Path | None = None) -> dict[str, Any]:
-    """CLI entry: the project resolver of ``etch board place``, then :func:`restore_snapshot`."""
+def _read_journal(journal_path: Path) -> dict[str, Any] | None:
+    try:
+        journal = json.loads(journal_path.read_bytes())
+    except (OSError, ValueError):
+        return None
+    ok = isinstance(journal, dict) and journal.get("schema") == JOURNAL_SCHEMA
+    return journal if ok and journal.get("snapshot_sha256") and journal.get("pcbdoc_sha256") else None
+
+
+def restore_status(host: Any, native_pcb: str, *, snapshot: Path | None = None) -> dict[str, Any]:
+    """STATERESTORE2 `etch state restore --status`: reads only. Journal present?, snapshot path + recorded and actual
+    sha256, the journal's rolled-back PcbDoc hash against the current one, and what a restore would do (``restore``,
+    ``refuse`` with the code :func:`restore_snapshot` would raise, or ``nothing`` without a journal)."""
+    folder = Path(host.recovery_dir(native_pcb))
+    journal_path = folder / JOURNAL_FILE
+    journal = _read_journal(journal_path) if journal_path.is_file() else None
+    source = Path(snapshot) if snapshot is not None else Path((journal or {}).get("snapshot") or folder / SNAPSHOT_FILE)
+    actual = _sha256(source.read_bytes()) if source.is_file() else None
+    current = _digest(host.pcb_sha256(native_pcb))
+    journal = journal or {}
+    matches = bool(journal) and current == journal.get("pcbdoc_sha256")
+    if not journal:
+        refusal = "STATE_RESTORE_NO_JOURNAL"
+    elif actual is None:
+        refusal = "STATE_RESTORE_SNAPSHOT_MISSING"
+    elif actual != journal["snapshot_sha256"]:
+        refusal = "STATE_RESTORE_SNAPSHOT_MISMATCH"
+    else:
+        refusal = None if matches else "STATE_RESTORE_PCBDOC_CHANGED"
+    return {"pcb": native_pcb, "journal_present": journal_path.is_file(), "journal": str(journal_path),
+            "journal_valid": bool(journal), "snapshot": str(source), "snapshot_present": actual is not None,
+            "snapshot_sha256": actual, "journal_snapshot_sha256": journal.get("snapshot_sha256"),
+            "pcbdoc_sha256": current, "journal_pcbdoc_sha256": journal.get("pcbdoc_sha256"), "pcbdoc_matches": matches,
+            "state": journal.get("state") or host.state_location(native_pcb), "error_code": journal.get("error_code"),
+            "written_at": journal.get("written_at"),
+            "would": "nothing" if not journal_path.is_file() else ("refuse" if refusal else "restore"),
+            "refusal": refusal}
+
+
+def discard_snapshot(host: Any, native_pcb: str, *, yes: bool = False) -> dict[str, Any]:
+    """STATERESTORE2 `etch state restore --discard`: lists the kept journal + default snapshot (path, sha256) and
+    removes them only with ``yes``; the state file is never touched. Refuses with STATE_RESTORE_NO_JOURNAL when
+    neither file is there."""
+    folder = Path(host.recovery_dir(native_pcb))
+    rows = [{"path": str(path), "sha256": _sha256(path.read_bytes())}
+            for path in (folder / JOURNAL_FILE, folder / SNAPSHOT_FILE) if path.is_file()]
+    if not rows:
+        raise ValueError(f"STATE_RESTORE_NO_JOURNAL: nothing to discard in {folder}; no restore journal or "
+                         "pre-apply snapshot is kept for this PcbDoc")
+    if not yes:
+        return {"pcb": native_pcb, "discarded": False, "would_remove": rows}
+    for row in rows:
+        Path(row["path"]).unlink()
+    return {"pcb": native_pcb, "discarded": True, "removed": rows}
+
+
+def format_status(status: dict[str, Any]) -> list[str]:
+    if not status["journal_present"]:
+        tail = f"; stray snapshot {status['snapshot']} ({status['snapshot_sha256']})" if status["snapshot_present"] else ""
+        return [f"no restore journal for {status['pcb']} ({status['journal']}){tail}: nothing to restore"]
+    lines = [f"journal {status['journal']} ({status['error_code']}, {status['written_at']})",
+             f"snapshot {status['snapshot']}: " + (f"{status['snapshot_sha256']}, journal "
+                                                    f"{status['journal_snapshot_sha256']}" if status["snapshot_present"]
+                                                    else "missing"),
+             f"PcbDoc {status['pcbdoc_sha256']}, journal {status['journal_pcbdoc_sha256']}"
+             + (" (unchanged)" if status["pcbdoc_matches"] else " (changed)")]
+    decision = (f"restore would write {status['state']}" if status["would"] == "restore"
+                else f"restore would refuse: {status['refusal']}")
+    return lines + [decision]
+
+
+def format_discard(summary: dict[str, Any]) -> list[str]:
+    rows = summary["removed"] if summary["discarded"] else summary["would_remove"]
+    verb = "removed" if summary["discarded"] else "would remove"
+    lines = [f"{verb} {row['path']} ({row['sha256']})" for row in rows]
+    return lines if summary["discarded"] else lines + ["pass --yes to remove them (the state file is not touched)"]
+
+
+def run_restore(bridge: Any, stager: Any, project: str, *, pcb: str | None = None, snapshot: Path | None = None,
+                mode: str = "restore", yes: bool = False) -> dict[str, Any]:
+    """CLI + MCP (etch_state) entry: the project resolver of ``etch board place``, then :func:`restore_snapshot`,
+    :func:`restore_status` (mode ``status``) or :func:`discard_snapshot` (mode ``discard``)."""
     from . import etch_board
     _local_pcb, native_project, native_pcb = etch_board._resolve(bridge, stager, project, pcb)
-    return restore_snapshot(BridgeHost(bridge, stager.settings, native_project), native_pcb, snapshot=snapshot)
+    host = BridgeHost(bridge, stager.settings, native_project)
+    if mode == "status":
+        return restore_status(host, native_pcb, snapshot=snapshot)
+    if mode == "discard":
+        return discard_snapshot(host, native_pcb, yes=yes)
+    return restore_snapshot(host, native_pcb, snapshot=snapshot)
 
 
 def write_not_committed(error: BaseException) -> bool:
@@ -316,6 +400,12 @@ def format_place(summary: dict[str, Any]) -> list[str]:
     return lines
 
 
+# REPOURFAULT1: design.pcb.apply's test-only fault points (DesignPcbStateActions.FaultPoints); the Worker refuses any other
+# name with PCB_APPLY_FAULT_INVALID before a write. first-setter = after the 1st native setter; after-repour = after
+# repour_overlap repoured >= 1 pour, before the save (PCB_APPLY_FAULT_NOT_REACHED when it repoured none).
+FAULT_POINTS = ("first-setter", "after-repour")
+
+
 class BridgeHost:
     """The real host: a full design.pcb.pull into a fresh host folder (mirrored into the client state folder in
     remote mode), the desired root built beside it with the pulled manifest's binding (uploaded in remote mode),
@@ -323,7 +413,7 @@ class BridgeHost:
 
     def __init__(self, bridge: Any, settings: Any, native_project: str | None = None, fault_after: str | None = None):
         self.bridge, self.settings, self.native_project = bridge, settings, native_project
-        self.fault_after = fault_after  # test-only: the Worker's design.pcb.apply fault point (POURCONV1)
+        self.fault_after = fault_after  # test-only: the Worker's design.pcb.apply fault point (POURCONV1, FAULT_POINTS)
         self.root: Path | None = None
         self.host_root: str | None = None
 

@@ -1456,7 +1456,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     place_p.add_argument("--pours", type=Path, help="<board>.pours.json from a compiled design")
     place_p.add_argument("--overwrite-host", action="store_true", help="Replace host-side edits of the project with the local files")
     place_p.add_argument("--dry-run", action="store_true", help="Only show what would change; write nothing")
-    place_p.add_argument("--fault-after", dest="fault_after", default=None, choices=["first-setter"], help=argparse.SUPPRESS)  # test-only (POURCONV1)
+    place_p.add_argument("--fault-after", dest="fault_after", default=None, choices=list(etch_board_place.FAULT_POINTS), help=argparse.SUPPRESS)  # test-only (POURCONV1, REPOURFAULT1)
     place_p.add_argument("--json", action="store_true")
     state_p = sub.add_parser("state", help="Project state file (.etch/state.json) recovery")
     state_sub = state_p.add_subparsers(dest="state_mode", required=True)
@@ -1464,6 +1464,12 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     restore_p.add_argument("project", help="Local or host .PrjPcb (the one `etch board place` ran on)")
     restore_p.add_argument("--pcb", help="PcbDoc name when the project has several")
     restore_p.add_argument("--snapshot", help="Snapshot file (default: the one the journal names)")
+    restore_how = restore_p.add_mutually_exclusive_group()
+    restore_how.add_argument("--status", action="store_true",
+                             help="Read only: journal, snapshot + PcbDoc hashes, what a restore would do")
+    restore_how.add_argument("--discard", action="store_true",
+                             help="List the kept journal + snapshot; --yes removes them (state file untouched)")
+    restore_p.add_argument("--yes", action="store_true", help="With --discard: remove the listed files")
     restore_p.add_argument("--json", action="store_true")
     mcad_p = sub.add_parser("mcad", help="Enclosure loop, Altium side: export board STEP + exchange JSON; import outline/cutouts/holes/keepouts")
     mcad_sub = mcad_p.add_subparsers(dest="mcad_mode", required=True)
@@ -3004,12 +3010,15 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 etch_daily.emit_lines(etch_mcad.format_import(summary))
                 return 0
             if args.command == "state":
+                mode = "status" if args.status else "discard" if args.discard else "restore"
                 summary = etch_board_place.run_restore(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()),
-                                                       args.project, pcb=args.pcb,
+                                                       args.project, pcb=args.pcb, mode=mode, yes=args.yes,
                                                        snapshot=_caller_path(args.snapshot) if args.snapshot else None)
                 if args.json or not sys.stdout.isatty():
                     _print(summary)
-                etch_daily.emit_lines(etch_board_place.format_restore(summary))
+                formatter = {"status": etch_board_place.format_status,
+                             "discard": etch_board_place.format_discard}.get(mode, etch_board_place.format_restore)
+                etch_daily.emit_lines(formatter(summary))
                 return 0
             if args.command == "board":
                 stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)

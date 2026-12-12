@@ -202,6 +202,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PATH_TYPE_UNSUPPORTED` | no | none: pass a design file path with one of the listed suffixes; a path cut short by a shell echo (backslash-c) has no suffix: build it with printf '%s' |
 | `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `PCBDOC_READ_ONLY` | no | none: the target PcbDoc is read-only; clear the read-only attribute, then apply again |
+| `PCB_APPLY_FAULT_INVALID` | no | none: fault_after accepts only "first-setter" or "after-repour" (rollback canary); nothing was written |
+| `PCB_APPLY_FAULT_NOT_REACHED` | no | none: fault_after "after-repour" but the apply repoured no pour; the board was restored; use a plan whose moved copper overlaps a pour |
 | `PCB_FANOUT_PLAN_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
 | `PCB_JUMPERS_APPLY_ROLLED_BACK` | no | none: the jumper write failed after the backup; the PcbDoc was restored (details.byte_exact, details.rollback.native_code); read details before retrying |
 | `PCB_JUMPERS_APPLY_STALE` | no | none: the PcbDoc changed since if_hash was read; read it again and pass the new hash |

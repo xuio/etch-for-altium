@@ -400,6 +400,10 @@ CODES: dict[str, Entry] = {
     "PCB_JUMPERS_COMPONENT_NOT_FOUND": (False, None, "the designator does not name exactly one placed component; nothing was written"),
     "PCB_JUMPERS_SET_KIND_INVALID": (False, None, "set_kind accepts only \"jumper\""),
     "PCB_JUMPERS_ASSIGNMENTS_INVALID": (False, None, "assignments must be a non-empty array of {pad, jumper_id 0..32767}, each pad once"),
+    "PCB_APPLY_FAULT_INVALID": (False, None, "fault_after accepts only \"first-setter\" or \"after-repour\" (rollback canary); "
+                                "nothing was written"),
+    "PCB_APPLY_FAULT_NOT_REACHED": (False, None, "fault_after \"after-repour\" but the apply repoured no pour; the board was "
+                                    "restored; use a plan whose moved copper overlaps a pour"),
     "PCB_JUMPERS_FAULT_INVALID": (False, None, "fault_after accepts only \"save\" (rollback canary)"),
     "PCB_JUMPERS_READBACK_MISMATCH": (False, None, "after save and reopen a JumperID or the component kind differs; the file was restored"),
     "PCB_JUMPER_COMPONENT_KIND": (False, None, "the component is not of kind Jumper; nothing was written; pass set_kind "
