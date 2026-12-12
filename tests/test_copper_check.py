@@ -1014,3 +1014,44 @@ def test_plane_connect_without_a_rules_file_joins_and_says_rules_unknown(tmp_pat
     d = copper_check.check_files([cp], [xp], top=50, net=["GND"])
     assert "UnRoutedNet" not in d["counts"] and d["coverage"]["plane_connect"]["source"] == "assumed"
     assert any(n.startswith("plane connect rules unknown (no rules file)") for n in d["notes"])
+
+
+# ---------------------------------------------------------------- MSTROWS1: UnRoutedNet rows = ratsnest MST edges
+def _c2_gnd():
+    """Reduced CALIB9 C2 (S05-b) GND: a main subnet with U1.35, subnet B = C6.1 + track 79 + via 34.85,18.00, A = R1.1
+    + tracks 80/81 + via 35.43,20.78, C = U3.2 + track 82 + via 36.60,15.76 (native: 3 UnRoutedNet rows, 4 subnets)."""
+    nets = {"GND": [tr((30, 14), (30, 16.75)), tr((30, 16.75), (32.1, 16.75)), tr((32.1, 16.75), (32.925, 16.75)),
+                    tr((34.85, 17.5), (34.85, 18.0), w=0.4), via(34.85, 18.0),
+                    tr((35.25, 20.2), (35.25, 20.6), w=0.4), tr((35.25, 20.6), (35.43, 20.78), w=0.4), via(35.43, 20.78),
+                    tr((36.6, 15.76), (37.2, 15.76), w=0.4), via(36.6, 15.76)]}
+    pads = [pad("G1", "GND", 30, 14), pad("G2", "GND", 30, 16.75), pad("U1.35", "GND", 32.925, 16.75, size=0.25),
+            pad("C6.1", "GND", 34.82, 17.5, size=0.3), pad("R1.1", "GND", 35.25, 20.2, size=0.4),
+            pad("U3.2", "GND", 37.2, 15.76, size=0.4)]
+    return nets, pads
+
+
+def _unrouted(v):
+    return [r for r in v["top"] if r["class"] == "UnRoutedNet"]
+
+
+def test_unrouted_rows_are_the_mst_edges_between_subnets(tmp_path):
+    """MSTROWS1: one row per minimum-spanning-tree edge over the subnets (nearest end points: pad/via centres, track
+    ends), oriented away from the main subnet: main-B, B-A, B-C as natively, not every island to the main one. The
+    island count stays (3 rows, 3 isolated groups); a pad named before a track ending on the same point (U1.35)."""
+    nets, pads = _c2_gnd()
+    rows = _unrouted(run(tmp_path, nets, pads, top=50))
+    assert [r["objects"] for r in rows] == [["U1.35", "C6.1"], ["GND:via@34.850,18.000", "R1.1"],
+                                            ["GND:track#3", "GND:via@36.600,15.760"]]
+    assert [r["island_objects"] for r in rows] == [3, 4, 3]
+    assert rows[0]["island"] == ["C6.1", "GND:track#3", "GND:via@34.850,18.000"]
+    assert rows[1]["mst_mm"] == pytest.approx(math.hypot(0.4, 2.2), abs=1e-3)
+    assert rows[1]["hint"].startswith("route GND: join R1.1 to GND:via@34.850,18.000")
+
+
+def test_unrouted_mst_ties_are_deterministic(tmp_path):
+    """MSTROWS1: an island equidistant from two main objects names the first one; the same input gives the same rows."""
+    nets = {"N": [tr((0, 0), (0, 2))]}
+    pads = [pad("M1", "N", 0, 0), pad("M2", "N", 0, 2), pad("X1", "N", 3, 1), pad("Y1", "N", -3, 1)]
+    a = _unrouted(run(tmp_path, nets, pads, top=50))
+    b = _unrouted(run(tmp_path, nets, pads, top=50))
+    assert a == b and [r["objects"] for r in a] == [["M1", "X1"], ["M1", "Y1"]]
