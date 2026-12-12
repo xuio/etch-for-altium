@@ -869,9 +869,11 @@ native creation covers schematic harness connectivity and graphics.
   that matches twice, one moved twice or a side other than `top`/`bottom` is refused. Rooms bind to create
   or shape update, their component classes to create or add/remove members; an unknown member, a room bound
   to another class or a create-only field that differs from the board (layer, confinement, lock, enabled) is refused.
-  A move whose target lies outside the pulled board outline is refused with `BOARD_PLACE_OFF_BOARD` (an outline with
-  arcs is tested by its bounding box); without an outline, a target beyond Altium's 100 in workspace is refused with
-  `BOARD_PLACE_OUT_OF_RANGE`. A read-only PcbDoc is refused with `PCBDOC_READ_ONLY` before any Altium write.
+  A move whose part origin lies outside the pulled board outline is refused with `BOARD_PLACE_OFF_BOARD`. Only the
+  origin point is tested: part extents and rotation are not checked, board cutouts are not checked, and an outline
+  with arcs is tested by its bounding box. Without an outline, an origin with |x| or |y| above 100 in (2540000000 nm)
+  is refused with `BOARD_PLACE_OUT_OF_RANGE`; this is a sanity limit, not Altium's workspace frame. A read-only PcbDoc
+  is refused with `PCBDOC_READ_ONLY` before any Altium write.
   Pours (`Pour(...)` in `Board.pours()`) bind by polygon address, then by name: a missing pour is a create
   (polygon plus `polygon-manager` order), a pour whose net, layer, boundary or settings differ is an update and an
   equal pour drops out. A net or signal layer the pulled board lacks (`POUR_NET_UNKNOWN`, `POUR_LAYER_INVALID`), a

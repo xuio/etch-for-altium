@@ -99,9 +99,11 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
-- `etch board place` refuses a move outside the board outline (`BOARD_PLACE_OFF_BOARD`) or, without an outline,
-  beyond Altium's 100 in workspace (`BOARD_PLACE_OUT_OF_RANGE`), and a read-only PcbDoc (`PCBDOC_READ_ONLY`, also in
-  `design.pcb.apply`) before any Altium write; writing a read-only PcbDoc raised an Altium modal that blocked the host.
+- `etch board place` refuses a move whose part origin lies outside the board outline (`BOARD_PLACE_OFF_BOARD`; part
+  extents and board cutouts are not checked) or, without an outline, whose origin is more than 100 in from 0 on either
+  axis (`BOARD_PLACE_OUT_OF_RANGE`, a sanity limit), and a read-only PcbDoc (`PCBDOC_READ_ONLY`) before any Altium
+  write; writing a read-only PcbDoc raised an Altium modal that blocked the host. Every action that writes a PcbDoc
+  now refuses a read-only file the same way (one shared precondition, listed once in `common_errors`).
 - `copper check` plane connections with `--rules`: each via/through-hole pad of a plane net takes its `PlaneConnect`
   rule (`InRegion` at its centre); `NoConnect` no longer joins the plane, relief values are reported in
   `coverage.plane_connect` (not judged). `PlaneConnect` is no longer listed as a native-only pour kind.

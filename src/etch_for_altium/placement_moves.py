@@ -17,7 +17,8 @@ from .design_plan import HALF_NATIVE_UNIT_NM
 PLAN_SCHEMA = "org.etch.pcb-placement-plan"
 SIDES = ("top", "bottom")
 TURN_UDEG = 360_000_000
-#: Altium's workspace is 100 in square: no part beyond it can be on a board (BOARDFIX1, the range check without an outline).
+#: Sanity limit for the range check without an outline (BOARDFIX1): |x| and |y| of a part origin at most 100 in, the
+#: side of Altium's workspace. Symmetric around 0 because the frame of ``at_nm`` may be offset from the workspace corner.
 MAX_EXTENT_NM = 2_540_000_000
 OUTLINE_ADDRESS = "pcb/board-geometry/main"
 
@@ -60,8 +61,8 @@ def check_on_board(collections: dict[str, list[dict[str, Any]]], moves: list[dic
     for move in moves:
         x, y = (int(v) for v in move["to"]["at_nm"])
         if outline is None and max(abs(x), abs(y)) > MAX_EXTENT_NM:
-            raise ValueError(f"BOARD_PLACE_OUT_OF_RANGE: component {move['designator']!r} at_nm [{x}, {y}] is beyond "
-                             f"Altium's workspace (|x|, |y| <= {MAX_EXTENT_NM} nm); fix the placement")
+            raise ValueError(f"BOARD_PLACE_OUT_OF_RANGE: component {move['designator']!r} at_nm [{x}, {y}] is beyond the "
+                             f"100 in sanity limit (|x|, |y| <= {MAX_EXTENT_NM} nm); fix the placement")
         if outline is not None and not _on_board(outline, x, y):
             raise ValueError(f"BOARD_PLACE_OFF_BOARD: component {move['designator']!r} at_nm [{x}, {y}] is outside the "
                              "board outline; fix the placement")

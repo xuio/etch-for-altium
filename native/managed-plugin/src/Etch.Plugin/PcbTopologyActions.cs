@@ -1172,6 +1172,7 @@ internal static class PcbTopologyActions
         if (!File.Exists(path) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "PCBDOC_NOT_FOUND", path);
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+        if (mutation) DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         if (mutation && document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");

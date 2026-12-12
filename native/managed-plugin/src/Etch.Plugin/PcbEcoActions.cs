@@ -539,6 +539,7 @@ internal static partial class PcbEcoActions
             });
         var project = WorkspaceActions.ResolveProject(parameters);
         pcbPath = ServerConfig.Load().RequireAllowedPath(pcbPath);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, pcbPath);
         var open = IClientHelper.GetDocumentByPath(client, pcbPath);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to synchronize an already-modified PcbDoc.", new

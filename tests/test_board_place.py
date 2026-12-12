@@ -765,6 +765,16 @@ def test_place_without_an_outline_refuses_a_move_beyond_the_altium_workspace(tmp
     assert [c[0] for c in host.calls] == ["pull"]
 
 
+
+def test_range_limit_without_an_outline_is_symmetric_and_documented_as_a_sanity_limit():
+    # BOARDFIX4 (review LOW-4): the frame of at_nm is not pinned to the workspace corner, so the bound is |x|, |y|.
+    from etch_for_altium.placement_moves import MAX_EXTENT_NM, check_on_board
+    move = lambda x, y: {"designator": "C1", "to": {"at_nm": [x, y]}}
+    check_on_board({}, [move(-MAX_EXTENT_NM, MAX_EXTENT_NM)])
+    for x, y in ((-MAX_EXTENT_NM - 1, 0), (0, -MAX_EXTENT_NM - 1)):
+        with pytest.raises(ValueError, match="^BOARD_PLACE_OUT_OF_RANGE: .*100 in sanity limit"):
+            check_on_board({}, [move(x, y)])
+
 def test_place_apply_refuses_a_read_only_pcbdoc_before_any_write(tmp_path):
     class ReadOnlyHost(Host):
         def read_only(self, native_pcb):
