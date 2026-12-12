@@ -83,7 +83,8 @@ def test_native_evaluation_runs_inside_the_error_box_policy() -> None:
     start = pcb.index('ActionDialogPolicy.Start("pcb.query"')
     assert start < pcb.index("manager.IsExpressionValid(") < pcb.index("manager.HighlightByExpression(")
     assert f'PcbErrorBoxAlias = "{ERROR_BOX}"' in SOURCE
-    assert 'new ActionDialogPolicy.Allow(PcbErrorBoxAlias, "TMessageForm", "Error", "TXPBitBtn", "OK")' in pcb
+    # TXPBitBtn ignores BM_CLICK: OK must be pressed via UIA Invoke (RECOVER1, job 96359276 REMAINED_OPEN).
+    assert 'new ActionDialogPolicy.Allow(PcbErrorBoxAlias, "TMessageForm", "Error", "TXPBitBtn", "OK", ActionDialogPolicy.ControlActivation.UiaInvoke)' in pcb
     complete = pcb.index("policy.Complete(")
     assert complete > pcb.index("manager.HighlightByExpression(")
     altium = pcb.index('new ApiException(422, "PCB_QUERY_ALTIUM_ERROR"')

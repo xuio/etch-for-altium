@@ -111,7 +111,7 @@ def test_parser_prompt_route_is_cancel_only_and_fails_the_action():
     assert 'ActionDialogPolicy.Start("sch.query",' in evaluate
     allows = re.findall(r"new ActionDialogPolicy\.Allow\(([^)]*)\)", SOURCE)
     # pcb.query declares only the OK-only Error box (PCBQUERY-ERRBOX1); sch.query only the Cancel prompt.
-    assert allows == ['PcbErrorBoxAlias, "TMessageForm", "Error", "TXPBitBtn", "OK"', 'ParserPromptAlias, "#32770", "X2", "Button", "Cancel"']
+    assert allows == ['PcbErrorBoxAlias, "TMessageForm", "Error", "TXPBitBtn", "OK", ActionDialogPolicy.ControlActivation.UiaInvoke', 'ParserPromptAlias, "#32770", "X2", "Button", "Cancel"']
     for control in ('"OK"', '"Continue"', '"Yes"'):
         assert control not in evaluate
     assert 'ParserPromptAlias = "sha256:ab8f16759af342d8ff87f27b245ab9cd503d90f738db583b3f17f70548f37be9"' in SOURCE

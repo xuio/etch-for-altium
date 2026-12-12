@@ -31,6 +31,7 @@
     <Compile Include="..\..\src\Etch.Plugin\RuleLayerWidthPlan.cs" Link="RuleLayerWidthPlan.cs" />
     <Compile Include="..\..\src\Etch.Plugin\StackupTopologyPlan.cs" Link="StackupTopologyPlan.cs" />
     <Compile Include="..\..\src\Etch.Plugin\HarnessTypeLabelPlan.cs" Link="HarnessTypeLabelPlan.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\ProjectFileGuard.cs" Link="ProjectFileGuard.cs" />
   </ItemGroup>
   <Import Project="..\..\src\BuildIdentity.targets" />
 </Project>

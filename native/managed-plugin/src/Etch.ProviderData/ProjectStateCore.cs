@@ -155,13 +155,47 @@ public static class ProjectStateCore
         return row;
     }
 
-    /// <summary>A pour's identity (H165/H166, POUR-WRITE1E): net + layer + outline; never its name or address.</summary>
+    /// <summary>A pour's identity (H165/H166, POUR-WRITE1E): net + layer + outline; never its name or address.
+    /// Outline lengths (*_nm) count on the native grid (2.54 nm, POURCONV1): a declared 8000000 nm vertex reads back as
+    /// 7999999 nm and is the same pour (the plan's SameNativeLength agrees); a read-back value snaps to itself.</summary>
     public static string PolygonFingerprint(JsonObject resource) => DesignMerkle.QualifiedHash(new JsonObject
+    {
+        ["net_address"] = resource["spec"]?["net_address"]?.DeepClone(),
+        ["layer_id"] = resource["spec"]?["layer_id"]?.DeepClone(),
+        ["boundary"] = SnapNativeLengths(resource["spec"]?["boundary"]?.DeepClone(), false)
+    });
+
+    /// <summary>The fingerprint before POURCONV1 (raw *_nm, no grid snap; twin of project_state._legacy_polygon_fingerprint).
+    /// A state row written then still binds through it (BindPolygons) when the read-back value does not snap to itself;
+    /// every state write re-keys it (AfterApply, RekeyLegacyRows).</summary>
+    private static string LegacyPolygonFingerprint(JsonObject resource) => DesignMerkle.QualifiedHash(new JsonObject
     {
         ["net_address"] = resource["spec"]?["net_address"]?.DeepClone(),
         ["layer_id"] = resource["spec"]?["layer_id"]?.DeepClone(),
         ["boundary"] = resource["spec"]?["boundary"]?.DeepClone()
     });
+
+    /// <summary>Every integer under a *_nm key rounded to the nearest native coordinate and back (twin of
+    /// project_state._snap_native_lengths); values beyond the coordinate range stay as they are.</summary>
+    private static JsonNode? SnapNativeLengths(JsonNode? node, bool length)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var key in obj.Select(pair => pair.Key).ToList())
+                    obj[key] = SnapNativeLengths(obj[key]?.DeepClone(), length || key.EndsWith("_nm", StringComparison.Ordinal));
+                return obj;
+            case JsonArray array:
+                for (var index = 0; index < array.Count; index++)
+                    array[index] = SnapNativeLengths(array[index]?.DeepClone(), length);
+                return array;
+            case JsonValue value when length && value.GetValueKind() == System.Text.Json.JsonValueKind.Number && value.TryGetValue<long>(out var nm):
+                try { return JsonValue.Create(LengthCore.CoordToNm(LengthCore.NmToCoord(nm))); }
+                catch (LengthException) { return value; }
+            default:
+                return node;
+        }
+    }
 
     private static Dictionary<string, int> PourOrder(Dictionary<string, JsonObject> index)
     {
@@ -173,8 +207,9 @@ public static class ProjectStateCore
         return order;
     }
 
-    /// <summary>Observed polygon address -&gt; state row address (H215/H220, POUR-WRITE1G): by fingerprint first (equal
-    /// fingerprints pair up in pour order with the rows in address order), then by address. A polygon held by one row
+    /// <summary>Observed polygon address -&gt; state row address (H215/H220, POUR-WRITE1G): by fingerprint first, then by
+    /// address. A row keyed by a polygon's legacy raw-outline fingerprint (POURCONV2) keeps that polygon: legacy rows bind
+    /// first, then grid-keyed rows (POURCONV3); within each pass equal fingerprints pair up in pour order with the rows in address order. A polygon held by one row
     /// is never taken by another. Plan (Overlay), removal and AfterApply bind through this one step (Python twin
     /// project_state.bind_polygons); the pull stays a pure board read.</summary>
     public static Dictionary<string, string> BindPolygons(Dictionary<string, JsonObject> observed, IReadOnlyDictionary<string, JsonObject> rows)
@@ -185,13 +220,19 @@ public static class ProjectStateCore
         var free = rows.Where(pair => pair.Value["resource_type"]?.GetValue<string>() == "polygon").Select(pair => pair.Key)
             .OrderBy(a => a, StringComparer.Ordinal).ToList();
         var bound = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var address in polygons)
+        var grid = polygons.ToDictionary(a => a, a => PolygonFingerprint(observed[a]), StringComparer.Ordinal);
+        foreach (var legacyPass in new[] { true, false })  // a row keyed before POURCONV1 (raw outline) first; AfterApply re-keys it
         {
-            var fingerprint = PolygonFingerprint(observed[address]);
-            var match = free.FirstOrDefault(a => rows[a]["fingerprint"] is JsonValue value && value.TryGetValue<string>(out var text) && text == fingerprint);
-            if (match is null) continue;
-            bound[address] = match;
-            free.Remove(match);
+            foreach (var address in polygons)
+            {
+                if (bound.ContainsKey(address)) continue;
+                var fingerprint = legacyPass ? LegacyPolygonFingerprint(observed[address]) : grid[address];
+                if (legacyPass && fingerprint == grid[address]) continue;
+                var match = free.FirstOrDefault(a => RowFingerprint(rows[a]) == fingerprint);
+                if (match is null) continue;
+                bound[address] = match;
+                free.Remove(match);
+            }
         }
         foreach (var address in polygons)
         {
@@ -200,6 +241,25 @@ public static class ProjectStateCore
             free.Remove(address);
         }
         return bound;
+    }
+
+    private static string? RowFingerprint(JsonObject row) =>
+        row["fingerprint"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    /// <summary>Every polygon row bound (BindPolygons) through its polygon's legacy raw-outline fingerprint gets the grid
+    /// fingerprint in place, untouched pours too (POURCONV3; Python twin project_state.rekey_legacy_rows). Returns the count.</summary>
+    public static int RekeyLegacyRows(Dictionary<string, JsonObject> rows, Dictionary<string, JsonObject> observed)
+    {
+        var count = 0;
+        foreach (var (address, rowAddress) in BindPolygons(observed, rows))
+        {
+            var fingerprint = PolygonFingerprint(observed[address]);
+            var current = RowFingerprint(rows[rowAddress]);
+            if (current is null || current == fingerprint || current != LegacyPolygonFingerprint(observed[address])) continue;
+            rows[rowAddress]["fingerprint"] = fingerprint;
+            count++;
+        }
+        return count;
     }
 
     /// <summary>Declared pour address -&gt; read-back polygon, matched by fingerprint; equal fingerprints pair up in pour
@@ -253,10 +313,17 @@ public static class ProjectStateCore
     /// With the desired index, a pour (polygon) binds its read-back by fingerprint, never by name or address (POUR-WRITE1E).
     /// With the pre-apply observed index (<paramref name="before"/>), a pour operation on an observed polygon writes or
     /// drops the state row that polygon was bound to (BindPolygons): an update refreshes the row's fingerprint in place,
-    /// a removal drops it (POUR-WRITE1G).</summary>
+    /// a removal drops it (POUR-WRITE1G). Whenever the state is written, every row still keyed by a legacy raw-outline
+    /// fingerprint is re-keyed to the grid one (RekeyLegacyRows against the read-back, POURCONV3).</summary>
     public static JsonObject AfterApply(JsonObject state, JsonObject plan, Dictionary<string, JsonObject> after,
-        Dictionary<string, JsonObject>? desired = null, Dictionary<string, JsonObject>? before = null)
+        Dictionary<string, JsonObject>? desired = null, Dictionary<string, JsonObject>? before = null) =>
+        AfterApply(state, plan, after, desired, before, out _);
+
+    /// <summary>AfterApply with its rekeyed_rows count (Python twin project_state.after_apply_counted).</summary>
+    public static JsonObject AfterApply(JsonObject state, JsonObject plan, Dictionary<string, JsonObject> after,
+        Dictionary<string, JsonObject>? desired, Dictionary<string, JsonObject>? before, out int rekeyed)
     {
+        rekeyed = 0;
         var rows = Rows(state).ToDictionary(row => row["address"]!.GetValue<string>(), row => row.DeepClone().AsObject(), StringComparer.Ordinal);
         var target = before is not null ? BindPolygons(before, rows) : new Dictionary<string, string>(StringComparer.Ordinal);
         string RowAddress(string address) => target.TryGetValue(address, out var row) ? row : address;
@@ -302,6 +369,7 @@ public static class ProjectStateCore
                 changed = true;
             }
         }
+        if (changed) rekeyed = RekeyLegacyRows(rows, after);
         return changed ? With(state, rows) : state.DeepClone().AsObject();
     }
 

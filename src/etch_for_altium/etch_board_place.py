@@ -201,8 +201,9 @@ class BridgeHost:
     remote mode), the desired root built beside it with the pulled manifest's binding (uploaded in remote mode),
     design.pcb.plan, then design.pcb.apply by plan_id."""
 
-    def __init__(self, bridge: Any, settings: Any, native_project: str | None = None):
+    def __init__(self, bridge: Any, settings: Any, native_project: str | None = None, fault_after: str | None = None):
         self.bridge, self.settings, self.native_project = bridge, settings, native_project
+        self.fault_after = fault_after  # test-only: the Worker's design.pcb.apply fault point (POURCONV1)
         self.root: Path | None = None
         self.host_root: str | None = None
 
@@ -357,17 +358,21 @@ class BridgeHost:
         from .etch_board import _result
         if not planned.get("plan_id"):
             raise ApplyNotStarted("design.pcb.plan returned no plan_id; apply it with `etch apply` from the plan reply")
-        reply = _result(self.bridge.call("design.pcb.apply", {"plan_id": planned["plan_id"]}))
+        params: dict[str, Any] = {"plan_id": planned["plan_id"]}
+        if self.fault_after:
+            params["fault_after"] = self.fault_after  # test-only; absent = not sent
+        reply = _result(self.bridge.call("design.pcb.apply", params))
         return {key: reply.get(key) for key in ("receipt_path", "status", "plan_binding") if key in reply}
 
 
 def run(bridge: Any, stager: Any, project: str, *, pcb: str | None = None, placement: Path | None = None,
-        rooms: Path | None = None, pours: Path | None = None, dry_run: bool = False, log: Callable[[str], None] = lambda _line: None) -> dict[str, Any]:
+        rooms: Path | None = None, pours: Path | None = None, dry_run: bool = False, log: Callable[[str], None] = lambda _line: None,
+        fault_after: str | None = None) -> dict[str, Any]:
     """CLI/MCP entry: the same project resolver as ``etch board apply`` (local .PrjPcb staged and pulled back after
     apply; a host .PrjPcb used in place)."""
     from . import etch_board, etch_daily
     local_pcb, native_project, native_pcb = etch_board._resolve(bridge, stager, project, pcb)
-    summary = place(BridgeHost(bridge, stager.settings, native_project), native_pcb, placement=placement, rooms=rooms,
+    summary = place(BridgeHost(bridge, stager.settings, native_project, fault_after=fault_after), native_pcb, placement=placement, rooms=rooms,
                     pours=pours, dry_run=dry_run, log=log)
     if summary["applied"] and local_pcb is not None:
         summary["pulled"] = etch_daily.pull_project(stager, Path(project))
