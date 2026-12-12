@@ -181,3 +181,41 @@ def test_readback_mismatch_carries_class_states_before_the_save():
     assert "classMemory = ClassMemoryStates(board, operations);" in source
     assert source.index("classMemory = ClassMemoryStates(board, operations);") < source.index('document.DoSafeFileSave("")')
     assert "class_states_before_save = classMemory" in source
+
+
+# --- NETCLASSEN3: enabled:false is session-only in Altium -> refused at plan time --------------------------------------
+
+def _validation_net_case() -> str:
+    source = _connectivity()
+    validate = _section(source, "private static void ValidateOperations(", "private static void ValidateTargets(")
+    return _section(validate, 'case "upsert-net-class":', 'case "upsert-component-class":')
+
+
+def test_plan_refuses_enabled_false_before_the_document_is_read():
+    # ValidateOperations runs in Plan before the PcbDoc opens, so a new class and an existing class are refused alike.
+    net = _validation_net_case()
+    assert '"NET_CLASS_ENABLED_NOT_PERSISTED"' in net
+    assert 'enabledValue.ValueKind == JsonValueKind.False' in net
+    assert "session" in net and "rule scope" in net
+    plan = _section(_connectivity(), "internal static object Plan(", "IClientHelper.GetDocumentByPath(")
+    assert "ValidateOperations(values, linksOnly);" in plan
+
+
+def test_plan_refusal_does_not_touch_targets_or_enabled_true():
+    source = _connectivity()
+    targets = _section(source, "private static void ValidateTargets(", "private static void ValidatePostconditions(")
+    assert "NET_CLASS_ENABLED_NOT_PERSISTED" not in targets
+    net = _validation_net_case()
+    assert '"members", "unique_id", "enabled");' in net and 'JsonFields.Bool(operation, "enabled", true);' in net
+    assert net.count("NET_CLASS_ENABLED_NOT_PERSISTED") == 1  # only the false value; true and omitted pass as before
+
+
+def test_apply_readback_rollback_stays_as_backstop():
+    source = _connectivity()
+    assert 'kind == "upsert-net-class" && op.TryGetProperty("enabled", out var wantEnabled)' in source
+    assert "CONNECTIVITY_READBACK_MISMATCH" in source
+
+
+def test_docs_say_class_enabled_is_session_only():
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "CLI-REFERENCE.md").read_text(encoding="utf-8")
+    assert "NET_CLASS_ENABLED_NOT_PERSISTED" in doc and "session" in doc

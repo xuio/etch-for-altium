@@ -850,7 +850,9 @@ native creation covers schematic harness connectivity and graphics.
   `max-min-hole-size`, `upsert-net-class`) stays valid input; etch expands either form to the writers'
   shape before it compares or sends anything. A net class row carries `enabled: false` when the class object is
   disabled (pull) and `upsert-net-class` takes an optional `enabled` (omitted = unchanged, a new class is enabled;
-  the plan effect shows `enabled_before`/`enabled_changed`). For example:
+  the plan effect shows `enabled_before`/`enabled_changed`). A class's enabled state is session-only in Altium (the
+  saved PcbDoc has no field for it), so `enabled: false` is refused at plan time with
+  `NET_CLASS_ENABLED_NOT_PERSISTED`; use rule scope instead. `enabled: true` and omitted are unchanged. For example:
 
   ```json
   {"name": "Top Layer", "copper_thickness": "0.03556mm",

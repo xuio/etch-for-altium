@@ -198,6 +198,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `MEMORY_BUDGET_EXCEEDED_DURING_APPLY` | no | none: Altium's private memory passed the lifecycle hard cap during the apply and every candidate file was restored (details.journal_path); restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `MEMORY_RESTART_REQUIRED` | no | none: Altium's private memory stayed over the lifecycle hard cap after the previous job; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `MODULE_BUILT_TWICE` | no | none: an internal or integrity fault; report it with the job id |
+| `NET_CLASS_ENABLED_NOT_PERSISTED` | no | none: Altium does not save a net class's enabled state; drop enabled:false and leave the class out of the rule's scope instead |
 | `PAD_OFFSET_ONE_PER_PAD` | no | none: a pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to offset_x_internal/offset_y_internal |
 | `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
 | `PASSIVE_SIZE` | no | none: use the profile's placement.passive_size.default package, or give the part a size_reason |

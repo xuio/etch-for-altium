@@ -691,8 +691,17 @@ internal static class ConnectivityActions
                 case "upsert-net-class":
                     // NETCLASSEN1: optional enabled (the class object's own enabled state); omitted = unchanged, a new class is enabled.
                     JsonFields.Only(operation, kind, "kind", "name", "members", "unique_id", "enabled");
-                    if (operation.TryGetProperty("enabled", out _))
+                    if (operation.TryGetProperty("enabled", out var enabledValue))
+                    {
                         JsonFields.Bool(operation, "enabled", true);
+                        // NETCLASSEN3: Altium keeps a class's enabled state only for the session (the saved PcbDoc has no field
+                        // for it; NETCLASSLIVE2/NETCLASSEN2), so enabled:false is refused at plan time for a new or existing class.
+                        // The apply-time readback rollback stays as a backstop.
+                        if (enabledValue.ValueKind == JsonValueKind.False)
+                            throw new ApiException(422, "NET_CLASS_ENABLED_NOT_PERSISTED",
+                                "Altium keeps a net class's enabled state only for the session; the saved PcbDoc has no field for it. Use rule scope instead (leave the class out of the rule's scope).",
+                                new { name = operation.TryGetProperty("name", out var className) && className.ValueKind == JsonValueKind.String ? className.GetString() : null, enabled = false });
+                    }
                     RequiredString(operation, "name");
                     RequireStrings(operation, "members");
                     break;

@@ -147,6 +147,10 @@ which always share one version number.
   compiles with the warning `ROOM_TIGHTER_THAN_MEMBERS` (BATCH-FIX5B).
 
 ### Changed
+- `pcb.connectivity.plan`/`apply` refuse `upsert-net-class` with `enabled: false` at plan time
+  (`NET_CLASS_ENABLED_NOT_PERSISTED`, new or existing class): Altium keeps a net class's enabled state only for the
+  session and the saved PcbDoc has no field for it; use rule scope instead. `enabled: true` and omitted are unchanged;
+  the apply-time readback rollback stays as a backstop (NETCLASSEN3).
 
 - `library.make_from_board` failures now answer `LIBRARY_MAKE_FROM_BOARD_ROLLED_BACK` (422) after restoring the
   displaced library (hash-checked), instead of rethrowing the raw error. The rolled-back replies of
