@@ -1223,7 +1223,8 @@ def _via_antennae(by_net, allx, edges, rule_set, planes, ctx=None):
     ENDS (centreline end) within the via radius + the rule's NETANTENNAETOLERANCE; a side contact, a tangent or no
     contact all flag, a track ending at the via (C1's 3 DanglingVias) does not. CALIB12 live: a pad (PA) or another
     via (PC) does not end an antenna (row); an own-net pour or plane under the via (PB) does (silent; C1 cannot tell
-    pour from plane, so both stay silent and are listed unresolved). A tolerance > 0 is counted (not live-proven).
+    pour from plane, so both stay silent and are listed unresolved). VIAANT1 (VIAEND1 case a live): an ended via with exactly one copper
+    contact and no own-net pour/plane is still a row (contacts=1); 2+ contacts stay silent (DanglingVia advisory). A tolerance > 0 is counted (not live-proven).
     -> (rows, coverage block)."""
     ends: dict[str, list[tuple[float, float]]] = {}
     for net, members in by_net.items():
@@ -1238,7 +1239,7 @@ def _via_antennae(by_net, allx, edges, rule_set, planes, ctx=None):
     for es in edges.values():
         for i, j in es:
             nb.setdefault(i, set()).add(j); nb.setdefault(j, set()).add(i)
-    rows, silent, tol_vias = [], [], 0
+    rows, silent, tol_vias, one_contact = [], [], 0, 0
     for k, v in enumerate(allx):
         if v["kind"] != "via" or not v["net"]:
             continue
@@ -1247,22 +1248,30 @@ def _via_antennae(by_net, allx, edges, rule_set, planes, ctx=None):
             continue
         tol = r.nm("NETANTENNAETOLERANCE") if "NETANTENNAETOLERANCE" in r.values else 0
         c = v["core"][1]
-        if any(math.dist(c, e) <= v["r"] + tol + TOUCH_NM for e in ends.get(v["net"], ())):
-            continue
         others = [allx[j] for j in nb.get(k, ()) if allx[j]["net"] == v["net"]]
         plane = v["net"] in planes and v.get("plane_style") not in ("NoConnect", "NoRule") \
             and v.get("plane_reach") != frozenset()
-        if plane or any(o.get("in_polygon") for o in others):  # pour or plane ends it; a pad or via does not
+        poured = plane or any(o.get("in_polygon") or o["kind"] == "pour" for o in others)
+        extra = {}
+        if any(math.dist(c, e) <= v["r"] + tol + TOUCH_NM for e in ends.get(v["net"], ())):
+            # VIAANT1 (VIAEND1 case a live): an ended via whose ONLY copper contact (track/arc/pad/via, any layer)
+            # is that one object and that touches no own-net pour/plane is still a native NetAntennae (on the via)
+            contacts = {o["label"] for o in others if not (o.get("in_polygon") or o["kind"] == "pour")}
+            if poured or len(contacts) != 1:
+                continue
+            one_contact += 1; extra = {"contacts": 1}
+        elif poured:  # pour or plane ends it; a pad or via does not
             silent.append(v["label"]); continue
         tol_vias += tol > 0
-        rows.append(_row("NetAntennae", [v["net"]], [v["label"]], c, None, tol, span=list(v["span"]), **_named(r)))
+        rows.append(_row("NetAntennae", [v["net"]], [v["label"]], c, None, tol, span=list(v["span"]), **extra,
+                         **_named(r)))
     via_rows = len(rows)
     rows += _track_antennae(allx, nb, rule_set, ctx or {})
-    cov = {"vias_flagged": via_rows, "tracks_flagged": len(rows) - via_rows, "pour_plane_silent": len(silent), "pour_plane_vias": sorted(silent)[:12],
+    cov = {"vias_flagged": via_rows, "vias_one_contact": one_contact, "tracks_flagged": len(rows) - via_rows, "pour_plane_silent": len(silent), "pour_plane_vias": sorted(silent)[:12],
            "unresolved": "pour vs plane (CALIB12 PB: a via under both cannot be told apart live)",
            "tolerance_unproven": tol_vias,
            "summary": f"NetAntennae: {via_rows} via rows (no own-net track/arc end inside; pads and vias do not end "
-                      f"it); {len(silent)} vias ended by an own-net pour/plane (silent; pour vs plane unresolved); "
+                      f"it; {one_contact} of them ended by their only copper contact); {len(silent)} vias ended by an own-net pour/plane (silent; pour vs plane unresolved); "
                       f"{len(rows) - via_rows} track/arc ends touching no own-net copper"
                       + (f"; {tol_vias} rows under a tolerance > 0 (not live-proven)" if tol_vias else "")}
     return rows, cov
@@ -1955,6 +1964,8 @@ def _hint(row):
         return f"end {b} inside via {a} (side contact {m:g} < {need:g} mm) or move it clear"
     if cls == "NetAntennae" and row.get("end") == "free":
         return f"extend {a} to own-net copper or delete it (free end)"
+    if cls == "NetAntennae" and row.get("contacts") == 1:
+        return f"join via {a} to a 2nd own-net object (only 1 contact) or delete the via"
     if cls == "NetAntennae":
         return f"end a track of {row['nets'][0] if row['nets'] else ''} inside via {a} or delete the via"
     if cls == "Width" and m is not None and need is not None:

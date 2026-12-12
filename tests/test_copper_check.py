@@ -1461,7 +1461,7 @@ def test_track_end_touching_no_own_net_copper_is_a_net_antennae_row(tmp_path):
     """MIXGAPS1B (CALIB17B live, MixSig4L X +3V3): a track starting on a via whose far end touches nothing of its net
     is a NetAntennae row (the via is not: a track ends in it); tracks ending on pads give none."""
     nets = clean_nets()
-    nets["A"] += [via(1, 1), tr((1, 1), (2, 1))]
+    nets["A"] += [via(1, 1), tr((1, 1), (2, 1)), tr((0, 0), (1, 1))]  # VIAANT1: via has 2 contacts
     ant, cov = _ant_rows(tmp_path, nets)
     assert [(r["objects"], r["end"]) for r in ant] == [(["A:track#2"], "free")]
     assert cov["tracks_flagged"] == 1 and cov["vias_flagged"] == 0 and "free end" in ant[0]["hint"]
@@ -1481,7 +1481,7 @@ def test_track_end_in_a_known_own_net_pour_only_ends_the_antenna(tmp_path, shape
     """MIXGAPS1C (main ruling on MIXGAPS1B Flag 2): an own-net pour on the track's layer ends a free track end only
     where its KNOWN poured geometry covers the end; unknown shapes (null / older context) keep the row."""
     nets = clean_nets()
-    nets["A"] += [via(1, 1), tr((1, 1), (2, 1))]
+    nets["A"] += [via(1, 1), tr((1, 1), (2, 1)), tr((0, 0), (1, 1))]  # VIAANT1: via has 2 contacts
     cp, xp = write(tmp_path, nets, CLEAN_PADS)
     cols = ["net", "layer", "pieces"] + ([] if shapes is ... else ["shapes"])
     _ctx_extra(xp, pours={"columns": cols, "rows": [["A", TOP, 1] + ([] if shapes is ... else [shapes])]})
@@ -1497,6 +1497,39 @@ def test_dangling_via_touched_only_by_a_track_end_is_an_antenna_not_a_neck(tmp_p
     width, ant, _ = _side_via(tmp_path, 0, _width_rule(tmp_path, antennae=True),
                               extra=[tr((0, 0), (2.11, 0))])
     assert width == [] and [r["objects"] for r in ant] == [["A:via@2.500,0.000"]]
+
+
+def _one_contact_nets(*extra):
+    """VIAEND1 cases (live, par8 DRC 4f2350ea): pad A1 -> track -> via at (0,-2), the track ENDS at the via centre."""
+    return {"A": [tr((0, 0), (5, 0)), tr((0, 0), (0, -2)), via(0, -2), *extra], "B": [tr((0, 2), (5, 2))]}
+
+
+def test_via_whose_only_contact_is_a_track_end_is_a_net_antennae_row(tmp_path):
+    """VIAANT1 (VIAEND1 case a live: native NetAntennae on the via, offline had DanglingVia only): a via with exactly
+    one copper contact and no own-net pour/plane is a blocking NetAntennae row at the via centre (contacts=1)."""
+    ant, cov = _ant_rows(tmp_path, _one_contact_nets())
+    assert [r["objects"] for r in ant] == [["A:via@0.000,-2.000"]] and ant[0]["contacts"] == 1
+    assert "only 1 contact" in ant[0]["hint"] and cov["vias_flagged"] == 1 and cov["vias_one_contact"] == 1
+
+
+@pytest.mark.parametrize("extra", [
+    [dict(tr((-1, -2), (1, -2)), owner="polygon")],  # case b: via in its own pour
+    [tr((0, -2), (5, 0))],                           # case d: via between two track ends
+    [via(0, -2.4, d=0.3, h=0.15)],                   # a 2nd own-net via touching it is a 2nd contact
+])
+def test_via_with_one_track_end_plus_pour_or_second_contact_has_no_row(tmp_path, extra):
+    """VIAEND1 cases b and d (live: no via row): a pour contact or a 2nd copper contact keeps the via silent."""
+    ant, cov = _ant_rows(tmp_path, _one_contact_nets(*extra))
+    assert "A:via@0.000,-2.000" not in [o for r in ant for o in r["objects"]] and cov["vias_one_contact"] == 0
+
+
+def test_via_with_no_contact_keeps_its_row(tmp_path):
+    """VIAEND1 case c (live: NetAntennae + UnRoutedNet): unchanged, a row without contacts=1."""
+    nets = clean_nets()
+    nets["A"] += [via(2.5, -2)]
+    ant, cov = _ant_rows(tmp_path, nets)
+    assert [r["objects"] for r in ant] == [["A:via@2.500,-2.000"]] and "contacts" not in ant[0]
+    assert cov["vias_one_contact"] == 0
 
 
 # ---------------------------------------------------------------- SPLITPLANE1: split plane regions join per region
