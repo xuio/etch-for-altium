@@ -162,13 +162,16 @@ internal static partial class ReusableBlockActions
         }
         catch (Exception applyError)
         {
+            bool reloaded, verified;
             try
             {
                 ClosePath(client, path);
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                reloaded = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file (CLOSELIVE6: open + closed left dirty)
                 priorDoc.Settle(client);
+                verified = priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "Reusable-block apply failed and rollback could not be verified.", new { backup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
             throw new ApiException(422, "SCHEMATIC_BLOCK_APPLY_ROLLED_BACK", "Reusable-block apply failed; the original SchDoc was restored.", new
@@ -176,7 +179,9 @@ internal static partial class ReusableBlockActions
                 backup,
                 error = applyError.Message,
                 code = (applyError as ApiException)?.Code,
-                details = (applyError as ApiException)?.Details
+                details = (applyError as ApiException)?.Details,
+                rollback_verified = verified,
+                reloaded
             });
         }
     }

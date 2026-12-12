@@ -320,6 +320,25 @@ internal static class WorkspaceActions
 
     private static string DocumentKind(string path) => KnownDocumentKind(path) ?? throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path);
 
+    /// <summary>DIRTYFIX1: discard a document's in-memory state by reloading it from its file (the server keeps project
+    /// documents loaded after a client close, so a close alone discards nothing; CLOSELIVE5 rs ebc2e9b6). Gets the loaded
+    /// document or opens it, clears the flag (a reload of a modified document would prompt), DoFileLoad, then clears the
+    /// load-time flag (memory equals the file now). False = no document, no file, the load failed or it stays modified.
+    /// The caller decides about closing; this never saves.</summary>
+    internal static bool ReloadFromDisk(IClient client, string kind, string path)
+    {
+        if (!File.Exists(path))
+            return false;
+        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, kind, path);
+        if (document is null)
+            return false;
+        document.SetModified(false);
+        if (!document.DoFileLoad())
+            return false;
+        document.SetModified(false);
+        return !document.GetModified();
+    }
+
     /// <summary>The Altium document kind for an extension, or null when etch does not open that kind by path
     /// (CLOSEAUDIT2: PriorDocumentState reopens an operator document as its own kind).</summary>
     internal static string? KnownDocumentKind(string path) => Path.GetExtension(path).ToLowerInvariant() switch
@@ -401,6 +420,7 @@ internal static class WorkspaceActions
         var alreadyClosed = new List<string>();
         var discardedModified = new List<string>();
         var forceModified = JsonFields.Bool(parameters, "force_modified", false);
+        var discardWarnings = new List<object>();
         foreach (var path in requested.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
         {
             var document = IClientHelper.GetDocumentByPath(client, path);
@@ -426,6 +446,14 @@ internal static class WorkspaceActions
                 // SCH-RENDER-DIRTY (BENCH1-CLOSE job 4f180268): a plain CloseDocument on a modified document raises Altium's
                 // save prompt, which the worker's modal monitor fails closed (E_UNEXPECTED). Discard instead: clear the flag
                 // first, then close; nothing is saved. A flag that does not clear leaves the document open.
+                // DIRTYFIX1 (CLOSELIVE5 rs ebc2e9b6): the server keeps a project SchDoc loaded after the close, so the edits
+                // came back on the next show. A SchDoc is reloaded from its file first; one that stays modified (or whose
+                // reload fails) is left open and reported in discard_warnings instead of closed.
+                if (path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) && !ReloadFromDisk(client, "SCH", path))
+                {
+                    discardWarnings.Add(new { path, reason = "SCHDOC_RELOAD_FAILED", detail = File.Exists(path) ? "reload from file failed or the document stayed modified; left open, nothing discarded or saved" : "no file on disk to reload from; left open" });
+                    continue;
+                }
                 if (ProjectScaffoldActions.CloseDiscarding(client, document) is { } note)
                     throw new ApiException(422, "DOCUMENT_DISCARD_FAILED", path, new { path, note, closed });
                 if (IClientHelper.GetDocumentByPath(client, path) is not null)
@@ -447,6 +475,7 @@ internal static class WorkspaceActions
             closed,
             skipped_modified = skippedModified,
             discarded_modified = discardedModified,
+            discard_warnings = discardWarnings,
             skipped_stale_modified = skippedStaleModified,
             already_closed = alreadyClosed,
             stale_count = stale.Length,

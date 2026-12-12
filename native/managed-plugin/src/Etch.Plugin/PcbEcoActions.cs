@@ -757,6 +757,7 @@ internal static partial class PcbEcoActions
                     if (!Hash(pcbPath).Equals(Hash(backup), StringComparison.OrdinalIgnoreCase))
                         throw new IOException("restored hash mismatch");
                 }
+                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "ECO apply failed and rollback could not be verified.", new { phase, backup, apply_error = error.Message, rollback_error = rollback.Message }); }

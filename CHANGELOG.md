@@ -132,6 +132,12 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- A rolled-back schematic job (union apply, snippet place, and the other SchDoc applies that restore a backup)
+  now reloads the SchDoc from the restored file, so the document is no longer left modified in memory
+  after its bytes were restored; union, snippet and reusable-block rollback details carry `rollback_verified`. Snippet
+  place checks unsaved changes before it opens a closed target (it refused a clean document before), and
+  `workspace.close_documents` with `force_modified` reloads a SchDoc before closing it, or leaves it open
+  with a `discard_warnings` entry.
 - A failed PCB initialize, impedance or board-shape apply, PCB ECO apply, room apply, schematic apply (operations, unions,
   pin-swap groups, component links, sheet setup, title block), harness wiring, connectivity, reusable block or snippet place
   rollback reopens a document that was open before the job (shown again if it was shown) as its own document kind.

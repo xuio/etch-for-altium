@@ -529,7 +529,10 @@ widen what a request may do.
   paths close unless `include_loaded_project_documents` / `include_focused_document`
   are set; a call without `paths` closes every loaded project document and the
   focused document. Modified documents are
-  preserved unless `force_modified` is explicitly set; batch canaries use this
+  preserved unless `force_modified` is explicitly set (a SchDoc is reloaded from
+  its file before the discarding close, since Altium keeps project documents
+  loaded after a close; one that stays modified stays open and is listed in
+  `discard_warnings`); batch canaries use this
   action in `finally` blocks to keep long-lived VM memory bounded.
 - `workspace.close_project`: closes an explicit project (`project`, like
   `workspace.open_project` and the `project.*` actions; `project_path` stays a
@@ -2738,7 +2741,9 @@ widen what a request may do.
   the target, copies the objects natively (SCH Replicate + register + move;
   PCB Replicate + add + move, nets rebound by name), saves, reopens and
   verifies, and restores the backup byte-exact on any failure
-  (`SNIPPET_PLACE_ROLLED_BACK`). Place is `available-experimental` until it is
+  (`SNIPPET_PLACE_ROLLED_BACK`; an SCH target is then reloaded from the restored
+  file, and `rollback_verified` is true only when the document is not modified
+  in memory either). Place is `available-experimental` until it is
   proven on a live host. Native Place Snippet is cursor-interactive and is not
   used. CLI twin: `etch call design.snippet.<verb> --params '{...}'`.
 - `project.documents.compare`: Altium's own document comparator between two
@@ -6479,7 +6484,9 @@ union member, so the setter is resolved per object in order: the COM-visible
 `Altium.Sch.Interfaces.Objects.ISchDataGraphicalObject.SetUnionIndex`); the reply names the `route` used. It
 then safe-saves, closes, reopens and compares the `ExportToParameters` membership with
 `unions_after`. Any failure restores the backup byte-exactly (`SCH_UNION_APPLY_ROLLED_BACK`, else
-`ROLLBACK_FAILED`); an object without the typed setter is refused before any change
+`ROLLBACK_FAILED`) and reloads the SchDoc from the restored file (Altium keeps a project document
+loaded after a close); the rollback details carry `rollback_verified` (disk restored and the document
+not modified in memory); an object without the typed setter is refused before any change
 (`SCH_UNION_WRITE_UNAVAILABLE`); `fault_after: "save"` is a test-only failure after the save
 (`SCH_UNION_FAULT_INJECTED`, rolled back). No `Sch:ManageUnions` process call, no union manager, no
 dialog. Status: code; live proof pending.

@@ -116,6 +116,7 @@ internal static class HarnessWiringActions
                 File.Copy(backup, path, true);
                 if (!Etch.ProviderData.FileSha256.Hex(path).Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
             }
             catch (Exception rollback)

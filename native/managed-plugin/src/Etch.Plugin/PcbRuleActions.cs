@@ -958,6 +958,20 @@ internal static class PcbRuleActions
             RestoreFocus(client);
         }
 
+        /// <summary>DIRTYFIX1 (CLOSELIVE5, par8 gen 5: union d3cd0512/d5105089, snippet 0157059e): the server keeps a
+        /// project SchDoc loaded after its client close, so copying the backup over the file restores the bytes but leaves
+        /// the rolled-back content in memory, flagged modified (open and closed alike, and a later force close did not
+        /// clear it). A rollback calls this after the restored hash matched and before Settle: an SCH document is reloaded
+        /// from the restored file (WorkspaceActions.ReloadFromDisk). True = memory equals disk and not modified. Other
+        /// kinds return true unchanged (not measured; CLOSELIVE6 census).</summary>
+        internal bool ReloadRestored(IClient client) =>
+            !Kind.Equals("SCH", StringComparison.OrdinalIgnoreCase) || WorkspaceActions.ReloadFromDisk(client, Kind, Path);
+
+        /// <summary>DIRTYFIX1: rollback_verified = the restored hash matched (the caller throws before this otherwise), the
+        /// reload succeeded and, after Settle, the document is not modified (null = unloaded by the client).</summary>
+        internal bool RollbackVerified(IClient client, bool reloaded) =>
+            reloaded && IClientHelper.GetDocumentByPath(client, Path)?.GetModified() != true;
+
         /// <summary>RULESFOCUS1 (RULESIMP2LIVE R5: board open in the background, a SchDoc focused -> focus None after the
         /// import). No focus at job start: no call. Focus unchanged (R4: the focused board is shown again): no call.
         /// Otherwise the operator's document, if still open, is shown through the lease (never a bare client call).</summary>

@@ -153,6 +153,7 @@ internal static class SchematicUnionActions
         }
         catch (Exception error)
         {
+            bool reloaded, verified;
             try
             {
                 // Clear the flag first: closing a modified document raises Altium's save prompt.
@@ -161,10 +162,12 @@ internal static class SchematicUnionActions
                 File.Copy(backup, path, true);
                 if (!Hash(path).Equals(expected, StringComparison.Ordinal))
                     throw new IOException("restored hash mismatch");
+                reloaded = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file (CLOSELIVE5 d3cd0512/d5105089)
                 priorDoc.Settle(client);
+                verified = priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Union apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
-            throw new ApiException(422, "SCH_UNION_APPLY_ROLLED_BACK", "Union apply failed; the original SchDoc was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
+            throw new ApiException(422, "SCH_UNION_APPLY_ROLLED_BACK", "Union apply failed; the original SchDoc was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup, rollback_verified = verified, reloaded });
         }
     }
 
