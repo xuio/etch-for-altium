@@ -130,6 +130,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `pcb.rules.import`, `pcb.mcad.apply` and `pcb.enclosure.apply` leave the operator's focus as they found it: the
+  focused document at job start is recorded, and when the job's close/re-show cycle changed the focus it is focused
+  again at the end through the foreground lease (a board open in the background next to a focused schematic no longer
+  ends with no focused document). Unchanged focus or no focus at job start: no extra focus call.
 - Writes that re-analyse nets before their save (`design.pcb.apply` with moved components, room and library updates,
   connectivity, primitive, topology and convert writes) no longer change copper they do not own. Altium's
   `AnalyzeNet` re-fits track/arc joints across the whole net and splits tracks at T-junctions; the tracks, arcs and

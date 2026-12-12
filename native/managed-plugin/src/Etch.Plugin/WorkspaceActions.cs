@@ -803,6 +803,11 @@ internal static class WorkspaceActions
         return focused is not null && ProjectLookupCore.IsProjectFile(focused.DM_ProjectFullPath()) ? focused : null;
     }
 
+    /// <summary>RULESFOCUS1: the operator's focused document (the path workspace.inspect reports as focused_document),
+    /// or null when nothing is focused or the workspace is unavailable.</summary>
+    internal static string? FocusedDocumentPath() =>
+        DXP.GlobalVars.DXPWorkSpace is { } live ? IWorkspaceHelper.DM_FocusedDocument((IWorkspace)(object)live)?.DM_FullPath() : null;
+
     internal static object Inspect()
     {
         var dxpWorkspace = DXP.GlobalVars.DXPWorkSpace;

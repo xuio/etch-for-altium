@@ -930,30 +930,41 @@ internal static class PcbRuleActions
 
     /// <summary>The open state a document had before a job closed it for a save/reopen cycle. An action leaves every
     /// document it did not open as it found it: an operator-open document is open again at the end (shown again if it
-    /// was shown); only a document the job opened is closed. Capture before anything in the job opens the path.</summary>
-    internal sealed record PriorDocumentState(string Path, bool WasOpen, bool WasShown)
+    /// was shown); only a document the job opened is closed. Capture before anything in the job opens the path.
+    /// RULESFOCUS1: the operator's focus is part of that state. FocusedPath is the document focused at job start (any
+    /// document, not only Path); when the job changed it, Settle focuses it again through the lease.</summary>
+    internal sealed record PriorDocumentState(string Path, bool WasOpen, bool WasShown, string? FocusedPath)
     {
         internal static PriorDocumentState Capture(IClient client, string path)
         {
             var document = IClientHelper.GetDocumentByPath(client, path);
-            return new(path, document is not null, document?.GetIsShown() ?? false);
+            return new(path, document is not null, document?.GetIsShown() ?? false, WorkspaceActions.FocusedDocumentPath());
         }
 
-        /// <summary>End of the job (success or after a restore): close what the job opened, reopen what the operator had open.</summary>
+        /// <summary>End of the job (success or after a restore): close what the job opened, reopen what the operator had
+        /// open, then give the operator's focus back.</summary>
         internal void Settle(IClient client)
         {
             if (!WasOpen)
-            {
                 Close(client, Path);
-                return;
-            }
-            if (WasShown)
-            {
+            else if (WasShown)
                 _ = WorkspaceActions.OpenShownDocument(client, "PCB", Path, hideOthers: false);
-                return;
-            }
-            if (IClientHelper.GetDocumentByPath(client, Path) is null && IClientHelper.OpenDocument(client, "PCB", Path) is null)
+            else if (IClientHelper.GetDocumentByPath(client, Path) is null && IClientHelper.OpenDocument(client, "PCB", Path) is null)
                 throw new IOException("operator document did not reopen: " + Path);
+            RestoreFocus(client);
+        }
+
+        /// <summary>RULESFOCUS1 (RULESIMP2LIVE R5: board open in the background, a SchDoc focused -> focus None after the
+        /// import). No focus at job start: no call. Focus unchanged (R4: the focused board is shown again): no call.
+        /// Otherwise the operator's document, if still open, is shown through the lease (never a bare client call).</summary>
+        private void RestoreFocus(IClient client)
+        {
+            if (string.IsNullOrWhiteSpace(FocusedPath))
+                return;
+            if (string.Equals(WorkspaceActions.FocusedDocumentPath(), FocusedPath, StringComparison.OrdinalIgnoreCase))
+                return;
+            if (IClientHelper.GetDocumentByPath(client, FocusedPath) is { } focused)
+                ForegroundLease.ShowDocument(client, focused);
         }
     }
 
