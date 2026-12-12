@@ -153,6 +153,7 @@ internal static class SchLibMutationActions
                 var restored = HashFile(request.Path);
                 if (!restored.Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "SchLib apply failed and rollback could not be verified.", new { backup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }

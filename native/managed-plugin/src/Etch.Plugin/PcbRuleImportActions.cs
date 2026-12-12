@@ -175,11 +175,12 @@ internal static class PcbRuleImportActions
                     var cold = JsonSerializer.Serialize(ReadCensus(Board(path)), JsonOptions.Default);
                     var modified = IClientHelper.GetDocumentByPath(client, path)?.GetModified() ?? false;
                     PcbRuleActions.Close(client, path);
+                    _ = prior.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                     prior.Settle(client);
                     if (cold != beforeJson || modified || PcbRuleActions.Hash(path) != input) throw new IOException("restored census differs from the pre-import census");
                     restored = new { bytes_exact = true, cold_census_equal = true };
                 }
-                else { prior.Settle(client); restored = new { bytes_exact = true, cold_census_equal = (bool?)null }; }
+                else { _ = prior.ReloadRestored(client); prior.Settle(client); restored = new { bytes_exact = true, cold_census_equal = (bool?)null }; }
             }
             catch (Exception rollback)
             {

@@ -847,7 +847,7 @@ internal static class OutJobActions
                 authority = "AD26 typed IWSM_OutputJob project binding plus IWSM_OutputMedium/IWSM_Outputer mutation, safe-save, close/reopen and persisted target-medium readback"
             };
         }
-        catch (Exception error) { try { var open = IClientHelper.GetDocumentByPath(client, path); if (open is not null) ForegroundLease.CloseDocument(client, open); File.Copy(backup, path, true); priorDoc.Settle(client); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "OUTJOB_APPLY_ROLLED_BACK", "OutJob apply failed; original restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
+        catch (Exception error) { try { var open = IClientHelper.GetDocumentByPath(client, path); if (open is not null) ForegroundLease.CloseDocument(client, open); File.Copy(backup, path, true); _ = priorDoc.ReloadRestored(client); priorDoc.Settle(client); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "OUTJOB_APPLY_ROLLED_BACK", "OutJob apply failed; original restored.", new { error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup }); }
     }
 
     // Public native readback only. AD26 exports negative plane clearances as positive

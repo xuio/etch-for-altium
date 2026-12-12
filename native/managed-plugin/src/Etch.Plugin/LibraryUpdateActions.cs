@@ -130,6 +130,7 @@ internal static class LibraryUpdateActions
                 File.Copy(backup, path, true);
                 if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Parts update failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
@@ -679,6 +680,7 @@ internal static class LibraryUpdateActions
                 File.Copy(backup, path, true);
                 if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Footprint update failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }

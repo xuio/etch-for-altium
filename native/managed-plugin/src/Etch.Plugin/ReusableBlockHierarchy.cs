@@ -217,6 +217,7 @@ internal static partial class ReusableBlockActions
                 if (state == "create" && File.Exists(childPath))
                     File.Delete(childPath);
                 File.Copy(projectBackup, projectPath, true);
+                _ = priorChild.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorChild.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "sheet_from_symbol failed and rollback could not be completed.", new { projectBackup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
@@ -441,7 +442,9 @@ internal static partial class ReusableBlockActions
                     File.Copy(childBackup, read.ChildPath, true);
                 if (parentBackup is not null)
                     File.Copy(parentBackup, path, true);
+                _ = priorChild?.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorChild?.Settle(client);
+                _ = priorParent.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorParent.Settle(client);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "sync failed and rollback could not be completed.", new { parentBackup, childBackup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }

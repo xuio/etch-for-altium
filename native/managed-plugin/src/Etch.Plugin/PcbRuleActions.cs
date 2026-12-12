@@ -314,7 +314,7 @@ internal static class PcbRuleActions
                 authority = "AD26 typed PCBRuleFactory, subtype setters, safe-save and close/reopen readback"
             };
         }
-        catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); if (Hash(path) != input) throw new IOException("restored hash mismatch"); priorDoc.Settle(client); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Rule apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); } var api = error as ApiException; throw new ApiException(422, "PCB_RULES_APPLY_ROLLED_BACK", "Rule apply failed; original restored.", new { error = error.Message, code = api?.Code, details = api?.Details }); }
+        catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); if (Hash(path) != input) throw new IOException("restored hash mismatch"); _ = priorDoc.ReloadRestored(client); priorDoc.Settle(client); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Rule apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); } var api = error as ApiException; throw new ApiException(422, "PCB_RULES_APPLY_ROLLED_BACK", "Rule apply failed; original restored.", new { error = error.Message, code = api?.Code, details = api?.Details }); }
     }
 
     /// <summary>A rule spec whose scope1/scope2 hold the stored (normalized, natively valid) text, and the reply echo

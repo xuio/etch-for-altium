@@ -468,6 +468,7 @@ internal static class LibraryMutationActions
                     if (File.Exists(path))
                         throw new IOException("new library still exists after rollback");
                 }
+                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
             }
             catch (Exception error) { rollbackError = error; }
@@ -857,6 +858,7 @@ internal static class LibraryMutationActions
                 var restored = HashFile(request.Path);
                 if (!restored.Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
                 if (cleanupError is not null)
                     throw new IOException("Altium transaction cleanup failed; restart is required.", cleanupError);

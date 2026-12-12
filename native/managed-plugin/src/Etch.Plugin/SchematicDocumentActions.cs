@@ -562,7 +562,7 @@ internal static class SchematicDocumentActions
             }
             foreach (var priorDoc in priorDocs)   // CLOSEAUDIT3: reopen/re-show what the operator had open, after every restore
             {
-                try { priorDoc.Settle(client); }
+                try { _ = priorDoc.ReloadRestored(client); priorDoc.Settle(client); }
                 catch (Exception settleError) { rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
             }
             if (rollbackErrors.Count > 0)
@@ -877,10 +877,16 @@ internal static class SchematicDocumentActions
                 }
                 catch (Exception rollbackError) { rollbackErrors.Add(sheet + ": " + rollbackError.Message); }
             }
+            var verified = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             foreach (var priorDoc in priorDocs)   // CLOSEAUDIT3: reopen/re-show what the operator had open, after every restore
             {
-                try { priorDoc.Settle(client); }
-                catch (Exception settleError) { rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
+                try
+                {
+                    var reloaded = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (CLOSELIVE8 34967fb12): every restored sheet, pre- and post-save
+                    priorDoc.Settle(client);
+                    verified[priorDoc.Path] = priorDoc.RollbackVerified(client, reloaded);
+                }
+                catch (Exception settleError) { verified[priorDoc.Path] = false; rollbackErrors.Add(priorDoc.Path + ": " + settleError.Message); }
             }
             if (rollbackErrors.Count > 0)
                 throw new ApiException(500, "ROLLBACK_FAILED", "Sheet change failed and rollback could not be verified.", new { backups = backups.Values, apply_error = applyError.Message, rollback_errors = rollbackErrors });
@@ -889,7 +895,9 @@ internal static class SchematicDocumentActions
                 backups = backups.Values,
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,
-                apply_details = (applyError as ApiException)?.Details
+                apply_details = (applyError as ApiException)?.Details,
+                rollback_verified = verified.Values.All(value => value),
+                sheets_verified = verified
             });
         }
     }

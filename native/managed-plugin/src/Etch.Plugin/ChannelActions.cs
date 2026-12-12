@@ -205,7 +205,10 @@ internal static class ChannelActions
                 if (DXP.GlobalVars.DXPWorkSpace is { } workspace)
                     ((IWorkspace)(object)workspace).DM_CloseProject(projectPath);
                 foreach (var priorDoc in priorDocs)   // CLOSEAUDIT3: reopen/re-show what the operator had open
+                {
+                    _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                     priorDoc.Settle(client);
+                }
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Channels apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backups }); }
             throw new ApiException(422, "CHANNELS_APPLY_ROLLED_BACK", "Channels apply failed; the original files were restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backups });

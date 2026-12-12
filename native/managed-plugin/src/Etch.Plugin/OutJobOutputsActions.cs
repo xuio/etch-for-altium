@@ -282,6 +282,7 @@ internal static class OutJobOutputsActions
                 if (outjobBackup is not null) File.Copy(outjobBackup, path, true);
                 else if (File.Exists(path)) File.Delete(path);
                 _ = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob outputs apply and rollback failed.", new { error = error.Message, rollback = rollback.Message, projectBackup, outjobBackup }); }

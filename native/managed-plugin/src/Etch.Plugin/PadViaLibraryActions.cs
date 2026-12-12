@@ -159,6 +159,7 @@ internal static class PadViaLibraryActions
                 throw new ApiException(422, "PVLIB_EXPORT_NO_TEMPLATES", "The source board's pad/via library holds no templates: " + source);
             var expected = sourceTemplates.Select(TemplateRow).ToList();
             List<JsonObject> readback;
+            var priorTarget = PcbRuleActions.PriorDocumentState.Capture(client, target, "PVLIB");   // CLOSEAUDIT4
             try
             {
                 ProjectScaffoldActions.CreateNativeDocument(client, "PVLIB", "PCB", target);
@@ -188,7 +189,8 @@ internal static class PadViaLibraryActions
             }
             catch
             {
-                Close(client, target);
+                _ = priorTarget.ReloadRestored(client);
+                priorTarget.Settle(client);   // CLOSEAUDIT4: job-created target closed, focus given back
                 if (File.Exists(target))
                     File.Delete(target);
                 throw;

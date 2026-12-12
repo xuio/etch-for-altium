@@ -94,6 +94,7 @@ internal static class PcbStackupActions
                 File.Copy(backup, path, true);
                 if (Hash(path) != beforeHash)
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Stackup apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); }

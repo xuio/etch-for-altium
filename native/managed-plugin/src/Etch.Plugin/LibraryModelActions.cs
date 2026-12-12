@@ -388,6 +388,7 @@ internal static partial class LibraryModelActions
                 File.Copy(backup, path, true);
                 if (Hash(path) != Hash(backup))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 priorDoc.Settle(client);
             }
             catch (Exception error) { rollback = error; }

@@ -80,3 +80,58 @@ def test_force_modified_reloads_a_schdoc_before_the_discarding_close_and_warns_w
     assert discard.index("ReloadFromDisk(client, \"SCH\", path)") < discard.index("ProjectScaffoldActions.CloseDiscarding(client, document)")
     assert "discardWarnings.Add(" in discard[:discard.index("ProjectScaffoldActions.CloseDiscarding(client, document)")]
     assert "discard_warnings = discardWarnings" in CLOSE_DOCUMENTS
+
+
+# CLOSEAUDIT4 (ROLLBACKVERIFY): every rollback (catch block) that gives a document back through Settle reloads the
+# restored file first; ReloadRestored is a no-op for non-SCH kinds, so the rule holds for every site, not a kind list.
+import re as _re
+
+from test_prior_document_focus import _MEMBER, _block_end
+
+_SETTLE = _re.compile(r"\b(\w+)(\??)\.Settle\s*\(\s*client\s*\)")
+
+
+def rollback_settles_without_reload() -> list[str]:
+    missing = []
+    for source in sorted(PLUGIN.glob("*.cs")):
+        text = _re.sub(r"//[^\n]*", "", source.read_text(encoding="utf-8"))
+        members = [(m.start(), m.group(1)) for m in _MEMBER.finditer(text)]
+        for catch in _re.finditer(r"\bcatch\b\s*(?:\([^)]*\))?\s*(?:when\s*\([^)]*\)\s*)?\{", text):
+            block = text[catch.end():_block_end(text, catch.end() - 1)]
+            for settle in _SETTLE.finditer(block):
+                if f"{settle.group(1)}{settle.group(2)}.ReloadRestored(client)" not in block[:settle.start()]:
+                    member = next((name for start, name in reversed(members) if start < catch.start()), "?")
+                    missing.append(f"{source.stem}.{member}")
+    return missing
+
+
+def test_every_rollback_settle_reloads_the_restored_document_first():
+    assert rollback_settles_without_reload() == []
+
+
+def test_closeaudit4_rows_give_the_document_back_after_the_restore():
+    state = _body((PLUGIN / "LibraryStateActions.cs").read_text(encoding="utf-8"), "private static object ConvergeCoreFrozen(")
+    assert state.index("PriorDocumentState.Capture(client, path)") < state.index("catch (Exception error)")
+    rollback = state[state.index("catch (Exception error)"):]
+    assert rollback.index("File.Copy(backup, path, true)") < rollback.index("priorDoc.ReloadRestored(client)") < rollback.index("priorDoc.Settle(client)")
+    pvlib = _body((PLUGIN / "PadViaLibraryActions.cs").read_text(encoding="utf-8"), "internal static object PvLibExport(")
+    assert pvlib.index("PriorDocumentState.Capture(client, target, \"PVLIB\")") < pvlib.index("CreateNativeDocument(client, \"PVLIB\"")
+    migration = (PLUGIN / "PcbBoardConstraintMigration.cs").read_text(encoding="utf-8")
+    restore = _body(migration, "internal static void Restore(")
+    assert restore.index("File.Copy(Path.Combine(backup, file)") < restore.index("prior.ReloadRestored(client)") < restore.index("prior.Settle(client)")
+    assert "Restore(client, folder, backup, filesBefore, path, project, priorBoard)" in migration
+    write = (PLUGIN / "PcbConstraintRuleWrite.cs").read_text(encoding="utf-8")
+    assert "Restore(client, folder, backup, filesBefore, request.Path, project, priorBoard)" in write
+
+
+def test_sheets_apply_reloads_and_verifies_every_restored_sheet():
+    # CLOSELIVE8 (ops 34967fb12): MCU/TOP/POWER all dirty after the rollback, pre- and post-save, open and closed.
+    body = _body((PLUGIN / "SchematicDocumentActions.cs").read_text(encoding="utf-8"), "internal static object SheetsApply(")
+    assert "sheets.Select(sheet => PcbRuleActions.PriorDocumentState.Capture(client, sheet, \"SCH\"))" in body
+    rollback = body[body.index("catch (Exception applyError)"):]
+    loop = rollback.index("foreach (var priorDoc in priorDocs)")
+    assert rollback.index("File.Copy(backup, sheet, true)") < loop
+    reload = rollback.index("var reloaded = priorDoc.ReloadRestored(client);", loop)
+    assert reload < rollback.index("priorDoc.Settle(client);", reload) < rollback.index("priorDoc.RollbackVerified(client, reloaded)", reload)
+    ok = rollback[rollback.index("\"SHEETS_ROLLED_BACK\""):]
+    assert "rollback_verified = verified.Values.All(value => value)" in ok and "sheets_verified = verified" in ok

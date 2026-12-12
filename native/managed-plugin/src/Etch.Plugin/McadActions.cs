@@ -329,6 +329,7 @@ internal static class McadActions
                 File.Copy(backup, path, true);
                 if (Sha256(path) != input)
                     throw new IOException("restored hash mismatch");
+                _ = prior.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 prior.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "MCAD apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); }

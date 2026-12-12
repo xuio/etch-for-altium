@@ -105,6 +105,7 @@ internal static class EnclosureActions
                 File.Copy(backup, path, true);
                 if (McadActions.Sha256(path) != input)
                     throw new IOException("restored hash mismatch");
+                _ = prior.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
                 prior.Settle(client);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Enclosure apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); }

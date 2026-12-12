@@ -707,6 +707,7 @@ internal static class LibraryStateActions
         profStage = Prof.Span("library.apply.close_backup_stage");
         var journal = new JsonObject { { "schema", "org.etch.library-transaction" }, { "version", Version }, { "transaction_id", transactionId }, { "path", path }, { "staging_path", inPlaceSchLib ? null : staging }, { "mutation_mode", inPlaceSchLib ? "hash-bound-in-place-schlib" : "staged-copy" }, { "backup_path", backup }, { "desired_hash", "sha256:" + CanonicalHash(desired) }, { "plan_hash", "sha256:" + CanonicalHash(plan) }, { "status", "starting" }, { "published", false }, { "created_utc", DateTimeOffset.UtcNow } };
         WriteJson(journalPath, journal);
+        var priorDoc = PcbRuleActions.PriorDocumentState.Capture(client, path);   // CLOSEAUDIT4: give the operator's library back after a rollback
         try
         {
             AutomationModule.ReportActivity("library.apply.stage", inPlaceSchLib ? "Creating hash-bound SchLib backup" : "Creating local transactional library copy", 0, changes.Length, new
@@ -916,6 +917,8 @@ internal static class LibraryStateActions
                     File.Delete(staging);
                 if (!HashFile(path).Equals(initial.NativeSha256, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
+                _ = priorDoc.ReloadRestored(client);   // CLOSEAUDIT4 (ROLLBACKVERIFY)
+                priorDoc.Settle(client);
                 journal["status"] = "rolled-back";
                 journal["completed_utc"] = DateTimeOffset.UtcNow;
                 journal["error"] = error.Message;
