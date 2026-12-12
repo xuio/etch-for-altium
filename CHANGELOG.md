@@ -157,6 +157,10 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `schematic.component_links.apply` no longer rolls back a non-canonical `library_path` / `footprint_library_path`
+  (forward slashes, `..`): plan, apply and the post-save readback compare the same normalised path. Plan refuses a
+  path whose file is not a library kind Altium accepts for the field (`LINK_LIBRARY_KIND_INVALID`; symbols: SchLib,
+  IntLib, DbLib, SvnDbLib; footprints: PcbLib, IntLib).
 - `etch copper check` joins a pour-net via or through-hole pad to a pour only where a poured piece covers it
   (POURJOIN1): `pcb.routing.context` now lists the poured region pieces per pour (`pours.shapes`, rings in board mm
   with a `hole` flag), and a via spanning the pour layer outside every piece (or in a void) stays an island

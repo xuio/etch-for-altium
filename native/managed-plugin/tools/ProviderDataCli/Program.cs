@@ -2280,6 +2280,23 @@ static int Run(string[] args)
                 Console.WriteLine(result.ToJsonString());
                 return result["violation_count"]?.GetValue<int>() == 0 ? 0 : 3;
             }
+            case "component-link-path":
+            {
+                var field = Required(options, "field");
+                var normalised = ComponentLinkPathCore.Normalise(Required(options, "path"));
+                var reply = new JsonObject { ["field"] = field, ["normalised"] = normalised };
+                if (options.ContainsKey("stored"))
+                    reply["same"] = ComponentLinkPathCore.Same(Required(options, "stored"), normalised);
+                if (ComponentLinkPathCore.KindError(field, normalised) is { } message)
+                {
+                    reply["error_code"] = ComponentLinkPathCore.KindInvalid;
+                    reply["message"] = message;
+                    Console.WriteLine(reply.ToJsonString());
+                    return 3;
+                }
+                Console.WriteLine(reply.ToJsonString());
+                return 0;
+            }
             case "resolve-component-selectors":
             {
                 var components = JsonNode.Parse(File.ReadAllText(Required(options, "components")))!.AsArray()
@@ -3347,6 +3364,7 @@ static int Usage(int code)
     Console.Error.WriteLine("etch sync-document-contract [--path DOCUMENT] [--output JSON]");
     Console.Error.WriteLine("etch validate-sheet-plan --plan JSON [--library-hashes JSON --library-key KEY] [--schlib-bundle JSON] [--output JSON]");
     Console.Error.WriteLine("etch plan-sheet-book --desired JSON [--prior JSON] [--output JSON]");
+    Console.Error.WriteLine("etch component-link-path --field library_path|footprint_library_path --path P [--stored S]");
     Console.Error.WriteLine("etch resolve-component-selectors --components JSON --operations JSON");
     Console.Error.WriteLine("etch verify-sheet-book-netlist --plan JSON --compiled JSON [--output JSON]");
     Console.Error.WriteLine("etch publish-library-hash --output JSON --library-key KEY --bundle-content-hash HASH --native-sha256 HASH");
