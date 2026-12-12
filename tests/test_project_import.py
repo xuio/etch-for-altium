@@ -63,6 +63,7 @@ def test_handler_and_log_are_public_com_objects_without_native_addresses():
 
 
 WIZARD = (PLUGIN / "ImportWizardDriver.cs").read_text(encoding="utf-8")
+COMPARE_CONFIRM_ALIAS = "sha256:9c89d78d164305fe592fc79ef41139a5c96196bb4de79b4bf6d12b09eb485ea5"
 
 
 def test_import_wizard_never_answers_a_confirm():
@@ -70,8 +71,12 @@ def test_import_wizard_never_answers_a_confirm():
     assert "&Yes" not in WIZARD and "HandleDeclared" not in WIZARD and "TMessageForm" not in WIZARD
     assert "CancelConfirm" not in WIZARD
     profiles = json.loads((ROOT / "config/dialog-structural-identities.json").read_text(encoding="utf-8"))["profiles"]
-    assert not [p for p in profiles if p["class_name"] == "TMessageForm" and p["normalized_title"] == "Confirm"
+    # The only audited "Confirm" Yes/No structure is project.documents.compare's (RECOVER1F, answered No),
+    # reachable solely through its content alias, which the wizard never names.
+    confirms = [p for p in profiles if p["class_name"] == "TMessageForm" and p["normalized_title"] == "Confirm"
                 and any("&Yes" in row or "\\u0026Yes" in row for row in p["skeleton"])]
+    assert [p["aliases"] for p in confirms] == [[COMPARE_CONFIRM_ALIAS]]
+    assert COMPARE_CONFIRM_ALIAS not in WIZARD and confirms[0]["sha256"] not in WIZARD
     # Cancel closes every other window with WM_CLOSE and presses only the wizard's own Cancel.
     cancel = WIZARD[WIZARD.index("internal static async Task<string> Cancel("):WIZARD.index("internal static string CloseForeign(")]
     assert 'FindButton(page, "Cancel")' in cancel and "CloseForeign(armed, window)" in cancel

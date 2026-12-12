@@ -735,6 +735,22 @@
     },
     {
       "aliases": [
+        "sha256:9c89d78d164305fe592fc79ef41139a5c96196bb4de79b4bf6d12b09eb485ea5"
+      ],
+      "class_name": "TMessageForm",
+      "normalized_title": "Confirm",
+      "title_pattern": null,
+      "skeleton": [
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\\u0026No\u0022]",
+        "[\u0022TXPBitBtn\u0022,\u0022\u0022,\u0022TXPExtPanel\u0022,\u0022\\u0026Yes\u0022]",
+        "[\u0022TXPExtPanel\u0022,\u0022\u0022,\u0022\u0022,\u0022\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPBitBtn\u0022,\u0022WinXPButtons.TXPBitBtn\u0022]",
+        "[\u0022stable-name\u0022,\u0022TXPExtPanel\u0022,\u0022XPPanels.TXPExtPanel\u0022]"
+      ],
+      "sha256": "sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb"
+    },
+    {
+      "aliases": [
         "sha256:cc8051b908bfc22a1b652cb5c851150ec70ca909c86a6c0c3608a03c337be0eb"
       ],
       "class_name": "TForm_FootprintWizardBatch",

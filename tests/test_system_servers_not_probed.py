@@ -13,7 +13,7 @@ WORKSPACE = ROOT / "native/managed-plugin/src/Etch.Plugin/WorkspaceActions.cs"
 def _servers_source() -> str:
     source = WORKSPACE.read_text()
     start = source.index("internal static object InspectServers(")
-    return source[start:source.index("private static IWorkspace GetWorkspace()", start)]
+    return source[start:source.index("static IWorkspace GetWorkspace()", start)]
 
 
 def test_unknown_server_name_is_not_probed():
