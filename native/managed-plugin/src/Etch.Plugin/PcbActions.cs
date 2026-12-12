@@ -421,6 +421,7 @@ internal static class PcbActions
         var existed = File.Exists(path);
         if (existed && !overwrite)
             throw new ApiException(409, "OUTPUT_EXISTS", path);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to initialize over an open modified PcbDoc.", new
@@ -667,6 +668,7 @@ internal static class PcbActions
                 throw new ApiException(400, "DUPLICATE_IMPEDANCE_PROFILE", name);
         }
 
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var openDocument = IClientHelper.GetDocumentByPath(client, path);
         if (openDocument is not null && openDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new
@@ -844,6 +846,7 @@ internal static class PcbActions
         }
         if (!hasSegments)
             RefuseInvalidShape();
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var openDocument = IClientHelper.GetDocumentByPath(client, path);
         if (openDocument is not null && openDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new

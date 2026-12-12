@@ -135,6 +135,7 @@ internal static class PcbBoardConstraintMigration
         if (!PcbPaths(project).Contains(Path.GetFullPath(path), StringComparer.OrdinalIgnoreCase))
             throw new ApiException(409, "BOARD_NOT_IN_PROJECT", path, new { project_path = projectPath });
         AutomationModule.LeaseDocumentPaths([projectPath, path]);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         if (IClientHelper.GetDocumentByPath(client, path) is { } dirty && dirty.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         if (IProjectHelper.DM_ServerDocument(project) is { } projectDocument && projectDocument.GetModified())

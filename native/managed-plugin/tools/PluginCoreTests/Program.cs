@@ -830,6 +830,31 @@ Case("project_lookup_misnamed_project_field_named", () =>
     && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{\"project\":false}").RootElement) is null
     && ProjectLookupCore.MisnamedProjectField(JsonDocument.Parse("{}").RootElement) is null);
 
+// ROUTEW1G (review routew1 MEDIUM-3): one native per removed member; duplicates and kept overlaps survive.
+JsonElement RmTrack(long a, long b) => JsonDocument.Parse($"{{\"kind\":\"track\",\"layer\":\"Top Layer\",\"start_nm\":[{a},0],\"end_nm\":[{b},0],\"width_nm\":250000}}").RootElement;
+System.Text.Json.Nodes.JsonObject RmNative(long a, long b) => System.Text.Json.Nodes.JsonNode.Parse($"{{\"kind\":\"track\",\"layer\":\"Top Layer\",\"start_nm\":[{a},0],\"end_nm\":[{b},0],\"width_nm\":250000}}")!.AsObject();
+bool RmCovers(JsonElement member, System.Text.Json.Nodes.JsonObject native)
+{
+    long M(string name) => member.GetProperty(name)[0].GetInt64();
+    long N(string name) => native[name]![0]!.GetValue<long>();
+    var (low, high) = (Math.Min(M("start_nm"), M("end_nm")), Math.Max(M("start_nm"), M("end_nm")));
+    return N("start_nm") >= low - 10 && N("start_nm") <= high + 10 && N("end_nm") >= low - 10 && N("end_nm") <= high + 10;
+}
+string RmRun(JsonElement[] remove, JsonElement[] kept, params System.Text.Json.Nodes.JsonObject[] natives) =>
+    string.Join("|", RouteRemovalMatch.Match(remove, kept, natives, RmCovers, 10).Select(match => string.Join(",", match)));
+Case("route_removal_duplicates_take_one_native_each", () =>
+    RmRun([RmTrack(0, 100), RmTrack(0, 100)], [], RmNative(0, 100), RmNative(0, 100)) == "0|1"
+    && RmRun([RmTrack(0, 100)], [RmTrack(0, 100)], RmNative(0, 100), RmNative(0, 100)) is "1" or "0");
+Case("route_removal_kept_overlap_survives", () =>
+    RmRun([RmTrack(0, 100)], [RmTrack(20, 40)], RmNative(0, 100), RmNative(20, 40)) == "0");
+Case("route_removal_overlapping_pair_both_removed", () =>
+    RmRun([RmTrack(0, 100), RmTrack(20, 40)], [], RmNative(0, 100), RmNative(20, 40)) == "0|1");
+Case("route_removal_merged_member_takes_its_pieces", () =>
+    RmRun([RmTrack(0, 100)], [], RmNative(0, 50), RmNative(50, 100)) == "0,1"
+    && RmRun([RmTrack(0, 100)], [RmTrack(50, 100)], RmNative(0, 50), RmNative(50, 100)) == "0");
+Case("route_removal_missing_member_is_empty", () =>
+    RmRun([RmTrack(0, 100), RmTrack(200, 300)], [], RmNative(0, 100)) == "0|");
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
 

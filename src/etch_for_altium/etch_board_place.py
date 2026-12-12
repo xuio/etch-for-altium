@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from .placement_moves import apply_placement_moves, bind_declared
+from .placement_moves import apply_placement_moves, bind_declared, check_on_board
 from .pour_edits import bind_pours
 from .room_edits import apply_room_plan, bind_rooms
 
@@ -47,11 +47,14 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
     summary: dict[str, Any] = {"pcb": native_pcb, "dry_run": dry_run, "moves": [],
                                "rooms": {"create": [], "update": []}, "classes": {"create": [], "update": []},
                                "pours": {"create": [], "update": [], "adopt": [], "remove": [], "move": []}, "pour_order_changed": False,
-                               "plan": None, "applied": False}
+                               "plan": None, "applied": False, "warnings": []}
     desired = copy.deepcopy(collections)
     state_moves: list[dict[str, str]] = []
     if declared_moves is not None:
         bound = bind_declared(collections, declared_moves)
+        summary["warnings"] += check_on_board(collections, bound["moves"])
+        for warning in summary["warnings"]:
+            log("warning: " + warning)
         if bound["moves"]:
             summary["moves"] = apply_placement_moves(desired, bound)
     if declared_rooms is not None:
@@ -89,6 +92,11 @@ def place(host: Host, native_pcb: str, *, placement: Path | None = None, rooms: 
         log("moved (state only, written by apply): " + ", ".join(summary["pours"]["move"]))
     if dry_run:
         return summary
+    # BOARDFIX1 (AUTH1LIVE): a read-only PcbDoc is refused before any write (Altium raised a modal and hung the host).
+    # Hosts that cannot tell (remote mode) leave it to design.pcb.apply's own PCBDOC_READ_ONLY guard.
+    read_only = getattr(host, "read_only", None)
+    if read_only is not None and read_only(native_pcb):
+        raise ValueError(f"PCBDOC_READ_ONLY: {native_pcb} is read-only; clear the read-only attribute and apply again")
     # AUTH1 (crash recovery, BENCH1R retro item 7): the project state file's exact bytes before any write; a write
     # that fails or rolls back puts them back, so .etch/state.json never drifts from the rolled-back PcbDoc.
     snapshot = host.state_snapshot(native_pcb)
@@ -165,6 +173,7 @@ def _n(count: int, word: str) -> str:
 
 
 def format_place(summary: dict[str, Any]) -> list[str]:
+    warnings = ["warning: " + warning for warning in summary.get("warnings") or []]
     parts = [_n(len(summary["moves"]), "move")] if summary["moves"] else []
     if (summary.get("pours") or {}).get("move"):
         parts.append(f"{_n(len(summary['pours']['move']), 'pour')} moved (state only)")
@@ -176,8 +185,8 @@ def format_place(summary: dict[str, Any]) -> list[str]:
     if summary.get("pour_order_changed"):
         parts.append("pour order updated")
     if not parts:
-        return ["placement, rooms and pours already match"]
-    lines = [("would change: " if summary["dry_run"] else "changed: ") + ", ".join(parts)]
+        return warnings + ["placement, rooms and pours already match"]
+    lines = warnings + [("would change: " if summary["dry_run"] else "changed: ") + ", ".join(parts)]
     if summary["moves"]:
         lines.append("moved: " + ", ".join(summary["moves"]))
     plan = summary.get("plan") or {}
@@ -214,6 +223,14 @@ class BridgeHost:
         else:
             self.root = Path(self.host_root)
         return design_sparse._collections(self.root)
+
+    def read_only(self, native_pcb: str) -> bool:
+        """Local mode: the PcbDoc exists and this process cannot write it. Remote mode: False (the host's
+        design.pcb.apply refuses a read-only PcbDoc with PCBDOC_READ_ONLY before any Altium write)."""
+        if self._remote():
+            return False
+        import os
+        return os.path.isfile(native_pcb) and not os.access(native_pcb, os.W_OK)
 
     def owned(self, native_pcb: str) -> dict[str, dict[str, Any]]:
         """The pours the project state file owns (POUR-WRITE1D, H220): `<project dir>/.etch/state.json` beside the

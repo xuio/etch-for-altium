@@ -53,6 +53,7 @@ internal static class PcbAdvancedActions
         using (Prof.Span("pcb.maintenance.open"))
         {
             document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+            DesignPcbStateActions.RequireWritablePcbDoc(client, path);
             if (document.GetModified())
                 throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
             // BATCH-FIX23 (a), F22: open like pcb.copper.apply (no view). Only gloss runs on the current view;

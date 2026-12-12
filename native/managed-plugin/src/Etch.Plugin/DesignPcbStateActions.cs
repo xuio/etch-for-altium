@@ -111,7 +111,8 @@ internal static class DesignPcbStateActions
                 || address.StartsWith("pcb/dimension/", StringComparison.Ordinal)
                 || PcbFreePrimitiveState.IsAddress(address)
                 || address == "pcb/document/main" || address.StartsWith("pcb/grid/", StringComparison.Ordinal)
-                || address.StartsWith("pcb/guide/", StringComparison.Ordinal) || address.StartsWith("pcb/layer-set/", StringComparison.Ordinal))).ToArray();
+                || address.StartsWith("pcb/guide/", StringComparison.Ordinal) || address.StartsWith("pcb/layer-set/", StringComparison.Ordinal)
+                || address.StartsWith("pcb/route/", StringComparison.Ordinal))).ToArray();
         if (unsupported.Length != 0)
             throw new ApiException(409, "UNPROMOTED_DESIGN_OPERATION", "PcbDoc state apply accepts only promoted board-state resource families.", unsupported);
 
@@ -161,12 +162,8 @@ internal static class DesignPcbStateActions
                 altium_object_model_touched = false
             };
         }
+        RequireWritablePcbDoc(client, input.Path);
         var open = IClientHelper.GetDocumentByPath(client, input.Path);
-        if (open is not null && open.GetModified())
-            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Apply refuses to overwrite an open modified PcbDoc.", new
-            {
-                path = input.Path
-            });
 
         var desiredCollections = DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot);
         var desiredIndex = Index(desiredCollections);
@@ -251,6 +248,25 @@ internal static class DesignPcbStateActions
         ValidateXSignals(xsignalResources, desiredIndex);
         ValidateClasses(classResources, desiredIndex);
         ValidateRooms(roomResources, desiredIndex);
+        // H256 route writer: managed route operations carry their member delta (RouteWriterCore); they run after the
+        // component moves in the same transaction, so a move and its dependent copper roll back together.
+        var routeOperations = operations.Where(operation => operation["address"]?.GetValue<string>()?.StartsWith("pcb/route/", StringComparison.Ordinal) == true)
+            .OrderBy(operation => operation["address"]!.GetValue<string>(), StringComparer.Ordinal).ToArray();
+        foreach (var operation in routeOperations)
+            if (operation["action"]?.GetValue<string>() != "update" || operation["route_delta"] is not JsonObject)
+                throw new ApiException(409, "ROUTE_OPERATION_UNSUPPORTED", "A route applies only as an update with its member delta.", new
+                {
+                    address = operation["address"]?.GetValue<string>(), action = operation["action"]?.GetValue<string>()
+                });
+        // ROUTEW1G: refuse a member the writer cannot write before any mutation (the plan blocks the same members).
+        foreach (var operation in routeOperations)
+        {
+            var routeAddress = operation["address"]!.GetValue<string>();
+            var routeDelta = operation["route_delta"]!.AsObject();
+            foreach (var member in (routeDelta["remove_members"] as JsonArray ?? []).Concat(routeDelta["add_members"] as JsonArray ?? []))
+                if (RouteWriterCore.MemberProblem(member, RouteWriterCore.NetOf(routeAddress)) is string problem)
+                    throw new ApiException(422, "ROUTE_MEMBER_INVALID", problem, new { address = routeAddress });
+        }
         ValidateComponents(componentResources, observedIndex);
         ValidatePolygons(polygonResources, desiredIndex);
         if (polygonManagerAffected)
@@ -316,6 +332,7 @@ internal static class DesignPcbStateActions
                 ApplyDifferentialPairs(board, server, differentialPairResources, desiredIndex, () => Fault(ref setters, faultAfter));
                 ApplyXSignals(board, server, xsignalResources, desiredIndex, () => Fault(ref setters, faultAfter));
                 movedComponentKeys = ApplyComponents(board, componentResources, observedIndex, movedPads, () => Fault(ref setters, faultAfter));
+                ApplyRoutes(board, server, routeOperations, desiredIndex, () => Fault(ref setters, faultAfter));
                 DeleteRooms(board, roomDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
                 DeleteClasses(board, classDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
                 ApplyClasses(board, server, classResources, desiredIndex, () => Fault(ref setters, faultAfter));
@@ -1776,6 +1793,85 @@ internal static class DesignPcbStateActions
         if (movedRoomsAndComponents && Environment.GetEnvironmentVariable("ETCH_FAULT_ARRANGE_AFTER_SAVE") == "1")
             throw new ApiException(500, "INJECTED_FAULT", "ETCH_FAULT_ARRANGE_AFTER_SAVE: deliberate fault after the arrange save.");
     }
+    /// <summary>H256: write each managed route's member delta after the component moves. A remove member removes every
+    /// board-copper piece of its net it covers (PcbCopperApplyActions.Covers, 10 nm); a remove member that covers none
+    /// means the board is not what the plan saw: ROUTE_MEMBER_NOT_FOUND, and the journal rollback restores move and
+    /// copper together. Added members are created with the copper writer's props.</summary>
+    private static void ApplyRoutes(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] operations,
+        Dictionary<string, JsonObject> desired, Action fault)
+    {
+        if (operations.Length == 0)
+            return;
+        const long grid = 10;
+        var objects = PcbTopologyActions.Objects(board);
+        var nets = PcbCopperApplyActions.NetsOf(objects);
+        string NetOf(string netAddress, string address)
+        {
+            if (!desired.TryGetValue(netAddress, out var net))
+                throw new ApiException(422, "ROUTE_MEMBER_NET_UNKNOWN", "A route member names no net resource of the desired bundle.", new { address, net_address = netAddress });
+            return NativeMemberName(net, "net");
+        }
+        JsonElement[] Kept(string address, JsonElement delta) => KeptMembers(desired[address], delta);
+        var removed = new HashSet<PCB.IPCB_Primitive>();
+        foreach (var operation in operations)
+        {
+            var address = operation["address"]!.GetValue<string>();
+            var delta = JsonSerializer.SerializeToElement(operation["route_delta"], JsonOptions.Default);
+            // Every member is on the route's own net (validated before any mutation).
+            var net = NetOf(RouteWriterCore.NetOf(address), address);
+            var removeMembers = delta.GetProperty("remove_members").EnumerateArray().ToArray();
+            if (removeMembers.Length > 0)
+            {
+                // ROUTEW1G: one Board() read per route; one native per member, exact match first, never a kept member's copper.
+                var rows = PcbCopperApplyActions.Board(board, objects, net).Where(row => !removed.Contains(row.Primitive)).ToArray();
+                var matches = RouteRemovalMatch.Match(removeMembers, Kept(address, delta), rows.Select(row => row.Record).ToArray(),
+                    (member, native) => PcbCopperApplyActions.Covers(member, native, grid), grid);
+                for (var index = 0; index < removeMembers.Length; index++)
+                    if (matches[index].Count == 0)
+                        throw new ApiException(409, "ROUTE_MEMBER_NOT_FOUND", "A removed route member matches no native primitive: the board is not what the plan saw.", new
+                        {
+                            address, net, member = JsonNode.Parse(removeMembers[index].GetRawText())
+                        });
+                foreach (var primitive in matches.SelectMany(match => match).Select(index => rows[index].Primitive))
+                {
+                    removed.Add(primitive);
+                    board.RemovePCBObject(primitive);
+                    fault();
+                }
+            }
+            foreach (var member in delta.GetProperty("add_members").EnumerateArray())
+            {
+                var family = member.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String ? kind.GetString()! : "";
+                if (family is not ("track" or "arc" or "via"))
+                    throw new ApiException(400, "ROUTE_SEGMENT_KIND_INVALID", family, new { address });
+                var created = RoomActions.CreateGeometry(server, board, family, Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
+                    PcbCopperApplyActions.Props(member, net), nets);
+                board.AddPCBObject(created);
+                if (family == "via")
+                    RoomActions.ReassertViaTenting((PCB.IPCB_Via)created, member.TryGetProperty("tent_top", out var top) && top.ValueKind == JsonValueKind.True,
+                        member.TryGetProperty("tent_bottom", out var bottom) && bottom.ValueKind == JsonValueKind.True);
+                fault();
+            }
+        }
+    }
+
+    /// <summary>The desired route's members that stay (its segments minus the added members), as canonical members.</summary>
+    private static JsonElement[] KeptMembers(JsonObject route, JsonElement delta)
+    {
+        var added = delta.GetProperty("add_members").EnumerateArray().Select(member => RouteWriterCore.SegmentKey(JsonNode.Parse(member.GetRawText())!.AsObject()))
+            .GroupBy(key => key, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        var kept = new List<JsonElement>();
+        foreach (var segment in (route["segments"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            var key = RouteWriterCore.SegmentKey(segment);
+            if (added.TryGetValue(key, out var count) && count > 0)
+                added[key] = count - 1;
+            else
+                kept.Add(JsonDocument.Parse(key).RootElement.Clone());
+        }
+        return kept.ToArray();
+    }
+
     private static void Fault(ref int setters, string? faultAfter)
     {
         setters++;
@@ -1826,6 +1922,27 @@ internal static class DesignPcbStateActions
         using var stream = File.OpenRead(path);
         return "sha256:" + Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
+    /// <summary>Shared write precondition for every action that writes a PcbDoc: refuses an open modified document and
+    /// a read-only file before any Altium write call (a missing file is left to the caller, e.g. init creates it). Its
+    /// codes are listed once in action-params.json "common_errors" (scripts/action_params.py COMMON_HELPERS), not per
+    /// action; tests/test_pcbdoc_write_guard.py lists the callers.</summary>
+    internal static void RequireWritablePcbDoc(IClient client, string path)
+    {
+        var open = IClientHelper.GetDocumentByPath(client, path);
+        if (open is not null && open.GetModified())
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to write an open modified PcbDoc; save or close it first.", new
+            {
+                path
+            });
+        // BOARDFIX1 (AUTH1LIVE): a read-only PcbDoc is refused before any Altium write call; writing it raised an
+        // Altium Information modal that blocked the host.
+        if (File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
+            throw new ApiException(409, "PCBDOC_READ_ONLY", "The PcbDoc is read-only; clear the read-only attribute and run the action again.", new
+            {
+                path
+            });
+    }
+
     private static void Close(IClient client, string path)
     {
         for (var index = 0; index < 3; index++)
