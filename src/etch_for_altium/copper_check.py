@@ -726,7 +726,8 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                     if pick is None or (r and r.values.get("ALLOWED", "FALSE").upper() != "TRUE"):
                         # an exact touch (gap 0 to the nm) is a tie the offline data cannot break: native judges it
                         # in its own coordinate units (V2: S1.1#1/#2 flagged, Y1.4 the same touch not): `touching`
-                        tie = {"touching": True} if abs(gap) < 1 else {}
+                        # + `grid_limited` (DRCKINDS2B, ruled like MIXGAPS borderline shorts: kept, blocking as usual)
+                        tie = {"touching": True, "grid_limited": True} if abs(gap) < 1 else {}
                         rows.append(_row("ViasUnderSMD", [a["net"]], [via["label"], pad["label"]], at, gap, 0,
                                          blocking=pad["label"] not in pad_ok, **tie, **_named(r)))
             elif a.get("boxed") or b.get("boxed"):

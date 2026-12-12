@@ -75,6 +75,13 @@ def test_via_touching_smd_pad_is_a_row(tmp_path):
     rows = [r for r in v["top"] if r["class"] == "ViasUnderSMD"]
     assert len(rows) == 1 and rows[0]["objects"][1] == "S1.1" and rows[0]["measured_mm"] == 0
     assert rows[0]["touching"] is True and "touching now" in rows[0]["hint"]
+    # DRCKINDS2B: an exact touch cannot be decided offline: kept, grid_limited, blocking like any other row
+    assert rows[0]["grid_limited"] is True and rows[0].get("blocking", True) is True
+    assert v["counts"]["ViasUnderSMD"] == 1
+    # a via inside the pad (gap < 0) is no tie: no touching/grid_limited
+    nets["GND"] = [via(18.45, 2.75), tr((18.45, 2.75), (18.45, 5), layer="Bottom Layer")]
+    row = [r for r in run(tmp_path, nets, pads, BASE)["top"] if r["class"] == "ViasUnderSMD"][0]
+    assert "touching" not in row and "grid_limited" not in row
     # 0.1 mm clear of the pad: no row
     nets["GND"] = [via(18.45, 2.95), tr((18.45, 2.95), (18.45, 5), layer="Bottom Layer")]
     assert "ViasUnderSMD" not in run(tmp_path, nets, pads, BASE)["counts"]
