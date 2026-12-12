@@ -142,3 +142,42 @@ def test_board_plan_disable_and_reenable_a_class():
     assert etch_board.plan(_board(), _board(False))["classes"][0]["enabled"] is False
     assert etch_board.plan(_board(False), _board())["classes"][0]["enabled"] is True  # file without enabled = enabled
     assert "classes" not in etch_board.plan(_board(False), _board(False))
+
+
+# --- NETCLASSEN1C: enabled:false sticks; readback mismatch carries the value read -------------------------------------
+
+def _connectivity():
+    return (PLUGIN / "ConnectivityActions.cs").read_text(encoding="utf-8")
+
+
+def test_class_enabled_is_set_after_registration_and_members():
+    upsert = _section(_connectivity(), 'var memberKind = kind == "upsert-net-class"', "var component = FindComponent(")
+    assert "cls.SetState_Enabled(" not in upsert  # NETCLASSLIVE1: a bare set before AddPCBObject read back true
+    added, members, state = (upsert.index(s) for s in ("board.AddPCBObject(cls);", "cls.AddMemberByName(member);", "SetClassEnabled(cls,"))
+    assert added < members < state
+    assert '(created || op.TryGetProperty("enabled", out _))' in upsert  # new class: true by default; existing: omitted = unchanged
+
+
+def test_set_class_enabled_wraps_the_change_in_begin_end_modify():
+    body = _section(_connectivity(), "internal static void SetClassEnabled(", "internal static object ClassEnabledStates(")
+    order = [body.index(s) for s in ("cls.BeginModify();", "cls.SetState_Enabled(enabled);", "cls.SetState_Enabled_Direct(enabled);", "cls.EndModify();")]
+    assert order == sorted(order)
+    assert "finally { cls.EndModify(); }" in body and "if (cls.GetState_Enabled() != enabled)" in body
+
+
+def test_readback_mismatch_names_field_expected_and_value_read():
+    source = _connectivity()
+    assert "Mismatch(kind, op);" not in source
+    assert 'new { operation = op, field, expected, actual, states }' in source
+    assert 'Mismatch(kind, op, "enabled", wantEnabled.GetBoolean(), cls.GetState_Enabled(), ClassEnabledStates(cls));' in source
+    assert 'Mismatch(kind, op, "members",' in source
+    states = _section(source, "internal static object ClassEnabledStates(", "private static object[] ClassMemoryStates(")
+    for field in ("enabled", "enabled_direct", "enabled_vnet", "enabled_vcomponent", "enabled_vpolygon", "enabled_vcoordinate", "enabled_vdimension"):
+        assert f"{field} = Read(" in states
+
+
+def test_readback_mismatch_carries_class_states_before_the_save():
+    source = _connectivity()
+    assert "classMemory = ClassMemoryStates(board, operations);" in source
+    assert source.index("classMemory = ClassMemoryStates(board, operations);") < source.index('document.DoSafeFileSave("")')
+    assert "class_states_before_save = classMemory" in source

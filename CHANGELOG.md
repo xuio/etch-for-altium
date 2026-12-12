@@ -15,6 +15,10 @@ which always share one version number.
   effect and readback show it; `etch board pull` writes `enabled: false` for a disabled net class), and
   `pcb.routing.context` reports `net_classes_enabled` {class: bool} beside `net_classes`. `etch copper check` keeps a
   rule that names a disabled class native only until the native behaviour is measured (NETCLASSEN1).
+- `pcb.connectivity.apply` `upsert-net-class` sets `enabled` last (after the class is added to the board and its
+  members are in) inside BeginModify/EndModify, falling back to the primitive's direct enabled flag; a
+  `CONNECTIVITY_READBACK_MISMATCH` now names the `field`, the `expected` value and the `actual` value read, and for
+  a class state also every enabled-family state, after the save and in memory before it.
 - `pcb.routing.context` carries the board's user net classes with their members (`net_classes`, default include;
   native class objects, All Nets superclass skipped), so `etch copper check` resolves `InNetClass` scopes from the
   context alone; `--net-classes` stays as a per-class override (CLSNATIVE1).

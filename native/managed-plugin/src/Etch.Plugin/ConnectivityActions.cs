@@ -380,6 +380,7 @@ internal static class ConnectivityActions
             var reanalyzedNets = Array.Empty<string>();
             var renetted = new List<Renetted>();
             var memory = Array.Empty<object>();
+            var classMemory = Array.Empty<object>();
             var reanalyzeGeometry = new List<JsonObject>(); // REANALYZE1D H1: the guard reports into the reply
             var preprocessed = false;
             try
@@ -407,6 +408,7 @@ internal static class ConnectivityActions
                 reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(board, touchedNets, reanalyzeGeometry);
                 // In-memory readback before the save (B11-FIX3): does each re-netted primitive still carry its net here?
                 memory = MemoryReadback(board, renetted);
+                classMemory = ClassMemoryStates(board, operations);
                 phase = "postprocess";
                 // CLOSEAUDIT5 (CONNFLAKE1): cleared BEFORE the call, so a throwing PostProcess is never run a second time by the catch.
                 preprocessed = false;
@@ -432,7 +434,7 @@ internal static class ConnectivityActions
             try { ValidatePostconditions(Objects(Board(path)), operations, effects); }
             catch (ApiException mismatch) when (mismatch.Code == "CONNECTIVITY_READBACK_MISMATCH")
             {
-                throw new ApiException(mismatch.HttpStatus, mismatch.Code, mismatch.Message, new { readback = mismatch.Details, memory_before_save = memory }, mismatch);
+                throw new ApiException(mismatch.HttpStatus, mismatch.Code, mismatch.Message, new { readback = mismatch.Details, memory_before_save = memory, class_states_before_save = classMemory }, mismatch);
             }
             return new
             {
@@ -918,23 +920,24 @@ internal static class ConnectivityActions
             var memberKind = kind == "upsert-net-class" ? AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net") : AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component");
             var name = RequiredString(op, "name");
             var cls = ObjectClasses(objects).FirstOrDefault(v => string.Equals(v.GetState_Name(), name, StringComparison.OrdinalIgnoreCase));
+            var created = false;
             if (cls is null)
             {
                 cls = PCB.IPCB_ServerInterfaceHelper.PCBClassFactoryByClassMember(server, memberKind) ?? throw new ApiException(422, "CLASS_CREATE_FAILED", name);
                 cls.SetState_Name(name);
                 cls.SetState_UniqueID(JsonFields.String(op, "unique_id") ?? ("class:" + kind + ":" + name));
-                // NETCLASSEN1: a new class is enabled unless the operation says otherwise (object API, no UI).
-                if (kind == "upsert-net-class")
-                    cls.SetState_Enabled(JsonFields.Bool(op, "enabled", true));
                 board.AddPCBObject(cls);
+                created = true;
             }
             else if ((int)PCB.IPCB_ObjectClassHelper.GetState_MemberKind(cls) != (int)memberKind)
                 throw new ApiException(409, "CLASS_KIND_MISMATCH", name);
-            else if (kind == "upsert-net-class" && op.TryGetProperty("enabled", out _))
-                cls.SetState_Enabled(JsonFields.Bool(op, "enabled", true));   // omitted = unchanged
             cls.RemoveAllMembers();
             foreach (var member in RequireStrings(op, "members"))
                 cls.AddMemberByName(member);
+            // NETCLASSEN1: a new class is enabled unless the operation says otherwise; an existing one keeps its state
+            // when enabled is omitted. NETCLASSEN1C: set last, once the class is registered and its members are in.
+            if (kind == "upsert-net-class" && (created || op.TryGetProperty("enabled", out _)))
+                SetClassEnabled(cls, JsonFields.Bool(op, "enabled", true));
             return;
         }
         var component = FindComponent(objects, RequiredString(op, "designator"));
@@ -1073,7 +1076,7 @@ internal static class ConnectivityActions
                 if (gone.FirstOrDefault(present.Contains) is { } still)
                     throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new { operation = op, net_still_present = still });
                 if (kind == "merge-nets" && !present.Contains(RequiredString(op, "into")))
-                    Mismatch(kind, op);
+                    Mismatch(kind, op, "into", RequiredString(op, "into"), null);
             }
             else if (kind == "assign-copper-nets")
             {
@@ -1109,7 +1112,7 @@ internal static class ConnectivityActions
             {
                 var net = FindNet(objects, RequiredString(op, "name"));
                 if (op.TryGetProperty("color", out var color) && net.GetState_Color() != color.GetUInt32())
-                    Mismatch(kind, op);
+                    Mismatch(kind, op, "color", color.GetUInt32(), net.GetState_Color());
             }
             else if (kind == "rename-net")
                 FindNet(objects, RequiredString(op, "to"));
@@ -1131,24 +1134,60 @@ internal static class ConnectivityActions
                 var cls = ObjectClasses(objects).Single(v => string.Equals(v.GetState_Name(), RequiredString(op, "name"), StringComparison.OrdinalIgnoreCase));
                 var count = ((PCB.IPCB_ObjectClass2)cls).GetState_MembersCount();
                 var actual = Enumerable.Range(0, count).Select(cls.GetState_MemberName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                if (!actual.SetEquals(RequireStrings(op, "members")))
-                    Mismatch(kind, op);
+                var wantMembers = RequireStrings(op, "members");
+                if (!actual.SetEquals(wantMembers))
+                    Mismatch(kind, op, "members", wantMembers.Order(StringComparer.OrdinalIgnoreCase).ToArray(), actual.Order(StringComparer.OrdinalIgnoreCase).ToArray());
                 if (kind == "upsert-net-class" && op.TryGetProperty("enabled", out var wantEnabled) && cls.GetState_Enabled() != wantEnabled.GetBoolean())
-                    Mismatch(kind, op);
+                    Mismatch(kind, op, "enabled", wantEnabled.GetBoolean(), cls.GetState_Enabled(), ClassEnabledStates(cls));
             }
             else
             {
                 var c = JsonSerializer.SerializeToElement(ComponentDetail(FindComponent(objects, RequiredString(op, "designator"))), JsonOptions.Default);
                 foreach (var field in op.EnumerateObject().Where(v => v.Name.StartsWith("source_", StringComparison.Ordinal)))
                     if (!c.TryGetProperty(field.Name, out var actual) || actual.GetString() != field.Value.GetString())
-                        Mismatch(kind, op);
+                        Mismatch(kind, op, field.Name, field.Value.GetString(), actual.ValueKind == JsonValueKind.String ? actual.GetString() : null);
                 foreach (var field in op.EnumerateObject().Where(v => v.Name is "enable_pin_swapping" or "enable_part_swapping"))
                     if (!c.TryGetProperty(field.Name, out var actual) || actual.GetBoolean() != field.Value.GetBoolean())
-                        Mismatch(kind, op);
+                        Mismatch(kind, op, field.Name, field.Value.GetBoolean(), actual.ValueKind is JsonValueKind.True or JsonValueKind.False ? actual.GetBoolean() : null);
             }
         }
     }
-    private static void Mismatch(string kind, JsonElement op) => throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new { operation = op });
+    /// <summary>NETCLASSEN1C: the details name the field, the value asked for and the value read back (null = not
+    /// present), plus optional raw states, so a setter that does not stick can be told apart from a getter that misreads.</summary>
+    private static void Mismatch(string kind, JsonElement op, string field, object? expected, object? actual, object? states = null) =>
+        throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new { operation = op, field, expected, actual, states });
+    /// <summary>NETCLASSEN1C: a class's enabled flag is the inherited IPCB_Primitive Enabled (IPCB_ObjectClass and
+    /// IPCB_ObjectClass2 add none; SDK 26.10.1.5). NETCLASSLIVE1 read true after a bare SetState_Enabled(false) on an
+    /// existing class (F3 b9955ae7) and on a new class set before AddPCBObject (NodeMCU dcfbb829). Set it as polygons
+    /// are set: BeginModify, SetState_Enabled, EndModify, after AddPCBObject and the member changes. When the read still
+    /// differs, Enabled_Direct (the primitive's own flag) is set too; which path sticks is unmeasured (NETCLASSLIVE2),
+    /// the readback reports every Enabled-family state.</summary>
+    internal static void SetClassEnabled(PCB.IPCB_ObjectClass cls, bool enabled)
+    {
+        cls.BeginModify();
+        try
+        {
+            cls.SetState_Enabled(enabled);
+            if (cls.GetState_Enabled() != enabled)
+                cls.SetState_Enabled_Direct(enabled);
+        }
+        finally { cls.EndModify(); }
+    }
+    /// <summary>NETCLASSEN1C: every Enabled-family state of a class (null = the getter threw), for mismatch details.</summary>
+    internal static object ClassEnabledStates(PCB.IPCB_ObjectClass cls)
+    {
+        static bool? Read(Func<bool> get) { try { return get(); } catch (Exception) { return null; } }
+        return new
+        {
+            enabled = Read(cls.GetState_Enabled),
+            enabled_direct = Read(cls.GetState_Enabled_Direct),
+            enabled_vnet = Read(cls.GetState_Enabled_vNet),
+            enabled_vcomponent = Read(cls.GetState_Enabled_vComponent),
+            enabled_vpolygon = Read(cls.GetState_Enabled_vPolygon),
+            enabled_vcoordinate = Read(cls.GetState_Enabled_vCoordinate),
+            enabled_vdimension = Read(cls.GetState_Enabled_vDimension)
+        };
+    }
     /// <summary>Current net of a primitive by identity key (uid:/guid:), null when gone or without a net.</summary>
     private static Func<string, string?> MemberNets(PCB.IPCB_Primitive[] objects)
     {
@@ -1245,6 +1284,20 @@ internal static class ConnectivityActions
 
     /// <summary>Per re-netted primitive: old and new identity keys, the net it carries in memory and whether the board
     /// iteration finds copper at its geometry with the expected net (read right after ValidateNetsForSave, before save).</summary>
+    /// <summary>NETCLASSEN1C: Enabled-family states of each upsert-net-class with enabled, read in memory before the save.</summary>
+    private static object[] ClassMemoryStates(PCB.IPCB_Board board, JsonElement[] operations)
+    {
+        var classes = ObjectClasses(Objects(board));
+        return operations
+            .Where(op => RequiredString(op, "kind") == "upsert-net-class" && op.TryGetProperty("enabled", out _))
+            .Select(op => (object)new
+            {
+                name = RequiredString(op, "name"),
+                states = classes.FirstOrDefault(v => string.Equals(v.GetState_Name(), RequiredString(op, "name"), StringComparison.OrdinalIgnoreCase)) is { } cls
+                    ? ClassEnabledStates(cls) : null
+            })
+            .ToArray();
+    }
     private static object[] MemoryReadback(PCB.IPCB_Board board, List<Renetted> renetted)
     {
         if (renetted.Count == 0) return [];
