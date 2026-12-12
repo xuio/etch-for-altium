@@ -651,7 +651,10 @@ internal static class PcbActions
     // canary-required until all impedance fields survive native close/reopen.
     internal static object ApplyImpedance(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.impedance.apply params", "path", "expected_native_hash", "profiles");
+        JsonFields.Only(parameters, "pcb.impedance.apply params", "fault_after", "path", "expected_native_hash", "profiles");
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT4C: test-only rollback canary, fails right after the save
+        if (faultAfter is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) accepts only \"save\".", new { field = "fault_after", value = faultAfter });
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("path", out var pathValue) || pathValue.ValueKind != JsonValueKind.String)
             throw new ApiException(400, "PATH_REQUIRED", "pcb.impedance.apply requires params.path.");
         var path = ServerConfig.Load().RequireAllowedPath(pathValue.GetString() ?? "");
@@ -709,6 +712,7 @@ internal static class PcbActions
             document.SetModified(true);
             PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            if (faultAfter == "save") throw new ApiException(500, "PCB_IMPEDANCE_FORCED_FAULT", "Test-only fault after the save (fault_after=save); the job rolls back.");
             // Discard the live object graph and require persistence to survive
             // an actual Altium close/reopen before accepting the mutation.
             ClosePcbPath(client, path);

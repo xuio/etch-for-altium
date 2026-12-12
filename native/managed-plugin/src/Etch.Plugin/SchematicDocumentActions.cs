@@ -11,7 +11,10 @@ internal static class SchematicDocumentActions
 {
     internal static object SetSheet(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.document.set-sheet params", "path", "expected_sha256", "style", "orientation", "use_custom", "custom_width_nm", "custom_height_nm");
+        JsonFields.Only(parameters, "schematic.document.set-sheet params", "fault_after", "path", "expected_sha256", "style", "orientation", "use_custom", "custom_width_nm", "custom_height_nm");
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT4C: test-only rollback canary, fails right after the save
+        if (faultAfter is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) accepts only \"save\".", new { field = "fault_after", value = faultAfter });
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
         if (!path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path);
@@ -52,6 +55,7 @@ internal static class SchematicDocumentActions
             ApplySheetFormat(schematic, style, orientation, useCustom, CustomCoord(parameters, "custom_width_nm"), CustomCoord(parameters, "custom_height_nm"));
             document.SetModified(true);
             SchDocSave.Commit(document, path);
+            if (faultAfter == "save") throw new ApiException(500, "SCHEMATIC_SET_SHEET_FORCED_FAULT", "Test-only fault after the save (fault_after=save); the job rolls back.");
             Close(client, path);
             _ = IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", path);
             var readback = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(500, "SCHDOC_READBACK_FAILED", path);

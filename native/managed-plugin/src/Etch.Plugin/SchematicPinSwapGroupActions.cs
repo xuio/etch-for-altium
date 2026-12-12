@@ -33,7 +33,10 @@ internal static class SchematicPinSwapGroupActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.pin_swap_groups.apply params", "path", "expected_sha256", "operations");
+        JsonFields.Only(parameters, "schematic.pin_swap_groups.apply params", "fault_after", "path", "expected_sha256", "operations");
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT4C: test-only rollback canary, fails right after the save
+        if (faultAfter is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) accepts only \"save\".", new { field = "fault_after", value = faultAfter });
         var path = RequireSchDoc(parameters);
         var expected = Required(parameters, "expected_sha256").Replace("sha256:", "", StringComparison.OrdinalIgnoreCase).ToLowerInvariant();
         if (!FileSha256.Matches(expected, Hash(path)))
@@ -88,6 +91,7 @@ internal static class SchematicPinSwapGroupActions
             PcbPreSave.Clear(document);
             if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
+            if (faultAfter == "save") throw new ApiException(500, "PIN_SWAP_GROUPS_FORCED_FAULT", "Test-only fault after the save (fault_after=save); the job rolls back.");
             phase = "close";
             Close(client, path);
             phase = "reopen";

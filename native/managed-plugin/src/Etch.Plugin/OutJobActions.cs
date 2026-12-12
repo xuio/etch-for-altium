@@ -658,7 +658,10 @@ internal static class OutJobActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "outjob.apply params", "project_path", "path", "expected_sha256", "target_medium", "output_path", "outputs");
+        JsonFields.Only(parameters, "outjob.apply params", "fault_after", "project_path", "path", "expected_sha256", "target_medium", "output_path", "outputs");
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT4C: test-only rollback canary, fails right after the save
+        if (faultAfter is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) accepts only \"save\".", new { field = "fault_after", value = faultAfter });
         var project = WorkspaceActions.ResolveProject(parameters);
         var path = ServerConfig.Load().RequireAllowedPath(RequiredString(parameters, "path"));
         if (!File.Exists(path) || !path.EndsWith(".OutJob", StringComparison.OrdinalIgnoreCase))
@@ -809,6 +812,7 @@ internal static class OutJobActions
             document.SetModified(true);
             PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            if (faultAfter == "save") throw new ApiException(500, "OUTJOB_APPLY_FORCED_FAULT", "Test-only fault after the save (fault_after=save); the job rolls back.");
             ForegroundLease.CloseDocument(client, document);
             var reopened = IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(422, "OUTJOB_REOPEN_FAILED", path);
             var declared = DeclaredMedia(path);

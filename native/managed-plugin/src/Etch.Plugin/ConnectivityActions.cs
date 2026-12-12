@@ -317,7 +317,10 @@ internal static class ConnectivityActions
 
     internal static object Apply(IClient client, JsonElement parameters, bool linksOnly = false)
     {
-        JsonFields.Only(parameters, linksOnly ? "pcb.component_links.apply params" : "pcb.connectivity.apply params", "path", "expected_sha256", "expected_plan_hash", "operations");
+        JsonFields.Only(parameters, linksOnly ? "pcb.component_links.apply params" : "pcb.connectivity.apply params", "fault_after", "path", "expected_sha256", "expected_plan_hash", "operations");
+        var faultAfter = JsonFields.String(parameters, "fault_after");   // CLOSEAUDIT4C: test-only rollback canary, fails right after the save
+        if (faultAfter is not (null or "save"))
+            throw new ApiException(400, "INVALID_FIELD_VALUE", "fault_after (test-only) accepts only \"save\".", new { field = "fault_after", value = faultAfter });
         var planParams = JsonSerializer.SerializeToElement(new
         {
             path = RequiredString(parameters, "path"),
@@ -413,6 +416,7 @@ internal static class ConnectivityActions
             document.SetModified(true);
             PcbPreSave.Clear(document);
             { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            if (faultAfter == "save") throw new ApiException(500, "CONNECTIVITY_FORCED_FAULT", "Test-only fault after the save (fault_after=save); the job rolls back.");
             phase = "close";
             Close(client, path);
             phase = "reopen";
