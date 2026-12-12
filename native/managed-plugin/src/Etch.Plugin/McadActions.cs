@@ -216,6 +216,7 @@ internal static class McadActions
                 actual = input
             });
         var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         JsonElement? Section(string name) => parameters.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array ? value : null;

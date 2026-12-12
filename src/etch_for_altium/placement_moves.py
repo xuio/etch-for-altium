@@ -17,6 +17,71 @@ from .design_plan import HALF_NATIVE_UNIT_NM
 PLAN_SCHEMA = "org.etch.pcb-placement-plan"
 SIDES = ("top", "bottom")
 TURN_UDEG = 360_000_000
+#: Sanity limit for the range check without an outline (BOARDFIX1): |x| and |y| of a part origin at most 100 in, the
+#: side of Altium's workspace. Symmetric around 0 because the frame of ``at_nm`` may be offset from the workspace corner.
+MAX_EXTENT_NM = 2_540_000_000
+OUTLINE_ADDRESS = "pcb/board-geometry/main"
+
+
+#: The pull files a resource under its ``resource_type`` + "s" (pcb_mirror.project, PcbMirrorCodec.Collection).
+OUTLINE_COLLECTION = "board-geometrys"
+#: Warning code when the pulled bundle has no readable outline: the off-board check is skipped, visibly (BOARDFIX6).
+OUTLINE_UNAVAILABLE = "BOARD_OUTLINE_UNAVAILABLE"
+
+
+def board_outline(collections: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]] | None:
+    """The pulled board outline (``vertex_nm`` segments of ``pcb/board-geometry/main``), or None when not known.
+
+    BOARDFIX6: the row lives in the collection :data:`OUTLINE_COLLECTION`; up to BOARDFIX5 only ``resources`` was
+    read, so a live pull never had an outline. Any other collection is searched too (address is the identity)."""
+    names = [OUTLINE_COLLECTION] + sorted(name for name in collections if name != OUTLINE_COLLECTION)
+    for row in (row for name in names for row in collections.get(name) or []):
+        if isinstance(row, dict) and row.get("address") == OUTLINE_ADDRESS:
+            outline = (row.get("spec") or {}).get("outline")
+            if isinstance(outline, list) and len(outline) >= 3 and all(isinstance(s, dict) and s.get("vertex_nm") for s in outline):
+                return outline
+    return None
+
+
+def _on_board(outline: list[dict[str, Any]], x: int, y: int) -> bool:
+    """Inside or on the outline. A straight-edged outline is tested as its polygon; one with arcs by its bounding box
+    with each arc's full circle (never refuses a part inside an arc bulge)."""
+    points = [(int(s["vertex_nm"][0]), int(s["vertex_nm"][1])) for s in outline]
+    if any(s.get("kind") != "line" for s in outline):
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        for s in outline:
+            if s.get("center_nm") and s.get("radius_nm") is not None:
+                cx, cy, r = int(s["center_nm"][0]), int(s["center_nm"][1]), int(s["radius_nm"])
+                xs += [cx - r, cx + r]
+                ys += [cy - r, cy + r]
+        return min(xs) <= x <= max(xs) and min(ys) <= y <= max(ys)
+    inside = False
+    for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
+        if (x2 - x1) * (y - y1) == (y2 - y1) * (x - x1) and min(x1, x2) <= x <= max(x1, x2) and min(y1, y2) <= y <= max(y1, y2):
+            return True
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            inside = not inside
+    return inside
+
+
+def check_on_board(collections: dict[str, list[dict[str, Any]]], moves: list[dict[str, Any]]) -> list[str]:
+    """Refuse moves whose part origin ends outside the pulled board outline (BOARD_PLACE_OFF_BOARD), or, with no
+    outline known, beyond Altium's workspace (BOARD_PLACE_OUT_OF_RANGE). Runs before plan and apply (AUTH1LIVE).
+    Returns the warnings for the reply: with moves but no readable outline, one :data:`OUTLINE_UNAVAILABLE` (the
+    off-board check was skipped; never a quiet skip, BOARDFIX6)."""
+    outline = board_outline(collections)
+    for move in moves:
+        x, y = (int(v) for v in move["to"]["at_nm"])
+        if outline is None and max(abs(x), abs(y)) > MAX_EXTENT_NM:
+            raise ValueError(f"BOARD_PLACE_OUT_OF_RANGE: component {move['designator']!r} at_nm [{x}, {y}] is beyond the "
+                             f"100 in sanity limit (|x|, |y| <= {MAX_EXTENT_NM} nm); fix the placement")
+        if outline is not None and not _on_board(outline, x, y):
+            raise ValueError(f"BOARD_PLACE_OFF_BOARD: component {move['designator']!r} at_nm [{x}, {y}] is outside the "
+                             "board outline; fix the placement")
+    if outline is None and moves:
+        return [f"{OUTLINE_UNAVAILABLE}: the pulled bundle has no readable board outline ({OUTLINE_ADDRESS}); the "
+                "off-board check was skipped (only the 100 in range check ran)"]
+    return []
 
 
 def _components(collections: dict[str, list[dict[str, Any]]]) -> dict[str, list[dict[str, Any]]]:

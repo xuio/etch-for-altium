@@ -355,6 +355,7 @@ internal static class ConnectivityActions
                 authority = "hash-bound typed AD26 PCB connectivity plan: no operation changes the board, nothing written"
             };
         var backup = Backup(path);
+        DesignPcbStateActions.RequireWritablePcbDoc(client, path);
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new
