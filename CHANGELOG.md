@@ -135,6 +135,12 @@ which always share one version number.
   the first object per step, and `wall_opens` says whether removing exactly those pieces opens the edge.
 
 ### Fixed
+- `SHEET_FORMAT_ROLLED_BACK`, `PIN_SWAP_GROUP_APPLY_ROLLED_BACK`, `IMPEDANCE_APPLY_ROLLED_BACK`,
+  `CONNECTIVITY_APPLY_ROLLED_BACK` and `OUTJOB_APPLY_ROLLED_BACK` now carry `rollback_verified` and `reloaded`, like the
+  other rollback replies. `pcb.impedance.apply` checks every profile (fields, signal/reference layer names, a reference
+  other than the signal layer) before the backup and any write, so bad input is a `400` instead of a rollback.
+  `pcb.connectivity.apply` / `pcb.component_links.apply` never run the PCB server PostProcess twice after it throws, and a
+  failed PostProcess reports `PCB_POSTPROCESS_FAILED` with the exception type and HRESULT.
 - Rolled-back stackup, MCAD, enclosure, rule import, OutJob outputs, channels, library, SchLib, parts/footprint
   update, model alignment and block hierarchy applies report `rollback_verified` and `reloaded` in their
   rollback details.

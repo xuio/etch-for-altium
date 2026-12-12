@@ -408,10 +408,17 @@ internal static class ConnectivityActions
                 // In-memory readback before the save (B11-FIX3): does each re-netted primitive still carry its net here?
                 memory = MemoryReadback(board, renetted);
                 phase = "postprocess";
-                server.PostProcess();
+                // CLOSEAUDIT5 (CONNFLAKE1): cleared BEFORE the call, so a throwing PostProcess is never run a second time by the catch.
                 preprocessed = false;
+                try { server.PostProcess(); }
+                catch (Exception postError) { throw PostProcessFailed(postError); }
             }
-            catch { if (preprocessed) server.PostProcess(); throw; }
+            catch (Exception original) when (preprocessed)
+            {
+                try { server.PostProcess(); }
+                catch (Exception postError) { throw PostProcessFailed(postError, original); }
+                throw;
+            }
             phase = "save";
             document.SetModified(true);
             PcbPreSave.Clear(document);
@@ -446,18 +453,23 @@ internal static class ConnectivityActions
         }
         catch (Exception error)
         {
+            var reloaded = true;   // CLOSEAUDIT5: rollback_verified in the reply (ROLLBACKVERIFY pattern)
+            var rollbackVerified = true;
             try
             {
                 Close(client, path);
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(inputHash, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
+                reloaded &= priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Connectivity apply failed and rollback verification failed.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
             throw new ApiException(422, "CONNECTIVITY_APPLY_ROLLED_BACK", "Connectivity apply failed; original PcbDoc restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 phase,
                 error = error.Message,
                 code = (error as ApiException)?.Code,
@@ -466,6 +478,19 @@ internal static class ConnectivityActions
             });
         }
     }
+
+    /// <summary>CLOSEAUDIT5 (CONNFLAKE1 "Catastrophic failure"): a failed PCB server PostProcess keeps the exception type and
+    /// HRESULT (and the inner exception's) in the error details; the apply error it interrupted, if any, rides along.</summary>
+    internal static ApiException PostProcessFailed(Exception error, Exception? interrupted = null) =>
+        new(500, "PCB_POSTPROCESS_FAILED", "The PCB server PostProcess failed: " + error.Message, new
+        {
+            exception_type = error.GetType().FullName,
+            hresult = $"0x{error.HResult:X8}",
+            inner_exception_type = error.InnerException?.GetType().FullName,
+            inner_hresult = error.InnerException is null ? null : $"0x{error.InnerException.HResult:X8}",
+            interrupted_error = interrupted?.Message,
+            interrupted_code = (interrupted as ApiException)?.Code
+        }, error);
 
     /// <summary>Each logical SchDoc of the project with the file names of the sheets its sheet symbols reference
     /// (IDocument.DM_ChildDocuments of the compiled project), sorted. Lives in the connectivity result because design-state

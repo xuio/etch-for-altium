@@ -76,14 +76,17 @@ internal static class SchematicDocumentActions
         }
         catch (Exception applyError)
         {
+            var reloaded = true;   // CLOSEAUDIT5: rollback_verified in the reply (ROLLBACKVERIFY pattern)
+            var rollbackVerified = true;
             try
             {
                 Close(client, path);
                 File.Copy(backup, path, true);
                 if (!HashFile(path).Equals(actual, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
-                _ = priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
+                reloaded &= priorDoc.ReloadRestored(client);   // DIRTYFIX1: SCH memory = restored file
                 priorDoc.Settle(client);
+                rollbackVerified &= priorDoc.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError)
             {
@@ -96,6 +99,8 @@ internal static class SchematicDocumentActions
             }
             throw new ApiException(422, "SHEET_FORMAT_ROLLED_BACK", "Sheet format apply failed; the original file was restored.", new
             {
+                rollback_verified = rollbackVerified,
+                reloaded,
                 backup,
                 error = applyError.Message,
                 apply_code = (applyError as ApiException)?.Code,
