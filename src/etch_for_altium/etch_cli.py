@@ -886,6 +886,8 @@ def _status_lines(value: dict) -> list[str]:
     documents = value.get("documents") or []
     lines = [f"host sync status: {len(documents)} document(s)"
              + (f", focused {value['focused']}" if value.get("focused") else "")]
+    if isinstance(value.get("loaded_build"), dict):
+        lines.append(etch_ops.loaded_build_line(value["loaded_build"]))
     setting = value.get("export_on_save")
     if isinstance(setting, dict):
         waiting = f", waiting: {setting['waiting_reason']}" if setting.get("waiting_reason") else ""
@@ -3338,7 +3340,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if args.command == "status" and args.input is None and (args.output or args.cached_only):
             raise etch_daily.InputError("ARGUMENT_INVALID", "--output and --cached-only need --input (the offline drift report)")
         if args.command == "status" and args.input is None:
-            value = _bridge(args).sync_status()
+            bridge = _bridge(args)
+            value = bridge.sync_status()
+            value = dict(value, loaded_build=etch_ops.loaded_build_of(bridge))
             _emit(value, _status_lines(value), args)
             return 0
         if args.command == "log":
@@ -3744,6 +3748,9 @@ def _report_error(exc: BaseException, args: argparse.Namespace) -> int:
     if isinstance(exc, JobWaitTimeout):
         payload = {"error": {"code": "JOB_WAIT_TIMEOUT", "message": str(exc), "job_id": exc.job_id,
                              "job_status": exc.job.get("status")}}
+    if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+        # OBS1: the HTTP status the bridge actually returned (null: no bridge reply, e.g. a local refusal).
+        payload = dict(payload, error=dict(payload["error"], http_status=getattr(exc, "http_status", None)))
     ux.emit_error(payload, hint=_hint(exc, args))
     return 124 if isinstance(exc, JobWaitTimeout) else 2
 

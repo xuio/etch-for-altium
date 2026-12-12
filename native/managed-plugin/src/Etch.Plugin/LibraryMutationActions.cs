@@ -482,8 +482,10 @@ internal static class LibraryMutationActions
                     initialize_error = initializeError.Message,
                     rollback_error = rollbackError.Message
                 });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // ROLLBACKSITES2
             throw new ApiException(422, "LIBRARY_INITIALIZE_ROLLED_BACK", "Library initialization failed; the original state was restored.", new
             {
+                backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                 rollback_verified = rollbackVerified,
                 reloaded,
                 backup,
@@ -885,12 +887,14 @@ internal static class LibraryMutationActions
                     });
             }
             var applyCode = (applyError as ApiException)?.Code;
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, backup);   // ROLLBACKSITES2
             throw new ApiException(422, "LIBRARY_APPLY_ROLLED_BACK",
                 applyCode is null
                     ? "Library apply failed; the original file was restored."
                     : $"Library apply failed at {phase} with {applyCode} ({applyError.Message}); the original file was restored.",
                 new
                 {
+                    backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup),
                     rollback_verified = rollbackVerified,
                     reloaded,
                     phase,

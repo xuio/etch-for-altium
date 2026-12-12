@@ -126,13 +126,15 @@ def _grid(*indexes: dict[str, dict[str, Any]]) -> int:
 
 
 def _pull(bridge: Bridge, path: str, bundle: str, scope: list[str], grid: int,
-          placements: list[Any] | None = None) -> tuple[dict[str, dict[str, Any]], str]:
+          placements: list[Any] | None = None, folds: dict[str, Any] | None = None) -> tuple[dict[str, dict[str, Any]], str]:
     """Scoped pull -> (indexed copper, native sha). ``placements`` (MOVEPADS3), when given, receives the host's
-    ``copper_components`` rows (absent on an older host: left empty)."""
+    ``copper_components`` rows (absent on an older host: left empty); ``folds`` (PULLTINY1) the pull's fold report."""
     value = bridge.call("design.pcb.pull", {"path": path, "output_directory": bundle, "select": scope})
     reply = copper_ir.pull_reply(value, scope, members=True, grid_nm=grid)
     if placements is not None and isinstance(reply["copper"].get("components"), list):
         placements.extend(reply["copper"]["components"])
+    if folds is not None:
+        folds.update({k: v for k, v in reply["copper"].items() if k.startswith("fold")})
     return copper_ir._index(reply["copper"]), str(value.get("native_sha256", "")).removeprefix("sha256:")
 
 
@@ -535,7 +537,8 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
         # document and writes a bundle beside it, so a refused board must stop before it.
         bridge.call(NATIVE_ACTION, {"path": path, "preflight": True})
     placements: list[Any] = []  # MOVEPADS3: placements from the pre-write pull (a copper write moves no part)
-    fresh, sha = _pull(bridge, path, bundle, scope, grid, placements) if scope else ({}, "")
+    folds: dict[str, Any] = {}  # PULLTINY1: native pieces the pre-write pull folded into longer members
+    fresh, sha = _pull(bridge, path, bundle, scope, grid, placements, folds) if scope else ({}, "")
     if _inputs_hash(fresh) != plan["inputs"]["actual"]:
         raise CopperApplyError("PLAN_STALE", "Altium copper changed since planning; pull and re-plan",
                                {"expected": plan["inputs"]["actual"], "actual": _inputs_hash(fresh)})
@@ -641,6 +644,8 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
         # RECEIPTFIX1: each net the plan blocked (e.g. a refused route) by name, with its reason and codes; its copper and
         # last-applied state are kept, so it also stays in unchanged_nets.
         "blocked_nets": blocked_nets(plan),
+        # PULLTINY1: count + warnings of the pre-write pull's folded native pieces (rows in the pull reply).
+        "pull_folded": {"count": folds.get("folded_native_count", 0), "warnings": folds.get("fold_warnings", [])},
         **({"partial": True, "failed_nets": failed} if partial else {}),
     }
     if state_path:

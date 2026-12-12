@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- Copper pull reports the native pieces it folds into longer members (`folded_native`, `fold_warnings`; receipt `pull_folded`) instead of folding them silently (PULLTINY1).
+
 ### Added
 - `etch clean --backups HOST_PATH [--keep N] [--protect FILE ...] [--yes]` (host action `work.backups.run`): explicit
   cleanup of `.etch-backups`, never automatic. Keeps the newest N `<file>.<timestamp>.bak` per document and lists (or
@@ -16,6 +18,23 @@ which always share one version number.
   (default 0.2 mm) to an other-net drilled object crossing the plane is not joined there. The reply lists them
   under `coverage.plane_connect.refused` with the gap, clearance and rule; `PlaneClearance` is now read from the
   rules file (no longer native-only).
+- `etch copper check` with `--rules` judges via antennae and via necks as native DRC does (VIAROWS1 live S/T/U/V/K):
+  a `NetAntennae` row for a via with no own-net track/arc end inside it (a pad or another via does not end it; an
+  own-net pour/plane under it does: `coverage.net_antennae.pour_plane_silent`, pour vs plane unresolved), and a `Width` row (`neck: true`, objects `[via, track]`) when a
+  track only touches a via from the side and the contact chord is under the rule's min (`CHECKCONNECTEDCOPPER=TRUE`).
+- `etch status` and `etch selftest` report `loaded_build`: the build stamp of the worker the host actually
+  loaded (from `/v1/health` `worker.build`), or `null` with a reason, plus `worker_generation` and the rule
+  behind it (worker loads per Altium process; an Altium restart starts again at 1). Every CLI error envelope
+  carries `error.http_status` (the host reply's HTTP status, also on failed job records; `null` without one).
+- `etch copper check` `UnRoutedNet` rows follow the ratsnest: one row per minimum-spanning-tree line between a net's
+  subnets (nearest pad/via centre or track end, deterministic ties), naming the object on each side and `mst_mm`,
+  instead of every isolated group pointing at the main group's first object; the `join` hint follows the line.
+- `etch copper check` joins a via or through-hole pad to a plane layer only where a `PlaneConnect` rule covers it
+  (highest priority, scope as the rule matcher, style Direct or Relief), as Altium does: with `--rules`, a plane-net
+  drilled object that no `PlaneConnect` rule covers gets no plane join (its pour joins stay) and its group shows as
+  `UnRoutedNet`; a covered one joins whatever the `PlaneClearance` to other-net copper. The reply lists the
+  uncovered objects under `coverage.plane_connect.unruled` (`objects_unruled`); without a rules file every one
+  joins and a note says plane connect rules are unknown. `PlaneClearance` stays native-only.
 - `etch copper check` derives plane nets from the board: `pcb.routing.context` `layers` gains a `net` column (the
   plane layer's net) and a `pours` table (`net`, `layer`, `pieces`; the net of the owning polygon, so region pieces
   read back without a net still count). Without `--plane-net` (now an override) these nets join drilled objects;
@@ -112,6 +131,17 @@ which always share one version number.
 
 ### Changed
 
+- `library.make_from_board` failures now answer `LIBRARY_MAKE_FROM_BOARD_ROLLED_BACK` (422) after restoring the
+  displaced library (hash-checked), instead of rethrowing the raw error. The rolled-back replies of
+  `library.model_transform.board_export_probe`, library transfer, `library.schema.apply` (migration and JSON) and
+  `library.release.publish` now carry `rollback_verified`; every census rolled-back reply carries `reloaded`
+  (`false` plus `reload_reason` where nothing is reopened, e.g. JSON files or release copies; `project.scaffold.apply`
+  reports `true` only when a loaded document was really reloaded). Fifteen rolled-back sites that leave a backup now
+  delete it after a verified rollback and name it (`backup_path`) when the rollback is not verified; success replies
+  keep their backup. `schematic.sheet_book.apply` keeps its own cleanup.
+- `harness.wiring.apply` failures now answer `HARNESS_WIRING_APPLY_ROLLED_BACK` (422) after restoring the WirDoc, with
+  `rollback_verified`, `reloaded`, the failing `phase`, the original `code`/`details` and `backup_cleanup`/`backup_path`;
+  the raw apply error is no longer rethrown and `HARNESS_WIRING_APPLY_FAILED` is gone. A verified rollback deletes its backup.
 - Rolled-back applies (sheet format, port cross references, pin swap groups, impedance, connectivity, OutJob, PCB
   construction/maintenance/rules/import, BOM, Constraint Manager migration and rule write, SchLib) now delete the
   backup they made once the rollback is verified (`backup_cleanup.removed`); an unverified rollback keeps every

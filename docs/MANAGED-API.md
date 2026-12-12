@@ -5374,6 +5374,16 @@ Nothing here writes Altium yet; apply comes later.
   tent field on a track/arc fails with `COPPER_VIA_TENT_INVALID`; a requested tent that does not read back after save/reopen fails with `COPPER_VIA_TENT_NOT_PERSISTED`, rolled back). `summary` gives `length_nm` per layer, `track_count`,
   `arc_count`, `via_count` and `hash` (of the members). Footprint-owned
   primitives are left out and counted in `footprint_owned_excluded`.
+- Folded pieces (PULLTINY1): the pull's `copper` object carries
+  `folded_native_count` and, when nonzero, `folded_native` (capped at 200,
+  `folded_native_truncated`): one row per native piece merged into a longer
+  member (`native_index` in the net's route row, `kind`, `layer`, `net`,
+  `length_nm`, `width_nm`, raw geometry, `reason` `folded_collinear_track` /
+  `folded_contiguous_arc`, `into` member id, `offset_nm`, `covered`,
+  `joint_lost`). `fold_warnings` lists rows not covered within `grid_nm`
+  (`COPPER_FOLD_OFFSET`) or whose end lies outside the member's copper
+  (`COPPER_FOLD_JOINT_LOST`). Members, hashes and plans are unchanged. The
+  apply receipt carries `pull_folded` (`count`, `warnings`).
 - Normalization: coordinates round to `grid_nm` (default 10), arc angles to
   0.001 degree; track endpoints are ordered; touching collinear tracks (and
   contiguous arcs on one circle) of the same layer and width merge when

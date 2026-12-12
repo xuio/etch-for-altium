@@ -224,7 +224,8 @@ internal static partial class ReusableBlockActions
                 rollbackVerified &= priorChild.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "sheet_from_symbol failed and rollback could not be completed.", new { projectBackup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
-            throw new ApiException(422, "SHEET_FROM_SYMBOL_ROLLED_BACK", "sheet_from_symbol failed; the new sheet was removed and the project file restored.", new { rollback_verified = rollbackVerified, reloaded, error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, projectBackup);   // ROLLBACKSITES2
+            throw new ApiException(422, "SHEET_FROM_SYMBOL_ROLLED_BACK", "sheet_from_symbol failed; the new sheet was removed and the project file restored.", new { backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup), rollback_verified = rollbackVerified, reloaded, error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
         }
     }
 
@@ -455,7 +456,8 @@ internal static partial class ReusableBlockActions
                 rollbackVerified &= priorParent.RollbackVerified(client, reloaded);
             }
             catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "sync failed and rollback could not be completed.", new { parentBackup, childBackup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
-            throw new ApiException(422, "BLOCK_SYNC_ROLLED_BACK", "sync failed; both sheets were restored from their backups.", new { rollback_verified = rollbackVerified, reloaded, error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
+            var backupCleanup = Etch.ProviderData.RollbackBackupCleanup.AfterRollback(rollbackVerified, new[] { parentBackup, childBackup });   // ROLLBACKSITES2
+            throw new ApiException(422, "BLOCK_SYNC_ROLLED_BACK", "sync failed; both sheets were restored from their backups.", new { backup_cleanup = backupCleanup, backup_path = Etch.ProviderData.RollbackBackupCleanup.KeptPath(backupCleanup), rollback_verified = rollbackVerified, reloaded, error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
         }
     }
 

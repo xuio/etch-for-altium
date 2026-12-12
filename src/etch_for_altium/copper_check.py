@@ -6,8 +6,11 @@ or a resource list; a later file wins per net) plus optional context files: a ro
 block: expansion, sliver, tenting). Geometry is integer nm; arcs become chords with at most 100 nm sagitta.
 
 Classes are named after the native DRC rule kinds so rows compare with a DRC export: Clearance, ViasUnderSMD,
-HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting; DanglingVia is etch-only and always
-advisory (OFFCHK3C: no native twin, Altium's Net Antennae rule does not flag vias).
+HoleToHoleClearance, MinimumSolderMaskSliver, UnRoutedNet, DiffPairsRouting, Width, NetAntennae; DanglingVia is
+etch-only and always advisory (a via on fewer than two layers: no native twin). NetAntennae (ANTVIA1) flags a via
+when no own-net track/arc ENDS inside it (rule tolerance) and no own-net pour/plane is under it (pour vs plane
+unresolved); a pad or another via does not end it (CALIB12); track antennae stay native only. Width also judges a via's contact
+chord with an own-net track it only touches from the side (VIANECK1, rule CHECKCONNECTEDCOPPER).
 Pad-to-pad clearance (OFFCHK3): pads of two components are judged by default; pads of one component follow the
 picked Clearance rule's IGNOREPADTOPADCLEARANCEINFOOTPRINT (no rules file: skipped); pad_pairs judges every pad pair
 (pad/pad mask slivers are always checked, as natively). Plane reach (OFFCHK3): with plane layers in the context
@@ -33,8 +36,8 @@ SCHEMA = "org.etch.pcb-copper-check"
 VERSION = 1
 NM = 1_000_000  # nm per mm
 CLASSES = ("Clearance", "ViasUnderSMD", "HoleToHoleClearance", "MinimumSolderMaskSliver", "UnRoutedNet",
-           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width")
-RULE_ONLY = ("Width",)  # judged only with a rules file (no default limit)
+           "DiffPairsRouting", "DanglingVia", "ShortCircuit", "Width", "NetAntennae")
+RULE_ONLY = ("Width", "NetAntennae")  # judged only with a rules file (no default limit)
 WIDTH_TOL_NM = 3  # Altium stores lengths in 1/10000 mil (2.54 nm)
 DEFAULTS_NM = {"clearance": 254_000, "hole_gap": 254_000, "mask_sliver": 254_000, "mask_expansion": 101_600, "plane_clearance": 200_000}
 TOUCH_NM = 10  # copper closer than one IR grid step is connected
@@ -534,7 +537,6 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     plane_layers = frozenset(ctx["plane_layers"])
     for it in allx:  # OFFCHK3: the plane layers a drilled object reaches (None: no plane layers named, assumed)
         it["plane_reach"] = _plane_reach(it, ctx["stack"], plane_layers) if plane_layers else None
-        it["plane_pass"] = it["plane_reach"]  # PLANECLR1: the plane layers it passes (its void), before the net filter
         if it["net"] in derived and (it["kind"] == "via" or it.get("layer") == "Multi-Layer"):
             # PLANEAUTO1: a derived plane net joins only its own plane layers (in reach) and its pours (on its layers)
             own = frozenset(ctx["plane_nets"].get(it["net"], ()))
@@ -621,23 +623,7 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                 rows += [dict(x, **_named(r)) for x in
                          _sliver(a, b, layers, dict(rules, mask_sliver_nm=r.nm("MINSOLDERMASKWIDTH")), tented)]
     rows = _merge_samples(rows)  # arcs are checked as chords that share one label: one row per (rule, pair)
-    others = []  # PLANECLR1: drilled objects of nets outside the check (--net) still cut their plane voids
-    if plane_layers:
-        full = _copper(list(copper), None) if nets else by_net
-        others = [it for it in _items({n: m for n, m in full.items() if n not in by_net}, layers) if it["kind"] == "via"]
-        others += [dict(v) for v in ctx["vias"] if v["net"] not in full]
-        for it in others:
-            it["L"] = _layers_of(it, layers)
-            it["o"] = {"net": it["net"], "kind": "via", "layers": it["L"], "in_polygon": False, "component": None,
-                       "at": tuple(round(c) for c in _centre(it))}
-            it["plane_pass"] = _plane_reach(it, ctx["stack"], plane_layers)
-    refused, pc_src = _plane_clearance(allx, rule_set, planes, plane_layers, others)
-    plane_cov = _plane_connect(allx, rule_set, planes)
-    if plane_cov is not None and refused is not None:
-        plane_cov["plane_clearance"] = pc_src; plane_cov["refused"] = refused
-        if refused:
-            plane_cov["summary"] += (f"; {len(refused)} plane join(s) refused (copper inside another net's "
-                                     f"PlaneClearance void)")
+    plane_cov = _plane_connect(allx, rule_set, planes, plane_layers)
     if plane_cov is not None:
         plane_cov["plane_layers"] = sorted(plane_layers)
         if not plane_layers:
@@ -651,8 +637,12 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
                     for r in unrouted if r["class"] != "UnRoutedNet" or named.get((r["nets"] or [None])[0])]
     unrouted, dangle_cov = _dangle_severity(unrouted)
     rows += unrouted
+    ant_cov = None
     if rule_set is not None:
         rows += _widths(by_net, rule_set, layers, ctx.get("layer_ids") or {})
+        rows += _via_necks(allx, rule_set, layers, ctx.get("layer_ids") or {})
+        ant, ant_cov = _via_antennae(by_net, allx, edges, rule_set, planes)
+        rows += ant
     rows += _pairs(allx, edges, [tuple(p.split(",")) if isinstance(p, str) else tuple(p) for p in pair] + ctx["pairs"],
                    pair_gap if pair_gap is not None else rules["clearance_default_nm"], pair_max_uncoupled, ends,
                    pair_total)
@@ -661,6 +651,10 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     stats = {"nets": len(by_net) + len(bare), "copper_items": len(items), "pads": sum(1 for p in pads if not p.get("part_of")),
              "pairs_measured": n_pairs}
     notes = list(ctx["notes"])
+    if plane_cov is not None and plane_cov["source"] == "assumed":  # PLANERULE1: no rules file
+        notes.append("plane connect rules unknown (no rules file): every via/TH pad of a plane net was joined to the "
+                     "plane layers it reaches; pass --rules (the board's exported rules) to join only where a "
+                     "PlaneConnect rule (Direct/Relief) covers it")
     if ctx["pour_unknown"]:  # POURJOIN1: no poured shapes read -> a via/TH pad spanning the pour layer is joined unverified
         notes.append("pour coverage unknown (no region shapes: older context, unread contour or hatched pour) for "
                      + ", ".join(f"{n} {L}" for n, L in sorted(ctx["pour_unknown"]))
@@ -683,6 +677,9 @@ def check(copper: list[Any], context: list[Any] = (), *, clearance: int | None =
     coverage["boxed"] = {"pads": len(boxed), "sliver_pairs_skipped": sliver_boxed}
     coverage["dangling_via"] = dangle_cov
     coverage["summary"] += "; " + dangle_cov["summary"]
+    if ant_cov is not None:
+        coverage["net_antennae"] = ant_cov
+        coverage["summary"] += "; " + ant_cov["summary"]
     if plane_cov:
         coverage["plane_connect"] = plane_cov
         coverage["summary"] += "; " + plane_cov["summary"]
@@ -745,6 +742,106 @@ def _widths(by_net, rule_set, layers=(), ids=None):
     return rows
 
 
+def _via_necks(allx, rule_set, layers=(), ids=None):
+    """VIANECK1 (VIAROWS1 S/T/U/V live): a Width rule with CHECKCONNECTEDCOPPER=TRUE also judges the neck where an
+    own-net track only touches a via from the side (its centreline stays outside the via): the contact chord
+    2*sqrt(depth*(2r - depth)), depth = r + w/2 - dist, against the rule's min width (per-layer key, else MINLIMIT)
+    picked for the track. Tangent (depth 0) = neck 0 = row; a gap = no row; a track ending in the via = no row, nor
+    one sharing an end with a same-layer own-net track/arc that ends in the via (calib C1 NRST: arc#2 continues
+    track#10 into the via, native silent). Native names the objects Net / Via ("Between Via on MultiLayer And Track on <layer>"); etch adds the track."""
+    rows = []
+    segs: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for it in allx:
+        if it["kind"] in ("track", "arc") and it["net"] and not it.get("in_polygon"):
+            segs.setdefault((it["net"], it["label"]), []).append(it)
+    by_net: dict[str, list[list[dict[str, Any]]]] = {}
+    for (net, _), parts in sorted(segs.items()):
+        by_net.setdefault(net, []).append(parts)
+    for v in allx:
+        if v["kind"] != "via" or not v["net"]:
+            continue
+        c, rv = v["core"][1], v["r"]
+        ends = {parts[0]["label"]: (parts[0]["layer"], parts[0]["core"][1], parts[-1]["core"][2])
+                for parts in by_net.get(v["net"], ())}
+        joints = [(L, e) for L, a, b in ends.values() for e, o in ((a, b), (b, a))
+                  if math.dist(c, o) <= rv + TOUCH_NM]  # far ends of tracks that end in the via
+        for parts in by_net.get(v["net"], ()):
+            t = parts[0]
+            if t["layer"] not in v["L"]:
+                continue
+            L, a, b = ends[t["label"]]
+            if any(J == L and min(math.dist(e, a), math.dist(e, b)) <= TOUCH_NM for J, e in joints):
+                continue  # chained to a track ending in the via: joined through it, no neck
+            d, q = min((_pt_seg(c, p["core"][1], p["core"][2]) for p in parts), key=lambda x: x[0])
+            depth = rv + t["r"] - d
+            if d <= rv or depth < -TOUCH_NM:  # centreline enters the via (an end or a pass) or a gap
+                continue
+            edge = max(d - t["r"], 0.0)
+            neck = 2 * math.sqrt(max(rv * rv - edge * edge, 0.0)) if depth > 0 else 0.0
+            pts = [p["core"][k] for p in parts for k in (1, 2)]
+            xs, ys = [x for x, _ in pts], [y for _, y in pts]
+            box = (min(xs) - t["r"], min(ys) - t["r"], max(xs) + t["r"], max(ys) + t["r"])
+            picked = rule_set.pick_width({"net": v["net"], "kind": t["kind"], "layers": frozenset((t["layer"],)),
+                                          "component": None}, box)
+            for r in picked or ():
+                if str(r.values.get("CHECKCONNECTEDCOPPER", "")).upper() != "TRUE":
+                    continue
+                prefix = _layer_key(t["layer"], layers, ids)
+                key = f"{prefix}_MINWIDTH" if prefix and f"{prefix}_MINWIDTH" in r.values else "MINLIMIT"
+                if key in r.values and neck < r.nm(key) - WIDTH_TOL_NM:
+                    rows.append(_row("Width", [v["net"]], [v["label"], t["label"]], q, neck, r.nm(key), limit="min",
+                                     layer=t["layer"], neck=True, **_named(r)))
+    return rows
+
+
+def _via_antennae(by_net, allx, edges, rule_set, planes):
+    """ANTVIA1 (VIAROWS1 S/T/U/V/K live): the NetAntennae rule picked for a via flags it when no own-net track/arc
+    ENDS (centreline end) within the via radius + the rule's NETANTENNAETOLERANCE; a side contact, a tangent or no
+    contact all flag, a track ending at the via (C1's 3 DanglingVias) does not. CALIB12 live: a pad (PA) or another
+    via (PC) does not end an antenna (row); an own-net pour or plane under the via (PB) does (silent; C1 cannot tell
+    pour from plane, so both stay silent and are listed unresolved). A tolerance > 0 is counted (not live-proven).
+    -> (rows, coverage block)."""
+    ends: dict[str, list[tuple[float, float]]] = {}
+    for net, members in by_net.items():
+        for m in members:
+            if m.get("owner") == "polygon" or m.get("skipped") == "polygon_owned" or m.get("in_polygon") is True:
+                continue
+            if m.get("kind") == "track":
+                ends.setdefault(net, []).extend([tuple(m["start_nm"]), tuple(m["end_nm"])])
+            elif m.get("kind") == "arc":
+                pts = _arc_points(m); ends.setdefault(net, []).extend([tuple(pts[0]), tuple(pts[-1])])
+    nb: dict[int, set[int]] = {}
+    for es in edges.values():
+        for i, j in es:
+            nb.setdefault(i, set()).add(j); nb.setdefault(j, set()).add(i)
+    rows, silent, tol_vias = [], [], 0
+    for k, v in enumerate(allx):
+        if v["kind"] != "via" or not v["net"]:
+            continue
+        r = rule_set.pick("NetAntennae", v["o"])
+        if r is None:
+            continue
+        tol = r.nm("NETANTENNAETOLERANCE") if "NETANTENNAETOLERANCE" in r.values else 0
+        c = v["core"][1]
+        if any(math.dist(c, e) <= v["r"] + tol + TOUCH_NM for e in ends.get(v["net"], ())):
+            continue
+        others = [allx[j] for j in nb.get(k, ()) if allx[j]["net"] == v["net"]]
+        plane = v["net"] in planes and v.get("plane_style") not in ("NoConnect", "NoRule") \
+            and v.get("plane_reach") != frozenset()
+        if plane or any(o.get("in_polygon") for o in others):  # pour or plane ends it; a pad or via does not
+            silent.append(v["label"]); continue
+        tol_vias += tol > 0
+        rows.append(_row("NetAntennae", [v["net"]], [v["label"]], c, None, tol, span=list(v["span"]), **_named(r)))
+    cov = {"vias_flagged": len(rows), "pour_plane_silent": len(silent), "pour_plane_vias": sorted(silent)[:12],
+           "unresolved": "pour vs plane (CALIB12 PB: a via under both cannot be told apart live)",
+           "tolerance_unproven": tol_vias,
+           "summary": f"NetAntennae: vias only ({len(rows)} rows; a via with no own-net track/arc end inside, pads "
+                      f"and vias do not end it); {len(silent)} vias ended by an own-net pour/plane (silent; pour vs "
+                      "plane unresolved); track antennae native only"
+                      + (f"; {tol_vias} rows under a tolerance > 0 (not live-proven)" if tol_vias else "")}
+    return rows, cov
+
+
 def _named(rule):
     return {"rule": rule.name} if rule is not None else {}
 
@@ -791,79 +888,42 @@ def _mask_coverage(src, rules, with_rules, flags=(False, False)):
                 + (f"; {src['rule']} pads/vias from SolderMaskExpansion rules" if src["rule"] else ""))
 
 
-def _plane_clearance(allx, rule_set, planes, plane_layers, others=()):
-    """PLANECLR1 (PLANECONN1, native C2): Altium cuts a void of PlaneClearance (the dominant rule of the passing
-    object; none: 0.2 mm, reported) around every drilled object that passes a plane layer. A drilled object of a plane
-    net that NO PlaneConnect rule covers (default style) and whose copper reaches into another net's void on that
-    layer (edge gap < clearance) gets no join there; it may still join another plane layer or a pour. An object under
-    a PlaneConnect rule keeps its join: native C1 (board rule Relief) joins the very via C2 (no board rule) leaves
-    off. Returns (refused joins, clearance source); (None, None) when no plane layers are named (reach assumed) or no
-    rules file (rules unknown: nothing refused). ``others``: vias of nets outside the check (--net) and context via
-    obstacles of nets without copper (their box: a wider void)."""
-    if not plane_layers or rule_set is None:
-        return None, None
-    drilled = [it for it in allx if (it["kind"] == "via" or it.get("layer") == "Multi-Layer") and not it.get("part_of")
-               and it.get("plane_pass")] + [it for it in others if it.get("plane_pass")]
-    mine = [it for it in drilled if it["net"] in planes and it.get("plane_reach")
-            and rule_set.pick("PlaneConnect", it["o"]) is None]
-    if not mine:
-        return [], None
-    src: dict[str, int] = {}; cache: dict[int, tuple[int, str]] = {}
-
-    def clearance(b):
-        if id(b) not in cache:
-            r = rule_set.pick("PlaneClearance", b["o"])
-            cache[id(b)] = ((r.nm("CLEARANCE"), r.name) if r is not None and "CLEARANCE" in r.values
-                            else (DEFAULTS_NM["plane_clearance"], "default 0.2 mm (no PlaneClearance rule)"))
-        return cache[id(b)]
-    refused = []
-    for it in mine:
-        lost = set()
-        for layer in sorted(it["plane_reach"] & plane_layers):
-            for b in drilled:
-                if b["net"] == it["net"] or layer not in b["plane_pass"]:
-                    continue
-                need, name = clearance(b)
-                gap, _ = _gap(it, b)
-                if gap < need - TOUCH_NM:
-                    src[name] = src.get(name, 0) + 1; lost.add(layer)
-                    refused.append({"object": it["label"], "net": it["net"], "layer": layer, "blocking": b["label"],
-                                    "blocking_net": b["net"], "gap_mm": round(gap / NM, 4),
-                                    "clearance_mm": round(need / NM, 4), "rule": name})
-                    break
-        if lost:
-            it["plane_reach"] = it["plane_reach"] - lost
-    return refused, src
-
-
-def _plane_connect(allx, rule_set, planes):
-    """OFFCHK2B M3: each via/through-hole pad of a plane net takes its PlaneConnect rule (highest priority, scope
-    subset + InRegion at its centre) from the board's exported rules: style Direct/Relief joins the plane, NoConnect
-    does not (it["plane_style"]). Relief values (conductor width, air gap, expansion, entries) are read and reported,
-    not judged. No rules file: every drilled item joins (assumed); no judging rule: joined, left to native."""
+def _plane_connect(allx, rule_set, planes, plane_layers=frozenset()):
+    """OFFCHK2B M3 + PLANERULE1 (native CALIB7/CALIB8): each via/through-hole pad of a plane net takes its PlaneConnect
+    rule (highest priority, scope subset + InRegion at its centre) from the board's exported rules. It joins a plane
+    layer ONLY under a rule with style Direct/Relief, whatever the PlaneClearance (native C2 copy: joined at an edge
+    gap of 0.1906 mm < 0.2 mm); NoConnect or NO matching rule leaves it off every plane layer (native: UnRoutedNet).
+    Its pour joins stay (PolygonConnect). Relief values are read and reported, not judged; dead copper or islands
+    from relief rings are not modelled. No rules file: every drilled item joins (rules unknown, said in a note)."""
     drilled = [it for it in allx if it["net"] in planes and (it["kind"] == "via" or it.get("layer") == "Multi-Layer")
                and not it.get("part_of")]
     if not drilled:
         return None
     if rule_set is None:
-        return {"source": "assumed", "objects": len(drilled), "summary": f"plane connect assumed for {len(drilled)} "
-                "drilled objects of plane nets (no rules file)"}
-    styles: dict[str, int] = {}; used: dict[str, dict[str, Any]] = {}; native = 0
+        return {"source": "assumed", "objects": len(drilled), "summary": f"plane connect rules unknown (no rules "
+                f"file): {len(drilled)} drilled objects of plane nets joined, assumed"}
+    styles: dict[str, int] = {}; used: dict[str, dict[str, Any]] = {}; unruled: list[str] = []
     for it in drilled:
         r = rule_set.pick("PlaneConnect", it["o"])
-        if r is None:
-            native += 1; continue
+        if r is None:  # PLANERULE1: no PlaneConnect rule = no plane join (its pour joins stay)
+            unruled.append(it["label"])
+            if it.get("plane_reach") is None:  # no plane layers named: off every plane
+                it["plane_style"] = "NoRule"
+            else:
+                it["plane_reach"] = it["plane_reach"] - plane_layers
+            continue
         style = r.values.get("PLANECONNECTSTYLE", "Relief")
         it["plane_style"] = style; styles[style] = styles.get(style, 0) + 1
         mm = lambda k: round(r.nm(k) / NM, 4) if k in r.values else None
         used[r.name] = {"style": style, "conductor_width_mm": mm("RELIEFCONDUCTORWIDTH"),
                         "air_gap_mm": mm("RELIEFAIRGAP"), "expansion_mm": mm("RELIEFEXPANSION"),
                         "entries": int(r.values["RELIEFENTRIES"]) if r.values.get("RELIEFENTRIES") else None}
-    nc = styles.get("NoConnect", 0)
-    return {"source": "rule" if not native else "mixed" if styles else "native", "objects_rule": len(drilled) - native,
-            "objects_native": native, "no_connect": nc, "styles": styles, "rules": used,
-            "summary": f"plane connect from PlaneConnect rules ({len(drilled) - native} drilled objects"
-            + (f", {nc} NoConnect" if nc else "") + (f"; {native} left to native, joined" if native else "") + ")"}
+    nc = styles.get("NoConnect", 0); n = len(unruled)
+    return {"source": "rule" if not n else "mixed" if styles else "none", "objects_rule": len(drilled) - n,
+            "objects_unruled": n, "unruled": sorted(unruled)[:12], "no_connect": nc, "styles": styles, "rules": used,
+            "summary": f"plane connect from PlaneConnect rules ({len(drilled) - n} drilled objects"
+            + (f", {nc} NoConnect" if nc else "")
+            + (f"; {n} with no PlaneConnect rule: not joined to a plane" if n else "") + ")"}
 
 
 def _sliver(a, b, layers, rules, tented):
@@ -915,7 +975,7 @@ def _connectivity(by_net, allx, edges, planes, layers):
         on_plane = set()
         if net in planes:
             drilled = [k for k in idx if (allx[k]["kind"] == "via" or allx[k].get("layer") == "Multi-Layer")
-                       and allx[k].get("plane_style") != "NoConnect"  # OFFCHK2B M3: NoConnect stays off the plane
+                       and allx[k].get("plane_style") not in ("NoConnect", "NoRule")  # M3 + PLANERULE1: off the plane
                        and allx[k].get("plane_reach") != frozenset()]
             on_plane = set(drilled)  # OFFCHK3: only objects whose span reaches a plane layer (none named: all)
             for k in drilled[1:]:
@@ -924,12 +984,8 @@ def _connectivity(by_net, allx, edges, planes, layers):
         for k in idx:
             groups.setdefault(find(k), []).append(k)
         islands = sorted(groups.values(), key=lambda g: (-len(g), min(g)))
-        if len(islands) > 1:
-            for g in islands[1:]:
-                first = allx[min(g, key=lambda k: (allx[k]["kind"] != "pad", k))]
-                rows.append(_row("UnRoutedNet", [net], [allx[min(islands[0])]["label"], first["label"]],
-                                 _centre(first), None, None, island_objects=len(g),
-                                 island=sorted({allx[k]["label"] for k in g})[:8]))  # POURJOIN1: the isolated group
+        if len(islands) > 1:  # MSTROWS1: one row per ratsnest (MST) edge; POURJOIN1: island = the isolated group
+            rows += _mst_rows(net, [[allx[k] for k in sorted(g)] for g in islands])
         reach_known = any(allx[k].get("plane_reach") is not None for k in idx)
         if net not in planes or reach_known:  # OFFCHK3: a plane net's via off every plane layer can dangle
             for k in idx:
@@ -947,8 +1003,9 @@ def _connectivity(by_net, allx, edges, planes, layers):
 
 
 def _dangle_severity(rows):
-    """OFFCHK3C (ruling 02:09): DanglingVia is an etch-only check with no native equivalent: Altium's Net Antennae
-    rule (NetAntennae) does not flag vias (live: 0 on C1/C3/C4 where offline finds 3). A DanglingVia row is
+    """OFFCHK3C (ruling 02:09): DanglingVia (a via on fewer than two layers) is an etch-only check with no native
+    equivalent (live: 0 on C1/C3/C4 where offline finds 3; their track ends sit in the via, so NetAntennae (ANTVIA1)
+    stays silent too). A DanglingVia row is
     therefore always advisory (blocking False, never ok=False), whatever rules the board has.
     -> (rows, coverage block saying so)."""
     n = 0
@@ -959,8 +1016,8 @@ def _dangle_severity(rows):
             n += 1
         out.append(r)
     cov = {"native_rule": None, "etch_only": True, "blocking": 0, "advisory": n,
-           "summary": f"DanglingVia = etch-only advisory check (no native twin; Altium's Net Antennae does not flag "
-                      f"vias): {n} advisory"}
+           "summary": f"DanglingVia = etch-only advisory check (no native twin; via antennae: NetAntennae): "
+                      f"{n} advisory"}
     return out, cov
 
 
@@ -979,9 +1036,67 @@ def _bare_nets(nets, allx, connections):
             hit = [g for g in groups if any(p["L"] & q["L"] and _gap(p, q)[0] <= TOUCH_NM for q in g)]
             merged = [p] + [q for g in hit for q in g]
             groups = [g for g in groups if g not in hit] + [merged]
-        for g in groups[1:]:
-            rows.append(_row("UnRoutedNet", [net], [groups[0][0]["label"], g[0]["label"]], _centre(g[0]), None, None,
-                             island_objects=len(g)))
+        if len(groups) > 1:
+            rows += _mst_rows(net, groups, island_list=False)
+    return rows
+
+
+def _anchors(it):
+    """Ratsnest end points of an object: pad and via centres, both ends of a track or arc segment."""
+    c = it["core"]
+    if it["kind"] in ("track", "arc"):
+        return [c[1], c[2]]
+    return [_centre(it)]
+
+
+_RANK = {"pad": 0, "via": 1}  # MSTROWS1: which object names a shared ratsnest end point
+
+
+def _mst_rows(net, groups, island_list=True):
+    """MSTROWS1: UnRoutedNet rows as Altium's ratsnest draws them: a Kruskal minimum spanning tree over the net's
+    subnets (groups[0] = the main one), edge weight = the shortest distance between end points (_anchors) of two
+    objects of the two subnets (native C2: U1-35 -> track 79 end, via -> via). One row per MST edge, oriented away from
+    groups[0]: objects = [object on the main side, object of the subnet it joins]; island* = that subnet. Ties break
+    on (distance rounded to 1 nm, group order, object order); at one point a pad names the end before a via, a via
+    before a track (native C2: Pad U1-35, not the track ending on it): deterministic for one input. Offline approximation:
+    native C2 links the same subnets but draws B-A and B-C via to via (MSTROWS1 Flag), not the nearest pair."""
+    pts = [[(a, i, it) for i, it in enumerate(g) for a in _anchors(it)] for g in groups]
+    edges = []
+    for gi in range(len(groups)):
+        for gj in range(gi + 1, len(groups)):
+            best = None
+            for a, ia, x in pts[gi]:
+                for b, ib, y in pts[gj]:
+                    key = (round(math.hypot(a[0] - b[0], a[1] - b[1])), _RANK.get(x["kind"], 2) + _RANK.get(y["kind"], 2),
+                           ia, ib)
+                    if best is None or key < best[0]:
+                        best = (key, x, y, b, a)
+            edges.append(((best[0][0], gi, gj, best[0][2], best[0][3]), best[1:]))
+    edges.sort(key=lambda e: e[0])
+    parent = list(range(len(groups)))
+
+    def find(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]; k = parent[k]
+        return k
+    adj: dict[int, list] = {}
+    for key, pair in edges:
+        gi, gj = key[1], key[2]
+        if find(gi) != find(gj):
+            parent[find(gi)] = find(gj)
+            adj.setdefault(gi, []).append((key, gj, pair[0], pair[1], pair[2]))
+            adj.setdefault(gj, []).append((key, gi, pair[1], pair[0], pair[3]))
+    rows, seen, todo = [], {0}, [0]
+    while todo:
+        g = todo.pop(0)
+        for key, h, mine, theirs, at in sorted(adj.get(g, ()), key=lambda e: e[0]):
+            if h in seen:
+                continue
+            seen.add(h); todo.append(h)
+            extra = {"island_objects": len(groups[h]), "mst_mm": round(key[0] / NM, 4)}
+            if island_list:
+                extra["island"] = sorted({it["label"] for it in groups[h]})[:8]
+            rows.append(_row("UnRoutedNet", [net], [mine["label"], theirs["label"]], at, None, None, **extra))
     return rows
 
 
@@ -1164,6 +1279,10 @@ def _hint(row):
     a, b = (objs + [None, None])[:2]
     if cls == "Clearance" and m is not None and need is not None:
         return f"move {b} by >= {_up(need - m)} mm from {a} (gap {m:g} < {need:g} mm)"
+    if cls == "Width" and row.get("neck") and m is not None and need is not None:
+        return f"end {b} inside via {a} (side contact {m:g} < {need:g} mm) or move it clear"
+    if cls == "NetAntennae":
+        return f"end a track of {row['nets'][0] if row['nets'] else ''} inside via {a} or delete the via"
     if cls == "Width" and m is not None and need is not None:
         if row.get("limit") == "max":
             return f"narrow {a} to <= {need:g} mm (now {m:g} mm)"

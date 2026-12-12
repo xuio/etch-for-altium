@@ -144,10 +144,15 @@ def test_unrouted_net(tmp_path):
     assert v["top"][0]["nets"] == ["A"] and "A2" in v["top"][0]["objects"]
 
 
-def test_dangling_via(tmp_path):
+def _ended_nets():
+    """Net A split at x=1 so both tracks END inside the via (DanglingVia only; NetAntennae silent)."""
     nets = clean_nets()
-    nets["A"] += [via(1, 0, d=0.2, h=0.1)]
-    v = run(tmp_path, nets, CLEAN_PADS)  # OFFCHK3C: always advisory (counted, not blocking, not in top)
+    nets["A"] = [tr((0, 0), (1, 0)), tr((1, 0), (5, 0)), via(1, 0, d=0.2, h=0.1)]
+    return nets
+
+
+def test_dangling_via(tmp_path):
+    v = run(tmp_path, _ended_nets(), CLEAN_PADS)  # OFFCHK3C: always advisory (counted, not blocking, not in top)
     assert v["counts"] == {"DanglingVia": 1} and v["non_blocking"] == {"DanglingVia": 1} and v["ok"] is True
     assert v["top"] == [] and v["coverage"]["dangling_via"]["advisory"] == 1
 
@@ -161,30 +166,41 @@ def _antennae(tmp_path, scope="All", enabled="TRUE", name="Ant"):
 
 
 def _dangle(tmp_path, rules):
-    nets = clean_nets()
-    nets["A"] += [via(1, 0, d=0.2, h=0.1)]
-    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    cp, xp = write(tmp_path, _ended_nets(), CLEAN_PADS)
     v = copper_check.check_files([cp], [xp], top=50, rules=rules)
     return [r for r in v["top"] if r["class"] == "DanglingVia"], v
 
 
 @pytest.mark.parametrize("scope", ["All", "InNet('A')"])
 def test_dangling_via_advisory_under_an_enabled_net_antennae_rule(tmp_path, scope):
-    """OFFCHK3C ruling: native Net Antennae does not flag vias, so an enabled NetAntennae rule covering the via
-    leaves DanglingVia advisory: ok True, only DanglingVia rows, no rule named, the rule native only."""
+    """OFFCHK3C ruling + VIAROWS2 (Flag 4): the track ENDS inside the via, so an enabled NetAntennae rule covering
+    it stays silent (ANTVIA1) and DanglingVia stays advisory: ok True, only DanglingVia rows, no rule named;
+    NetAntennae is now checked offline, not native only."""
     top, v = _dangle(tmp_path, _antennae(tmp_path, scope))
     assert top == [] and v["ok"] is True and v["blocking"] == 0
     assert v["counts"] == {"DanglingVia": 1} and v["non_blocking"] == {"DanglingVia": 1}
     cov = v["coverage"]
     assert cov["dangling_via"] == dict(cov["dangling_via"], blocking=0, advisory=1, etch_only=True, native_rule=None)
     assert "DanglingVia" not in cov["checked_classes"] and "etch-only" in cov["dangling_via"]["summary"]
-    assert any("Ant" in str(n) for n in cov["native_only"])
+    assert "NetAntennae" in cov["checked_classes"] and not any("Ant" in str(n) for n in cov["native_only"])
+    assert cov["net_antennae"]["vias_flagged"] == 0 and cov["net_antennae"]["pour_plane_silent"] == 0
 
 
-def test_dangling_via_row_is_etch_only_and_never_blocking(tmp_path):
+def test_mid_track_via_is_a_net_antennae_row(tmp_path):
+    """Offline rule per VIAROWS1 (ANTVIA1), CALIB12 confirms live: a via placed MID-track (no track end inside it)
+    is a NetAntennae row [via] under an enabled rule, plus the advisory DanglingVia."""
     nets = clean_nets()
     nets["A"] += [via(1, 0, d=0.2, h=0.1)]
     cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    v = copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path))
+    ant = [r for r in v["top"] if r["class"] == "NetAntennae"]
+    assert len(ant) == 1 and ant[0]["nets"] == ["A"] and len(ant[0]["objects"]) == 1 and ant[0]["rule"] == "Ant"
+    assert v["counts"] == {"DanglingVia": 1, "NetAntennae": 1} and v["coverage"]["net_antennae"]["vias_flagged"] == 1
+    assert "inside via" in ant[0]["hint"]
+
+
+def test_dangling_via_row_is_etch_only_and_never_blocking(tmp_path):
+    cp, xp = write(tmp_path, _ended_nets(), CLEAN_PADS)
     out = tmp_path / "rows.json"
     copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path), out=str(out))
     rows = [r for r in json.loads(out.read_text())["rows"] if r["class"] == "DanglingVia"]
@@ -197,6 +213,97 @@ def test_dangling_via_advisory_without_rule_disabled_rule_or_scope_miss(tmp_path
         top, v = _dangle(tmp_path, rules)
         assert top == [] and v["non_blocking"].get("DanglingVia") == 1, rules
         assert v["coverage"]["dangling_via"] == dict(v["coverage"]["dangling_via"], blocking=0, advisory=1)
+
+
+def _width_rule(tmp_path, scope="All", enabled="TRUE", connected="TRUE", name="W", antennae=False):
+    rul = tmp_path / f"w-{name}-{connected}.rul"
+    rul.write_bytes(open(_antennae(tmp_path, name="Ant") if antennae else CALIB_C1_RUL, "rb").read() + (
+        f"|RULEKIND=Width|SCOPE1EXPRESSION={scope}|SCOPE2EXPRESSION=All|NAME={name}|ENABLED={enabled}|PRIORITY=1"
+        f"|MINLIMIT=0.2mm|MAXLIMIT=1mm|PREFEREDWIDTH=0.2mm|CHECKCONNECTEDCOPPER={connected}\r\n").encode("latin-1"))
+    return str(rul)
+
+
+def _side_via(tmp_path, y, rules, extra=()):
+    """VIAROWS1 S/T/U/V shapes: a 0.6 mm via at (2.5, y) beside net A's 0.2 mm track on y=0 (touch at y=0.4)."""
+    nets = clean_nets()
+    nets["A"] = list(extra) or nets["A"]
+    nets["A"] += [via(2.5, y)]
+    cp, xp = write(tmp_path, nets, CLEAN_PADS, name=f"side{y}")
+    v = copper_check.check_files([cp], [xp], top=50, rules=rules)
+    return [r for r in v["top"] if r["class"] == "Width"], [r for r in v["top"] if r["class"] == "NetAntennae"], v
+
+
+@pytest.mark.parametrize("y,neck", [(0.40, 0.0), (0.39, 0.1536), (0.37, None), (0.45, None)],
+                         ids=["tangent-S", "chord0.154-V", "chord0.262-U", "gap-T"])
+def test_via_side_contact_neck_is_a_width_row(tmp_path, y, neck):
+    """VIANECK1 (VIAROWS1 live S/T/U/V): a track touching a via only from the side is judged by its Width rule
+    (CHECKCONNECTEDCOPPER=TRUE) on the contact chord; every shape is a NetAntennae row (no track end inside)."""
+    width, ant, _ = _side_via(tmp_path, y, _width_rule(tmp_path, antennae=True))
+    if neck is None:
+        assert width == []
+    else:
+        assert [(r["measured_mm"], r["required_mm"], r["neck"], r["rule"]) for r in width] == [(neck, 0.2, True, "W")]
+        assert len(width[0]["objects"]) == 2 and "side contact" in width[0]["hint"]
+    assert len(ant) == 1 and ant[0]["nets"] == ["A"]
+
+
+def test_via_neck_needs_check_connected_copper_and_a_matching_enabled_rule(tmp_path):
+    for rules in (_width_rule(tmp_path, connected="FALSE"), _width_rule(tmp_path, enabled="FALSE", name="Off"),
+                  _width_rule(tmp_path, "InNet('B')", name="Miss")):
+        width, ant, _ = _side_via(tmp_path, 0.39, rules)
+        assert width == [] and ant == [], rules
+
+
+def test_via_neck_skips_a_track_chained_to_an_arc_ending_in_the_via(tmp_path):
+    """calib C1 NRST: an arc continues the side track into the via, so the joint is not a neck (native silent)
+    and the arc's end inside the via keeps NetAntennae silent."""
+    arc = {"kind": "arc", "layer": TOP, "width_nm": round(0.2 * MM), "center_nm": _p(2.0, 0.39),
+           "radius_nm": round(0.39 * MM), "start_angle_udeg": 270_000_000, "end_angle_udeg": 360_000_000}
+    width, ant, v = _side_via(tmp_path, 0.39, _width_rule(tmp_path, antennae=True),
+                              extra=[tr((0, 0), (2, 0)), arc, tr((2, 0), (5, 0))])
+    assert width == [] and ant == [] and v["coverage"]["net_antennae"]["vias_flagged"] == 0
+
+
+def _ant_rows(tmp_path, nets, pads=CLEAN_PADS, **kw):
+    cp, xp = write(tmp_path, nets, pads, mask=kw.pop("mask", None))
+    v = copper_check.check_files([cp], [xp], top=50, rules=_antennae(tmp_path), **kw)
+    return [r for r in v["top"] if r["class"] == "NetAntennae"], v["coverage"]["net_antennae"]
+
+
+def test_via_inside_a_pad_only_is_a_net_antennae_row(tmp_path):
+    """CALIB12 PA (live): a via inside pad Y1.1 with no track end in it is flagged; a pad does not end an antenna."""
+    nets = clean_nets()
+    nets["A"] = [tr((0, 0), (4.75, 0)), via(5.1, 0, d=0.3, h=0.15)]
+    ant, cov = _ant_rows(tmp_path, nets)
+    assert [r["objects"] for r in ant] == [["A:via@5.100,0.000"]] and cov["vias_flagged"] == 1 and cov["pour_plane_silent"] == 0
+
+
+def test_via_joined_only_by_another_via_is_a_net_antennae_row(tmp_path):
+    """CALIB12 PC (live): a 2nd via overlapping a via whose tracks end in it is flagged (the new via only)."""
+    nets = clean_nets()
+    nets["A"] = [tr((0, 0), (1, 0)), tr((1, 0), (5, 0)), via(1, 0), via(1, 0.4, d=0.3, h=0.15)]
+    ant, cov = _ant_rows(tmp_path, nets)
+    assert [r["objects"] for r in ant] == [["A:via@1.000,0.400"]] and cov["vias_flagged"] == 1
+
+
+def test_via_on_an_own_net_plane_or_pour_ends_the_antenna(tmp_path):
+    """CALIB12 PB (live): a GND via in the bottom pour (+ inner planes) gives no row; pour vs plane stays unresolved."""
+    ant, cov = _ant_rows(tmp_path, {"GND": [via(29, 14)]}, [], mask={"sliver": 0.2}, plane_net=["GND"])
+    assert ant == [] and cov["pour_plane_silent"] == 1 and cov["pour_plane_vias"] == ["GND:via@29.000,14.000"]
+    assert "pour vs plane" in cov["unresolved"]
+    pour = dict(tr((0, 0), (5, 0)), owner="polygon")
+    ant, cov = _ant_rows(tmp_path, {"A": [tr((0, 0), (1, 0)), tr((1, 0), (5, 0)), pour, via(2.5, 0)],
+                                    "B": [tr((0, 2), (5, 2))]})
+    assert ant == [] and cov["pour_plane_silent"] == 1
+
+
+def test_net_antennae_disabled_or_scope_miss_has_no_rows(tmp_path):
+    nets = clean_nets()
+    nets["A"] += [via(1, 0, d=0.2, h=0.1)]
+    cp, xp = write(tmp_path, nets, CLEAN_PADS)
+    for rules in (_antennae(tmp_path, enabled="FALSE", name="Off"), _antennae(tmp_path, "InNet('B')", name="Miss")):
+        v = copper_check.check_files([cp], [xp], top=50, rules=rules)
+        assert "NetAntennae" not in v["counts"] and v["coverage"]["net_antennae"]["vias_flagged"] == 0, rules
 
 
 PAIR_PADS = [pad("P1", "P", 0, 0, 0.3), pad("P2", "P", 10, 0, 0.3), pad("N1", "N", 0, 0.45, 0.3),
@@ -949,22 +1056,27 @@ def test_board_context_is_read_complete_and_a_cut_one_is_still_refused(tmp_path,
     assert v["ok"] is False and v["coverage"]["truncated"] and v["inputs"]["context"][0]["path"] == "host:b.PcbDoc"
 
 
-# ---------------------------------------------------------------- PLANECLR1: a foreign PlaneClearance void refuses a join
+# ---------------------------------------------------------------- PLANECLR1 fixtures (C2 shape)
 PLANE_CLEARANCE_REC = ("|RULEKIND=PlaneClearance|NETSCOPE=AnyNet|LAYERKIND=SameLayer|SCOPE1EXPRESSION=All"
                        "|SCOPE2EXPRESSION=All|NAME=PlaneClearance|ENABLED=TRUE|PRIORITY=1|CLEARANCE=7.874mil\r\n")
 
 
-def _c2_rules(tmp_path, name, record=True, board_rule=False):
-    """calib C1 rules; C2 lacks the board PlaneConnect rule (All, Relief): only PlaneConnect_U1_EP remains."""
+def _c2_rules(tmp_path, name, record=True, board_rule=False, style=None):
+    """calib C1 rules; C2 lacks the board PlaneConnect rule (All, Relief): only PlaneConnect_U1_EP remains.
+    ``style``: the board rule's PLANECONNECTSTYLE (CALIB8 D: Direct)."""
     lines = open(CALIB_C1_RUL, "rb").read().split(b"\r\n")
+    board = lambda x: b"RULEKIND=PlaneConnect|" in x and b"|NAME=PlaneConnect|" in x
     if not board_rule:
-        lines = [x for x in lines if not (b"RULEKIND=PlaneConnect|" in x and b"|NAME=PlaneConnect|" in x)]
+        lines = [x for x in lines if not board(x)]
+    elif style:
+        lines = [x.replace(b"PLANECONNECTSTYLE=Relief", b"PLANECONNECTSTYLE=" + style.encode()) if board(x) else x
+                 for x in lines]
     rul = tmp_path / f"{name}.rul"
     rul.write_bytes(b"\r\n".join(lines) + (PLANE_CLEARANCE_REC.encode("latin-1") if record else b""))
     return str(rul)
 
 
-def _c2_shaped(tmp_path, v33_x, record=True, board_rule=False):
+def _c2_shaped(tmp_path, v33_x, record=True, board_rule=False, style=None):
     """PLANECONN1 (native C2): GND via (34.85, 18.00) whose Top track stops short of U1.35; a +3V3 through via whose
     plane void (copper r 0.30 + PlaneClearance 0.2 mm) on GND1/GND2 cuts the GND via's land; planes GND1+GND2 = GND."""
     nets = {"GND": [via(34.85, 18.0), tr((34.85, 18.0), (34.85, 17.6)), via(33.0, 15.0), tr((33.0, 15.0), (34.85, 17.2)),
@@ -974,53 +1086,79 @@ def _c2_shaped(tmp_path, v33_x, record=True, board_rule=False):
     _ctx_extra(xp, layers={"columns": ["name", "kind", "layer_id", "net"],
                            "rows": [[TOP, "signal", 1, None], ["GND1", "plane", 39, "GND"], ["GND2", "plane", 40, "GND"],
                                     [BOT, "signal", 32, None]]})
-    rul = _c2_rules(tmp_path, f"c2-{v33_x}-{record}-{board_rule}", record, board_rule)
+    rul = _c2_rules(tmp_path, f"c2-{v33_x}-{record}-{board_rule}-{style}", record, board_rule, style)
     return copper_check.check_files([cp], [xp], top=50, rules=rul, net=["GND"])
 
 
-def test_c2_shaped_via_inside_a_foreign_plane_void_gets_no_join(tmp_path):
-    """PLANECLR1: gap 0.1906 mm < PlaneClearance 0.2 mm -> no join on GND1 or GND2; the via + its short track are an
-    island (native C2: UnRoutedNet). The reply names each refused join (object, layer, blocking object, gap)."""
-    v = _c2_shaped(tmp_path, 34.10)
-    assert v["counts"].get("UnRoutedNet") == 1
+# ---------------------------------------------------------------- PLANERULE1: a plane join needs a PlaneConnect rule
+@pytest.mark.parametrize("v33_x", [34.10, 34.04])
+def test_via_without_a_plane_connect_rule_gets_no_plane_join(tmp_path, v33_x):
+    """PLANERULE1 (native CALIB7): C2's only PlaneConnect rule is scoped to the U1 EP vias; a GND via outside it gets
+    NO plane join, whatever its gap to a foreign PlaneClearance void (0.1906 or 0.21 mm): its group is UnRoutedNet."""
+    v = _c2_shaped(tmp_path, v33_x)
     pc = v["coverage"]["plane_connect"]
-    assert [(r["object"], r["layer"], r["blocking"], r["gap_mm"], r["clearance_mm"], r["rule"]) for r in pc["refused"]] == [
-        ("GND:via@34.850,18.000", L, "+3V3:via@34.100,18.250", 0.1906, 0.2, "PlaneClearance") for L in ("GND1", "GND2")]
-    assert pc["plane_clearance"] == {"PlaneClearance": 2} and "2 plane join(s) refused" in pc["summary"]
-    assert "PlaneClearance" not in {r["kind"] for r in v["coverage"]["native_only"]}
+    assert pc["source"] == "none" and pc["objects_unruled"] == 3 and "refused" not in pc
+    assert pc["unruled"] == ["GND:via@20.000,10.000", "GND:via@33.000,15.000", "GND:via@34.850,18.000"]
+    assert "3 with no PlaneConnect rule: not joined to a plane" in pc["summary"]
+    assert v["counts"].get("UnRoutedNet") == 2
 
 
-def test_c2_shaped_via_outside_the_void_joins(tmp_path):
-    v = _c2_shaped(tmp_path, 34.04)  # centres 0.81 mm apart: gap 0.21 mm >= 0.2 mm
-    assert "UnRoutedNet" not in v["counts"] and v["coverage"]["plane_connect"]["refused"] == []
-
-
-def test_plane_clearance_without_a_rule_takes_the_default_and_says_so(tmp_path):
-    v = _c2_shaped(tmp_path, 34.10, record=False)
+@pytest.mark.parametrize("style", [None, "Direct"])
+def test_rule_covered_via_joins_inside_a_foreign_plane_clearance(tmp_path, style):
+    """PLANERULE1 (native CALIB8 A2 Relief / D Direct): under a PlaneConnect rule the via joins at an edge gap of
+    0.1906 mm < PlaneClearance 0.2 mm: no UnRoutedNet, no refusal."""
+    v = _c2_shaped(tmp_path, 34.10, board_rule=True, style=style)
     pc = v["coverage"]["plane_connect"]
-    assert v["counts"].get("UnRoutedNet") == 1 and pc["plane_clearance"] == {"default 0.2 mm (no PlaneClearance rule)": 2}
+    assert "UnRoutedNet" not in v["counts"] and pc["source"] == "rule" and pc["objects_unruled"] == 0
+    assert pc["styles"] == {style or "Relief": 3} and "refused" not in pc
 
 
-def test_plane_void_refuses_only_the_layers_the_foreign_object_passes(tmp_path):
-    """A blind +3V3 via (Top..GND1) voids GND1 only: the GND via still joins GND2, so the net stays routed."""
-    nets = {"GND": [via(34.85, 18.0), via(20.0, 10.0)], "+3V3": [via(34.10, 18.25, stop_layer="GND1")]}
-    cp, xp = write(tmp_path, nets, [])
-    _ctx_extra(xp, layers={"columns": ["name", "kind", "layer_id", "net"],
-                           "rows": [[TOP, "signal", 1, None], ["GND1", "plane", 39, "GND"], ["GND2", "plane", 40, "GND"],
-                                    [BOT, "signal", 32, None]]})
-    v = copper_check.check_files([cp], [xp], top=50, net=["GND"], rules=_c2_rules(tmp_path, "blind"))
-    assert "UnRoutedNet" not in v["counts"]
-    assert [r["layer"] for r in v["coverage"]["plane_connect"]["refused"]] == ["GND1"]
-
-
-def test_c1_shaped_board_plane_connect_rule_keeps_the_join(tmp_path):
-    """Native C1 = C2 copper plus the board PlaneConnect rule (All, Relief): UnRoutedNet 0. A ruled object keeps its
-    join; without a rules file nothing is refused (rules unknown)."""
-    v = _c2_shaped(tmp_path, 34.10, board_rule=True)
-    assert "UnRoutedNet" not in v["counts"] and v["coverage"]["plane_connect"]["refused"] == []
+def test_plane_connect_without_a_rules_file_joins_and_says_rules_unknown(tmp_path):
     nets = {"GND": [via(34.85, 18.0), via(20.0, 10.0)], "+3V3": [via(34.10, 18.25)]}
     cp, xp = write(tmp_path, nets, [], name="norules")
     _ctx_extra(xp, layers={"columns": ["name", "kind", "layer_id", "net"],
                            "rows": [[TOP, "signal", 1, None], ["GND1", "plane", 39, "GND"], [BOT, "signal", 32, None]]})
     d = copper_check.check_files([cp], [xp], top=50, net=["GND"])
-    assert "UnRoutedNet" not in d["counts"] and "refused" not in d["coverage"]["plane_connect"]
+    assert "UnRoutedNet" not in d["counts"] and d["coverage"]["plane_connect"]["source"] == "assumed"
+    assert any(n.startswith("plane connect rules unknown (no rules file)") for n in d["notes"])
+
+
+# ---------------------------------------------------------------- MSTROWS1: UnRoutedNet rows = ratsnest MST edges
+def _c2_gnd():
+    """Reduced CALIB9 C2 (S05-b) GND: a main subnet with U1.35, subnet B = C6.1 + track 79 + via 34.85,18.00, A = R1.1
+    + tracks 80/81 + via 35.43,20.78, C = U3.2 + track 82 + via 36.60,15.76 (native: 3 UnRoutedNet rows, 4 subnets)."""
+    nets = {"GND": [tr((30, 14), (30, 16.75)), tr((30, 16.75), (32.1, 16.75)), tr((32.1, 16.75), (32.925, 16.75)),
+                    tr((34.85, 17.5), (34.85, 18.0), w=0.4), via(34.85, 18.0),
+                    tr((35.25, 20.2), (35.25, 20.6), w=0.4), tr((35.25, 20.6), (35.43, 20.78), w=0.4), via(35.43, 20.78),
+                    tr((36.6, 15.76), (37.2, 15.76), w=0.4), via(36.6, 15.76)]}
+    pads = [pad("G1", "GND", 30, 14), pad("G2", "GND", 30, 16.75), pad("U1.35", "GND", 32.925, 16.75, size=0.25),
+            pad("C6.1", "GND", 34.82, 17.5, size=0.3), pad("R1.1", "GND", 35.25, 20.2, size=0.4),
+            pad("U3.2", "GND", 37.2, 15.76, size=0.4)]
+    return nets, pads
+
+
+def _unrouted(v):
+    return [r for r in v["top"] if r["class"] == "UnRoutedNet"]
+
+
+def test_unrouted_rows_are_the_mst_edges_between_subnets(tmp_path):
+    """MSTROWS1: one row per minimum-spanning-tree edge over the subnets (nearest end points: pad/via centres, track
+    ends), oriented away from the main subnet: main-B, B-A, B-C as natively, not every island to the main one. The
+    island count stays (3 rows, 3 isolated groups); a pad named before a track ending on the same point (U1.35)."""
+    nets, pads = _c2_gnd()
+    rows = _unrouted(run(tmp_path, nets, pads, top=50))
+    assert [r["objects"] for r in rows] == [["U1.35", "C6.1"], ["GND:via@34.850,18.000", "R1.1"],
+                                            ["GND:track#3", "GND:via@36.600,15.760"]]
+    assert [r["island_objects"] for r in rows] == [3, 4, 3]
+    assert rows[0]["island"] == ["C6.1", "GND:track#3", "GND:via@34.850,18.000"]
+    assert rows[1]["mst_mm"] == pytest.approx(math.hypot(0.4, 2.2), abs=1e-3)
+    assert rows[1]["hint"].startswith("route GND: join R1.1 to GND:via@34.850,18.000")
+
+
+def test_unrouted_mst_ties_are_deterministic(tmp_path):
+    """MSTROWS1: an island equidistant from two main objects names the first one; the same input gives the same rows."""
+    nets = {"N": [tr((0, 0), (0, 2))]}
+    pads = [pad("M1", "N", 0, 0), pad("M2", "N", 0, 2), pad("X1", "N", 3, 1), pad("Y1", "N", -3, 1)]
+    a = _unrouted(run(tmp_path, nets, pads, top=50))
+    b = _unrouted(run(tmp_path, nets, pads, top=50))
+    assert a == b and [r["objects"] for r in a] == [["M1", "X1"], ["M1", "Y1"]]
