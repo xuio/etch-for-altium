@@ -112,10 +112,34 @@ def _grid(*indexes: dict[str, dict[str, Any]]) -> int:
     return grids.pop() if grids else copper_ir.DEFAULT_GRID_NM
 
 
-def _pull(bridge: Bridge, path: str, bundle: str, scope: list[str], grid: int) -> tuple[dict[str, dict[str, Any]], str]:
+def _pull(bridge: Bridge, path: str, bundle: str, scope: list[str], grid: int,
+          placements: list[Any] | None = None) -> tuple[dict[str, dict[str, Any]], str]:
+    """Scoped pull -> (indexed copper, native sha). ``placements`` (MOVEPADS3), when given, receives the host's
+    ``copper_components`` rows (absent on an older host: left empty)."""
     value = bridge.call("design.pcb.pull", {"path": path, "output_directory": bundle, "select": scope})
     reply = copper_ir.pull_reply(value, scope, members=True, grid_nm=grid)
+    if placements is not None and isinstance(reply["copper"].get("components"), list):
+        placements.extend(reply["copper"]["components"])
     return copper_ir._index(reply["copper"]), str(value.get("native_sha256", "")).removeprefix("sha256:")
+
+
+def state_components(placements: list[Any], state: dict[str, dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """MOVEPADS3 (H255): the copper state's ``components`` section: the pulled placement rows of the parts that own a
+    pad on a managed net (a net in the new state), sorted by part. None when the pull carried no rows (older host):
+    the state then has no section and plan-copper reports source none, as before."""
+    if not placements:
+        return None
+    nets = {str(r.get("net")) for r in state.values() if isinstance(r, dict) and r.get("net")}
+    rows = [row for row in placements if isinstance(row, dict) and isinstance(row.get("part"), str)
+            and any(isinstance(p, dict) and p.get("net") in nets for p in row.get("pads") or [])]
+    return sorted(rows, key=lambda row: row["part"])
+
+
+def prior_components(last_applied: Any) -> list[dict[str, Any]] | None:
+    """MOVEPADS6 (review LOW-2): the prior state's ``components`` rows, carried forward when this apply pulled no
+    placements (empty scope), so the next plan can still derive moved parts. None when the prior had no section."""
+    rows = copper_ir._placements(last_applied) if last_applied is not None else None
+    return None if rows is None else [rows[part] for part in sorted(rows)]
 
 
 def member_diff(want: list[dict[str, Any]], got: list[dict[str, Any]], limit: int = DIFF_LIMIT) -> dict[str, Any]:
@@ -497,7 +521,8 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
         # Host allowed-path + candidate rule first (403 COPPER_APPLY_CANDIDATE_ONLY): the re-pull below opens the
         # document and writes a bundle beside it, so a refused board must stop before it.
         bridge.call(NATIVE_ACTION, {"path": path, "preflight": True})
-    fresh, sha = _pull(bridge, path, bundle, scope, grid) if scope else ({}, "")
+    placements: list[Any] = []  # MOVEPADS3: placements from the pre-write pull (a copper write moves no part)
+    fresh, sha = _pull(bridge, path, bundle, scope, grid, placements) if scope else ({}, "")
     if _inputs_hash(fresh) != plan["inputs"]["actual"]:
         raise CopperApplyError("PLAN_STALE", "Altium copper changed since planning; pull and re-plan",
                                {"expected": plan["inputs"]["actual"], "actual": _inputs_hash(fresh)})
@@ -604,7 +629,9 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
     }
     if state_path:
         _write_json(Path(state_path), {"schema": STATE_SCHEMA, "version": copper_ir.VERSION, "scope": copper_ir.SCOPE,
-                                       "plan_hash": plan_hash, "resources": [state[k] for k in sorted(state)]})
+                                       "plan_hash": plan_hash, "resources": [state[k] for k in sorted(state)],
+                                       **({"components": comps} if (comps := state_components(placements, state)
+                                                                       if placements else prior_components(last_applied)) is not None else {})})
         receipt["state_path"] = state_path
     from . import copper_checkpoint
     receipt["checkpoint"] = copper_checkpoint.record(receipt, state_path, keep=checkpoint_keep)
